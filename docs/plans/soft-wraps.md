@@ -245,3 +245,31 @@ Checked on the Redmi (23076RN4BI, Android 15, the narrow layout), with 6fe5416d:
 **The longest line.** Since issue 625 the room to scroll sideways counts wide characters, which read the whole file at every key press in an editor that isn't wrapped: about 10 ms for 20,000 lines on the Redmi, beside 3 ms for the rows. `longestInColumns` now reads only the lines that could be the longest: a line whose length times a wide character's width is not over the longest length can't be. In a file whose lines are all about as long, that is still every line.
 
 Not measured: a key press inside the running app. The times come from `app_process`, as described above.
+
+## Addendum 2026-12-24 12:19 IST: a table of line starts and widths (issue 640)
+
+`longestInColumns` is gone. `DocumentLines` keeps each line's start and its number of wide characters, as IntelliJ's `EditorSizeManager` keeps a width per visual line (`myLineWidths`). An edit reads only the lines it touches; the longest line is the largest of the kept widths, so shortening the longest line finds the next one too.
+
+Where the edit is comes from `EditSession.change`, through `EditorFile.change`: `TextChange("ab", start = 1, removedLength = 0, insertedLength = 1)` for an `x` typed into "ab" after the a. The view uses it only when it starts from the very string the table was made from. Otherwise (undo taken back, a whole new text, a frame that skipped a text) the two texts are compared. `SoftWraps` takes the edit's place the same way.
+
+One key press on the Redmi (screen off, `app_process`, 32 °C; median of 4 runs, each the middle of 60 presses; 3 runs for the older build), in ms:
+
+| | 20,000 lines of code | 5,000 lines of prose |
+|---|---|---|
+| finding the lines, whole text (before) | 10.7 | 8.9 |
+| finding the longest line in 6fe5416d (before) | 11.0 | 8.1 |
+| both, with the edit's place | 0.1 | under 0.1 |
+| both, by comparing the texts | 3.1 | 2.2 |
+
+"Finding the lines, whole text" is this version's reading of a whole text; the one before also put every line start into a list first, which wasn't timed.
+
+**Did the wrapping get slower with wide characters (issue 625)?** Making the rows after a key press, in ms, median and range:
+
+| | 58aae827 (before) | 6fe5416d | this version |
+|---|---|---|---|
+| code | 18.2 (17.7 to 18.3) | 23.2 (22.1 to 27.6) | 21.0 (17.1 to 23.0) |
+| code with hints | 25.2 (25.1 to 25.2) | 30.4 (29.7 to 36.1) | 24.6 (23.4 to 25.3) |
+| prose | 6.6 | 6.4 | 7.0 |
+| prose with hints | 7.9 | 7.9 | 8.2 |
+
+This version is within about 3 ms of 58aae827 for code without hints and equal with them; not followed further. Five runs were planned; the phone's screen came on during the fourth.

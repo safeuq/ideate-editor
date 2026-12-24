@@ -373,6 +373,8 @@ data class EditorFile(
   val title: String? = null,
   /** Text annotations (Git blame) of the open annotation providers, per line. */
   val annotations: List<LineAnnotation> = emptyList(),
+  /** How [text] came out of the one before, if known: the view then doesn't read all of it. */
+  @Transient val change: TextChange? = null,
 ) {
   val primaryCaret
     get() = EditorCaret(caretId, caret, selectionStart, selectionEnd)

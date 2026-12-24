@@ -86,6 +86,7 @@ data class SoftWrapSettings(
  *   press in a large file wraps one line
  * @param wideWidth the width of a Chinese, Japanese or Korean character, which comes from another
  *   font; measured only for a text that has one
+ * @param change what made [text] out of [previous]'s text, if known ([DocumentLines.of])
  */
 class SoftWraps(
   private val text: String,
@@ -96,6 +97,7 @@ class SoftWraps(
   hintWidths: Map<Int, Float> = emptyMap(),
   previous: SoftWraps? = null,
   private val wideWidth: Lazy<Float>? = null,
+  change: TextChange? = null,
 ) {
   private val maxWidthAtWrap = visibleWidth - signWidth
   // Sorted arrays: a lookup in a map for every character takes longer than the wrapping.
@@ -123,7 +125,7 @@ class SoftWraps(
           it.wideWidth === wideWidth &&
           it.customIndent == customIndent
       }
-      ?.let { Unchanged(it) }
+      ?.let { Unchanged(it, DocumentLines.changeFrom(it.text, text, change)) }
 
   /** Known from the text before when only other characters were typed. */
   private val hasWide: Boolean =
@@ -137,45 +139,16 @@ class SoftWraps(
     else (end - start) * charWidth
 
   /** The lines before and after the edit that made [text] out of [old]'s text. */
-  private inner class Unchanged(private val old: SoftWraps) {
+  private inner class Unchanged(private val old: SoftWraps, change: TextChange) {
     private val moved = text.length - old.text.length
-    private val shorter = minOf(text.length, old.text.length)
-    private val before: Int
-    private val after: Int
-
-    init {
-      before = sameCharacters(shorter) { it }
-      after = sameCharacters(shorter - before) { -1 - it }
-    }
+    private val before = change.start
+    private val after = text.length - change.start - change.insertedLength
 
     val hadWide
       get() = old.hasWide
 
     val changed
       get() = before until text.length - after
-
-    /**
-     * How many characters, up to [most], both texts share from their start or, with a negative
-     * [place], from their end. Whole blocks first: the platform compares two strings many times
-     * faster than a loop does, most of all on Android.
-     */
-    private inline fun sameCharacters(most: Int, place: (Int) -> Int): Int {
-      var same = 0
-      while (same + BLOCK <= most) {
-        val first = minOf(place(same), place(same + BLOCK - 1))
-        if (block(text, first) != block(old.text, first)) break
-        same += BLOCK
-      }
-      while (same < most && at(text, place(same)) == at(old.text, place(same))) same++
-      return same
-    }
-
-    private fun block(text: String, first: Int): String {
-      val start = if (first < 0) text.length + first else first
-      return text.substring(start, start + BLOCK)
-    }
-
-    private fun at(text: String, place: Int) = text[if (place < 0) text.length + place else place]
 
     /** The wraps [row] had before the edit; null when it or its folds or hints changed. */
     fun of(row: VisualLines.Row): List<SoftWrap>? {
@@ -384,8 +357,8 @@ class SoftWraps(
   private companion object {
     /** `BASIC_LOOK_BACK_LENGTH`. */
     const val LOOK_BACK = 10
+
     /** Characters compared at once ([Unchanged]). */
-    const val BLOCK = 4096
     /** `Rule.DEFAULT_WEIGHT` and `NON_ID_WEIGHT`. */
     const val SIGN_WEIGHT = 10
     const val OTHER_WEIGHT = 4
@@ -419,22 +392,3 @@ private const val WIDE_EMOJI =
   "\u231a\u231b\u23e9\u23ea\u23eb\u23ec\u23f0\u23f3\u2614\u2615\u26a1\u26bd\u26be\u26c4\u26c5" +
     "\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753\u2754" +
     "\u2755\u2757\u2795\u2796\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55"
-
-/**
- * The longest of [count] lines in columns, where a wide character takes [wideColumns]. [columnsOf]
- * reads a line's text, so only lines that could be the longest are asked: this runs at every key
- * press.
- */
-internal fun longestInColumns(
-  count: Int,
-  wideColumns: Float,
-  lengthOf: (Int) -> Int,
-  columnsOf: (Int) -> Int,
-): Int {
-  var longest = 0
-  for (line in 0 until count) longest = maxOf(longest, lengthOf(line))
-  for (line in 0 until count) {
-    if (lengthOf(line) * wideColumns > longest) longest = maxOf(longest, columnsOf(line))
-  }
-  return longest
-}

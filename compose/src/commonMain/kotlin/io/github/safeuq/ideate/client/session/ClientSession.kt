@@ -6972,6 +6972,7 @@ class ClientSession(
         canUndo = session?.canUndo == true,
         canRedo = session?.canRedo == true,
         annotations = resolveAnnotations(documentId, text, scheme),
+        change = session?.change,
       )
     // Debug aid: CLIENT_HIGHLIGHT_DUMP=<file> writes every highlight with its keys and covered
     // text.

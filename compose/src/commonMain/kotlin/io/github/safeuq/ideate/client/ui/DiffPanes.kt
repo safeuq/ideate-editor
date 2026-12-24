@@ -40,6 +40,7 @@ import io.github.safeuq.ideate.client.session.DiffChange
 import io.github.safeuq.ideate.client.session.DiffMarks
 import io.github.safeuq.ideate.client.session.DiffSide
 import io.github.safeuq.ideate.client.session.DiffTab
+import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -93,7 +94,7 @@ fun DiffPanes(
   var focusedSide by remember(sideKeys.size) { mutableIntStateOf(sideKeys.lastIndex) }
   val files = diff.sides.map { fileOf(it, state) }
   val texts = files.map { it?.text.orEmpty() }
-  val lineStarts = remember(texts) { texts.map(::lineStartsOf) }
+  val lineStarts = remember(texts) { texts.map { DocumentLines.of(it).starts } }
   val blocks =
     remember(diff.changes, diff.unifiedLineNumbers, diff.folding, lineStarts) {
       val lineCounts = lineStarts.map { it.size }

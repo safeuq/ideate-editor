@@ -128,6 +128,7 @@ import io.github.safeuq.ideate.client.session.BreakpointSpot
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
+import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorFont
@@ -166,8 +167,6 @@ import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.session.Whitespaces
 import io.github.safeuq.ideate.client.session.copiedRanges
 import io.github.safeuq.ideate.client.session.copiedText
-import io.github.safeuq.ideate.client.session.isWide
-import io.github.safeuq.ideate.client.session.longestInColumns
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
@@ -212,26 +211,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * shows.
  */
 private const val TOOLTIP_DELAY_MS = 500L
-
-/** Where each line starts; line i is text[starts[i] until end(i)], without its line break. */
-internal fun lineStartsOf(text: String): IntArray = buildList {
-  add(0)
-  text.forEachIndexed { index, character -> if (character == '\n') add(index + 1) }
-}
-  .toIntArray()
-
-private class Lines(val text: String) {
-  val starts: IntArray = lineStartsOf(text)
-  val count
-    get() = starts.size
-
-  fun end(line: Int) = if (line + 1 < starts.size) starts[line + 1] - 1 else text.length
-
-  fun lineOf(offset: Int): Int =
-    starts.binarySearch(offset).let { if (it >= 0) it else -it - 2 }.coerceIn(0, count - 1)
-
-  fun text(line: Int) = text.substring(starts[line], end(line))
-}
 
 /** Editor geometry in px, following IntelliJ's `EditorView` and `EditorGutterLayout` (New UI). */
 private class EditorMetrics(
@@ -626,7 +605,11 @@ fun EditorView(
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer(cacheSize = 512)
-  val lines = remember(file.text) { Lines(file.text) }
+  val lastLines = remember(file.path) { arrayOfNulls<DocumentLines>(1) }
+  val lines =
+    remember(file.path, file.text) {
+      DocumentLines.of(file.text, lastLines[0], file.change).also { lastLines[0] = it }
+    }
   // Code folding (row 155 group D): the document's lines as visual rows. The list's items are
   // rows; a collapsed region's lines are one row.
   val folds =
@@ -792,8 +775,7 @@ fun EditorView(
         )
       }
     }
-  val longestLine =
-    remember(lines) { (0 until lines.count).maxOfOrNull { lines.end(it) - lines.starts[it] } ?: 0 }
+  val longestLine = remember(lines) { lines.longest(wideColumns = 1f) }
   // Measured texts by hint, kept while the fonts stay: a file has hundreds, and typing sends new
   // lists.
   val hintTexts =
@@ -919,6 +901,7 @@ fun EditorView(
             hintWidths,
             lastWraps[0],
             wideWidth,
+            file.change,
           )
         lastWraps[0] = wraps
         wraps.rows(lines.starts, folds)
@@ -1527,26 +1510,19 @@ fun EditorView(
   val longestWithValues =
     remember(metrics.charWidth, wideWidth, inlineValues, lines, if (isWrapped) visual else null) {
       val wideColumns = wideWidth.value / metrics.charWidth
-      fun lengthOfLine(line: Int) = lines.end(line) - lines.starts[line]
-      fun columnsOfLine(line: Int): Int {
-        val wide = (lines.starts[line] until lines.end(line)).count { isWide(file.text[it]) }
-        return lengthOfLine(line) + ceil(wide * (wideColumns - 1f)).toInt()
-      }
       val withValues =
         inlineValues
           .filterKeys { it < lines.count }
           .maxOfOrNull { (line, values) ->
             val texts = values.sumOf { inlineText(it).length + INLINE_VALUE_GAP }
-            if (!isWrapped) columnsOfLine(line) + texts
+            if (!isWrapped) lines.columns(line, wideColumns) + texts
             else {
               val row = visual.row(visual.lastRowOfLine(line))
               ceil((row.wrap?.indent ?: 0f) / metrics.charWidth).toInt() + row.length + texts
             }
           }
       // A wrapped line fits; only what stands after it can reach further.
-      val longest =
-        if (isWrapped) 0
-        else longestInColumns(lines.count, wideColumns, ::lengthOfLine, ::columnsOfLine)
+      val longest = if (isWrapped) 0 else lines.longest(wideColumns)
       maxOf(longest, withValues ?: 0)
     }
   // In px, what the hints add to the longest line. 0 or less: a longer line without hints
@@ -4277,7 +4253,7 @@ private fun DrawScope.drawRowBackgrounds(
 @Composable
 private fun EditorLine(
   line: Int,
-  lines: Lines,
+  lines: DocumentLines,
   highlights: List<Highlight>,
   guides: List<IndentGuide>,
   selectedGuideLevel: Int,
@@ -4985,7 +4961,10 @@ internal fun onExecutionLine(highlights: List<Highlight>): List<Highlight> = hig
  * Highlights per line, in layer order. ponytail: one pass over all highlights; fine for files of a
  * few thousand lines.
  */
-private fun bucketByLine(highlights: List<Highlight>, lines: Lines): Map<Int, List<Highlight>> {
+private fun bucketByLine(
+  highlights: List<Highlight>,
+  lines: DocumentLines,
+): Map<Int, List<Highlight>> {
   val result = HashMap<Int, MutableList<Highlight>>()
   for (highlight in highlights) {
     val lineRange =
@@ -5131,7 +5110,7 @@ private const val FRAGMENT_DELAY_MS = 300L
 @Composable
 private fun EditorFragment(
   file: EditorFile,
-  lines: Lines,
+  lines: DocumentLines,
   scheme: EditorScheme,
   metrics: EditorMetrics,
   columnsOf: (line: Int) -> RowColumns,

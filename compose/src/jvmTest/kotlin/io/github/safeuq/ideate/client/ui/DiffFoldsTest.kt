@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import io.github.safeuq.ideate.client.session.DiffChange
+import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.ui.DiffFolds.Description
@@ -43,7 +44,7 @@ class DiffFoldsTest {
   @Test
   fun aCollapsedPartIsOneRow() {
     val text = (0 until 45).joinToString("\n") { "line $it" }
-    val starts = lineStartsOf(text)
+    val starts = DocumentLines.of(text).starts
     val blocks = DiffFolds.blocks(changes, listOf(45, 47), contextRange = 4)
     val regions = DiffFolds.regions(blocks, side = 0, text, starts) { it == 0L }
     val visual = VisualLines(starts, text.length, regions)

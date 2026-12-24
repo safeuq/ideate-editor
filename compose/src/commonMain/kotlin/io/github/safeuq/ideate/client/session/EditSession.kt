@@ -292,6 +292,25 @@ class EditSession(
   var text = ""
     private set
 
+  /** How [text] came out of an earlier one, usually the last reported; null when unknown. */
+  var change: TextChange? = null
+    private set
+
+  /** [text] when [changed] was last told. */
+  private var reportedText: String? = null
+
+  private fun replaceText(offset: Int, end: Int, inserted: String) {
+    change =
+      if (text === reportedText) TextChange(text, offset, end - offset, inserted.length)
+      else change?.then(offset, end - offset, inserted.length)
+    text = text.replaceRange(offset, end, inserted)
+  }
+
+  private fun report(edits: List<TextEdit>) {
+    reportedText = text
+    changed(edits)
+  }
+
   /**
    * The carets by their place in the text, as `CaretModelImpl.getAllCarets` sorts them; never
    * empty.
@@ -720,7 +739,7 @@ class EditSession(
       )
     commands.finished(commandId)
     submit(RdApplyPatchRequest(patch), patch, before)
-    changed(emptyList())
+    report(emptyList())
   }
 
   /**
@@ -911,7 +930,7 @@ class EditSession(
       // The backend's caret move that put us out of step (a diff side's next difference) is
       // only applied here: count it, so the view centres it like any other backend move.
       if (caret != caretBefore) backendCaretMoves++
-      changed(edits)
+      report(edits)
     }
     recovering = false
     applied++
@@ -1202,7 +1221,7 @@ class EditSession(
       )
     commands.finished(commandId)
     submit(request(patch), patch, before, textEdits)
-    changed(textEdits)
+    report(textEdits)
     return true
   }
 
@@ -1228,7 +1247,7 @@ class EditSession(
           from.value + 1,
           VersionHashes.change(from.hash, offset, offset, text.length, removed, inserted),
         )
-      text = text.replaceRange(offset, offset + removed.length, inserted)
+      replaceText(offset, offset + removed.length, inserted)
       documentVersion = to
       RdDocumentChange(
         offset,
@@ -1396,7 +1415,7 @@ class EditSession(
     val oldest = pending.firstOrNull() ?: return
     // Tell the highlight bookkeeping how the text moves back, newest edit first.
     for (request in pending.reversed()) for (edit in request.edits.reversed()) {
-      changed(listOf(TextEdit(edit.offset, edit.insertedLength, edit.removedLength)))
+      report(listOf(TextEdit(edit.offset, edit.insertedLength, edit.removedLength)))
     }
     restore(oldest.undoState)
   }
@@ -1414,7 +1433,7 @@ class EditSession(
     // Compared before the listeners hear of it: one of them puts a saved caret back
     // (ClientSession.restoreCaret → moveCaret), which moves our editor version one step on.
     val matches = versionsMatch(patch.updatedItemVersions, "updated")
-    changed(edits)
+    report(edits)
     return matches
   }
 
@@ -1447,6 +1466,7 @@ class EditSession(
         if (item.documentId == identity.documentId) {
           val oldLength = text.length
           text = item.text
+          change = null
           documentVersion = item.newVersion
           uniqueId = item.uniqueId
           return TextEdit(0, oldLength, text.length)
@@ -1454,7 +1474,7 @@ class EditSession(
       is RdDocumentChange ->
         if (item.documentId == identity.documentId) {
           val end = (item.offset + item.oldText.length).coerceAtMost(text.length)
-          text = text.replaceRange(item.offset, end, item.newText)
+          replaceText(item.offset, end, item.newText)
           documentVersion = item.newVersion
           return TextEdit(
             item.offset,
@@ -1541,6 +1561,7 @@ class EditSession(
 
   private fun restore(snapshot: Snapshot) {
     text = snapshot.text
+    change = null
     documentVersion = snapshot.version
     carets = snapshot.carets
     primaryCaret = snapshot.primaryCaret

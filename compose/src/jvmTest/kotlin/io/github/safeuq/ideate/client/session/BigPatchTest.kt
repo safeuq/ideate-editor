@@ -14,6 +14,7 @@ import com.jetbrains.rd.ide.model.RdTextModificationKind
 import com.jetbrains.rd.ide.model.TextControlLocation
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 /** A backend patch with many changes (Reformat Code) is reported once, with all of them. */
 class BigPatchTest {
@@ -90,5 +91,35 @@ class BigPatchTest {
     reports.clear()
     session.recovered(twoChanges)
     assertEquals(listOf("a = 1;" to twoEdits), reports)
+  }
+
+  /**
+   * The view reads only the lines [EditSession.change] names, so it must lead from the text of the
+   * last report to the new one, also over several changes in one patch.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/640
+   */
+  @Test
+  fun theChangeLeadsFromTheReportedTextToTheNewOne() {
+    val text = "a  b\nc  d\ne  f"
+    open(text)
+    session.backendPatch(patch(change(11, 14, 1), change(1, 13, 2)))
+    assertEquals("a b\nc  d\ne f", session.text)
+    val change = requireNotNull(session.change)
+    assertSame(text, change.before)
+    val inserted = session.text.substring(change.start, change.start + change.insertedLength)
+    assertEquals(
+      session.text,
+      text.replaceRange(change.start, change.start + change.removedLength, inserted),
+    )
+    assertEquals(1, change.start)
+    val reported = session.text
+    session.backendPatch(patch(change(5, 12, 3)))
+    assertSame(reported, session.change?.before)
+    // A whole new text: nothing is known.
+    session.backendPatch(
+      patch(RdResetDocumentChange("new", documentId, version(9), RdDocumentVersion(-1, 0), "")),
+    )
+    assertEquals(null, session.change)
   }
 }
