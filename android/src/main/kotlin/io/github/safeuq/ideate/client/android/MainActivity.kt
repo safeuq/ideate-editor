@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
   private var editorCovers by mutableStateOf(false)
   private val termuxPermission =
     registerForActivityResult(ActivityResultContracts.RequestPermission()) { controller.refresh() }
+  private val askTermuxPermission = { termuxPermission.launch(AndroidTermux.PERMISSION) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     edgeToEdge(DarkBars.ofConnectionsWindow())
@@ -181,75 +182,87 @@ class MainActivity : ComponentActivity() {
     val fonts = AndroidResources.fonts(this)
     val icons =
       AndroidResources.SvgIcons(AndroidResources.iconJar(this), resources.displayMetrics.density)
-    val termux = AndroidTermux(this) { termuxPermission.launch(AndroidTermux.PERMISSION) }
-    val termuxSsh = AndroidOpenSshFiles(termux)
-    // The same preference files and keys as before the connect screen moved to shared code, so
-    // history survives updates.
-    controller =
-      ConnectController(
-        history = ConnectionHistory(preferenceText("connection-history", "entries")),
-        lastLink = preferenceText("connection", "joinLink"),
-        lastFile = preferenceText("connection", "openFile"),
-        openEditors =
-          OpenEditors(
-            preferenceText("connection", "openEditors"),
-            JetBrainsWorkspace(emptyList(), filesDir.resolve("jetbrains")),
-            uiChoices = preferenceText("connection", "uiChoices"),
-          ),
-        termux = termux,
-        savedSession = preferenceText("connection", "savedSession"),
-        exitChoices = preferenceText("connection", "exitChoices"),
-        storedLostEdits = PrivateText(noBackupFilesDir.resolve("lost-edits.json")),
-        storedKeptEdits = KeptEdits(noBackupFilesDir.resolve("unconfirmed")),
-        ssh =
-          SshSetup(
-            hosts = preferenceText("ssh", "hosts"),
-            knownHosts = preferenceText("ssh", "known_hosts"),
-            hiddenProjects = preferenceText("ssh", "hiddenProjects"),
-            secrets = AndroidSecretStore(this),
-            // Termux's ~/.ssh, offered while Termux is installed and has the permission.
-            openSsh = { if (termux.isInstalled && termux.hasPermission) termuxSsh else null },
-            openSshLabel = IdeateBundle.message("ssh.openssh.termux.folder"),
-            openSshFolder = IdeateBundle.message("ssh.openssh.termux.folder"),
-            openSshMakeKeyAdvice = IdeateBundle.message("ssh.openssh.termux.make.key"),
-            openSshIsDefault = true,
-            // Extra trust only: a Termux failure here must not stop hosts that don't use ~/.ssh.
-            alsoKnownHosts = {
-              if (termux.isInstalled && termux.hasPermission) {
-                runCatching { termuxSsh.knownHosts() }
-                  .onFailure { failure ->
-                    println("Termux known_hosts not read: ${failure.message}")
-                  }
-                  .getOrNull()
-              } else null
-            },
-            remoteHostFor = RemoteHosts::forSession,
-            deviceName = android.os.Build.MODEL,
-          ),
-      )
-    openIntent(intent)
+    // A project's window that stayed open has kept the session (issue 794).
+    val kept = IdeateProcess.controller
+    var editorIsOpen = kept?.session != null && IdeateProcess.editorIsOpen
+    controller = kept ?: newController()
+    IdeateProcess.opened(this)
+    // One that comes back still has its first intent, whose link is connected already.
+    if (kept == null || savedInstanceState == null) openIntent(intent)
 
     IdeateProcess.controller = controller
     IdeateProcess.connections = openIntent
+    IdeateProcess.askTermuxPermission = askTermuxPermission
     IdeateProcess.fonts = fonts
     IdeateProcess.icons = icons
     IdeateProcess.windowBounds = WindowBoundsStore(preferenceText("connection", "windowBounds"))
     // The editor window was open when Android ended the process: it opens again at once with its
     // saved screen, and this window shows nothing until it covers it.
-    val restored = restoresSavedScreen(intent, controller)
+    val restored = kept == null && restoresSavedScreen(intent, controller)
 
     setContent {
       // A session shows in the editor window (EditorActivity); this one stays the connections
       // window.
       val connected = controller.session != null
       LaunchedEffect(connected) {
-        if (connected) EditorActivity.start(this@MainActivity, controller.openedAs())
+        if (connected && !editorIsOpen)
+          EditorActivity.start(this@MainActivity, controller.openedAs())
+        editorIsOpen = false
       }
       IdeateWindow(fonts, icons, DarkBars::ofConnectionsWindow) {
         if (!(restored && connected && !editorCovers))
           ConnectApp(controller, fonts, Modifier.windowInsetsPadding(appInsets()))
       }
     }
+  }
+
+  /** It outlives this window, so nothing in it may hold the activity. */
+  private fun newController(): ConnectController {
+    val termux = AndroidTermux(applicationContext) { IdeateProcess.askTermuxPermission?.invoke() }
+    val termuxSsh = AndroidOpenSshFiles(termux)
+    // The same preference files and keys as before the connect screen moved to shared code, so
+    // history survives updates.
+    return ConnectController(
+      history = ConnectionHistory(preferenceText("connection-history", "entries")),
+      lastLink = preferenceText("connection", "joinLink"),
+      lastFile = preferenceText("connection", "openFile"),
+      openEditors =
+        OpenEditors(
+          preferenceText("connection", "openEditors"),
+          JetBrainsWorkspace(emptyList(), filesDir.resolve("jetbrains")),
+          uiChoices = preferenceText("connection", "uiChoices"),
+        ),
+      termux = termux,
+      savedSession = preferenceText("connection", "savedSession"),
+      exitChoices = preferenceText("connection", "exitChoices"),
+      storedLostEdits = PrivateText(noBackupFilesDir.resolve("lost-edits.json")),
+      storedKeptEdits = KeptEdits(noBackupFilesDir.resolve("unconfirmed")),
+      ssh =
+        SshSetup(
+          hosts = preferenceText("ssh", "hosts"),
+          knownHosts = preferenceText("ssh", "known_hosts"),
+          hiddenProjects = preferenceText("ssh", "hiddenProjects"),
+          secrets = AndroidSecretStore(this),
+          // Termux's ~/.ssh, offered while Termux is installed and has the permission.
+          openSsh = { if (termux.isInstalled && termux.hasPermission) termuxSsh else null },
+          openSshLabel = IdeateBundle.message("ssh.openssh.termux.folder"),
+          openSshFolder = IdeateBundle.message("ssh.openssh.termux.folder"),
+          openSshMakeKeyAdvice = IdeateBundle.message("ssh.openssh.termux.make.key"),
+          openSshIsDefault = true,
+          // Extra trust only: a Termux failure here must not stop hosts that don't use ~/.ssh.
+          alsoKnownHosts = {
+            if (termux.isInstalled && termux.hasPermission) {
+              runCatching { termuxSsh.knownHosts() }
+                .onFailure { failure ->
+                  println("Termux known_hosts not read: ${failure.message}")
+                }
+                .getOrNull()
+            } else null
+          },
+          remoteHostFor = RemoteHosts::forSession,
+          deviceName = android.os.Build.MODEL,
+        ),
+    )
   }
 
   // A link sent while this window is on top (or brought forward by an intent flag).
@@ -271,25 +284,26 @@ class MainActivity : ComponentActivity() {
     super.onStop()
   }
 
-  // Closing the connections window ends the session, as quitting the desktop app does.
+  // The session goes on while a project's window is open.
   override fun onDestroy() {
     // A second window closed at once in onCreate has no controller.
     if (!::controller.isInitialized) return super.onDestroy()
-    controller.close()
-    if (IdeateProcess.controller === controller) IdeateProcess.controller = null
     if (IdeateProcess.connections === openIntent) IdeateProcess.connections = null
+    if (IdeateProcess.askTermuxPermission === askTermuxPermission)
+      IdeateProcess.askTermuxPermission = null
+    IdeateProcess.destroyed(this)
     super.onDestroy()
   }
 
   /** [file] `ideate` is in Android's backups (res/xml/data_extraction_rules.xml), others aren't. */
-  private fun preferenceText(file: String, key: String) =
-    object : StoredText {
-      private val preferences = getSharedPreferences(file, Context.MODE_PRIVATE)
-
+  private fun preferenceText(file: String, key: String): StoredText {
+    val preferences = getSharedPreferences(file, Context.MODE_PRIVATE)
+    return object : StoredText {
       override fun read(): String? = preferences.getString(key, null)
 
       override fun write(text: String) = preferences.edit { putString(key, text) }
     }
+  }
 }
 
 /**

@@ -57,11 +57,33 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * What [MainActivity] and [EditorActivity] share, since the session outlives neither's screen:
- * [MainActivity] makes the controller and closes it when it is destroyed.
+ * What [MainActivity] and [EditorActivity] share. The controller, and with it the session, belongs
+ * to both: [MainActivity] makes it when there is none, and it is closed once the last window that
+ * uses it has gone (issue 794).
  */
 internal object IdeateProcess {
   var controller: ConnectController? = null
+
+  /** The windows that use [controller]. */
+  private val windows = mutableSetOf<Activity>()
+
+  /** A project's window is open. */
+  val editorIsOpen
+    get() = windows.any { it is EditorActivity && !it.isFinishing }
+
+  fun opened(window: Activity) {
+    windows += window
+  }
+
+  /** Not when Android takes [window] away for a while, e.g. for a new font size: it comes back. */
+  fun destroyed(window: Activity) {
+    if (!windows.remove(window) || windows.isNotEmpty() || !window.isFinishing) return
+    controller?.close()
+    controller = null
+  }
+
+  /** The live connections window's question for Termux's permission. */
+  var askTermuxPermission: (() -> Unit)? = null
   var fonts: ClientFonts? = null
   var icons: AndroidResources.SvgIcons? = null
   var windowBounds: WindowBoundsStore? = null
@@ -116,6 +138,7 @@ class EditorActivity : ComponentActivity() {
       finish()
       return
     }
+    IdeateProcess.opened(this)
     place = IdeateProcess.windowBounds?.let { AndroidWindowPlace(it, controller.openedAs()) }
     // A move without a resize is no configuration change, but the window is laid out again.
     val view = window.decorView
@@ -126,7 +149,14 @@ class EditorActivity : ComponentActivity() {
     setContent {
       val session = controller.session
       SideEffect { if (session != null) shown = session }
-      LaunchedEffect(session == null) { if (session == null) finish() }
+      LaunchedEffect(session == null) {
+        if (session != null) return@LaunchedEffect
+        // The connect screen says why the session ended (deviation D15, docs/deviations.md).
+        // Not in one task with it: there it is below and comes back by itself.
+        if (IdeateProcess.connections == null && isTaskRoot)
+          startActivity(Intent(this@EditorActivity, MainActivity::class.java))
+        finish()
+      }
       if (session != null)
         IdeateWindow(fonts, checkNotNull(IdeateProcess.icons), DarkBars::ofEditorWindow) {
           EditorApp(controller, session, fonts, Modifier.windowInsetsPadding(appInsets()))
@@ -152,6 +182,7 @@ class EditorActivity : ComponentActivity() {
   override fun onDestroy() {
     val controller = IdeateProcess.controller
     if (isFinishing && !redirected && controller?.session != null) controller.leave()
+    IdeateProcess.destroyed(this)
     super.onDestroy()
   }
 

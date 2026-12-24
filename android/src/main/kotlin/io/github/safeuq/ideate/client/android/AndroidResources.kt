@@ -49,11 +49,16 @@ object AndroidResources {
    * [IconJar] needs a file; the jar asset (all of the client's SVGs) is copied out on every start,
    * so an app update brings new icons.
    */
-  fun iconJar(context: Context): IconJar {
-    val file = File(context.noBackupFilesDir, "icons.jar")
-    context.assets.open(file.name).use { input -> file.outputStream().use { input.copyTo(it) } }
-    return IconJar(file)
-  }
+  /** Once per process: a project's window may still read the file when the next one opens. */
+  fun iconJar(context: Context): IconJar =
+    iconJar
+      ?: run {
+        val file = File(context.noBackupFilesDir, "icons.jar")
+        context.assets.open(file.name).use { input -> file.outputStream().use { input.copyTo(it) } }
+        IconJar(file).also { iconJar = it }
+      }
+
+  private var iconJar: IconJar? = null
 
   /** Icons from [IconJar], drawn once into a bitmap at the screen's density with AndroidSVG. */
   class SvgIcons(private val jar: IconJar, private val density: Float) : IconProvider {

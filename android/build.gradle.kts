@@ -302,6 +302,9 @@ android {
 
   // Robolectric reads the merged manifest and resources (android/src/test).
   testOptions.unitTests.isIncludeAndroidResources = true
+  // A process for each class: in a shared one the second class whose Compose content asks for the
+  // focus never gets it, and IdeateProcess's state would stay from the class before.
+  testOptions.unitTests.all { it.setForkEvery(1) }
 
   packaging {
     resources.excludes +=

@@ -488,3 +488,26 @@ A start that finds kept edits of an SSH host or This device shows no message any
 ## Addendum (2026-12-24 20:27 IST): no "Changes Lost" any more (issue 727)
 
 What could not go back opens the merge window after the connection (D71). The connect page keeps its line, whose dialog shows the typed text to copy or discard.
+
+## Addendum (2026-12-25, 02:48 IST): the session belongs to all of Ideate's windows (issue 794)
+
+In a free window (tablet, DeX) the connections window and the project are two windows. `MainActivity` made the
+`ConnectController` and closed it in its `onDestroy`, so closing the connections window ended the session of the open
+project: its window stayed, but no key did anything and nothing said why.
+
+`IdeateProcess` holds the controller now and knows the windows that use it:
+
+| What happens | The session |
+|---|---|
+| the connections window is closed, a project is open | goes on |
+| the connections window is opened again | goes on; the window has the same connections, no second project window opens |
+| the last window is closed | ends; the backend is told |
+| Android takes a window away for a while (a new font size, short of memory) | goes on; the window finds it again |
+| the session ends by itself or by Back, and only the project's window is open | the connections window opens and says so (D15) |
+
+- A window that Android brings back still has its first join link; it isn't connected a second time.
+- What the controller keeps comes from the application, not from the activity. Only the question for Termux's permission
+  needs a window: `IdeateProcess.askTermuxPermission`.
+- Rotation and resizing never took the windows away (`configChanges` in the manifest).
+- Tests: `SessionWindowsTest`. Each Android test class has a process of its own now (`forkEvery`): in a shared one the
+  second class whose content asks for the focus never got it.
