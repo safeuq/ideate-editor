@@ -578,3 +578,17 @@ backend): 32 presses, one refused, each ran exactly once, and all 64 letters wer
 they were typed.
 
 The wait of up to 3 s for the first answer (D31) is unchanged.
+
+## Addendum 2026-12-24 20:40 IST: a success answer doesn't say that the action ran (`#734`)
+
+| | What it says when the backend refuses, e.g. Debug while its editor component isn't showing |
+|---|---|
+| Backend's log | `WARN ActionManagerImpl - Action is not performed because target component is not showing: action=Debug` |
+| Answer | an ordinary `RdSuccessResponse` |
+| Ideate's log, before | `Debug ran` |
+| Ideate's log, now | `Debug answered` |
+
+`ActionManagerImpl.performWithActionCallbacks` returns `AnActionResult.ignored(…)`, and the backend's
+`BackendCallActionRequestProcessor` drops it (263.7307.200). So no client can know, and Ideate shows nothing, as
+JetBrains Client does (read in `FrontendAsyncActionHost`, not tried). When an action does nothing, look into the
+backend's log. Older notes in these docs still quote `… ran`.

@@ -216,7 +216,8 @@ internal class ActionMenus(
   fun response(response: RdResponse): Boolean {
     val run = running.remove(response.requestId) ?: return false
     if (response is RdSuccessResponse) {
-      log("${run.actionId} ran")
+      // Not "ran": the backend answers the same when it refuses to run the action (issue 734).
+      log("${run.actionId} answered")
       response.patch?.takeIf { it.changes.isNotEmpty() }?.let(applyPatch)
     } else log("${run.actionId} did not run: $response")
     run.done()

@@ -76,11 +76,11 @@ class ShortcutAfterTypingLiveTest {
     assertEquals(emptyList(), lost)
   }
 
-  /** How often the backend answered that the action ran, since the last press. */
+  /** How often the backend answered the action, since the last press. */
   private fun runs(session: ClientSession) =
     session.logLines.value
       .takeLastWhile { line -> "ReformatCode at offset" !in line }
-      .count { line -> line.endsWith(" ReformatCode ran") }
+      .count { line -> line.endsWith(" ReformatCode answered") }
 
   private companion object {
     const val ROUNDS = 8
