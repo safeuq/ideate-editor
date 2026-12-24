@@ -561,3 +561,12 @@ missing. Ideate then used the state the action was registered with, which is ena
   requests that weren't needed.
 - **JetBrains Client** doesn't use the registered state either: `FrontendActionUpdateInterceptor.updateAction` logs
   a warning and returns `AnActionResult.IGNORED`. Why the backend leaves these two out was not found.
+
+## Addendum (2026-12-25, 00:02 IST): a context menu doesn't wait for the late states (issue 776)
+
+- **Context menus** open as soon as all groups are in, as before the fix. The states asked for by id come after that: a
+  row can turn grey while the menu is open (`ActionMenus.expand`, `beforeRest`).
+- **Toolbars, the main menu and the line numbers' menu** wait for the late states. A toolbar takes one answer
+  (`show(once = true)`), the main menu is loaded before it opens, and the line numbers' menu is put together from two answers.
+- **An open menu that is asked for again** after a choice (`KEEP_POPUP_ACTIONS`) waits too, so a grey row doesn't turn
+  live for a moment.

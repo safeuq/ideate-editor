@@ -521,7 +521,7 @@ class ClientSession(
       loadToolbar = { windowId, groupId, place, timestamps ->
         val serial = menuSerials.incrementAndGet()
         toolbarSerials[serial] = windowId
-        actionMenus?.show(serial, groupId, place, timestamps)
+        actionMenus?.show(serial, groupId, place, timestamps, once = true)
       },
       publish = { views -> mutableState.update { it.copy(backendViews = views) } },
       loadHeader = { windowId, kind, actions, timestamps ->
@@ -3573,7 +3573,13 @@ class ClientSession(
   fun refreshChangesToolbar() = onRd {
     val context = changesContext() ?: return@onRd
     changesToolbarSerial = menuSerials.incrementAndGet()
-    actionMenus?.show(changesToolbarSerial, CHANGES_TOOLBAR_GROUP, CHANGES_TOOLBAR_PLACE, context)
+    actionMenus?.show(
+      changesToolbarSerial,
+      CHANGES_TOOLBAR_GROUP,
+      CHANGES_TOOLBAR_PLACE,
+      context,
+      once = true,
+    )
   }
 
   /**

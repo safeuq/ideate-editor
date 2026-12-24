@@ -83,12 +83,25 @@ internal class ActionMenus(
    * Asks for [groupId]'s items in [place] and publishes them as menu number [serial]. The backend
    * fills a submenu (or an inline group of one) only when asked for that group, as JetBrains Client
    * asks when the submenu opens; Ideate's menu needs them up front, so each visible submenu is
-   * asked for too, and the menu is published when the last answer is in.
+   * asked for too, and the menu is published when the last answer is in. States asked for by id
+   * come after that and change the open menu's rows; [once]: publish only with them, for a toolbar.
    */
-  fun show(serial: Int, groupId: String, place: String, timestamps: ActionTimestampSetModel) {
+  fun show(
+    serial: Int,
+    groupId: String,
+    place: String,
+    timestamps: ActionTimestampSetModel,
+    once: Boolean = false,
+  ) {
     // An item of KEEP_POPUP_ACTIONS leaves the menu open: once it ran, the same menu is asked for
     // again and published under the same serial, so its rows change in place.
-    expand(groupId, place, timestamps, reshow = { show(serial, groupId, place, timestamps) }) {
+    expand(
+      groupId,
+      place,
+      timestamps,
+      reshow = { show(serial, groupId, place, timestamps, once = true) },
+      beforeRest = { entries: List<MenuEntry> -> publish(serial, entries) }.takeUnless { once },
+    ) {
       publish(serial, it)
     }
   }
@@ -100,7 +113,8 @@ internal class ActionMenus(
    * presentation the menu showed (the main menu runs it with the context at the click).
    * [shownActions]: items of [UNSHOWN_ACTIONS] left enabled here ([MAIN_MENU_SHOWN_ACTIONS]).
    * [firstAnswer]: [groupId]'s items when the backend already sent them, so only submenus are asked
-   * for.
+   * for. [beforeRest]: gets the items before the missing states are asked for by id, so that a menu
+   * doesn't wait for them; without missing states only [result] is called.
    */
   fun expand(
     groupId: String,
@@ -112,6 +126,7 @@ internal class ActionMenus(
     shownActions: Set<String> = emptySet(),
     reshow: (() -> Unit)? = null,
     firstAnswer: AsyncActionGroupExpandResponse? = null,
+    beforeRest: ((List<MenuEntry>) -> Unit)? = null,
     result: (List<MenuEntry>) -> Unit,
   ) {
     val menu =
@@ -126,11 +141,13 @@ internal class ActionMenus(
     val requested = mutableSetOf<String>()
     var pending = 0
     var askedForRest = false
+    fun entries() = tidy(menu.entries(groupId.removePrefix(COMPOSITE), inUnshownGroup = false))
     fun finishIfDone() {
       if (pending != 0) return
       val rest = menu.unanswered(groupId.removePrefix(COMPOSITE)).distinct()
       if (rest.isNotEmpty() && !askedForRest) {
         askedForRest = true
+        beforeRest?.invoke(entries())
         return updateAll(rest, place, timestamps, uiKind = uiKind) { answers ->
           menu.presentations += answers
           finishIfDone()
@@ -140,7 +157,7 @@ internal class ActionMenus(
       log("Menu $groupId: ${requested.size} requests, $milliseconds ms")
       // Debug aid: CLIENT_MENU_DUMP=1 logs each item's action id, text and flags.
       if (System.getenv("CLIENT_MENU_DUMP") != null) menu.dump()
-      result(tidy(menu.entries(groupId.removePrefix(COMPOSITE), inUnshownGroup = false)))
+      result(entries())
     }
     lateinit var expand: (String) -> Unit
     fun received(response: AsyncActionGroupExpandResponse) {
@@ -218,7 +235,15 @@ internal class ActionMenus(
     timestamps: ActionTimestampSetModel,
     response: AsyncActionGroupExpandResponse,
   ) {
-    expand(groupId, place, timestamps, firstAnswer = response) { publish(serial, it) }
+    val publish = { entries: List<MenuEntry> -> publish(serial, entries) }
+    expand(
+      groupId,
+      place,
+      timestamps,
+      firstAnswer = response,
+      beforeRest = publish,
+      result = publish,
+    )
   }
 
   /** The backend's answer to a chosen item; false when it isn't one. */

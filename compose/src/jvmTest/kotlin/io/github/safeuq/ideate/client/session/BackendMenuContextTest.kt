@@ -26,6 +26,7 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.addToolWindow
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.SubMenu
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -157,27 +158,7 @@ class BackendMenuContextTest {
     val asked = CopyOnWriteArrayList<String>()
     fakeBackend.backend { protocol ->
       protocol.addSolution(1, "/home/demo")
-      protocol.asyncActionsModel.expandGroup.set { request ->
-        val throwException =
-          ActionModel(
-            state(0x3),
-            emptyList(),
-            OwnerAccessRequirementsModel(),
-            ActionBehaviourSpecificationModel.BackendOnly,
-            false,
-            false,
-            false,
-            "Debugger.ThrowException",
-          )
-        AsyncActionGroupExpandResponse(
-          emptyList(),
-          listOf(
-            GroupIdAndChildrenModel(request.actionId, listOf(group("Run", flags = 0x13))),
-            GroupIdAndChildrenModel("Run", listOf(throwException)),
-          ),
-          emptyList(),
-        )
-      }
+      protocol.asyncActionsModel.expandGroup.set { request -> withoutState(request.actionId) }
       protocol.asyncActionsModel.update.set { request ->
         asked += request.actionId
         state(0x2)
@@ -194,6 +175,70 @@ class BackendMenuContextTest {
     assertEquals(false, item.enabled)
     assertEquals(listOf("Debugger.ThrowException"), asked.distinct())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/776
+   *
+   * A context menu opens without waiting for the states asked for by id; its row turns grey when
+   * the answer comes.
+   */
+  @Test
+  fun aContextMenuDoesNotWaitForTheStatesAskedForById() {
+    val state = RdTask<PresentationModel?>()
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      protocol.asyncActionsModel.expandGroup.set { request -> withoutState(request.actionId) }
+      protocol.asyncActionsModel.update.set { _, _ -> state }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun isOn() =
+      session.state.value.contextMenu
+        ?.entries
+        ?.filterIsInstance<SubMenu>()
+        ?.single { it.label == "Run" }
+        ?.entries
+        ?.filterIsInstance<MenuItem>()
+        ?.single()
+        ?.enabled
+    session.runConfigurationsMenu()
+    fakeBackend.settle()
+    assertEquals(true, isOn())
+    fakeBackend.backend {
+      state.set(PresentationModel(0x2, "Throw Exception", null, null, null, false))
+    }
+    fakeBackend.settle()
+    assertEquals(false, isOn())
+  }
+
+  /** [groupId] with the group Run, whose one item Throw Exception comes without a state. */
+  private fun withoutState(groupId: String) =
+    AsyncActionGroupExpandResponse(
+      emptyList(),
+      listOf(
+        GroupIdAndChildrenModel(
+          groupId.removePrefix("composite:"),
+          listOf(group("Run", flags = 0x13)),
+        ),
+        GroupIdAndChildrenModel(
+          "Run",
+          listOf(
+            ActionModel(
+              PresentationModel(0x3, "Throw Exception", null, null, null, false),
+              emptyList(),
+              OwnerAccessRequirementsModel(),
+              ActionBehaviourSpecificationModel.BackendOnly,
+              false,
+              false,
+              false,
+              "Debugger.ThrowException",
+            ),
+          ),
+        ),
+      ),
+      emptyList(),
+    )
 
   private fun group(id: String, flags: Int = 0x882) =
     GroupModel(

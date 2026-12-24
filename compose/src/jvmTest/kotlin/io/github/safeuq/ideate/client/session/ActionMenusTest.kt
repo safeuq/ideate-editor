@@ -153,7 +153,7 @@ class ActionMenusTest {
       "Vcs.Log.ContextMenu",
       ActionTimestampSetModel(emptyList()),
       AsyncActionGroupExpandResponse(
-        emptyList(),
+        listOf(ActionIdAndPresentationModel(saveAll.actionId, saveAll.presentation)),
         listOf(GroupIdAndChildrenModel("Vcs.Log.ContextMenu", listOf(saveAll))),
         emptyList(),
       ),
