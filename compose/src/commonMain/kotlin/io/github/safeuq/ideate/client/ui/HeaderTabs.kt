@@ -88,6 +88,8 @@ fun HeaderTab(
   cutsTitle: Boolean = true,
   /** Before the title (`ToolWindow.SHOW_CONTENT_ICON`). */
   icon: HeaderTabIcon? = null,
+  /** Shows the pin in place of the close button; [onClose] then takes the pin away. */
+  isPinned: Boolean = false,
 ) {
   val pill = RoundedCornerShape(Islands.headerTabRadius)
   val interaction = remember { MutableInteractionSource() }
@@ -156,7 +158,7 @@ fun HeaderTab(
       )
       if (onClose != null) {
         Spacer(Modifier.width(Islands.headerTabCloseGap - 2.dp))
-        TabCloseButton(title, onClose)
+        TabCloseButton(title, isPinned, onClose)
       }
     }
   }
@@ -243,9 +245,14 @@ class HeaderTabList(
   val icons: List<HeaderTabIcon> = emptyList(),
   /** Closes these tabs, then selects the second argument, an index from before; null: as is. */
   val onClose: (List<Int>, Int?) -> Unit = { _, _ -> },
+  val pinned: List<Boolean> = emptyList(),
+  /** Pins (true) or unpins a tab; null: these tabs have no pin. */
+  val onPin: ((Int, Boolean) -> Unit)? = null,
   val onSelect: (Int) -> Unit,
 ) {
   fun isCloseable(index: Int) = closeable.getOrNull(index) == true
+
+  fun isPinned(index: Int) = pinned.getOrNull(index) == true
 }
 
 /** A run's tab icon: its configuration's, with the green dot while the program is [live]. */
@@ -318,7 +325,13 @@ fun HeaderTabs(
           isSelected = index == tabs.selected,
           isActive = isActive,
           onSelect = { tabs.onSelect(index) },
-          onClose = if (tabs.isCloseable(index)) ({ tabs.onClose(listOf(index), null) }) else null,
+          onClose =
+            when {
+              !tabs.isCloseable(index) -> null
+              tabs.isPinned(index) -> ({ tabs.onPin?.invoke(index, false) })
+              else -> ({ tabs.onClose(listOf(index), null) })
+            },
+          isPinned = tabs.isPinned(index),
           icon = tabs.icons.getOrNull(index),
         )
       }
@@ -338,13 +351,11 @@ internal fun TabListPopup(
     TerminalTabList(names, selected, onSelect = onSelect, onClose = onClose)
   }
 
-/**
- * The menu of tab [index], as `ToolWindowContentUi.initContentActionGroup`, without Pin Tab
- * (docs/deviations.md, D90).
- */
+/** The menu of tab [index], as `ToolWindowContentUi.initContentActionGroup`. */
 internal fun headerTabMenu(tabs: HeaderTabList, index: Int, showList: () -> Unit) =
   closeTabItems(tabs, index) +
     MenuSeparator +
+    pinTabItems(tabs, index) +
     selectTabItems(tabs.names.size, tabs.selected, tabs.onSelect, showList) +
     MenuSeparator
 
@@ -374,6 +385,25 @@ internal fun closeTabItems(tabs: HeaderTabList, index: Int): List<MenuEntry> {
       enabled = (closeable - index).isNotEmpty(),
       onClick = { tabs.onClose(closeable - index, index) },
     ),
+  )
+}
+
+/**
+ * Pin Tab, or Unpin Tab with a check mark, and a separator (`PinActiveTabAction.TW`). Closing asks
+ * only whether a tab can be closed, so the rows for that stay.
+ */
+private fun pinTabItems(tabs: HeaderTabList, index: Int): List<MenuEntry> {
+  val onPin = tabs.onPin ?: return emptyList()
+  val pinned = tabs.isPinned(index)
+  return listOf(
+    MenuItem(
+      if (pinned) IdeateBundle.message("action.unpin.tab")
+      else IdeateBundle.message("action.pin.tab"),
+      ActionMenus.shortcutText("PinActiveTab"),
+      checked = pinned,
+      onClick = { onPin(index, !pinned) },
+    ),
+    MenuSeparator,
   )
 }
 

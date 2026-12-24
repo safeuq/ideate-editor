@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -100,6 +101,88 @@ class HeaderTabMenuTest {
       ),
       done,
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/802
+   *
+   * Pin Tab stands between the close and the select rows. A pinned tab's row is Unpin Tab with a
+   * check mark, and it can be closed like any other: by Close Tab, Close All Tabs and, from another
+   * tab, Close Other Tabs.
+   */
+  @Test
+  fun `a pinned tab has Unpin Tab and can still be closed`() {
+    fun menu(index: Int) =
+      headerTabMenu(
+        HeaderTabList(
+          listOf("A", "B"),
+          0,
+          listOf(true, true),
+          onClose = { closed, kept -> done += "close $closed, select $kept" },
+          pinned = listOf(true, false),
+          onPin = { tab, pinned -> done += "pin $tab $pinned" },
+        ) {},
+        index,
+      ) {}
+    val labels = menu(0).shown()
+    assertEquals(
+      listOf("Close Other Tabs", "-", "Unpin Tab", "-", "Select Next Tab"),
+      labels.subList(2, 7),
+    )
+    assertEquals("Pin Tab", menu(1).shown()[4])
+    assertEquals(
+      listOf(true, false),
+      listOf(0, 1).map { (menu(it)[4] as MenuItem).checked },
+    )
+    menu(0).click("Unpin Tab")
+    menu(1).click("Pin Tab")
+    menu(0).click("Close Tab")
+    menu(0).click("Close All Tabs")
+    menu(1).click("Close Other Tabs")
+    assertEquals(
+      listOf(
+        "pin 0 false",
+        "pin 1 true",
+        "close [0], select null",
+        "close [0, 1], select null",
+        "close [0], select 1",
+      ),
+      done,
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/802
+   *
+   * A pinned tab shows a pin in place of its close button, and a click on it takes the pin away
+   * (`ContentTabLabel.CloseContentTabAction`). A pinned tab that can't be closed shows none.
+   */
+  @Test
+  fun `the pin stands in place of the close button`() {
+    val tabs =
+      HeaderTabList(
+        listOf("A", "B", "C"),
+        0,
+        listOf(true, true, false),
+        onClose = { closed, _ -> done += "close $closed" },
+        pinned = listOf(true, false, true),
+        onPin = { tab, pinned -> done += "pin $tab $pinned" },
+      ) {}
+    showUi(
+      600,
+      500,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          HeaderTabs(tabs, isActive = true, grouped = false)
+        }
+      },
+    ) {
+      onNodeWithContentDescription("Close A").assertDoesNotExist()
+      onNodeWithContentDescription("Unpin tab").performClick()
+      onNodeWithContentDescription("Close B").performClick()
+      waitForIdle()
+    }
+    assertEquals(listOf("pin 0 false", "close [1]"), done)
   }
 
   /**

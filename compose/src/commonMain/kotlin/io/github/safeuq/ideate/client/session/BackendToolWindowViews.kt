@@ -51,6 +51,11 @@ data class BackendToolWindowView(
    * (`BeToolWindow.canCloseContents`; false for Database, whose tree has no close button).
    */
   val closeable: List<Boolean> = emptyList(),
+  /**
+   * Per tab: whether it is pinned (`BeTab.isPinned`). The backend keeps a pinned tab: the next
+   * search in Find opens a new one (`UsageViewContentManagerImpl.addContent`).
+   */
+  val pinned: List<Boolean> = emptyList(),
   /** The selected tab's panel when the backend paints it (Run, Build): a `BeneluxView`. */
   val panel: LuxDialog? = null,
   /**
@@ -208,6 +213,11 @@ internal class BackendToolWindowViews(
       model.state.set(BeToolWindowState.Active)
       model.content.selectedIndex.advise(window.lifetime) { showTab(id) }
       model.content.tabs.advise(window.lifetime) { showTab(id) }
+      model.content.tabs.view(window.lifetime) { tabLifetime, _, tab ->
+        tab.isPinned.advise(tabLifetime) {
+          update(id) { copy(pinned = pinnedTabs(model.content.tabs)) }
+        }
+      }
       refreshHeader(id)
     }
   }
@@ -234,6 +244,16 @@ internal class BackendToolWindowViews(
   fun selectTab(windowId: String, index: Int) {
     models[windowId]?.content?.selectedIndex?.set(index)
   }
+
+  /**
+   * Pin Tab and Unpin Tab: tab [index] of [windowId], as `ContentImpl.setPinned`. What shows is the
+   * model's value, so a pin set or taken back by the backend shows too.
+   */
+  fun pinTab(windowId: String, index: Int, pinned: Boolean) {
+    models[windowId]?.content?.tabs?.getOrNull(index)?.isPinned?.set(pinned)
+  }
+
+  private fun pinnedTabs(tabs: List<BeTab>) = tabs.map { it.isPinned.valueOrNull == true }
 
   /**
    * The user closed the tabs [indices] of [windowId]: removed from `BeTabbedControl.tabs`, an rd
@@ -374,8 +394,11 @@ internal class BackendToolWindowViews(
     val selected = content.tabs.indexOf(tab).coerceAtLeast(0)
     val canClose = models[id]?.canCloseContents == true
     val closeable = content.tabs.map { it.isCloseable && canClose }
+    val pinned = pinnedTabs(content.tabs)
     if (tab != null && tab === window.tab) {
-      update(id) { copy(tabs = names, selectedTab = selected, closeable = closeable) }
+      update(id) {
+        copy(tabs = names, selectedTab = selected, closeable = closeable, pinned = pinned)
+      }
       return
     }
     window.tab = tab
@@ -384,7 +407,13 @@ internal class BackendToolWindowViews(
     window.tree = null
     window.host = null
     window.contentDataId = null
-    views[id] = BackendToolWindowView(tabs = names, selectedTab = selected, closeable = closeable)
+    views[id] =
+      BackendToolWindowView(
+        tabs = names,
+        selectedTab = selected,
+        closeable = closeable,
+        pinned = pinned,
+      )
     publish(views.toMap())
     tab ?: return
     // A new run can take over a finished run's tab, and the backend renames it (Main → Slow).

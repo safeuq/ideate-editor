@@ -1190,6 +1190,8 @@ fun ClientScreen(
                   onClose = { closed, selected ->
                     session.closeBackendTabs(window.id, closed, selected)
                   },
+                  pinned = view.pinned,
+                  onPin = { index, pinned -> session.pinBackendTab(window.id, index, pinned) },
                 ) {
                   session.selectBackendTab(window.id, it)
                 }
@@ -3120,14 +3122,22 @@ internal fun fileIconPath(state: SessionState, path: String) =
  */
 internal fun editorTabShowsClose(selected: Boolean, hovered: Boolean): Boolean = selected || hovered
 
-/** IntelliJ's tab close button: `closeSmall`, `closeSmallHovered` under the pointer. */
+/**
+ * IntelliJ's tab close button: `closeSmall`, `closeSmallHovered` under the pointer. On a tool
+ * window's pinned tab ([isPinned]) it is the pin, and a click takes the pin away
+ * (`ContentTabLabel.CloseContentTabAction`).
+ */
 @Composable
-internal fun TabCloseButton(fileName: String, onClose: () -> Unit) {
+internal fun TabCloseButton(fileName: String, isPinned: Boolean = false, onClose: () -> Unit) {
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
   val icon =
     LocalIcons.current.painter(
-      if (hovered) "expui/general/closeSmallHovered.svg" else "expui/general/closeSmall.svg",
+      when {
+        isPinned -> "expui/general/pin.svg"
+        hovered -> "expui/general/closeSmallHovered.svg"
+        else -> "expui/general/closeSmall.svg"
+      },
     ) ?: return
   Box(
     Modifier.size(20.dp)
@@ -3137,7 +3147,9 @@ internal fun TabCloseButton(fileName: String, onClose: () -> Unit) {
   ) {
     Image(
       icon,
-      contentDescription = IdeateBundle.message("editor.tabs.close.named", fileName),
+      contentDescription =
+        if (isPinned) IdeateBundle.message("action.unpin.tab.tooltip")
+        else IdeateBundle.message("editor.tabs.close.named", fileName),
       modifier = Modifier.size(16.dp),
     )
   }

@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeTab
+import com.jetbrains.ide.model.uiautomation.BeTabbedControl
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeToolWindowState
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -83,5 +84,59 @@ class BackendToolWindowTest {
     assertEquals("B B", close(listOf(0, 2, 3), shown = 3))
     assertEquals("BC C", close(listOf(0, 3), shown = 3, selected = 2))
     assertEquals("ABCD A", close(listOf(1), shown = 0))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/802
+   *
+   * The pin reaches the backend, and what shows is the backend's value: a pin it sets, or takes
+   * back, shows too. After a new search a pinned tab stays beside the new one
+   * (`UsageViewContentManagerImpl.addContent`); one that isn't pinned is replaced. A pinned tab can
+   * be closed.
+   */
+  @Test
+  fun aTabsPinIsTheBackends() {
+    lateinit var find: BeToolWindow
+    fakeBackend.backend { protocol ->
+      find = addToolWindow(protocol.addSolution(1, "/home/demo"), "Find")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun backend(change: BeTabbedControl.() -> Unit) {
+      fakeBackend.backend { find.content.change() }
+      fakeBackend.settle()
+    }
+    fun search(name: String) = backend {
+      val shown = selectedIndex.valueOrNull ?: 0
+      if (tabs.getOrNull(shown)?.isPinned?.valueOrNull == false) tabs.removeAt(shown)
+      tabs.add(BeTab(BeLabel(false).also { it.text.value = name }, BeLabel(false), true))
+      tabs.last().isPinned.set(false)
+      selectedIndex.set(tabs.size - 1)
+    }
+    fun shown() =
+      session.state.value.backendViews.getValue("Find").let { view ->
+        view.tabs.zip(view.pinned) { name, pinned -> if (pinned) "$name pinned" else name }
+      }
+    backend { tabs.clear() }
+    session.setBackendToolWindowsShown(setOf("Find"))
+    fakeBackend.settle()
+    search("A")
+    search("B")
+    assertEquals(listOf("B"), shown())
+    session.pinBackendTab("Find", 0, true)
+    fakeBackend.settle()
+    assertEquals(listOf("B pinned"), shown())
+    backend { assertEquals(true, tabs[0].isPinned.valueOrNull) }
+    search("C")
+    assertEquals(listOf("B pinned", "C"), shown())
+    backend {
+      tabs[0].isPinned.set(false)
+      tabs[1].isPinned.set(true)
+    }
+    assertEquals(listOf("B", "C pinned"), shown())
+    session.closeBackendTabs("Find", listOf(1), null)
+    fakeBackend.settle()
+    assertEquals(listOf("B"), shown())
   }
 }

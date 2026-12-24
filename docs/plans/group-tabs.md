@@ -122,3 +122,25 @@ In Ideate:
 
 Documentation's and Run's menus weren't measured. Tests: `HeaderTabMenuTest`, `TerminalTabMenuTest`,
 `BackendToolWindowTest`.
+
+## Addendum (2026-12-25, 04:22 IST): Pin Tab (issue 802)
+
+Pin Tab was left out because no way to tell the backend was known. There is one: `BeTab.isPinned`. Measured in JetBrains
+Client 263.7307.200 with its messages traced:
+
+| Step | What happens |
+|---|---|
+| Pin Tab on Find's tab | one property goes to the backend: `isPinned` = true on that tab |
+| the next search | opens a second tab, the pinned one stays (`UsageViewContentManagerImpl.addContent`) |
+| the next search, tab not pinned | takes the tab's place |
+| the pinned tab | a pin in place of the ✕, and the row "✓ Unpin Tab" |
+
+From the sources, not measured: Close Tab, Close All, Close Others and ⌘W ask only `isCloseable`, so a pinned tab closes like
+any other. A click on the pin takes the pin away (`ContentTabLabel.CloseContentTabAction`).
+
+In Ideate: `BackendToolWindowViews.pinTab` sets the property, `BackendToolWindowView.pinned` is what the model says,
+`pinTabItems` (`HeaderTabs.kt`) makes the row, and `TabCloseButton` draws the pin. Tests: `HeaderTabMenuTest`,
+`BackendToolWindowTest.aTabsPinIsTheBackends`.
+
+The windows whose tabs Ideate keeps itself (Problems, Structure, Documentation, Debug) have no such row
+(docs/deviations.md, D92; Debug: issue 817).

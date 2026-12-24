@@ -4521,6 +4521,10 @@ class ClientSession(
     backendViews.selectTab(windowId, index)
   }
 
+  fun pinBackendTab(windowId: String, index: Int, pinned: Boolean) = onRd {
+    backendViews.pinTab(windowId, index, pinned)
+  }
+
   fun closeBackendTabs(windowId: String, indices: List<Int>, selected: Int?) = onRd {
     backendViews.closeTabs(windowId, indices, selected)
   }
