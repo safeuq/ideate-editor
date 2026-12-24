@@ -310,12 +310,13 @@ private fun LuxDialogWindow(
       val luxDensity = luxDensity(LocalDensity.current).density
       val factor = luxDensity / LocalDensity.current.density
       val room = (maxWidth.value - 16f) / factor
-      val fit = dialogFit(room, dialog.width)
+      val least = leastFit(IdeScale.factor)
+      val fit = dialogFit(room, dialog.width, least)
       // Sideways while the dialog would be cut off on the screen's short side, so turning doesn't
       // change the answer. Example on a 393 dp wide phone: "Trust and Open Project" (637 dp, 478 dp
       // at the least scale) turns it; Rename (358 dp) doesn't.
       LocalLandscapeRequest.current(
-        !dialog.popup && clipped((screenShortSide.value - 16f) / factor, dialog.width),
+        !dialog.popup && clipped((screenShortSide.value - 16f) / factor, dialog.width, least),
       )
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
       Column(Modifier.width((min(dialog.width * fit, room) * factor).dp).dialogFrame()) {
@@ -346,15 +347,22 @@ private fun LuxDialogWindow(
 
 /**
  * The scale for a dialog [dialogWidth] dp wide in [room] dp: whole when it fits, shrunk to fit when
- * not, but never below [LEAST_FIT]; past that the content pans. Examples for a phone with 395 dp of
+ * not, but never below [least]; past that the content pans. Examples for a phone with 395 dp of
  * room: Rename (358 dp) 1, IntelliJ's alert (440 dp) 0.9, Refactoring's "Error" with a long jar
  * path (1920 dp, the whole screen the backend was told about) 0.75, so 1,440 dp to pan across.
  */
-internal fun dialogFit(room: Float, dialogWidth: Int): Float =
-  if (dialogWidth == 0) 1f else (room / dialogWidth).coerceIn(LEAST_FIT, 1f)
+internal fun dialogFit(room: Float, dialogWidth: Int, least: Float = LEAST_FIT): Float =
+  if (dialogWidth == 0) 1f else (room / dialogWidth).coerceIn(least, 1f)
 
-/** Whether a dialog [dialogWidth] dp wide is cut off in [room] dp even at [LEAST_FIT]. */
-internal fun clipped(room: Float, dialogWidth: Int): Boolean = dialogWidth * LEAST_FIT > room
+/** Whether a dialog [dialogWidth] dp wide is cut off in [room] dp even at [least]. */
+internal fun clipped(room: Float, dialogWidth: Int, least: Float): Boolean =
+  dialogWidth * least > room
+
+/**
+ * [LEAST_FIT] at Zoom IDE's [zoom]: the text is larger already, so it may shrink further and stay
+ * as readable, e.g. to 0.5 at 150 %.
+ */
+internal fun leastFit(zoom: Float): Float = LEAST_FIT / zoom.coerceAtLeast(1f)
 
 /** About 10 dp text from IntelliJ's 13: still readable. */
 internal const val LEAST_FIT = 0.75f

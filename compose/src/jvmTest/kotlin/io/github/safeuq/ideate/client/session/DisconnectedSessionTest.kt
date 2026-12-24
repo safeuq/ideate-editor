@@ -134,4 +134,20 @@ class DisconnectedSessionTest {
     fakeBackend.settle()
     assertEquals(emptyList(), unconfirmed)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/814
+   *
+   * A connection closed on purpose is no failure: the log says it closed, without a stack trace.
+   */
+  @Test
+  fun aCloseOnPurposeIsNotLoggedAsAFailure() {
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    fakeBackend.close()
+    // As BackendConnection.open's onLost when the wire ends.
+    session.fail(IllegalStateException("Connection closed"), connectionLost = true)
+    assertTrue(session.logLines.value.any { it.endsWith(" Connection closed") })
+    assertTrue(session.logLines.value.none { "FAILED" in it }, "${session.logLines.value}")
+  }
 }

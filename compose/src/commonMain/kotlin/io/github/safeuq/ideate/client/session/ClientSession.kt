@@ -9992,9 +9992,13 @@ class ClientSession(
     mutableLogLines.update { (it + line).takeLast(200) }
   }
 
-  private fun fail(failure: Throwable, connectionLost: Boolean = false) {
-    log("FAILED: $failure")
-    failure.printStackTrace()
+  internal fun fail(failure: Throwable, connectionLost: Boolean = false) {
+    // Without its lifetime the connection was closed on purpose.
+    if (connectionLost && !connection.lifetime.isAlive) log("Connection closed")
+    else {
+      log("FAILED: $failure")
+      failure.printStackTrace()
+    }
     mutableState.update {
       it.copy(
         failure = failure.toString(),

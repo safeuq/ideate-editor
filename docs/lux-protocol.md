@@ -891,3 +891,10 @@ keyboard opens only after a tap where the pointer is the text one, which is know
 the press. It also stays closed, once closed with Back, on a tap beside the text. One exception: a
 dialog that opens with a text field in focus (e.g. a new name) opens the keyboard by itself, as
 Ideate's own dialogs do. A tool window's panel never does.
+
+## Addendum 2026-12-25 04:18 IST: a zoomed dialog shrinks further (issue 814)
+
+The least scale of a dialog wider than the screen, 0.75, is meant for Zoom IDE at 100 %. At a larger zoom it is divided
+by the zoom (`leastFit`), so the text is never smaller than about 10 dp of the device, and never needlessly larger while
+the dialog is cut off. Example: Go to Line in a window 413 dp wide. At 150 % the window has 275 zoomed dp; at 0.75 the
+dialog didn't fit and lost its OK button, now it may shrink to 0.5. Below 100 % the least scale stays 0.75.

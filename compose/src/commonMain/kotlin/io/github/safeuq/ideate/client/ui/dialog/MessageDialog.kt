@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -83,8 +85,13 @@ fun MessageDialog(
       icons.painter(kind.iconPath)?.let { Image(it, null, Modifier.size(28.dp)) }
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText(title, style = fonts.h4())
-        BasicText(message, style = fonts.uiWrappedText())
-        // In a low window it gives way to the buttons.
+        // In a low window the message gives way to the buttons, or the details do.
+        BasicText(
+          message,
+          if (details != null) Modifier
+          else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+          style = fonts.uiWrappedText(),
+        )
         if (details != null) Box(Modifier.weight(1f, fill = false)) { details() }
         // 12 between the message and the check box: 8 from the column plus 4. Its 4 inset lies left
         // of the text (checkBoxLeftOffset), so that the box itself lines up with it.

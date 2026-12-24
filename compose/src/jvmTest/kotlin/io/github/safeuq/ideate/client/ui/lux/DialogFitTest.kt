@@ -24,6 +24,19 @@ class DialogFitTest {
     assertEquals(LEAST_FIT, dialogFit(395f, 1920))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/814
+   *
+   * Go to Line in a window 413 dp wide lost its OK button at 150 %: a zoomed dialog shrinks until
+   * its text is as small as without the zoom, not less.
+   */
+  @Test
+  fun aZoomedDialogShrinksFurther() {
+    val room = 413 / 1.5f - 16
+    assertEquals(room / 350, dialogFit(room, 350, leastFit(1.5f)))
+    assertEquals(LEAST_FIT, dialogFit(200f, 1920, leastFit(0.7f)))
+  }
+
   @Test
   fun keepsUnsizedDialogsWhole() {
     assertEquals(1f, dialogFit(395f, 0))

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
@@ -81,6 +82,30 @@ class LowDialogTest {
       room = 300
       waitForIdle()
       assertTrue(boundsOfText("OK").bottom <= 300.dp, "${boundsOfText("OK")}")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/814
+   *
+   * A message longer than the window scrolls, and the buttons stay in the window.
+   */
+  @Test
+  fun aLongMessageLeavesRoomForTheButtons() =
+    showInRoom(
+      {
+        MessageDialog(
+          "Title",
+          "word ".repeat(600),
+          MessageKind.ERROR,
+          listOf(DialogAction("OK") {}),
+          {},
+        )
+      },
+    ) {
+      room = 300
+      waitForIdle()
+      assertTrue(boundsOfText("OK").bottom <= 300.dp, "${boundsOfText("OK")}")
+      assertTrue(boundsOfText("OK").height > 10.dp, "${boundsOfText("OK")}")
     }
 
   /**
