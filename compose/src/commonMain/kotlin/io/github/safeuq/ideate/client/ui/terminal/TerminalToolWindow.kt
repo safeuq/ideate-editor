@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -461,7 +462,15 @@ internal fun TerminalTabContent(
             splitAction = { ready && splitAction(it) },
           )
         }
-      TerminalView(tab, scheme, input, actions, focus, Modifier.fillMaxSize(), takesFocus)
+      Column {
+        TerminalPortsBar(
+          tab.ports,
+          scheme,
+          session::forwardTerminalPort,
+          session::stopTerminalPort,
+        )
+        TerminalView(tab, scheme, input, actions, focus, Modifier.weight(1f), takesFocus)
+      }
     }
   }
 }

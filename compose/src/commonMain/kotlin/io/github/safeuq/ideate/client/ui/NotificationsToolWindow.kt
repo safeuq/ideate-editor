@@ -589,25 +589,12 @@ internal fun fittingActions(widths: List<Float>, gap: Float, more: Float, room: 
 
 /** `MoreAction`: a link that opens the list of [actions]. */
 @Composable
-private fun MoreActions(actions: List<NotificationBalloon.Action>, isEnabled: Boolean) {
-  var isOpen by remember { mutableStateOf(false) }
-  Box {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Link(
-        IdeateBundle.message("notifications.action.more"),
-        { isOpen = true },
-        enabled = isEnabled,
-      )
-      LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
-        Image(it, null, Modifier.size(16.dp))
-      }
-    }
-    if (isOpen)
-      DropDownMenu(actions.map { MenuItem(it.text, onClick = it.run) }, beside = false) {
-        isOpen = false
-      }
-  }
-}
+private fun MoreActions(actions: List<NotificationBalloon.Action>, isEnabled: Boolean) =
+  DropDownLink(
+    IdeateBundle.message("notifications.action.more"),
+    actions.map { MenuItem(it.text, onClick = it.run) },
+    isEnabled = isEnabled,
+  )
 
 /** Sizes measured in JetBrains Client 263.7307.200 (docs/plans/notifications.md). */
 private object NotificationsLook {

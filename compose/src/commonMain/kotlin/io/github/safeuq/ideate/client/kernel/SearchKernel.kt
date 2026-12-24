@@ -78,6 +78,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -131,6 +132,7 @@ private constructor(
     val terminalProjectOptions: DebuggerJsonApi,
     val terminalExecOptions: DebuggerJsonApi,
     val terminalTabsStorage: DebuggerJsonApi,
+    val terminalPorts: DebuggerJsonApi,
     val debugSessions: DebugApis,
   )
 
@@ -718,6 +720,37 @@ private constructor(
     onResult(result)
   }
 
+  /** `TerminalPortForwardingApi.events`, for as long as the project is open. */
+  fun terminalPortEvents(onEvent: (JsonElement) -> Unit): Job =
+    inKernel("Terminal ports") {
+      @Suppress("UNCHECKED_CAST")
+      (it.terminalPorts.call("events") as Flow<JsonElement>).collect(onEvent)
+    }
+
+  /**
+   * Forward Port (`TerminalPortForwardingManager.forwardPort`): [onForwarded] gets the port on this
+   * device. The backend forwards the port again when the project is next opened (`persistPort`).
+   */
+  fun forwardTerminalPort(remotePort: Int, onForwarded: (localPort: Int) -> Unit): Job =
+    inKernel("Terminal ports") {
+      val port = JsonPrimitive(remotePort)
+      val localPort = it.terminalPorts.call("forwardPort", port) as JsonElement?
+      if (localPort == null || localPort is JsonNull) {
+        log("Terminal ports: the backend couldn't forward port $remotePort")
+        return@inKernel
+      }
+      it.terminalPorts.call("persistPort", projectId(), port)
+      onForwarded(localPort.jsonPrimitive.int)
+    }
+
+  /** Stop Forwarding: also when the project is next opened. */
+  fun stopTerminalPort(remotePort: Int): Job =
+    inKernel("Terminal ports") {
+      val port = JsonPrimitive(remotePort)
+      it.terminalPorts.call("deletePersistedPort", projectId(), port)
+      it.terminalPorts.call("stopForwarding", port)
+    }
+
   /**
    * `TerminalTabsStorageRemoteApi.getStoredTabs` for this project: the terminal tabs an older
    * backend stored, as `TerminalSessionPersistedTabDto` JSON. Waits for the connection.
@@ -950,6 +983,7 @@ private constructor(
       api(TerminalProjectOptionsApiDescriptor),
       api(TerminalExecOptionsCustomizationApiDescriptor),
       api(TerminalTabsStorageApiDescriptor),
+      api(TerminalPortForwardingApiDescriptor),
       DebugApis(
         api(DebugSessionsApiDescriptor),
         api(DebugSessionApiDescriptor),

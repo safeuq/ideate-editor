@@ -2,11 +2,16 @@ package io.github.safeuq.ideate.client.session.terminal
 
 import com.jediterm.core.util.TermSize
 import com.jediterm.terminal.ProcessTtyConnector
+import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeout
 
 /**
  * JetBrains Client's `LocalTerminalTtyConnector` over an IJent process (its
@@ -47,6 +52,33 @@ internal class LocalTerminalTtyConnector(
     } catch (failure: Exception) {
       log("Cannot determine running commands, assuming none ($process): $failure")
       false
+    }
+
+  /** The shell's process on the backend's machine. */
+  val shellPid: Long
+    get() = process.remotePid
+
+  /**
+   * What [command] prints on the backend's machine. A helper that hasn't ended after
+   * [PS_COMMAND_TIMEOUT_SECONDS] is ended, and this throws.
+   */
+  suspend fun helperOutput(command: List<String>): String =
+    try {
+      withTimeout(PS_COMMAND_TIMEOUT_SECONDS * 1_000) {
+        runInterruptible(Dispatchers.IO) {
+          val helper = startHelper(command)
+          try {
+            helper.inputStream.bufferedReader().readText()
+          } catch (failure: IOException) {
+            // The timeout interrupts this thread, and gRPC sends nothing from an interrupted one.
+            Thread.interrupted()
+            runCatching { helper.destroyForcibly() }
+            throw failure
+          }
+        }
+      }
+    } catch (timeout: TimeoutCancellationException) {
+      throw IOException("No answer from ${command.first()}", timeout)
     }
 
   /**

@@ -68,6 +68,8 @@ data class TerminalTabState(
   val inEditor: Boolean = false,
   /** Where the tab was opened from; null when not from a tab, e.g. for a restored one. */
   @Transient val origin: TerminalTabOrigin? = null,
+  /** The ports the programs started in the tab listen on, for the bar above the output. */
+  @Transient val ports: List<TerminalPort> = emptyList(),
 )
 
 /** A tab opened from tab [tabId]: [place] is where it goes, seen from that tab. */

@@ -1767,6 +1767,15 @@ class ClientSession(
 
   fun clearTerminalBuffer(id: String) = terminalSessions?.tab(id)?.clearBuffer()
 
+  /** Forward Port: [onForwarded] gets the port on this device, which can be another one. */
+  fun forwardTerminalPort(remotePort: Int, onForwarded: (localPort: Int) -> Unit = {}) {
+    findKernel?.forwardTerminalPort(remotePort, onForwarded)
+  }
+
+  fun stopTerminalPort(remotePort: Int) {
+    findKernel?.stopTerminalPort(remotePort)
+  }
+
   /** Follows the link [linkId] the backend found in terminal [id]'s output. */
   fun followTerminalLink(id: String, linkId: Long) = terminalSessions?.tab(id)?.followLink(linkId)
 
@@ -7410,6 +7419,7 @@ class ClientSession(
       )
     terminals.bind(solutionLifetime, newSolution)
     terminalSessions = terminals
+    findKernel?.terminalPortEvents(terminals.ports::onEvent)
     mutableState.update { it.copy(terminalsReady = true) }
     solutionLifetime.onTermination {
       if (terminalSessions === terminals) {

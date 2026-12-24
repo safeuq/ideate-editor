@@ -23,7 +23,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.launch
 
 /**
  * The terminal tabs of one project, over `solution.terminalModel.sessions` (spec 3.2), as JetBrains
@@ -63,6 +66,15 @@ internal class TerminalSessions(
   /** IJent tabs by id: each one's lifetime and connector. */
   private val ijentTabs =
     ConcurrentHashMap<String, Pair<LifetimeDefinition, LocalTerminalTtyConnector>>()
+  /** What looks for the ports of the shell in each IJent tab, by the tab's id. */
+  private val portWatchers = ConcurrentHashMap<String, ProcessPortsWatcher>()
+  val ports = TerminalPorts { changed ->
+    change { current ->
+      current.map {
+        if (changed == null || it.id == changed) it.copy(ports = of(it.id)) else it
+      }
+    }
+  }
   /** Tabs [open] shows while they wait for IJent: id to title. */
   private val pending = ConcurrentHashMap<String, String>()
   /**
@@ -160,6 +172,8 @@ internal class TerminalSessions(
       ticker,
       publish = { state ->
         change { tabs -> replace(tabs, state) }
+        val screen = state.screen
+        portWatchers[id]?.caretAt(screen.discardedLines + screen.screenTop + screen.cursor.row)
         // The title and the folder change with the output: TerminalTabsPersistence's listeners.
         requestSave()
       },
@@ -466,6 +480,7 @@ internal class TerminalSessions(
         stored?.takeIf { it.isUserDefinedName }?.name,
         machine.shells,
       )
+      if (stored?.processType != NON_SHELL) watchPorts(id, machine.isMac)
     } catch (failure: Exception) {
       log("IJent: the shell didn't start, the terminal opens a classic session: $failure")
       openClassicInstead(id)
@@ -519,6 +534,28 @@ internal class TerminalSessions(
       envVariables = stored?.envVariables.orEmpty(),
       initialTermSize = lastSize ?: TermSize(80, 24),
     )
+
+  /** `installPortForwarding`: finds the ports of tab [id]'s programs until the tab closes. */
+  private fun watchPorts(id: String, isMac: Boolean) {
+    // The shell can have exited already.
+    val (tabLifetime, connector) = ijentTabs[id] ?: return
+    val watcher =
+      ProcessPortsWatcher(
+        connector.shellPid,
+        isMac,
+        connector::helperOutput,
+        onPorts = { ports.opened(id, it) },
+        log,
+      )
+    portWatchers[id] = watcher
+    val job = CoroutineScope(Dispatchers.Default).launch { watcher.watch() }
+    fun stop() {
+      job.cancel()
+      portWatchers.remove(id)
+      ports.tabClosed(id)
+    }
+    if (!tabLifetime.onTerminationIfAlive(::stop)) stop()
+  }
 
   /**
    * Starts [options]' shell through IJent and opens its tab; returns the tab's id. The tab closes
@@ -702,7 +739,12 @@ internal class TerminalSessions(
     // A tab's snapshot doesn't know where the tab shows.
     if (tabs.any { it.id == state.id })
       tabs.map {
-        if (it.id == state.id) state.copy(inEditor = state.id in inEditor, origin = it.origin)
+        if (it.id == state.id)
+          state.copy(
+            inEditor = state.id in inEditor,
+            origin = it.origin,
+            ports = ports.of(it.id),
+          )
         else it
       }
     // A late snapshot of a tab that is already gone must not bring it back.
