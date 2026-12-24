@@ -1097,6 +1097,11 @@ private constructor(
                         BACKEND_ROUTE,
                         InstanceId(DebuggerEvaluatorApiDescriptor.getApiFqn()),
                       ),
+                      proxy.proxy(
+                        DebuggerValueModifierApiDescriptor,
+                        BACKEND_ROUTE,
+                        InstanceId(DebuggerValueModifierApiDescriptor.getApiFqn()),
+                      ),
                     ),
                   ),
                 )

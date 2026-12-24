@@ -1199,11 +1199,28 @@ class ClientSession(
     val position = pause.position ?: return@onRd
     val at = id to row
     watchEditedAt = at
-    val expression = pause.variables?.rows?.get(row)?.watch?.expression?.let(::expressionJson)
-    openDebugField("a watch", id, position, expression ?: expressionJson("")) { shown ->
-      if (watchEditedAt !== at) closeExpressionEditor(shown)
-      else mutableState.update { it.copy(watchEditor = shown) }
+    val variables = pause.variables
+    val value = variables?.rows?.get(row) ?: return@onRd
+    val expression =
+      value.watch?.expression?.let(::expressionJson)
+        ?: expressionJson(variables.initialValue.orEmpty())
+    val name = if (value.isWatch) "a watch" else "a value"
+    openDebugField(name, id, position, expression) { shown ->
+      if (watchEditedAt !== at) return@openDebugField closeExpressionEditor(shown)
+      mutableState.update { it.copy(watchEditor = shown) }
+      // Queued: the editor gets its edit session right after this.
+      if (!value.isWatch) onRd { selectAllOnceShown(shown) }
     }
+  }
+
+  /** Selects the whole text of the new editor [key]; the text comes a little after the editor. */
+  private fun selectAllOnceShown(key: String) {
+    val documentId =
+      embeddedKeys.entries.firstOrNull { it.value == key }?.key
+        ?: return log("No edit session to select the text of $key")
+    val path = pathOf(documentId)
+    caretsToRestore[path] = { text -> text.length to 0 }
+    editSessions[documentId]?.let { restoreCaret(path, it) }
   }
 
   fun hideWatchField() = onRd {
@@ -1216,14 +1233,22 @@ class ClientSession(
 
   fun editWatch(id: String, row: Int) = onRd { debugSessions?.editWatch(id, row) }
 
+  /** Set Value: a field in [row] for its new value; [finishWatch] and [cancelWatch] end it. */
+  fun editDebugValue(id: String, row: Int) = onRd { debugSessions?.editValue(id, row) }
+
+  fun closeDebugValueError() = onRd { debugSessions?.closeValueError() }
+
   fun cancelWatch(id: String) = onRd { debugSessions?.cancelWatch(id) }
 
-  /** Keeps what is in the field of [row]'s watch; an empty field leaves no watch. */
+  /** Keeps what is in [row]'s field: a new value, or a watch, where an empty field leaves none. */
   fun finishWatch(id: String, row: Int) = onRd {
     if (watchEditedAt != id to row) return@onRd
     val expression = fieldExpression(mutableState.value.watchEditor) ?: return@onRd
     val text = expression.getValue("expression").jsonPrimitive.content
-    if (text.isNotBlank()) saveRecentExpression(WATCH_HISTORY, text, expression)
+    val isWatch = isWatch(id, row)
+    val history = if (isWatch) WATCH_HISTORY else SET_VALUE_HISTORY
+    if (text.isNotBlank()) saveRecentExpression(history, text, expression)
+    if (!isWatch) return@onRd debugSessions?.finishValue(id, row, expression) ?: Unit
     debugSessions?.finishWatch(
       id,
       row,
@@ -1231,8 +1256,14 @@ class ClientSession(
     )
   }
 
-  /** The expressions watched before, newest first. */
-  fun recentWatches() = recentExpressions(WATCH_HISTORY)
+  private fun isWatch(id: String, row: Int): Boolean {
+    val pause = mutableState.value.debug.tabs.firstOrNull { it.id == id }?.pause
+    return pause?.variables?.rows?.get(row)?.isWatch == true
+  }
+
+  /** The expressions watched before, or the values set, newest first. */
+  fun recentInRow(id: String, row: Int) =
+    recentExpressions(if (isWatch(id, row)) WATCH_HISTORY else SET_VALUE_HISTORY)
 
   /** Enter in the Evaluate field; an empty one does nothing. */
   fun evaluate(id: String) = onRd {
@@ -8875,3 +8906,6 @@ private const val EVALUATE_HISTORY = "evaluateExpression"
 
 /** The history of the field in a watch's row (`WatchInplaceEditor`). */
 private const val WATCH_HISTORY = "watch"
+
+/** The history of the field for a new value (`SetValueInplaceEditor`). */
+private const val SET_VALUE_HISTORY = "setValue"

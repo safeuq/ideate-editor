@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -153,6 +154,8 @@ data class DebugState(
   val closing: String? = null,
   /** `isShowLibraryStackFrames`: false folds the libraries' frames. */
   val libraryFrames: Boolean = false,
+  /** Why the program didn't take the value of Set Value: a dialog shows it. */
+  val valueError: String? = null,
 ) {
   val selectedTab: DebugTab?
     get() = tabs.firstOrNull { it.id == selected }
@@ -233,6 +236,9 @@ internal class DebugSessions(
       extraBufferCapacity = 1,
       onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
+
+  /** `XDebuggerUtilImpl.rebuildAllSessionsViews`: a value was set, so others may have changed. */
+  private val rebuilds = MutableSharedFlow<Unit>()
 
   private val reported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -534,6 +540,7 @@ internal class DebugSessions(
         evaluate(id, pause, frame, null, expression) { evaluated.update { it + 1 } }
       }
     }
+    launch(start = CoroutineStart.UNDISPATCHED) { rebuilds.collect { evaluated.update { it + 1 } } }
     evaluated.collectLatest { times -> loadRows(id, pause, frame, isFirst = times == 0) }
   }
 
@@ -624,8 +631,7 @@ internal class DebugSessions(
       changeVariables(id, pause, frame) { it.shownAt(row.id, place) }
     }
     try {
-      // An `XValueId` as such, without the type an `XContainerId` needs.
-      val value = JsonObject(row.container!!.jsonObject - "type")
+      val value = row.valueId
       val answer = apis.value.call("computeInlineData", value) as JsonWithFlows? ?: return
       val data = answer.json.jsonObject
       if (data["canCompute"]?.jsonPrimitive?.contentOrNull == "UNSURE")
@@ -713,6 +719,57 @@ internal class DebugSessions(
     }
   }
 
+  /** `SetValueInplaceEditor.show`: the field for [row]'s value, once its text is known. */
+  fun editValue(id: String, row: Int) {
+    val pause = pauseOf(id) ?: return
+    val frame = pause.frame ?: return
+    val value = pause.variables?.rows?.get(row)?.takeIf { it.canBeModified } ?: return
+    launch {
+      val text = apis.modifier.call("initialValueEditorText", value.valueId) as String?
+      changeVariables(id, pause, frame) { it.editingValue(row, text) }
+    }
+  }
+
+  /**
+   * `DebuggerUIUtil.setTreeNodeValue`: gives [row] the value of [expression] (`XExpressionDto`) and
+   * asks for all the variables again, also after an error. Nothing when [row] isn't being edited
+   * any more.
+   */
+  fun finishValue(id: String, row: Int, expression: JsonObject) {
+    val pause = pauseOf(id) ?: return
+    val frame = pause.frame ?: return
+    val before = pause.variables?.takeIf { it.editing == row }?.rows?.get(row) ?: return
+    changeVariables(id, pause, frame) { it.notEditing().modifying(row) }
+    launch {
+      setValue(before.valueId, expression)?.let { error ->
+        // The result's row isn't asked for again.
+        changeVariables(id, pause, frame) { it.with(before) }
+        state.update { it.copy(valueError = error) }
+      }
+      rebuilds.emit(Unit)
+    }
+  }
+
+  /** The error, or null when the value was set. */
+  private suspend fun setValue(value: JsonObject, expression: JsonObject): String? {
+    val failed = IdeateBundle.message("debug.set.value.failed")
+    return try {
+      val answer = apis.modifier.call("setValue", value, expression) as Deferred<*>
+      val result = (answer.await() as JsonElement).jsonObject
+      when (val type = typeOf(result)) {
+        "Success" -> null
+        "ErrorOccurred" -> result.getValue("message").jsonPrimitive.content
+        else -> failed.also { unknown("set value answer", type) }
+      }
+    } catch (failure: Exception) {
+      currentCoroutineContext().ensureActive()
+      log("Debug: a value could not be set, ${failure::class.simpleName}")
+      failed
+    }
+  }
+
+  fun closeValueError() = state.update { it.copy(valueError = null) }
+
   fun removeAllWatches(id: String) = changeWatches(id) { emptyList() }
 
   /** Evaluates [expression] (`XExpressionDto`) in the current frame (`addExpressionResultNode`). */
@@ -752,10 +809,12 @@ internal class DebugSessions(
     when (val type = typeOf(result)) {
       "Evaluated" -> {
         val value = result.getValue("xValue").jsonObject
-        val valueId = value.getValue("value").jsonObject.getValue("id")
+        val dto = value.getValue("value").jsonObject
+        val valueId = dto.getValue("id")
         val shown = value.getValue("presentationData").jsonObject
         change { it.evaluated(watch, valueId) }
         onEvaluated()
+        launch { askCanBeModified(answer, dto, ::change) }
         launch {
           answer.flow(shown["fullValueEvaluator"])?.collect { full ->
             change { it.withFullValue(valueId, full.json) }
@@ -816,7 +875,7 @@ internal class DebugSessions(
     parent: Int?,
     container: JsonElement,
     change: ((DebugVariables) -> DebugVariables) -> Unit,
-  ) {
+  ) = coroutineScope {
     try {
       (apis.value.call("computeChildren", container) as Flow<*>).collect { message ->
         val event = message as JsonWithFlows
@@ -824,11 +883,29 @@ internal class DebugSessions(
           it.with(parent, event)
             ?: it.also { unknown("value event", typeOf(event.json.jsonObject)) }
         }
+        listOf("topValues", "children")
+          .flatMap { event.json.jsonObject[it]?.jsonArray.orEmpty() }
+          .forEach { launch { askCanBeModified(event, it.jsonObject, change) } }
       }
     } catch (failure: Exception) {
       if (failure is CancellationException) throw failure
       log("Debug: a value's children failed with ${failure::class.simpleName}")
       change { it.failed(parent) }
+    }
+  }
+
+  /** `XValueDto.canBeModified` of the value [dto] in [message]. */
+  private suspend fun askCanBeModified(
+    message: JsonWithFlows,
+    dto: JsonObject,
+    change: ((DebugVariables) -> DebugVariables) -> Unit,
+  ) {
+    try {
+      val answer = message.flow(dto["canBeModified"])?.firstOrNull() ?: return
+      if (answer.json.jsonPrimitive.boolean) change { it.modifiable(dto.getValue("id")) }
+    } catch (failure: Exception) {
+      if (failure is CancellationException) throw failure
+      log("Debug: whether a value can be set is unknown, ${failure::class.simpleName}")
     }
   }
 

@@ -99,7 +99,12 @@ internal val DebuggerEvaluatorApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi
       signature(
         "evaluateXExpression",
         RemoteKind.Deferred(
-          RemoteKind.Data(JsonWithFlowsSerializer(setOf("presentation", "fullValueEvaluator"))),
+          RemoteKind.Data(
+            JsonWithFlowsSerializer(
+              // A `Deferred` is on the wire what a stream with one element is.
+              setOf("presentation", "fullValueEvaluator", "canBeModified"),
+            ),
+          ),
           nullable = false,
         ),
         "frameId" to debuggerJson,
@@ -141,7 +146,10 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "computeChildren",
         RemoteKind.Flow(
           RemoteKind.Data(
-            JsonWithFlowsSerializer(setOf("textProvider"), signalKeys = setOf("addNextChildren")),
+            JsonWithFlowsSerializer(
+              setOf("textProvider", "canBeModified"),
+              signalKeys = setOf("addNextChildren"),
+            ),
           ),
           nullable = false,
         ),
@@ -161,6 +169,25 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "evaluateFullValue",
         RemoteKind.Flow(debuggerJson, nullable = false),
         "evaluatorId" to debuggerJson,
+      ),
+    ),
+  )
+
+/** IntelliJ's `XDebuggerValueModifierApi`: Set Value. */
+internal val DebuggerValueModifierApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "$DEBUGGER_RPC_PACKAGE.XDebuggerValueModifierApi",
+    mapOf(
+      signature(
+        "setValue",
+        RemoteKind.Deferred(debuggerJson, nullable = false),
+        "xValueId" to debuggerJson,
+        "xExpressionDto" to debuggerJson,
+      ),
+      signature(
+        "initialValueEditorText",
+        RemoteKind.Data(String.serializer().nullable),
+        "xValueId" to debuggerJson,
       ),
     ),
   )
@@ -201,4 +228,5 @@ internal class DebugApis(
   val tab: DebuggerJsonApi,
   val process: DebuggerJsonApi,
   val evaluator: DebuggerJsonApi,
+  val modifier: DebuggerJsonApi,
 )

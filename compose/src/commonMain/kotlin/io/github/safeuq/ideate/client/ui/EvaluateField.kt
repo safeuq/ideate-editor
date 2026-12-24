@@ -121,7 +121,10 @@ internal fun expressionField(
   }
 }
 
-/** The editor in the [row] of a watch while it shows (`WatchInplaceEditor`). */
+/**
+ * The editor in a [row], for a watch or a new value (`WatchInplaceEditor`,
+ * `SetValueInplaceEditor`).
+ */
 @Composable
 internal fun WatchField(
   tab: DebugTab,
@@ -149,7 +152,7 @@ internal fun WatchField(
   WatchField(
     state,
     actions,
-    session::recentWatches,
+    { session.recentInRow(tab.id, row) },
     session::replaceExpression,
     width,
     modifier,

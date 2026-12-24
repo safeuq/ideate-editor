@@ -161,6 +161,8 @@ object Islands {
       "StatusBar.Widget.hoverForeground" to { color("Label.foreground") },
       // CustomFrameDecorations.separatorForeground() = Separator.color()
       "ToolBar.separatorColor" to { separator },
+      // XDebuggerUIConstants.MODIFYING_VALUE_HIGHLIGHT_ATTRIBUTES: JBColor.blue
+      "Debugger.Variables.modifyingValueForeground" to { lightOrDark(0xFF0000FF, 0xFF589DF6) },
       // JBUI.CurrentTheme.Tooltip.Actions.BACKGROUND
       "ToolTip.Actions.background" to { lightOrDark(0xFFEBEBEB, 0xFF43474A) },
       // JBUI.CurrentTheme.Tooltip: GRAYED_FOREGROUND and SEPARATOR_COLOR.

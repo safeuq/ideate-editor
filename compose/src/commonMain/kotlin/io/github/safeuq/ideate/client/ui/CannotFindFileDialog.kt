@@ -13,10 +13,24 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageKind
  */
 @Composable
 internal fun CannotFindFileDialog(url: String, onClose: () -> Unit) {
+  ErrorDialog(
+    IdeateBundle.message("message.cannot.find.file.0", trimMiddle(url, 150)),
+    onClose,
+    IdeateBundle.message("title.cannot.open.file"),
+  )
+}
+
+/** `Messages.showErrorDialog`; without a [title] it is IntelliJ's own, "Error". */
+@Composable
+internal fun ErrorDialog(
+  message: String,
+  onClose: () -> Unit,
+  title: String = IdeateBundle.message("title.error"),
+) {
   val ok = DialogAction(IdeateBundle.message("dialog.ok"), onClick = onClose)
   MessageDialog(
-    title = IdeateBundle.message("title.cannot.open.file"),
-    message = IdeateBundle.message("message.cannot.find.file.0", trimMiddle(url, 150)),
+    title = title,
+    message = message,
     kind = MessageKind.ERROR,
     actions = listOf(ok),
     onCancel = onClose,

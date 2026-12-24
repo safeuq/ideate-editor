@@ -30,6 +30,8 @@ enum class ValueStyle {
   COMMENT,
   ERROR,
   LOADING,
+  /** Set Value was sent. */
+  MODIFYING,
 }
 
 data class ValueText(val text: String, val style: ValueStyle)
@@ -75,7 +77,23 @@ data class DebugValue(
   val textProvider: Flow<JsonWithFlows>? = null,
   /** The whole text, or its start when there is a [fullValue]; null for a value that is no text. */
   val plainText: String? = null,
+  /** `XValueDto.canBeModified`: Set Value can change it. */
+  val canBeModified: Boolean = false,
 ) {
+  val isWatch: Boolean
+    get() = place == Place.WATCH
+
+  /** An `XValueId` as such, without the type an `XContainerId` needs. */
+  val valueId: JsonObject
+    get() = JsonObject(checkNotNull(container) { "The row has no value" }.jsonObject - "type")
+
+  /** The start of [text] that stays while the value is being changed, e.g. `total = `. */
+  val nameAndSeparator: List<ValueText>
+    get() =
+      text.take(
+        if (text.firstOrNull()?.style in setOf(ValueStyle.NAME, ValueStyle.CHANGED_NAME)) 2 else 1,
+      )
+
   /** `WatchNodeImpl.shouldUpdateInlineDebuggerData`: a watch and a result don't show there. */
   val canBeInline: Boolean
     get() =
@@ -121,8 +139,13 @@ data class DebugVariables(
   val rows: Map<Int, DebugValue> = emptyMap(),
   val expanded: Set<Int> = emptySet(),
   val selected: Int? = null,
-  /** The row whose watch is being edited; a row without a watch is a new one's. */
+  /**
+   * The row with a field in it: a watch's for its expression, where a row without a [DebugWatch] is
+   * a new one's, any other for its value.
+   */
   val editing: Int? = null,
+  /** What the field for a value starts with (`XValueModifier.calculateInitialValueEditorText`). */
+  val initialValue: String? = null,
   /** [memory] as it was at the pause before: what a value has changed from. */
   private val before: VariablesMemory? = null,
   private val nextId: Int = 0,
@@ -290,11 +313,34 @@ data class DebugVariables(
   fun editingWatch(id: Int) =
     if (rows[id]?.watch == null) this else notEditing().selecting(id).copy(editing = id)
 
+  /** `SetValueInplaceEditor.show`: [initialValue] in a field after the name. */
+  fun editingValue(id: Int, initialValue: String?) =
+    if (rows[id]?.canBeModified != true) this
+    else notEditing().selecting(id).copy(editing = id, initialValue = initialValue)
+
+  /** `XValueNodeImpl.setValueModificationStarted`. */
+  fun modifying(id: Int): DebugVariables {
+    val row = rows[id] ?: return this
+    val message = ValueText(IdeateBundle.message("debug.modifying.value"), ValueStyle.MODIFYING)
+    return with(row.copy(text = row.nameAndSeparator + message, raw = null, hasChildren = false))
+  }
+
+  /** With [row] in place of the one with its id, if there still is one. */
+  fun with(row: DebugValue) = if (row.id in rows) copy(rows = rows + (row.id to row)) else this
+
+  /** The value [id] (`XValueId`) can be changed with Set Value. */
+  fun modifiable(id: JsonElement): DebugVariables {
+    val container = containerId("XValueId", id)
+    val row = rows.values.firstOrNull { it.container == container } ?: return this
+    return with(row.copy(canBeModified = true))
+  }
+
   fun notEditing(): DebugVariables {
     val row = editing?.let(rows::get)
     return copy(
-      rows = if (row != null && row.watch == null) rows - row.id else rows,
+      rows = if (row != null && row.isWatch && row.watch == null) rows - row.id else rows,
       editing = null,
+      initialValue = null,
     )
   }
 

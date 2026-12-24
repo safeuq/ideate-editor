@@ -675,3 +675,21 @@ JetBrains Client:
 
 The click that opens the popup also moves the caret, and each caret move makes the editor's content anew. The links must
 outlive that (`rememberInlineValueLinks`), or the popup closes at once. That happened at the first click after a start.
+
+## Addendum 2026-12-24 18:51 IST: Set Value in the Variables view (issue 532)
+
+F2 or "Set Value…" in a row's menu puts a field after the name, with the value as text, all selected. Enter or a click
+elsewhere sets it, Escape cancels. Example: `total = 0`, then `40 + 2`, gives `total = 42` in the tree and behind the line.
+A watch keeps F2 for its own expression, and its menu has no "Set Value…", as in IntelliJ (`XSetValueAction`).
+
+| Step | IntelliJ | Ideate |
+|---|---|---|
+| Which values | `XValueDto.canBeModified`, a `Deferred`, on the wire a stream with one element | `DebugValue.canBeModified` |
+| The field's text | `XDebuggerValueModifierApi.initialValueEditorText` | `DebugSessions.editValue` |
+| Setting it | `setValue`, "Modifying value…" in the row meanwhile | `DebugSessions.finishValue` |
+| Afterwards | `rebuildAllSessionsViews` | the variables of the selected frame are asked for again |
+| An error | `Messages.showErrorDialog`, e.g. "Cannot find local variable 'nothing'" | `ErrorDialog`; the message is not logged |
+
+The field's text comes from the backend a little after the field, so it is selected the way a file's saved caret is put
+back (`caretsToRestore`). Still open in issue 532: Set Value in the two popups of a value in the editor, and Jump To
+Source and Jump To Type Source.

@@ -77,6 +77,9 @@ class DebugSessionsTest {
   /** What `evaluateXExpression` gave, one for each call. */
   private val answers = mutableListOf<CompletableDeferred<JsonWithFlows>>()
 
+  /** What `setValue` gave, one for each call. */
+  private val valueAnswers = mutableListOf<CompletableDeferred<JsonElement>>()
+
   private val debug =
     DebugSessions(
       DebugApis(
@@ -131,6 +134,12 @@ class DebugSessionsTest {
           DebuggerJsonApi { method, args ->
             calls += "evaluator.$method ${args.joinToString(" ")}"
             CompletableDeferred<JsonWithFlows>().also { answers += it }
+          },
+        modifier =
+          DebuggerJsonApi { method, args ->
+            calls += "modifier.$method ${args.joinToString(" ")}"
+            if (method == "initialValueEditorText") "7"
+            else CompletableDeferred<JsonElement>().also { valueAnswers += it }
           },
       ),
       JsonNull,
@@ -213,8 +222,15 @@ class DebugSessionsTest {
   }
 
   /** `AddChildren`: values by uid and name. */
-  private fun addValues(container: Int, vararg values: Pair<Int, String>, last: Boolean = true) {
-    val dtos = values.joinToString { (id, _) -> """{"id":{"uid":$id},"name":null}""" }
+  private fun addValues(
+    container: Int,
+    vararg values: Pair<Int, String>,
+    last: Boolean = true,
+    modifiable: Boolean = false,
+  ) {
+    val dtos = values.joinToString { (id, _) ->
+      """{"id":{"uid":$id},"name":null,"canBeModified":"modifiable"}"""
+    }
     children
       .getValue(container)
       .trySend(
@@ -222,6 +238,7 @@ class DebugSessionsTest {
           """{"type":"$RPC.XValueComputeChildrenEvent.AddChildren","isLast":$last,
             "names":[${values.joinToString { "\"${it.second}\"" }}],"children":[$dtos],
             "topGroups":[],"bottomGroups":[],"topValues":[]}""",
+          "modifiable" to flowOf(message("$modifiable")),
         ),
       )
   }
@@ -1099,6 +1116,68 @@ class DebugSessionsTest {
     finish(row("a").id, null)
     assertEquals(total, pause().variables?.selected)
     assertEquals("Application" to listOf("b2", "c"), saved.last())
+  }
+
+  /**
+   * A variable's value couldn't be changed. Only a value the program lets go gets the field; after
+   * the answer all the variables are asked for again, and an error is shown and not logged.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/532
+   */
+  @Test
+  fun aValueIsSet() {
+    fun edit(name: String) = debug.editValue(tab().id, row(name).id)
+    fun set(text: String) {
+      edit("total")
+      val editing = checkNotNull(pause().variables?.editing)
+      debug.finishValue(tab().id, editing, expressionJson(text))
+      // A second end, e.g. of the focus that goes with the field, changes nothing.
+      debug.finishValue(tab().id, editing, expressionJson("again"))
+    }
+    fun answer(type: String, more: String = "") =
+      valueAnswers
+        .last()
+        .complete(Json.parseToJsonElement("""{"type":"$RPC.SetValueResult.$type"$more}"""))
+    fun load(value: String) {
+      addValues(20, 31 to "args")
+      addValues(20, 32 to "total", modifiable = true)
+      present(20, 31, part("Value", "[]"))
+      present(20, 32, part("NumericValue", value))
+    }
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    load("7")
+    edit("args")
+    assertNull(pause().variables?.editing)
+    assertTrue(calls.none { it.startsWith("modifier.") }, "asked for a value that can't be set")
+
+    edit("total")
+    assertEquals(row("total").id, pause().variables?.editing)
+    assertEquals("7", pause().variables?.initialValue)
+    debug.cancelWatch(tab().id)
+    assertEquals(listOf("args = []", "total = 7"), variables())
+
+    set("8")
+    assertEquals("""modifier.setValue {"uid":32} ${expressionJson("8")}""", calls.last())
+    assertEquals(listOf("args = []", "total = Modifying value…"), variables())
+    children.clear()
+    answer("Success")
+    load("8")
+    assertEquals(listOf("args = []", "total = 8"), variables())
+    assertNull(debug.state.value.valueError)
+
+    set("secret")
+    children.clear()
+    answer("ErrorOccurred", ""","message":"No secret"""")
+    load("8")
+    assertEquals(listOf("args = []", "total = 8"), variables())
+    assertEquals("No secret", debug.state.value.valueError)
+    debug.closeValueError()
+    assertNull(debug.state.value.valueError)
+    assertEquals(2, valueAnswers.size)
+    assertTrue(log.none { "secret" in it }, "a value is in the log: $log")
   }
 
   private fun List<String>.framesCall() = last { "computeStackFrames" in it }

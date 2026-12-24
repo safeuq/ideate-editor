@@ -560,6 +560,7 @@ class CloseProjectTest {
           tab = DebuggerJsonApi { _, _ -> emptyFlow<JsonWithFlows>() },
           process = DebuggerJsonApi { method, args -> processCalls += "$method ${args.last()}" },
           evaluator = none,
+          modifier = none,
         ),
         JsonNull,
         scope,

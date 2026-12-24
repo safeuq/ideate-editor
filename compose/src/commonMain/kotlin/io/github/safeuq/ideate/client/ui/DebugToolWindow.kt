@@ -307,6 +307,8 @@ private fun VariablesView(
   clicks.interval = LocalViewConfiguration.current.doubleTapTimeoutMillis
   LaunchedEffect(shown?.selected) { clicks.quiet() }
   val density = LocalDensity.current
+  val measurer = rememberTextMeasurer()
+  val nameStyle = LocalClientFonts.current.label()
   val tree =
     remember(shown, message, scheme, theme) {
       shown?.asTree(scheme) ?: message?.let(::messageTree) ?: ProjectTree()
@@ -326,11 +328,15 @@ private fun VariablesView(
           detectTapGestures(onDoubleTap = { session.newWatch(tab.id) })
         }
         .onPreviewKeyEvent { event ->
-          val row = shown?.selected?.takeIf { shown.rows[it]?.watch != null }
+          val selected = shown?.selected?.let(shown.rows::get)
+          val row = selected?.id?.takeIf { selected.watch != null }
           val action: (() -> Unit)? =
             when {
               event.key == Key.Insert && !event.hasModifiers() -> {
                 { session.newWatch(tab.id) }
+              }
+              selected?.canBeModified == true && event.key == Key.F2 && !event.hasModifiers() -> {
+                { session.editDebugValue(tab.id, selected.id) }
               }
               row == null -> null
               event.isDelete() -> {
@@ -367,6 +373,13 @@ private fun VariablesView(
             .takeIf { onWatch },
           MenuSeparator,
           MenuItem(
+              IdeateBundle.message("debug.set.value"),
+              enabled = shown?.rows?.get(menuRow)?.canBeModified == true,
+            ) {
+              session.editDebugValue(tab.id, menuRow)
+            }
+            .takeIf { shown?.rows?.get(menuRow)?.isWatch != true },
+          MenuItem(
             IdeateBundle.message("debug.copy.value"),
             enabled = shown?.rows?.get(menuRow)?.raw != null,
           ) {
@@ -400,7 +413,11 @@ private fun VariablesView(
       if (editing == null) return@let
       // WatchInplaceEditor.getEditorBounds: after the icon, to the right edge; 34 high with the
       // combo's border of 3 around its frame.
-      val start = with(density) { at.x.toDp() } + 23.dp
+      // XDebuggerTreeValueNodeInplaceEditor: a value's starts after the name and the " = ".
+      val edited = shown?.rows?.get(editing)?.takeIf { !it.isWatch }
+      val name = edited?.nameAndSeparator?.joinToString("") { it.text }.orEmpty()
+      val nameWidth = remember(name, nameStyle) { measurer.measure(name, nameStyle).size.width }
+      val start = with(density) { (at.x + nameWidth).toDp() } + 23.dp
       WatchField(
         tab,
         editing,
@@ -476,6 +493,7 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
         ValueStyle.NAME -> theme("Debugger.Variables.valueForeground")
         ValueStyle.CHANGED_NAME -> theme("Debugger.Variables.changedValueForeground")
         ValueStyle.TYPE -> theme("Debugger.Variables.typeForeground")
+        ValueStyle.MODIFYING -> theme("Debugger.Variables.modifyingValueForeground")
         ValueStyle.LOADING -> theme("Debugger.Variables.collectingDataForeground")
         ValueStyle.ERROR -> theme("Debugger.Variables.errorMessageForeground")
         ValueStyle.STRING -> editor("DEFAULT_STRING")
@@ -496,7 +514,8 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
       TreeNode(
         id,
         row.parent,
-        row.text.map {
+        // The field over the value has a border around it that the value would show through.
+        (if (id == editing && !row.isWatch) row.nameAndSeparator else row.text).map {
           TextFragment(it.text, 0, colours[it.style], secondary = it.style == ValueStyle.COMMENT)
         },
         listOfNotNull(row.iconPath),
