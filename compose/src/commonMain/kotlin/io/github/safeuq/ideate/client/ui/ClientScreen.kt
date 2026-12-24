@@ -448,8 +448,10 @@ fun ClientScreen(
         awaitPointerEventScope {
           while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.type == PointerEventType.Press)
+            if (event.type == PointerEventType.Press) {
               fingerPress = event.changes.any { it.type == PointerType.Touch }
+              LastPress.isFinger = fingerPress
+            }
           }
         }
       }

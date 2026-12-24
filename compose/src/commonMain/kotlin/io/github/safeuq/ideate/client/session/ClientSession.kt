@@ -374,6 +374,8 @@ class ClientSession(
   private val sharedConnection: BackendConnection? = null,
   /** The exit answers kept by "Don't ask again" ([ExitChoices]); null keeps none. */
   private val exitChoices: StoredText? = null,
+  /** The host as Ideate names it, e.g. `ssh:me@build.example`; null: not known. */
+  private val address: () -> String? = { null },
   /** [SearchKernel.start]; a test starts one that it answers itself. */
   private val startKernel:
     (FleetRpcModel, Lifetime, IScheduler, String, String, (String) -> Unit) -> SearchKernel =
@@ -818,7 +820,11 @@ class ClientSession(
   val balloons = BalloonLayout()
 
   /** What the Notifications tool window lists. */
-  val notifications = NotificationsModel(balloons)
+  val notifications =
+    NotificationsModel(balloons) {
+      val path = state.value.shownProject
+      address()?.let { host -> path?.let { HostProject(host, it) } }
+    }
 
   /** Shows tool window [windowId], the same request the backend's "activate tool window" makes. */
   fun showToolWindow(windowId: String) = mutableState.update {

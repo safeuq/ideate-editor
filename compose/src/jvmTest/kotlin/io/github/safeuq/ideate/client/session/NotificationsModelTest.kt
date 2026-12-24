@@ -10,12 +10,16 @@ class NotificationsModelTest {
   private val ended = mutableListOf<String>()
 
   private fun balloon(title: String) =
-    NotificationBalloon(title, NotificationBalloon.Type.INFORMATION, title, "")
+    NotificationBalloon(
+      title,
+      NotificationBalloon.Type.INFORMATION,
+      title,
+      "",
+      onExpire = { ended += title },
+    )
 
   private fun add(title: String, isSuggestion: Boolean = false, isNew: Boolean = true) =
-    balloon(title).also {
-      model.add(it, 0, isSuggestion, isNew = isNew, onExpire = { ended += title })
-    }
+    balloon(title).also { model.add(it, 0, isSuggestion, isNew = isNew) }
 
   private fun titles() = model.entries.value.map { it.balloon.title }
 

@@ -147,3 +147,28 @@ backend forgets it. Ideate does the same. Example: 3 entries, "Clear all", then 
 Dark theme, a window of 1400x1000. "All files are up-to-date" gave the bell a dot and an entry. Hiding the window made
 the entries read and took the dot off. Find, "Clear all", the ⋮ menu and the empty text are as measured. Seen in tests
 only: "N more" on a balloon, a suggestion.
+
+## Addendum 2026-12-24 21:35 IST: the ⋯ and "Don't Show Again" (issue 673)
+
+A turned-off group gets neither a balloon nor an entry in the window: IntelliJ asks `Notification.canShowFor` both in
+`NotificationsManagerImpl.notifyByBalloon` and in `ApplicationNotificationsModel.addNotification`. Ideate does the same
+(`NotificationsModel.isTurnedOff`). The notification the row was chosen on ends, on the backend too
+(`NotificationBalloonActionProvider.handleDoNotAsk`); older entries of its group stay.
+
+| Chosen | Kept as | Counts for |
+|---|---|---|
+| Don't Show Again | `Compiler` | every project on every host |
+| Don't Show Again For This Project | `Compiler`, `ssh:me@build.example`, `/work/alpha` | that path on that host |
+
+- The way back: Settings, Appearance & Behavior, Notifications. Select a row, Remove, then OK or Apply. The page takes
+  the place of the backend's page with the same id (`reference.settings.ide.settings.notifications`).
+- The list is the one of Trusted Domains, `AddEditDeleteListPanel`, here without Add and Edit.
+- The protocol has no display id, so a whole group is turned off, listed by its title.
+- Not there: "Remind me tomorrow" of a suggestion, as the backend doesn't send its handler.
+- The differences are D76.
+
+## Addendum 2026-12-24 21:50 IST: the ⋯ checked in the running app (issue 673)
+
+Dark theme, a window of 1400x1000. The ⋯ shows on an entry under the mouse, with both rows. After "Don't Show Again For
+This Project" the next run gave no entry. The settings page listed "Build finished (project, 127.0.0.1)"; after Remove
+and OK the next run gave an entry again. Seen in tests only: the ⋯ of a balloon and of a suggestion, and by touch.

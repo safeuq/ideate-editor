@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
@@ -59,6 +61,7 @@ import io.github.safeuq.ideate.client.session.NotificationBalloon
 import io.github.safeuq.ideate.client.session.NotificationEntry
 import io.github.safeuq.ideate.client.session.NotificationsModel
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
+import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
@@ -367,7 +370,7 @@ private fun EntryGroup(
       PaddingValues(start = 8.dp, end = 10.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      items(entries, key = { it.serial }) { Entry(it, now) { model.markRead(it.serial) } }
+      items(entries, key = { it.serial }) { Entry(it, model, now) }
     }
   }
 }
@@ -377,7 +380,7 @@ private fun EntryGroup(
  * first line there is; a suggestion has none.
  */
 @Composable
-private fun Entry(entry: NotificationEntry, now: Long, onActionRun: () -> Unit) {
+private fun Entry(entry: NotificationEntry, model: NotificationsModel, now: Long) {
   val balloon = entry.balloon
   val hover = remember { MutableInteractionSource() }
   val hovered by hover.collectIsHoveredAsState()
@@ -396,65 +399,135 @@ private fun Entry(entry: NotificationEntry, now: Long, onActionRun: () -> Unit) 
   val actions =
     balloon.actions.map { action ->
       NotificationBalloon.Action(action.text) {
-        onActionRun()
+        model.markRead(entry.serial)
         action.run()
       }
     }
   val style = LocalClientFonts.current.uiWrappedText()
-  Row(
-    Modifier.fillMaxWidth()
-      .testTag("notification-entry")
-      .hoverable(hover)
-      .background(background, RoundedCornerShape(NotificationsLook.radius))
-      .padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
-  ) {
-    LocalIcons.current.painter(balloon.iconPath ?: iconOf(balloon.type))?.let {
-      Image(it, null, Modifier.size(16.dp))
-    }
-    Column(
-      Modifier.padding(start = 7.dp, end = 10.dp).weight(1f),
-      Arrangement.spacedBy(8.dp),
-    ) {
-      val texts =
-        listOfNotNull(
-          title
-            .takeIf { it.isNotEmpty() }
-            ?.let {
-              it to if (content.isEmpty()) style else style.copy(fontWeight = FontWeight.Bold)
-            },
-          content.takeIf { it.isNotEmpty() }?.let { it to style },
+  // A finger can't hover, so after a touch the button always shows (docs/deviations.md, D76).
+  val dots =
+    @Composable {
+      if (!entry.isExpired)
+        NotificationDots(
+          balloon,
+          model,
+          NotificationsLook.dots,
+          isShown = hovered || LastPress.isFinger,
         )
-      texts.forEachIndexed { index, (text, textStyle) ->
-        Row {
-          SelectionContainer(Modifier.weight(1f)) { BasicText(text, style = textStyle) }
-          if (index == 0 && !entry.isSuggestion) EntryTime(entry.timestamp, now)
-        }
-      }
-      if (actions.isNotEmpty())
-        Row {
-          Box(Modifier.weight(1f)) {
-            if (entry.isSuggestion) SuggestionActions(actions)
-            else TimelineActions(actions, isEnabled = !entry.isExpired)
-          }
-          if (texts.isEmpty() && !entry.isSuggestion) EntryTime(entry.timestamp, now)
-        }
     }
+  Box(Modifier.hoverable(hover)) {
+    Row(
+      Modifier.fillMaxWidth()
+        .testTag("notification-entry")
+        .background(background, RoundedCornerShape(NotificationsLook.radius))
+        .padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
+    ) {
+      LocalIcons.current.painter(balloon.iconPath ?: iconOf(balloon.type))?.let {
+        Image(it, null, Modifier.size(16.dp))
+      }
+      Column(
+        Modifier.padding(start = 7.dp, end = 10.dp).weight(1f),
+        Arrangement.spacedBy(8.dp),
+      ) {
+        val texts =
+          listOfNotNull(
+            title
+              .takeIf { it.isNotEmpty() }
+              ?.let {
+                it to if (content.isEmpty()) style else style.copy(fontWeight = FontWeight.Bold)
+              },
+            content.takeIf { it.isNotEmpty() }?.let { it to style },
+          )
+        texts.forEachIndexed { index, (text, textStyle) ->
+          Row {
+            SelectionContainer(Modifier.weight(1f)) { BasicText(text, style = textStyle) }
+            if (index == 0 && !entry.isSuggestion) EntryTime(entry.timestamp, now, dots)
+          }
+        }
+        if (actions.isNotEmpty())
+          Row {
+            Box(Modifier.weight(1f)) {
+              if (entry.isSuggestion) SuggestionActions(actions)
+              else TimelineActions(actions, isEnabled = !entry.isExpired)
+            }
+            if (texts.isEmpty() && !entry.isSuggestion) EntryTime(entry.timestamp, now, dots)
+          }
+      }
+    }
+    if (entry.isSuggestion)
+      Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 5.dp)) { dots() }
   }
 }
 
 @Composable
-private fun EntryTime(timestamp: Long, now: Long) {
+private fun EntryTime(timestamp: Long, now: Long, dots: @Composable () -> Unit) {
   val tooltip =
     remember(timestamp) {
       DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
         .format(Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()))
     }
-  Box(Modifier.padding(start = NotificationsLook.moreRoom, top = 3.dp, end = 10.dp)) {
-    HelpTooltip(tooltip, TooltipAlignment.BOTTOM) {
-      BasicText(
-        entryTime(timestamp, now),
-        style = LocalClientFonts.current.small(Islands.contextHelpForeground),
-      )
+  Row {
+    // Its room stays free while it is hidden, and it makes no line higher.
+    Box(
+      Modifier.size(NotificationsLook.dots, 0.dp)
+        .wrapContentHeight(Alignment.Top, unbounded = true),
+    ) {
+      dots()
+    }
+    Box(Modifier.padding(start = 10.dp, top = 3.dp, end = 10.dp)) {
+      HelpTooltip(tooltip, TooltipAlignment.BOTTOM) {
+        BasicText(
+          entryTime(timestamp, now),
+          style = LocalClientFonts.current.small(Islands.contextHelpForeground),
+        )
+      }
+    }
+  }
+}
+
+/** Whether the last press on the screen was a finger's. */
+internal object LastPress {
+  var isFinger by mutableStateOf(false)
+}
+
+/**
+ * The ⋯ of a balloon (`NotificationBalloonActionProvider.showMorePopup`) and of an entry
+ * (`NotificationComponent.createPopupAction`). "Settings…" is left out until its page exists (issue
+ * 750). With [isShown] false it stays only while its menu is open.
+ */
+@Composable
+internal fun NotificationDots(
+  balloon: NotificationBalloon,
+  model: NotificationsModel,
+  size: Dp,
+  isShown: Boolean = true,
+) {
+  var isOpen by remember { mutableStateOf(false) }
+  if (!isShown && !isOpen) return
+  Box {
+    IconButton(
+      MORE_ICON,
+      IdeateBundle.message("tooltip.turn.notification.off"),
+      { isOpen = true },
+      size = size,
+      selected = isOpen,
+    )
+    if (isOpen) {
+      val project = model.project()
+      val menu =
+        listOfNotNull(
+          project?.let {
+            MenuItem(
+              IdeateBundle.message("notifications.toolwindow.dont.show.again.for.this.project"),
+            ) {
+              model.turnOff(balloon, it)
+            }
+          },
+          MenuItem(IdeateBundle.message("notifications.toolwindow.dont.show.again")) {
+            model.turnOff(balloon)
+          },
+        )
+      DropDownMenu(menu, beside = false) { isOpen = false }
     }
   }
 }
@@ -533,8 +606,8 @@ private object NotificationsLook {
   val titleRowHeight = 31.dp
   /** Half of `Notification.arc`. */
   val radius = 6.dp
-  /** Kept free left of the time for the ⋯ button, which only shows while hovering. */
-  val moreRoom = 32.dp
+  /** The ⋯ button; 10 right of it is the time. */
+  val dots = 22.dp
   val actionGap = 16.dp
   const val SEARCH_DELAY_MILLIS = 100L
   const val TIME_REFRESH_MILLIS = 30_000L

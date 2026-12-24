@@ -42,6 +42,7 @@ import io.github.safeuq.ideate.client.desktop.rememberEditorPlace
 import io.github.safeuq.ideate.client.desktop.screens
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.ConnectionPopupState
+import io.github.safeuq.ideate.client.session.DoNotAskNotifications
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -184,6 +185,9 @@ fun main(arguments: Array<String>) {
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))
   TrustedDomains.storage = trustedDomainsText
   TrustedDomains.loadState(trustedDomainsText.read(), workspace::trustedDomains)
+  val doNotAskText = FileText(dataFolder.resolve("do-not-ask-notifications.json"))
+  DoNotAskNotifications.storage = doNotAskText
+  DoNotAskNotifications.loadState(doNotAskText.read())
   val controller =
     ConnectController(
       history = ConnectionHistory(FileText(dataFolder.resolve("connection-history.json"))),

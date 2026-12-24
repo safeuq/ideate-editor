@@ -172,7 +172,7 @@ class ConnectController(
   internal var restoredWindows: Map<String, String>? = null
 
   /** The connection being made or in use; saved to history once the backend accepts it. */
-  private var attempt: Attempt? = null
+  @Volatile private var attempt: Attempt? = null
   private var accepted by mutableStateOf(false)
 
   private var link by mutableStateOf(lastLink.read().orEmpty())
@@ -277,6 +277,12 @@ class ConnectController(
     val address
       get() = if (kind == ConnectionKind.LINK) editorsKey else editorsKey.substringBefore(":/")
 
+    /**
+     * [address] without a link's port, which can be another one after each start of the backend.
+     */
+    val hostWithoutPort
+      get() = if (kind == ConnectionKind.LINK) address.substringBeforeLast(':') else address
+
     /** The identity the backend accepted (encoded); a reconnect presents it again. */
     var identity: String? = null
   }
@@ -338,6 +344,7 @@ class ConnectController(
         onProjectSwitch = onProjectSwitch,
         onAccepted = onAccepted,
         exitChoices = exitChoices,
+        address = { attempt?.hostWithoutPort },
       )
     }
 
@@ -558,6 +565,7 @@ class ConnectController(
         openEditors.slot(lost.editorsKey),
         saved.project,
         exitChoices = exitChoices,
+        address = { attempt?.hostWithoutPort },
       )
     session = standIn
     opener = standIn
@@ -1390,6 +1398,7 @@ class ConnectController(
             },
             sharedConnection = first.connection,
             exitChoices = exitChoices,
+            address = { attempt?.hostWithoutPort },
           )
         joined[hostPath] = made
         made.onStartFailure(main) { projectFailed(made) }
@@ -1633,6 +1642,7 @@ class ConnectController(
         inForeground = { inForeground },
         onProjectSwitch = projectSwitch(current),
         exitChoices = exitChoices,
+        address = { attempt?.hostWithoutPort },
       ) { acceptedCertificate ->
         val encoded = acceptedCertificate.encode()
         main.launch {

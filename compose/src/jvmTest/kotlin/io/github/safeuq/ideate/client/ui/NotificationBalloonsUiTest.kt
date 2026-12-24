@@ -28,6 +28,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DoNotAskNotifications
 import io.github.safeuq.ideate.client.session.NotificationBalloon
 import io.github.safeuq.ideate.client.session.RefusedPort
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -159,6 +160,28 @@ class NotificationBalloonsUiTest {
     assertEquals(listOf<Int?>(400, 350), balloonTops(listOf(100, 50), area, 300f..320f))
     assertEquals(listOf<Int?>(150, 100), balloonTops(listOf(100, 50), area, 480f..500f))
     assertEquals(listOf<Int?>(null, 200), balloonTops(listOf(200, 300), area, null))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/673
+   *
+   * A balloon had no ⋯. "Don't Show Again" closes it and its group shows no more. "For This
+   * Project" isn't offered here, since the test's session doesn't know its host.
+   */
+  @Test
+  fun theDotsTurnTheGroupOff() = show { session ->
+    session.notifications.notify(balloon("Same"))
+    waitForIdle()
+    onNodeWithContentDescription("Turn off").performClick()
+    waitForIdle()
+    onNodeWithText("Don’t Show Again For This Project").assertDoesNotExist()
+    onNodeWithText("Don’t Show Again").performClick()
+    waitForIdle()
+    onNodeWithTag("notification-balloon").assertDoesNotExist()
+    session.notifications.notify(balloon("Same"))
+    waitForIdle()
+    onNodeWithTag("notification-balloon").assertDoesNotExist()
+    DoNotAskNotifications.loadState(null)
   }
 
   /**

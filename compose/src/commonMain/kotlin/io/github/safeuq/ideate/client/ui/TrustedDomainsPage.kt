@@ -53,138 +53,26 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
 
 /**
- * Settings | Tools | Trusted Domains, JetBrains Client's `TrustedDomainsPanel` (an
- * `AddEditDeleteListPanel`): the hosts of [TrustedDomains] in a list with Add, Remove and Edit.
- * [domains] are the ones being edited, saved by OK or Apply. A new one goes to the end until the
- * page is opened again, as there. Measured in 263.7307.200: the panel at 16, 11; the title line 20
- * high; a 1 px frame around the 24 high toolbar, its line and the list of 24 high rows with 4 above
- * and below.
+ * Settings | Tools | Trusted Domains, JetBrains Client's `TrustedDomainsPanel`: the hosts of
+ * [TrustedDomains]. [domains] are the ones being edited, saved by OK or Apply. A new one goes to
+ * the end until the page is opened again, as there.
  */
 @Composable
 internal fun TrustedDomainsPage(domains: List<String>, onChange: (List<String>) -> Unit) {
-  val fonts = LocalClientFonts.current
   var selected by remember { mutableStateOf<String?>(null) }
   // The domain the dialog is open for; "" for a new one.
   var edited by remember { mutableStateOf<String?>(null) }
-  val focus = remember { FocusRequester() }
-  val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
-  val listState = rememberLazyListState()
-  val place = domains.indexOf(selected)
-
-  /** `ListUtil.removeSelectedItems`: the row that takes its place is selected, or the last one. */
-  fun remove() {
-    if (place < 0) return
-    val left = domains - domains[place]
-    selected = left.getOrNull(place) ?: left.lastOrNull()
-    onChange(left)
-  }
-
-  Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 11.dp, end = 16.dp, bottom = 16.dp)) {
-    BasicText(
-      IdeateBundle.message("settings.trusted.domains.title"),
-      Modifier.heightIn(min = 20.dp),
-      style = fonts.label(),
-    )
-    Column(Modifier.fillMaxWidth().weight(1f).border(1.dp, Islands.borders).padding(1.dp)) {
-      Row(Modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-        val button = Modifier.padding(horizontal = 2.dp)
-        IconButton(
-          "expui/general/add.svg",
-          IdeateBundle.message("settings.trusted.domains.add"),
-          { edited = "" },
-          button,
-        )
-        IconButton(
-          "expui/general/remove.svg",
-          IdeateBundle.message("settings.trusted.domains.remove"),
-          ::remove,
-          button,
-          enabled = place >= 0,
-        )
-        IconButton(
-          "expui/general/edit.svg",
-          IdeateBundle.message("settings.trusted.domains.edit"),
-          { edited = selected },
-          button,
-          enabled = place >= 0,
-        )
-      }
-      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.borders))
-      Box(
-        Modifier.fillMaxSize()
-          .focusRequester(focus)
-          .onKeyEvent { event ->
-            val action: (() -> Unit)? =
-              when {
-                event.isDelete() -> ::remove.takeIf { place >= 0 }
-                // `CommonShortcuts.getNewForDialogs`.
-                if (IS_MAC) event.isMetaPressed && event.key == Key.N
-                else event.isAltPressed && event.key == Key.Insert -> {
-                  { edited = "" }
-                }
-                event.key == Key.Enter -> ({ edited = selected }).takeIf { place >= 0 }
-                event.key == Key.DirectionDown -> { ->
-                  selected = domains.getOrNull(place + 1) ?: selected
-                }
-                event.key == Key.DirectionUp -> { ->
-                  selected = domains.getOrNull(place - 1) ?: selected
-                }
-                else -> null
-              }
-            if (event.type == KeyEventType.KeyDown) action?.invoke()
-            action != null
-          }
-          .focusable(interactionSource = interaction),
-      ) {
-        if (domains.isEmpty())
-          // `StatusText`: a third of the free height above it.
-          BasicText(
-            IdeateBundle.message("settings.trusted.domains.empty"),
-            Modifier.align(BiasAlignment(0f, -1f / 3)),
-            style = fonts.label(Islands.textSecondary),
-          )
-        LazyColumn(
-          Modifier.fillMaxSize(),
-          listState,
-          contentPadding = PaddingValues(vertical = 4.dp),
-        ) {
-          itemsIndexed(domains) { index, domain ->
-            val background =
-              when {
-                index != place -> Color.Transparent
-                focused -> Islands.selectionBackground
-                else -> Islands.selectionInactiveBackground
-              }
-            Box(
-              Modifier.fillMaxWidth()
-                .height(24.dp.withLargerText())
-                .background(background)
-                .semantics { this.selected = index == place }
-                .focusProperties { canFocus = false }
-                .clickable(interactionSource = null, indication = null) {
-                  selected = domain
-                  focus.requestFocus()
-                }
-                .padding(horizontal = 1.dp),
-              Alignment.CenterStart,
-            ) {
-              BasicText(
-                domain,
-                style = fonts.label(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-        }
-      }
-    }
-  }
-  LaunchedEffect(place) {
-    if (place >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == place })
-      listState.scrollToItem(place)
-  }
+  AddEditDeleteListPanel(
+    IdeateBundle.message("settings.trusted.domains.title"),
+    IdeateBundle.message("settings.trusted.domains.empty"),
+    domains,
+    { it },
+    selected,
+    { selected = it },
+    onRemove = { onChange(domains - it) },
+    onAdd = { edited = "" },
+    onEdit = { edited = it },
+  )
 
   edited?.let { before ->
     InputDialog(
@@ -202,5 +90,146 @@ internal fun TrustedDomainsPage(domains: List<String>, onChange: (List<String>) 
           .distinct(),
       )
     }
+  }
+}
+
+/**
+ * IntelliJ's `AddEditDeleteListPanel`: [items] in a list with Add, Remove and Edit; a button whose
+ * action is null isn't there. Measured in 263.7307.200: the panel at 16, 11; the title line 20
+ * high; a 1 px frame around the 24 high toolbar, its line and the list of 24 high rows with 4 above
+ * and below.
+ */
+@Composable
+internal fun <T : Any> AddEditDeleteListPanel(
+  title: String,
+  emptyText: String,
+  items: List<T>,
+  textOf: (T) -> String,
+  selected: T?,
+  onSelect: (T?) -> Unit,
+  onRemove: (T) -> Unit,
+  onAdd: (() -> Unit)? = null,
+  onEdit: ((T) -> Unit)? = null,
+) {
+  val fonts = LocalClientFonts.current
+  val focus = remember { FocusRequester() }
+  val interaction = remember { MutableInteractionSource() }
+  val focused by interaction.collectIsFocusedAsState()
+  val listState = rememberLazyListState()
+  val place = items.indexOf(selected)
+
+  /** `ListUtil.removeSelectedItems`: the row that takes its place is selected, or the last one. */
+  fun remove() {
+    val removed = items.getOrNull(place) ?: return
+    val left = items - removed
+    onSelect(left.getOrNull(place) ?: left.lastOrNull())
+    onRemove(removed)
+  }
+
+  Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 11.dp, end = 16.dp, bottom = 16.dp)) {
+    BasicText(
+      title,
+      Modifier.heightIn(min = 20.dp),
+      style = fonts.label(),
+    )
+    Column(Modifier.fillMaxWidth().weight(1f).border(1.dp, Islands.borders).padding(1.dp)) {
+      Row(Modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        val button = Modifier.padding(horizontal = 2.dp)
+        if (onAdd != null)
+          IconButton(
+            "expui/general/add.svg",
+            IdeateBundle.message("settings.trusted.domains.add"),
+            onAdd,
+            button,
+          )
+        IconButton(
+          "expui/general/remove.svg",
+          IdeateBundle.message("settings.trusted.domains.remove"),
+          ::remove,
+          button,
+          enabled = place >= 0,
+        )
+        if (onEdit != null)
+          IconButton(
+            "expui/general/edit.svg",
+            IdeateBundle.message("settings.trusted.domains.edit"),
+            { selected?.let(onEdit) },
+            button,
+            enabled = place >= 0,
+          )
+      }
+      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.borders))
+      Box(
+        Modifier.fillMaxSize()
+          .focusRequester(focus)
+          .onKeyEvent { event ->
+            val action: (() -> Unit)? =
+              when {
+                event.isDelete() -> ::remove.takeIf { place >= 0 }
+                // `CommonShortcuts.getNewForDialogs`.
+                if (IS_MAC) event.isMetaPressed && event.key == Key.N
+                else event.isAltPressed && event.key == Key.Insert -> onAdd
+                event.key == Key.Enter ->
+                  items.getOrNull(place)?.let { item -> onEdit?.let { edit -> { edit(item) } } }
+                event.key == Key.DirectionDown -> { ->
+                  onSelect(items.getOrNull(place + 1) ?: selected)
+                }
+                event.key == Key.DirectionUp -> { ->
+                  onSelect(items.getOrNull(place - 1) ?: selected)
+                }
+                else -> null
+              }
+            if (event.type == KeyEventType.KeyDown) action?.invoke()
+            action != null
+          }
+          .focusable(interactionSource = interaction),
+      ) {
+        if (items.isEmpty())
+          // `StatusText`: a third of the free height above it.
+          BasicText(
+            emptyText,
+            Modifier.align(BiasAlignment(0f, -1f / 3)),
+            style = fonts.label(Islands.textSecondary),
+          )
+        LazyColumn(
+          Modifier.fillMaxSize(),
+          listState,
+          contentPadding = PaddingValues(vertical = 4.dp),
+        ) {
+          itemsIndexed(items) { index, item ->
+            val background =
+              when {
+                index != place -> Color.Transparent
+                focused -> Islands.selectionBackground
+                else -> Islands.selectionInactiveBackground
+              }
+            Box(
+              Modifier.fillMaxWidth()
+                .height(24.dp.withLargerText())
+                .background(background)
+                .semantics { this.selected = index == place }
+                .focusProperties { canFocus = false }
+                .clickable(interactionSource = null, indication = null) {
+                  onSelect(item)
+                  focus.requestFocus()
+                }
+                .padding(horizontal = 1.dp),
+              Alignment.CenterStart,
+            ) {
+              BasicText(
+                textOf(item),
+                style = fonts.label(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+  LaunchedEffect(place) {
+    if (place >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == place })
+      listState.scrollToItem(place)
   }
 }

@@ -72,6 +72,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BalloonLayout
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.NotificationBalloon
+import io.github.safeuq.ideate.client.session.NotificationsModel
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -124,6 +125,7 @@ internal fun NotificationBalloons(
         Balloon(
           each.balloon,
           each.more,
+          session.notifications.takeIf { each !== refused },
           width,
           { session.showToolWindow(ToolWindow.NOTIFICATIONS.id) },
           { session.balloons.remove(each.balloon) },
@@ -273,6 +275,8 @@ internal fun shortcutConflictBalloon(
 private fun Balloon(
   balloon: NotificationBalloon,
   more: Int,
+  /** For the ⋯ button; null: a notice of Ideate's that can't be turned off. */
+  dots: NotificationsModel?,
   width: Dp,
   onMore: () -> Unit,
   onClose: () -> Unit,
@@ -294,6 +298,7 @@ private fun Balloon(
   val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
   val textWidth = width - BalloonLook.textInsets
+  val buttonsRoom = if (dots == null) BalloonLook.closeRoom else BalloonLook.dotsRoom
   val lines =
     remember(content, textWidth, style, density) {
       if (!hasContent) 0
@@ -341,7 +346,7 @@ private fun Balloon(
           if (hasTitle)
             BasicText(
               title,
-              Modifier.padding(end = BalloonLook.closeRoom),
+              Modifier.padding(end = buttonsRoom),
               style = if (hasContent) style.copy(fontWeight = FontWeight.Bold) else style,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -353,7 +358,7 @@ private fun Balloon(
               BasicText(
                 content,
                 Modifier.padding(
-                    end = if (hasTitle) BalloonLook.expandRoom else BalloonLook.closeRoom,
+                    end = if (hasTitle) BalloonLook.expandRoom else buttonsRoom,
                   )
                   .then(
                     if (!isExpanded) Modifier
@@ -396,18 +401,24 @@ private fun Balloon(
       }
       if (more > 0) MoreRow(more, onMore)
     }
-    CloseButton(
-      onClose = {
-        onClose()
-        balloon.onClosed()
-      },
-      onCloseAll,
+    Row(
       Modifier.align(Alignment.TopEnd)
         .padding(
           top = BalloonLook.closeOffset - BalloonLook.hoverGap,
           end = BalloonLook.closeOffset - BalloonLook.hoverGap,
         ),
-    )
+      Arrangement.spacedBy(BalloonLook.dotsGap),
+    ) {
+      if (dots != null) NotificationDots(balloon, dots, BalloonLook.button)
+      CloseButton(
+        onClose = {
+          onClose()
+          balloon.onClosed()
+        },
+        onCloseAll,
+        Modifier,
+      )
+    }
   }
 }
 
@@ -530,6 +541,10 @@ internal object BalloonLook {
   val button = 20.dp
   /** Kept free right of the title, for the close button. */
   val closeRoom = 32.dp
+  /** `gearCloseSpace` 12 between the two icons, without what their hover squares take of it. */
+  val dotsGap = 8.dp
+  /** Kept free right of the title, for ⋯ and the close button. */
+  val dotsRoom = closeRoom + dotsGap + button
   /** Kept free right of the text, for the arrow. */
   val expandRoom = 32.dp
   /** Everything beside the text. */

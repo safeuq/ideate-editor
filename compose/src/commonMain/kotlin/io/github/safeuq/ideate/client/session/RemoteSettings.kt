@@ -151,11 +151,13 @@ object SettingsTree {
 
   const val KEYMAP = "preferences.keymap"
   const val TRUSTED_DOMAINS = "trusted.domains.settings"
+  const val NOTIFICATIONS = "reference.settings.ide.settings.notifications"
 
   /**
    * The client's own pages that Ideate has: Keymap at the root with its name and weight from
-   * intellij.platform.ide.impl.xml:1004, and Trusted Domains under Tools (the client's
-   * `TrustedDomainsSettingsConfigurable`, `groupWeight` 110).
+   * intellij.platform.ide.impl.xml:1004, Trusted Domains under Tools (the client's
+   * `TrustedDomainsSettingsConfigurable`, `groupWeight` 110), and Notifications under Appearance &
+   * Behavior (`NotificationsConfigurableProvider`, 110).
    */
   val CLIENT_PAGES: List<SettingsNode>
     get() =
@@ -176,6 +178,15 @@ object SettingsTree {
           hasPage = true,
           isClientPage = true,
           clientGroupId = "tools",
+        ),
+        SettingsNode(
+          NOTIFICATIONS,
+          IdeateBundle.message("configurable.notifications.name"),
+          110,
+          isGroup = false,
+          hasPage = true,
+          isClientPage = true,
+          clientGroupId = "appearance",
         ),
       )
 

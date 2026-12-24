@@ -70,12 +70,18 @@ class SettingsTreeTest {
         emptyList(),
         SettingsTree.CLIENT_PAGES,
       )
-    // Without a Tools group from the backend, Trusted Domains is at the root too.
+    // Without their groups from the backend, Ideate's other two pages are at the root too.
     assertEquals(
-      listOf("trusted.domains.settings", "a", "preferences.keymap", "b"),
+      listOf(
+        SettingsTree.NOTIFICATIONS,
+        "trusted.domains.settings",
+        "a",
+        "preferences.keymap",
+        "b",
+      ),
       result.roots.map { it.id },
     )
-    assertEquals(listOf(true, false, true, false), result.roots.map { it.isClientPage })
+    assertEquals(listOf(true, true, false, true, false), result.roots.map { it.isClientPage })
     assertEquals(listOf("preferences.keymap"), result.leftOut)
   }
 
@@ -98,6 +104,26 @@ class SettingsTreeTest {
       listOf("a", "trusted.domains.settings", "b"),
       SettingsTree.find(result.roots, "tools")?.children?.map { it.id },
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/673
+   *
+   * Ideate's Notifications page, the way back from "Don't Show Again", takes the place of the
+   * backend's page with the same id.
+   */
+  @Test
+  fun notificationsIsUnderAppearanceOnce() {
+    val result =
+      SettingsTree.build(
+        listOf(page(SettingsTree.NOTIFICATIONS, "appearance", name = "The backend's")),
+        listOf(group("appearance")),
+        emptySet(),
+        emptyList(),
+        SettingsTree.CLIENT_PAGES,
+      )
+    val page = SettingsTree.find(result.roots, SettingsTree.NOTIFICATIONS)
+    assertEquals("Notifications" to true, page?.displayName to page?.isClientPage)
   }
 
   /**

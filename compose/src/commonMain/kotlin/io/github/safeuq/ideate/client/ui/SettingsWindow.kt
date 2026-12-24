@@ -71,6 +71,8 @@ import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxMouseEventType
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DoNotAskGroup
+import io.github.safeuq.ideate.client.session.DoNotAskNotifications
 import io.github.safeuq.ideate.client.session.LatestAfterDelay
 import io.github.safeuq.ideate.client.session.OpenPage
 import io.github.safeuq.ideate.client.session.ProjectTree
@@ -228,6 +230,12 @@ fun SettingsWindow(
     if (trustedDomainsModified()) trustedDomains?.let(TrustedDomains::replace)
     trustedDomains = null
   }
+  // The Notifications page's change: the groups to turn on again.
+  var turnedOn by remember { mutableStateOf(emptySet<DoNotAskGroup>()) }
+  fun applyTurnedOn() {
+    if (turnedOn.isNotEmpty()) DoNotAskNotifications.clearDoNotAsk(turnedOn)
+    turnedOn = emptySet()
+  }
   var saveFailure by remember { mutableStateOf<String?>(null) }
 
   val selected = selectedId?.let { id -> roots?.let { SettingsTree.find(it, id) } }
@@ -253,7 +261,10 @@ fun SettingsWindow(
   fun close(ok: Boolean) {
     // The window stays open with its changes, as IntelliJ's does on a ConfigurationException.
     if (ok && !applyKeymaps()) return
-    if (ok) applyTrustedDomains()
+    if (ok) {
+      applyTrustedDomains()
+      applyTurnedOn()
+    }
     closed[0] = true
     SettingsDialogState.splitterProportion(proportion)
     session.closeSettings(ok)
@@ -266,10 +277,15 @@ fun SettingsWindow(
       DialogAction(IdeateBundle.message("dialog.cancel")) { close(ok = false) },
       DialogAction(
         IdeateBundle.message("dialog.apply"),
-        enabled = status.applyEnabled || keymaps.isModified || trustedDomainsModified(),
+        enabled =
+          status.applyEnabled ||
+            keymaps.isModified ||
+            trustedDomainsModified() ||
+            turnedOn.isNotEmpty(),
       ) {
         applyKeymaps()
         applyTrustedDomains()
+        applyTurnedOn()
         session.applySettingsPages()
       },
     )
@@ -363,6 +379,7 @@ fun SettingsWindow(
               when (selected?.id) {
                 SettingsTree.KEYMAP -> keymaps.isModified
                 SettingsTree.TRUSTED_DOMAINS -> trustedDomainsModified()
+                SettingsTree.NOTIFICATIONS -> turnedOn.isNotEmpty()
                 else -> status.revertEnabled
               }
             val revert: () -> Unit =
@@ -370,6 +387,9 @@ fun SettingsWindow(
                 SettingsTree.KEYMAP -> keymaps::reset
                 SettingsTree.TRUSTED_DOMAINS -> { ->
                   trustedDomains = null
+                }
+                SettingsTree.NOTIFICATIONS -> { ->
+                  turnedOn = emptySet()
                 }
                 else -> session::revertSettingsPage
               }
@@ -395,6 +415,8 @@ fun SettingsWindow(
                   TrustedDomainsPage(trustedDomains ?: TrustedDomains.domains) {
                     trustedDomains = it
                   }
+                selected.id == SettingsTree.NOTIFICATIONS ->
+                  NotificationsPage(DoNotAskNotifications.groups - turnedOn) { turnedOn += it }
                 else ->
                   PageBody(page, state, session) { event ->
                     if (rechecksPage(event)) recheck.queue(selected.id)

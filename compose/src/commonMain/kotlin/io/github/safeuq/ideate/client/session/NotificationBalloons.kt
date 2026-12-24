@@ -37,6 +37,10 @@ class NotificationBalloon(
   val onLink: (String) -> Unit = {},
   /** The user closed it, or its time was over. */
   val onClosed: () -> Unit = {},
+  /** The group's name in the settings, e.g. "Compiler". */
+  val groupTitle: String = groupId,
+  /** Tells the backend that the user ended the notification. */
+  val onExpire: () -> Unit = {},
 ) {
   enum class Type {
     INFORMATION,
@@ -135,6 +139,7 @@ internal class NotificationsHost(
     onExpire: () -> Unit,
   ) {
     if (!isShownProject(model.projectId) || model.isExpired.value) return
+    if (notifications.isTurnedOff(model.notificationGroupId)) return
     val group = groups[model.notificationGroupId]
     val display = group?.displayType
     val fadeout = fadeoutOf(display, model.suppressShowingPopup)
@@ -172,6 +177,8 @@ internal class NotificationsHost(
             if (lifetime.isAlive) model.messageHyperlinkActivated.fire(linkEvent(address))
           }
         },
+        groupTitle = group?.title ?: model.notificationGroupId,
+        onExpire = onExpire,
       )
     if (isLogged)
       notifications.add(
@@ -180,7 +187,6 @@ internal class NotificationsHost(
         model.isSuggestionType,
         model.isImportantSuggestion,
         isNew,
-        onExpire,
       )
     if (fadeout != null && isNew) layout.add(balloon)
     // Expired there, or removed: it is over here too. Closing the balloon says nothing to the

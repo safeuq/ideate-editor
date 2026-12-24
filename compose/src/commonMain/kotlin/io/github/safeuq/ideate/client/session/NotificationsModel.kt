@@ -20,15 +20,17 @@ data class NotificationEntry(
   val isNew: Boolean = true,
   /** It is over: its links and actions do nothing any more. */
   val isExpired: Boolean = false,
-  /** Tells the backend that the user ended it. */
-  val onExpire: () -> Unit = {},
 )
 
 /**
  * The notifications of this session, newest first: `ApplicationNotificationsModel` with the lists
  * of `NotificationsPanel` (`NotificationGroupComponent`). Any thread.
  */
-class NotificationsModel(private val layout: BalloonLayout) {
+class NotificationsModel(
+  private val layout: BalloonLayout,
+  /** The project shown, for "Don't Show Again For This Project"; null: not known. */
+  val project: () -> HostProject? = { null },
+) {
   private val serials = AtomicLong()
   private val mutableEntries = MutableStateFlow<List<NotificationEntry>>(emptyList())
   val entries: StateFlow<List<NotificationEntry>> = mutableEntries.asStateFlow()
@@ -38,6 +40,7 @@ class NotificationsModel(private val layout: BalloonLayout) {
 
   /** One of Ideate's own notifications: its balloon and its entry. */
   fun notify(balloon: NotificationBalloon) {
+    if (isTurnedOff(balloon.groupId)) return
     layout.add(balloon)
     add(balloon)
   }
@@ -48,7 +51,6 @@ class NotificationsModel(private val layout: BalloonLayout) {
     isSuggestion: Boolean = false,
     isImportantSuggestion: Boolean = false,
     isNew: Boolean = true,
-    onExpire: () -> Unit = {},
   ) {
     val entry =
       NotificationEntry(
@@ -58,7 +60,6 @@ class NotificationsModel(private val layout: BalloonLayout) {
         isSuggestion,
         isImportantSuggestion,
         isNew,
-        onExpire = onExpire,
       )
     mutableEntries.update { before ->
       val all = listOf(entry) + before
@@ -76,6 +77,22 @@ class NotificationsModel(private val layout: BalloonLayout) {
     mutableEntries.update { before ->
       before.mapNotNull { if (it.balloon === balloon) expired(it) else it }
     }
+  }
+
+  /** `Notification.canShowFor`. */
+  fun isTurnedOff(groupId: String) = DoNotAskNotifications.isDoNotAsk(groupId, project())
+
+  /**
+   * "Don't Show Again" on [balloon] or its entry, for [onlyIn] or everywhere: its group shows no
+   * more, and this one ends. Entries of the group that are listed already stay
+   * (`Notification.setDoNotAskFor`, `expire`).
+   */
+  fun turnOff(balloon: NotificationBalloon, onlyIn: HostProject? = null) {
+    DoNotAskNotifications.markDoNotAsk(
+      DoNotAskGroup(balloon.groupId, balloon.groupTitle, onlyIn),
+    )
+    balloon.onExpire()
+    expire(balloon)
   }
 
   private fun expired(entry: NotificationEntry): NotificationEntry? =
@@ -104,7 +121,7 @@ class NotificationsModel(private val layout: BalloonLayout) {
   private fun end(remaining: (NotificationEntry) -> NotificationEntry?) {
     layout.closeAll()
     val before = mutableEntries.getAndUpdate { it.mapNotNull(remaining) }
-    before.filter { !it.isExpired && remaining(it) !== it }.forEach { it.onExpire() }
+    before.filter { !it.isExpired && remaining(it) !== it }.forEach { it.balloon.onExpire() }
   }
 
   private companion object {

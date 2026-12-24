@@ -12,16 +12,21 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DoNotAskGroup
+import io.github.safeuq.ideate.client.session.DoNotAskNotifications
+import io.github.safeuq.ideate.client.session.HostProject
 import io.github.safeuq.ideate.client.session.NotificationBalloon
 import io.github.safeuq.ideate.client.session.NotificationEntry
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -31,6 +36,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Locale
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -39,6 +45,12 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class NotificationsToolWindowTest {
   private var isShown by mutableStateOf(true)
+
+  @AfterTest
+  fun forget() {
+    LastPress.isFinger = false
+    DoNotAskNotifications.loadState(null)
+  }
 
   private fun balloon(
     title: String,
@@ -165,6 +177,76 @@ class NotificationsToolWindowTest {
     waitForIdle()
     onNodeWithText(names[0]).performClick()
     assertEquals(2, runs)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/673
+   *
+   * An entry's ⋯ shows while the mouse is over it, and always after a finger's touch, for a
+   * suggestion too. "Don't Show Again" ends the entry and turns its group off.
+   */
+  @Test
+  fun theDotsTurnAGroupOff() = show { session ->
+    val dots = hasContentDescription("Turn off")
+    session.notifications.add(balloon("Compiler"))
+    session.notifications.add(balloon("Enable it?"), isSuggestion = true)
+    waitForIdle()
+    onAllNodes(dots).assertCountEquals(0)
+    onAllNodesWithTag("notification-entry")[1].performMouseInput { moveTo(center) }
+    waitForIdle()
+    onAllNodes(dots).assertCountEquals(1)
+    // On a suggestion they lie over the entry, and must stay when the mouse goes onto them.
+    onAllNodesWithTag("notification-entry")[0].performMouseInput { moveTo(center) }
+    waitForIdle()
+    // Frame by frame: a button that hides itself under the mouse never lets the window get idle.
+    mainClock.autoAdvance = false
+    onNode(dots).performMouseInput { moveTo(center) }
+    repeat(5) {
+      mainClock.advanceTimeByFrame()
+      onAllNodes(dots).assertCountEquals(1)
+    }
+    mainClock.autoAdvance = true
+    LastPress.isFinger = true
+    waitForIdle()
+    onAllNodes(dots).assertCountEquals(2)
+    onAllNodes(dots)[1].performClick()
+    waitForIdle()
+    onNodeWithText("Don’t Show Again").performClick()
+    waitForIdle()
+    assertEquals(listOf("Compiler"), DoNotAskNotifications.groups.map { it.id })
+    onAllNodes(dots).assertCountEquals(1)
+    session.notifications.notify(balloon("Compiler"))
+    assertEquals(2, session.notifications.entries.value.size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/673
+   *
+   * The settings' page lists what is turned off, with the project it counts for; Remove takes the
+   * selected one off.
+   */
+  @Test
+  fun theSettingsPageTurnsAGroupOnAgain() {
+    val everywhere = DoNotAskGroup("Vcs", "Version Control")
+    val inAlpha =
+      DoNotAskGroup("Compiler", "Compiler", HostProject("ssh:me@build.example", "/work/alpha"))
+    var groups by mutableStateOf(listOf(inAlpha, everywhere))
+    showUi(
+      600,
+      400,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          NotificationsPage(groups) { groups -= it }
+        }
+      },
+    ) {
+      onNodeWithText("Version Control").assertExists()
+      onNodeWithText("Compiler (alpha, me@build.example)").performClick()
+      waitForIdle()
+      onNode(hasContentDescription("Remove")).performClick()
+      waitForIdle()
+      assertEquals(listOf(everywhere), groups)
+    }
   }
 
   /**

@@ -26,6 +26,7 @@ import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ActionHistory
+import io.github.safeuq.ideate.client.session.DoNotAskNotifications
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -152,6 +153,12 @@ class MainActivity : ComponentActivity() {
       val trustedDomainsText = preferenceText("connection", "trustedDomains")
       TrustedDomains.storage = trustedDomainsText
       TrustedDomains.loadState(trustedDomainsText.read())
+    }
+    if (DoNotAskNotifications.storage == null) {
+      // It names hosts and projects, so it stays out of the backup, as the trusted domains do.
+      val doNotAskText = preferenceText("connection", "doNotAskNotifications")
+      DoNotAskNotifications.storage = doNotAskText
+      DoNotAskNotifications.loadState(doNotAskText.read())
     }
     val fonts = AndroidResources.fonts(this)
     val icons =
