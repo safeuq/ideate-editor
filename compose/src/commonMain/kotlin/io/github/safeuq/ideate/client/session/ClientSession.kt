@@ -7493,7 +7493,9 @@ class ClientSession(
         end = edit.shiftedEnd(start, end, newStart)
         start = newStart
       }
-      highlights[key] = highlight.copy(start = start, end = end)
+      // As in IntelliJ, the icon belongs to its highlighter (RangeHighlighterImpl).
+      val gutterIcon = highlight.gutterIcon?.copy(offset = start)
+      highlights[key] = highlight.copy(start = start, end = end, gutterIcon = gutterIcon)
     }
   }
 

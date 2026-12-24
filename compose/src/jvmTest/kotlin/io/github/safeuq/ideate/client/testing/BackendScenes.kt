@@ -805,7 +805,7 @@ internal fun IProtocol.addDiffMark(
 /**
  * The backend puts the icon [icon] with a left click action in the gutter at [start] of [text], the
  * text of [documentId], which [openDocument] made with `withMarkup`; settle first, as for
- * [addDiffMark].
+ * [addDiffMark]. With [update] it sends the icon [id] once more, e.g. with a new [start].
  */
 internal fun IProtocol.addGutterIcon(
   documentId: RdDocumentId,
@@ -813,6 +813,7 @@ internal fun IProtocol.addGutterIcon(
   id: Long,
   start: Int,
   icon: String,
+  update: Boolean = false,
 ) {
   addHighlighter(
     documentId,
@@ -843,10 +844,15 @@ internal fun IProtocol.addGutterIcon(
       start,
       start,
     ),
+    update,
   )
 }
 
-private fun IProtocol.addHighlighter(documentId: RdDocumentId, highlighter: HighlighterModel) {
+private fun IProtocol.addHighlighter(
+  documentId: RdDocumentId,
+  highlighter: HighlighterModel,
+  update: Boolean = false,
+) {
   val document =
     requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
   val markup =
@@ -861,9 +867,8 @@ private fun IProtocol.addHighlighter(documentId: RdDocumentId, highlighter: High
     ) {
       "The client set no markup on $documentId's control yet: settle first"
     }
-  markup.highlightersAdded.fire(
-    HighlighterList(listOf(HighlighterElement(highlighter, emptyList()))),
-  )
+  val sent = HighlighterList(listOf(HighlighterElement(highlighter, emptyList())))
+  if (update) markup.highlightersUpdated.fire(sent) else markup.highlightersAdded.fire(sent)
 }
 
 /** An inline hint, e.g. `e1:`, at [offset] of the document [openDocument] made `withMarkup`. */
