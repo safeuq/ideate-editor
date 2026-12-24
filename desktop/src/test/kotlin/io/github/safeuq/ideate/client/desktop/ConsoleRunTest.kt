@@ -69,10 +69,10 @@ class ConsoleRunTest {
       assertTrue(errorColor != normalColor, "stderr is colored like stdout: $errorColor")
       assertEquals(
         emptyList(),
-        session.state.value.log.filter { it.contains("Cannot edit") || it.contains("out of step") },
+        session.logLines.value.filter { it.contains("Cannot edit") || it.contains("out of step") },
       )
     } finally {
-      out.resolve("console-run-log.txt").writeText(session.state.value.log.joinToString("\n"))
+      out.resolve("console-run-log.txt").writeText(session.logLines.value.joinToString("\n"))
       session.stop()
     }
   }

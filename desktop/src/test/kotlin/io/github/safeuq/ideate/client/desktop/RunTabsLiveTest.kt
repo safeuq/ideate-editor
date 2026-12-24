@@ -112,7 +112,7 @@ class RunTabsLiveTest {
     } finally {
       File(System.getenv("DRIVER_OUT") ?: "build/driver")
         .resolve("$name-log.txt")
-        .writeText(session.state.value.log.joinToString("\n"))
+        .writeText(session.logLines.value.joinToString("\n"))
       session.stop()
     }
   }
@@ -245,7 +245,7 @@ class RunTabsLiveTest {
       // Does the backend ask for the Run window to show when a run starts? Wait, then look.
       Thread.sleep(12_000)
       println(
-        "[activation] " + session.state.value.log.filter { it.contains("Tool window Run state") },
+        "[activation] " + session.logLines.value.filter { it.contains("Tool window Run state") },
       )
       // The backend asks for the Run window when the run starts (state Active): no click.
       waitUntil(timeoutMillis = 60_000) { tabs() == listOf("Forever") }

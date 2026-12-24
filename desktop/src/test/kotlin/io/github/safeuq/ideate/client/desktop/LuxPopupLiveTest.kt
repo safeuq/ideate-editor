@@ -74,7 +74,7 @@ class LuxPopupLiveTest {
         try {
           body(session, shot)
         } finally {
-          out.resolve("popup-log.txt").writeText(session.state.value.log.joinToString("\n"))
+          out.resolve("popup-log.txt").writeText(session.logLines.value.joinToString("\n"))
         }
       }
     } finally {

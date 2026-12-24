@@ -37,7 +37,7 @@ class ShortcutAfterTypingLiveTest {
     }
     session.start()
     try {
-      poll { session.state.value.log.any { line -> line.endsWith(") added") } }
+      poll { session.logLines.value.any { line -> line.endsWith(") added") } }
       session.open(requireNotNull(path))
       poll {
         val state = session.state.value
@@ -70,7 +70,7 @@ class ShortcutAfterTypingLiveTest {
       File(System.getenv("DRIVER_OUT") ?: "build/driver")
         .apply { mkdirs() }
         .resolve("shortcutAfterTyping-log.txt")
-        .writeText(session.state.value.log.joinToString("\n"))
+        .writeText(session.logLines.value.joinToString("\n"))
       session.stop()
     }
     assertEquals(emptyList(), lost)
@@ -78,7 +78,7 @@ class ShortcutAfterTypingLiveTest {
 
   /** How often the backend answered that the action ran, since the last press. */
   private fun runs(session: ClientSession) =
-    session.state.value.log
+    session.logLines.value
       .takeLastWhile { line -> "ReformatCode at offset" !in line }
       .count { line -> line.endsWith(" ReformatCode ran") }
 

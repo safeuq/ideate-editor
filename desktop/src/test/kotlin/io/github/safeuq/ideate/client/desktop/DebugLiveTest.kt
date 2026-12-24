@@ -440,7 +440,7 @@ class DebugLiveTest {
         shot("debug-muted-ended")
       }
     } finally {
-      controller.session?.state?.value?.log?.let {
+      controller.session?.logLines?.value?.let {
         out.resolve("debug-log.txt").writeText(it.joinToString("\n"))
       }
       javax.swing.SwingUtilities.invokeAndWait { controller.close() }

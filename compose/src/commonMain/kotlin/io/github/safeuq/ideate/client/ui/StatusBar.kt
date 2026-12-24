@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,7 +86,10 @@ import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 fun StatusBar(
   state: SessionState,
   session: ClientSession,
-  /** A notice, the session's failure or its last log line; shown while no task runs. */
+  /**
+   * A notice or the session's failure; shown while no task runs. When it is empty, the last log
+   * line, a debugging aid; not on a phone ([narrow]), so Position stays in view.
+   */
   info: String,
   infoIsError: Boolean,
   /** The answer to a key or click: for its few seconds it goes before a running task. */
@@ -137,12 +141,10 @@ fun StatusBar(
             // InfoAndProgressPanelImpl's wrapper: JBUI.Borders.empty(0, 40, 0, 4).
             modifier = Modifier.padding(start = 40.dp, end = 4.dp),
           )
-        else if (info.isNotEmpty())
-          Info(
-            info,
-            infoIsError,
-            Modifier.padding(horizontal = Look.gap).widthIn(max = Look.infoMaxWidth),
-          )
+        else {
+          val place = Modifier.padding(horizontal = Look.gap).widthIn(max = Look.infoMaxWidth)
+          if (info.isNotEmpty()) Info(info, infoIsError, place) else LastLogLine(session, place)
+        }
         for (widget in state.shownStatusWidgets) Widget(widget, session)
       }
     }
@@ -238,6 +240,13 @@ private fun CrumbItem(crumb: Crumb, state: SessionState, session: ClientSession)
         onDismiss = session::closeCrumbMenu,
       )
   }
+}
+
+/** A function of its own: only this text is composed again for a log line. */
+@Composable
+private fun LastLogLine(session: ClientSession, modifier: Modifier) {
+  val lines by session.logLines.collectAsState()
+  lines.lastOrNull()?.let { Info(it, false, modifier) }
 }
 
 /** The status text IntelliJ shows in the middle when no task runs, e.g. a notice. */

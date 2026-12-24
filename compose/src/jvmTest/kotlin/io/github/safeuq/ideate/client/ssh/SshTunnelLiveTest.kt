@@ -46,7 +46,7 @@ class SshTunnelLiveTest {
       }
       session.start()
       try {
-        poll("project") { session.state.value.log.any { it.endsWith(") added") } }
+        poll("project") { session.logLines.value.any { it.endsWith(") added") } }
         session.open(path)
         poll("text") { text() == before }
         Thread.sleep(3_000)

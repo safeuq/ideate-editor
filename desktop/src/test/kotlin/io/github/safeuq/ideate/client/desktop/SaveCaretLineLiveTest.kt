@@ -61,7 +61,7 @@ class SaveCaretLineLiveTest {
             condition()
           }
         // Every wait stays under runTest's one minute without a dispatch.
-        poll(50_000) { session.state.value.log.any { line -> line.endsWith(") added") } }
+        poll(50_000) { session.logLines.value.any { line -> line.endsWith(") added") } }
         session.open(requireNotNull(path))
         poll(50_000) { session.state.value.selectedEditor != null }
         Thread.sleep(3_000)
@@ -78,7 +78,7 @@ class SaveCaretLineLiveTest {
       File(System.getenv("DRIVER_OUT") ?: "build/driver")
         .apply { mkdirs() }
         .resolve("saveCaretLine-log.txt")
-        .writeText(session.state.value.log.joinToString("\n"))
+        .writeText(session.logLines.value.joinToString("\n"))
       session.stop()
     }
   }

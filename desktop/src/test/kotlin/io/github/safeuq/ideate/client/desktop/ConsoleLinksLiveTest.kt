@@ -168,7 +168,7 @@ class ConsoleLinksLiveTest {
         assertEquals(emptyList(), session.state.value.urlsToOpen)
       }
     } finally {
-      out.resolve("consoleLinks-log.txt").writeText(session.state.value.log.joinToString("\n"))
+      out.resolve("consoleLinks-log.txt").writeText(session.logLines.value.joinToString("\n"))
       session.stop()
     }
   }

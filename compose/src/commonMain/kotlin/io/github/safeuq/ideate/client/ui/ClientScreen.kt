@@ -1637,12 +1637,7 @@ fun ClientScreen(
         StatusBar(
           state,
           session,
-          // The last log line is a desktop debugging aid; a phone shows only notices and failures,
-          // so Position stays in view.
-          info =
-            notice
-              ?: state.failure
-              ?: if (layout == ScreenLayout.PORTRAIT) "" else state.log.lastOrNull().orEmpty(),
+          info = notice ?: state.failure.orEmpty(),
           infoIsError = notice == null && state.failure != null,
           infoIsNotice = notice != null,
           narrow = layout == ScreenLayout.PORTRAIT,

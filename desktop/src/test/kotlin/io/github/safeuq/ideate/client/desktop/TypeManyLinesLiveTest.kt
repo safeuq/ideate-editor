@@ -71,7 +71,7 @@ class TypeManyLinesLiveTest {
             waitForIdle()
             condition()
           }
-        poll(50_000) { session.state.value.log.any { line -> line.endsWith(") added") } }
+        poll(50_000) { session.logLines.value.any { line -> line.endsWith(") added") } }
         session.open(requireNotNull(path))
         poll(50_000) { session.state.value.selectedEditor != null }
         Thread.sleep(3_000)
@@ -86,7 +86,7 @@ class TypeManyLinesLiveTest {
         poll(20_000) { File(path).readText() != before }
         Thread.sleep(2_000)
         val saved = File(path).readText()
-        println("[retries] ${session.state.value.log.count { "beyond recovering" in it }}")
+        println("[retries] ${session.logLines.value.count { "beyond recovering" in it }}")
         println("[saved lines] ${saved.lines().size}")
         assertEquals(saved, clientText(), "client text differs from the backend's file")
         assertEquals(40, saved.lines().count { it.trim().startsWith("// line ") }, saved)
@@ -95,7 +95,7 @@ class TypeManyLinesLiveTest {
       File(System.getenv("DRIVER_OUT") ?: "build/driver")
         .apply { mkdirs() }
         .resolve("typeManyLines-log.txt")
-        .writeText(session.state.value.log.joinToString("\n"))
+        .writeText(session.logLines.value.joinToString("\n"))
       session.stop()
     }
   }

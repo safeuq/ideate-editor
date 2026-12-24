@@ -89,7 +89,7 @@ class CloseProjectLiveTest {
         assertTrue(session.state.value.exitQuestion == null)
       }
     } finally {
-      out.resolve("closeProject-log.txt").writeText(session.state.value.log.joinToString("\n"))
+      out.resolve("closeProject-log.txt").writeText(session.logLines.value.joinToString("\n"))
       session.stop()
     }
   }

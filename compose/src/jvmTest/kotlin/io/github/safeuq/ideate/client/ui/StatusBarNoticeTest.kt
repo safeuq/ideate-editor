@@ -14,6 +14,8 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 @OptIn(ExperimentalTestApi::class)
 class StatusBarNoticeTest {
@@ -47,6 +49,43 @@ class StatusBarNoticeTest {
       isNotice = false
       waitForIdle()
       onNodeWithText("Not yet").assertDoesNotExist()
+    }
+  }
+
+  /**
+   * The log was a part of the session's state, so each line composed the whole screen again, about
+   * twice per typed letter. The wide bar still shows the last line, a phone's bar doesn't.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/710
+   */
+  @Test
+  fun aLogLineChangesOnlyTheStatusBar() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/home/demo") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    val state = session.state.value
+    var isNarrow by mutableStateOf(false)
+    showUi(
+      900,
+      100,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          StatusBar(state, session, "", false, narrow = isNarrow, windowFocused = true)
+        }
+      },
+    ) {
+      session.log("first")
+      waitForIdle()
+      onNodeWithText("first", substring = true).assertExists()
+      repeat(200) { session.log("line $it") }
+      waitForIdle()
+      onNodeWithText("line 199", substring = true).assertExists()
+      assertEquals(200, session.logLines.value.size)
+      assertSame(state, session.state.value)
+      isNarrow = true
+      waitForIdle()
+      onNodeWithText("line 199", substring = true).assertDoesNotExist()
     }
   }
 }

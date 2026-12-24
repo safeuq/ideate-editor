@@ -367,6 +367,10 @@ class ClientSession(
   private val lifetime: Lifetime = lifetimeDefinition
   private val mutableState = MutableStateFlow(SessionState())
   val state: StateFlow<SessionState> = mutableState
+  private val mutableLogLines = MutableStateFlow(emptyList<String>())
+
+  /** The last 200 log lines. Not in [state]: each line would compose the whole screen again. */
+  val logLines: StateFlow<List<String>> = mutableLogLines
 
   init {
     LIVE += this
@@ -7808,10 +7812,10 @@ class ClientSession(
     return fileId?.let { documentPaths[it.backendId] }
   }
 
-  private fun log(message: String) {
+  internal fun log(message: String) {
     val line = "${LocalTime.now().format(TIME)} $message"
     println(line)
-    mutableState.update { it.copy(log = (it.log + line).takeLast(200)) }
+    mutableLogLines.update { (it + line).takeLast(200) }
   }
 
   private fun fail(failure: Throwable, connectionLost: Boolean = false) {

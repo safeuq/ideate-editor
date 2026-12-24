@@ -39,7 +39,7 @@ class BigPatchLiveTest {
     }
     session.start()
     try {
-      poll { session.state.value.log.any { line -> line.endsWith(") added") } }
+      poll { session.logLines.value.any { line -> line.endsWith(") added") } }
       session.open(requireNotNull(path))
       val before = File(path).readText()
       poll { text() == before }
@@ -54,12 +54,12 @@ class BigPatchLiveTest {
       session.undo()
       println("[525] Undo shown after ${poll { text() == before }} ms")
       assertEquals(before, text())
-      assertTrue(session.state.value.log.none { "Out of step" in it })
+      assertTrue(session.logLines.value.none { "Out of step" in it })
     } finally {
       File(System.getenv("DRIVER_OUT") ?: "build/driver")
         .apply { mkdirs() }
         .resolve("bigPatch-log.txt")
-        .writeText(session.state.value.log.joinToString("\n"))
+        .writeText(session.logLines.value.joinToString("\n"))
       session.stop()
     }
   }

@@ -108,7 +108,7 @@ class BreakpointBalloonLiveTest {
               .writeBytes(Image.makeFromBitmap(image).encodeToData()!!.bytes)
           }
         }
-        poll(50_000) { session.state.value.log.any { line -> line.endsWith(") added") } }
+        poll(50_000) { session.logLines.value.any { line -> line.endsWith(") added") } }
         session.open(requireNotNull(path))
         poll(50_000) { session.state.value.selectedEditor != null }
         Thread.sleep(3_000)
@@ -183,7 +183,7 @@ class BreakpointBalloonLiveTest {
         )
       }
     } finally {
-      out.resolve("breakpointBalloon-log.txt").writeText(session.state.value.log.joinToString("\n"))
+      out.resolve("breakpointBalloon-log.txt").writeText(session.logLines.value.joinToString("\n"))
       session.stop()
       saved.deleteRecursively()
     }

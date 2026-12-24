@@ -515,7 +515,6 @@ enum class LookupKey {
 data class OpenProject(val name: String, val hostPath: String)
 
 data class SessionState(
-  val log: List<String> = emptyList(),
   val failure: String? = null,
   /**
    * Set when the connection failed or dropped; [failure] also holds errors the session carries on
