@@ -2,6 +2,8 @@
 
 A native client for IntelliJ's split mode (remote development), written with Compose. It connects to an IntelliJ backend and shows IntelliJ's Project and Structure tool windows and an editor with the backend's highlighting and completion, in IntelliJ's Islands Dark look. It runs as an Android app (Ideate) and on the desktop JVM.
 
+Ideate is an independent project. It is not affiliated with, endorsed by or sponsored by JetBrains s.r.o. JetBrains and IntelliJ IDEA are trademarks of JetBrains s.r.o.
+
 The backend side, IntelliJ running on an Android phone in Termux with our JBR build and the `intellij-backend` script the app calls, is in [safeuq/intellij-backend-android](https://github.com/safeuq/intellij-backend-android). The contract between the two is in its [`connections.md`](https://github.com/safeuq/intellij-backend-android/blob/main/docs/connections.md).
 
 ```
