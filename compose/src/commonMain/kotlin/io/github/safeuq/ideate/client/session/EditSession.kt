@@ -41,6 +41,7 @@ import com.jetbrains.rd.ide.model.RdPatchCmdStart
 import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
 import com.jetbrains.rd.ide.model.RdPatchEditorVersion
 import com.jetbrains.rd.ide.model.RdPatchItem
+import com.jetbrains.rd.ide.model.RdPatchItemId
 import com.jetbrains.rd.ide.model.RdPatchItemVersion
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdRequest
@@ -196,7 +197,7 @@ private const val HISTORY_SIZE = 500
  * actions are run again on the new text. Typing never waits for the backend.
  */
 class EditSession(
-  private val identity: EditorIdentity,
+  identity: EditorIdentity,
   private val commands: CommandChain,
   /** Sends a request and returns its request id. */
   private val send: (RdRequest) -> Long,
@@ -275,7 +276,7 @@ class EditSession(
   }
 
   /** One user action (a key, a caret move, …): what runs again when pending edits are replayed. */
-  private class Action(val run: () -> Unit)
+  private class Action(val caretModel: CaretModel, val run: () -> Unit)
 
   /**
    * A request the backend hasn't answered yet. [undoState] is the editor state before its local
@@ -300,10 +301,23 @@ class EditSession(
   private data class Snapshot(
     val text: String,
     val version: RdDocumentVersion,
-    val carets: List<EditorCaret>,
-    val primaryCaret: RdCaretId,
-    val editorVersion: RdEditorVersion,
-  )
+    /** One per editor, as in [caretModels]. */
+    val caretModels: List<Pair<CaretModel, CaretModel.State>>,
+  ) {
+    fun carets(of: CaretModel) = caretModels.first { it.first === of }.second.carets
+  }
+
+  /** The editors of this document, in the order they came. */
+  private val caretModels = mutableListOf(CaretModel(identity))
+
+  /** The editor the user works in; the actions act at its carets. */
+  private var caretModel = caretModels.single()
+
+  private val identity
+    get() = caretModel.identity
+
+  private fun caretModelOf(editorId: RdPatchItemId) =
+    caretModels.firstOrNull { it.identity.editorId == editorId }
 
   var text = ""
     private set
@@ -356,14 +370,14 @@ class EditSession(
    * The carets by their place in the text, as `CaretModelImpl.getAllCarets` sorts them; never
    * empty.
    */
-  var carets = listOf(EditorCaret())
+  var carets
+    get() = caretModel.carets
     private set(value) {
-      field = value
-      newestNumber = maxOf(newestNumber, value.maxOf { it.id.number })
+      caretModel.carets = value
     }
 
-  /** The highest number a caret had, on either side; a new one gets the next. */
-  private var newestNumber = FIRST_CARET.number
+  private val newestNumber
+    get() = caretModel.newestNumber
 
   private val caretActions = CaretActions(::notifyTooManyCarets)
 
@@ -378,11 +392,11 @@ class EditSession(
   }
 
   /** Column selection mode (`EditorEx.isColumnMode`), on this side only. */
-  var columnMode = false
-    private set
-
-  /** The columns as this file's editor draws them, from when [columnMode] was turned on. */
-  private var lineColumns: LineColumns? = null
+  var columnMode
+    get() = caretModel.columnMode
+    private set(value) {
+      caretModel.columnMode = value
+    }
 
   /**
    * Whether typing, Backspace, Delete and Paste go to the backend as finished changes (D59). It
@@ -391,11 +405,8 @@ class EditSession(
   val editsColumns
     get() = columnMode && (carets.size > 1 || carets.any { it.past > 0 || it.anchorPast > 0 })
 
-  /** The newest caret, which the view follows (`CaretModel.getPrimaryCaret`). */
-  private var primaryCaret = FIRST_CARET
-
   internal val primary
-    get() = carets.firstOrNull { it.id == primaryCaret } ?: carets.first()
+    get() = caretModel.primary
 
   /** The primary caret's offset. */
   val caret
@@ -410,7 +421,12 @@ class EditSession(
 
   private var documentVersion = RdDocumentVersion(-1, 0)
   private var uniqueId = ""
-  private var editorVersion = RdEditorVersion(-1, 0, -1)
+  private var editorVersion
+    get() = caretModel.version
+    set(value) {
+      caretModel.version = value
+    }
+
   private var undoSizes = listOf(0, 0)
   private var redoSizes = listOf(0, 0)
 
@@ -432,8 +448,8 @@ class EditSession(
    * How often the backend moved the caret by itself, not in answer to a request: navigation, e.g. a
    * symbol chosen in Search Everywhere puts the caret on `method399` at offset 64440.
    */
-  var backendCaretMoves = 0
-    private set
+  val backendCaretMoves
+    get() = caretModel.backendCaretMoves
 
   /**
    * Stays true when the edit is later dropped (a failure, or a second retry in [rebase]): Undo can
@@ -565,7 +581,7 @@ class EditSession(
     patch.changes.any { item ->
       (item is RdDocumentChange && item.documentId == identity.documentId) ||
         (item is RdResetDocumentChange && item.documentId == identity.documentId) ||
-        (item is RdSelectionChangeBase && item.editorId == identity.editorId)
+        (item is RdSelectionChangeBase && caretModelOf(item.editorId) != null)
     }
 
   // ---- User actions ----
@@ -861,7 +877,7 @@ class EditSession(
   fun toggleColumnMode(columns: LineColumns) {
     val on = !columnMode
     columnMode = on
-    lineColumns = columns
+    caretModel.lineColumns = columns
     perform(atEveryCaret = true) {
       val oldest = carets.minBy { it.id.number }
       if (!on) setCarets(listOf(oldest.selectingFrom(carets)))
@@ -918,7 +934,7 @@ class EditSession(
     lineShift: Int,
     lines: DocumentLines,
   ): EditorCaret? {
-    val columns = checkNotNull(lineColumns) { "Column selection mode without its columns" }
+    val columns = checkNotNull(caretModel.lineColumns) { "Column selection mode without its columns" }
     fun shifted(place: TextPlace) =
       lines
         .placeOf(place, columns)
@@ -964,7 +980,7 @@ class EditSession(
     val oldState = caretState()
     val editorBefore = editorVersion
     carets = after
-    primaryCaret = newPrimary
+    caretModel.primaryCaret = newPrimary
     val newState = caretState()
     editorVersion =
       RdEditorVersion(editorBefore.caretModelVersion + 1, documentVersion.hash, caretHash())
@@ -1046,8 +1062,12 @@ class EditSession(
   fun backendPatch(patch: RdPatch) {
     debug { "backend patch ${describe(patch)} with ${pending.size} pending" }
     if (recovering) return
-    if (patch.changes.any { it is RdCaretStateChange && it.editorId == identity.editorId })
-      backendCaretMoves++
+    for (caretModel in caretModels) if (
+      patch.changes.any {
+        it is RdCaretStateChange && it.editorId == caretModel.identity.editorId
+      }
+    )
+      caretModel.backendCaretMoves++
     // A change the backend made itself (Reformat Code, a rollback) can add undo history that no
     // RdStackSizeItem reports: the `$Undo` answer is stale, so Undo is offered again (row 152).
     if (
@@ -1186,7 +1206,7 @@ class EditSession(
       takeVersions(state)
       // The backend's caret move that put us out of step (a diff side's next difference) is
       // only applied here: count it, so the view centres it like any other backend move.
-      if (caret != caretBefore) backendCaretMoves++
+      if (caret != caretBefore) caretModel.backendCaretMoves++
       report(edits)
     }
     recovering = false
@@ -1237,7 +1257,7 @@ class EditSession(
 
   /** Runs [body] as one action, sent now and replayed as a whole. */
   private fun act(body: () -> Unit) {
-    currentAction = Action(body)
+    currentAction = Action(caretModel, body)
     try {
       body()
     } finally {
@@ -1673,7 +1693,7 @@ class EditSession(
   private fun takeCarets(moved: List<EditorCaret>) {
     val (merged, kept) = mergedCarets(moved, primary.id)
     carets = merged
-    primaryCaret = kept
+    caretModel.primaryCaret = kept
   }
 
   /**
@@ -1851,8 +1871,9 @@ class EditSession(
         when {
           version is RdPatchDocumentVersion && version.id == identity.documentId ->
             documentVersion.takeIf { it.value >= 0 } to version.version
-          version is RdPatchEditorVersion && version.id == identity.editorId ->
-            editorVersion.takeIf { it.caretModelVersion >= 0 } to version.version
+          version is RdPatchEditorVersion ->
+            caretModelOf(version.id)?.version?.takeIf { it.caretModelVersion >= 0 } to
+              version.version
           else -> null to null
         }
       if (ours != null && ours != theirs) {
@@ -1892,7 +1913,7 @@ class EditSession(
           )
         }
       is RdSelectionChangeBase ->
-        if (item.editorId == identity.editorId) {
+        caretModelOf(item.editorId)?.let { caretModel ->
           val state =
             when (item) {
               is RdCaretStateSnapshot -> item.state
@@ -1901,19 +1922,19 @@ class EditSession(
             }
           if (state != null && state.carets.isNotEmpty()) {
             // Undo can bring back a caret behind a line's end; only the mode has places there.
-            carets =
+            caretModel.carets =
               state.carets.map(::EditorCaret).map {
-                if (columnMode) it else it.copy(past = 0, anchorPast = 0)
+                if (caretModel.columnMode) it else it.copy(past = 0, anchorPast = 0)
               }
-            primaryCaret = state.primaryCaretId
+            caretModel.primaryCaret = state.primaryCaretId
           }
           // One step per caret item, as both sides count (docs/edit-protocol-backend.md 4.2).
           if (state != null)
-            editorVersion =
+            caretModel.version =
               RdEditorVersion(
-                editorVersion.caretModelVersion + 1,
+                caretModel.version.caretModelVersion + 1,
                 state.documentVersion.hash,
-                caretHash(),
+                caretHash(caretModel.carets),
               )
         }
       is RdStackSizeItem -> {
@@ -1943,8 +1964,8 @@ class EditSession(
   private fun takeVersions(versions: List<RdPatchItemVersion>) {
     for (version in versions) {
       when {
-        version is RdPatchEditorVersion && version.id == identity.editorId ->
-          editorVersion = version.version
+        version is RdPatchEditorVersion ->
+          caretModelOf(version.id)?.version = version.version
         version is RdPatchDocumentVersion && version.id == identity.documentId ->
           documentVersion = version.version
       }
@@ -1969,15 +1990,13 @@ class EditSession(
     return edits(speculative) == edits(answer) && lastCaret(speculative) == lastCaret(answer)
   }
 
-  private fun snapshot() = Snapshot(text, documentVersion, carets, primaryCaret, editorVersion)
+  private fun snapshot() = Snapshot(text, documentVersion, caretModels.map { it to it.state })
 
   private fun restore(snapshot: Snapshot) {
     text = snapshot.text
     change = null
     documentVersion = snapshot.version
-    carets = snapshot.carets
-    primaryCaret = snapshot.primaryCaret
-    editorVersion = snapshot.editorVersion
+    for ((caretModel, state) in snapshot.caretModels) caretModel.state = state
   }
 
   private fun caretState(): RdCaretState {
@@ -1997,7 +2016,7 @@ class EditSession(
   }
 
   /** `EditorVersionsKt.computeHash`: only the first caret in the text counts. */
-  private fun caretHash() =
+  private fun caretHash(carets: List<EditorCaret> = this.carets) =
     carets.first().let {
       VersionHashes.caret(it.id.number, it.offset, it.selectionStart, it.selectionEnd)
     }
@@ -2051,7 +2070,7 @@ class EditSession(
       listOf(
         com.jetbrains.rd.ide.model.EditorTimestampModel(
           identity.editorId,
-          state.carets.map {
+          state.carets(caretModel).map {
             CaretTimestampModel(
               RangeMarkerTimestampModel(
                 RdTextRange(it.selectionStart, it.selectionEnd),
