@@ -83,6 +83,7 @@ import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
+import io.github.safeuq.ideate.client.ui.component.isNewLineStroke
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
@@ -314,8 +315,12 @@ internal fun FindInFilesPopup(
     session.openInFindWindow(findQuery(replacement), newTab)
     session.closeFindInFiles()
   }
+  // The second and third line of a field.
+  fun moreLines(text: String) = FindLooks.fieldLine * minOf(text.count { it == '\n' }, 2)
   val otherRows =
-    if (replace) FindLooks.chromeHeight + FindLooks.replaceRow else FindLooks.chromeHeight
+    FindLooks.chromeHeight +
+      moreLines(query) +
+      if (replace) FindLooks.replaceRow + moreLines(replacement) else 0.dp
   val previewHeight =
     minOf(screenHeight - top - otherRows - FindLooks.listHeight, FindLooks.previewHeight)
   // A low window, or a phone with the keyboard up, has the list alone.
@@ -349,7 +354,8 @@ internal fun FindInFilesPopup(
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
     }
   fun onKey(event: KeyEvent): Boolean {
-    if (event.type != KeyEventType.KeyDown) return false
+    // The field's own key (SearchTextArea.NewLineAction).
+    if (event.type != KeyEventType.KeyDown || isNewLineStroke(event)) return false
     if (KeymapDispatcher.dispatch(event, modeKeys) { it in FIND_MODE_ACTIONS }) return true
     when (event.key) {
       Key.DirectionUp -> selected = (selected - 1).coerceAtLeast(0)
@@ -422,6 +428,7 @@ internal fun FindInFilesPopup(
         placeholder = "",
         undecorated = true,
         onSubmit = ::submit,
+        newLines = true,
         trailing = { TextToggles(options) { options = it } },
       )
       if (replace)
@@ -433,6 +440,7 @@ internal fun FindInFilesPopup(
           undecorated = true,
           history = recentReplacements,
           onSubmit = ::submit,
+          newLines = true,
           trailing = {
             FieldToggle("preserveCase", IdeateBundle.message("find.preserve.case"), preserveCase) {
               preserveCase = !preserveCase
@@ -829,6 +837,9 @@ private object FindLooks {
   /** The title, search, scope and button rows with their lines, and [bottomGap]. */
   val chromeHeight = 180.dp
   val replaceRow = 40.dp
+
+  /** What a field grows by with a second or third line. */
+  val fieldLine = 16.dp
 
   val rowHeight
     get() = Islands.int("List.rowHeight", 24).dp
