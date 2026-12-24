@@ -33,6 +33,7 @@ import com.jetbrains.rd.ide.model.BePopupPositionScreenPointContext
 import com.jetbrains.rd.ide.model.LxAbstractComponent
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxMouseEvent
+import com.jetbrains.rd.ide.model.LxMouseEventType
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
@@ -383,6 +384,8 @@ class LuxScreenTest {
 
   private fun LxAbstractComponent.logClicks(clicks: MutableList<Pair<Int, Int>>) =
     events.advise(Lifetime.Eternal) { event ->
-      if (event is LxMouseEvent) clicks += event.x to event.y
+      // The view leaves with the test's window: that exit is no part of the click.
+      if (event is LxMouseEvent && event.type != LxMouseEventType.Exited)
+        clicks += event.x to event.y
     }
 }

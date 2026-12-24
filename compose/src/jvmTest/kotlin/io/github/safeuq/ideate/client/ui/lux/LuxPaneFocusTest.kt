@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxKeyEvent
 import com.jetbrains.rd.ide.model.LxMouseEvent
+import com.jetbrains.rd.ide.model.LxMouseEventType
 import com.jetbrains.rd.ide.model.LxRect
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -120,6 +121,59 @@ class LuxPaneFocusTest {
       sent.clear()
       onNode(isRoot()).performKeyInput { pressKey(Key.A) }
       assertTrue(sent.any { it is LxKeyEvent }, "keys still reach the backend")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/705
+   *
+   * A click on a diff's pencil opens the file over the diff: the panel goes away under the mouse.
+   * The backend hears that the mouse left, so it closes the button's tooltip.
+   */
+  @Test
+  fun aPanelThatGoesAwayUnderTheMouseTellsTheBackendThatItLeft() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    val panel = LuxDialog(1, false, false, true, "", 300, 200)
+    val sent = mutableListOf<LxEvent>()
+    var shows by mutableStateOf(true)
+    showUi(
+      400,
+      300,
+      content = {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          if (shows)
+            LuxPaneView(
+              panel,
+              session.state.value,
+              onResize = { _, _, _, _ -> },
+              onRepaint = {},
+              send = { sent += it },
+              session = session,
+              modifier = Modifier.size(300.dp, 200.dp),
+            )
+        }
+      },
+    ) {
+      fun exits() = sent.count { it is LxMouseEvent && it.type == LxMouseEventType.Exited }
+      onNode(isRoot()).performMouseInput { click(Offset(20f, 20f)) }
+      waitForIdle()
+      assertEquals(0, exits(), "the mouse is still over the panel")
+      shows = false
+      waitForIdle()
+      assertEquals(1, exits(), "the panel went away under the mouse")
+
+      shows = true
+      waitForIdle()
+      onNode(isRoot()).performMouseInput { moveTo(Offset(30f, 30f)) }
+      onNode(isRoot()).performMouseInput { moveTo(Offset(390f, 290f)) }
+      waitForIdle()
+      sent.clear()
+      shows = false
+      waitForIdle()
+      assertEquals(0, exits(), "the mouse had left before")
     }
   }
 

@@ -534,223 +534,243 @@ internal fun Modifier.luxPointer(
     var pressDeadline: Long? = null
     var lastEventTime = 0L
     var longPressed = false
-    awaitPointerEventScope {
-      while (true) {
-        // After the pan around the content, which takes a finger's drag once it passes the
-        // touch slop.
-        val deadline = pressDeadline
-        val event =
-          if (deadline == null) awaitPointerEvent(PointerEventPass.Final)
-          else
-            withTimeoutOrNull(maxOf(1L, deadline - lastEventTime)) {
-              awaitPointerEvent(PointerEventPass.Final)
+    try {
+      awaitPointerEventScope {
+        while (true) {
+          // After the pan around the content, which takes a finger's drag once it passes the
+          // touch slop.
+          val deadline = pressDeadline
+          val event =
+            if (deadline == null) awaitPointerEvent(PointerEventPass.Final)
+            else
+              withTimeoutOrNull(maxOf(1L, deadline - lastEventTime)) {
+                awaitPointerEvent(PointerEventPass.Final)
+              }
+          if (event == null) {
+            // The long press: let go of the left press without a click (the row stays selected),
+            // then right click at the press point. The left button is let go outside the window: a
+            // button runs its action on the release (`ActionButton.processMouseEvent`) unless the
+            // pointer left it, and AWT sends that exit first. Without a drag there, which would
+            // select a text from the press point on.
+            pressDeadline = null
+            longPressed = true
+            val pressX = origin.x + (downAt.x * toBackend).roundToInt()
+            val pressY = origin.y + (downAt.y * toBackend).roundToInt()
+            for ((type, pressedButton, popupTrigger) in touchLongPressEvents()) {
+              button = pressedButton
+              val x = if (pressedButton == BUTTON1) OFF_WINDOW else pressX
+              val y = if (pressedButton == BUTTON1) OFF_WINDOW else pressY
+              send(
+                LxMouseEvent(
+                  type,
+                  x,
+                  y,
+                  dialog.x + x,
+                  dialog.y + y,
+                  if (pressedButton == BUTTON1) clicks else 1,
+                  true,
+                  pressedButton,
+                  popupTrigger,
+                  if (type == LxMouseEventType.Pressed) downMask(pressedButton) else 0,
+                ),
+              )
             }
-        if (event == null) {
-          // The long press: let go of the left press without a click (the row stays selected),
-          // then right click at the press point. The left button is let go outside the window: a
-          // button runs its action on the release (`ActionButton.processMouseEvent`) unless the
-          // pointer left it, and AWT sends that exit first. Without a drag there, which would
-          // select a text from the press point on.
-          pressDeadline = null
-          longPressed = true
-          val pressX = origin.x + (downAt.x * toBackend).roundToInt()
-          val pressY = origin.y + (downAt.y * toBackend).roundToInt()
-          for ((type, pressedButton, popupTrigger) in touchLongPressEvents()) {
-            button = pressedButton
-            val x = if (pressedButton == BUTTON1) OFF_WINDOW else pressX
-            val y = if (pressedButton == BUTTON1) OFF_WINDOW else pressY
-            send(
-              LxMouseEvent(
-                type,
-                x,
-                y,
-                dialog.x + x,
-                dialog.y + y,
-                if (pressedButton == BUTTON1) clicks else 1,
-                true,
-                pressedButton,
-                popupTrigger,
-                if (type == LxMouseEventType.Pressed) downMask(pressedButton) else 0,
-              ),
-            )
+            continue
           }
-          continue
-        }
-        val change = event.changes.firstOrNull() ?: continue
-        lastEventTime = change.uptimeMillis
-        if (longPressed) {
-          // Moves after the long press are ignored, so the menu isn't dragged over; the
-          // release only leaves.
-          if (event.type == PointerEventType.Release) {
-            longPressed = false
-            button = BUTTON1
-            inside = false
-            val x = origin.x + (change.position.x * toBackend).roundToInt()
-            val y = origin.y + (change.position.y * toBackend).roundToInt()
+          val change = event.changes.firstOrNull() ?: continue
+          lastEventTime = change.uptimeMillis
+          if (longPressed) {
+            // Moves after the long press are ignored, so the menu isn't dragged over; the
+            // release only leaves.
+            if (event.type == PointerEventType.Release) {
+              longPressed = false
+              button = BUTTON1
+              inside = false
+              val x = origin.x + (change.position.x * toBackend).roundToInt()
+              val y = origin.y + (change.position.y * toBackend).roundToInt()
+              send(
+                LxMouseEvent(
+                  LxMouseEventType.Exited,
+                  x,
+                  y,
+                  dialog.x + x,
+                  dialog.y + y,
+                  0,
+                  true,
+                  button,
+                  false,
+                  0,
+                ),
+              )
+            }
+            event.changes.forEach { it.consume() }
+            continue
+          }
+          val x = origin.x + (change.position.x * toBackend).roundToInt()
+          val y = origin.y + (change.position.y * toBackend).roundToInt()
+          val touch = change.type == PointerType.Touch
+          // xAbs/yAbs: the point on the screen the backend was told about.
+          // AWT's MouseWheelEvent: WHEEL_UNIT_SCROLL (0), 3 lines a notch, rotation +1 = down.
+          fun wheel(rotation: Int, precise: Double) =
             send(
-              LxMouseEvent(
-                LxMouseEventType.Exited,
+              LxMouseWheelEvent(
+                0,
+                3,
+                rotation,
+                precise,
+                LxMouseEventType.Wheel,
                 x,
                 y,
                 dialog.x + x,
                 dialog.y + y,
                 0,
-                true,
-                button,
+                touch,
+                0,
                 false,
                 0,
               ),
             )
-          }
-          event.changes.forEach { it.consume() }
-          continue
-        }
-        val x = origin.x + (change.position.x * toBackend).roundToInt()
-        val y = origin.y + (change.position.y * toBackend).roundToInt()
-        val touch = change.type == PointerType.Touch
-        // xAbs/yAbs: the point on the screen the backend was told about.
-        // AWT's MouseWheelEvent: WHEEL_UNIT_SCROLL (0), 3 lines a notch, rotation +1 = down.
-        fun wheel(rotation: Int, precise: Double) =
-          send(
-            LxMouseWheelEvent(
-              0,
-              3,
-              rotation,
-              precise,
-              LxMouseEventType.Wheel,
-              x,
-              y,
-              dialog.x + x,
-              dialog.y + y,
-              0,
-              touch,
-              0,
-              false,
-              0,
-            ),
-          )
-        fun mouse(
-          type: LxMouseEventType,
-          count: Int,
-          modifiers: Int,
-          atX: Int = x,
-          atY: Int = y,
-          popupTrigger: Boolean = false,
-        ) =
-          send(
-            LxMouseEvent(
-              type,
-              atX,
-              atY,
-              dialog.x + atX,
-              dialog.y + atY,
-              count,
-              touch,
-              button,
-              popupTrigger,
-              modifiers,
-            ),
-          )
-        when (event.type) {
-          PointerEventType.Move ->
-            if (panned) {
-              if (dragScrolls && change.pressed) {
-                // A finger moving up scrolls the content down: one notch per 16 backend pixels.
-                scrollRemainder += (lastDragY - change.position.y) * toBackend / WHEEL_NOTCH
+          fun mouse(
+            type: LxMouseEventType,
+            count: Int,
+            modifiers: Int,
+            atX: Int = x,
+            atY: Int = y,
+            popupTrigger: Boolean = false,
+          ) =
+            send(
+              LxMouseEvent(
+                type,
+                atX,
+                atY,
+                dialog.x + atX,
+                dialog.y + atY,
+                count,
+                touch,
+                button,
+                popupTrigger,
+                modifiers,
+              ),
+            )
+          when (event.type) {
+            PointerEventType.Move ->
+              if (panned) {
+                if (dragScrolls && change.pressed) {
+                  // A finger moving up scrolls the content down: one notch per 16 backend pixels.
+                  scrollRemainder += (lastDragY - change.position.y) * toBackend / WHEEL_NOTCH
+                  lastDragY = change.position.y
+                  val notches = scrollRemainder.toInt()
+                  if (notches != 0) {
+                    scrollRemainder -= notches
+                    wheel(notches, notches.toDouble())
+                  }
+                }
+              } else if (
+                touch &&
+                  change.pressed &&
+                  (change.isConsumed ||
+                    dragScrolls && (change.position - downAt).getDistance() > 8 * density)
+              ) {
                 lastDragY = change.position.y
-                val notches = scrollRemainder.toInt()
-                if (notches != 0) {
-                  scrollRemainder -= notches
-                  wheel(notches, notches.toDouble())
+                scrollRemainder = 0f
+                // The finger pans the dialog: let go of what it pressed without a click, as
+                // dragging off a Swing button and releasing there does. Swing disarms the button
+                // when the drag leaves it (an Exited for the window alone doesn't); e.g. a
+                // checkbox pressed at (300, 90) is dragged to (-10000, -10000) and released there.
+                panned = true
+                pressDeadline = null
+                inside = false
+                mouse(LxMouseEventType.Moved, 0, BUTTON1_DOWN, atX = OFF_WINDOW, atY = OFF_WINDOW)
+                mouse(LxMouseEventType.Released, clicks, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
+                mouse(LxMouseEventType.Exited, 0, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
+              } else {
+                if ((change.position - downAt).getDistance() > 8 * density) pressDeadline = null
+                mouse(LxMouseEventType.Moved, 0, if (change.pressed) downMask(button) else 0)
+              }
+            PointerEventType.Scroll -> {
+              val delta = change.scrollDelta.y
+              if (delta != 0f) wheel(if (delta > 0) 1 else -1, delta.toDouble())
+            }
+            PointerEventType.Enter -> {
+              inside = true
+              mouse(LxMouseEventType.Entered, 0, 0)
+            }
+            PointerEventType.Exit -> {
+              inside = false
+              mouse(LxMouseEventType.Exited, 0, 0)
+            }
+            PointerEventType.Press -> {
+              if (focus != null) runCatching { focus.requestFocus() }
+              panned = false
+              // A finger has no hover: enter the window and move to the point first, as a mouse
+              // would. Swing ignores a press in a window the pointer never entered, and
+              // IntelliJ's
+              // list popups (`ListPopupImpl.isMouseMoved`) take the first move only as a start,
+              // so the move comes twice, 1 px apart along the row: e.g. (52, 140) then (53, 140)
+              // selects the Scope list's item under the finger before the press.
+              if (touch) {
+                if (!inside) mouse(LxMouseEventType.Entered, 0, 0)
+                inside = true
+                mouse(LxMouseEventType.Moved, 0, 0, atX = if (x > 0) x - 1 else x + 1)
+                mouse(LxMouseEventType.Moved, 0, 0)
+              }
+              val near = (change.position - lastPressAt).getDistance() < 8 * density
+              clicks =
+                if (near && change.uptimeMillis - lastPress < DOUBLE_CLICK_MILLIS) clicks + 1 else 1
+              lastPress = change.uptimeMillis
+              lastPressAt = change.position
+              downAt = change.position
+              button = if (event.buttons.isSecondaryPressed) BUTTON3 else BUTTON1
+              // AWT on macOS and Linux marks the press of a right click as the popup trigger; the
+              // release and click that follow aren't (PopupHandler opens on the one marked).
+              mouse(
+                LxMouseEventType.Pressed,
+                clicks,
+                downMask(button),
+                popupTrigger = button == BUTTON3,
+              )
+              if (touch)
+                pressDeadline = change.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+            }
+            PointerEventType.Release ->
+              if (!panned) {
+                pressDeadline = null
+                mouse(LxMouseEventType.Released, clicks, 0)
+                if ((change.position - downAt).getDistance() < 8 * density)
+                  mouse(LxMouseEventType.Clicked, clicks, 0)
+                // The finger leaves, so nothing stays hovered. One move before that: a toolbar with
+                // hidden buttons shows them when the pointer moves over its arrow
+                // (`ActionToolbarImpl.showAutoPopup`), and the press above closed them again. In
+                // IntelliJ the press goes to that popup, as it is a window over the arrow.
+                if (touch) {
+                  inside = false
+                  mouse(LxMouseEventType.Moved, 0, 0)
+                  mouse(LxMouseEventType.Exited, 0, 0)
                 }
               }
-            } else if (
-              touch &&
-                change.pressed &&
-                (change.isConsumed ||
-                  dragScrolls && (change.position - downAt).getDistance() > 8 * density)
-            ) {
-              lastDragY = change.position.y
-              scrollRemainder = 0f
-              // The finger pans the dialog: let go of what it pressed without a click, as
-              // dragging off a Swing button and releasing there does. Swing disarms the button
-              // when the drag leaves it (an Exited for the window alone doesn't); e.g. a
-              // checkbox pressed at (300, 90) is dragged to (-10000, -10000) and released there.
-              panned = true
-              pressDeadline = null
-              inside = false
-              mouse(LxMouseEventType.Moved, 0, BUTTON1_DOWN, atX = OFF_WINDOW, atY = OFF_WINDOW)
-              mouse(LxMouseEventType.Released, clicks, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
-              mouse(LxMouseEventType.Exited, 0, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
-            } else {
-              if ((change.position - downAt).getDistance() > 8 * density) pressDeadline = null
-              mouse(LxMouseEventType.Moved, 0, if (change.pressed) downMask(button) else 0)
-            }
-          PointerEventType.Scroll -> {
-            val delta = change.scrollDelta.y
-            if (delta != 0f) wheel(if (delta > 0) 1 else -1, delta.toDouble())
+            else -> Unit
           }
-          PointerEventType.Enter -> {
-            inside = true
-            mouse(LxMouseEventType.Entered, 0, 0)
-          }
-          PointerEventType.Exit -> {
-            inside = false
-            mouse(LxMouseEventType.Exited, 0, 0)
-          }
-          PointerEventType.Press -> {
-            if (focus != null) runCatching { focus.requestFocus() }
-            panned = false
-            // A finger has no hover: enter the window and move to the point first, as a mouse
-            // would. Swing ignores a press in a window the pointer never entered, and
-            // IntelliJ's
-            // list popups (`ListPopupImpl.isMouseMoved`) take the first move only as a start,
-            // so the move comes twice, 1 px apart along the row: e.g. (52, 140) then (53, 140)
-            // selects the Scope list's item under the finger before the press.
-            if (touch) {
-              if (!inside) mouse(LxMouseEventType.Entered, 0, 0)
-              inside = true
-              mouse(LxMouseEventType.Moved, 0, 0, atX = if (x > 0) x - 1 else x + 1)
-              mouse(LxMouseEventType.Moved, 0, 0)
-            }
-            val near = (change.position - lastPressAt).getDistance() < 8 * density
-            clicks =
-              if (near && change.uptimeMillis - lastPress < DOUBLE_CLICK_MILLIS) clicks + 1 else 1
-            lastPress = change.uptimeMillis
-            lastPressAt = change.position
-            downAt = change.position
-            button = if (event.buttons.isSecondaryPressed) BUTTON3 else BUTTON1
-            // AWT on macOS and Linux marks the press of a right click as the popup trigger; the
-            // release and click that follow aren't (PopupHandler opens on the one marked).
-            mouse(
-              LxMouseEventType.Pressed,
-              clicks,
-              downMask(button),
-              popupTrigger = button == BUTTON3,
-            )
-            if (touch)
-              pressDeadline = change.uptimeMillis + viewConfiguration.longPressTimeoutMillis
-          }
-          PointerEventType.Release ->
-            if (!panned) {
-              pressDeadline = null
-              mouse(LxMouseEventType.Released, clicks, 0)
-              if ((change.position - downAt).getDistance() < 8 * density)
-                mouse(LxMouseEventType.Clicked, clicks, 0)
-              // The finger leaves, so nothing stays hovered. One move before that: a toolbar with
-              // hidden buttons shows them when the pointer moves over its arrow
-              // (`ActionToolbarImpl.showAutoPopup`), and the press above closed them again. In
-              // IntelliJ the press goes to that popup, as it is a window over the arrow.
-              if (touch) {
-                inside = false
-                mouse(LxMouseEventType.Moved, 0, 0)
-                mouse(LxMouseEventType.Exited, 0, 0)
-              }
-            }
-          else -> Unit
+          event.changes.forEach { it.consume() }
         }
-        event.changes.forEach { it.consume() }
       }
+    } finally {
+      // The panel goes away under the mouse, e.g. a diff's pencil opens the file over it: no Exit
+      // comes then, and the backend would keep the button's tooltip open (issue 705).
+      if (inside)
+        send(
+          LxMouseEvent(
+            LxMouseEventType.Exited,
+            OFF_WINDOW,
+            OFF_WINDOW,
+            dialog.x + OFF_WINDOW,
+            dialog.y + OFF_WINDOW,
+            0,
+            false,
+            button,
+            false,
+            0,
+          ),
+        )
     }
   }
 
