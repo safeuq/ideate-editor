@@ -5579,7 +5579,7 @@ private const val HOVER_HIDE_DELAY_MS = 300L
  * Alt+Enter's list at the problem.
  */
 @Composable
-private fun ProblemHoverPanel(
+internal fun ProblemHoverPanel(
   texts: List<AnnotatedString>,
   fix: HoverFix?,
   onFix: (String) -> Unit,
@@ -5589,6 +5589,7 @@ private fun ProblemHoverPanel(
   val style = LocalClientFonts.current.label()
   Column(
     Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
+      .width(IntrinsicSize.Max)
       .pointerInput(Unit) {
         awaitPointerEventScope {
           while (true) {
