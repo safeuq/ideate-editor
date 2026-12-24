@@ -277,6 +277,7 @@ import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
+import io.github.safeuq.ideate.client.ui.ToolWindowAction
 import io.github.safeuq.ideate.client.ui.caretAfterChange
 import io.github.safeuq.ideate.client.ui.joinedRanges
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
@@ -1826,6 +1827,12 @@ class ClientSession(
 
   /** The tool window the focus is in (ClientScreen's activeWindow); null: the editor or nothing. */
   @Volatile var activeToolWindow: String? = null
+
+  /**
+   * Maximize and Resize ▸ Stretch, the ones that work on the tool window the focus is in, by id:
+   * [io.github.safeuq.ideate.client.ui.resizeActions].
+   */
+  @Volatile internal var resizeActions: Map<String, String?> = emptyMap()
 
   /** The Commit window's changes list, once the kernel connection is made. */
   var changesView: ChangesViewClient? = null
@@ -3984,8 +3991,10 @@ class ClientSession(
       val presentations =
         answers.filterKeys { it in candidates } +
           actionSearch
-            .clientPresentations {
-              IdeScale.isOn(it) && MainMenuClientItems.isOn(it, mutableState.value)
+            .clientPresentations(resizeActions) {
+              IdeScale.isOn(it) &&
+                MainMenuClientItems.isOn(it, mutableState.value) &&
+                (ToolWindowAction.of(it)?.needsWindow != true || it in resizeActions)
             }
             .filterKeys { it in candidates }
       fun answerWith(options: SearchableOptions?, isLoading: Boolean) =

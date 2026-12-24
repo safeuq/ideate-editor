@@ -35,6 +35,7 @@ import com.jetbrains.rd.ide.model.RdFileIdInMem
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
+import io.github.safeuq.ideate.client.session.ActionItemRow
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.ResizableWindow
@@ -321,6 +322,62 @@ class ToolWindowActionsTest {
     assertTrue(width() > 2 * before, "maximized: ${width()}")
     press(Key.Apostrophe, listOf(Key.ShiftLeft, Key.MetaLeft))
     assertEquals(before, width())
+  }
+
+  /** Runs the selected row, as Enter does. */
+  private fun ComposeUiTest.chooseFound() {
+    val popup = checkNotNull(session.state.value.search)
+    session.searchEverywhere?.choose(popup.rows[popup.selected], popup)
+    settle()
+  }
+
+  /** Find Action's rows for [query]: name and whether it works. The search stays open. */
+  private fun ComposeUiTest.find(query: String): List<Pair<String, Boolean>> {
+    if (session.state.value.search == null) press(Key.A, listOf(Key.ShiftLeft, Key.MetaLeft))
+    settle()
+    session.searchEverywhere?.query(query)
+    settle()
+    return session.state.value.search?.rows.orEmpty().filterIsInstance<ActionItemRow>().map {
+      it.action.text to it.action.enabled
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/801
+   *
+   * Find Action has Stretch and Maximize for the window it was opened from, and runs them on it;
+   * the window keeps its focus under the search.
+   */
+  @Test
+  fun findActionResizesTheWindowItWasOpenedFrom() = screen {
+    press(Key.One, listOf(Key.MetaLeft))
+    val before = windowWidth()
+    val rows = find("stretch to")
+    assertEquals(setOf("Stretch to Left" to true, "Stretch to Right" to true), rows.toSet())
+    find("stretch to right")
+    chooseFound()
+    assertTrue(windowWidth() > before, "$before, then ${windowWidth()}")
+    assertEquals("Project", session.activeToolWindow, "the window keeps the focus")
+    assertEquals(listOf("Maximize Tool Window" to true), find("maximize tool window"))
+    chooseFound()
+    assertTrue(windowWidth() > 2 * before, "maximized: ${windowWidth()}")
+    assertEquals(listOf("Restore Tool Window Size" to true), find("maximize tool window"))
+    session.searchEverywhere?.close()
+    settle()
+    // From the editor there is nothing to resize.
+    press(Key.Escape)
+    assertNull(session.activeToolWindow)
+    assertEquals(emptyList(), find("stretch to").filter { it.second })
+    assertEquals(emptyList(), find("maximize tool window").filter { it.second })
+  }
+
+  /** `ResizeToolWindowAction.update`: only the directions the window's side has. */
+  @Test
+  fun aBottomWindowStretchesUpAndDown() {
+    assertEquals(
+      setOf("ResizeToolWindowUp", "ResizeToolWindowDown", "MaximizeToolWindow"),
+      resizeActions(Side.BOTTOM, maximized = false).keys,
+    )
   }
 
   /** The left islands' width: the widest rounded shape that starts at the left bar. */

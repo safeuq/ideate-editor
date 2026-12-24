@@ -818,6 +818,18 @@ fun ClientScreen(
           },
       )
     }
+    // For Search Everywhere's Actions tab. The window keeps its focus under the open popup.
+    val resizeTarget =
+      shown
+        .firstOrNull { it.id == focus.activeWindow }
+        // Upright a phone shows one window at a time: nothing to resize.
+        ?.takeIf { layout != ScreenLayout.PORTRAIT }
+    SideEffect {
+      session.resizeActions =
+        resizeTarget
+          ?.let { resizeActions(current(it).place.side, manager.maximized?.first == it.id) }
+          .orEmpty()
+    }
     // HideAllToolWindowsAction: hides every open window; with none on screen, the ones it hid last
     // open again (`layoutToRestoreLater`, places and sizes too).
     // shortcut: kept while the project is on screen; IntelliJ also writes it to the workspace file.

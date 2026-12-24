@@ -120,17 +120,19 @@ internal class ActionSearch {
 
   /**
    * The client actions' presentations, for [results]: disabled for the ones Ideate can't run and
-   * for those [isOn] says are off now.
+   * for those [isOn] says are off now. [texts]: the ones with another text now, by id.
    */
-  fun clientPresentations(isOn: (actionId: String) -> Boolean = { true }) =
-    clientActions.mapValues { (id, action) ->
-      val shown = action.presentation
-      // Zoom IDE's text has the zoom of now; the list was made at another one.
-      val text = if (id == zoom.actionId) MainMenuClientItems.label(zoom) else shown.text
-      val flags = if (isOn(id)) ENABLED_AND_VISIBLE else VISIBLE_ONLY
-      if (isOn(id) && text == shown.text) shown
-      else PresentationModel(flags, text, null, null, null, false)
-    }
+  fun clientPresentations(
+    texts: Map<String, String?> = emptyMap(),
+    isOn: (actionId: String) -> Boolean = { true },
+  ) = clientActions.mapValues { (id, action) ->
+    val shown = action.presentation
+    // Zoom IDE's text has the zoom of now; the list was made at another one.
+    val text = if (id == zoom.actionId) MainMenuClientItems.label(zoom) else texts[id] ?: shown.text
+    val flags = if (isOn(id)) ENABLED_AND_VISIBLE else VISIBLE_ONLY
+    if (isOn(id) && text == shown.text) shown
+    else PresentationModel(flags, text, null, null, null, false)
+  }
 
   /**
    * The backend's actions and Ideate's, without a disabled frontend-only row whose text the backend
@@ -622,6 +624,36 @@ val NAVIGATION_CLIENT_ACTIONS =
       null,
       IdeateBundle.message("action.group.active.tool.window"),
     ),
+    ClientAction(
+      "MaximizeToolWindow",
+      IdeateBundle.message("toolwindow.resize.maximize"),
+      null,
+      IdeateBundle.message("action.group.active.tool.window"),
+    ),
+    ClientAction(
+      "ResizeToolWindowLeft",
+      IdeateBundle.message("toolwindow.resize.stretch.left"),
+      null,
+      IdeateBundle.message("toolwindow.resize"),
+    ),
+    ClientAction(
+      "ResizeToolWindowRight",
+      IdeateBundle.message("toolwindow.resize.stretch.right"),
+      null,
+      IdeateBundle.message("toolwindow.resize"),
+    ),
+    ClientAction(
+      "ResizeToolWindowUp",
+      IdeateBundle.message("toolwindow.resize.stretch.top"),
+      null,
+      IdeateBundle.message("toolwindow.resize"),
+    ),
+    ClientAction(
+      "ResizeToolWindowDown",
+      IdeateBundle.message("toolwindow.resize.stretch.bottom"),
+      null,
+      IdeateBundle.message("toolwindow.resize"),
+    ),
     ClientAction("ZoomInIdeAction", IdeateBundle.message("action.zoom.in.ide"), null),
     ClientAction("ZoomOutIdeAction", IdeateBundle.message("action.zoom.out.ide"), null),
     ClientAction("ResetIdeScaleAction", IdeateBundle.message("action.reset.ide.scale"), null),
@@ -730,7 +762,16 @@ internal fun matchActions(
           weightMatcher.matchingDegree(pattern),
           groups,
         )
-      val mode = actionMatches(pattern, matcher, action, text, presentation.description, groups)
+      // GotoActionModel.actionMatches looks at the fixed name: "maximize" finds "Restore Tool
+      // Window
+      // Size", which the row shows while a window is maximized.
+      val fixedText = ActionMenus.label(action.presentation)
+      val mode =
+        listOf(text, fixedText).distinct().firstNotNullOfOrNull { name ->
+          actionMatches(pattern, matcher, action, name, presentation.description, groups).takeIf {
+            it != MatchMode.NONE
+          }
+        } ?: MatchMode.NONE
       if (mode == MatchMode.NONE) return@mapNotNull null
       MatchedAction(
         action,

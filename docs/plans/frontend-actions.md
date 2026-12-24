@@ -244,3 +244,30 @@ Not opened: the Folding submenu in the app. A test covers that its two level sub
 ## Addendum (2026-12-25): Recent Locations is built
 
 ⇧⌘E opens it, also from View | Recent Locations: `docs/plans/recent-files.md`.
+
+## Addendum (2026-12-25, 04:18 IST): Stretch and Maximize are in Find Action
+
+Measured in JetBrains Client 263.7307.200, Find Action opened with the focus in different places:
+
+| Opened from | Rows |
+|---|---|
+| Project (left) | Stretch to Left ⌃⌥←, Stretch to Right ⌃⌥→, Maximize Tool Window ⇧⌘' |
+| a window at the bottom | Stretch to Top ⌃⌥↑, Stretch to Bottom ⌃⌥↓, Maximize Tool Window |
+| the editor | none of them |
+
+Ideate does the same: `resizeActions` (`ToolWindowActions.kt`) says which ones work on the window with the focus, and
+ClientScreen hands them to the session. The window keeps its focus while Search Everywhere is open. On a phone held upright
+there are none: one window fills the screen.
+
+While a window is maximized the row reads "Restore Tool Window Size", and "maximize" still finds it: like
+`GotoActionModel.actionMatches`, the search now looks at an action's fixed name as well as at its text of the moment.
+
+Different from JetBrains Client: the grey location at the right is the nearest group only ("Resize"), not the whole path
+("Window | Active Tool Window | Resize"), as for all of Ideate's own actions.
+
+With Include disabled actions ticked, also when a search ticks it by itself, the rows that don't work are there, greyed out.
+JetBrains Client should do the same (`ActionWrapper.isAvailable` greys out what isn't enabled and visible); this was read in
+its source, not measured.
+
+`NextEditorTab` and `PreviousEditorTab` stay on the list of missing actions: they switch between the editors of one file
+(Text and Preview), and Ideate shows only one of them.

@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
@@ -25,6 +26,10 @@ internal enum class ToolWindowAction(val actionId: String) {
   RESIZE_UP("ResizeToolWindowUp"),
   RESIZE_DOWN("ResizeToolWindowDown");
 
+  /** Disabled without a tool window that has the focus. */
+  val needsWindow: Boolean
+    get() = this >= MAXIMIZE
+
   /**
    * Whether this makes a window on [side] larger, as `ResizeToolWindowAction.stretch`: "Stretch to
    * Left" makes the left window smaller and the right one larger. Null: disabled there, e.g. to the
@@ -43,6 +48,15 @@ internal enum class ToolWindowAction(val actionId: String) {
     fun of(actionId: String) = entries.firstOrNull { it.actionId == actionId }
   }
 }
+
+/**
+ * The actions of the Resize group that work on a window on [side] (`ResizeToolWindowAction.update`,
+ * `MaximizeToolWindowAction.update`), by id; with the text where it is another one now.
+ */
+internal fun resizeActions(side: Side, maximized: Boolean): Map<String, String?> =
+  ToolWindowAction.entries.filter { it.grows(side) != null }.associate { it.actionId to null } +
+    (ToolWindowAction.MAXIMIZE.actionId to
+      if (maximized) IdeateBundle.message("toolwindow.resize.restore") else null)
 
 /** `ToolWindowManagerEx.layoutToRestoreLater`: the open windows, their places and the sizes. */
 internal class HiddenLayout(
