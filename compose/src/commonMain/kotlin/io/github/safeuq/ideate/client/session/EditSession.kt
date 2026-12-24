@@ -304,7 +304,9 @@ class EditSession(
     /** One per editor, as in [caretModels]. */
     val caretModels: List<Pair<CaretModel, CaretModel.State>>,
   ) {
-    fun carets(of: CaretModel) = caretModels.first { it.first === of }.second.carets
+    /** An editor that came after the snapshot has only the carets it has now. */
+    fun carets(of: CaretModel) =
+      caretModels.firstOrNull { it.first === of }?.second?.carets ?: of.carets
   }
 
   /** The editors of this document, in the order they came. */
@@ -318,6 +320,41 @@ class EditSession(
 
   private fun caretModelOf(editorId: RdPatchItemId) =
     caretModels.firstOrNull { it.identity.editorId == editorId }
+
+  /**
+   * Another editor of this document, e.g. Main.java opened in a second part of the window. The
+   * backend sends its caret, not the text again.
+   */
+  fun addEditor(identity: EditorIdentity) {
+    require(identity.documentId == documentId) { "${identity.editorId} is not of $documentId" }
+    if (caretModelOf(identity.editorId) == null) caretModels += CaretModel(identity)
+  }
+
+  /** The user works in [editorId] from now on; what is still unanswered stays with its editor. */
+  fun select(editorId: TextControlId) {
+    caretModel =
+      requireNotNull(caretModelOf(editorId)) { "$editorId is not an editor of $documentId" }
+  }
+
+  /** The editor closed. Answers whether the document has another one, which is selected then. */
+  fun removeEditor(editorId: TextControlId): Boolean {
+    val closed = caretModelOf(editorId) ?: return true
+    if (caretModels.size == 1) return false
+    caretModels -= closed
+    if (closed === caretModel) caretModel = caretModels.last()
+    return true
+  }
+
+  /** Runs [body] with the carets of [model] as the ones the actions act at. */
+  private inline fun inEditor(model: CaretModel, body: () -> Unit) {
+    val selected = caretModel
+    caretModel = model
+    try {
+      body()
+    } finally {
+      caretModel = selected
+    }
+  }
 
   var text = ""
     private set
@@ -1220,18 +1257,18 @@ class EditSession(
   private fun canEdit() = isReady && !recovering
 
   /** User actions that came before the backend's file editor id; run when it arrives. */
-  private val heldActions = mutableListOf<() -> Unit>()
+  private val heldActions = mutableListOf<Action>()
 
   /**
    * The composite's model gave the backend's id for a text editor. When it is this editor's, the
    * actions held until now run with it.
    */
   fun fileEditorArrived(id: RdFileEditorId) {
-    if (!identity.fileEditorArrived(id)) return
-    val held = heldActions.toList()
-    heldActions.clear()
+    val arrived = caretModels.firstOrNull { it.identity.fileEditorArrived(id) } ?: return
+    val held = heldActions.filter { it.caretModel === arrived }
+    heldActions -= held.toSet()
     if (held.isNotEmpty()) log("Running ${held.size} held actions with $id")
-    held.forEach { it() }
+    inEditor(arrived) { held.forEach { it.run() } }
   }
 
   /** Runs a user action, remembered for replay with the requests it sends. */
@@ -1241,7 +1278,7 @@ class EditSession(
     if (canEdit() && !identity.fileEditorKnown) {
       if (heldActions.isEmpty())
         log("Holding actions until the file editor id arrives (have ${identity.fileEditorId})")
-      heldActions += { perform(atEveryCaret, body) }
+      heldActions += Action(caretModel) { perform(atEveryCaret, body) }
       return
     }
     if (!canEdit()) return
@@ -1314,7 +1351,7 @@ class EditSession(
       resendReplayed = resend
       currentAction = action
       try {
-        action.run()
+        inEditor(action.caretModel) { action.run() }
       } finally {
         currentAction = null
       }
@@ -1615,7 +1652,19 @@ class EditSession(
       return false
     }
     val newVersion = documentVersion
-    takeCarets(moved)
+    caretModel.takeCarets(moved)
+    // The backend moves the other editors' carets with the text, and tells of each of them in its
+    // answer: one snapshot before the change and one after (trace in docs/plans/editor-splits.md).
+    val others = caretModels.filter { it !== caretModel && it.version.caretModelVersion >= 0 }
+    for (other in others) {
+      other.takeCarets(other.carets.map { textEdits.fold(it, EditorCaret::movedBy) })
+      other.version =
+        RdEditorVersion(
+          other.version.caretModelVersion + 2,
+          newVersion.hash,
+          caretHash(other.carets),
+        )
+    }
     editorVersion =
       RdEditorVersion(editorBefore.caretModelVersion + 2, newVersion.hash, caretHash())
     val commandId = commands.next()
@@ -1643,7 +1692,17 @@ class EditSession(
           ),
       )
     commands.finished(commandId)
-    submit(request(patch), patch, before, textEdits)
+    val expected =
+      if (others.isEmpty()) patch
+      else
+        RdPatch(
+          patch.changes +
+            others.map { RdCaretStateSnapshot(false, caretState(it), it.identity.editorId) },
+          patch.features,
+          patch.expectedItemVersions,
+          patch.updatedItemVersions,
+        )
+    submit(request(patch), expected, before, textEdits)
     report(textEdits)
     return true
   }
@@ -1690,10 +1749,10 @@ class EditSession(
   }
 
   /** Takes [moved] as the carets; those that meet become one ([mergedCarets]). */
-  private fun takeCarets(moved: List<EditorCaret>) {
+  private fun CaretModel.takeCarets(moved: List<EditorCaret>) {
     val (merged, kept) = mergedCarets(moved, primary.id)
     carets = merged
-    caretModel.primaryCaret = kept
+    primaryCaret = kept
   }
 
   /**
@@ -1978,16 +2037,20 @@ class EditSession(
       patch.changes.filterIsInstance<RdDocumentChange>().map {
         Triple(it.offset, it.oldText, it.newText)
       }
-    fun lastCaret(patch: RdPatch) =
+    // By editor: the backend tells of all editors of the document, in an order of its own.
+    fun lastCarets(patch: RdPatch) =
       patch.changes
         .filterIsInstance<RdSelectionChangeBase>()
-        .lastOrNull()
-        ?.let { item ->
-          (item as? RdCaretStateSnapshot)?.state ?: (item as? RdCaretStateChange)?.newState
+        .filter { caretModelOf(it.editorId) != null }
+        .associate { item ->
+          val state =
+            (item as? RdCaretStateSnapshot)?.state ?: (item as? RdCaretStateChange)?.newState
+          item.editorId to
+            state?.carets?.map {
+              Triple(it.offset.offset, it.selection.start.offset, it.selection.end.offset)
+            }
         }
-        ?.carets
-        ?.map { Triple(it.offset.offset, it.selection.start.offset, it.selection.end.offset) }
-    return edits(speculative) == edits(answer) && lastCaret(speculative) == lastCaret(answer)
+    return edits(speculative) == edits(answer) && lastCarets(speculative) == lastCarets(answer)
   }
 
   private fun snapshot() = Snapshot(text, documentVersion, caretModels.map { it to it.state })
@@ -1999,11 +2062,11 @@ class EditSession(
     for ((caretModel, state) in snapshot.caretModels) caretModel.state = state
   }
 
-  private fun caretState(): RdCaretState {
+  private fun caretState(of: CaretModel = caretModel): RdCaretState {
     fun position(offset: Int, past: Int = 0) = DocOffsetAndVirtualModel(offset, past, false)
     return RdCaretState(
-      primary.id,
-      carets.map {
+      of.primary.id,
+      of.carets.map {
         RdCaret(
           it.id,
           // As JetBrains Client: the caret's columns behind the line's end, not the selection's.
