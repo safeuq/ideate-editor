@@ -1323,10 +1323,10 @@ fun EditorView(
   }
 
   // The view stays where it is when the rows change because of soft wraps (a new width, "Soft-Wrap"
-  // switched): the caret's row if it is in the view, else the top one
-  // (EditorScrollingPositionKeeper). A view built anew keeps the top one (a phone turned). Its
-  // first
-  // layout doesn't know the width yet and has fewer rows, so the list's own place is lost there.
+  // switched) or folds (the imports of a file just opened): the caret's row if it is in the view,
+  // else the top one (EditorScrollingPositionKeeper, which FoldingModelImpl uses too). A view built
+  // anew keeps the top one (a phone turned). Its first layout doesn't know the width yet and has
+  // fewer rows, so the list's own place is lost there.
   val placeAtStart =
     remember(listState) {
       arrayOf<Pair<Int, Int>?>(
@@ -1337,11 +1337,10 @@ fun EditorView(
     if (isWrapped && wrapWidth == 0f) return@SideEffect
     val rowsBefore = place.rows
     val atStart = placeAtStart[0]
-    place.rows = ShownRows(file.text, visual, isWrapped)
+    place.rows = ShownRows(file.text, visual)
     placeAtStart[0] = null
     if (rowsBefore == null || rowsBefore.visual === visual || rowsBefore.text != file.text)
       return@SideEffect
-    if (!(isWrapped || rowsBefore.isWrapped)) return@SideEffect
     val before = rowsBefore.visual
     val (top, topOffset) =
       atStart ?: (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)

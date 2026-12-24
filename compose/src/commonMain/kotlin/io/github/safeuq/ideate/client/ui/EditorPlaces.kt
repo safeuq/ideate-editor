@@ -61,7 +61,7 @@ internal class EditorPlace {
   var caretRow: ClosedFloatingPointRange<Float>? by mutableStateOf(null)
 }
 
-internal class ShownRows(val text: String, val visual: VisualLines, val isWrapped: Boolean)
+internal class ShownRows(val text: String, val visual: VisualLines)
 
 internal data class FollowedCaret(val row: Int, val offset: Int, val isBeforeWrap: Boolean)
 

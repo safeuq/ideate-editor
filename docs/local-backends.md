@@ -338,3 +338,23 @@ The This device page on the desktop now has IntelliJ's rows: icon, name, path an
 Correction: the text above says that IntelliJ's welcome screen hides a project whose folder is gone. It doesn't
 (263.7307.200): such a project stays, with "(unavailable)" in its tooltip and a button that removes it. Ideate goes
 on leaving it out (D57).
+
+## Addendum (2026-12-24, 16:43 IST): test backends keep their status files to themselves (issue 708)
+
+IntelliJ writes a backend's status files to `RemoteDev/active` and `RemoteDev/recent` below the user's cache folder,
+whatever `idea.config.path` and `idea.system.path` say. On macOS that folder comes from Java's `user.home`; there is no
+setting for it alone (263.7307.200). Setting the variable `HOME` doesn't move it, because Java doesn't take `user.home`
+from there.
+
+| Started with | Status files in |
+|---|---|
+| own config and system folders only | `~/Library/Caches/JetBrains/RemoteDev`, so the user's This device page and Gateway list the project |
+| also `-Duser.home=/scratch/home` | `/scratch/home/Library/Caches/JetBrains/RemoteDev` |
+
+With another `user.home`, Gradle, Maven and sdkman would use empty folders and download everything again. So
+`GRADLE_USER_HOME`, `SDKMAN_DIR` and `-Dmaven.repo.local` have to name the real ones. Checked with a Gradle project and
+sdkman's JDKs; Maven isn't checked.
+
+A test Ideate started with `HOME=/scratch/home` lists such a backend on This device. Only look at that page: a click on
+a project runs `remote-dev-server.sh run` without the scratch settings folders, which starts a backend with the user's
+own IntelliJ settings. Connect with `-PjoinLink` instead.

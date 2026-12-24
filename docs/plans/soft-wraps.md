@@ -273,3 +273,17 @@ One key press on the Redmi (screen off, `app_process`, 32 °C; median of 4 runs,
 | prose with hints | 7.9 | 7.9 | 8.2 |
 
 This version is within about 3 ms of 58aae827 for code without hints and equal with them; not followed further. Five runs were planned; the phone's screen came on during the fourth.
+
+## Addendum 2026-12-24 16:43 IST: the view also stays when folds change the rows (issue 679)
+
+The place in the list is a row number. When folds above the view close, the same text gets a smaller row number, so the
+view then shows text further down. Example: a file opens at row 137, 49 import lines fold, and the list stays at
+row 137. The text that was there is now at row 88. The caret's line was above the view, and that place was also
+saved for the next start.
+
+IntelliJ keeps the view in both cases. `FoldingModelImpl` saves and restores the place with
+`EditorScrollingPositionKeeper` around every fold change, as the soft wrap code does. In Ideate the `SideEffect` in
+`EditorView` that uses `ShownRows` did this for soft wraps only; it now runs for every change of the rows while the
+text is the same. The rule is the one above: the caret's row stays in place if it is in the view, else the top row.
+
+Tests: `FoldsKeepThePlaceTest`.
