@@ -377,6 +377,51 @@ class TypingAtSeveralCaretsTest {
     assertEquals("x two\nbx x\nx", session.text)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/678 — a caret at the end of every selected
+   * line, but not of a line where the selection only ends. The main one is at the caret's side.
+   */
+  @Test
+  fun everySelectedLineGetsACaret() {
+    // "one" from its n, "two", "three" up to its start.
+    open("one\ntwo\nthree", caret(3, 8, 1, 8))
+    session.caretAction("EditorAddCaretPerSelectedLine")
+    assertEquals(listOf(3, 7), session.carets.map { it.offset })
+    assertEquals(false, session.carets.any { it.hasSelection })
+    assertEquals(7, session.primary.offset)
+    session.type(';')
+    assertEquals("one;\ntwo;\nthree", session.text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/678 — with the caret at the selection's
+   * start the first line's caret is the main one.
+   */
+  @Test
+  fun theFirstLinesCaretIsTheMainOneFromTheStart() {
+    open("one\ntwo\nthree", caret(3, 1, 1, 9))
+    session.caretAction("EditorAddCaretPerSelectedLine")
+    assertEquals(listOf(3, 7, 13), session.carets.map { it.offset })
+    assertEquals(3, session.primary.offset)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/678 — carets, one with a selection. */
+  @Test
+  fun everyCaretsLinesGetTheirCarets() {
+    open("one\ntwo\nthree\n", caret(3, 1), caret(4, 2), caret(5, 9, 5, 9))
+    session.caretAction("EditorAddCaretPerSelectedLine")
+    assertEquals(listOf(3, 7, 13), session.carets.map { it.offset })
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/678 — over 1000 lines: nothing changes. */
+  @Test
+  fun tooManySelectedLinesKeepTheSelection() {
+    open("a\n".repeat(1100), caret(1, 2200, 0, 2200))
+    session.caretAction("EditorAddCaretPerSelectedLine")
+    assertEquals(1, session.carets.size)
+    assertEquals(1, tooMany)
+  }
+
   /** Bug: https://github.com/safeuq/ideate-editor/issues/585 — a click adds or removes a caret. */
   @Test
   fun aClickAddsOrRemovesACaret() {

@@ -14,13 +14,6 @@ internal val MISSING_ACTIONS: Map<String, String> = buildMap {
   put("OpenInRightSplit", "Open in Right Split")
   put("EditSourceInNewWindow", "Open Tab in New Window")
   put("RestoreDefaultLayout", "Restore Current Layout")
-  put("ExpandRegionRecursively", "Expand Recursively")
-  put("CollapseRegionRecursively", "Collapse Recursively")
-  for (level in 1..5) {
-    put("ExpandToLevel$level", "Expand to Level $level")
-    put("ExpandAllToLevel$level", "Expand All to Level $level")
-  }
-  put("EditorAddCaretPerSelectedLine", "Add Carets to Ends of Selected Lines")
   put("EditorToggleInsertState", "Toggle Insert/Overwrite")
   put("ZoomInIdeAction", "Zoom In IDE")
   put("ZoomOutIdeAction", "Zoom Out IDE")

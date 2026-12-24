@@ -104,8 +104,43 @@ internal class CaretActions(private val tooManyCarets: () -> Unit = {}) {
             .toList()
         selecting(found, selected.shift, carets, newest)
       }
+      "EditorAddCaretPerSelectedLine" -> perSelectedLine(text, oldestFirst, newest)
       else -> error("Not a caret action: $actionId")
     }
+  }
+
+  /**
+   * `AddCaretPerSelectedLineAction`: instead of each caret one at the end of every line it selects.
+   * The first line's is the primary one when the caret stood where its selection starts, else the
+   * last line's; the numbers follow from that.
+   */
+  private fun perSelectedLine(
+    text: String,
+    oldestFirst: List<EditorCaret>,
+    newest: Long,
+  ): List<EditorCaret> {
+    fun lineEnd(offset: Int) = text.indexOf('\n', offset).let { if (it < 0) text.length else it }
+    val after = oldestFirst.toMutableList()
+    for (caret in oldestFirst.sortedBy { it.selectionStart }) {
+      // A selection that ends where a line starts doesn't take that line.
+      val endsBeforeLine = caret.hasSelection && text[caret.selectionEnd - 1] == '\n'
+      val end = if (endsBeforeLine) caret.selectionEnd - 1 else caret.selectionEnd
+      val lineEnds =
+        generateSequence(lineEnd(caret.selectionStart)) { if (it < end) lineEnd(it + 1) else null }
+          .take(MAX_CARETS + 1)
+          .toList()
+      if (after.size - 1 + lineEnds.size > MAX_CARETS) {
+        tooManyCarets()
+        continue
+      }
+      after -= caret
+      for (offset in lineEnds) {
+        val added = EditorCaret(caret.id, offset)
+        if (after.any { it.overlaps(added) }) continue
+        after.add(if (caret.offset == caret.selectionStart) 0 else after.size, added)
+      }
+    }
+    return after.mapIndexed { index, caret -> caret.copy(id = RdCaretId(true, newest + index + 1)) }
   }
 
   /**

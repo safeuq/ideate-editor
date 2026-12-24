@@ -76,3 +76,18 @@ The Resize menu now shows these shortcuts. The first three are in Search Everywh
 Different from IntelliJ: what `HideAllWindows` hid is forgotten when the project closes (IntelliJ keeps it in the workspace
 file), and the resize keys don't fall back to the last used window when nothing has the focus. `RestoreDefaultLayout` ⇧F12
 stays on the list: it needs named layouts, which have their own issue.
+
+## Addendum (2026-12-24, 19:59 IST): folding levels and a caret per selected line are built
+
+`performEditorAction` in EditorView.kt runs them; the rules are in Folding.kt and CaretActions.kt:
+
+| Action | What it does | After |
+|---|---|---|
+| `ExpandRegionRecursively`, `CollapseRegionRecursively` | the region that starts on the caret's line, or the innermost one around the caret that isn't that way yet, with all inside | `BaseFoldingHandler.getFoldRegionsForCaret` |
+| `ExpandToLevel1` to `5` | in the caret's region: levels above open, the level itself closes, deeper ones stay | `BaseExpandToLevelAction` |
+| `ExpandAllToLevel1` to `5` | the same for the whole file, the outermost regions are level 0 | `BaseExpandToLevelAction` |
+| `EditorAddCaretPerSelectedLine` | a caret at the end of each selected line, the selection goes; over 1000 carets: the message, nothing changes | `AddCaretPerSelectedLineAction` |
+
+The keys for the levels start with the number pad's `*`, as in IntelliJ, so a keyboard without a number pad needs other
+keys in Settings | Keymap. Find Action doesn't list the editor's own actions yet: issue 735. `EditorToggleInsertState`
+stays on the list: typing, Enter, the completion list and the caret's shape all change with it, issue 736.

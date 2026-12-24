@@ -206,4 +206,79 @@ class FoldingTest {
     // Expanding moves nothing.
     assertNull(Folding.caretAfterCollapse(listOf(fBody), mapOf(1L to true), inBody))
   }
+
+  // Three levels: 1 (0..100, line 0) holds 2 (10..50, line 1) with 3 (20..30, line 2), and
+  // 4 (60..90, line 6); 5 (110..120, line 11) stands beside it. Ten characters a line.
+  private fun tree(expanded: Boolean) =
+    listOf(
+        3L to (20 to 30),
+        2L to (10 to 50),
+        1L to (0 to 100),
+        4L to (60 to 90),
+        5L to (110 to 120),
+      )
+      .map { (id, range) -> FoldRegion(id, range.first, range.second, "...", expanded) }
+
+  private fun lineOfTen(offset: Int) = offset / 10
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/678
+   *
+   * Expand and Collapse Recursively take the caret's region with all inside it: the one that starts
+   * on the caret's line, else the innermost around the caret that can change.
+   */
+  @Test
+  fun recursivelyTakesTheCaretsRegionWithAllInside() {
+    val open = tree(expanded = true)
+    val closed = tree(expanded = false)
+    assertEquals(
+      mapOf(2L to false, 3L to false),
+      Folding.recursively(open, 12, expanded = false, ::lineOfTen),
+    )
+    assertEquals(
+      mapOf(1L to true, 2L to true, 3L to true, 4L to true),
+      Folding.recursively(closed, 5, expanded = true, ::lineOfTen),
+    )
+    // Line 4 starts no region: 2 is the innermost around it.
+    assertEquals(setOf(2L, 3L), Folding.recursively(open, 45, expanded = false, ::lineOfTen).keys)
+    // 3 is collapsed already: the region around it goes.
+    val inner = open.map { if (it.id == 3L) it.copy(expanded = false) else it }
+    assertEquals(mapOf(2L to false), Folding.recursively(inner, 25, false, ::lineOfTen))
+    assertEquals(emptyMap(), Folding.recursively(open, 105, expanded = false, ::lineOfTen))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/678
+   *
+   * Expand to Level counts from the caret's region, Expand All to Level from the outermost ones;
+   * what is deeper than the level keeps its state.
+   */
+  @Test
+  fun levelsOpenAboveAndCloseOnTheLevel() {
+    val open = tree(expanded = true)
+    val closed = tree(expanded = false)
+    assertEquals(mapOf(2L to false, 4L to false), Folding.toLevel(open, 1, null, ::lineOfTen))
+    assertEquals(mapOf(1L to true, 5L to true), Folding.toLevel(closed, 1, null, ::lineOfTen))
+    assertEquals(mapOf(3L to false), Folding.toLevel(open, 2, null, ::lineOfTen))
+    assertEquals(mapOf(2L to true), Folding.toLevel(closed, 1, 12, ::lineOfTen))
+    assertEquals(mapOf(3L to false), Folding.toLevel(open, 1, 12, ::lineOfTen))
+    assertEquals(emptyMap(), Folding.toLevel(open, 1, 105, ::lineOfTen))
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/678 — groups and `neverExpands`. */
+  @Test
+  fun levelsKeepGroupsTogether() {
+    val regions =
+      tree(expanded = false).map {
+        when (it.id) {
+          1L,
+          5L -> it.copy(groupId = 9)
+          else -> it.copy(neverExpands = it.id == 2L)
+        }
+      }
+    assertEquals(
+      mapOf(1L to true, 3L to true, 4L to true, 5L to true),
+      Folding.recursively(regions, 5, expanded = true, ::lineOfTen),
+    )
+  }
 }

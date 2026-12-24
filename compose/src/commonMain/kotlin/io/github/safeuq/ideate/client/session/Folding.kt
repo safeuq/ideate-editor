@@ -315,6 +315,84 @@ object Folding {
       .flatMap { toggle(regions, it, true).entries }
       .associate { it.key to it.value }
 
+  /**
+   * Expand or Collapse Recursively (⌥⌘=, ⌥⌘-) at a [caret]: the caret's region and every one inside
+   * it, as `BaseFoldingHandler.getFoldRegionsForCaret`.
+   */
+  fun recursively(
+    regions: List<FoldRegion>,
+    caret: Int,
+    expanded: Boolean,
+    lineOf: (Int) -> Int,
+  ): Map<Long, Boolean> {
+    val root =
+      onlyRegionOfLine(regions, lineOf(caret), lineOf)?.takeIf { expanded || it.expanded }
+        ?: regionsAround(regions, caret).firstOrNull { it.expanded != expanded }
+        ?: return emptyMap()
+    return set(regions, regions.filter { it.start >= root.start && it.end <= root.end }) {
+      expanded
+    }
+  }
+
+  /**
+   * Expand to Level 1…5 (the caret's region, [caret] null: Expand All to Level, the whole file):
+   * the regions above [level] open and those on it close; deeper ones stay as they are, as
+   * `BaseExpandToLevelAction`.
+   */
+  fun toLevel(
+    regions: List<FoldRegion>,
+    level: Int,
+    caret: Int?,
+    lineOf: (Int) -> Int,
+  ): Map<Long, Boolean> {
+    val root = caret?.let {
+      onlyRegionOfLine(regions, lineOf(it), lineOf)
+        ?: regionsAround(regions, it).firstOrNull()
+        ?: return emptyMap()
+    }
+    // Inside the root only; its own level is 0. Without a root the outermost regions have level 0.
+    val inside =
+      if (root == null) regions else regions.filter { it.start >= root.start && it.end <= root.end }
+    val parents = ArrayDeque<FoldRegion>()
+    val levels = LinkedHashMap<FoldRegion, Int>()
+    for (region in inside.sortedWith(compareBy({ it.start }, { -it.end }))) {
+      while (parents.isNotEmpty() && region.end > parents.last().end) parents.removeLast()
+      levels[region] = parents.size
+      parents.addLast(region)
+    }
+    return set(regions, levels.filterValues { it <= level }.keys) { levels.getValue(it) < level }
+  }
+
+  /** `FoldingUtil.findFoldRegionStartingAtLine`: null too when several start on [line]. */
+  private fun onlyRegionOfLine(regions: List<FoldRegion>, line: Int, lineOf: (Int) -> Int) =
+    regions.singleOrNull {
+      lineOf(it.start) == line
+    }
+
+  /** `FoldingUtil.getFoldRegionsAtOffset`: the regions around [offset], innermost first. */
+  private fun regionsAround(regions: List<FoldRegion>, offset: Int) =
+    regions
+      .filter { offset >= it.start && offset <= it.end }
+      .sortedWith(compareBy({ -it.start }, { it.end }))
+
+  /** Each of [chosen] set in turn with its group; what is that way already is left out. */
+  private fun set(
+    regions: List<FoldRegion>,
+    chosen: Collection<FoldRegion>,
+    expanded: (FoldRegion) -> Boolean,
+  ): Map<Long, Boolean> {
+    val states = regions.associateTo(HashMap()) { it.id to it.expanded }
+    val groups = regions.filter { it.groupId != null }.groupBy { it.groupId }
+    for (region in chosen) {
+      val expand = expanded(region)
+      for (member in groups[region.groupId] ?: listOf(region)) if (!(expand && member.neverExpands))
+        states[member.id] = expand
+    }
+    return regions
+      .filter { states.getValue(it.id) != it.expanded }
+      .associate { it.id to states.getValue(it.id) }
+  }
+
   fun all(regions: List<FoldRegion>, expanded: Boolean): Map<Long, Boolean> =
     regions
       .filter { it.expanded != expanded && !(expanded && it.neverExpands) }

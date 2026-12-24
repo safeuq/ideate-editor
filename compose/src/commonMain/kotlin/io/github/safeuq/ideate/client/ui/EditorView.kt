@@ -2367,6 +2367,15 @@ fun EditorView(
       "ExpandRegion" -> fold(Folding.expandAt(folds, line, lines::lineOf))
       "CollapseAllRegions" -> fold(Folding.all(folds, expanded = false))
       "ExpandAllRegions" -> fold(Folding.all(folds, expanded = true))
+      "CollapseRegionRecursively" ->
+        fold(Folding.recursively(folds, caret, expanded = false, lines::lineOf))
+      "ExpandRegionRecursively" ->
+        fold(Folding.recursively(folds, caret, expanded = true, lines::lineOf))
+      in EXPAND_TO_LEVEL ->
+        fold(Folding.toLevel(folds, EXPAND_TO_LEVEL.getValue(actionId), caret, lines::lineOf))
+      in EXPAND_ALL_TO_LEVEL ->
+        fold(Folding.toLevel(folds, EXPAND_ALL_TO_LEVEL.getValue(actionId), null, lines::lineOf))
+      "EditorAddCaretPerSelectedLine",
       "SelectNextOccurrence",
       "UnselectPreviousOccurrence",
       "SelectAllOccurrences" -> return caretAction(actionId, repeated = repeatedSelect)
@@ -4544,6 +4553,12 @@ private fun nextMatch(ranges: List<IntRange>, low: Int, high: Int, forward: Bool
   else ranges.lastOrNull { it.last + 1 <= low } ?: ranges.last()
 
 private const val RIGHT_BUTTON = 3
+
+/** `ExpandToLevel1Action` … `ExpandToLevel5Action`, with their level. */
+private val EXPAND_TO_LEVEL = (1..5).associateBy { "ExpandToLevel$it" }
+
+/** `ExpandAllToLevel1Action` … `ExpandAllToLevel5Action`. */
+private val EXPAND_ALL_TO_LEVEL = (1..5).associateBy { "ExpandAllToLevel$it" }
 
 /** The edits [EditSession] has only for one caret. */
 private val ONE_CARET_ACTIONS =
