@@ -2415,6 +2415,7 @@ private fun EditorWindowView(
           },
           remember(session) { typingActions(session) },
           session::closeReadOnlyHint,
+          onToggleProblems,
           editorFocus,
           editorPlaces.ofDiff(selected.path, diff.sides.map { it.key }),
           Modifier.fillMaxWidth().weight(1f),
@@ -2668,6 +2669,7 @@ private fun EditorWindowView(
             isCurrentWindow = isCurrent,
             embeddedEditors = state.embeddedEditors,
             embeddedLookup = state.lookup?.takeIf { isCurrent && it.path in state.embeddedEditors },
+            errorStripeTop = ErrorStripe.WIDGET_HEIGHT.dp,
             topEndOverlay = {
               InspectionsWidget(
                 selected.path,

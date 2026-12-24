@@ -889,3 +889,22 @@ Not tried: Local History after typing in a side.
 Seen on a tablet: a tap on the old revision opened the keyboard, though nothing can be typed there. The backend's text control has `isReadonly = false` for both sides, and the old revision's document has a file id as well. What tells them apart is the lock before the side's title: `DiffUtil.createTitle` adds it when `DiffUtil.isEditable` says no. So a side with the lock (`DiffSide.isLocked`) opens no keyboard. Letters from a hardware keyboard still go to the backend, which refuses them, as before.
 
 03:15 IST: a tap on the current version's line numbers opened it too. A finger anywhere in the gutter now leaves the focus where it is, as D41 says; before, that held only for the main editor's numbers and icons.
+
+## Addendum 2026-12-25 04:32 IST: issues 657, 659 and 818, the status icon and the old revision's colours
+
+Measured in JetBrains Client, Islands Dark, a Java file compared with its last commit:
+
+| Part | JetBrains Client | Ideate before |
+|---|---|---|
+| Status icon | 16 × 16 in a box of 16 × 18 (`EditorMarkupModelImpl.statusIconSize`), at the pane's outer edge: right in the right side, left in the left side | none |
+| Marks strip | begins 18 below the pane's top (`JBScrollPane.Layout`), the marks scaled to the rest | began at the top |
+| Main editor's marks strip | begins about 26 below, under the counter | began at the top |
+| Right side (current version) | warning icon, unused fields grey and waved; the same with and without a tab of the file | no icon |
+| Left side (old revision) | pause icon, field names in their colour, no warnings | no icon, field names in the plain colour |
+
+- The icon (`InspectionsIcon`) is the most severe problem's, else the analysis state's (`TrafficLightRenderer.getStatus`). The mouse over it opens the counter's popup, a click shows or hides Problems. A diff has no counter: `TrafficLightRenderer.createUIController` gives an editor of the kind `DIFF` no toolbar.
+- 659: the analysis of a file without a tab puts its colours into the document's markup, not the editor's. A side takes both now (`DiffMarks.ofSide`).
+- The three sides of a conflict stay without an icon: IntelliJ has the full counter there (`MERGE_EDITOR_FLAG`).
+- The Unified viewer stays without one until it is measured.
+
+Looked at on the desktop in Islands Dark and Islands Light: both icons, the popup over each ("123 warnings", "Code analysis has been suspended"), the click that opens Problems, the old revision's colours, the marks under the icons and under the main editor's counter. Not looked at: Android, the Unified viewer, a click on a mark.

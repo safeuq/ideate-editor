@@ -65,11 +65,13 @@ import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.Lookup
+import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.VisualLines
@@ -103,6 +105,7 @@ internal fun DiffPanes(
   /** What typing does in a side with a file's current version ([typingActions]). */
   typing: EditorActions,
   closeReadOnlyHint: () -> Unit,
+  onToggleProblems: () -> Unit,
   /** Where the editor's focus goes: the side that had it last. */
   editorFocus: FocusRequester,
   place: DiffPlace,
@@ -326,6 +329,19 @@ internal fun DiffPanes(
               closeReadOnlyHint.takeIf {
                 state.readOnlyHint == file.path && state.focusedEmbedded == side.key
               },
+              // shortcut: none in the Unified viewer, measure what JetBrains Client shows there
+              statusIcon =
+                if (listStates.size == 2) {
+                  {
+                    InspectionsIcon(
+                      remember(file.highlights, state.severities) {
+                        ProblemsView.statusItems(file.highlights, state.severities)
+                      },
+                      file.daemon,
+                      onToggleProblems,
+                    )
+                  }
+                } else null,
             )
           }
           if (isMirrored)
@@ -475,6 +491,8 @@ internal fun DiffSideEditor(
   typing: EditorActions = EditorActions({}, {}, { _, _ -> }, {}, {}),
   lookup: Lookup? = null,
   closeReadOnlyHint: (() -> Unit)? = null,
+  /** Over the marks strip, which then begins below it. */
+  statusIcon: (@Composable () -> Unit)? = null,
 ) {
   val shown =
     EditorFile(
@@ -550,6 +568,8 @@ internal fun DiffSideEditor(
     unifiedLineNumbers = unifiedLineNumbers,
     foldSeparators = separators,
     isMirrored = isMirrored,
+    topEndOverlay = statusIcon,
+    errorStripeTop = if (statusIcon == null) 0.dp else ErrorStripe.STATUS_ICON_HEIGHT.dp,
     lookup = lookup,
     closeReadOnlyHint = closeReadOnlyHint,
   )

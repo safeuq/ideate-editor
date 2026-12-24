@@ -129,6 +129,9 @@ object DiffMarks {
     }
   }
 
+  /** The markup source of a document's own highlights, whichever editor shows it. */
+  const val DOCUMENT_SOURCE = "document"
+
   /** The markup source of the diff side [sideKey]: its highlights are kept as `diff:<key>:<id>`. */
   fun source(sideKey: String): String = "diff:$sideKey"
 
@@ -154,12 +157,19 @@ object DiffMarks {
     entries: Map<String, ClientSession.RawHighlight>,
   ): List<ClientSession.RawHighlight> = entries.filterKeys { sideKeyOf(it) == null }.values.toList()
 
-  /** Everything the markup of diff side [sideKey] holds (a side with no file tab). */
+  /**
+   * What diff side [sideKey] shows without a file tab: its own markup and the document's, where the
+   * backend's analysis puts e.g. the colours of an old revision's fields (`EditorImpl` paints
+   * `getFilteredDocumentMarkupModel` and its own `getMarkupModel`).
+   */
   internal fun ofSide(
     entries: Map<String, ClientSession.RawHighlight>,
     sideKey: String,
   ): List<ClientSession.RawHighlight> =
-    entries.filterKeys { sideKeyOf(it) == sideKey }.values.toList()
+    entries
+      .filterKeys { sideKeyOf(it) == sideKey || it.startsWith("$DOCUMENT_SOURCE:") }
+      .values
+      .toList()
 
   /**
    * The diff marks of each diff side in [entries], by side key: what a pane adds over its file

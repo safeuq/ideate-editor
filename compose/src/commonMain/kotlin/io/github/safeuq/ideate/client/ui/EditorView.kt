@@ -123,6 +123,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -633,10 +634,13 @@ fun EditorView(
    */
   isMirrored: Boolean = false,
   /**
-   * Drawn over the text's top right corner, under the find bar (the inspections widget): in
-   * IntelliJ it is inside the editor's scroll pane, which starts below `SearchReplaceComponent`.
+   * Drawn over the text's top right corner (the left one of a mirrored editor), under the find bar
+   * (the inspections widget): in IntelliJ it is inside the editor's scroll pane, which starts below
+   * `SearchReplaceComponent`.
    */
   topEndOverlay: (@Composable () -> Unit)? = null,
+  /** Where the scrollbar's marks begin: under the inspections widget or the status icon. */
+  errorStripeTop: Dp = 0.dp,
   /** This file's line breakpoints. */
   breakpoints: List<LineBreakpoint> = emptyList(),
   /** The debugger's current line, when it is in this file. */
@@ -1674,13 +1678,15 @@ fun EditorView(
     }
 
   latest.searchHighlights = searchHighlights
+  val stripeTop = with(density) { errorStripeTop.toPx() }
   fun errorStripeSpots(trackHeight: Float, minMarkHeight: Float) =
     ErrorStripe.spots(
       latest.file.highlights + latest.searchHighlights,
       { latest.visual.visualRowOf(it) },
       latest.mapper,
-      trackHeight,
+      trackHeight - stripeTop,
       minMarkHeight,
+      stripeTop,
     )
 
   /**
@@ -3727,7 +3733,8 @@ fun EditorView(
                       var marks: Pair<List<Highlight>, Float>? = null
                       if (onStripe) {
                         val y = change.position.y
-                        val lineRow = ErrorStripe.lineAt(y, latest.mapper, size.height.toFloat())
+                        val lineRow =
+                          ErrorStripe.lineAt(y - stripeTop, latest.mapper, size.height - stripeTop)
                         val visible = listState.layoutInfo.visibleItemsInfo
                         val line = latest.visual.lineOfRow(lineRow)
                         val outOfView =
@@ -4873,7 +4880,10 @@ fun EditorView(
         }
       }
       if (topEndOverlay != null)
-        Box(Modifier.align(Alignment.TopEnd), contentAlignment = Alignment.TopEnd) {
+        Box(
+          Modifier.align(if (isMirrored) Alignment.TopStart else Alignment.TopEnd),
+          contentAlignment = Alignment.TopEnd,
+        ) {
           topEndOverlay()
         }
     }

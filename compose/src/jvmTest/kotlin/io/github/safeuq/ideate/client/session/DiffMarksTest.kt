@@ -171,6 +171,25 @@ class DiffMarksTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/659
+   *
+   * An old revision's fields get their colour from the analysis, which the backend puts in the
+   * document's markup, not in the side's.
+   */
+  @Test
+  fun aSideWithoutATabShowsItsDocumentsMarkup() {
+    val field = raw(1, 0, 7, null)
+    val block = raw(2, 0, 7, DiffMark(DiffMarkerType.MODIFIED, block = true))
+    val entries =
+      mapOf(
+        "${DiffMarks.DOCUMENT_SOURCE}:1" to field,
+        "${DiffMarks.source("kernel:left")}:2" to block,
+        "${DiffMarks.source("kernel:right")}:3" to raw(3, 0, 7, null),
+      )
+    assertEquals(listOf(field, block), DiffMarks.ofSide(entries, "kernel:left"))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/608
    *
    * The Find window's preview adds its marked usage to the file's tab, not its syntax colours.

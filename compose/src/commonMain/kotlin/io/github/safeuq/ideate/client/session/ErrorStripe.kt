@@ -20,6 +20,14 @@ data class ErrorStripeSpot(
  */
 object ErrorStripe {
   /**
+   * `EditorMarkupModelImpl.statusIconSize`: the room over the track for a single status icon. The
+   * scroll pane puts its status component there and the scroll bar under it
+   * (`JBScrollPane.Layout`).
+   */
+  const val STATUS_ICON_HEIGHT = 18
+  /** The same for the inspections widget: [STATUS_ICON_HEIGHT], its button's 4 and toolbar's 4. */
+  const val WIDGET_HEIGHT = 26
+  /**
    * `DaemonCodeAnalyzerSettings.errorStripeMarkMinHeight`: a mark's least height, a thin one's
    * width.
    */
@@ -36,7 +44,7 @@ object ErrorStripe {
    * `drawErrorStripeMarkers`, lines to y by `visualLineToY`): at its first line's top, down to its
    * last line's top, at least [minMarkHeight] tall. A file shorter than the track keeps its own
    * line positions; a longer one is scaled to the track. [highlights] are sorted by layer, lowest
-   * first.
+   * first. [trackTop]: the track's own top in the editor, under the status icon.
    */
   // ponytail: one spot per highlighter, painted in layer order, so a higher layer covers a lower
   // one. IntelliJ merges overlapping spots first; the pixels come out the same for opaque colors.
@@ -46,6 +54,7 @@ object ErrorStripe {
     mapper: EditorCoordinateMapper,
     trackHeight: Float,
     minMarkHeight: Float,
+    trackTop: Float = 0f,
   ): List<ErrorStripeSpot> {
     val scale = scale(mapper, trackHeight)
     return highlights.mapNotNull { highlight ->
@@ -54,8 +63,9 @@ object ErrorStripe {
       if (highlight.info?.suppressOnErrorStripe == true) return@mapNotNull null
       val startLine = lineOf(highlight.start)
       val endLine = lineOf(highlight.end)
-      var top = mapper.visualLineToY(startLine) * scale
-      var bottom = if (endLine == startLine) top else mapper.visualLineToY(endLine) * scale
+      var top = trackTop + mapper.visualLineToY(startLine) * scale
+      var bottom =
+        if (endLine == startLine) top else trackTop + mapper.visualLineToY(endLine) * scale
       if (bottom - top < minMarkHeight) bottom = top + minMarkHeight
       // drawSpot: a short thin mark is made a little taller.
       if (highlight.thinErrorStripeMark && bottom - top < 3 * minMarkHeight) {

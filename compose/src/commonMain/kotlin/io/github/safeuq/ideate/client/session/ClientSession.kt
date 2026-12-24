@@ -6693,7 +6693,7 @@ class ClientSession(
         projectId?.let { id ->
           val projectMarkup = MarkupExtensions.documentMarkup()
           markups[RdMarkupKey(id)] = projectMarkup
-          attachMarkup(documentLifetime, documentId, projectMarkup, "document")
+          attachMarkup(documentLifetime, documentId, projectMarkup, DiffMarks.DOCUMENT_SOURCE)
         }
       }
       expressionEditors.documentAdded(documentsModel.documents, documentId, document, projectId)
@@ -9501,7 +9501,7 @@ class ClientSession(
     }
   }
 
-  /** Documents shown only by a diff side: their highlights come from that side's markup alone. */
+  /** Documents shown only by a diff side: its markup and the document's are all there is. */
   private val diffSideDocuments = mutableSetOf<RdDocumentId>()
   /** Debug lines already written by [publishDocument] for diff sides, each once. */
   private val loggedDiffPublishes = mutableSetOf<String>()
@@ -9519,7 +9519,7 @@ class ClientSession(
   ) {
     val highlights = documentHighlights.getOrPut(documentId) { mutableMapOf() }
     // The analysis state is read from the document's markup, as FrontendDaemonHost.documentBound.
-    if (source == "document") {
+    if (source == DiffMarks.DOCUMENT_SOURCE) {
       val daemon = markup.daemon
       fun publishDaemon() {
         val status =

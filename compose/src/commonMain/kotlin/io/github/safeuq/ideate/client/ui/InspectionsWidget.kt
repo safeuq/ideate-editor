@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -83,10 +84,7 @@ internal fun InspectionsWidget(
   runAction: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  // UNSUPPORTED, DISABLED and a heavy process clear the counts
-  // (fillDaemonCodeAnalyzerErrorsStatus).
-  val counted =
-    if (daemon.analysis == AnalysisState.OFF || daemon.heavyProcess != null) emptyList() else items
+  val counted = countedItems(items, daemon)
   val running = daemon.analysis == AnalysisState.RUNNING
   // TrafficLightAction.update: once an analysis has finished, a new one with nothing found yet
   // keeps the last status, translucent, for QUICK_ANALYSIS_TIMEOUT_MS before "Analyzing…" shows.
@@ -122,21 +120,6 @@ internal fun InspectionsWidget(
       hovered -> IconButtonLook.hoverBackground
       else -> Color.Transparent
     }
-  // TrafficLightPopup.scheduleShow / scheduleHide: shown after ide.tooltip.initialReshowDelay,
-  // hidden ide.tooltip.initialDelay.highlighter after the pointer leaves the button and the popup.
-  var overPopup by remember { mutableStateOf(false) }
-  var popupShown by remember { mutableStateOf(false) }
-  val keepPopup = hovered || overPopup
-  LaunchedEffect(keepPopup, pressed) {
-    if (pressed) popupShown = false
-    else if (keepPopup && !popupShown) {
-      delay(InspectionsWidgetLook.SHOW_DELAY_MS)
-      popupShown = true
-    } else if (!keepPopup) {
-      delay(InspectionsWidgetLook.HIDE_DELAY_MS)
-      popupShown = false
-    }
-  }
   val icons = LocalIcons.current
   val countStyle =
     LocalClientFonts.current.label(Islands.iconTextForeground).let {
@@ -201,13 +184,7 @@ internal fun InspectionsWidget(
           )
         }
       }
-      if (popupShown)
-        AppPopup(TrafficLightPopupPosition(LocalDensity.current.density), focusable = false) {
-          TrafficLightPopup(
-            ProblemsView.popupLines(counted, daemon),
-            onPointerOver = { overPopup = it },
-          )
-        }
+      TrafficLightPopupOnHover(interaction, ProblemsView.popupLines(counted, daemon))
     }
     if (counted.isNotEmpty()) {
       IconButton(
@@ -228,6 +205,81 @@ internal fun InspectionsWidget(
       )
     }
   }
+}
+
+/**
+ * UNSUPPORTED, DISABLED and a heavy process clear the counts
+ * (`fillDaemonCodeAnalyzerErrorsStatus`).
+ */
+private fun countedItems(items: List<StatusItem>, daemon: DaemonStatus): List<StatusItem> =
+  if (daemon.analysis == AnalysisState.OFF || daemon.heavyProcess != null) emptyList() else items
+
+/**
+ * `AnalyzerStatus.icon` (`TrafficLightRenderer.getStatus`): the most severe problem's, else the
+ * analysis state's, e.g. the pause bars while it is suspended.
+ */
+internal fun statusIconPath(items: List<StatusItem>, daemon: DaemonStatus): String =
+  countedItems(items, daemon).firstOrNull()?.iconPaths?.firstOrNull()
+    ?: when (daemon.analysis) {
+      AnalysisState.FINISHED -> "expui/general/inspections/inspectionsOK.svg"
+      AnalysisState.RUNNING -> "expui/general/inspections/inspectionsEye.svg"
+      AnalysisState.PAUSED -> "expui/general/inspections/inspectionsPause.svg"
+      AnalysisState.OFF -> "expui/general/inspections/inspectionsTrafficOff.svg"
+    }
+
+/**
+ * `EditorMarkupModelImpl.smallIconLabel`, what a diff side has instead of the [InspectionsWidget]
+ * (`TrafficLightRenderer.createUIController`: no toolbar in `EditorKind.DIFF`).
+ */
+@Composable
+internal fun InspectionsIcon(
+  items: List<StatusItem>,
+  daemon: DaemonStatus,
+  onToggleProblemsView: () -> Unit,
+) {
+  val interaction = remember { MutableInteractionSource() }
+  Box(
+    Modifier.hoverable(interaction)
+      .focusProperties { canFocus = false }
+      .clickable(interactionSource = interaction, indication = null, onClick = onToggleProblemsView)
+      .semantics { contentDescription = IdeateBundle.message("inspections.widget") }
+      .padding(vertical = 1.dp)
+      .size(16.dp),
+  ) {
+    LocalIcons.current.painter(statusIconPath(items, daemon))?.let {
+      Image(it, contentDescription = null, modifier = Modifier.size(16.dp))
+    }
+    TrafficLightPopupOnHover(
+      interaction,
+      ProblemsView.popupLines(countedItems(items, daemon), daemon),
+    )
+  }
+}
+
+/** The [TrafficLightPopup] of the button with [interaction], while the pointer rests on either. */
+@Composable
+private fun TrafficLightPopupOnHover(interaction: MutableInteractionSource, lines: List<String>) {
+  val hovered by interaction.collectIsHoveredAsState()
+  val pressed by interaction.collectIsPressedAsState()
+  // TrafficLightPopup.scheduleShow / scheduleHide: shown after ide.tooltip.initialReshowDelay,
+  // hidden ide.tooltip.initialDelay.highlighter after the pointer leaves the button and the popup.
+  var overPopup by remember { mutableStateOf(false) }
+  var popupShown by remember { mutableStateOf(false) }
+  val keepPopup = hovered || overPopup
+  LaunchedEffect(keepPopup, pressed) {
+    if (pressed) popupShown = false
+    else if (keepPopup && !popupShown) {
+      delay(InspectionsWidgetLook.SHOW_DELAY_MS)
+      popupShown = true
+    } else if (!keepPopup) {
+      delay(InspectionsWidgetLook.HIDE_DELAY_MS)
+      popupShown = false
+    }
+  }
+  if (popupShown)
+    AppPopup(TrafficLightPopupPosition(LocalDensity.current.density), focusable = false) {
+      TrafficLightPopup(lines, onPointerOver = { overPopup = it })
+    }
 }
 
 /**

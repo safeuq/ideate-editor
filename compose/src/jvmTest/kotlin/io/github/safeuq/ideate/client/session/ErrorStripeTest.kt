@@ -54,6 +54,27 @@ class ErrorStripeTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/657
+   *
+   * Under a status icon of 18 the track is 18 lower and shorter.
+   */
+  @Test
+  fun theTrackStartsUnderTheStatusIcon() {
+    // 40 lines of 20 px = 800 px in a 400 px track: line 20 is at 200 of it.
+    assertEquals(
+      listOf(ErrorStripeSpot(218f, 220f, 0xFFFF0000, false, 200)),
+      ErrorStripe.spots(
+        listOf(highlight(20, 0xFFFF0000)),
+        { it / 10 },
+        EditorCoordinateMapper(20, 40),
+        400f,
+        2f,
+        trackTop = 18f,
+      ),
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/267
    *
    * A highlighter without stripe color gets no mark.
