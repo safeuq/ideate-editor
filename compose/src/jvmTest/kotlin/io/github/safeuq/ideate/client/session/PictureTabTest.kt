@@ -1,6 +1,9 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.rd.ide.model.ActionTimestampSetModel
+import com.jetbrains.rd.ide.model.FileEditorTimestampModel
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileEditorId
 import com.jetbrains.rd.ide.model.RdProjectId
@@ -8,9 +11,11 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerBreadcrumbs
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.solutionFor
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -127,6 +132,25 @@ class PictureTabTest {
     assertFalse(waiting.done)
     val ready = handOver(previous, loading.copy(pictures = mapOf(PATH to new)), emptySet())
     assertEquals(new, ready.shown.pictures[PATH])
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/768
+   *
+   * The status bar's breadcrumbs are asked for the picture, instead of staying on the file before.
+   */
+  @Test
+  fun theBreadcrumbsFollowThePicture() {
+    openPicture()
+    val asked = CopyOnWriteArrayList<ActionTimestampSetModel>()
+    fakeBackend.backend { protocol ->
+      val solution = protocol.solutionFor(projectId)
+      answerBreadcrumbs(solution, "alpha", "picture.png", asked = asked)
+      solution.navigationBarModel.updateNavBar.fire(Unit)
+    }
+    fakeBackend.settle()
+    val editors = asked.last().models.filterIsInstance<FileEditorTimestampModel>()
+    assertEquals(listOf("images"), editors.map { it.fileEditorId.providerId })
   }
 
   private companion object {

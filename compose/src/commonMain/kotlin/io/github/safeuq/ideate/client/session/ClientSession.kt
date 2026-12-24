@@ -100,6 +100,7 @@ import com.jetbrains.rd.ide.model.FailedRequestComposite
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorManagerEventModel
+import com.jetbrains.rd.ide.model.FileEditorTimestampModel
 import com.jetbrains.rd.ide.model.FleetRpcModel
 import com.jetbrains.rd.ide.model.FoldRegionStateChangeEvent
 import com.jetbrains.rd.ide.model.FoldingHighlighterModel
@@ -5809,7 +5810,9 @@ class ClientSession(
     val project = projectId ?: return
     val path = mutableState.value.selectedEditor
     val fileSession = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
-    val editor = fileSession?.actionTimestamps()?.models.orEmpty()
+    val editor =
+      fileSession?.actionTimestamps()?.models
+        ?: listOfNotNull(pictureEditorIds[path]?.let(::FileEditorTimestampModel))
     breadcrumbs.refresh(ActionTimestampSetModel(listOf(ProjectTimestampModel(project)) + editor))
   }
 
