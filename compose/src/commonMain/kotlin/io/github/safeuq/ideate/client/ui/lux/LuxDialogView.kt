@@ -487,7 +487,8 @@ private fun LuxContent(
   // caret is (`inputLocation`), as JetBrains Client turns input methods on and off with it. And
   // only after a tap on a text (issue 782): a tap on the line numbers sets the caret as well. The
   // canvas stays the same, so it keeps the focus; the keyboard connects when its modifier is added.
-  var textTapped by remember(dialog.id) { mutableStateOf(false) }
+  // A dialog that opens with a text field in focus has it from the start, as Ideate's own have.
+  var textTapped by remember(dialog.id) { mutableStateOf(!pane) }
   val wantsKeyboard = softKeyboard && dialog.acceptsText && textTapped
   val scope = rememberCoroutineScope()
   val keyboardRoom = WindowInsets.ime

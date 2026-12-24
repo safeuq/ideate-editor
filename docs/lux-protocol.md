@@ -880,11 +880,14 @@ Manually, in the backend's pixels:
 | slider's thumb (from `DarculaSliderUI.paintThumb`) | `LxPathShape`, filled | about 14 × 20 | opaque |
 | caret, separators | path or rectangle | 1 to 2 wide | opaque |
 
-An opaque fill over the whole visible part of a thumb removes it: its control was painted again. A
-control with a handle of its own, e.g. the color picker's field, now scrolls under a drag; a tap
-still sets it.
+An opaque fill over the whole visible part of a thumb removes it: its control was painted again.
 
-The backend reports a caret (`inputLocation`) after a click on the line numbers as well, and for a
-dialog whose first field has the focus from the start. The soft keyboard opens only after a tap where
-the pointer is the text one, which is known up to 200 ms after the press. It also stays closed, once
-closed with Back, on a tap beside the text.
+Known limits: a control with a handle of its own, e.g. the color picker's field, scrolls under a drag,
+and a tap sets it. If a theme paints its thumbs in another shape or size, a drag on them scrolls as
+well; nothing is pressed or changed by it.
+
+The backend reports a caret (`inputLocation`) after a click on the line numbers as well. The soft
+keyboard opens only after a tap where the pointer is the text one, which is known up to 200 ms after
+the press. It also stays closed, once closed with Back, on a tap beside the text. One exception: a
+dialog that opens with a text field in focus (e.g. a new name) opens the keyboard by itself, as
+Ideate's own dialogs do. A tool window's panel never does.

@@ -386,4 +386,38 @@ class LuxPaneFocusTest {
       assertEquals(emptyList(), press(Key.F8, '\uFFFF'))
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/782
+   *
+   * A dialog that asks for a name has its text field in focus from the start, and the keyboard with
+   * it, as Ideate's own dialogs. A dialog that opens on something else stays quiet.
+   */
+  @Test
+  fun aDialogOpensTheKeyboardForAFocusedField() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    val dialog = LuxDialog(1, false, false, true, "", 300, 200)
+    var keyboardOpen = false
+    showUi(
+      400,
+      300,
+      content = {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides { KeyboardElement { keyboardOpen = it } },
+        ) {
+          LuxSurface(dialog, session, 1f, {}, softKeyboard = true)
+        }
+      },
+    ) {
+      waitForIdle()
+      assertEquals(false, keyboardOpen, "no text field in focus")
+      dialog.caret = LxRect(12, 40, 1, 18)
+      waitForIdle()
+      assertTrue(keyboardOpen)
+    }
+  }
 }
