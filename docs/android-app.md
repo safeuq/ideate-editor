@@ -461,3 +461,23 @@ APK's dex files (`dexdump`) and names each method over the limit. `EditorView` h
 |---|---|---|
 | Each local variable keeps its register to the end of the function | 1 each | `EditorViewState.kt`: the states in groups (`EditorHover`, `EditorPress`, `EditorCaretMemory`, `EditorFocus`, `EditorLatest`) |
 | Compose's `Box` and `Column` are inline | about 20 for each nested one | `OwnMethodBox`, `OwnMethodColumn`: the content is a method of its own |
+
+
+## Addendum 2026-12-24 17:18 IST: time per key press (issue 710)
+
+UI thread time per typed letter on a Redmi `23076RN4BI`, 20 letters, mean of three rounds (`dumpsys gfxinfo framestats`,
+`HandleInputStart` to `SyncQueued` of all frames, divided by the letters):
+
+| File | Build | Before | After |
+|---|---|---|---|
+| 3,000 lines, 1,202 warnings | debuggable | 223 ms | 189 ms |
+| 3,000 lines, 1,202 warnings | not debuggable | 142 ms | 142 ms |
+| 292 lines, 70 warnings | debuggable | 245 ms | 241 ms |
+| 292 lines, 70 warnings | not debuggable | 129 ms | 128 ms |
+
+"After": the loops over all highlights are functions of their own, because Android never compiles `EditorView` (17,000
+code units), and the highlights are compared by content once per key press instead of four times. That helps only the
+long file in a debuggable build. The same code in a build that isn't debuggable takes 25 to 47 % less.
+
+In a method sample (debuggable, long file, before) recomposition took 66 % of the UI time, drawing 32 %. A key press
+makes 3 to 6 frames.

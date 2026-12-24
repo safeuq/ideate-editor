@@ -834,15 +834,10 @@ fun EditorView(
   // hint
   // again (InlayPresentationList.updateStateTree).
   val switchedLists = remember(file.path) { mutableStateMapOf<Long, Set<Int>>() }
+  // Compared by content once; [Same] does for the rest. A long file has thousands of them.
+  val highlights = remember(file.highlights) { file.highlights }
   val sentHints =
-    remember(file.highlights, switchedLists.toMap()) {
-      file.highlights
-        .filter { it.hint != null }
-        .map { highlight ->
-          val switched = switchedLists[highlight.id] ?: return@map highlight
-          highlight.copy(hint = highlight.hint?.switched(switched))
-        }
-    }
+    remember(Same(highlights), switchedLists.toMap()) { hintsIn(highlights, switchedLists) }
   fun placedHint(column: Int, highlight: Highlight, hint: InlineHint): PlacedHint {
     val fontSize = if (hint.small) maxOf(1f, font.size - 1f) else font.size.toFloat()
     val text =
@@ -1059,8 +1054,8 @@ fun EditorView(
         Highlight(-2, lines.starts[it.line], lines.end(it.line), EXECUTION_LINE_LAYER, style)
       }
   val shownHighlights =
-    remember(file.highlights, link, linkStyle, searchHighlights, executionText) {
-      val withSearch = file.highlights + listOfNotNull(executionText) + searchHighlights
+    remember(Same(highlights), link, linkStyle, searchHighlights, executionText) {
+      val withSearch = highlights + listOfNotNull(executionText) + searchHighlights
       link?.let { withSearch + Highlight(-1, it.first, it.last + 1, Int.MAX_VALUE, linkStyle) }
         ?: withSearch
     }
@@ -1069,16 +1064,11 @@ fun EditorView(
   // highlighting changed recompose and measure their text again.
   val previousBuckets = remember(lines) { HashMap<Int, List<Highlight>>() }
   val highlightsByLine =
-    remember(shownHighlights, lines, executionPoint?.line) {
-      bucketByLine(shownHighlights, lines)
-        .mapValues { (line, highlights) ->
-          val shown = if (line == executionPoint?.line) onExecutionLine(highlights) else highlights
-          previousBuckets[line]?.takeIf { it == shown } ?: shown
-        }
-        .also {
-          previousBuckets.clear()
-          previousBuckets.putAll(it)
-        }
+    remember(Same(shownHighlights), lines, executionPoint?.line) {
+      highlightsByLine(shownHighlights, lines, executionPoint?.line, previousBuckets).also {
+        previousBuckets.clear()
+        previousBuckets.putAll(it)
+      }
     }
   // The mouse handlers outlive a composition.
   latest.hints = hintsByRow
@@ -1143,7 +1133,7 @@ fun EditorView(
   // IntentionsUIImpl.update: only the editor that has the focus (not a Log box in it) shows one.
   val ownsFocus = focus.focused && !focus.focusInChild
   LaunchedEffect(caret) { memory.bulb = null }
-  LaunchedEffect(caret, file.text, file.highlights, ownsFocus) {
+  LaunchedEffect(caret, file.text, Same(highlights), ownsFocus) {
     if (readOnly || !ownsFocus) return@LaunchedEffect
     delay(BULB_DELAY_MILLIS)
     actions.bulbAt(caret) { memory.bulb = it }
@@ -1188,18 +1178,8 @@ fun EditorView(
   // Code Vision: the entries above a line's first row, and those behind its last; none for a line
   // inside a fold.
   val (visionsAbove, visionsAfter) =
-    remember(file.highlights, codeVision, visual) {
-      val above = HashMap<Int, List<Highlight>>()
-      val after = HashMap<Int, List<Highlight>>()
-      for ((line, entries) in
-        file.highlights.filter { it.codeVision != null }.groupBy { lines.lineOf(it.start) }) {
-        val row = visual.visualRowOf(lines.starts[line])
-        if (visual.lineOfRow(row) != line) continue
-        val (first, second) = codeVision.ofLine(entries)
-        if (first.isNotEmpty()) above[row] = first
-        if (second.isNotEmpty()) after[visual.lastRowOfLine(line)] = second
-      }
-      above to after
+    remember(Same(highlights), codeVision, visual) {
+      visionsByRow(highlights, codeVision, lines, visual)
     }
   val visionBounds = remember { CodeVisionBounds() }
   // What stands above a row, both kinds together.
@@ -5435,6 +5415,57 @@ internal fun onExecutionLine(highlights: List<Highlight>): List<Highlight> = hig
   if (it.layer < EXECUTION_LINE_LAYER && it.style.background != null)
     it.copy(style = it.style.copy(background = null))
   else it
+}
+
+// The loops over all highlights are functions of their own: EditorView is longer than Android's
+// compiler takes, so a loop in it runs many times slower (issue 710).
+
+/** The hints among [highlights], their lists opened and closed as in [switchedLists]. */
+private fun hintsIn(highlights: List<Highlight>, switchedLists: Map<Long, Set<Int>>) =
+  highlights
+    .filter { it.hint != null }
+    .map { highlight ->
+      val switched = switchedLists[highlight.id] ?: return@map highlight
+      highlight.copy(hint = highlight.hint?.switched(switched))
+    }
+
+/** The Code Vision entries above the rows and those after them, by row. */
+private fun visionsByRow(
+  highlights: List<Highlight>,
+  codeVision: CodeVisionLayout,
+  lines: DocumentLines,
+  visual: VisualLines,
+): Pair<Map<Int, List<Highlight>>, Map<Int, List<Highlight>>> {
+  val above = HashMap<Int, List<Highlight>>()
+  val after = HashMap<Int, List<Highlight>>()
+  for ((line, entries) in
+    highlights.filter { it.codeVision != null }.groupBy { lines.lineOf(it.start) }) {
+    val row = visual.visualRowOf(lines.starts[line])
+    if (visual.lineOfRow(row) != line) continue
+    val (first, second) = codeVision.ofLine(entries)
+    if (first.isNotEmpty()) above[row] = first
+    if (second.isNotEmpty()) after[visual.lastRowOfLine(line)] = second
+  }
+  return above to after
+}
+
+/** [bucketByLine]; a line whose highlights are as in [previous] keeps its list from there. */
+private fun highlightsByLine(
+  highlights: List<Highlight>,
+  lines: DocumentLines,
+  executionLine: Int?,
+  previous: Map<Int, List<Highlight>>,
+): Map<Int, List<Highlight>> =
+  bucketByLine(highlights, lines).mapValues { (line, ofLine) ->
+    val shown = if (line == executionLine) onExecutionLine(ofLine) else ofLine
+    previous[line]?.takeIf { it == shown } ?: shown
+  }
+
+/** A key of `remember` that is equal only for the same [value], not for one with equal content. */
+private class Same(private val value: Any) {
+  override fun equals(other: Any?) = other is Same && other.value === value
+
+  override fun hashCode() = 0
 }
 
 /**

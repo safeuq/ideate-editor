@@ -2,11 +2,14 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -240,7 +243,8 @@ internal class EditorFocus {
  * again when another changes.
  */
 internal class EditorLatest {
-  var file by LatestState<EditorFile>()
+  // By identity: comparing two contents goes through all highlights.
+  var file by LatestState<EditorFile>(referentialEqualityPolicy())
   var lines by LatestState<DocumentLines>()
   var visual by LatestState<VisualLines>()
   var mapper by LatestState<EditorCoordinateMapper>()
@@ -265,8 +269,8 @@ internal class EditorLatest {
 }
 
 /** A state that each composition sets before anything reads it. */
-private class LatestState<T> {
-  private val state = mutableStateOf<T?>(null)
+private class LatestState<T>(policy: SnapshotMutationPolicy<T?> = structuralEqualityPolicy()) {
+  private val state = mutableStateOf<T?>(null, policy)
 
   @Suppress("UNCHECKED_CAST")
   operator fun getValue(owner: Any?, property: KProperty<*>): T = state.value as T
