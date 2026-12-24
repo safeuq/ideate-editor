@@ -821,3 +821,20 @@ A window IntelliJ opens as a frame of its own (`WindowWrapper.Mode.FRAME`, a mer
 | a merge window | false | the project's id | shown as a dialog that isn't modal |
 
 The first two rows are from the code (`LuxFrameAdapter.create`), the third was seen live. JetBrains Client shows a frame as a dialog too: `LuxClientService.bindFrame` makes a `LuxFrontendFrame` with `IdeModalityType.MODELESS`. Before this, `LuxDialogs` dropped every `LxFrame`.
+
+## Addendum (2026-12-24, 21:44 IST): clicks without a connection (issue 753)
+
+rd keeps what is sent while the connection is down and delivers it after the reconnect. A test on the fake backend showed it for the mouse too: three clicks made on a dialog meanwhile all ran afterwards.
+
+`PanelMouse` now decides, for every dialog, popup and panel the backend paints:
+
+| Event | The backend gets |
+|---|---|
+| a press without a connection, its release and its click | nothing, also when the release comes after the reconnect |
+| a release without a connection, its press was sent before | the release at -10000, -10000, outside the window, so the button is up and nothing runs |
+| the click after that release | nothing |
+| moves, the pointer entering, the wheel, without a connection | nothing |
+| the pointer leaving | it is sent, so nothing stays highlighted |
+| keys | everything, as before: lost text is worse |
+
+JetBrains Client sends it all (`LuxEventSynchronizer.send`), so this is deviation D78. Not tried live.

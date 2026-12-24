@@ -1081,8 +1081,11 @@ class ClientSession(
 
   fun repaintDebugConsole(id: Int) = onRd { debugConsoleHosts[id]?.panel?.repaint() }
 
+  /** The mouse in everything the backend paints (issue 753). */
+  private val panelMouse = PanelMouse { connection.disconnected.value }
+
   fun debugConsoleEvent(id: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
-    debugConsoleHosts[id]?.panel?.event(event)
+    panelMouse.toSend(event)?.let { debugConsoleHosts[id]?.panel?.event(it) }
   }
 
   private fun debugConsoleOf(luxId: Int) =
@@ -4024,7 +4027,7 @@ class ClientSession(
   fun repaintProjectPanel() = onRd { projectViews.repaintPanel() }
 
   fun projectPanelEvent(event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
-    projectViews.panelEvent(event)
+    panelMouse.toSend(event)?.let { projectViews.panelEvent(it) }
   }
 
   /** Run, Build: tab [index] of backend window [windowId] was picked. */
@@ -4043,7 +4046,9 @@ class ClientSession(
   fun repaintBackendPanel(windowId: String) = onRd { backendViews.repaintPanel(windowId) }
 
   fun backendPanelEvent(windowId: String, event: com.jetbrains.rd.ide.model.LxEvent) {
-    val send = { onRd { backendViews.panelEvent(windowId, event) } }
+    val send = {
+      onRd { panelMouse.toSend(event)?.let { backendViews.panelEvent(windowId, it) } }
+    }
     fun panel() = mutableState.value.backendViews[windowId]?.panel
     val showsChanges = panel()?.locals.orEmpty().any { it is PanelChangesView }
     val key = event as? LxKeyEvent
@@ -4337,7 +4342,7 @@ class ClientSession(
   fun repaintSettingsPanel(page: OpenPage) = onRd { page.host?.repaint() }
 
   fun settingsPanelEvent(page: OpenPage, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
-    page.host?.event(event)
+    panelMouse.toSend(event)?.let { page.host?.event(it) }
   }
 
   /** The place and size of the diff tab [path]'s painted panel [id]; see [LuxPanelHost.resize]. */
@@ -4348,16 +4353,16 @@ class ClientSession(
   fun repaintDiffPanel(path: String, id: Int) = onRd { diffPanels[path]?.get(id)?.repaint() }
 
   fun diffPanelEvent(path: String, id: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
-    diffPanels[path]?.get(id)?.event(event)
+    panelMouse.toSend(event)?.let { diffPanels[path]?.get(id)?.event(it) }
   }
 
   fun luxEvent(dialogId: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
-    luxDialogs?.send(dialogId, event)
+    panelMouse.toSend(event)?.let { luxDialogs?.send(dialogId, it) }
   }
 
   /** The pointer in a backend popup's painted [panel]. */
   internal fun popupEvent(panel: PopupLux, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
-    panel.event(event)
+    panelMouse.toSend(event)?.let { panel.event(it) }
   }
 
   /** A backend popup's painted [panel] is at ([x], [y]) in the window, in backend pixels. */

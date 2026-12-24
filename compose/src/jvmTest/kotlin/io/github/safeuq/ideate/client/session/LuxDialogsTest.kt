@@ -5,6 +5,9 @@ import com.jetbrains.rd.ide.model.LxDialog
 import com.jetbrains.rd.ide.model.LxFrame
 import com.jetbrains.rd.ide.model.LxFrameInfo
 import com.jetbrains.rd.ide.model.LxIdeFrameRef
+import com.jetbrains.rd.ide.model.LxMouseEvent
+import com.jetbrains.rd.ide.model.LxMouseEventType
+import com.jetbrains.rd.ide.model.LxMouseWheelEvent
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxRect
@@ -145,6 +148,76 @@ class LuxDialogsTest {
     assertEquals(
       listOf(1 to LxWindowEventType.Activated, 1 to LxWindowEventType.GainedFocus),
       focusEvents.toList(),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/753
+   *
+   * rd delivers what was sent without a connection after the reconnect. Clicks made meanwhile are
+   * dropped, and a button that was down when the connection went is let go outside the dialog.
+   * Moves and the wheel are dropped too. The first click after the reconnect works.
+   */
+  @Test
+  fun clicksWithoutAConnectionNeverReachTheBackend() {
+    val session = session()
+    val received = CopyOnWriteArrayList<String>()
+    fakeBackend.backend { protocol ->
+      protocol.showLuxDialog(1, LxSize(400, 200)).events.advise(Lifetime.Eternal) { event ->
+        (event as? LxMouseEvent)?.let { received += "${it.type} ${it.x}" }
+        (event as? LxMouseWheelEvent)?.let { received += "${it.type} ${it.x}" }
+      }
+    }
+    fakeBackend.settle()
+    fun wheel() {
+      session.luxEvent(
+        1,
+        LxMouseWheelEvent(
+          0,
+          3,
+          1,
+          1.0,
+          LxMouseEventType.Wheel,
+          20,
+          30,
+          120,
+          130,
+          0,
+          false,
+          0,
+          false,
+          0,
+        ),
+      )
+      fakeBackend.settle()
+    }
+    fun mouse(vararg types: LxMouseEventType) {
+      for (type in types) session.luxEvent(
+        1,
+        LxMouseEvent(type, 20, 30, 120, 130, 1, false, 1, false, 0),
+      )
+      fakeBackend.settle()
+    }
+
+    mouse(LxMouseEventType.Pressed)
+    fakeBackend.connectionDown(true)
+    mouse(LxMouseEventType.Released, LxMouseEventType.Clicked)
+    // A whole click while the connection is down, and one that ends after the reconnect.
+    mouse(LxMouseEventType.Pressed, LxMouseEventType.Released, LxMouseEventType.Clicked)
+    mouse(LxMouseEventType.Entered, LxMouseEventType.Moved, LxMouseEventType.Exited)
+    wheel()
+    mouse(LxMouseEventType.Pressed)
+    fakeBackend.connectionDown(false)
+    mouse(LxMouseEventType.Released, LxMouseEventType.Clicked)
+    assertEquals(listOf("Pressed 20", "Released $OFF_WINDOW", "Exited 20"), received)
+
+    received.clear()
+    mouse(LxMouseEventType.Pressed, LxMouseEventType.Released, LxMouseEventType.Clicked)
+    mouse(LxMouseEventType.Moved)
+    wheel()
+    assertEquals(
+      listOf("Pressed 20", "Released 20", "Clicked 20", "Moved 20", "Wheel 20"),
+      received,
     )
   }
 }

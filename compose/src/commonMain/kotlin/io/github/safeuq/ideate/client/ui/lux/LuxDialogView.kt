@@ -92,6 +92,7 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.LuxDialog
+import io.github.safeuq.ideate.client.session.OFF_WINDOW
 import io.github.safeuq.ideate.client.session.PanelBuildTree
 import io.github.safeuq.ideate.client.session.PanelChangesView
 import io.github.safeuq.ideate.client.session.PanelConsole
@@ -1029,8 +1030,6 @@ private const val BUTTON3_DOWN = 4096 // BUTTON3_DOWN_MASK
 private fun downMask(button: Int) = if (button == BUTTON3) BUTTON3_DOWN else BUTTON1_DOWN
 
 private const val DOUBLE_CLICK_MILLIS = 500L
-/** A point well outside any dialog, where a press is let go of without a click. */
-private const val OFF_WINDOW = -10000
 
 /** Backend pixels of finger travel per wheel notch, about a line of a list. */
 private const val WHEEL_NOTCH = 16f
