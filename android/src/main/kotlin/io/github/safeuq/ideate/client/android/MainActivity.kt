@@ -25,6 +25,7 @@ import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ActionHistory
+import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
@@ -120,6 +121,12 @@ class MainActivity : ComponentActivity() {
       val searchSettingsText = preferenceText("ideate", "search-everywhere.json")
       SearchSettings.storage = searchSettingsText
       SearchSettings.loadState(searchSettingsText.read())
+    }
+    // JetBrains Client's "Narrow down on typing" of the File Structure popup.
+    if (FileStructurePopupState.storage == null) {
+      val fileStructureText = preferenceText("ideate", "file-structure-popup.json")
+      FileStructurePopupState.storage = fileStructureText
+      FileStructurePopupState.loadState(fileStructureText.read())
     }
     // IntelliJ's SettingsEditor properties: the Settings window's last page and split.
     if (SettingsDialogState.storage == null) {

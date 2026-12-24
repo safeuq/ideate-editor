@@ -50,14 +50,16 @@ interface PopupHost {
 /**
  * A popup the user can resize, and pin (`ComponentPopupBuilder.setResizable`, `setMovable`,
  * `setCancelOnClickOutside`). While [pinned] it stays open when it loses the focus and moves by its
- * title, the upper [titleHeight]; unpinned again it goes back to its anchor. [size] is the size it
- * opens with, [minimum] when null; [onResized] gets the size after each drag.
+ * title, the upper [titleHeight]; unpinned again it goes back to its anchor. A [movable] popup
+ * moves by its title while unpinned too. [size] is the size it opens with, [minimum] when null;
+ * [onResized] gets the size after each drag.
  */
 class PopupFrame(
   val pinned: Boolean,
   val titleHeight: Dp,
   val minimum: DpSize,
   val size: DpSize?,
+  val movable: Boolean = pinned,
   val onResized: (DpSize) -> Unit,
 )
 

@@ -59,3 +59,8 @@ the key events the window gets; a click's own modifiers aren't in it. It now rea
 
 A connection cut for 100 s and one that lost a message were both resumed (`WIRE_EXIST = 1`): the balloons stayed and
 none came twice.
+
+## Addendum (2026-12-24, 16:57 IST): ten minutes without a connection
+
+A cut of ten minutes (16:01 to 16:12) was resumed as well (`WIRE_EXIST = 1`), again with nothing shown twice. So a lost
+line alone never led to a new session here; that case is still covered by `aReconnectShowsNoOldOnes` only.

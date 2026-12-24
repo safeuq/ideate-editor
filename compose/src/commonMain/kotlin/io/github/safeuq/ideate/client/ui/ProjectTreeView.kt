@@ -399,7 +399,9 @@ private fun TreeRow(
   // No icon, no icon slot: ColoredTreeCellRenderer starts the text where the icon would be (the
   // Commit tree's "Changes" and "Unversioned Files" groups).
   val hasIcon = evenIcons || node.iconPaths.isNotEmpty()
-  val textX = if (hasIcon) iconX + 16.dp + Islands.treeTextGap + evenIconShift else iconX
+  // IntelliJ's RowIcon: its icons side by side without a gap, e.g. a method and its visibility.
+  val iconsWidth = 16.dp * node.iconPaths.size.coerceAtLeast(1)
+  val textX = if (hasIcon) iconX + iconsWidth + Islands.treeTextGap + evenIconShift else iconX
   // The gesture detectors below outlive a recomposition (keyed on the id), so they call the
   // current handlers: Structure's toggle reads the collapsed set of the latest composition (issue
   // 359: a kept first-composition handler collapsed a row again instead of expanding it).
@@ -540,11 +542,13 @@ private fun TreeRow(
             )
           }
         }
-        node.iconPaths.firstOrNull()?.let(icons::painter)?.let { icon ->
+        node.iconPaths.forEachIndexed { index, path ->
+          val icon = icons.painter(path) ?: return@forEachIndexed
           Image(
             icon,
             contentDescription = null,
-            modifier = Modifier.offset(x = iconX).size(16.dp).align(Alignment.CenterStart),
+            modifier =
+              Modifier.offset(x = iconX + 16.dp * index).size(16.dp).align(Alignment.CenterStart),
           )
         }
         val secondaryColor = Islands.textSecondary

@@ -648,6 +648,8 @@ data class SessionState(
   val notFoundHint: String? = null,
   /** IntelliJ's Show Usages popup, if one is open (⌘B or ⌘-click on a declaration). */
   val usages: UsagesPopup? = null,
+  /** The open File Structure popup (⌘F12); null while it's closed. */
+  val fileStructure: FileStructureState? = null,
   /** The open Search Everywhere popup. */
   val search: SearchPopup? = null,
   /** The open Find in Files (⇧⌘F) or Replace in Files (⇧⌘R) popup. */

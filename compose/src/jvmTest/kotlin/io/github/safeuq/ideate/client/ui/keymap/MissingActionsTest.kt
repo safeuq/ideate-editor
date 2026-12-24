@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui.keymap
 
+import com.jetbrains.rd.ide.model.KeyboardShortcutModel
+import com.jetbrains.rd.ide.model.KeymapShortcutsModel
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -9,13 +11,16 @@ import kotlin.test.assertTrue
 
 /** Bug: https://github.com/safeuq/ideate-editor/issues/676 — a dead shortcut says so. */
 class MissingActionsTest {
-  private class Context(private val known: Set<String> = emptySet()) : KeyContext {
+  private class Context(
+    private val known: Set<String> = emptySet(),
+    private val isEnabled: Boolean = true,
+  ) : KeyContext {
     override val editableText = true
 
     override fun perform(actionId: String) = actionId in known
 
     override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
-      answered(true)
+      answered(isEnabled)
     }
   }
 
@@ -25,6 +30,7 @@ class MissingActionsTest {
   @AfterTest
   fun reset() {
     KeymapDispatcher.reset()
+    KeymapShortcuts.backend = emptyMap()
     KeymapManager.loadState(null)
   }
 
@@ -47,6 +53,33 @@ class MissingActionsTest {
     assertTrue(press("meta E", Context(setOf("RecentFiles"))))
     press("ENTER")
     assertEquals(second, KeymapDispatcher.givenUp)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/676
+   *
+   * ⌘E also belongs to the backend's `RecentFilesFallback`. Disabled, it said nothing. The keys of
+   * the editor's own actions stay silent when those are disabled.
+   */
+  @Test
+  fun aDisabledBackendActionOnTheSameKeyDoesntHideTheNotice() {
+    KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
+    val commandE = KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse("meta E")), null)
+    KeymapShortcuts.backend =
+      mapOf(
+        "RecentFilesFallback" to
+          listOf(KeymapShortcutsModel(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, listOf(commandE))),
+      )
+    val disabled = Context(isEnabled = false)
+    val before = KeymapDispatcher.givenUp
+    for (key in
+      listOf("ENTER", "TAB", "ESCAPE", "UP", "DOWN", "LEFT", "RIGHT", "BACK_SPACE")) press(
+      key,
+      disabled,
+    )
+    assertEquals(before, KeymapDispatcher.givenUp)
+    assertFalse(press("meta E", disabled))
+    assertEquals("Recent Files isn't in Ideate yet", KeymapDispatcher.givenUp?.text)
   }
 
   /**

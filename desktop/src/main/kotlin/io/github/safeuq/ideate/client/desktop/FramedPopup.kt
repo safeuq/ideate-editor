@@ -29,7 +29,7 @@ import kotlin.math.roundToInt
 
 /**
  * A popup's [window] with a [PopupFrame]: `AbstractPopup` with a `WindowResizeListenerEx` and,
- * while pinned, a `WindowMoveListener` on its title. Sizes are in AWT points, as the window's.
+ * while movable, a `WindowMoveListener` on its title. Sizes are in AWT points, as the window's.
  */
 internal class FramedPopup(
   private val window: Window,
@@ -83,14 +83,14 @@ internal class FramedPopup(
       val point = Point(mouse.xOnScreen - start.x, mouse.yOnScreen - start.y)
       cursor =
         if (event.type == PointerEventType.Exit) null
-        else resizeCursor(point, start.size, resizeArea(movable = frame.pinned))
+        else resizeCursor(point, start.size, resizeArea(movable = frame.movable))
       if (event.type != PointerEventType.Press || !isPlainPress(event)) continue
       val edge = cursor
       if (edge != null) {
         event.changes.forEach { it.consume() }
         drag(start, mouse.locationOnScreen, edge)
         draggedSize?.let { frame().onResized(inDp(it)) }
-      } else if (frame.pinned && point.y < points(frame.titleHeight)) {
+      } else if (frame.movable && point.y < points(frame.titleHeight)) {
         // The title's button gets the press first.
         val unused = awaitPointerEvent(PointerEventPass.Main).changes.none { it.isConsumed }
         if (unused) drag(start, mouse.locationOnScreen, Cursor.DEFAULT_CURSOR)

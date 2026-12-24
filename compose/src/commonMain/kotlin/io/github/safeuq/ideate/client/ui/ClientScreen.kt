@@ -124,6 +124,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.ThreePanes
@@ -292,7 +293,7 @@ fun ClientScreen(
           return true
         }
         if (actionId == ClientSession.FILE_STRUCTURE) {
-          toolWindowKeys.show(ToolWindow.STRUCTURE.id)
+          session.openFileStructure()
           return true
         }
         if (actionId == ClientSession.CLOSE_PROJECT) {
@@ -962,13 +963,6 @@ fun ClientScreen(
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
     // the focus hides and the focus goes back to the editor (hideToolWindow, moveFocus = true); any
     // other window opens, shows and takes the focus (activateToolWindow, autoFocusContents).
-    fun showAndFocus(window: ToolWindow) {
-      if (window in shown) touched(window) else barClick(window)
-      focusRequest = window.id
-    }
-    toolWindowKeys.show = { id ->
-      buttons.all.firstOrNull { it.id == id && it.id != activeWindow }?.let(::showAndFocus)
-    }
     toolWindowKeys.activate = activate@{ actionId ->
       val window =
         (buttons.byPlace.values.flatten() + buttons.more).firstOrNull {
@@ -978,7 +972,10 @@ fun ClientScreen(
         closeWindow(window)
         activeWindow = null
         editorFocusRequests++
-      } else showAndFocus(window)
+      } else {
+        if (window in shown) touched(window) else barClick(window)
+        focusRequest = window.id
+      }
       true
     }
 
@@ -1647,6 +1644,7 @@ fun ClientScreen(
               ?: state.failure
               ?: if (layout == ScreenLayout.PORTRAIT) "" else state.log.lastOrNull().orEmpty(),
           infoIsError = notice == null && state.failure != null,
+          infoIsNotice = notice != null,
           narrow = layout == ScreenLayout.PORTRAIT,
           windowFocused = windowInfo.isWindowFocused,
         )
@@ -1671,7 +1669,8 @@ fun ClientScreen(
     // A backend popup opened from the editor (a status bar widget's list) takes the keys; when the
     // last one closes they go back to the editor, as AWT gives the frame's focus back to the
     // component that had it before IntelliJ's popup window took it (row 124).
-    val backendPopupShown = state.backendPopups.any { !it.atCaret }
+    // The File Structure popup is a window of its own as well.
+    val backendPopupShown = state.backendPopups.any { !it.atCaret } || state.fileStructure != null
     var editorBeforeBackendPopup by remember { mutableStateOf(false) }
     // After composition, before the popup's own focus request runs.
     SideEffect { if (backendPopupShown && editorFocused) editorBeforeBackendPopup = true }
@@ -1700,6 +1699,24 @@ fun ClientScreen(
         BackendOverlays(state, session, Modifier.overWindow())
     }
     if (popupOwner == null) BackendOverlays(state, session, Modifier.fillMaxSize())
+    state.fileStructure?.let { fileStructure ->
+      val popupsAreWindows = LocalPopupHost.current.framesPopups
+      Box(Modifier.fillMaxSize()) {
+        FileStructurePopup(
+          fileStructure,
+          fileName = state.selectedEditor?.substringAfterLast('/').orEmpty(),
+          change = session::onFileStructure,
+          onNavigate = {
+            session.navigateFromFileStructure(it)
+            onNavigated()
+            // Not for a finger: the focus would open the soft keyboard. A desktop has none, and the
+            // press in the popup's own window isn't seen here.
+            if (!fingerPress || popupsAreWindows) editorFocusRequests++
+          },
+          onClose = session::closeFileStructure,
+        )
+      }
+    }
     state.findInFiles?.let { opened ->
       FindInFilesPopup(
         opened.query,
@@ -2850,9 +2867,6 @@ private fun SavedLayout.toPaneWeights(
 private class ToolWindowKeys {
   /** Runs one; false when [actionId] is not one of the bar's windows. */
   var activate: (actionId: String) -> Boolean = { false }
-
-  /** Shows a window and gives it the focus; unlike [activate] it never hides one. */
-  var show: (windowId: String) -> Unit = {}
 }
 
 /**

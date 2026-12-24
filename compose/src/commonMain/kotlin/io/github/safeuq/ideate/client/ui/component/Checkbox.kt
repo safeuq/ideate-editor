@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 
 /**
  * IntelliJ's check box with its label (`JBCheckBox` under `DarculaCheckBoxUI`; Jewel's
@@ -29,6 +30,8 @@ fun CheckboxRow(
    * Enabled and Suspend: the 28 wide check box, then the label at 33).
    */
   labelGap: Dp = 4.dp,
+  /** `UIUtil.ComponentStyle.SMALL` is `uiFontSize - 2`, e.g. the File Structure popup's boxes. */
+  fontSize: Float = uiFontSize,
   onCheckedChange: (Boolean) -> Unit,
 ) {
   val interaction = remember { MutableInteractionSource() }
@@ -38,6 +41,7 @@ fun CheckboxRow(
     toggleIcon("checkBox", checked, enabled, focused),
     enabled = enabled,
     labelGap = labelGap,
+    fontSize = fontSize,
     modifier =
       modifier.toggleable(
         value = checked,

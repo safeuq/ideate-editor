@@ -88,6 +88,8 @@ fun StatusBar(
   /** A notice, the session's failure or its last log line; shown while no task runs. */
   info: String,
   infoIsError: Boolean,
+  /** The answer to a key or click: for its few seconds it goes before a running task. */
+  infoIsNotice: Boolean = false,
   narrow: Boolean,
   windowFocused: Boolean,
   modifier: Modifier = Modifier,
@@ -95,7 +97,7 @@ fun StatusBar(
   var processesShown by remember { mutableStateOf(false) }
   val tasks = state.tasks
   if (tasks.isEmpty()) processesShown = false
-  val progress = inlineProgress(tasks, processesShown)
+  val progress = if (infoIsNotice) null else inlineProgress(tasks, processesShown)
   val bar = Modifier.fillMaxWidth().height(Look.height).padding(horizontal = Look.barInset)
   // The Box makes the bar the Processes popup's anchor, so the popup sits just above it.
   Box(

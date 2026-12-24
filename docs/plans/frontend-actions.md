@@ -37,3 +37,11 @@ it says that the backend gave no answer. A second press renews it. Only the acti
 the ones a user would miss: many keys above still do their work without the action (Enter, Tab, ⌘A, Esc), and a
 notice there would be wrong. An action leaves the list in the commit that brings it; `MissingActionsTest` fails when
 one on the list is named elsewhere in the code. The Actions tab doesn't list these actions.
+
+## Addendum (2026-12-24, 16:57 IST): two cases without the notice
+
+- ⌘E said nothing: the backend's `RecentFilesFallback` has the same shortcut and is disabled for this client. The notice
+  now also comes when every backend action of the key was disabled.
+- While a background task ran, the status bar showed the task instead. The notice now goes first for its few seconds.
+
+Seen live in a window 480 wide: "Recent Files isn't in Ideate yet" at the left of the status bar.

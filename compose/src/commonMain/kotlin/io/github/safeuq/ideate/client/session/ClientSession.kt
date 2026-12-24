@@ -116,6 +116,7 @@ import com.jetbrains.rd.ide.model.IconWithOverlayModel
 import com.jetbrains.rd.ide.model.ImageIconModel
 import com.jetbrains.rd.ide.model.IndicatorIconModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.KeyboardShortcutModel
 import com.jetbrains.rd.ide.model.LensPoint
 import com.jetbrains.rd.ide.model.LineAnnotationStateModel
 import com.jetbrains.rd.ide.model.LxKeyEvent
@@ -2183,8 +2184,7 @@ class ClientSession(
     )
 
   /**
-   * Navigate | File Structure, a greyed row of the client's own, made live. The screen shows the
-   * Structure window for it, not yet IntelliJ's `FileStructurePopup` (issue 677).
+   * Navigate | File Structure, a greyed row of the client's own, made live: [openFileStructure].
    */
   internal fun withFileStructure(menu: SubMenu) =
     menu.withLive(
@@ -5666,6 +5666,7 @@ class ClientSession(
         mutableState.update { it.copy(searchAvailable = true) }
         solutionLifetime.onTermination {
           searchEverywhere = null
+          closeFileStructure()
           mutableState.update { it.copy(search = null, searchAvailable = false) }
         }
       }
@@ -5973,6 +5974,16 @@ class ClientSession(
   private var physicalStructureJob: Job? = null
   private var physicalStructurePath: String? = null
   private var physicalStructureId = 0
+
+  /**
+   * The ids of [physicalStructureId] and [fileStructureId] share one count, as both name models.
+   */
+  private var structureModelCount = 0
+
+  /** The open File Structure popup's model, its id at the backend and its flow. */
+  private var fileStructure: FileStructureModel? = null
+  private var fileStructureId = 0
+  private var fileStructureJob: Job? = null
   private var physicalStructure: StructureTree? = null
 
   fun setStructureVisible(visible: Boolean) = onRd {
@@ -6130,7 +6141,8 @@ class ClientSession(
     closePhysicalStructure()
     val fileId = compositeIds[path]?.fileId as? RdFileIdNew ?: return
     val kernel = findKernel ?: return
-    val id = ++physicalStructureId
+    val id = ++structureModelCount
+    physicalStructureId = id
     physicalStructurePath = path
     // createStructureViewModel's rootNodeShown; the nodes flow comes after the model.
     var rootShown = false
@@ -6159,7 +6171,7 @@ class ClientSession(
     physicalStructureJob = null
     physicalStructurePath = null
     physicalStructure = null
-    physicalStructureId++
+    physicalStructureId = 0
     mutableState.update { it.copy(structurePhysical = null) }
   }
 
@@ -6178,6 +6190,93 @@ class ClientSession(
   fun navigateToPhysicalElement(elementId: Int) = onRd {
     if (physicalStructureJob == null) return@onRd
     findKernel?.navigateToStructureElement(physicalStructureId, elementId)
+  }
+
+  /**
+   * An `IconId` or `ShortcutId` as JetBrains Client reads it: `{"serializedValue": "<base64>"}`
+   * holds the model in rd's polymorphic form. Null for a model this client doesn't know.
+   */
+  private inline fun <reified T : Any> readModel(id: JsonElement): T? {
+    val protocol = luxProtocol ?: return null
+    val blob = ((id as? JsonObject)?.get("serializedValue") as? JsonPrimitive)?.contentOrNull
+    return runCatching {
+      protocol.serializers.readPolymorphic<Any>(
+        SerializationCtx(protocol.serializers, protocol.identity),
+        UnsafeBuffer(Base64.getDecoder().decode(blob ?: return null)),
+      ) as? T
+    }
+      .onFailure { log("Unreadable ${T::class.simpleName}: ${it.message}") }
+      .getOrNull()
+  }
+
+  /**
+   * Opens IntelliJ's File Structure popup for the selected file (`FileStructurePopup`), with a
+   * model of its own at the backend as `StructureUiModelSession` makes one.
+   */
+  fun openFileStructure() = onRd {
+    if (fileStructure != null) return@onRd
+    val path = mutableState.value.selectedEditor ?: return@onRd
+    val fileId = compositeIds[path]?.fileId as? RdFileIdNew ?: return@onRd
+    val kernel = findKernel ?: return@onRd
+    val id = ++structureModelCount
+    fileStructureId = id
+    val model =
+      FileStructureModel(
+        FileStructurePopupState.isNarrowDown,
+        iconPaths = { json ->
+          val icon = readModel<IconModel>(json)
+          if (icon is DeferredIconModel)
+            backendPopups?.whenIconReady(icon.id) { ready ->
+              if (id == fileStructureId)
+                changeFileStructure { it.setComputedIcon(icon.id, iconPaths(ready)) }
+            }
+          icon?.let(::iconPaths).orEmpty()
+        },
+        keyStroke = { readModel<KeyboardShortcutModel>(it)?.firstKeyStroke },
+      ) { name, isEnabled, isAutoClicked ->
+        kernel.setStructureActionState(id, name, isEnabled, isAutoClicked)
+      }
+    fileStructure = model
+    fun update(change: (FileStructureModel) -> Unit) = onRd {
+      if (id == fileStructureId) changeFileStructure(change)
+    }
+    changeFileStructure {}
+    fileStructureJob =
+      kernel.structureViewModel(
+        id,
+        virtualFileIdJson(fileId),
+        onModel = { answer ->
+          if (answer is JsonObject) update { it.setModel(answer) }
+          else log("File Structure: no model for $path")
+        },
+        onNodes = { nodes -> update { it.setNodes(nodes) } },
+        onDeferredNodes = { nodes -> update { it.setDeferredNodes(nodes) } },
+      )
+  }
+
+  /** The popup's keys and clicks, e.g. `changeFileStructure { it.search("na") }`. */
+  fun onFileStructure(change: (FileStructureModel) -> Unit) = onRd { changeFileStructure(change) }
+
+  private fun changeFileStructure(change: (FileStructureModel) -> Unit) {
+    val model = fileStructure ?: return
+    change(model)
+    mutableState.update { it.copy(fileStructure = model.state()) }
+  }
+
+  /** Enter or a click on a row: the backend moves the caret there and the popup closes. */
+  fun navigateFromFileStructure(elementId: Int) = onRd {
+    val id = fileStructureId
+    findKernel?.navigateToStructureElement(id, elementId) {
+      onRd { if (id == fileStructureId) closeFileStructure() }
+    }
+  }
+
+  fun closeFileStructure() = onRd {
+    fileStructureJob?.cancel()
+    fileStructureJob = null
+    fileStructure = null
+    fileStructureId = 0
+    mutableState.update { it.copy(fileStructure = null) }
   }
 
   private fun createProjectView(solutionLifetime: Lifetime, solution: Solution) {

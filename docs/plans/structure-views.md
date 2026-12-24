@@ -296,3 +296,43 @@ The backend's focus request also turns an upright phone back to the editor page 
 
 Until the popup (`FileStructurePopup`) is built, ⌘F12, Navigate | File Structure and the Actions tab show the
 Structure window and give it the focus; a second press leaves it open. The popup comes next, measured first.
+
+## Addendum (2026-12-24, 16:17 IST): issue 677, the File Structure popup, measured
+
+JetBrains Client 263.7307.200, dark theme, `src/Greeter.java` with a field, methods and an inner class; sizes in dp.
+
+| Part | Measured |
+|---|---|
+| Window | 540 × 539, in the middle of the project window; `AbstractPopup`, resizable and movable |
+| Title | the file's name, 39 high, 13 bold, centred, text insets 12 above and 10 below; not active `Popup.Header.inactiveForeground` #73767C |
+| Bar with the check boxes | 28 high (`Popup.toolbarHeight`), 10 on the left; three columns of equal width (166, the widest text), 10 between them; font 11; box 24 with its 4 insets |
+| Texts | `Inherited members (⌘F12)`, `Anonymous classes (⌘I)`, `Lambdas (⌘L)` |
+| Gear | 16 icon with 4 on both sides, at the right edge; the spinner (16) left of it while an update is pending |
+| Tree | under a line of 1 (`Popup.Toolbar.borderColor`, here the same as the background) and above another; `Popup.background`; rows 24, 4 above the first, insets 12, the same as the Project tree |
+| Rows | top row's icon at 34, its children 19 further in; the inner class stays closed (`minimumAutoExpandDepth` 2) |
+| Typing field (`SpeedSearchBase.SearchPopup`) | 30 high with its border of 1 (`SpeedSearch.borderColor`), background `SpeedSearch.background`; magnifier 16 at 9, text at 35; as wide as the text, at least "Search", + 52; over the popup's top left; no match: text in `SpeedSearch.errorForeground` |
+| Gear menu | 196 × 121 under the gear: the sorters, a line, "Narrow down on typing"; what is on has a tick |
+| "Start typing to filter elements" | not shown here (`popup.advertiser.speed.search`) |
+
+The flow in `FileStructurePopup.kt`, `StructureUiModelImpl.kt` and `SpeedSearchBase.java`: typing keeps the matches and what is
+above them, all open; with no match the first check box that is off is turned on, and Backspace turns it off again;
+Enter, F4 and a click go to the element and close the popup; Left, Right and Enter close the typing field; Escape
+closes the field first, then the popup; Up and Down go from match to match while the field is open.
+
+## Addendum (2026-12-24, 16:57 IST): the popup is built
+
+`session/FileStructureModel.kt` is `StructureUiModelImpl` with the tree of `FileStructurePopup`, `ui/FileStructurePopup.kt`
+draws it, and `ClientSession.openFileStructure` runs the calls. ⌘F12, Navigate | File Structure and the Actions tab
+open it instead of the Structure window. The size and "Narrow down on typing" are kept in `file-structure-popup.json`.
+
+Seen on the wire: an `IconId` and a `ShortcutId` are models in rd's polymorphic form as base64, so the session's
+serializers read them, e.g. `KeyboardShortcutModel` for ⌘I and ⌘L. A row's icon is a `RowIconModel` with the element's
+icon and its visibility. Inherited members come with a `DeferredIconModel`; the real icon follows on
+`ShellModel.deferredIconReady`.
+
+Compared with JetBrains Client on the same file: the same positions of title, boxes, rows and gear to the pixel; only
+the second and third box are half a dp further right, because the texts' widths round differently.
+
+Seen live on macOS: typing with the highlight, no match with all three boxes turning on, Escape back to the start,
+⌘F12 and ⌘L on the boxes, the gear's menu, Enter and a click with the keys back in the editor, resizing, and the size
+at the next opening.

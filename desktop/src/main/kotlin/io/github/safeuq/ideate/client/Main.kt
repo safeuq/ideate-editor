@@ -40,6 +40,7 @@ import io.github.safeuq.ideate.client.desktop.rememberEditorPlace
 import io.github.safeuq.ideate.client.desktop.screens
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.ConnectionPopupState
+import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
@@ -163,6 +164,10 @@ fun main(arguments: Array<String>) {
   val connectionPopupText = FileText(dataFolder.resolve("connection-popup.json"))
   ConnectionPopupState.storage = connectionPopupText
   ConnectionPopupState.loadState(connectionPopupText.read())
+  // JetBrains Client's size and "Narrow down on typing" of the File Structure popup.
+  val fileStructureText = FileText(dataFolder.resolve("file-structure-popup.json"))
+  FileStructurePopupState.storage = fileStructureText
+  FileStructurePopupState.loadState(fileStructureText.read())
   // JetBrains Client's TrustedDomainsSettings; its own list is read at the first start only.
   val workspace = jetBrainsWorkspace(dataFolder)
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))

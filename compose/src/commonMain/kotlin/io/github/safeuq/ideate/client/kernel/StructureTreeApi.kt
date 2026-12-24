@@ -8,8 +8,9 @@ import kotlinx.serialization.builtins.serializer
 /**
  * IntelliJ's `StructureTreeApi` (platform/structure-view-impl/src/.../StructureTreeApi.kt), the
  * calls the Physical tab needs: `createStructureViewModel(projectId, id, fileEditorId, fileId):
- * StructureViewModelDto?` (its `nodes` is a flow of `TreeNodesDto`), `structureViewModelDisposed`
- * and `navigateToElement`. For a file with a Logical view the backend builds the Physical one here
+ * StructureViewModelDto?` (its `nodes` is a flow of `TreeNodesDto`), `structureViewModelDisposed`,
+ * `setTreeActionState` (the File Structure popup's check boxes) and `navigateToElement`. For a file
+ * with a Logical view the backend builds the Physical one here
  * (`BackendStructureTreeService.createStructureViewModel`), docs/structure-protocol.md.
  */
 internal val StructureTreeApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
@@ -18,7 +19,7 @@ internal val StructureTreeApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
     mapOf(
       signature(
         "createStructureViewModel",
-        RemoteKind.Data(JsonWithFlowsSerializer(setOf("nodes")).nullable),
+        RemoteKind.Data(JsonWithFlowsSerializer(setOf("nodes", "deferredProviderNodes")).nullable),
         "projectId" to debuggerJson,
         "id" to debuggerJson,
         "fileEditorId" to debuggerJson,
@@ -29,6 +30,15 @@ internal val StructureTreeApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         debuggerUnit,
         "projectId" to debuggerJson,
         "id" to debuggerJson,
+      ),
+      signature(
+        "setTreeActionState",
+        debuggerUnit,
+        "projectId" to debuggerJson,
+        "id" to debuggerJson,
+        "actionName" to RemoteKind.Data(String.serializer()),
+        "isEnabled" to RemoteKind.Data(Boolean.serializer()),
+        "autoClicked" to RemoteKind.Data(Boolean.serializer()),
       ),
       signature(
         "navigateToElement",

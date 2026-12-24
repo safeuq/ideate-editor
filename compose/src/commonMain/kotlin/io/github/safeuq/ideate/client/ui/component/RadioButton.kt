@@ -16,10 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 
 /**
  * IntelliJ's radio button with its label (`JBRadioButton` under `DarculaRadioButtonUI`; Jewel's
@@ -77,6 +79,7 @@ internal fun ToggleRow(
   enabled: Boolean,
   modifier: Modifier,
   labelGap: Dp = 4.dp,
+  fontSize: Float = uiFontSize,
 ) {
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
@@ -89,7 +92,10 @@ internal fun ToggleRow(
     icons.painter(iconPath)?.let { Image(it, null, Modifier.size(24.dp)) }
     BasicText(
       text,
-      style = fonts.label(if (enabled) Islands.text else Islands.textDisabled),
+      style =
+        fonts
+          .label(if (enabled) Islands.text else Islands.textDisabled)
+          .copy(fontSize = fontSize.sp),
     )
   }
 }

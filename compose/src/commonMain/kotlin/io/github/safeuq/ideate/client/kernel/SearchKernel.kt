@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -568,6 +569,7 @@ private constructor(
     fileId: JsonElement,
     onModel: (JsonElement?) -> Unit,
     onNodes: (JsonElement) -> Unit,
+    onDeferredNodes: (JsonElement?) -> Unit = {},
   ): Job =
     inKernel("Structure") {
       val modelId = buildJsonObject { put("id", id) }
@@ -581,7 +583,13 @@ private constructor(
             fileId,
           ) as JsonWithFlows?
         onModel(model?.json)
-        model?.flow(model.json.jsonObject["nodes"])?.collect { nodes -> onNodes(nodes.json) }
+        model?.flow(model.json.jsonObject["nodes"])?.collect { nodes ->
+          onNodes(nodes.json)
+          // A `Deferred` is a stream of one element on the wire, as in DebugSessionKernel.
+          val deferred =
+            nodes.flow((nodes.json as? JsonObject)?.get("deferredProviderNodes")) ?: return@collect
+          onDeferredNodes(deferred.firstOrNull()?.json)
+        }
       } finally {
         withContext(NonCancellable) {
           it.structureTree.call("structureViewModelDisposed", projectId(), modelId)
@@ -722,15 +730,30 @@ private constructor(
     }
   }
 
-  /** `navigateToElement` on model [id]: the backend moves the caret to the element [elementId]. */
-  fun navigateToStructureElement(id: Int, elementId: Int): Job =
+  /** `setTreeActionState` on model [id], e.g. `("INHERITED", isEnabled = true)`. */
+  fun setStructureActionState(id: Int, action: String, isEnabled: Boolean, autoClicked: Boolean) =
     inKernel("Structure") {
       it.structureTree.call(
-        "navigateToElement",
+        "setTreeActionState",
         projectId(),
         buildJsonObject { put("id", id) },
-        elementId,
+        action,
+        isEnabled,
+        autoClicked,
       )
+    }
+
+  /** `navigateToElement` on model [id]: the backend moves the caret to the element [elementId]. */
+  fun navigateToStructureElement(id: Int, elementId: Int, onNavigated: () -> Unit = {}): Job =
+    inKernel("Structure") {
+      val succeeded =
+        it.structureTree.call(
+          "navigateToElement",
+          projectId(),
+          buildJsonObject { put("id", id) },
+          elementId,
+        )
+      if (succeeded == true) onNavigated()
     }
 
   /** `removeBreakpoint(XBreakpointId)`. */

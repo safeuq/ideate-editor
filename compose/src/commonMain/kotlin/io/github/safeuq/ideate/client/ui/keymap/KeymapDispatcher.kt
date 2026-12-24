@@ -308,10 +308,12 @@ object KeymapDispatcher {
     if (!runningAction) gestureDispatchers.values.forEach { it.resetState() }
     if (ids.any(context::perform)) return true
     val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
-    if (backendIds.isEmpty()) {
+    fun sayWhatIsMissing() =
       ids.firstNotNullOfOrNull(MISSING_ACTIONS::get)?.let {
         giveUp(IdeateBundle.message("keymap.action.missing", it))
       }
+    if (backendIds.isEmpty()) {
+      sayWhatIsMissing()
       return false
     }
     val answer = java.util.concurrent.CompletableFuture<Boolean>()
@@ -346,6 +348,8 @@ object KeymapDispatcher {
       val action = KeymapShortcuts.backendTexts[asked.get()] ?: asked.get()
       giveUp(IdeateBundle.message("keymap.no.answer.from.backend", action))
     }
+    // E.g. ⌘E: the backend's RecentFilesFallback is disabled for this client.
+    if (ran == false) sayWhatIsMissing()
     val waited = (System.nanoTime() - start) / 1_000_000
     if (waited > SLOW_ANSWER_MS)
       log(
