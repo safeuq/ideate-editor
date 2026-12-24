@@ -1,0 +1,12 @@
+Ideate
+Copyright 2026 Safeuq Mohamed
+
+This software includes code from IntelliJ IDEA
+Copyright (C) JetBrains s.r.o.
+https://www.jetbrains.com/idea/
+Themes, keymaps, the shell integration scripts and some classes come from the
+IntelliJ Platform's open-source code (Apache License 2.0), some with changes.
+
+compose/src/commonMain/resources/shell-integrations/bash/bash-preexec.bash is
+Copyright (c) 2017 Ryan Caloras and contributors, under the MIT License, whose
+text is at the top of that file. https://github.com/rcaloras/bash-preexec

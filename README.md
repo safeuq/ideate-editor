@@ -80,3 +80,7 @@ docs/           all documentation (below)
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.
+
+## License
+
+Ideate's own code is under the [Apache License 2.0](LICENSE). Parts from other projects are listed in [NOTICE](NOTICE). The JetBrains and other libraries that the build downloads keep their own licenses.
