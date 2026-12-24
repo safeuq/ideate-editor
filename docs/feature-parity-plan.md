@@ -1090,3 +1090,22 @@ The Find window's preview (`UsagePreviewPanel`) comes as a `BeEditorImpl` in the
 - **What the backend sends:** a row's `presentablePath` is `src/Main.java` for a file below the project's folder, but `~/demo/notes.md` for one directly in it or outside the project. Ideate took both as a path below the folder, so the preview said "This file can't be shown" and Enter opened nothing.
 - **Now:** the file comes from the row's `fileId` through `VfsModel.findFile`, as JetBrains Client does it, for the preview, for opening and for Replace (`ClientSession.findResultPath`, `FindResultFileTest`).
 - **Checked live** on the desktop: preview and Enter for `notes.md`. Replace only in the test.
+
+## Addendum (2026-12-24, 23:55 IST): the find bar's menu shortcuts and "n occurrences replaced" (issue 586, first part)
+
+| What | Now | IntelliJ's class |
+|---|---|---|
+| Search In Selection, find only | ⌃⌥E (`ToggleFindInSelection`) | `ToggleFindInSelectionAction.getShortcut` |
+| Search In Selection, with the replace row | ⌘R (`Replace`) | the same |
+| Search In Selection, Emacs keymap or one that extends it | no shortcut | `KeymapUtil.isEmacsKeymap` |
+| Open Results in Find Window (still grey) | ⌥F7 (`FindUsages`) | `FindAllAction.getShortcut` |
+| Status bar after Replace All | "5 occurrences replaced" | `ReplaceInProjectManager.reportNumberReplacedOccurrences` |
+
+- The shortcut shown for Search In Selection also works while the bar has the focus. ⌘R in the open replace row
+  switches Search In Selection; with find only it does not.
+- Edit > Search In Selection and Edit > Find > Search In Selection are on while the bar is open
+  (`ToggleFindInSelectionAction.update`). Find Action still shows it grey.
+- The count leaves out excluded matches, and comes also when the replacement is the text that was there.
+- Checked live on the desktop with the macOS keymap; the Emacs keymap only in the test (`FindBarActionsTest`).
+- Left in issue 586: Replace with no match selected, saving Scroll to Results During Typing, the New Line button, the
+  shortcut in the empty field's "Search in selection" hint, the preview of the replacement.

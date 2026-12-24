@@ -2344,6 +2344,7 @@ private fun EditorIsland(
                 wholeText,
               )
             },
+            replacedAll = session::showReplaced,
           )
         }
       if (selected.path in state.editedWhileDisconnected)

@@ -5956,6 +5956,11 @@ class ClientSession(
     showNotice(IdeateBundle.message("editor.edit.lost", name))
   }
 
+  /**
+   * `ReplaceInProjectManager.reportNumberReplacedOccurrences`, after the find bar's Replace All.
+   */
+  fun showReplaced(count: Int) = showNotice(IdeateBundle.message("find.replaced", count))
+
   private fun showNotice(text: String) = mutableState.update {
     it.copy(notice = Notice(text, (it.notice?.serial ?: 0) + 1))
   }

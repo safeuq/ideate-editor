@@ -192,6 +192,10 @@ object KeymapManager {
       checkNotNull(findKeymap(parentName)) { "No parent keymap $parentName for ${keymap.name}" }
     }
 
+  /** `KeymapUtil.isEmacsKeymap`: the active keymap is Emacs or extends it. */
+  fun isEmacsKeymap(): Boolean =
+    generateSequence(activeKeymap, ::parentOf).any { it.name.equals("Emacs", ignoreCase = true) }
+
   private fun defaultKeymap(): Keymap =
     checkNotNull(findKeymap(defaultKeymapName())) { "No default keymap ${defaultKeymapName()}" }
 

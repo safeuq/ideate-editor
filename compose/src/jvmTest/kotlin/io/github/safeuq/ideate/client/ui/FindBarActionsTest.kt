@@ -1,0 +1,238 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+/** The shortcuts of the find bar's menus, and what Replace All tells the status bar. */
+class FindBarActionsTest {
+  private fun useKeymap(name: String) =
+    KeymapManager.loadState("""<active_keymap name="$name" />""")
+
+  @BeforeTest fun macKeymap() = useKeymap(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP)
+
+  @AfterTest
+  fun reset() {
+    KeymapManager.loadState(null)
+    lastFindOptions = FindOptions("")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * Search In Selection has its own shortcut, with the replace row that of Replace, and none with
+   * the Emacs keymap; Open Results in Find Window has that of Find Usages.
+   */
+  @Test
+  fun theMenusShowTheShortcuts() {
+    val find = FindBarState()
+    fun inSelection() = (filterEntries(find) {}.first() as MenuItem).shortcut
+    val own = assertNotNull(ActionMenus.shortcutText("ToggleFindInSelection"))
+    assertEquals(own, inSelection())
+    find.replaceOpen = true
+    assertEquals(assertNotNull(ActionMenus.shortcutText("Replace")), inSelection())
+    val more = moreEntries(null).filterIsInstance<MenuItem>()
+    assertEquals(
+      listOf("FindUsages", "SelectAllOccurrences").map {
+        assertNotNull(ActionMenus.shortcutText(it))
+      },
+      more.take(2).map { it.shortcut },
+    )
+    useKeymap("Emacs")
+    assertNull(inSelection())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * The shortcut the menu shows toggles Search In Selection from the field: ⌃⌥E, and ⌘R while the
+   * replace row is open.
+   */
+  @Test
+  fun theShortcutTogglesSearchInSelection() {
+    val find = FindBarState().apply { options = FindOptions("local") }
+    var toggled = 0
+    showUi(
+      1000,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          FindBar(
+            find,
+            5,
+            0,
+            {},
+            {},
+            replace = ReplaceActions({}, {}, {}),
+            onToggleInSelection = { toggled++ },
+          )
+        }
+      },
+    ) {
+      fun controlAltE() =
+        onNode(isFocused()).performKeyInput {
+          withKeyDown(Key.CtrlLeft) { withKeyDown(Key.AltLeft) { pressKey(Key.E) } }
+        }
+      fun commandR() =
+        onNode(isFocused()).performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.R) } }
+      onNode(hasSetTextAction()).performClick()
+      waitForIdle()
+      commandR()
+      assertEquals(0, toggled)
+      controlAltE()
+      assertEquals(1, toggled)
+      find.replaceOpen = true
+      waitForIdle()
+      commandR()
+      assertEquals(2, toggled)
+      controlAltE()
+      assertEquals(2, toggled)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * Replace All tells how many it replaced, without the excluded match, and also when the
+   * replacement is the text that was there.
+   */
+  @Test
+  fun replaceAllTellsTheCount() {
+    assertEquals("1 occurrence replaced", IdeateBundle.message("find.replaced", 1))
+    assertEquals("3 occurrences replaced", IdeateBundle.message("find.replaced", 3))
+    lastFindOptions = FindOptions("one")
+    var file by
+      mutableStateOf(
+        EditorFile("/a.txt", "one two one\none", emptyList(), emptyList(), editable = true),
+      )
+    val counts = mutableListOf<Int>()
+    var changes = 0
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { caret, anchor ->
+          file =
+            file.copy(
+              caret = caret,
+              selectionStart = minOf(caret, anchor),
+              selectionEnd = maxOf(caret, anchor),
+            )
+        },
+        undo = {},
+        redo = {},
+        replaceText = { _, _, _ -> changes++ },
+        replacedAll = { counts += it },
+      )
+    showUi(
+      900,
+      240,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(file, SCHEME, actions, Modifier.size(900.dp, 240.dp).testTag("editor"))
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performMouseInput { click(Offset(300.dp.toPx(), 10.dp.toPx())) }
+      waitForIdle()
+      onNodeWithTag("editor").performKeyInput {
+        withKeyDown(Key.MetaLeft) { pressKey(Key.R) }
+      }
+      waitUntil(timeoutMillis = 5_000) { file.selectionStart < file.selectionEnd }
+      onNodeWithText("Replace All").performClick()
+      waitForIdle()
+      assertEquals(listOf(3) to 1, counts.toList() to changes)
+      onNodeWithText("Exclude").performClick()
+      waitForIdle()
+      onNodeWithText("Replace All").performClick()
+      waitForIdle()
+      assertEquals(listOf(3, 2), counts.toList())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * The main menu's Search In Selection is grey until the find bar is open, then it switches the
+   * bar's setting.
+   */
+  @Test
+  fun theMainMenuHasSearchInSelectionWhileTheBarIsOpen() {
+    val file = EditorFile("/a.txt", "one two one", emptyList(), emptyList(), editable = true)
+    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    val shownEditor = ShownEditor()
+    val greyed = MenuItem("Search In Selection", enabled = false)
+    fun row() = shownEditor.menu?.invoke(listOf(greyed))?.single() as MenuItem
+    showUi(
+      900,
+      240,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            SCHEME,
+            actions,
+            Modifier.size(900.dp, 240.dp).testTag("editor"),
+            shownEditor = shownEditor,
+          )
+        }
+      },
+    ) {
+      waitForIdle()
+      assertEquals(greyed, row())
+      onNodeWithTag("editor").performMouseInput { click(Offset(300.dp.toPx(), 10.dp.toPx())) }
+      waitForIdle()
+      onNodeWithTag("editor").performKeyInput {
+        withKeyDown(Key.MetaLeft) { pressKey(Key.F) }
+      }
+      waitForIdle()
+      assertEquals(true to false, row().enabled to row().checked)
+      row().onClick()
+      waitForIdle()
+      assertEquals(true, row().checked)
+    }
+  }
+
+  private companion object {
+    val SCHEME =
+      EditorScheme(
+        "Test",
+        listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+        listOf(mapOf("CARET_ROW_COLOR" to 0xFF1E1F22, "SELECTION_BACKGROUND" to 0xFF00FF00)),
+        emptyMap(),
+      )
+  }
+}

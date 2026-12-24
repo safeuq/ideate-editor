@@ -43,6 +43,8 @@ internal object MainMenuClientItems {
     FILE({ it.selectedEditor != null }),
     /** A text editor is selected. */
     EDITOR({ it.selectedTextFile != null }),
+    /** The find bar is open: off here, `EditorView` turns the row on (`SearchSession.KEY`). */
+    FIND_BAR({ false }),
     NEXT_CHANGE({ state -> state.shownTextFile?.let(ChangeMarkers::hasNext) == true }),
     PREVIOUS_CHANGE({ state -> state.shownTextFile?.let(ChangeMarkers::hasPrevious) == true }),
     /** The selected debug session is paused, as [ClientSession.debugAction] asks. */
@@ -151,7 +153,15 @@ internal object MainMenuClientItems {
         "Power Save Mode",
         "ToggleEssentialHighlighting",
       ),
-      Row("Edit", "", "Search In Selection", Kind.ITEM, "Delete", "ToggleFindInSelection"),
+      Row(
+        "Edit",
+        "",
+        "Search In Selection",
+        Kind.ITEM,
+        "Delete",
+        "ToggleFindInSelection",
+        On.FIND_BAR,
+      ),
       Row("Edit", "Find", "Find…", Kind.ITEM, "", "Find", On.EDITOR),
       Row("Edit", "Find", "Replace…", Kind.ITEM, "Find…", "Replace", On.EDITOR),
       Row("Edit", "Find", "Find Next Occurrence", Kind.ITEM, "Replace…", "FindNext", On.EDITOR),
@@ -198,6 +208,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Unselect Occurrence",
         "ToggleFindInSelection",
+        On.FIND_BAR,
       ),
       Row(
         "Edit",

@@ -506,6 +506,8 @@ class EditorActions(
    * text was replaced (Replace All).
    */
   val replaceText: (TextChange, caretAfter: Int, wholeText: Boolean) -> Unit = { _, _, _ -> },
+  /** Replace All replaced this many matches, for the status bar. */
+  val replacedAll: (count: Int) -> Unit = {},
   /** Every caret's new place, for an editor that can have several; null for one with one caret. */
   val moveCarets: ((List<EditorCaret>) -> Unit)? = null,
   /** Adds or removes carets (ClientSession.caretAction), null as for [moveCarets]. */
@@ -1954,7 +1956,10 @@ fun EditorView(
     }
   }
 
-  /** Replace All: FindUtil.doReplace over every match that isn't excluded, as one change. */
+  /**
+   * Replace All: FindUtil.doReplace over every match that isn't excluded, as one change. The count
+   * is told also when the text stays the same (`reportNumberReplacedOccurrences`).
+   */
   fun replaceEvery() {
     val now = latest.file
     if (!now.editable) return
@@ -1974,6 +1979,7 @@ fun EditorView(
         }
       }
     val result = replaceAll(now.text, replacements, now.caret)
+    if (result.count > 0) actions.replacedAll(result.count)
     val change = trimmedChange(now.text, 0, now.text.length, result.text) ?: return
     actions.replaceText(change, result.caret, true)
     if (find.inSelection)
@@ -3142,8 +3148,14 @@ fun EditorView(
           "\$Paste",
           "EditorPaste" -> entry.copy(enabled = latest.file.editable, onClick = ::paste)
           "EditorPasteSimple" -> entry.copy(enabled = latest.file.editable, onClick = ::pasteSimple)
-          // The main menu's row for it ([MainMenuClientItems]).
-          null -> if (entry.label == columnModeItem().label) columnModeItem() else entry
+          // The main menu's rows ([MainMenuClientItems]).
+          null ->
+            when (entry.label) {
+              columnModeItem().label -> columnModeItem()
+              IdeateBundle.message("find.in.selection") ->
+                if (find.open) inSelectionItem(find, ::toggleInSelection) else entry
+              else -> entry
+            }
           else -> entry
         }
       is SubMenu -> entry.copy(entries = withLocalClipboard(entry.entries))

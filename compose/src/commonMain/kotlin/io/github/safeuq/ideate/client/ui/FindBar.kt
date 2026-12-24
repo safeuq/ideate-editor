@@ -45,6 +45,7 @@ import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -181,14 +182,14 @@ internal fun FindBar(
       .fillMaxWidth()
       // SelectAllAction.getShortcut: the action's own and ⌥Enter.
       .onPreviewKeyEvent { event ->
-        val selectsAll =
-          event.type == KeyEventType.KeyDown &&
-            onSelectAll != null &&
-            matchCount > 0 &&
-            ((event.key == Key.Enter && event.isAltPressed) ||
-              keyStrokeOf(event)?.let { SELECT_ALL in KeymapShortcuts.actionIdsFor(it) } == true)
-        if (selectsAll) onSelectAll()
-        selectsAll
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val actionIds = keyStrokeOf(event)?.let { KeymapShortcuts.actionIdsFor(it) }.orEmpty()
+        val run =
+          if ((event.key == Key.Enter && event.isAltPressed) || SELECT_ALL in actionIds)
+            onSelectAll.takeIf { matchCount > 0 }
+          else onToggleInSelection.takeIf { inSelectionAction(state.replaceOpen) in actionIds }
+        run?.invoke()
+        run != null
       }
       // From a button too: SearchReplaceComponent's Escape works on the whole component.
       .onKeyEvent { event ->
@@ -476,13 +477,29 @@ internal fun FindMenu(
 /** ShowFilterPopupGroup: Search In Selection, then the Search Scope, one of which is on. */
 internal fun filterEntries(state: FindBarState, onToggleInSelection: () -> Unit): List<MenuEntry> =
   listOf(
-    MenuItem(
-      IdeateBundle.message("find.in.selection"),
-      checked = state.inSelection,
-      onClick = onToggleInSelection,
-    ),
+    inSelectionItem(state, onToggleInSelection),
     MenuHeading(IdeateBundle.message("find.scope")),
   ) + contextEntries(state.options.context) { state.options = state.options.copy(context = it) }
+
+/** Search In Selection in the bar's filter menu and, while the bar is open, in the main menu. */
+internal fun inSelectionItem(state: FindBarState, onToggleInSelection: () -> Unit) =
+  MenuItem(
+    IdeateBundle.message("find.in.selection"),
+    inSelectionAction(state.replaceOpen)?.let(ActionMenus::shortcutText),
+    checked = state.inSelection,
+    onClick = onToggleInSelection,
+  )
+
+/**
+ * `ToggleFindInSelectionAction.getShortcut`: the action whose shortcut toggles Search In Selection
+ * in the bar; with the replace row that is Replace. None in the Emacs keymaps.
+ */
+internal fun inSelectionAction(replaceOpen: Boolean): String? =
+  when {
+    KeymapManager.isEmacsKeymap() -> null
+    replaceOpen -> "Replace"
+    else -> "ToggleFindInSelection"
+  }
 
 /** The search contexts with [selected] ticked, also the filter of Find in Files. */
 internal fun contextEntries(
@@ -504,10 +521,17 @@ internal fun contextEntries(
   )
 }
 
-/** EditorSearchSession.createMoreGroup; what Ideate can't do yet is grey. */
-private fun moreEntries(onSelectAll: (() -> Unit)?): List<MenuEntry> =
+/**
+ * EditorSearchSession.createMoreGroup; what Ideate can't do yet is grey. The first item has the
+ * shortcut of Find Usages (`FindAllAction.getShortcut`).
+ */
+internal fun moreEntries(onSelectAll: (() -> Unit)?): List<MenuEntry> =
   listOf(
-    MenuItem(IdeateBundle.message("find.open.in.window"), enabled = false),
+    MenuItem(
+      IdeateBundle.message("find.open.in.window"),
+      ActionMenus.shortcutText("FindUsages"),
+      enabled = false,
+    ),
     MenuHeading(IdeateBundle.message("find.multiple.cursors")),
     MenuItem(
       IdeateBundle.message("find.select.all"),
