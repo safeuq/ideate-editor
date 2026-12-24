@@ -677,3 +677,20 @@ A double click, Enter or Show Diff in the changes list opens the preview with th
 - The side with the focus is the right one at first, then the one that had it last, also for the next file (`FocusTrackerSupport.Twoside`, `PREFERRED_FOCUS_SIDE`).
 - The sides' texts come after the tab. `ClientScreen` asks again once they show (`shownSides`), as it does for a file opened anew.
 - A finger's tap still moves no focus, as in every editor of Ideate.
+
+## Addendum 2026-12-24 12:04 IST: issues 637, 645 and 646, one file in several places
+
+A document has one edit session. The current version of a file can be on screen in the changes list's preview, in a "Diff" tab (⌘D) and in its own tab at the same time.
+
+| On screen | Who has the session | What the others show |
+|---|---|---|
+| two diffs of `ChangedB.java` | the first diff's side | the same text, each with its own change marks (637) |
+| the first diff closes | the second diff's side takes over | |
+| the file's own tab opens as well | the tab | both sides show the tab's text with their own marks (645) |
+| the tab closes | one of the sides again | |
+
+- `ClientSession.sideClaims` holds the usage previews and the diff sides of a file; `publishDocument` gives the text to all of them.
+- 645: a side knew its file as `document-92654` until the path came, and did not follow to `/…/ChangedB.java`, so it was empty next to the file's tab. `publishPreviews` tells the sides too.
+- 646: going straight from one diff tab to another left the toolbar empty. Its panel had the same place and size as the one before, so the backend never heard a size for it. `LuxPaneView` sends the size for every new panel.
+
+Only the side with the session follows the backend's caret, so the toolbar's next difference scrolls nothing in the second of two diffs of one file.

@@ -2,6 +2,9 @@ package io.github.safeuq.ideate.client.ui.lux
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.LuxDialog
@@ -55,6 +58,44 @@ class LuxPaneRepaintTest {
       panel.width = 360
       waitForIdle()
       assertEquals(2, repaints.get())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/646
+   *
+   * Going from one diff tab to the next puts another toolbar panel in the same place: the backend
+   * has to hear that one's size as well, or it paints nothing.
+   */
+  @Test
+  fun anotherPanelInTheSamePlaceIsSized() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    var panel by mutableStateOf(LuxDialog(1, false, false, true, "", 300, 42))
+    val sized = mutableListOf<Int>()
+    showUi(
+      400,
+      300,
+      content = {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val shown = panel
+          LuxPaneView(
+            shown,
+            session.state.value,
+            onResize = { _, _, _, _ -> sized += shown.id },
+            onRepaint = {},
+            send = {},
+            session = session,
+            modifier = Modifier.size(300.dp, 42.dp),
+          )
+        }
+      },
+    ) {
+      panel = LuxDialog(2, false, false, true, "", 300, 42)
+      waitForIdle()
+      assertEquals(listOf(1, 2), sized.distinct())
     }
   }
 }

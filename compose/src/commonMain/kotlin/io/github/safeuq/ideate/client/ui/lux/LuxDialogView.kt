@@ -1014,7 +1014,8 @@ fun LuxPaneView(
   val keepsHeight = softKeyboardOpen && !stacked && panel.acceptsText && heightBefore > area.height
   val panelHeight = if (keepsHeight) heightBefore else area.height
   val vertical = rememberScrollState()
-  LaunchedEffect(area, stacked, panelHeight, vertical.value) {
+  // Also for another panel in the same place, e.g. the next diff tab's toolbar.
+  LaunchedEffect(panel.id, area, stacked, panelHeight, vertical.value) {
     val width = panelWidth()
     val scrolled = (vertical.value / density.density).roundToInt()
     if (width > 0 && panelHeight > 0) onResize(area.left, area.top - scrolled, width, panelHeight)

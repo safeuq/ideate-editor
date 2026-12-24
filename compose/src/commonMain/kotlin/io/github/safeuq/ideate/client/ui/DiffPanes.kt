@@ -181,7 +181,8 @@ fun DiffPanes(
           DiffSideEditor(
             side.key,
             file.text,
-            highlightsWithMarks(file.highlights, state.diffMarks[side.key]),
+            if (side.key in state.embeddedEditors) file.highlights
+            else highlightsWithMarks(file.highlights, state.diffMarks[side.key]),
             scheme,
             listStates[index],
             file.caret,

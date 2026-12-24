@@ -4980,11 +4980,13 @@ class ClientSession(
             val diffCameFirst = untabbedDocuments.remove(documentId)
             embeddedKeys.remove(documentId)?.let { key ->
               if (focusedEmbedded == key) focusedEmbedded = null
-              mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
+              val keys = sideClaims[documentId]?.keys.orEmpty() + key
+              mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - keys) }
             }
-            // The Find window may still preview the file when its tab closes. Registered before the
+            // The Find window or a diff may still show the file when its tab closes. Registered
+            // before the
             // tab's edit session, so it runs after that one is gone.
-            controlLifetime.onTermination { claimForPreview(documentId) }
+            controlLifetime.onTermination { claimForSide(documentId) }
             createEditSession(controlLifetime, documentId, controlId)
             // The backend sends a document's full text once, when the document opens. If the diff
             // opened it first and that text came before Ideate kept it, the tab's session has no
@@ -5015,7 +5017,10 @@ class ClientSession(
               if (controlId.kind == TextControlLocation.Diff) {
                 val key = embeddedEditorKey(controlId)
                 attachDiffMarkup(controlLifetime, documentId, control, key)
-                diffPairing.controlArrived(key) { showDiffSideFile(key, pathOf(documentId)) }
+                diffPairing.controlArrived(key) {
+                  addSideClaim(controlLifetime, documentId, controlId, key)
+                  showDiffSideFile(key, pathOf(documentId))
+                }
                 controlLifetime.onTermination { diffPairing.controlGone(key) }
               }
               return@view
@@ -5030,9 +5035,13 @@ class ClientSession(
               log("Diff text control for document $documentId: waits for its diff viewer")
               val key = embeddedEditorKey(controlId)
               diffSideDocuments += documentId
-              controlLifetime.onTermination { diffSideDocuments -= documentId }
+              // Another diff may show the same file.
+              controlLifetime.onTermination {
+                if (documentId !in sideClaims) diffSideDocuments -= documentId
+              }
               attachDiffMarkup(controlLifetime, documentId, control, key)
               diffPairing.controlArrived(key) {
+                addSideClaim(controlLifetime, documentId, controlId, key)
                 claimDiffControl(controlLifetime, documentId, controlId)
               }
               controlLifetime.onTermination { diffPairing.controlGone(key) }
@@ -6468,7 +6477,8 @@ class ClientSession(
         "Diff side ${embeddedEditorKey(controlId)}: document $documentId already claimed by " +
           "${embeddedKeys[documentId]}",
       )
-      return showDiffSideFile(embeddedEditorKey(controlId), pathOf(documentId))
+      showDiffSideFile(embeddedEditorKey(controlId), pathOf(documentId))
+      return publishDocument(documentId)
     }
     val key = embeddedEditorKey(controlId)
     log("Diff side $key: edit session for document $documentId")
@@ -6481,19 +6491,27 @@ class ClientSession(
     takeStateIfMissed(controlLifetime, documentId)
   }
 
-  /** The usage previews of each file by key, with what gives them an edit session of their own. */
-  private val previewClaims = mutableMapOf<RdDocumentId, MutableMap<String, () -> Unit>>()
+  /**
+   * The usage previews and the diff sides of each file by key, with what gives them an edit session
+   * of their own. A document has one edit session: while one of them has it, the others show its
+   * text ([publishDocument]); when that one closes, the next takes over.
+   *
+   * shortcut: only the one with the session follows the backend's caret, so "Next Difference" in a
+   * second diff of the same file scrolls nothing; give each text control its own caret when needed.
+   */
+  private val sideClaims = mutableMapOf<RdDocumentId, MutableMap<String, () -> Unit>>()
 
-  /** Gives a usage preview of [documentId] its own edit session, if the file has no tab. */
-  private fun claimForPreview(documentId: RdDocumentId) {
-    if (documentId !in tabControls) previewClaims[documentId]?.values?.firstOrNull()?.invoke()
+  /** Gives a preview or diff side of [documentId] its own edit session, if the file has no tab. */
+  private fun claimForSide(documentId: RdDocumentId) {
+    if (documentId !in tabControls) sideClaims[documentId]?.values?.firstOrNull()?.invoke()
   }
 
   /** The path may come after the preview: `document-92651` first, then `/p/src/Three.java`. */
   private fun publishPreviews(documentId: RdDocumentId) {
-    val files = previewClaims[documentId]?.keys.orEmpty().associateWith { pathOf(documentId) }
+    val files = sideClaims[documentId]?.keys.orEmpty().associateWith { pathOf(documentId) }
     if (files.isEmpty()) return
     mutableState.update { it.copy(previewFiles = it.previewFiles + files) }
+    files.forEach(::showDiffSideFile)
   }
 
   /**
@@ -6508,15 +6526,28 @@ class ClientSession(
     control: TextControlModel,
   ) {
     val key = embeddedEditorKey(controlId)
-    previewClaims.getOrPut(documentId) { mutableMapOf() }[key] = {
+    addSideClaim(controlLifetime, documentId, controlId, key)
+    attachDiffMarkup(controlLifetime, documentId, control, key)
+    publishPreviews(documentId)
+    if (editSessions[documentId] == null) claimForSide(documentId)
+  }
+
+  /** Puts the preview or diff side [key] into [sideClaims] until its control closes. */
+  private fun addSideClaim(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    controlId: TextControlId,
+    key: String,
+  ) {
+    sideClaims.getOrPut(documentId) { mutableMapOf() }[key] = {
       untabbedDocuments += documentId
       claimDiffControl(controlLifetime, documentId, controlId)
     }
     diffSideDocuments += documentId
     controlLifetime.onTermination {
-      val left = previewClaims.getValue(documentId).also { it.remove(key) }
+      val left = sideClaims.getValue(documentId).also { it.remove(key) }
       if (left.isEmpty()) {
-        previewClaims.remove(documentId)
+        sideClaims.remove(documentId)
         diffSideDocuments -= documentId
       }
       val hadSession = embeddedKeys.remove(documentId, key)
@@ -6526,12 +6557,9 @@ class ClientSession(
           embeddedEditors = it.embeddedEditors - key,
         )
       }
-      // Another Find tab previews the same file.
-      if (hadSession) claimForPreview(documentId)
+      // Another Find tab or diff shows the same file.
+      if (hadSession) claimForSide(documentId)
     }
-    attachDiffMarkup(controlLifetime, documentId, control, key)
-    publishPreviews(documentId)
-    if (editSessions[documentId] == null) claimForPreview(documentId)
   }
 
   /**
@@ -6873,7 +6901,7 @@ class ClientSession(
     // A diff side over a file tab: the pane adds its own change marks to the tab's highlights.
     if (
       scheme != null &&
-        (sideKey == null || documentId !in diffSideDocuments || documentId in previewClaims)
+        (sideKey == null || documentId !in diffSideDocuments || documentId in sideClaims)
     )
       publishDiffMarks(documentId, entries, scheme)
     // Comment tokens from the backend's syntax highlighting: comment lines neither open nor close
@@ -6961,7 +6989,19 @@ class ClientSession(
         )
     }
     embeddedKeys[documentId]?.let { key ->
-      mutableState.update { it.copy(embeddedEditors = it.embeddedEditors + (key to file)) }
+      // The file's other previews and diff sides: the same text, each with its own markup.
+      val others =
+        (sideClaims[documentId]?.keys.orEmpty() - key).associateWith { other ->
+          val own = DiffMarks.ofSide(entries, other)
+          file.copy(
+            highlights =
+              if (scheme == null) emptyList()
+              else
+                DiffMarks.toHighlights(own, scheme)
+                  .sortedWith(compareBy({ it.layer }, { it.start })),
+          )
+        }
+      mutableState.update { it.copy(embeddedEditors = it.embeddedEditors + others + (key to file)) }
       return
     }
     val hasTab = mutableState.value.editors.any { it.path == file.path }
@@ -7039,7 +7079,7 @@ class ClientSession(
    */
   private fun nameDocument(backendId: Int, path: String) {
     documentPaths[backendId] = path
-    previewClaims.keys.forEach(::publishPreviews)
+    sideClaims.keys.forEach(::publishPreviews)
     unnamedComposites.remove(backendId)?.let { compositeIds[path] = it }
     // Replace the placeholder at its index so the tab keeps its position.
     val unnamed = "document-$backendId"

@@ -13,17 +13,22 @@ import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.ide.model.documentsOperationModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addDiffMark
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.addTextControl
+import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.diffGrid
 import io.github.safeuq.ideate.client.testing.diffGridItems
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.resetDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showDiffTab
 import io.github.safeuq.ideate.client.testing.sideBySideViewer
@@ -209,5 +214,107 @@ class DiffTabTest {
         side.kernelEditorId,
       )
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/637
+   *
+   * Two diffs can show one file on their right side, e.g. the changes list's preview and Compare
+   * with Same Repository Version. Both have its text, also after the first one closes.
+   */
+  @Test
+  fun twoDiffsShowTheSameFile() {
+    val text = "class Main {}\n"
+    val project = RdProjectId("p-demo")
+    lateinit var documentId: RdDocumentId
+    fun side(name: String, index: Int) =
+      KernelAwareTextControlId(name, documentId, index, TextControlLocation.Diff, "c", project)
+    fun key(name: String) = "kernel:$name"
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      documentId =
+        protocol.openDocument(
+          project,
+          "/home/demo/Main.java",
+          text,
+          kind = TextControlLocation.Diff,
+          controlName = "first",
+        )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun textOf(name: String) = session.state.value.embeddedEditors[key(name)]?.text
+    fun show(name: String, index: Int, composite: Int) {
+      fakeBackend.backend { protocol ->
+        protocol.showDiffTab(
+          RdFileEditorCompositeId(RdFileIdOld("diff", name), "c", composite, project),
+          diffGrid(sideBySideViewer(control("left of $name", 0, project), side(name, index))),
+        )
+      }
+      fakeBackend.settle()
+    }
+    show("first", 24, composite = 5)
+    assertEquals(text, textOf("first"))
+    fakeBackend.backend { protocol ->
+      protocol.addTextControl(documentId, project, "second", TextControlLocation.Diff)
+    }
+    show("second", 25, composite = 6)
+    assertEquals(text, textOf("second"), "the second diff's side")
+    val edited = "class Main {\n}\n"
+    fakeBackend.backend { it.resetDocument(documentId, edited) }
+    fakeBackend.settle()
+    assertEquals(listOf(edited, edited), listOf("first", "second").map(::textOf), "after an edit")
+    fakeBackend.backend { protocol ->
+      protocol.documentsOperationModel.documents[documentId]!!
+        .textControls
+        .remove(side("first", 24))
+    }
+    fakeBackend.settle()
+    assertEquals(null, textOf("first"), "closed")
+    assertEquals(edited, textOf("second"), "after the first one closed")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/645
+   *
+   * The diff comes before its file has a path here. Once the file has a tab, the side shows that
+   * tab's text, so it must follow from `document-7` to the real path.
+   */
+  @Test
+  fun theSideFollowsItsFileIntoATab() {
+    val path = "/home/demo/Main.java"
+    val project = RdProjectId("p-demo")
+    val fileId = RdFileIdNew(7, 7, 0)
+    val documentId = RdDocumentIdWithFileId(fileId)
+    val side =
+      KernelAwareTextControlId("right", documentId, 24, TextControlLocation.Diff, "c", project)
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      protocol.answerFileOpen(project, path, backendId = 7, index = 1)
+      protocol.openDocument(
+        project,
+        path,
+        "class Main {}",
+        kind = TextControlLocation.Diff,
+        fileId = fileId,
+        controlName = "right",
+      )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.showDiffTab(
+        RdFileEditorCompositeId(RdFileIdOld("diff", "d"), "c", 5, project),
+        diffGrid(sideBySideViewer(control("left", 0, project), side)),
+      )
+    }
+    fakeBackend.settle()
+    fun sideFile() = session.state.value.diffs.values.single().sides.last().filePath
+    assertEquals("document-7", sideFile())
+    session.open(path)
+    fakeBackend.settle()
+    assertEquals(path, sideFile())
   }
 }
