@@ -65,3 +65,11 @@ The screen reports the focus on its first frame, before the project's `Solution`
 | `SaveCaretLineLiveTest`, with the change | `// notex ` (kept; log "User focus: editor area") |
 
 Backend: IntelliJ IDEA 263.7307.200 remote-dev-server, a one-file scratch project.
+
+## Addendum (2026-12-24, 15:51 IST): issue 699, a jump to a far line
+
+A jump scrolls the line to the middle, but the rule that keeps a focused caret in view ran before those rows were
+laid out. It compared the new first line with the old layout and moved the line to the bottom edge. It now skips a
+caret that was just scrolled to (`EditorPlace.caretScrolledTo`). A caret far below the view is brought in by one
+scroll that puts its line at the bottom edge; before, line 728 of 728 stayed out of view. A soft-wrapped file (e.g.
+`.txt`) waits a frame there and never showed the first fault, so the test uses a `.java` file.

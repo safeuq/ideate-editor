@@ -111,7 +111,7 @@ private val NUMPAD_DIGITS =
   )
 
 /** `KeyEvent.VK_*` for [key]. */
-private fun keyCodeOf(key: Key): Int? {
+internal fun keyCodeOf(key: Key): Int? {
   LETTERS.indexOf(key)
     .takeIf { it >= 0 }
     ?.let {

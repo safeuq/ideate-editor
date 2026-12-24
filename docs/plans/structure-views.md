@@ -291,3 +291,8 @@ Not after a finger's press, in both ways (the type of the press; Compose's `Inpu
 ## Addendum (2026-12-23, 17:34 IST): issue 359, the phone
 
 The backend's focus request also turns an upright phone back to the editor page (`onNavigated`), as a double tap in Ideate's own trees does. That holds for a finger too: only the editor's focus, and with it the keyboard, stays away.
+
+## Addendum (2026-12-24, 15:51 IST): issue 677, ⌘F12
+
+Until the popup (`FileStructurePopup`) is built, ⌘F12, Navigate | File Structure and the Actions tab show the
+Structure window and give it the focus; a second press leaves it open. The popup comes next, measured first.

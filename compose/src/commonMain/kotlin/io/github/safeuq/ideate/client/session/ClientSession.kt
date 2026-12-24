@@ -1684,6 +1684,12 @@ class ClientSession(
     statusWidgets.click(id, RectangleModel(place.left, place.top, place.width, place.height))
   }
 
+  /**
+   * `GotoLineAction`. A click on the status bar's Position opens the same dialog, "Go to
+   * Line:Column", and the backend has it ready; the action itself isn't registered there.
+   */
+  fun goToLine() = clickStatusWidget(POSITION_WIDGET, IntRect.Zero)
+
   /** A tap on a breadcrumb: its children in [SessionState.crumbMenu], as IntelliJ's list. */
   fun openCrumb(nodeId: Long) = onRd {
     breadcrumbs.children(nodeId) { items ->
@@ -2119,6 +2125,8 @@ class ClientSession(
           .map(::withCloseProject)
           .map(::withViewBreakpoints)
           .map(::withFindAction)
+          .map(::withGoToLine)
+          .map(::withFileStructure)
       mutableState.update { it.copy(mainMenu = menus) }
     }
   }
@@ -2153,30 +2161,56 @@ class ClientSession(
 
   /** Run | View Breakpoints…, a greyed row of the client's own, made live. */
   internal fun withViewBreakpoints(menu: SubMenu) =
-    menu.copy(
-      entries =
-        menu.entries.map { entry ->
-          if (entry !is MenuItem || entry.label != VIEW_BREAKPOINTS_LABEL) entry
-          else
-            entry.copy(
-              shortcut = ActionMenus.shortcutText(VIEW_BREAKPOINTS),
-              enabled = true,
-              onClick = { viewBreakpoints() },
-            )
-        },
+    menu.withLive(VIEW_BREAKPOINTS_LABEL, VIEW_BREAKPOINTS) { viewBreakpoints() }
+
+  /** Navigate | Line:Column…, a greyed row of the client's own, made live. */
+  internal fun withGoToLine(menu: SubMenu) =
+    menu.withLive(
+      GOTO_LINE_LABEL,
+      GOTO_LINE,
+      enabled = mutableState.value.selectedEditor != null,
+      ::goToLine,
     )
+
+  /**
+   * Navigate | File Structure, a greyed row of the client's own, made live. The screen shows the
+   * Structure window for it, not yet IntelliJ's `FileStructurePopup` (issue 677).
+   */
+  internal fun withFileStructure(menu: SubMenu) =
+    menu.withLive(
+      FILE_STRUCTURE_LABEL,
+      FILE_STRUCTURE,
+      enabled = mutableState.value.selectedEditor != null,
+    ) {
+      mutableState.update { it.copy(chosenAction = FILE_STRUCTURE) }
+    }
 
   /** Help | Find Action…, a greyed row of the client's own, made live. */
   internal fun withFindAction(menu: SubMenu) =
-    menu.copy(
+    menu.withLive(
+      IdeateBundle.message("action.find.action"),
+      "GotoAction",
+      enabled = mutableState.value.searchAvailable,
+    ) {
+      searchEverywhere?.open(SearchTab.ACTIONS)
+    }
+
+  /** The greyed row [label] runs [onClick] and shows the keys of [actionId]. */
+  private fun SubMenu.withLive(
+    label: String,
+    actionId: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+  ) =
+    copy(
       entries =
-        menu.entries.map { entry ->
-          if (entry !is MenuItem || entry.label != IdeateBundle.message("action.find.action")) entry
+        entries.map { entry ->
+          if (entry !is MenuItem || entry.label != label) entry
           else
             entry.copy(
-              shortcut = ActionMenus.shortcutText("GotoAction"),
-              enabled = mutableState.value.searchAvailable,
-              onClick = { searchEverywhere?.open(SearchTab.ACTIONS) },
+              shortcut = ActionMenus.shortcutText(actionId),
+              enabled = enabled,
+              onClick = onClick,
             )
         },
     )
@@ -7730,6 +7764,12 @@ class ClientSession(
     const val FIND_IN_PATH = "FindInPath"
     /** The Breakpoints dialog, which is the client's own too (`ViewBreakpointsAction`). */
     const val VIEW_BREAKPOINTS = "ViewBreakpoints"
+    /** Go to Line:Column (⌘L), and its row in the Navigate menu. */
+    const val GOTO_LINE = "GotoLine"
+    const val GOTO_LINE_LABEL = "Line:Column…"
+    /** File Structure (⌘F12), and its row in the Navigate menu. */
+    const val FILE_STRUCTURE = "FileStructurePopup"
+    const val FILE_STRUCTURE_LABEL = "File Structure"
     const val VIEW_BREAKPOINTS_LABEL = "View Breakpoints…"
     const val REPLACE_IN_PATH = "ReplaceInPath"
 

@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusRequester
@@ -17,10 +18,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
@@ -226,6 +230,89 @@ class LuxPaneFocusTest {
       waitForIdle()
       assertEquals(100, clickedAt(100f))
       assertEquals(0 to 400, sizes.last())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/695
+   *
+   * `462:23` arrived as `46223` in "Go to Line:Column": the keys of `:`, `[` and `é` were dropped.
+   * A key that types nothing, or a shortcut, stays Ideate's own.
+   */
+  @OptIn(InternalComposeUiApi::class)
+  @Test
+  fun everyCharacterReachesTheBackend() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    val panel = LuxDialog(1, false, false, true, "", 300, 200)
+    val sent = mutableListOf<LxEvent>()
+    showUi(
+      400,
+      300,
+      content = {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          LuxPaneView(
+            panel,
+            session.state.value,
+            onResize = { _, _, _, _ -> },
+            onRepaint = {},
+            send = { sent += it },
+            session = session,
+            modifier = Modifier.size(300.dp, 200.dp),
+          )
+        }
+      },
+    ) {
+      onNode(isRoot()).performMouseInput { click(center) }
+      waitForIdle()
+      fun press(
+        key: Key,
+        character: Char,
+        shift: Boolean = false,
+        control: Boolean = false,
+        alt: Boolean = false,
+        meta: Boolean = false,
+      ): List<String> {
+        sent.clear()
+        onNode(isRoot())
+          .performKeyPress(
+            KeyEvent(
+              key,
+              KeyEventType.KeyDown,
+              character.code,
+              isCtrlPressed = control,
+              isMetaPressed = meta,
+              isAltPressed = alt,
+              isShiftPressed = shift,
+            ),
+          )
+        return sent.filterIsInstance<LxKeyEvent>().map {
+          "${it.type} ${it.keyCode} ${it.keyChar} ${it.modifiers}"
+        }
+      }
+      assertEquals(
+        listOf("Pressed 59 : 64", "Typed 0 : 64"),
+        press(Key.Semicolon, ':', shift = true),
+      )
+      assertEquals(listOf("Pressed 91 [ 0", "Typed 0 [ 0"), press(Key.LeftBracket, '['))
+      // A German keyboard: `:` is ⇧+. , `ö` has no code, `[` is AltGr+8 or on a Mac ⌥5.
+      assertEquals(listOf("Pressed 46 : 64", "Typed 0 : 64"), press(Key.Period, ':', shift = true))
+      for (letter in "öäüßÖ") assertEquals(
+        listOf("Pressed 0 $letter 0", "Typed 0 $letter 0"),
+        press(Key.Unknown, letter),
+      )
+      assertEquals(
+        listOf("Pressed 56 [ 640", "Typed 0 [ 0"),
+        press(Key.Eight, '[', control = true, alt = true),
+      )
+      assertEquals(listOf("Pressed 53 [ 512", "Typed 0 [ 0"), press(Key.Five, '[', alt = true))
+      // A button's shortcut keeps its Alt; other shortcuts and keys that type nothing stay
+      // Ideate's.
+      assertEquals(listOf("Pressed 79 o 512", "Typed 0 o 512"), press(Key.O, 'o', alt = true))
+      assertEquals(emptyList(), press(Key.LeftBracket, '[', meta = true))
+      assertEquals(emptyList(), press(Key.F8, '\uFFFF'))
     }
   }
 }

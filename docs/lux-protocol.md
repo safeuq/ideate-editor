@@ -784,3 +784,22 @@ inside the dialog they belong to.
 
 A choice in such a list is a press in the popup, not on the page. `RecheckAfterPopups` checks the page again when a popup or
 a dialog over it opens or closes, so Apply gets enabled (IntelliJ: `ConfigurableEditor.isPopupOverEditor`).
+
+## Addendum (2026-12-24, 15:51 IST): issue 695, characters of a hardware keyboard
+
+`LuxKeyboard.key` dropped every key without an entry in its key code table, so `: ; ' " [ ] { }` never reached a
+backend dialog (`462:23` arrived as `46223`). A key that types a character is now always sent:
+
+| Key | Pressed (code, char, modifiers) | Typed (char, modifiers) |
+|---|---|---|
+| `:` US, ⇧+; | 59, `:`, shift | `:`, shift |
+| `:` German, ⇧+. | 46, `:`, shift | `:`, shift |
+| `ö` German, no code known | 0, `ö`, none | `ö`, none |
+| `[` German, AltGr+8 | 56, `[`, ctrl+alt | `[`, none |
+| `[` German Mac, ⌥5 | 53, `[`, alt | `[`, none |
+| Alt+O, a button's shortcut | 79, `o`, alt | `o`, alt |
+
+The typed event of an AltGr or ⌥ character carries no Alt or Ctrl: a Swing field ignores a character typed with Alt
+alone. An Alt letter or digit (a–z, 0–9) stays a shortcut. Seen on macOS (`462:23`) and on the Redmi, whose key
+events came from `input keycombination` with a shift state (`9:5[]';{"`); the German rows are from
+`LuxPaneFocusTest` only.

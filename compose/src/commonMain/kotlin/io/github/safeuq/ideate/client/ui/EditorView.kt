@@ -1512,6 +1512,7 @@ fun EditorView(
     }
       .first { it > 0 }
     place.caretShown = file.caretToShow
+    place.caretScrolledTo = caret
     val lineHeight = mapper.lineHeight
     val fromTop = file.caretFromTop
     if (file.caretMakeVisible) {
@@ -1597,6 +1598,10 @@ fun EditorView(
     heightFollowed.intValue = viewportHeight
     val isMoved = place.caretFollowed != caretNow
     place.caretFollowed = caretNow
+    // The scroll above to a caret put back or moved by the backend may still be to be laid out.
+    val isScrolledTo = place.caretScrolledTo == caret
+    place.caretScrolledTo = -1
+    if (isScrolledTo) return@LaunchedEffect
     // Only the height or the focus changed: a caret that was out of view stays there.
     val caretTop =
       mapper.visualLineToY(caretRow) -
@@ -1608,12 +1613,13 @@ fun EditorView(
     val lineHeight = mapper.lineHeight
     when {
       item == null && caretRow < listState.firstVisibleItemIndex -> listState.scrollToItem(caretRow)
-      item == null -> {
-        listState.scrollToItem(caretRow)
-        listState.scrollBy(
-          -(layout.viewportEndOffset - layout.viewportStartOffset - lineHeight).toFloat(),
+      // In one step: the last row can't go to the view's top, and a step back from there would be
+      // too far.
+      item == null ->
+        listState.scrollToItem(
+          caretRow,
+          -(layout.viewportEndOffset - layout.viewportStartOffset - lineHeight),
         )
-      }
       item.offset < layout.viewportStartOffset ->
         listState.scrollBy((item.offset - layout.viewportStartOffset).toFloat())
       item.offset + item.size > layout.viewportEndOffset ->

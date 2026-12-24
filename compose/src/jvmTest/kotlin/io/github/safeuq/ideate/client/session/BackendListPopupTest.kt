@@ -23,6 +23,8 @@ import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.showBackendListPopup
+import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.SubMenu
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -260,5 +262,36 @@ class BackendListPopupTest {
     fakeBackend.settle()
     val shown = session.state.value.backendPopups.single()
     assertEquals(lineSeparator to true, shown.button to shown.aboveButton)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/677
+   *
+   * Navigate | Line:Column… (and ⌘L) opens the dialog that a click on the status bar's Position
+   * opens. The row was greyed and the key did nothing. Without an open file it stays greyed.
+   */
+  @Test
+  fun goToLineClicksThePosition() {
+    val clicks = CopyOnWriteArrayList<RectangleModel>()
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      val position = CustomWidgetModel(BeLabel(false).also { it.text.set("1:1") }, "ANY")
+      solution.statusBarModel.id2Widgets["Position"] = position
+      position.click.advise(Lifetime.Eternal) { clicks += it }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    val navigate = MainMenuClientItems.merge(listOf(SubMenu("Navigate", listOf(MenuItem("Text…")))))
+    val row =
+      session
+        .withGoToLine(navigate.single { it.label == "Navigate" })
+        .entries
+        .filterIsInstance<MenuItem>()
+        .single { it.label == "Line:Column…" }
+    assertEquals(false, row.enabled)
+    row.onClick()
+    fakeBackend.settle()
+    assertEquals(1, clicks.size)
   }
 }

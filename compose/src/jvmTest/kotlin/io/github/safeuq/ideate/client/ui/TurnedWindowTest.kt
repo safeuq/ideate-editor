@@ -184,4 +184,32 @@ class TurnedWindowTest {
       assertEquals(5, top.first, "the caret moved")
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/699 — in a focused editor without soft
+   * wraps (not a text file) the rule that keeps the caret in view undid the centring, and went a
+   * view too far back from the last line.
+   */
+  @Test
+  fun aFarCaretIsCentredOrInView() {
+    val text = "line\n".repeat(300)
+    file = EditorFile("/A.java", text, emptyList(), emptyList(), editable = true, caret = 25)
+    showEditor {
+      onNodeWithTag("editor").performMouseInput { click(center) }
+      waitForIdle()
+      fun shown() = places.of(file.path).listState.layoutInfo.visibleItemsInfo.map { it.index }
+      // The backend's jump to line 151.
+      file = file.copy(caret = 750, caretToShow = 1)
+      waitForIdle()
+      val rows = shown()
+      assertTrue(150 - rows.first() in rows.size / 2 - 2..rows.size / 2 + 2, "centred: $rows")
+      // The caret alone, as Move Caret to Text Start and End put it.
+      file = file.copy(caret = 0)
+      waitForIdle()
+      assertEquals(0, top.first)
+      file = file.copy(caret = text.length)
+      waitForIdle()
+      assertTrue(300 in shown(), "the last line: ${shown()}")
+    }
+  }
 }

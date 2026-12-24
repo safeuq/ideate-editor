@@ -288,6 +288,14 @@ fun ClientScreen(
           session.viewBreakpoints()
           return true
         }
+        if (actionId == ClientSession.GOTO_LINE) {
+          session.goToLine()
+          return true
+        }
+        if (actionId == ClientSession.FILE_STRUCTURE) {
+          toolWindowKeys.show(ToolWindow.STRUCTURE.id)
+          return true
+        }
         if (actionId == ClientSession.CLOSE_PROJECT) {
           session.runFoundAction(actionId)
           return true
@@ -955,6 +963,13 @@ fun ClientScreen(
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
     // the focus hides and the focus goes back to the editor (hideToolWindow, moveFocus = true); any
     // other window opens, shows and takes the focus (activateToolWindow, autoFocusContents).
+    fun showAndFocus(window: ToolWindow) {
+      if (window in shown) touched(window) else barClick(window)
+      focusRequest = window.id
+    }
+    toolWindowKeys.show = { id ->
+      buttons.all.firstOrNull { it.id == id && it.id != activeWindow }?.let(::showAndFocus)
+    }
     toolWindowKeys.activate = activate@{ actionId ->
       val window =
         (buttons.byPlace.values.flatten() + buttons.more).firstOrNull {
@@ -964,10 +979,7 @@ fun ClientScreen(
         closeWindow(window)
         activeWindow = null
         editorFocusRequests++
-      } else {
-        if (window in shown) touched(window) else barClick(window)
-        focusRequest = window.id
-      }
+      } else showAndFocus(window)
       true
     }
 
@@ -2831,6 +2843,9 @@ private fun SavedLayout.toPaneWeights(
 private class ToolWindowKeys {
   /** Runs one; false when [actionId] is not one of the bar's windows. */
   var activate: (actionId: String) -> Boolean = { false }
+
+  /** Shows a window and gives it the focus; unlike [activate] it never hides one. */
+  var show: (windowId: String) -> Unit = {}
 }
 
 /**

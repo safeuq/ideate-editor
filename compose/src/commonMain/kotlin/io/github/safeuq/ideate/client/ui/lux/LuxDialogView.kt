@@ -113,6 +113,7 @@ import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
 import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
 import io.github.safeuq.ideate.client.ui.highlightsWithMarks
+import io.github.safeuq.ideate.client.ui.keymap.keyCodeOf
 import io.github.safeuq.ideate.client.ui.popup.PopupLayer
 import io.github.safeuq.ideate.client.ui.previewAt
 import io.github.safeuq.ideate.client.ui.reportsFocus
@@ -800,18 +801,39 @@ private class LuxKeyboard(
   private val clipboardText: () -> String?,
 ) : EditorTextTarget {
   fun key(event: KeyEvent): Boolean {
-    val code = awtKeyCode(event.key) ?: return false
+    val character = event.utf16CodePoint.takeIf { it in 32..<0xFFFF && it != 127 }?.toChar()
     val modifiers = modifiersOf(event)
+    // AltGr (Ctrl+Alt on Windows and Linux) or ⌥ made the character, e.g. `[` on a German keyboard.
+    // Alt+O is a button's shortcut and stays one.
+    val isAltCharacter =
+      character != null &&
+        modifiers and ALT != 0 &&
+        modifiers and META == 0 &&
+        character !in 'a'..'z' &&
+        character !in 'A'..'Z' &&
+        character !in '0'..'9' &&
+        character != ' '
+    val types = character != null && (isAltCharacter || modifiers and (CTRL or META) == 0)
+    // A key outside the table counts when it types something, e.g. `:`, or `é` with no code.
+    val code = awtKeyCode(event.key) ?: if (types) keyCodeOf(event.key) ?: 0 else return false
     if (code == 'V'.code && modifiers == PASTE_MODIFIER) {
       if (event.type == KeyEventType.KeyDown) pasteClipboard()
       return true
     }
-    val character = event.utf16CodePoint.takeIf { it in 32..0xFFFF && it != 127 }?.toChar()
     when (event.type) {
       KeyEventType.KeyDown -> {
         send(LxKeyEvent(LxKeyEventType.Pressed, code, character ?: UNDEFINED_CHAR, 1, modifiers))
-        if (character != null && modifiers and (CTRL or META) == 0)
-          send(LxKeyEvent(LxKeyEventType.Typed, 0, character, 0, modifiers))
+        if (types && character != null)
+          // A Swing field takes no character typed with Alt alone.
+          send(
+            LxKeyEvent(
+              LxKeyEventType.Typed,
+              0,
+              character,
+              0,
+              if (isAltCharacter) modifiers and SHIFT else modifiers,
+            ),
+          )
       }
       KeyEventType.KeyUp ->
         send(LxKeyEvent(LxKeyEventType.Released, code, character ?: UNDEFINED_CHAR, 1, modifiers))

@@ -36,6 +36,9 @@ data class StatusWidget(
 internal val FILE_STATUS_WIDGETS =
   setOf("Position", "LineSeparator", "Encoding", "CodeStyleStatusBarWidget", "ReadOnlyAttribute")
 
+/** `PositionPanel`: the caret's line and column. */
+internal const val POSITION_WIDGET = "Position"
+
 /** The [StatusWidget.id]s whose click opens a popup each time (`EditorBasedStatusBarPopup`). */
 internal val POPUP_STATUS_WIDGETS = setOf("LineSeparator", "Encoding", "CodeStyleStatusBarWidget")
 

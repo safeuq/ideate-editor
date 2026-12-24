@@ -48,6 +48,9 @@ internal class EditorPlace {
   /** The last `EditorFile.caretToShow` the view scrolled to. */
   var caretShown = 0
 
+  /** The caret offset the view was just scrolled to for [caretShown]; -1 once that is laid out. */
+  var caretScrolledTo = -1
+
   /** The caret the view last followed: focus or a new view alone doesn't scroll to it again. */
   var caretFollowed: FollowedCaret? = null
 

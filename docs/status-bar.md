@@ -128,3 +128,9 @@ project; on the emulator, a tap on a crumb listed its children and a tap on `1:1
 - IntelliJ's own client-side widgets: the memory indicator ("2222 of 7100M"), notifications.
 - `FatalError`'s button is shown as text only if it has some; IDE errors aren't listed yet.
 - Breadcrumbs' right-click menu and keyboard navigation.
+
+## Addendum (2026-12-24, 15:51 IST): issue 677, Go to Line by shortcut
+
+`GotoLine` (⌘L, Ctrl+G) isn't among the actions the backend registers, but its dialog is the one a click on the
+`Position` widget opens. So the shortcut, Navigate | Line:Column… and the Actions tab send that click
+(`ClientSession.goToLine`). Seen on macOS and on the Redmi: `462:23` jumps there.

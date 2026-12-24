@@ -520,8 +520,12 @@ internal const val FRONTEND_ONLY_ID_PREFIX = "ideate.frontendOnly:"
  */
 internal val FRONTEND_ONLY_CLIENT_ACTIONS =
   MainMenuClientItems.ROWS.filter { it.kind == MainMenuClientItems.Kind.ITEM }
-    // Ideate opens Search Everywhere for it (NAVIGATION_CLIENT_ACTIONS).
-    .filter { it.label != IdeateBundle.message("action.find.action") }
+    // Ideate has them (NAVIGATION_CLIENT_ACTIONS).
+    .filter {
+      it.label != IdeateBundle.message("action.find.action") &&
+        it.label != ClientSession.GOTO_LINE_LABEL &&
+        it.label != ClientSession.FILE_STRUCTURE_LABEL
+    }
     // "Search In Selection" sits in two submenus; one row, as one action.
     .distinctBy { it.label }
     .map {
@@ -544,9 +548,9 @@ private val RUN_BY_IDEATE
     )
 
 /**
- * The Go to actions Ideate opens Search Everywhere for (`rootKeys`), with IntelliJ's texts
- * (ActionsBundle) in their menu. They are frontend actions in JetBrains Client, so the backend
- * doesn't register them.
+ * The Go to actions Ideate runs itself (`rootKeys`), most in Search Everywhere, with IntelliJ's
+ * texts (ActionsBundle) in their menu. They are frontend actions in JetBrains Client, so the
+ * backend doesn't register them.
  */
 val NAVIGATION_CLIENT_ACTIONS =
   listOf(
@@ -583,6 +587,18 @@ val NAVIGATION_CLIENT_ACTIONS =
     ClientAction(
       "TextSearchAction",
       IdeateBundle.message("action.text.search"),
+      null,
+      IdeateBundle.message("action.group.navigate"),
+    ),
+    ClientAction(
+      ClientSession.GOTO_LINE,
+      IdeateBundle.message("action.goto.line"),
+      null,
+      IdeateBundle.message("action.group.navigate"),
+    ),
+    ClientAction(
+      ClientSession.FILE_STRUCTURE,
+      ClientSession.FILE_STRUCTURE_LABEL,
       null,
       IdeateBundle.message("action.group.navigate"),
     ),
