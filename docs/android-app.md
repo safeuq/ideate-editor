@@ -378,3 +378,19 @@ Replaces "Back" at the top and the first point of "leaving a session": Back from
 terminals, then the backend's "Stop the IDE Backend or Keep It Running". Cancel, or Back on the question, stays. Without a
 connection it leaves without the backend's question. Back still closes the keyboard, a popup or a dialog first, and goes
 from a tool window page to the editor. Details: [plans/close-project.md](plans/close-project.md).
+
+## Addendum (2026-12-24, 14:11 IST): lost edits are named after a crash too (issue 530)
+
+The names were stored on the way to the background only. Now `ConnectController.storeUnconfirmedEdits` looks each second
+for as long as a connection lasts, on Android and on the desktop, and writes only when the names change:
+
+| State | A file is stored |
+|---|---|
+| connection down, or the app in the background | at the next look |
+| connection up, app in front | when two looks in a row find it, so a key press on its way isn't stored |
+
+Leaving or quitting with the connection up removes the names, as those edits are sent. Still only names, never the text.
+
+Live on the desktop: connection cut, "// lost" typed in `Main.java`, the process ended with `kill -9`; the next start said
+"Changes Lost", `Main.java`. Typing for about 3 s with the connection up stored nothing. Not tried again on a phone.
+Not covered: a crash within the first second after an edit.

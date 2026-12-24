@@ -100,8 +100,7 @@ class ConnectController(
   private val exitChoices: StoredText? = null,
   /**
    * The names of the files whose last edits may be lost, one per line, until the user has read
-   * [lostEdits]: Android can end the process before the backend confirms them. Null keeps none (the
-   * desktop).
+   * [lostEdits]: the process can end before the backend confirms them. Null keeps none.
    */
   private val storedLostEdits: StoredText? = null,
   ssh: SshSetup? = null,
@@ -428,7 +427,6 @@ class ConnectController(
    */
   fun leave() {
     val stopsBackend = session?.stopsBackend == true
-    storingEdits?.cancel()
     keepUnconfirmedEdits { files -> main.launch { warnAboutLostEdits(files) } }
     opening = null
     wantedProject = null
@@ -586,10 +584,16 @@ class ConnectController(
     )
 
   private fun warnAboutLostEdits(files: List<String>) {
-    if (files.isEmpty()) return
+    if (files.isEmpty()) return forgetConfirmedEdits()
     val lines = files.joinToString("\n")
     storedLostEdits?.write(lines)
     lostEdits = lostEditsMessage(lines)
+  }
+
+  /** Names stored a moment ago may be confirmed by now; those of [lostEdits] stay until OK. */
+  private fun forgetConfirmedEdits() {
+    storingEdits?.cancel()
+    if (lostEdits == null) storedLostEdits?.write("")
   }
 
   /**
@@ -597,6 +601,7 @@ class ConnectController(
    * names are stored, also for the next start, and [name] gets them on the rd thread.
    */
   private fun keepUnconfirmedEdits(name: (List<String>) -> Unit = {}) {
+    forgetConfirmedEdits()
     val connection = session?.connection?.takeIf { it.disconnected.value } ?: return
     connection.askUnconfirmedEdits { files ->
       if (files.isEmpty()) return@askUnconfirmedEdits
@@ -613,22 +618,31 @@ class ConnectController(
   private var storingEdits: Job? = null
 
   /**
-   * The app goes to the background: stores the names of the files with unconfirmed edits, and again
-   * each second until the backend has confirmed them all. Nothing while [lostEdits] waits to be
-   * read: its names are stored already.
+   * Stores the names of the files with unconfirmed edits, looking each second until [connection]
+   * ends, so that the next start can name them however the process ended. With the connection up
+   * and the app in front only files seen twice in a row count: an edit is on its way for a moment
+   * each time a key is pressed. Nothing while [lostEdits] waits to be read: its names are stored
+   * already.
    */
   internal fun storeUnconfirmedEdits(connection: BackendConnection) {
     val storage = storedLostEdits ?: return
     storingEdits?.cancel()
     storingEdits = main.launch {
-      while (lostEdits == null) {
+      var seen = emptyList<String>()
+      var stored: String? = null
+      while (connection.lifetime.isAlive) {
         val answer = CompletableDeferred<List<String>>()
         connection.askUnconfirmedEdits { answer.complete(it) }
         // No answer: the connection ended between the question and its turn. The next one is told.
         val files = withTimeoutOrNull(UNCONFIRMED_EDITS_MILLIS) { answer.await() } ?: continue
-        if (lostEdits != null) return@launch
-        storage.write(files.joinToString("\n"))
-        if (files.isEmpty()) return@launch
+        val atOnce = connection.disconnected.value || !inForeground
+        val names = files.filter { atOnce || it in seen }.joinToString("\n")
+        seen = files
+        if (lostEdits != null) stored = null
+        else if (names != stored) {
+          storage.write(names)
+          stored = names
+        }
         delay(UNCONFIRMED_EDITS_MILLIS)
       }
     }
@@ -809,8 +823,7 @@ class ConnectController(
           // One window shows one connection: the one before ends (docs/deviations.md D23).
           stopSessions()
           closedProjects = emptyList()
-          session = candidate
-          opener = candidate
+          showOpened(candidate)
           onAccepted(current, encoded)
         }
       }
@@ -838,6 +851,12 @@ class ConnectController(
 
   /** The session that opened the connection; the others in [joined] show their project on it. */
   private var opener: ClientSession? = null
+
+  private fun showOpened(candidate: ClientSession) {
+    session = candidate
+    opener = candidate
+    storeUnconfirmedEdits(candidate.connection)
+  }
 
   /** The sessions of the other open projects, by host path, e.g. `/work/beta`. */
   private val joined = mutableMapOf<String, ClientSession>()
@@ -1198,8 +1217,7 @@ class ConnectController(
     }
     handOverFrom = if (projectSwitch) null else shownBeforeReconnect()?.let { candidate to it }
     stopSessions()
-    session = candidate
-    opener = candidate
+    showOpened(candidate)
     return true
   }
 
@@ -1593,7 +1611,7 @@ private fun LostEditsMessage(controller: ConnectController) {
  */
 private const val SETTLE_MS = 2_000L
 
-/** How often the files with unconfirmed edits are stored while the app is in the background. */
+/** How often the files with unconfirmed edits are looked at. */
 private const val UNCONFIRMED_EDITS_MILLIS = 1_000L
 
 /** After that, the project name, tree and terminals show the new value even if none came. */

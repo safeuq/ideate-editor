@@ -6,6 +6,7 @@ import io.github.safeuq.ideate.client.testing.MemoryText
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -26,11 +27,14 @@ class StoredLostEditsTest {
   private val fakeBackend = FakeBackend()
   private val stored = MemoryText()
   @Volatile private var unconfirmed = listOf("Main.java", "notes.md")
+  @Volatile private var typed: (() -> List<String>)? = null
 
   @BeforeTest
   fun start() {
     Dispatchers.setMain(Dispatchers.Default.limitedParallelism(1))
-    fakeBackend.connection.unconfirmedEdits(fakeBackend.connection.lifetime) { unconfirmed }
+    fakeBackend.connection.unconfirmedEdits(fakeBackend.connection.lifetime) {
+      typed?.invoke() ?: unconfirmed
+    }
   }
 
   @AfterTest
@@ -111,6 +115,60 @@ class StoredLostEditsTest {
     Thread.sleep(300)
     assertEquals("Main.java\nnotes.md", stored.text)
     assertNotNull(testConnectController(stored).lostEdits)
+    controller.close()
+  }
+
+  private fun connected(): ConnectController {
+    val controller = testConnectController(stored)
+    controller.newSession = { link, _, _, _, _, _, _, onAccepted ->
+      onAccepted(ClientCertificate.create(link, "test"))
+      fakeBackend.session(null)
+    }
+    onMain { controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null) }
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (controller.session == null && System.nanoTime() < deadline) Thread.sleep(10)
+    return controller
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/530
+   *
+   * The connection drops and the app ends while it is in front, e.g. killed: the next start names
+   * the files.
+   */
+  @Test
+  fun aCrashWhileDisconnectedNamesTheFiles() {
+    unconfirmed = emptyList()
+    val controller = connected()
+    fakeBackend.connectionDown(true)
+    unconfirmed = listOf("Main.java")
+    waitForStored("Main.java")
+    assertNotNull(testConnectController(stored).lostEdits)
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/530
+   *
+   * With the connection up, an edit that is confirmed soon is never stored; one that waits is, and
+   * leaving, which sends it, forgets it.
+   */
+  @Test
+  fun onlyEditsThatWaitAreStoredWhileConnected() {
+    val looks = AtomicInteger()
+    typed = { listOf("File${looks.incrementAndGet()}.java") }
+    val controller = connected()
+    val deadline = System.nanoTime() + 10_000_000_000
+    while (looks.get() < 4 && System.nanoTime() < deadline) {
+      assertTrue(stored.text.isNullOrEmpty(), stored.text)
+      Thread.sleep(10)
+    }
+    assertTrue(looks.get() >= 4, "looked ${looks.get()} times")
+    typed = null
+    waitForStored("Main.java\nnotes.md")
+    onMain { controller.leave() }
+    assertEquals("", stored.text)
+    assertNull(testConnectController(stored).lostEdits)
     controller.close()
   }
 
