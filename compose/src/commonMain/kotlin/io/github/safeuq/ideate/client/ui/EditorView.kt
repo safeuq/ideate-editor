@@ -4299,7 +4299,9 @@ fun EditorView(
         }
         // Problems' texts under the line the pointer rests on — all of them, most severe first.
         // The value under the pointer comes instead of them (ValueLookupManager.doShowHint).
-        val problems = hover.hoverShown?.takeIf { inlineValues.quick.evaluated == null }
+        // None over the caret's popup (EditorMouseHoverPopupManager.isAnotherPopupFocused).
+        val problems =
+          hover.hoverShown?.takeIf { caretPopup == null && inlineValues.quick.evaluated == null }
         problems?.let { (highlights, position) ->
           val item =
             listState.layoutInfo.visibleItemsInfo.firstOrNull {
