@@ -71,6 +71,7 @@ docs/           all documentation (below)
 | [`plans/soft-wraps.md`](docs/plans/soft-wraps.md) | issue 602: soft wraps: the client alone breaks lines, the break rules, the places that assume one line is one row, the two sides of a wrap, and the steps |
 | [`plans/breakpoints-dialog.md`](docs/plans/breakpoints-dialog.md) | issue 538: the View Breakpoints dialog (⇧⌘F8): what JetBrains Client shows, its data and sizes, and the two parts it is built in |
 | [`plans/breakpoint-expression-editor.md`](docs/plans/breakpoint-expression-editor.md) | issue 444: breakpoint condition, log expression and Log box fields as code editors on backend documents (`XBreakpointApi.createDocument`, `bindToBackend`): the client flow, what Ideate has, what to trace and measure first, build steps |
+| [`plans/unconfirmed-edits.md`](docs/plans/unconfirmed-edits.md) | issue 689: edits the backend hadn't confirmed go back into the file at the next connection: what is kept, how the file is found again, the merge, the cases |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.
