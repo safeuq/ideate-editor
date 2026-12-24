@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -45,7 +48,6 @@ class PopupButtonTest {
           Box(Modifier.fillMaxSize().padding(top = 20.dp)) {
             Box(Modifier.offset(10.dp, 0.dp).size(30.dp).clickable { ownClicks++ })
             Box(Modifier.offset(100.dp, 0.dp).size(30.dp).clickable { otherClicks++ })
-            // It stays: the click is lost anyway when the layer goes on the press (issue 578).
             PopupLayer(true, { cancels++ }, IntRect(10, 20, 40, 50)) {
               Box(Modifier.padding(top = 100.dp).size(50.dp))
             }
@@ -62,6 +64,46 @@ class PopupButtonTest {
         assertEquals(1 to 0, cancels to ownClicks, "finger = $finger")
         press(115f)
         assertEquals(2 to 1, cancels to otherClicks, "finger = $finger")
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/578
+   *
+   * The popup goes while the finger is still down, and the button under the finger gets its click.
+   * [PopupLayer] stays without a popup ([BackendPopups]): when it goes too, the click is cancelled.
+   */
+  @Test
+  fun aButtonGetsItsClickWhenThePopupGoesOnThePress() {
+    for (finger in listOf(false, true)) {
+      var isOpen by mutableStateOf(true)
+      var clicks = 0
+      showUi(
+        300,
+        300,
+        {
+          Box(Modifier.fillMaxSize()) {
+            Box(Modifier.offset(100.dp, 0.dp).size(30.dp).clickable { clicks++ })
+            PopupLayer(true, { isOpen = false }) {
+              if (isOpen) Box(Modifier.padding(top = 100.dp).size(50.dp))
+            }
+          }
+        },
+      ) {
+        val at = Offset(115f, 15f)
+        if (finger) onRoot().performTouchInput { down(at) }
+        else
+          onRoot().performMouseInput {
+            moveTo(at)
+            press()
+          }
+        waitForIdle()
+        assertEquals(false to 0, isOpen to clicks, "finger = $finger")
+        if (finger) onRoot().performTouchInput { up() }
+        else onRoot().performMouseInput { release() }
+        waitForIdle()
+        assertEquals(1, clicks, "finger = $finger")
       }
     }
   }

@@ -158,8 +158,23 @@ fun LuxDialogs(state: SessionState, session: ClientSession, overlays: @Composabl
       if (isTop) overlays()
     }
   }
-  if (top == null && popupsInDialog(state) == null)
-    for (popup in popups) key(popup.id) { LuxOwnerlessPopup(popup, session) }
+  val ownerless = if (top == null && popupsInDialog(state) == null) popups else emptyList()
+  if (LocalPopupHost.current !== WindowLayerPopupHost) {
+    for (popup in ownerless) key(popup.id) { LuxOwnerlessPopup(popup, session) }
+    return
+  }
+  // In the window (Android, tests) a focusable Compose Popup is modal and eats the outside press.
+  // The client's popup is a window of its own: the press reaches the main window and the popup,
+  // losing the focus, closes. PopupLayer does both, keys still go to the popup (issue 453).
+  // Also with no popup: a layer that goes on the press takes the button's click along (issue 578).
+  val (focusable, others) = ownerless.partition { it.focusableWindowState }
+  PopupLayer(
+    cancelOnClickOutside = true,
+    onCancel = { for (popup in focusable) closeWindow { session.luxEvent(popup.id, it) } },
+  ) {
+    for (popup in focusable) key(popup.id) { LuxPopupInWindow(popup, session) }
+  }
+  for (popup in others) key(popup.id) { LuxOwnerlessPopup(popup, session) }
 }
 
 /** The dialog window that draws the backend's popups and menus; see [topmostDialog]. */
@@ -203,39 +218,36 @@ internal fun closeDialogPopup(
 internal fun popupsInDialog(state: SessionState): PopupOwner? =
   if (LocalPopupHost.current === WindowLayerPopupHost) topmostDialog(state) else null
 
+/** [LuxOwnerlessPopup] drawn in the window, in [PopupLayer]. */
+@Composable
+private fun LuxPopupInWindow(popup: LuxDialog, session: ClientSession) {
+  val density = luxDensity(LocalDensity.current).density
+  fun send(event: LxEvent) = session.luxEvent(popup.id, event)
+  LocalBackHandler.current(true) { closeWindow(::send) }
+  Box(Modifier.fillMaxSize()) {
+    Box(
+      Modifier.offset {
+          IntOffset((popup.x * density).roundToInt(), (popup.y * density).roundToInt())
+        }
+        .dialogFrame(),
+    ) {
+      LuxSurface(popup, session, 1f, ::send, softKeyboard = false)
+    }
+  }
+}
+
 /**
  * A popup with no dialog open (a tooltip over a panel, the Git branches list), in a window of its
  * own at the backend's position, as JetBrains Client's `LuxFrontendWindow` does: a `Dialog` here
  * would cover the whole window, the panel under the still mouse would get a pointer exit, the
  * backend would hide its tooltip, the panel would get the enter back and the backend would show it
  * again, about every 0.75 s. [LuxDialogs] is at the root of the client screen, so the anchor is the
- * window's top left and the backend's position (its pixels in the window) is added to it. In the
- * window (Android, tests) a focusable one is drawn over the screen through [PopupLayer] instead
- * (issue 453).
+ * window's top left and the backend's position (its pixels in the window) is added to it.
  */
 @Composable
 private fun LuxOwnerlessPopup(popup: LuxDialog, session: ClientSession) {
   val density = luxDensity(LocalDensity.current).density
   fun send(event: LxEvent) = session.luxEvent(popup.id, event)
-  if (popup.focusableWindowState && LocalPopupHost.current === WindowLayerPopupHost) {
-    // In the window a focusable Compose Popup is modal and eats the outside press. The client's
-    // popup is a window of its own: the press reaches the main window and the popup, losing the
-    // focus, closes. PopupLayer does both, keys still go to the popup (issue 453).
-    LocalBackHandler.current(true) { closeWindow(::send) }
-    PopupLayer(cancelOnClickOutside = true, onCancel = { closeWindow(::send) }) {
-      Box(Modifier.fillMaxSize()) {
-        Box(
-          Modifier.offset {
-              IntOffset((popup.x * density).roundToInt(), (popup.y * density).roundToInt())
-            }
-            .dialogFrame(),
-        ) {
-          LuxSurface(popup, session, 1f, ::send, softKeyboard = false)
-        }
-      }
-    }
-    return
-  }
   AppPopup(
     position =
       object : PopupPositionProvider {

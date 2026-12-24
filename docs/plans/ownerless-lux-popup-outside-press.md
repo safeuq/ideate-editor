@@ -53,3 +53,22 @@ up.
 `RunTabsLiveTest.buildTree` no longer waits for the tooltip to go before the click; it now prints
 whether the tooltip was up. The desktop app is unchanged (`WindowPopupHost` already gives the
 popup a window of its own).
+
+## Addendum (2026-12-24, 20:14 IST): the layer stays without a popup (issue 578)
+
+The outside press landed, but a button under the finger lost its click when the backend closed the popup before the finger was lifted: the layer went with the popup, and Compose then cancels the press for everything under it. The first version's test pressed and released at once, so it didn't see this.
+
+`LuxDialogs` now has one `PopupLayer` in the in-window host, which stays when there is no popup, as `BackendPopups` has had since issue 672. The focusable popups are drawn in it (`LuxPopupInWindow`). The desktop never had this: there each popup is a window of its own.
+
+Tests: `LuxOwnerlessPopupTest.aButtonGetsItsClickWhenThePopupGoesOnThePress` (seen failing before the fix) and the same for `PopupLayer` in `PopupButtonTest`.
+
+## Addendum (2026-12-24, 20:21 IST): seen on the tablet (issue 578)
+
+Galaxy Tab S6 Lite, Android 14, IntelliJ 263.7307.200 backend. Git > Branches... opens the branches list, then a finger goes down on Current File, stays 1.5 s and is lifted:
+
+| | Finger down | Finger up |
+|---|---|---|
+| Before | the list closes, the button isn't pressed | nothing |
+| After | the list closes, the button is pressed | Current File's popup opens |
+
+With the project popup (a `BackendPopup`, not a Lux one) it already worked: 6 of 6.

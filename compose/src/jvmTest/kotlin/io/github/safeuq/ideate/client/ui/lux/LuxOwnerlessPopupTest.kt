@@ -10,9 +10,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
+import com.jetbrains.rd.ide.model.luxModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.showLuxPopup
@@ -71,6 +73,45 @@ class LuxOwnerlessPopupTest {
       fakeBackend.settle()
       assertEquals(1, presses.get())
       assertTrue(LxWindowEventType.Closing in windowEvents, "events: $windowEvents")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/578
+   *
+   * The backend closes the popup while the finger is still down, and the button under the finger
+   * gets its click.
+   */
+  @Test
+  fun aButtonGetsItsClickWhenThePopupGoesOnThePress() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    fakeBackend.backend { it.showLuxPopup(2, LxSize(62, 34)) }
+    fakeBackend.settle()
+    val clicks = AtomicInteger()
+    showUi(
+      400,
+      300,
+      content = {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state by session.state.collectAsState()
+          Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().testTag("under").clickable { clicks.incrementAndGet() })
+            LuxDialogs(state, session) {}
+          }
+        }
+      },
+    ) {
+      onNodeWithTag("under").performTouchInput { down(center) }
+      fakeBackend.backend { it.luxModel.components.remove(2) }
+      fakeBackend.settle()
+      waitForIdle()
+      assertEquals(emptyList(), session.state.value.luxDialogs)
+      onNodeWithTag("under").performTouchInput { up() }
+      waitForIdle()
+      assertEquals(1, clicks.get())
     }
   }
 }
