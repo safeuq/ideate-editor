@@ -222,4 +222,24 @@ class MarkdownPreviewTest {
   private companion object {
     const val FILE = "/work/demo/docs/notes.md"
   }
+
+  /**
+   * "#L10" in a source file is its tenth line; other words mean nothing there.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/809
+   */
+  @Test
+  fun aFragmentIsAHeadingOrALine() {
+    assertEquals(7, placeInFile("/p/a.md", "# One\n\n# Two\n", "two"))
+    assertEquals(null, placeInFile("/p/a.md", "# One\n", "l1"))
+    val source = "one\ntwo\nthree"
+    val places =
+      listOf("l2", "l2-l3", "2", "lines-2:3", "l0", "main").associateWith {
+        placeInFile("/p/A.java", source, it)
+      }
+    assertEquals(
+      mapOf("l2" to 4, "l2-l3" to 4, "2" to 4, "lines-2:3" to 4, "l0" to null, "main" to null),
+      places,
+    )
+  }
 }

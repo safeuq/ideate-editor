@@ -111,11 +111,21 @@ private fun FilePreview(
         tab.path,
         scheme,
         remember(session, state.shownProject) {
-          PreviewFiles(state.shownProject.orEmpty(), session::readPreviewPicture, session::open)
+          PreviewFiles(state.shownProject.orEmpty(), session::readPreviewPicture) { path, fragment
+            ->
+            if (fragment.isNullOrEmpty()) session.open(path)
+            else {
+              if (PreviewKind.of(path) == PreviewKind.MARKDOWN)
+                places.of(path).headingToShow = fragment
+              session.openAtFragment(path, fragment)
+            }
+          }
         },
         file.highlights,
         modifier,
         places.of(tab.path)::topOffset,
+        places.of(tab.path).headingToShow,
+        { places.of(tab.path).headingToShow = null },
       )
     PreviewKind.SVG ->
       PictureView(PictureFile.Svg(file.text), scheme, places.ofPicture(tab.path), modifier)

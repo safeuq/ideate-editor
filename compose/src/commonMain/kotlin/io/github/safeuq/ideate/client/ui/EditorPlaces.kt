@@ -82,6 +82,9 @@ internal class EditorPlace(val listState: LazyListState = LazyListState()) {
   /** The caret the view last followed: focus or a new view alone doesn't scroll to it again. */
   var caretFollowed: FollowedCaret? = null
 
+  /** The heading a link in another file's preview led to, until this file's preview shows it. */
+  var headingToShow: String? by mutableStateOf(null)
+
   /** The find bar of this file, open or not. */
   val find = FindBarState()
 

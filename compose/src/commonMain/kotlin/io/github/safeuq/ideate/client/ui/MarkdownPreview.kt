@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.PreviewKind
+import io.github.safeuq.ideate.client.session.ProblemsView
 import java.net.URLDecoder
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -85,6 +87,30 @@ private fun anchorOf(content: ASTNode, text: String): String {
     }
   }
 }
+
+/**
+ * The place a link to a project's file names after its `#` (`MarkdownLinkOpenerImpl`): a heading of
+ * a Markdown file, e.g. "getting-started", or a line of another file, e.g. "L10" or "L10-L20".
+ */
+internal fun placeInFile(path: String, text: String, fragment: String): Int? =
+  if (PreviewKind.of(path) == PreviewKind.MARKDOWN) headingAnchors(text)[fragment]
+  else lineIn(fragment)?.let { ProblemsView.offsetAt(text, it, 0) }
+
+/** `MarkdownLinkFragmentUtil.parseGitHubLineRange`: the first line, from 0. */
+private fun lineIn(fragment: String): Int? =
+  lineFragments
+    .firstNotNullOfOrNull { it.matchEntire(fragment) }
+    ?.let { it.groupValues[1].toIntOrNull() }
+    ?.let { it - 1 }
+    ?.takeIf { it >= 0 }
+
+private val lineFragments =
+  listOf(
+    // GitHub, GitLab. The names of anchors are in small letters here.
+    Regex("""l(\d+)(?:-l?\d+)?"""),
+    // Bitbucket.
+    Regex("""(?:lines-)?(\d+)(?:[:,-].*)?"""),
+  )
 
 /** Where the code of each fence starts, in the order of the text. */
 private fun ASTNode.fences(text: String): List<Int> =

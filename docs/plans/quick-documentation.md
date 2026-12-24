@@ -145,4 +145,5 @@ Measured in JetBrains Client with text 13, from the middle of one line to the mi
 
 The sections (Since, Returns, …) have `border-spacing: 0` and stay as they were, and so do the tables of the Markdown
 preview (`TableView` with a grid). A list's rows and a `<p>` in a cell keep the 21 (`TextKind.ROW`). Not measured: loose
-text that goes over several lines.
+text that goes over several lines. Seen afterwards in Ideate: all within 1 of the client, but a paragraph to an `h1` is 37
+instead of 39.

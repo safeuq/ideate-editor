@@ -46,6 +46,7 @@ class MarkdownViewTest {
     picture: PictureFile = PictureFile.Unreadable,
     highlights: List<Highlight> = emptyList(),
     editorTop: () -> Float? = { null },
+    heading: String? = null,
   ) {
     val files =
       PreviewFiles(
@@ -54,8 +55,9 @@ class MarkdownViewTest {
           read += path
           onRead(picture)
         },
-        opened::add,
-      )
+      ) { path, fragment ->
+        opened += path + fragment?.let { "#$it" }.orEmpty()
+      }
     val browser =
       object : UriHandler {
         override fun openUri(uri: String) {
@@ -78,6 +80,7 @@ class MarkdownViewTest {
           files,
           highlights,
           editorTop = editorTop,
+          heading = heading,
         )
       }
     }
@@ -90,6 +93,34 @@ class MarkdownViewTest {
   }
 
   private fun ComposeUiTest.shownText(text: String) = shown(hasText(text))
+
+  /**
+   * The heading after the `#` was dropped, so the file opened at its start.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/809
+   */
+  @Test
+  fun aLinkKeepsItsHeadingAndLine() = runComposeUiTest {
+    show("[usage](guide.md#Getting%20Started)\n\n[line](../src/Main.java#L10)\n")
+    for (link in listOf("usage", "line")) shownText(link).performFirstLinkClick()
+    assertEquals(
+      listOf("/work/demo/docs/guide.md#getting started", "/work/demo/src/Main.java#l10"),
+      opened,
+    )
+  }
+
+  /**
+   * The preview of the file a link opened stood at its start.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/809
+   */
+  @Test
+  fun thePreviewShowsTheHeadingALinkNamed() = runComposeUiTest {
+    show("text\n\n".repeat(200) + "# Usage\n\n" + "text\n\n".repeat(200), heading = "usage")
+    shownText("Usage")
+    waitForIdle()
+    onNode(hasText("Usage")).assertIsDisplayed()
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/739

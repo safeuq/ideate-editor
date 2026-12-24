@@ -285,6 +285,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
+import io.github.safeuq.ideate.client.ui.placeInFile
 import io.github.safeuq.ideate.client.ui.replacementInFile
 import io.github.safeuq.ideate.client.ui.replacementRefused
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
@@ -2297,6 +2298,29 @@ class ClientSession(
         ProblemsView.offsetAt(text, target.line, maxOf(target.column, 0)).let { it to it }
       }
     }
+  }
+
+  /**
+   * Opens [path] at the heading or line a Markdown preview's link names
+   * (`MarkdownLinkOpenerImpl.openLink`). A heading that isn't there opens nothing and says so; a
+   * fragment another file has no meaning for opens it as it is.
+   */
+  fun openAtFragment(path: String, fragment: String) = onRd {
+    fun openIn(text: String?) {
+      val isMarkdown = PreviewKind.of(path) == PreviewKind.MARKDOWN
+      when {
+        text != null && placeInFile(path, text, fragment) != null ->
+          openAt(path) { now -> (placeInFile(path, now, fragment) ?: 0).let { it to it } }
+        text != null && isMarkdown ->
+          mutableState.update {
+            val message = "Cannot find header to navigate to"
+            it.copy(notice = Notice(message, (it.notice?.serial ?: 0) + 1))
+          }
+        else -> open(path)
+      }
+    }
+    val opened = mutableState.value.editors.firstOrNull { it.path == path && it.editable }
+    if (opened != null) openIn(opened.text) else readShownFile(path) { openIn(it?.text) }
   }
 
   /** The "Cannot find file" dialog is closed. */

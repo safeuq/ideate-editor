@@ -28,7 +28,7 @@ import kotlin.test.assertEquals
 /** The text of a file without a tab, for a preview, when the backend hasn't saved its changes. */
 class UnsavedPreviewTest {
   private val fakeBackend = FakeBackend()
-  private val path = "/home/demo/Main.java"
+  private var path = "/home/demo/Main.java"
   private val documentId: RdDocumentId = RdDocumentIdWithFileId(RdFileIdNew(7, 7, 0))
   private lateinit var projectId: RdProjectId
   private lateinit var session: ClientSession
@@ -155,5 +155,24 @@ class UnsavedPreviewTest {
     assertEquals(setOf(documentId), documents())
     assertEquals("// new\nclass A {}", session.state.value.editors.single().text)
     assertEquals(listOf<String?>("// new\nclass A {}", "// new\nclass A {}"), read)
+  }
+
+  /**
+   * A heading that isn't in the file opens nothing, as in JetBrains Client; one that is there opens
+   * the file with the caret at it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/809
+   */
+  @Test
+  fun aLinkToAHeadingOpensTheFileOnlyWithIt() {
+    path = "/home/demo/notes.md"
+    start(unsaved = "# One\n\n# Two\n")
+    session.openAtFragment(path, "three")
+    fakeBackend.settle()
+    assertEquals("Cannot find header to navigate to", session.state.value.notice?.text)
+    assertEquals(emptyList(), asked)
+    session.openAtFragment(path, "two")
+    fakeBackend.settle()
+    assertEquals(listOf("tab"), asked)
   }
 }

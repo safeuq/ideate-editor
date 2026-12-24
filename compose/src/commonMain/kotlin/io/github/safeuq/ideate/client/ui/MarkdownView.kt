@@ -70,7 +70,8 @@ import kotlinx.coroutines.withContext
 internal class PreviewFiles(
   val project: String,
   val readPicture: (path: String, onRead: (PictureFile) -> Unit) -> Unit,
-  val open: (path: String) -> Unit,
+  /** [fragment] is what the link has after its `#`, as [anchorIn] gives it; null without one. */
+  val open: (path: String, fragment: String?) -> Unit,
 )
 
 /**
@@ -91,6 +92,9 @@ internal fun MarkdownView(
   modifier: Modifier = Modifier,
   /** The place in the text at the editor's top edge; null as long as there is none. */
   editorTop: () -> Float? = { null },
+  /** The heading a link in another file led to; [onHeadingShown] once the page is there. */
+  heading: String? = null,
+  onHeadingShown: () -> Unit = {},
 ) {
   val pictureText = IdeateBundle.message("documentation.picture")
   var page by remember(file) { mutableStateOf<MarkdownPage?>(null) }
@@ -110,19 +114,34 @@ internal fun MarkdownView(
   val top by rememberUpdatedState(editorTop)
   if (page != null) LaunchedEffect(file) { follow(scroll, places) { top() } }
   val scope = rememberCoroutineScope()
+  suspend fun showHeading(name: String) {
+    val y = page?.anchors?.get(name)?.let(places::yOf) ?: return
+    // `scrollIntoViewIfNeeded`: in the middle, and only when it is out of view.
+    if (y.toInt() !in scroll.value until scroll.value + scroll.viewportSize)
+      scroll.scrollTo(y.toInt() - scroll.viewportSize / 2)
+  }
+  if (page != null && heading != null)
+    LaunchedEffect(heading) {
+      // The page has its places after its first frame.
+      withFrameMillis {}
+      showHeading(heading)
+      onHeadingShown()
+    }
   // While the text is ahead of the page, its colours are for other places.
   val colours = remember(file) { arrayOf(emptyList<Highlight>()) }
   if (page?.text == text) colours[0] = highlights
   val browser = LocalUriHandler.current
   val look =
     markdownText(scheme) { address ->
-      if (address.startsWith("#")) {
-        val y = page?.anchors?.get(anchorIn(address))?.let(places::yOf)
-        // `scrollIntoViewIfNeeded`: in the middle, and only when it is out of view.
-        if (y != null && y.toInt() !in scroll.value until scroll.value + scroll.viewportSize)
-          scope.launch { scroll.scrollTo(y.toInt() - scroll.viewportSize / 2) }
-      } else if (isWebAddress(address)) runCatching { browser.openUri(address) }
-      else projectFile(address, file, files.project)?.let(files.open)
+      if (address.startsWith("#")) scope.launch { showHeading(anchorIn(address)) }
+      else if (isWebAddress(address)) runCatching { browser.openUri(address) }
+      else
+        projectFile(address, file, files.project)?.let { path ->
+          files.open(
+            path,
+            address.indexOf('#').takeIf { it >= 0 }?.let { anchorIn(address.drop(it)) },
+          )
+        }
     }
   Box(modifier.fillMaxSize().background(Color(scheme.background))) {
     SelectionContainer {
