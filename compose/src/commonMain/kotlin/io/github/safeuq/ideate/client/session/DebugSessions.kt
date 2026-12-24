@@ -559,21 +559,34 @@ internal class DebugSessions(
       }
     }
     launch { loadWatches(id, pause, frame) }
-    launch { loadChildren(id, pause, frame, null, containerId("XStackFrameId", frame)) }
+    fun change(change: (DebugVariables) -> DebugVariables) =
+      changeVariables(id, pause, frame, change)
+    launch { loadChildren(null, containerId("XStackFrameId", frame), ::change) }
     launch { loadInlinePlaces(id, pause, frame) }
+    loadOpened(state.map { pauseOf(id)?.variables?.takeIf { it.frame == frame } }, ::change)
+  }
+
+  /** The children of every row that is opened in [variables]; [change] puts them there. */
+  private suspend fun loadOpened(
+    variables: Flow<DebugVariables?>,
+    change: ((DebugVariables) -> DebugVariables) -> Unit,
+  ) = coroutineScope {
     // A closed row's children stay, as in IntelliJ: opening it again asks for nothing.
     val asked = mutableSetOf<Int>()
-    state
-      .map { pauseOf(id)?.variables?.takeIf { it.frame == frame } }
+    variables
       .distinctUntilChangedBy { it?.expanded }
-      .collect { variables ->
-        variables?.expanded?.filter(asked::add)?.forEach { row ->
-          val container = variables.rows[row]?.container ?: return@forEach
-          changeVariables(id, pause, frame) { it.loading(row) }
-          launch { loadChildren(id, pause, frame, row, container) }
+      .collect { now ->
+        now?.expanded?.filter(asked::add)?.forEach { row ->
+          val container = now.rows[row]?.container ?: return@forEach
+          change { it.loading(row) }
+          launch { loadChildren(row, container, change) }
         }
       }
   }
+
+  /** The tree for the popup of [value] in the current frame; null while the program runs. */
+  fun valueTree(id: String, value: DebugValue): ValueTree? =
+    pauseOf(id)?.frame?.let { ValueTree(DebugVariables.ofValue(it, value), ::loadOpened) }
 
   /** `XValueNodeImpl.updateInlineDebuggerData`: where in the frame's file each value shows. */
   private suspend fun loadInlinePlaces(id: String, pause: DebugPause, frame: JsonElement) =
@@ -588,6 +601,13 @@ internal class DebugSessions(
             ?.filter { it.canBeInline && asked.add(it.id) }
             ?.forEach { row ->
               launch { loadInlinePlaces(id, pause, frame, row) }
+              launch {
+                row.textProvider?.collect { text ->
+                  changeVariables(id, pause, frame) {
+                    it.withPlainText(row.id, text.json.jsonObject)
+                  }
+                }
+              }
             }
         }
     }
@@ -793,16 +813,14 @@ internal class DebugSessions(
 
   /** `FrontendXValueContainer.computeChildren`. The stream stays open: values can change. */
   private suspend fun loadChildren(
-    id: String,
-    pause: DebugPause,
-    frame: JsonElement,
     parent: Int?,
     container: JsonElement,
+    change: ((DebugVariables) -> DebugVariables) -> Unit,
   ) {
     try {
       (apis.value.call("computeChildren", container) as Flow<*>).collect { message ->
         val event = message as JsonWithFlows
-        changeVariables(id, pause, frame) {
+        change {
           it.with(parent, event)
             ?: it.also { unknown("value event", typeOf(event.json.jsonObject)) }
         }
@@ -810,7 +828,7 @@ internal class DebugSessions(
     } catch (failure: Exception) {
       if (failure is CancellationException) throw failure
       log("Debug: a value's children failed with ${failure::class.simpleName}")
-      changeVariables(id, pause, frame) { it.failed(parent) }
+      change { it.failed(parent) }
     }
   }
 

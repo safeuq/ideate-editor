@@ -3,6 +3,10 @@ package io.github.safeuq.ideate.client.session
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.DEBUGGER_RPC_PACKAGE
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -67,6 +71,10 @@ data class DebugValue(
   val value: String = "",
   /** Where the editor shows it: the variable's declaration, and lines that use it. */
   val inlineAt: List<DebugPosition> = emptyList(),
+  /** `XValueDto.textProvider`: [text] of a value that is a text, e.g. a String. */
+  val textProvider: Flow<JsonWithFlows>? = null,
+  /** The whole text, or its start when there is a [fullValue]; null for a value that is no text. */
+  val plainText: String? = null,
 ) {
   /** `WatchNodeImpl.shouldUpdateInlineDebuggerData`: a watch and a result don't show there. */
   val canBeInline: Boolean
@@ -131,6 +139,16 @@ data class DebugVariables(
     return copy(rows = rows + (id to placed)).rememberingInline(placed)
   }
 
+  /** With the [text] of row [id], an `XValueTextProviderDto`. */
+  fun withPlainText(id: Int, text: JsonObject): DebugVariables {
+    val row = rows[id] ?: return this
+    val shown =
+      text["textValue"]?.jsonPrimitive?.contentOrNull.orEmpty().takeIf {
+        text.getValue("shouldShowTextValue").jsonPrimitive.boolean
+      }
+    return copy(rows = rows + (id to row.copy(plainText = shown)))
+  }
+
   private fun rememberingInline(row: DebugValue) =
     copy(
       memory =
@@ -153,7 +171,7 @@ data class DebugVariables(
         val text = memory.inline.getValue(row.name to position.line)
         // XDebuggerUIConstants.ERROR_MESSAGE_ICON, by its old or its new path.
         val isError = row.iconPath?.endsWith("/error.svg") == true
-        InlineValue(row.name, if (isError) emptyList() else text.pieces())
+        InlineValue(row.name, if (isError) emptyList() else text.pieces(), row.id)
       }
 
   /** The names from the top down to [row]. */
@@ -386,7 +404,7 @@ data class DebugVariables(
   fun with(parent: Int?, message: JsonWithFlows): DebugVariables? {
     val event = message.json.jsonObject
     return when (typeOf(event)) {
-      "AddChildren" -> withChildren(parent, event)
+      "AddChildren" -> withChildren(parent, message)
       "XValuePresentationEvent" -> withPresentation(event)
       "SetErrorMessage" ->
         without(parent, DebugValue.Place.MESSAGE, DebugValue.Place.TEMPORARY)
@@ -437,7 +455,8 @@ data class DebugVariables(
       },
     )
 
-  private fun withChildren(parent: Int?, event: JsonObject): DebugVariables {
+  private fun withChildren(parent: Int?, message: JsonWithFlows): DebugVariables {
+    val event = message.json.jsonObject
     fun value(place: DebugValue.Place, dto: JsonObject, name: String?) =
       DebugValue(
         0,
@@ -447,6 +466,7 @@ data class DebugVariables(
         collecting(name),
         containerId("XValueId", dto.getValue("id")),
         waiting = true,
+        textProvider = message.flow(dto["textProvider"]),
       )
     fun group(place: DebugValue.Place, dto: JsonObject): DebugValue {
       val name = dto.getValue("groupName").jsonPrimitive.content
@@ -575,6 +595,43 @@ data class DebugVariables(
   companion object {
     fun of(frame: JsonElement, memory: VariablesMemory?) =
       DebugVariables(frame, memory ?: VariablesMemory(), before = memory).loading(null)
+
+    /** `XDebuggerTreeCreator.createTree`: [value] is the only top row, selected and open. */
+    fun ofValue(frame: JsonElement, value: DebugValue) =
+      DebugVariables(frame)
+        .adding(listOf(value.copy(parent = null, inlineAt = emptyList())))
+        .copy(selected = 0, expanded = if (value.hasChildren) setOf(0) else emptySet())
+  }
+}
+
+/**
+ * The tree in the popup of a value (`XDebuggerTreeInlayPopup`). What is opened or selected in it
+ * changes nothing in the variables' own tree.
+ */
+class ValueTree
+internal constructor(
+  value: DebugVariables,
+  private val loadOpened:
+    suspend (Flow<DebugVariables?>, ((DebugVariables) -> DebugVariables) -> Unit) -> Unit,
+) {
+  private val mutableVariables = MutableStateFlow(value)
+  val variables: StateFlow<DebugVariables> = mutableVariables
+
+  private fun change(change: (DebugVariables) -> DebugVariables) = mutableVariables.update(change)
+
+  /** Loads the children of what is open, until it is cancelled: the values can change. */
+  suspend fun load() = loadOpened(variables, ::change)
+
+  fun toggle(row: Int) = change { it.toggled(row) }
+
+  fun select(row: Int) = change { it.selecting(row) }
+
+  /** A double click on "more items". */
+  fun more(row: Int) {
+    val value = variables.value.rows[row] ?: return
+    val more = value.more ?: return
+    change { it.loading(value.parent) }
+    more()
   }
 }
 

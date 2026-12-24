@@ -13,6 +13,9 @@ import io.github.safeuq.ideate.client.session.InlineValue
 /** `AllIcons.General.LinkDropTriangle`: room for it is kept behind each value. */
 internal const val INLINE_ARROW_WIDTH = 16
 
+/** From a value's left edge to its text, in characters: a space and twice a quarter's margin. */
+internal const val INLINE_VALUE_INSET = 1.5f
+
 /** What a value takes besides its text, in characters: the space before and the arrow's place. */
 internal const val INLINE_VALUE_GAP = 5
 
@@ -28,14 +31,28 @@ internal fun inlineText(
   value: InlineValue,
   scheme: EditorScheme,
   isExecutionLine: Boolean,
+  isHovered: Boolean = false,
 ): AnnotatedString = buildAnnotatedString {
-  val normal = SpanStyle(color = inlineStyle(scheme, isExecutionLine).color)
-  val changed = SpanStyle(color = color(scheme, "DEBUGGER_INLINED_VALUES_MODIFIED") ?: normal.color)
+  val hover = if (isHovered) SpanStyle(hoverColor(scheme, isExecutionLine)) else null
+  val normal = hover ?: SpanStyle(color = inlineStyle(scheme, isExecutionLine).color)
+  val changed =
+    hover ?: SpanStyle(color(scheme, "DEBUGGER_INLINED_VALUES_MODIFIED") ?: normal.color)
   withStyle(normal) { append(nameOf(value)) }
   for (piece in value.pieces) withStyle(if (piece.changed) changed else normal) {
     append(piece.text)
   }
 }
+
+/**
+ * `InlineDebugRendererBase.getAttributes`, for a value under the pointer;
+ * `REFERENCE_HYPERLINK_COLOR`.
+ */
+private fun hoverColor(scheme: EditorScheme, isExecutionLine: Boolean) =
+  color(scheme, if (isExecutionLine) "EXECUTIONPOINT_ATTRIBUTES" else "CTRL_CLICKABLE")
+    ?: Color(scheme.foreground)
+
+/** Where a value was drawn: its text's edges, px in the row's unscrolled content. */
+internal class PlacedInlineValue(val value: InlineValue, val left: Float, val right: Float)
 
 /** The colour and the font of an unchanged value. */
 internal fun inlineStyle(scheme: EditorScheme, isExecutionLine: Boolean): SpanStyle {

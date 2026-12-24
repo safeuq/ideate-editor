@@ -4,9 +4,10 @@ import io.github.safeuq.ideate.client.IdeateBundle
 
 /**
  * A variable's value behind a line of the editor: `total: 3` (`InlineDebugRenderer`). Without
- * [pieces] only the name shows, for a value that could not be read (`isErrorMessage`).
+ * [pieces] only the name shows, for a value that could not be read (`isErrorMessage`). [row] is its
+ * [DebugValue.id].
  */
-data class InlineValue(val name: String, val pieces: List<InlinePiece>)
+data class InlineValue(val name: String, val pieces: List<InlinePiece>, val row: Int)
 
 /** Part of a value; one that is not as it was before has another colour. */
 data class InlinePiece(val text: String, val changed: Boolean)

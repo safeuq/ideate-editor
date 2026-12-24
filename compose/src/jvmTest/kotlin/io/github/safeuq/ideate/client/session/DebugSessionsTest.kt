@@ -1102,4 +1102,64 @@ class DebugSessionsTest {
   }
 
   private fun List<String>.framesCall() = last { "computeStackFrames" in it }
+
+  /**
+   * A value in the editor couldn't be opened. Its popup has a tree of its own, open at the value:
+   * what is opened there stays closed in the Debug window (`XDebuggerTreeCreator`).
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/584
+   */
+  @Test
+  fun aValuesPopupHasItsOwnTree() {
+    pausedWithTotal()
+    addValues(20, 32 to "point")
+    present(20, 32, part("Value", "Point"), hasChildren = true)
+    val before = variables()
+    val tree = checkNotNull(debug.valueTree(tab().id, row("point")))
+    val loading = scope.launch { tree.load() }
+    addValues(32, 33 to "x")
+    present(32, 33, part("NumericValue", "7"), hasChildren = true)
+    fun shown() =
+      tree.variables.value.asTree(null).visibleRows().map { (row, _) ->
+        row.fragments.joinToString("") { it.text }
+      }
+    assertEquals(listOf("point = Point", "x = 7"), shown())
+    tree.toggle(tree.variables.value.rows.values.single { it.name == "x" }.id)
+    addValues(33, 34 to "sign")
+    present(33, 34, part("NumericValue", "1"))
+    assertEquals(listOf("point = Point", "x = 7", "sign = 1"), shown())
+    assertEquals(before, variables(), "the Debug window's rows changed too")
+    loading.cancel()
+  }
+
+  /**
+   * Only the backend knows whether a value is a text, which the popup shows as such.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/584
+   */
+  @Test
+  fun aTextIsKnownByItsProvider() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.showInline(true)
+    fun text(isText: Boolean) =
+      flowOf(message("""{"shouldShowTextValue":$isText,"textValue":"a\nb"}"""))
+    children
+      .getValue(20)
+      .trySend(
+        message(
+          """{"type":"$RPC.XValueComputeChildrenEvent.AddChildren","isLast":true,
+            "names":["name","total"],"children":[{"id":{"uid":31},"textProvider":"first"},
+            {"id":{"uid":32},"textProvider":"second"}],
+            "topGroups":[],"bottomGroups":[],"topValues":[]}""",
+          "first" to text(true),
+          "second" to text(false),
+        ),
+      )
+    present(20, 31, part("StringValue", "a"))
+    present(20, 32, part("NumericValue", "3"))
+    assertEquals("a\nb", row("name").plainText)
+    assertNull(row("total").plainText)
+  }
 }

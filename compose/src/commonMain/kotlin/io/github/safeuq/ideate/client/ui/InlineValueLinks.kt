@@ -1,0 +1,126 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.session.InlineValue
+import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import kotlin.math.roundToInt
+
+/**
+ * The values behind an editor's lines as links, `InlineDebugRenderer`'s `EditorMouseEvent` part.
+ * One object with the [values], as each variable of [EditorView] counts ([EditorHover]'s file).
+ */
+class InlineValueLinks(
+  values: Map<Int, List<InlineValue>> = emptyMap(),
+  /** The popup for a click on a value, given its [InlineValue.row]. */
+  private val popup:
+    @Composable
+    (value: Int, position: PopupPositionProvider, close: () -> Unit) -> Unit =
+    { _, _, _ ->
+    },
+) {
+  /** By line of the file. */
+  var values by mutableStateOf(values)
+
+  /** The visual row and the [InlineValue.row] of the value under the mouse. */
+  internal var hovered by mutableStateOf<Pair<Int, Int>?>(null)
+    private set
+
+  /** The clicked value's [InlineValue.row], and where its popup goes. */
+  private var opened by mutableStateOf<Pair<Int, PopupPositionProvider>?>(null)
+
+  /** Where the values were drawn, by visual row. */
+  internal val placed = HashMap<Int, List<PlacedInlineValue>>()
+
+  internal fun hover(
+    event: PointerEvent,
+    listState: LazyListState,
+    scroll: SidewaysScroll,
+    metrics: EditorMetrics,
+  ) {
+    val change = event.changes.first()
+    val isOver = change.type == PointerType.Mouse && event.type != PointerEventType.Exit
+    hovered =
+      if (!isOver) null
+      else
+        valueAt(change.position, listState, scroll, metrics)?.let { (item, placed) ->
+          item.index to placed.value.row
+        }
+  }
+
+  /** `InlineDebugRenderer.onClick`: the value's popup, at its left edge and below its line. */
+  internal fun click(
+    position: Offset,
+    listState: LazyListState,
+    scroll: SidewaysScroll,
+    metrics: EditorMetrics,
+  ): Boolean {
+    val (item, placed) = valueAt(position, listState, scroll, metrics) ?: return false
+    val left = placed.left - INLINE_VALUE_INSET * metrics.charWidth - scroll.x
+    opened =
+      placed.value.row to
+        PopupPlacement(
+          IntOffset(left.roundToInt(), item.offset + item.size),
+          metrics.lineHeight.roundToInt(),
+        )
+    return true
+  }
+
+  /** The value behind a line's end at [position], and the row it is in. */
+  private fun valueAt(
+    position: Offset,
+    listState: LazyListState,
+    scroll: SidewaysScroll,
+    metrics: EditorMetrics,
+  ): Pair<LazyListItemInfo, PlacedInlineValue>? {
+    if (position.x < metrics.gutterWidth) return null
+    val item =
+      listState.layoutInfo.visibleItemsInfo.firstOrNull {
+        position.y >= it.offset + it.size - metrics.lineHeight && position.y < it.offset + it.size
+      } ?: return null
+    val x = position.x + scroll.x
+    return placed[item.index]?.firstOrNull { x >= it.left && x < it.right }?.let { item to it }
+  }
+
+  /** The clicked value's popup; new [values] are under the mouse only after it moves. */
+  @Composable
+  internal fun Popup() {
+    LaunchedEffect(values) { hovered = null }
+    opened?.let { (value, position) -> popup(value, position) { opened = null } }
+  }
+}
+
+/**
+ * The links of the file at [path]. They stay while [popup] changes, as it does with each caret
+ * move: the click that opens a popup moves the caret too.
+ */
+@Composable
+internal fun rememberInlineValueLinks(
+  path: String,
+  values: Map<Int, List<InlineValue>>,
+  popup: @Composable (value: Int, position: PopupPositionProvider, close: () -> Unit) -> Unit,
+): InlineValueLinks {
+  val latestPopup by rememberUpdatedState(popup)
+  val links =
+    remember(path) {
+      InlineValueLinks { value, position, close -> latestPopup(value, position, close) }
+    }
+  links.values = values
+  return links
+}
+
+/** For an editor without a paused program. */
+internal val noInlineValues = InlineValueLinks()

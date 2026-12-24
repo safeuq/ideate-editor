@@ -71,22 +71,29 @@ internal fun FullValuePopup(
         .border(1.dp, Islands.popupBorder)
         .padding(1.dp),
     ) {
-      val full = shown
-      FullTextView(
-        when {
-          full == null -> IdeateBundle.message("debug.evaluating")
-          full.failed -> IdeateBundle.message("debug.error.occurred", full.text)
-          else -> full.text
-        },
-        when {
-          full?.failed == true -> Islands.color("Debugger.Variables.errorMessageForeground")
-          else -> scheme?.let { Color(it.foreground) } ?: Islands.text
-        },
-        scheme?.color("INDENT_GUIDE")?.let(::Color),
-      )
+      FullTextView(shown, scheme)
     }
   }
 }
+
+/** What stands for [full], also while it is null. */
+internal fun fullTextShown(full: FullText?) =
+  when {
+    full == null -> IdeateBundle.message("debug.evaluating")
+    full.failed -> IdeateBundle.message("debug.error.occurred", full.text)
+    else -> full.text
+  }
+
+@Composable
+internal fun FullTextView(full: FullText?, scheme: EditorScheme?) =
+  FullTextView(
+    fullTextShown(full),
+    when {
+      full?.failed == true -> Islands.color("Debugger.Variables.errorMessageForeground")
+      else -> scheme?.let { Color(it.foreground) } ?: Islands.text
+    },
+    scheme?.color("INDENT_GUIDE")?.let(::Color),
+  )
 
 /** [text] as an editor without line numbers draws it, wrapped, to select and copy from. */
 @Composable
@@ -99,10 +106,14 @@ private fun FullTextView(text: String, color: Color, gutterLine: Color?) {
       Modifier.fillMaxSize()
         .drawBehind {
           gutterLine?.let {
-            drawRect(it, Offset((GUTTER - 3.dp).toPx(), 0f), Size(1.dp.toPx(), size.height))
+            drawRect(
+              it,
+              Offset((FULL_TEXT_GUTTER - 3.dp).toPx(), 0f),
+              Size(1.dp.toPx(), size.height),
+            )
           }
         }
-        .padding(start = GUTTER),
+        .padding(start = FULL_TEXT_GUTTER),
     ) {
       items(pieces) { BasicText(it, style = style) }
     }
@@ -123,7 +134,7 @@ internal fun editorTextStyle(color: Color) =
 private const val PIECE = 2_000
 
 /** The strip an editor without line numbers keeps at the left, its line 3 before the text. */
-private val GUTTER = 24.dp
+internal val FULL_TEXT_GUTTER = 24.dp
 
 /** As `ScreenUtil.fitToScreenVertical`: left of [point] and [gap] below it, else above it. */
 internal class BesidePoint(private val point: Offset, private val gap: Int) :

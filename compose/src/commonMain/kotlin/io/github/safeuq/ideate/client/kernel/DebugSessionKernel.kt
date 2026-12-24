@@ -141,7 +141,7 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "computeChildren",
         RemoteKind.Flow(
           RemoteKind.Data(
-            JsonWithFlowsSerializer(emptySet(), signalKeys = setOf("addNextChildren")),
+            JsonWithFlowsSerializer(setOf("textProvider"), signalKeys = setOf("addNextChildren")),
           ),
           nullable = false,
         ),

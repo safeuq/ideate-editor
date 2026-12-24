@@ -47,6 +47,10 @@ class SidewaysScroll {
   /** How far the content reaches past the panel's right edge; 0 when it fits. */
   internal var max by mutableFloatStateOf(0f)
 
+  /** How wide the content wants to be, for a popup that takes its size from it. */
+  internal var contentWidth by mutableFloatStateOf(0f)
+    private set
+
   internal val scrollable = ScrollableState { delta ->
     val target = (x + delta).coerceIn(0f, max)
     val consumed = target - x
@@ -66,6 +70,7 @@ class SidewaysScroll {
 
   /** Sets [max] and keeps [x] inside it. */
   internal fun fit(contentWidth: Float, viewportWidth: Float) {
+    this.contentWidth = contentWidth
     max = maxOf(0f, contentWidth - viewportWidth)
     x = x.coerceIn(0f, max)
   }

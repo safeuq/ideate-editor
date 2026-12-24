@@ -605,7 +605,7 @@ fun EditorView(
   /** The debugger's current line, when it is in this file. */
   executionPoint: ExecutionPoint? = null,
   /** The variables' values behind this file's lines while the program is paused, by line. */
-  inlineValues: Map<Int, List<InlineValue>> = emptyMap(),
+  inlineValues: InlineValueLinks = noInlineValues,
   /** The open breakpoint editor balloon; it shows here when its breakpoint is in [breakpoints]. */
   breakpointEditor: BreakpointEditorRequest? = null,
   /** The [breakpoints] (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
@@ -1522,10 +1522,16 @@ fun EditorView(
 
   // In columns; a Chinese, Japanese or Korean character is wider than one.
   val longestWithValues =
-    remember(metrics.charWidth, wideWidth, inlineValues, lines, if (isWrapped) visual else null) {
+    remember(
+      metrics.charWidth,
+      wideWidth,
+      inlineValues.values,
+      lines,
+      if (isWrapped) visual else null,
+    ) {
       val wideColumns = wideWidth.value / metrics.charWidth
       val withValues =
-        inlineValues
+        inlineValues.values
           .filterKeys { it < lines.count }
           .maxOfOrNull { (line, values) ->
             val texts = values.sumOf { inlineText(it).length + INLINE_VALUE_GAP }
@@ -3369,6 +3375,7 @@ fun EditorView(
                     link != null ||
                       hover.hintLink != null ||
                       press.overTextLink ||
+                      inlineValues.hovered != null ||
                       press.overGutterIcon ||
                       hover.hoveredChange != null ||
                       hover.breakpointGhost != null,
@@ -3389,6 +3396,7 @@ fun EditorView(
                     press.overGutter = change.position.x < metrics.gutterWidth
                     press.overTextLink =
                       event.type != PointerEventType.Exit && textLinkAt(change.position) != null
+                    inlineValues.hover(event, listState, scroll, metrics)
                     hover.hoveredChange =
                       if (event.type == PointerEventType.Exit) null
                       else changeAt(change.position)?.marker?.id
@@ -3593,6 +3601,12 @@ fun EditorView(
                       return@detectTapGestures
                     }
                     if (runMouseShortcut(position)) return@detectTapGestures
+                    if (inlineValues.click(position, listState, scroll, metrics)) {
+                      // A finger's click leaves the focus: the keyboard would cover the popup.
+                      if (!press.fingerPress) focus.focusRequester.requestFocus()
+                      moveTo(clickedPlaceAt(position), anchor = null)
+                      return@detectTapGestures
+                    }
                     // A text annotation: the provider's action (Git blame: the commit), as
                     // EditorGutterComponentImpl's click on the ANNOTATIONS_AREA (doAction).
                     val annotation = annotationHit(position)?.first
@@ -3963,7 +3977,9 @@ fun EditorView(
               linkColor = Color(linkStyle.foreground ?: scheme.foreground),
               inlineValues =
                 if (visualRow.endsWithWrap) emptyList()
-                else inlineValues[visualRow.lastLine].orEmpty(),
+                else inlineValues.values[visualRow.lastLine].orEmpty(),
+              hoveredInlineValue = inlineValues.hovered?.takeIf { it.first == row }?.second,
+              onInlineValuesPlaced = { inlineValues.placed[row] = it },
               isExecutionLine = executionPoint?.line == visualRow.lastLine,
               breakpoint = breakpointsByLine[line].takeIf { startsLine },
               breakpointGhost =
@@ -4219,6 +4235,7 @@ fun EditorView(
             )
           }
         }
+        inlineValues.Popup()
         // A gutter icon's tooltip, right of the icon, its top at the line's top (showToolTip's
         // atRight).
         hover.changePopup?.let { popup ->
@@ -4756,6 +4773,10 @@ private fun EditorLine(
   linkColor: Color = Color.Unspecified,
   /** Drawn behind the row's end while the program is paused. */
   inlineValues: List<InlineValue> = emptyList(),
+  /** The [InlineValue.row] of the one under the pointer. */
+  hoveredInlineValue: Int? = null,
+  /** Gets the places of [inlineValues] when they are drawn. */
+  onInlineValuesPlaced: (List<PlacedInlineValue>) -> Unit = {},
   /** The debugger's current line is the last of this row: [inlineValues] have another colour. */
   isExecutionLine: Boolean = false,
   /** The line breakpoint on this line, drawn over its number, if any. */
@@ -4809,10 +4830,10 @@ private fun EditorLine(
   val layout =
     remember(annotated, textStyle) { measurer.measure(annotated, textStyle, softWrap = false) }
   val inlineLayouts =
-    remember(inlineValues, isExecutionLine, scheme, textStyle) {
+    remember(inlineValues, hoveredInlineValue, isExecutionLine, scheme, textStyle) {
       inlineValues.map { value ->
         measurer.measure(
-          inlineText(value, scheme, isExecutionLine),
+          inlineText(value, scheme, isExecutionLine, value.row == hoveredInlineValue),
           textStyle.copy(
             // InlineDebugRendererBase.getFont: the execution line's style on every line.
             fontStyle = inlineStyle(scheme, true).fontStyle,
@@ -4864,6 +4885,9 @@ private fun EditorLine(
     }
   val height = with(density) { metrics.lineHeight.toDp() }
   val icons = LocalIcons.current
+  // AllIcons.General.LinkDropTriangle.
+  val inlineArrow =
+    if (hoveredInlineValue == null) null else icons.painter("expui/general/chevronDown.svg")
   val gutterIconPainters = gutterIcons.map { icons.painter(it.iconPaths.first()) }
   val breakpointPainter =
     breakpoint?.takeIf { logpointGap == 0 }?.let { icons.painter(Breakpoints.iconPath(it)) }
@@ -5047,11 +5071,25 @@ private fun EditorLine(
         }
         // InlineDebugRendererBase.paint: a plain space (EditorPainter), then the inlay's own space
         // and twice its margin of a quarter; two spaces and the arrow's place follow the text.
-        var valueX = x(lineText.length) + 2.5f * metrics.charWidth
-        for (value in inlineLayouts) {
-          drawText(value, topLeft = Offset(valueX, textTop(metrics.baseline, value.firstBaseline)))
-          valueX += value.size.width + 2 * metrics.charWidth + INLINE_ARROW_WIDTH.dp.toPx()
+        var valueX = x(lineText.length) + (1 + INLINE_VALUE_INSET) * metrics.charWidth
+        val arrowSize = INLINE_ARROW_WIDTH.dp.toPx()
+        val placed = inlineLayouts.mapIndexed { index, value ->
+          drawText(
+            value,
+            topLeft = Offset(valueX, textTop(metrics.baseline, value.firstBaseline)),
+          )
+          val right = valueX + value.size.width
+          if (inlineValues[index].row == hoveredInlineValue)
+            inlineArrow?.let {
+              translate(right, (size.height - arrowSize) / 2) {
+                with(it) { draw(Size(arrowSize, arrowSize)) }
+              }
+            }
+          PlacedInlineValue(inlineValues[index], valueX, right + arrowSize).also {
+            valueX = right + 2 * metrics.charWidth + arrowSize
+          }
         }
+        onInlineValuesPlaced(placed)
 
         // The whitespace marks (EditorPainter.paintWhitespace :1007-1100): a dot for a space,
         // a horizontal line for a tab, an outline rectangle for the ideographic space.

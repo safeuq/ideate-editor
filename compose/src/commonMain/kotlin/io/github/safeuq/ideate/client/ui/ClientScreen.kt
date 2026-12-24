@@ -108,7 +108,6 @@ import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
 import io.github.safeuq.ideate.client.session.IdeateLayout
-import io.github.safeuq.ideate.client.session.InlineValue
 import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -2907,14 +2906,16 @@ private fun inlineValues(
   state: SessionState,
   path: String,
   session: ClientSession,
-): Map<Int, List<InlineValue>> {
+): InlineValueLinks {
   val variables = state.debug.selectedTab?.pause?.variables
   val isShown = state.executionPoint?.path == path
   DisposableEffect(session, isShown) {
     session.showInlineValues(isShown)
     onDispose { session.showInlineValues(false) }
   }
-  return remember(variables, isShown) {
-    variables?.takeIf { isShown }?.inlineValues().orEmpty()
+  val values =
+    remember(variables, isShown) { variables?.takeIf { isShown }?.inlineValues().orEmpty() }
+  return rememberInlineValueLinks(path, values) { value, position, close ->
+    InlineValuePopup(state, value, session, position, close)
   }
 }

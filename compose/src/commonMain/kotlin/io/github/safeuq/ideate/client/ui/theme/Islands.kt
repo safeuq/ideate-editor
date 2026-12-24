@@ -161,6 +161,8 @@ object Islands {
       "StatusBar.Widget.hoverForeground" to { color("Label.foreground") },
       // CustomFrameDecorations.separatorForeground() = Separator.color()
       "ToolBar.separatorColor" to { separator },
+      // JBUI.CurrentTheme.Tooltip.Actions.BACKGROUND
+      "ToolTip.Actions.background" to { lightOrDark(0xFFEBEBEB, 0xFF43474A) },
       "ToolTip.shortcutForeground" to { lightOrDark(0xFF787878, 0xFF999999) },
       // DefaultTabs.borderColor(), else Borders.color
       "ToolWindow.Header.borderColor" to { color("DefaultTabs.borderColor") },

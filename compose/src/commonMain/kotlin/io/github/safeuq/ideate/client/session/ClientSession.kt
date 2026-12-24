@@ -1107,6 +1107,8 @@ class ClientSession(
 
   fun moreDebugValues(id: String, row: Int) = debugSessions?.moreValues(id, row)
 
+  fun debugValueTree(id: String, value: DebugValue) = debugSessions?.valueTree(id, value)
+
   /** The Evaluate field's session ([DebugTab.id]) and place in the program; rd thread only. */
   private var evaluatedAt: Pair<String, DebugPosition>? = null
   /** What each session's Evaluate field had when it went, `XExpressionDto`; rd thread only. */

@@ -628,3 +628,50 @@ Measured beside JetBrains Client, same program and pause, in pixels at scale 2:
 - Left out: hover and the click popup (#584), inline watches (#582).
 - Limit: the values stay at their line numbers when lines are added above them during a pause.
 - Not checked: a value with an error from a real program, and a phone's layout.
+
+## Addendum 2026-12-24 15:37 IST: the click popup of a value in the editor, measured (issue 584)
+
+JetBrains Client 263.7307.200, screen 1728 × 1117, sizes in its own units.
+
+Hover (`InlineDebugRendererBase`): from the text's start on, the whole text gets the colour of
+`REFERENCE_HYPERLINK_COLOR` (on the debugger's line `EXECUTIONPOINT_ATTRIBUTES`), the pointer is a hand, and
+`AllIcons.General.LinkDropTriangle` stands right behind the text, in the place kept free for it.
+
+A click (`InlineDebugRenderer.onClick`) opens a popup at the value's left edge (11.7 left of its text), directly below
+its line. It opens no second one while one shows. `InlineTextValuePopupProvider` takes the values whose
+`XValueDto.textProvider` says `shouldShowTextValue`; every other value opens as a tree.
+
+| | Text (`XDebuggerTextInlayPopup`) | Tree (`XDebuggerTreeInlayPopup`) |
+|---|---|---|
+| Shows | the full value, wrapped, in an editor without line numbers | the value as the only top row, selected and open |
+| Width | the wider of text and bar, + 30 | the wider of rows and bar, + 30 |
+| Height | the text's + the bar's | the rows' bottom + 30 + the bar's |
+| At least | a fifth of the screen (170) × a seventh (100) | - |
+| At most | 650 × 400, half the screen | half the screen |
+| Seen | 7,200 characters: 650 × 315; two lines: 380 × 183 | four rows: 864 × 157; one row: 384 × 84 |
+| Background | the editor's | `Popup.background` |
+| Bar, 27 high | Show as object, Set value F2, Add as inline watch | Set value F2, Create renderer, Add as inline watch |
+
+The links are 10 from the bar's left edge and 5 from its top. When the popup would pass the screen's right edge, it
+moves left. The tree has its own rows: what is opened in it doesn't open in the Variables view.
+
+Ideate gets both forms and "Show as object". "Set value" belongs to #532, "Add as inline watch" to #582. Without a
+link the tree has no bar.
+
+## Addendum 2026-12-24 16:43 IST: a value's popup in the editor (issue 584)
+
+A click on a value behind a line opens its popup: a text as text, with "Show as object" below it, anything else as a
+tree. The code is `InlineValueLinks` (hover, click, place) and `InlineValuePopup` (the two forms). Known differences from
+JetBrains Client:
+
+| | JetBrains Client | Ideate |
+|---|---|---|
+| Height for one very long line (7,200 characters) | 315 | up to 400 |
+| The sizes are parts of | the screen | the window |
+| Width in a window narrower than 600 | half the screen | up to the whole window (D66) |
+| No room below the line | not measured | the popup goes above the line |
+| Right click in the tree | a menu | nothing yet |
+| Bar below the tree | Set Value, Jump To Source and others | none yet; it comes with the rest of issue 532 |
+
+The click that opens the popup also moves the caret, and each caret move makes the editor's content anew. The links must
+outlive that (`rememberInlineValueLinks`), or the popup closes at once. That happened at the first click after a start.

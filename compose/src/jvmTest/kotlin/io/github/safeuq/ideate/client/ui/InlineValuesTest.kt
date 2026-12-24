@@ -1,27 +1,52 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.session.DebugValue
+import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ExecutionPoint
+import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.InlinePiece
 import io.github.safeuq.ideate.client.session.InlineValue
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.ValueStyle.PLAIN
+import io.github.safeuq.ideate.client.session.ValueText
+import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.serialization.json.JsonNull
 
 @OptIn(ExperimentalTestApi::class)
 class InlineValuesTest {
@@ -36,6 +61,7 @@ class InlineValuesTest {
           "DEBUGGER_INLINED_VALUES" to attributes(0xFFFF0000),
           "DEBUGGER_INLINED_VALUES_EXECUTION_LINE" to attributes(0xFF00FF00),
           "DEBUGGER_INLINED_VALUES_MODIFIED" to attributes(0xFF0000FF),
+          "CTRL_CLICKABLE" to TextStyle(foreground = 0xFF0000FF),
         ),
       ),
       listOf(emptyMap()),
@@ -51,7 +77,7 @@ class InlineValuesTest {
    */
   @Test
   fun valuesAreDrawnBehindTheirLines() {
-    fun value(changed: Boolean) = InlineValue("a", listOf(InlinePiece("MMMM", changed)))
+    fun value(changed: Boolean) = InlineValue("a", listOf(InlinePiece("MMMM", changed)), row = 0)
     val file = EditorFile("/A.java", "int a;\nb;\nc;\n", emptyList(), emptyList(), editable = true)
     showUi(
       400,
@@ -64,7 +90,10 @@ class InlineValuesTest {
             EditorActions({}, {}, { _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             executionPoint = ExecutionPoint("/A.java", 1, true),
-            inlineValues = mapOf(0 to listOf(value(false), value(true)), 1 to listOf(value(false))),
+            inlineValues =
+              InlineValueLinks(
+                mapOf(0 to listOf(value(false), value(true)), 1 to listOf(value(false))),
+              ),
           )
         }
       },
@@ -97,7 +126,187 @@ class InlineValuesTest {
    */
   @Test
   fun aValueWithAnErrorShowsItsName() {
-    assertEquals("a: 1", inlineText(InlineValue("a", listOf(InlinePiece("1", false)))))
-    assertEquals("a", inlineText(InlineValue("a", emptyList())))
+    assertEquals("a: 1", inlineText(InlineValue("a", listOf(InlinePiece("1", false)), 0)))
+    assertEquals("a", inlineText(InlineValue("a", emptyList(), 0)))
+  }
+
+  /**
+   * A click on a value did nothing. The value under the pointer gets a link's colour, and a click
+   * asks for its popup; one beside it doesn't.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/584
+   */
+  @Test
+  fun aValueIsALink() {
+    val opened = mutableListOf<Int>()
+    val file = EditorFile("/A.java", "int a;\nb;\n", emptyList(), emptyList(), editable = true)
+    val values = listOf(7, 8).map { InlineValue("a", listOf(InlinePiece("MMMM", false)), it) }
+    val links =
+      InlineValueLinks(mapOf(0 to values)) { value, _, close ->
+        LaunchedEffect(value) {
+          opened += value
+          close()
+        }
+      }
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+            inlineValues = links,
+          )
+        }
+      },
+    ) {
+      val editor = onNodeWithTag("editor")
+      fun columns(isShown: (Color) -> Boolean): List<Int> {
+        val pixels = editor.captureToImage().toPixelMap()
+        return (0 until pixels.width).filter { x -> (0 until 20).any { isShown(pixels[x, it]) } }
+      }
+      val red = { color: Color -> color.red > 0.6f && color.green < 0.3f && color.blue < 0.3f }
+      val blue = { color: Color -> color.blue > 0.6f && color.red < 0.3f && color.green < 0.3f }
+      val shown = columns(red)
+      val second = Offset(shown.last() - 4f, 10f)
+      editor.performMouseInput { moveTo(second) }
+      waitForIdle()
+      val hovered = columns(blue)
+      assertEquals(true, hovered.isNotEmpty() && hovered.first() > shown.first(), "$hovered")
+      assertEquals(true, columns(red).isNotEmpty(), "the other value changed too")
+      editor.performMouseInput { click(second) }
+      waitForIdle()
+      assertEquals(listOf(8), opened)
+      editor.performMouseInput { click(Offset(shown.first() - 6f, 10f)) }
+      waitForIdle()
+      assertEquals(listOf(8), opened, "a click before the text opened a popup")
+    }
+  }
+
+  /**
+   * The click that opens a value's popup also moves the caret, so the popup's content is made anew;
+   * the popup stays.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/584
+   */
+  @Test
+  fun aPopupStaysWhenTheCaretMoves() {
+    var caret by mutableStateOf(0)
+    val values = mapOf(0 to listOf(InlineValue("a", listOf(InlinePiece("MMMM", false)), 7)))
+    val file = EditorFile("/A.java", "int a;\nb;\n", emptyList(), emptyList(), editable = true)
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val caretNow = caret
+          EditorView(
+            file,
+            scheme,
+            EditorActions({}, {}, { _, _ -> caret++ }, {}, {}),
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+            inlineValues =
+              rememberInlineValueLinks(file.path, values) { value, _, _ ->
+                BasicText("popup $value at $caretNow")
+              },
+          )
+        }
+      },
+    ) {
+      val editor = onNodeWithTag("editor")
+      val pixels = editor.captureToImage().toPixelMap()
+      val red = { color: Color -> color.red > 0.6f && color.green < 0.3f && color.blue < 0.3f }
+      val x = (0 until pixels.width).last { x -> (0 until 20).any { red(pixels[x, it]) } }
+      editor.performMouseInput { click(Offset(x - 4f, 10f)) }
+      waitForIdle()
+      assertEquals(true, caret > 0, "the click didn't move the caret")
+      onNodeWithText("popup 7 at $caret").assertExists()
+    }
+  }
+
+  /**
+   * A text opens as text, and "Show as object" leads to its tree.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/584
+   */
+  @Test
+  fun aTextOpensAsText() {
+    val value =
+      DebugValue(0, null, DebugValue.Place.VALUE, "name", listOf(ValueText("name = a", PLAIN)))
+    val tree = ValueTree(DebugVariables.ofValue(JsonNull, value)) { _, _ -> }
+    showUi(
+      800,
+      600,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          InlineValuePopup(
+            tree,
+            flowOf(FullText("first\nsecond")),
+            scheme,
+            { emptyFlow() },
+            PopupPlacement(IntOffset.Zero, 0),
+            {},
+          )
+        }
+      },
+    ) {
+      onNodeWithText("second").assertExists()
+      onNodeWithText("name = a").assertDoesNotExist()
+      onNodeWithText("Show as object").performClick()
+      waitForIdle()
+      onNodeWithText("name = a").assertExists()
+      onNodeWithText("second").assertDoesNotExist()
+    }
+  }
+
+  /**
+   * In a window narrower than 600 a long value's popup takes the whole width, from 600 on half of
+   * it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/584
+   */
+  @Test
+  fun aNarrowWindowGivesThePopupItsWholeWidth() {
+    assertEquals(360f, treeWidthIn(360), 1f)
+    assertEquals(599f, treeWidthIn(599), 1f)
+    assertEquals(300f, treeWidthIn(600), 1f)
+  }
+
+  private fun treeWidthIn(window: Int): Float {
+    val text = "name = " + "long ".repeat(60)
+    val value = DebugValue(0, null, DebugValue.Place.VALUE, "name", listOf(ValueText(text, PLAIN)))
+    val tree = ValueTree(DebugVariables.ofValue(JsonNull, value)) { _, _ -> }
+    var width = 0f
+    showUi(
+      window,
+      600,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val placement = PopupPlacement(IntOffset.Zero, 0)
+          val measured =
+            object : PopupPositionProvider {
+              override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+              ): IntOffset {
+                width = popupContentSize.width.toFloat()
+                return placement.calculatePosition(
+                  anchorBounds,
+                  windowSize,
+                  layoutDirection,
+                  popupContentSize,
+                )
+              }
+            }
+          InlineValuePopup(tree, null, scheme, { emptyFlow() }, measured, {})
+        }
+      },
+    ) {}
+    return width
   }
 }
