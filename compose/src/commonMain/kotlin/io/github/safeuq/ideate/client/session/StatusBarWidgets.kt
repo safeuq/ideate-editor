@@ -19,6 +19,7 @@ import com.jetbrains.rd.ide.model.TextWidgetPresentationModel
 import com.jetbrains.rd.ide.model.WidgetModel
 import com.jetbrains.rd.ide.model.statusBarModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.IdeateBundle
 
 /**
  * One of the backend's status bar widgets (docs/status-bar.md), e.g. id `Position` text `65:12`,
@@ -39,6 +40,39 @@ internal val FILE_STATUS_WIDGETS =
 
 /** `PositionPanel`: the caret's line and column. */
 internal const val POSITION_WIDGET = "Position"
+
+/**
+ * [widgets] with `ColumnSelectionModePanel`, which IntelliJ shows while the editor is in column
+ * selection mode. The client's own: the backend doesn't know the mode. Its order is `after
+ * PowerSaveMode`, which isn't there, so it stands first (docs/plans/status-bar-widget-order.md).
+ */
+internal fun withColumnWidget(widgets: List<StatusWidget>): List<StatusWidget> {
+  val column =
+    StatusWidget(
+      "InsertOverwrite",
+      IdeateBundle.message("status.bar.column.status.text"),
+      null,
+      IdeateBundle.message("status.bar.column.status.tooltip.text"),
+    )
+  return listOf(column) + widgets
+}
+
+private fun indentText(widgets: List<StatusWidget>) =
+  widgets.firstOrNull { it.id == "CodeStyleStatusBarWidget" }?.text
+
+/** Whether the selected file indents with tabs (`EditorSettings.isUseTabCharacter`). */
+internal fun indentsWithTabs(widgets: List<StatusWidget>) = indentText(widgets) == "Tab"
+
+/**
+ * The code style's indent of the selected file, from its widget's text: 2 for "2 spaces".
+ *
+ * shortcut: null for "Tab" (Tab goes to the backend then), as its width isn't in the text.
+ */
+internal fun indentOf(widgets: List<StatusWidget>): Int? =
+  indentText(widgets)
+    ?.let { Regex("""(\d+) spaces?""").matchEntire(it) }
+    ?.let { it.groupValues[1].toInt() }
+    ?.takeIf { it > 0 }
 
 /** The [StatusWidget.id]s whose click opens a popup each time (`EditorBasedStatusBarPopup`). */
 internal val POPUP_STATUS_WIDGETS = setOf("LineSeparator", "Encoding", "CodeStyleStatusBarWidget")

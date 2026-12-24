@@ -24,6 +24,9 @@ Also sent, empty here: `GridAggregator`, `GridPosition`, `webDeployment.default.
 `LanguageServiceStatusBarWidget`, `InsertOverwrite`, `JSONSchemaSelector`, `largeFileEncodingWidget`. A widget
 with no text and no icon is hidden, as IntelliJ hides its empty component.
 
+`InsertOverwrite` ("Column", tooltip "Column selection mode") is Ideate's own while the editor is in column
+selection mode, first in the row (`withColumnWidget`).
+
 **Order.** Anchors are IntelliJ's `LoadingOrder` words: `first`, `last`, `before X`, `after X`, `ANY`, joined
 with commas. Ideate orders the widgets it has by them; an anchor naming a widget that isn't there
 (`after PowerSaveMode`) is ignored, and arrival order breaks ties (`orderByAnchors`, `StatusBarTest`).

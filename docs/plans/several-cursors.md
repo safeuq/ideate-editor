@@ -258,3 +258,18 @@ Addendum, 2026-12-24 19:32 IST (issue 653), typing at 1000 carets:
 - Now an edit only moves the places behind it. The case of the test takes some milliseconds.
 - What is left grows with carets times highlights (`shiftHighlights`) and carets times carets
   (`EditSession.edit`). At 81 and 321 carets it can't be noticed, so it stays.
+
+Addendum, 2026-12-25 02:38 IST (issues 660 and 652), read in IntelliJ's sources:
+
+- **Enter** (`EnterAction.insertNewLineAtCaret`) breaks a short line at its end in IntelliJ too, so it
+  stays with the backend.
+- **Tab** (`TabAction.insertTabAtCaret`): with a caret behind a line's end and no selection, spaces fill
+  the line up to the caret, then come those up to the next multiple of the indent. Ideate works it out
+  (`EditSession.tabInColumns`, D59). With a selection the line isn't filled in IntelliJ either
+  (`insertStringAtCaret`), so the backend's answer is right. The indent is read from the code style
+  widget's text ("4 spaces"). For "Tab" the key stays with the backend.
+- **An empty line** (`calcStringToFillVirtualSpace`): IntelliJ takes the line's proper indent, which only
+  the backend knows. Ideate fills with tabs and then spaces in a file that indents with tabs, otherwise
+  with spaces.
+- **"Column"** in the status bar (`ColumnSelectionModePanel`): made in Ideate, left of the caret's position
+  (`status-bar-widget-order.md`). The class has no click, so a click does nothing.

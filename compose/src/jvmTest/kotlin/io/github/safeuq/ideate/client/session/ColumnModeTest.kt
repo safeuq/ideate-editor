@@ -71,12 +71,19 @@ class ColumnModeTest {
       outOfStep = { error(it) },
       isWritable = { writable },
       refused = { refusals++ },
+      indentsWithTabs = { indentsWithTabs },
     )
+  private var indentsWithTabs = false
   private val columns =
     object : LineColumns {
-      override fun columnOf(line: String, index: Int) = index
+      override fun columnOf(line: String, index: Int) =
+        line.take(index).fold(0) { column, char ->
+          if (char == '\t') column + 4 - column % 4 else column + 1
+        }
 
-      override fun indexAt(line: String, column: Int) = column
+      override fun indexAt(line: String, column: Int) =
+        line.indices.firstOrNull { columnOf(line, it) >= column }
+          ?: (line.length + maxOf(0, column - columnOf(line, line.length)))
     }
 
   private fun open(text: String, columnMode: Boolean = true) {
@@ -123,6 +130,50 @@ class ColumnModeTest {
   private fun check(text: String, carets: String) {
     assertEquals(text, session.text)
     assertEquals(carets, this.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/660
+   *
+   * Tab at carets behind a line's end: up to the caret, then to the next multiple of the indent.
+   */
+  @Test
+  fun tabFillsTheShortLinesUpToTheCaret() {
+    open("0123456789\nab\n")
+    select(0, 5, 2, 5)
+    assertTrue(session.tabInColumns(4))
+    check("01234   56789\nab      \n        ", "0:8 1:8 2:8")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/660
+   *
+   * A file that indents with tabs: they fill an empty line, not the end of one with text, nor the
+   * text's end (`calcStringToFillVirtualSpace`).
+   */
+  @Test
+  fun tabsFillAnEmptyLineOfAFileWithTabs() {
+    indentsWithTabs = true
+    open("ab\n\n")
+    select(0, 6, 2, 6)
+    session.type('x')
+    check("ab    x\n\t  x\n      x", "0:7 1:7 2:7")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/660
+   *
+   * A selection isn't filled up, and without a caret behind a line's end the backend's Tab is
+   * right.
+   */
+  @Test
+  fun tabOfARectangleIsTheBackends() {
+    open("0123456789\nab")
+    select(0, 4, 1, 6)
+    assertFalse(session.tabInColumns(4))
+    click(0, 5)
+    assertFalse(session.tabInColumns(4))
+    assertEquals("0123456789\nab", session.text)
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/610 — "BlockSelection". */

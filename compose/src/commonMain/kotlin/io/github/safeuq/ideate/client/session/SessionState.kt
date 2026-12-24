@@ -824,7 +824,8 @@ data class SessionState(
    */
   val shownStatusWidgets: List<StatusWidget>
     get() =
-      if (selectedTerminalEditor == null) statusWidgets
+      if (selectedTerminalEditor == null)
+        if (shownTextFile?.columnMode == true) withColumnWidget(statusWidgets) else statusWidgets
       else statusWidgets.filterNot { it.id in FILE_STATUS_WIDGETS }
 
   private val selectedTerminalEditor: EditorFile?

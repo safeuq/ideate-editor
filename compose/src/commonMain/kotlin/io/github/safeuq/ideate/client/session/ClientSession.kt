@@ -4092,6 +4092,11 @@ class ClientSession(
       val session =
         selectedEditSession()
           ?: return@onRdOr disabled().also { log("No editor; $actionId not run") }
+      val indent = indentOf(mutableState.value.statusWidgets)
+      if (actionId == "EditorTab" && indent != null && session.tabInColumns(indent)) {
+        answered(true)
+        return@onRdOr
+      }
       val menus = actionMenus ?: return@onRdOr disabled()
       log("$actionId at offset ${session.caret}")
       menus.runAction(
@@ -9020,6 +9025,7 @@ class ClientSession(
         refused = { editRefused(documentId) },
         editLost = { editLost(documentId) },
         tooManyCarets = { showNotice(IdeateBundle.message("editor.max.carets.hint", MAX_CARETS)) },
+        indentsWithTabs = { indentsWithTabs(mutableState.value.statusWidgets) },
       )
     editSessions[documentId] = session
     // Before the patches: they have the carets of all the editors.

@@ -221,6 +221,8 @@ class EditSession(
   private val editLost: () -> Unit = {},
   /** An action would have made more than [MAX_CARETS] carets. */
   private val tooManyCarets: () -> Unit = {},
+  /** Whether the file indents with tabs (`EditorSettings.isUseTabCharacter`). */
+  private val indentsWithTabs: () -> Boolean = { false },
 ) {
   /**
    * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
@@ -719,6 +721,28 @@ class EditSession(
         replaceSelection(caret, "\n" + indent)
       }
     }
+  }
+
+  /**
+   * `TabAction.insertTabAtCaret` when a caret without a selection stands behind its line's end,
+   * which the backend doesn't know (D59): spaces fill the line up to the caret, then come those up
+   * to the next multiple of [indent]. As in IntelliJ, a selection behind the line's end isn't
+   * filled up. False when the backend's Tab is right.
+   */
+  fun tabInColumns(indent: Int): Boolean {
+    if (!columnMode || carets.none { it.past > 0 && !it.hasSelection }) return false
+    val columns = checkNotNull(caretModel.lineColumns) { "Column selection mode without columns" }
+    perform(atEveryCaret = true) {
+      editHere("#Tab", "#Typing", null, null) {
+        // Up to the caret is enough of the line for its column.
+        val lineStart = text.lastIndexOf('\n', it.selectionStart - 1) + 1
+        val line = text.substring(lineStart, it.selectionStart)
+        val column = columns.columnOf(line, line.length) + it.startPast
+        val spaces = " ".repeat(indent - column % indent)
+        if (it.hasSelection) replaceSelection(it, spaces) else replaceInColumns(it, spaces)
+      }
+    }
+    return true
   }
 
   /**
@@ -1493,14 +1517,24 @@ class EditSession(
 
   /**
    * `EditorModificationUtilEx.insertStringAtCaret` after the selection is gone: spaces fill the
-   * line up to a caret behind its end (`calcStringToFillVirtualSpace`).
+   * line up to a caret behind its end (`calcStringToFillVirtualSpace`), tabs first on an empty line
+   * of a file that indents with them.
    *
-   * shortcut: on an empty line IntelliJ takes the line's proper indent first, which can be a tab;
-   * needs the code style here.
+   * shortcut: on an empty line IntelliJ takes the line's proper indent first, which only the
+   * backend knows (D59).
    */
   private fun replaceInColumns(caret: EditorCaret, inserted: String): CaretEdit =
     if (inserted.isEmpty()) deleteSelection(caret)
-    else replaceSelection(caret, " ".repeat(caret.startPast) + inserted)
+    else replaceSelection(caret, fillTo(caret) + inserted)
+
+  private fun fillTo(caret: EditorCaret): String {
+    val start = caret.selectionStart
+    val isLineEmpty = caret.selectionEnd < text.length && (start == 0 || text[start - 1] == '\n')
+    if (caret.startPast == 0 || !isLineEmpty || !indentsWithTabs())
+      return " ".repeat(caret.startPast)
+    val tabSize = IndentGuides.TAB_SIZE
+    return "\t".repeat(caret.startPast / tabSize) + " ".repeat(caret.startPast % tabSize)
+  }
 
   /**
    * `EditorModificationUtilEx.insertStringAtCaret` in overwrite mode: the selection goes, and the
