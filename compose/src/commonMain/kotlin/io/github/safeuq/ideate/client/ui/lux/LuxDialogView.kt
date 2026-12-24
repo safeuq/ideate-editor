@@ -680,6 +680,14 @@ internal fun Modifier.luxPointer(
                 if (sideways) SHIFT else 0,
               ),
             )
+          fun scrollToFinger() {
+            val movedBy = (scrolledTo - change.position) * toBackend
+            val down = movedBy.y.toInt()
+            val right = movedBy.x.toInt()
+            if (down != 0) touchScroll(TOUCH_UPDATE, down)
+            if (right != 0) touchScroll(TOUCH_UPDATE, right, sideways = true)
+            scrolledTo -= Offset(right / toBackend, down / toBackend)
+          }
           // `TouchScroll.FlingManager` throws the text 40 times as far as the last step alone, from
           // 3
           // pixels on. A late step can be many pixels long, so the last one says how far the finger
@@ -751,12 +759,7 @@ internal fun Modifier.luxPointer(
                 inside = false
                 mouse(LxMouseEventType.Exited, 0, 0)
               } else if (scrolling) {
-                val movedBy = (scrolledTo - change.position) * toBackend
-                val down = movedBy.y.toInt()
-                val right = movedBy.x.toInt()
-                if (down != 0) touchScroll(TOUCH_UPDATE, down)
-                if (right != 0) touchScroll(TOUCH_UPDATE, right, sideways = true)
-                scrolledTo -= Offset(right / toBackend, down / toBackend)
+                scrollToFinger()
               } else if (pressHeld) {
                 if ((change.position - downAt).getDistance() > 8 * density) {
                   pressDeadline = null
@@ -821,6 +824,7 @@ internal fun Modifier.luxPointer(
               if (scrolling) {
                 scrolling = false
                 inside = false
+                scrollToFinger()
                 val velocity = speed.calculateVelocity()
                 lastStep(velocity.y, sideways = false)
                 lastStep(velocity.x, sideways = true)

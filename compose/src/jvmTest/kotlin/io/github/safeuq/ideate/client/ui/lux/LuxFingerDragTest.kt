@@ -139,6 +139,32 @@ class LuxFingerDragTest {
     assertTrue(down in 15..18 && right in 7..9, "$down down, $right right")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/698
+   *
+   * A fast swipe of 100 pixels moved the text 64: the way since the last move came with the lift.
+   */
+  @Test
+  fun theTextFollowsToWhereTheFingerLeaves() {
+    val dialog = LuxDialog(1, true, false, false, "Merge", 300, 200)
+    dialog.cursor = LxDefaultCursor(Cursor.TEXT_CURSOR)
+    showUi(
+      300,
+      200,
+      { Box(Modifier.size(300.dp, 200.dp).luxPointer(dialog, 1f, { sent += it }, focus = null)) },
+    ) {
+      onRoot().performTouchInput {
+        down(Offset(100f, 100f) * density)
+        moveBy(Offset(0f, -20f) * density, 100)
+        updatePointerBy(0, Offset(0f, -30f) * density)
+        advanceEventTime(100)
+        up()
+      }
+      waitForIdle()
+      assertEquals(50, scrolled(0), "20 by the move and 30 by the lift")
+    }
+  }
+
   private val realDrag =
     listOf(
       "Pressed 100,100",
