@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
@@ -25,7 +27,8 @@ import io.github.safeuq.ideate.client.ui.theme.label
 
 /**
  * `FindPopupPanel`'s `UsagePreviewPanel`: the file's name and folder, then the file with [row]'s
- * match marked and its line in the middle. [file] is null until its text is here.
+ * match marked and its line in the middle. [file] is null until its text is here, and when it is
+ * [unavailable].
  */
 @Composable
 internal fun FindInFilesPreview(
@@ -33,6 +36,7 @@ internal fun FindInFilesPreview(
   row: FindInFilesRow,
   scheme: EditorScheme?,
   modifier: Modifier,
+  unavailable: Boolean = false,
 ) {
   val fonts = LocalClientFonts.current
   Column(modifier.fillMaxWidth()) {
@@ -53,6 +57,7 @@ internal fun FindInFilesPreview(
         overflow = TextOverflow.StartEllipsis,
       )
     }
+    if (unavailable) UnavailableFile(Modifier.weight(1f).fillMaxWidth())
     if (file == null || scheme == null) return@Column
     val previewed = previewOf(file, row, scheme)
     // A file of its own: the last one's scroll position must not stay.
@@ -61,6 +66,16 @@ internal fun FindInFilesPreview(
     }
   }
 }
+
+/** In the place of a file that can't be read or is too large (`DetailViewImpl.myLabel`). */
+@Composable
+internal fun UnavailableFile(modifier: Modifier) =
+  Box(modifier, Alignment.Center) {
+    BasicText(
+      IdeateBundle.message("file.preview.unavailable"),
+      style = LocalClientFonts.current.label(Islands.textSecondary),
+    )
+  }
 
 /** `UsagePreviewPanel`'s editor, in the Find in Files popup and the Find window. */
 // shortcut: read-only; JetBrains Client's preview can be typed in.

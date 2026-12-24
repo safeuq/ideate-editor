@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +49,7 @@ import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.BreakpointType
 import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.MasterBreakpoint
@@ -114,7 +116,7 @@ internal fun BreakpointsDialog(state: SessionState, session: ClientSession) {
         close = session::closeBreakpointsDialog,
       )
     }
-  BreakpointsDialog(state, actions) { breakpoint, field, onEnter ->
+  BreakpointsDialog(state, actions, session::filePreview) { breakpoint, field, onEnter ->
     val editorActions = remember(session, onEnter) { expressionActions(session, onEnter) }
     val editor = expressionDocument(breakpoint.key, field, editorActions)
     expressionField(
@@ -135,6 +137,8 @@ internal fun BreakpointsDialog(state: SessionState, session: ClientSession) {
 internal fun BreakpointsDialog(
   state: SessionState,
   actions: BreakpointsDialogActions,
+  /** The file at a path that has no tab; null when it can't be read. */
+  filePreview: suspend (path: String) -> EditorFile?,
   /** The editor of a field on a document of the backend's; null: a plain field. */
   expressionEditor:
     @Composable
@@ -292,7 +296,7 @@ internal fun BreakpointsDialog(
                       .sortedWith(ProjectBreakpoints.order)
                   },
                 types = state.breakpointTypes,
-                source = { SourcePreview(breakpoint, state, it) },
+                source = { SourcePreview(breakpoint, state, filePreview, it) },
                 expressionEditor = { expressionEditor(breakpoint, it) { close() } },
               )
             }
@@ -413,15 +417,31 @@ private fun breakpointMenu(
 }
 
 /**
- * The breakpoint's line in its file (`DetailViewImpl`'s viewer).
- *
- * shortcut: only for a file that is open, as its text is the only one Ideate has; load the others
- * once the backend can be asked for a file without opening a tab (issue 596).
+ * The breakpoint's line in its file (`DetailViewImpl.navigateInPreviewEditor`): the open tab's
+ * text, else [filePreview]'s.
  */
 @Composable
-private fun SourcePreview(breakpoint: ProjectBreakpoint, state: SessionState, modifier: Modifier) {
+private fun SourcePreview(
+  breakpoint: ProjectBreakpoint,
+  state: SessionState,
+  filePreview: suspend (path: String) -> EditorFile?,
+  modifier: Modifier,
+) {
   val scheme = state.scheme ?: return
-  val file = state.editors.firstOrNull { it.path == breakpoint.fields.path } ?: return
+  val path = breakpoint.fields.path
+  val open = state.editors.firstOrNull { it.path == path }
+  var unavailable by remember(path) { mutableStateOf(false) }
+  val read by
+    produceState<EditorFile?>(null, path, open == null) {
+      if (open != null || !breakpoint.onLine) return@produceState
+      value = filePreview(path)
+      unavailable = value == null
+    }
+  val file = open ?: read
+  if (file == null) {
+    if (unavailable) UnavailableFile(modifier.border(1.dp, Islands.borders))
+    return
+  }
   val caret = remember(file.text) { offsetOfLine(file.text, breakpoint.fields.line) } ?: return
   EditorView(
     file.copy(

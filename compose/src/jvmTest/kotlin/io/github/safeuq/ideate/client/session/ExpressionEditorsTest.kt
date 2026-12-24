@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
@@ -243,5 +244,37 @@ class ExpressionEditorsTest {
     assertEquals(listOf("class A {}"), texts)
     fakeBackend.client { session.whenTextIsThere(path, texts::add) }
     assertEquals(2, texts.size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/596
+   *
+   * The Breakpoints dialog's expression fields were plain for a file without a tab, as they need
+   * its id and text. Both come from the backend, and no tab opens.
+   */
+  @Test
+  fun aFileIsReadWithoutATab() {
+    val path = "/home/demo/Main.java"
+    val read = mutableListOf<ClientSession.BackendFile?>()
+    var present = true
+    fakeBackend.backend { protocol ->
+      protocol.answerFileOpen(protocol.addSolution(1, "/home/demo").projectId, path, 7, 1, 11)
+      protocol.vfsModel.getContent.set { _ ->
+        if (present) "class A {\r\n}".encodeToByteArray() else ByteArray(0)
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.client { session.readFile(path, read::add) }
+    fakeBackend.settle()
+    assertEquals("class A {\n}", read.single()?.text)
+    assertEquals(RdFileIdNew(7, 7, 0), read.single()?.id)
+    assertEquals(emptyList(), session.state.value.editors)
+    present = false
+    fakeBackend.client { session.readFile(path, read::add) }
+    fakeBackend.settle()
+    assertEquals(2, read.size)
+    assertNull(read.last())
   }
 }

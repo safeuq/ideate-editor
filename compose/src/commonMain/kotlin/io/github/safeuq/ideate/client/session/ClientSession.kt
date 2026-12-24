@@ -2251,32 +2251,22 @@ class ClientSession(
     findKernel?.openInFindWindow(query, newTab) ?: log("No project; no Find window")
   }
 
+  /** [row]'s file for the popup's preview, as [filePreview]. */
+  suspend fun findPreview(row: FindInFilesRow): EditorFile? = filePreview(findResultPath(row))
+
   /**
-   * [row]'s file for the popup's preview: the open editor's, else its text from the backend, with
-   * the syntax colours made here; null when it can't be read or is too large. No editor opens.
+   * The file at [path] for a preview: the open editor's, else its text from the backend, with the
+   * syntax colours made here; null when it can't be read or is too large. No editor opens.
    */
-  suspend fun findPreview(row: FindInFilesRow): EditorFile? {
-    val path = findResultPath(row)
+  suspend fun filePreview(path: String): EditorFile? {
     mutableState.value.editors
       .firstOrNull { it.path == path && it.editable }
       ?.let {
         return it
       }
-    val read = CompletableDeferred<ByteArray?>()
-    onRdOr({ read.complete(null) }) {
-      val files = vfs ?: return@onRdOr read.complete(null).let {}
-      files.findFile.start(lifetime, findFileParams(path, tabUrls[path])).result.advise(lifetime) {
-        val found = runCatching { it.unwrap() }.getOrNull()
-        val length = found?.properties?.length
-        if (length == null || length > MAX_PREVIEW_BYTES) read.complete(null)
-        else
-          files.getContent.start(lifetime, found.id).result.advise(lifetime) { content ->
-            read.complete(runCatching { content.unwrap() }.getOrNull())
-          }
-      }
-    }
-    // shortcut: always UTF-8; ask for the file's encoding if other ones matter.
-    val text = documentText((withTimeoutOrNull(PREVIEW_MS) { read.await() } ?: return null))
+    val read = CompletableDeferred<BackendFile?>()
+    onRdOr({ read.complete(null) }) { readFile(path, read::complete) }
+    val text = (withTimeoutOrNull(PREVIEW_MS) { read.await() } ?: return null).text
     val scheme = mutableState.value.scheme ?: return null
     return EditorFile(
       path,
@@ -2284,6 +2274,35 @@ class ClientSession(
       syntaxColours(path, text).map { it.toHighlight(scheme) },
       indentGuides = emptyList(),
     )
+  }
+
+  internal class BackendFile(val id: RdFileId, val text: String)
+
+  /**
+   * The file at [path], which needs no tab, to [onRead]; null when it can't be read or is too large
+   * (`ThinClientVirtualFileManager`: `findFile`, then `getContent`).
+   *
+   * shortcut: the text as saved. JetBrains Client then binds the document
+   * (`FrontendTextControlHost. bindEditor`), which brings changes the backend hasn't saved; do that
+   * if they matter here.
+   */
+  internal fun readFile(path: String, onRead: (BackendFile?) -> Unit) {
+    val files = vfs ?: return onRead(null)
+    // A breakpoint in a jar has the file's URL as its path.
+    val url = tabUrls[path] ?: path.takeIf { "://" in it }
+    files.findFile.start(lifetime, findFileParams(path, url)).result.advise(lifetime) {
+      val found = runCatching { it.unwrap() }.getOrNull()
+      val length = found?.properties?.length
+      if (length == null || length > MAX_PREVIEW_BYTES) onRead(null)
+      else
+        files.getContent.start(lifetime, found.id).result.advise(lifetime) { content ->
+          val bytes = runCatching { content.unwrap() }.getOrNull()
+          // The backend only logs a file it can't read, and answers no bytes.
+          if (bytes == null || (bytes.isEmpty() && length > 0)) onRead(null)
+          // shortcut: always UTF-8; ask for the file's encoding if other ones matter.
+          else onRead(BackendFile(found.id, documentText(bytes)))
+        }
+    }
   }
 
   /** The Directory scope's first folder: the selected file's, else the project's. */
@@ -4037,7 +4056,14 @@ class ClientSession(
    */
   fun openExpressionEditor(key: String, field: ExpressionField, onShown: (String) -> Unit) = onRd {
     val path = mutableState.value.breakpoints[key]?.path ?: return@onRd log("No breakpoint $key")
-    whenTextIsThere(path) { text -> openExpressionEditor(key, field, text, onShown) }
+    val tabFileId = compositeIds[path]?.fileId
+    if (tabFileId != null)
+      whenTextIsThere(path) { text -> openExpressionEditor(key, field, tabFileId, text, onShown) }
+    else
+      readFile(path) { file ->
+        if (file == null) log("Can't read $path; no expression editor")
+        else openExpressionEditor(key, field, file.id, file.text, onShown)
+      }
   }
 
   /** Actions for a file whose text the backend hasn't sent yet, by its path. */
@@ -4061,13 +4087,14 @@ class ClientSession(
   private fun openExpressionEditor(
     key: String,
     field: ExpressionField,
+    file: RdFileId,
     text: String,
     onShown: (String) -> Unit,
   ) {
     val breakpoint = mutableState.value.breakpoints[key] ?: return log("No breakpoint $key")
     val kernel = findKernel ?: return log("No project kernel; no expression editor")
     val fileId =
-      compositeIds[breakpoint.path]?.fileId as? RdFileIdNew
+      file as? RdFileIdNew
         ?: return log("No backend file id for ${breakpoint.path}; no expression editor")
     val frontendDocumentId = FleetRpc.newUid()
     val args =

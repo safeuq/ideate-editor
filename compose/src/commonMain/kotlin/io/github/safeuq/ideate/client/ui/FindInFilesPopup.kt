@@ -321,9 +321,14 @@ internal fun FindInFilesPopup(
   val previewFits = previewHeight >= FindLooks.lowestPreview
   val selectedRow = rows.getOrNull(selected)
   var preview by remember { mutableStateOf<EditorFile?>(null) }
+  var previewUnavailable by remember { mutableStateOf(false) }
   LaunchedEffect(selectedRow, previewFits) {
+    previewUnavailable = false
     if (selectedRow == null || !previewFits) preview = null
-    else preview = session.findPreview(selectedRow)
+    else {
+      preview = session.findPreview(selectedRow)
+      previewUnavailable = preview == null
+    }
   }
   fun submit() {
     if (replace) replaceSelected() else rows.getOrNull(selected)?.let(::choose)
@@ -472,7 +477,13 @@ internal fun FindInFilesPopup(
         Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
         // Until the next file is here, the match isn't marked in the last one's text.
         val file = preview?.takeIf { it.path == session.findResultPath(selectedRow) }
-        FindInFilesPreview(file, selectedRow, scheme, Modifier.height(previewHeight))
+        FindInFilesPreview(
+          file,
+          selectedRow,
+          scheme,
+          Modifier.height(previewHeight),
+          previewUnavailable,
+        )
       }
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
       notReplaced?.let {

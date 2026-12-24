@@ -70,6 +70,8 @@ class BreakpointsDialogTest {
   private val moved = mutableListOf<Pair<List<String>, String?>>()
   private val described = mutableListOf<Pair<String, String>>()
   private var defaultGroup: String? = "unset"
+  private val previews = mutableListOf<String>()
+  private var readable = true
   private var closed = 0
   private var state by
     mutableStateOf(
@@ -121,6 +123,10 @@ class BreakpointsDialogTest {
               show = {},
               close = { closed++ },
             ),
+            filePreview = {
+              previews += it
+              EditorFile(it, "one\ntwo", emptyList(), emptyList()).takeIf { readable }
+            },
           ) { _, _, _ ->
             null
           }
@@ -312,6 +318,14 @@ class BreakpointsDialogTest {
     assertEquals("mine", defaultGroup)
   }
 
+  private val scheme =
+    EditorScheme(
+      "Test",
+      listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+      listOf(emptyMap()),
+      emptyMap(),
+    )
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/538
    *
@@ -325,19 +339,54 @@ class BreakpointsDialogTest {
     state =
       state.copy(
         breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")),
-        scheme =
-          EditorScheme(
-            "Test",
-            listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
-            listOf(emptyMap()),
-            emptyMap(),
-          ),
+        scheme = scheme,
         editors = listOf(EditorFile("/Main.java", "one\ntwo", emptyList(), emptyList())),
       )
     showDialog {
       onNodeWithTag("breakpointSource").assertExists()
       onNodeWithText("always").performClick()
       waitForIdle()
+      onNodeWithTag("breakpointSource").assertDoesNotExist()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/596
+   *
+   * A breakpoint whose file has no tab showed no source: only the open tabs' text was used. Now the
+   * file is read; a breakpoint without a line has none to read.
+   */
+  @Test
+  fun theSourceShowsForAFileWithoutATab() {
+    state =
+      state.copy(
+        breakpointsDialog = state.breakpointsDialog.copy(initial = key("always")),
+        scheme = scheme,
+      )
+    showDialog {
+      assertEquals(emptyList(), previews)
+      onNodeWithText("first").performClick()
+      waitForIdle()
+      onNodeWithTag("breakpointSource").assertExists()
+      assertEquals(listOf("/Main.java"), previews)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/596
+   *
+   * A file that can't be read says so, instead of an empty source.
+   */
+  @Test
+  fun aFileThatCannotBeReadSaysSo() {
+    readable = false
+    state =
+      state.copy(
+        breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")),
+        scheme = scheme,
+      )
+    showDialog {
+      onNodeWithText("This file can't be shown").assertExists()
       onNodeWithTag("breakpointSource").assertDoesNotExist()
     }
   }

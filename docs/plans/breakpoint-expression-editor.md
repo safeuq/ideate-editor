@@ -510,3 +510,12 @@ Measured on JetBrains Client 263.7307.200, "Disable until hitting" in the Breakp
 | Text | at 32 beside an icon, at 16 in "<None>" |
 
 The 2 above and below the recent expressions were measured before (issue 606). The threads' list was not measured: its insets follow from the renderer.
+
+## Addendum 2026-12-24 15:26 IST: a file without a tab (issue 596)
+
+JetBrains Client opens no tab for it. `DetailViewImpl.navigateInPreviewEditor` takes `FileDocumentManager.getDocument(file)`, and `ThinClientVirtualFileManager` reads the text with `VfsModel.findFile` and `getContent(fileId)`. Find in Files' preview did the same in Ideate, so both now use `ClientSession.readFile`. The Breakpoints dialog shows the source with it, and `openExpressionEditor` gets the file id and text that `XBreakpointApi.createDocument` needs.
+
+- **A file the backend can't read:** `BackendVirtualFileSystemHost` only logs it and answers no bytes. No bytes for a file with a length counts as unreadable: both previews say "This file can't be shown", and the expression fields stay plain.
+- **Unsaved changes:** `getContent` gives the saved text. JetBrains Client then binds the preview's document (`FrontendTextControlHost.bindEditor`, `ThinClientEditorBindingPolicy`), which brings the backend's unsaved text. Ideate doesn't, so in such a file the shown line can be off until it is saved.
+- **Limits:** 2,500,000 bytes, 10 s, UTF-8, colours for Java and Kotlin, as in Find in Files.
+- **Checked on the desktop, 15:30 IST:** `Main.java` without a tab. The dialog showed its line 7, "Evaluate and log" offered the local variable `total`, and `tot` got red as an error. An unreadable file was only checked with a test.

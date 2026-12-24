@@ -862,6 +862,7 @@ internal fun IProtocol.answerFileOpen(
   path: String,
   backendId: Int,
   index: Int,
+  length: Long = 0,
 ): RdFileEditorCompositeId {
   val fileId = RdFileIdNew(backendId, backendId, 0)
   val compositeId = RdFileEditorCompositeId(fileId, "c", index, projectId)
@@ -874,7 +875,7 @@ internal fun IProtocol.answerFileOpen(
       true,
       0,
       0,
-      0,
+      length,
       null,
       true,
       fileType,
