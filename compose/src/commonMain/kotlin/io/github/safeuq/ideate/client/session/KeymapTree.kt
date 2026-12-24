@@ -161,11 +161,16 @@ private const val MAIN_MENU = "MainMenu"
 internal const val BUILD_SYSTEMS_GROUP = "ExternalSystem.Actions"
 private const val OTHER_GROUP = "Other.KeymapGroup"
 
-/** `ActionsTreeUtil.getName`: the text without its mnemonic, else the id. */
+/**
+ * `ActionsTreeUtil.getName`: the text without its mnemonic, else the id. The backend names some
+ * editor actions without registering them, as they are the client's own (EditorPageDown): their
+ * text comes from the bundle, by the key `ActionManagerImpl` gives it.
+ */
 private fun textOf(id: String, actions: Map<String, ActionBaseModel>): String =
   actions[id]
     ?.let { ActionMenus.label(it.presentation) }
     .orEmpty()
+    .ifBlank { IdeateBundle.messageOrNull("action.$id.text").orEmpty() }
     .ifBlank {
       when (id) {
         // The backend doesn't register these two; ExternalSystem.ExpandAll borrows from them.

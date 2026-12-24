@@ -491,3 +491,9 @@ so the dialog, Find Shortcut's mouse area and the dispatcher come together.
 ## Addendum (2026-12-24, 11:26 IST): no raw ids at the end of a menu (issue `#553`)
 
 Ideate lists some of JetBrains Client's actions that it can't run (`FRONTEND_ONLY_CLIENT_ACTIONS`), for the Actions tab. The Keymap page left them out of its actions, but not out of the menus' extra rows, so File ended with rows like `ideate.frontendOnly:File//Power Save Mode`: an action without a registered text shows its id, as in the client. The menus' extra rows are now only the actions Ideate runs.
+
+## Addendum (2026-12-24, 11:57 IST): names for the client's own editor actions (issue `#553`)
+
+Under Editor Actions 30 rows showed their id, e.g. `EditorPageDown`. The backend names these actions as members of the group but doesn't register them, because JetBrains Client runs them itself, so no text comes with them. Their texts are now in `IdeateBundle` with the keys of `ActionsBundle` (`action.EditorPageDown.text=Page Down`), and the tree looks there before it shows an id. The menus leave such actions out, as before (e.g. Column Selection Mode in Edit, the font size ones in View).
+
+Seen on a phone held upright: the page has the whole width there (`#537`), so "Reload All from Disk" stands whole beside Ctrl Alt Y.

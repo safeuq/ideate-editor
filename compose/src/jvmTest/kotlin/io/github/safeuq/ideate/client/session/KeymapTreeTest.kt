@@ -99,7 +99,7 @@ class KeymapTreeTest {
         "Zoom" to children("ZoomIn"),
         "Appearance" to children("Font"),
         "GenerateGroup" to children("GenerateGetter"),
-        "EditorActions" to children("EditorUp", "EditorDown"),
+        "EditorActions" to children("EditorUp", "EditorDown", "EditorPageDown", "NoName"),
         "ExternalSystem.Actions" to children("Sync", "Borrower"),
       ),
       registered,
@@ -115,7 +115,7 @@ class KeymapTreeTest {
    * The groups in the client's order. Editor actions by id; a menu's nameless group gives its rows
    * to the menu with its first separator, none is last or doubled; an action in two menus is in
    * both; Other has its groups by name, then by text every action that is nowhere else, without
-   * Generate's.
+   * Generate's. Page Down is only named by its group: its text is Ideate's (issue 553).
    */
   @Test
   fun `the tree has createMainGroup's groups and order`() {
@@ -123,7 +123,9 @@ class KeymapTreeTest {
       """
       Editor Actions:
         Down (EditorDown)
+        Page Down (EditorPageDown)
         Up (EditorUp)
+        NoName (NoName)
       Main Menu:
         Edit:
           Paste (${'$'}Paste)

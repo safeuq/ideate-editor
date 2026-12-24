@@ -12,6 +12,9 @@ class IdeateBundleTest {
 
   private val call = Regex("IdeateBundle\\.message\\(\\s*\"([^\"]+)\"")
 
+  /** `KeymapTree.textOf` makes these from an action's id. */
+  private val actionText = Regex("""action\.\w+\.text""")
+
   /** A comment line: one starting with two slashes, a star, or slash-star. */
   private val commentLine = Regex("""^\s*(//|/?\*)""")
 
@@ -64,7 +67,11 @@ class IdeateBundleTest {
     val inBundle = keysInBundle()
     assertTrue(inCode.isNotEmpty(), "no IdeateBundle.message calls found under $root")
     assertEquals(emptySet(), inCode - inBundle, "keys used in code but missing from the bundle")
-    assertEquals(emptySet(), inBundle - inCode, "keys in the bundle that no code uses")
+    assertEquals(
+      emptySet(),
+      (inBundle - inCode).filterNotTo(HashSet(), actionText::matches),
+      "keys in the bundle that no code uses",
+    )
   }
 
   /**

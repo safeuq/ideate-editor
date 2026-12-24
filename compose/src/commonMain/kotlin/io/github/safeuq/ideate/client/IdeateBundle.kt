@@ -28,4 +28,7 @@ object IdeateBundle {
       }
     return if (params.isEmpty()) pattern else MessageFormat.format(pattern, *params)
   }
+
+  /** `AbstractBundle.messageOrNull`: null when the file has no [key]. */
+  fun messageOrNull(key: String): String? = if (bundle.containsKey(key)) message(key) else null
 }
