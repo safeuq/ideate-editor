@@ -21,7 +21,9 @@ internal fun markdownBlocks(
   val flavour = GFMFlavourDescriptor()
   val tree = MarkdownParser(flavour).buildMarkdownTreeFromString(text)
   val html = HtmlGenerator(text, tree, flavour).generateHtml()
-  return documentationBlocks(html, imageText) { projectFile(it, file, project) }
+  return documentationBlocks(html, imageText, hasWebArrows = false) {
+    projectFile(it, file, project)
+  }
 }
 
 /**

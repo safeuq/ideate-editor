@@ -2719,6 +2719,18 @@ class ClientSession(
     }
   }
 
+  private fun readPicture(path: String, onRead: (PictureFile) -> Unit) =
+    readBytes(path) { found, bytes ->
+      val length = found?.properties?.length ?: 0
+      onRead(
+        when {
+          bytes != null -> PictureFile.Loaded(bytes)
+          length > MAX_PREVIEW_BYTES -> PictureFile.TooLarge(length)
+          else -> PictureFile.Unreadable
+        },
+      )
+    }
+
   /** Who waits for the text of a document [readShownFile] added. */
   private val previewTexts = mutableMapOf<RdDocumentId, (String?) -> Unit>()
 
@@ -7908,14 +7920,7 @@ class ClientSession(
       if (selectedEditorId == editor.id) selectedEditorId = null
       mutableState.update { it.withoutEditor(path).copy(pictures = it.pictures - path) }
     }
-    readBytes(path) { found, bytes ->
-      val length = found?.properties?.length ?: 0
-      val picture =
-        when {
-          bytes != null -> PictureFile.Loaded(bytes)
-          length > MAX_PREVIEW_BYTES -> PictureFile.TooLarge(length)
-          else -> PictureFile.Unreadable
-        }
+    readPicture(path) { picture ->
       mutableState.update {
         if (path in it.pictures) it.copy(pictures = it.pictures + (path to picture)) else it
       }

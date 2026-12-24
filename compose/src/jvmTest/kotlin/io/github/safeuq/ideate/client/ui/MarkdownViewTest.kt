@@ -1,0 +1,145 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.PictureFile
+import io.github.safeuq.ideate.client.session.TextStyle
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** What a Markdown preview shows, loads and opens. */
+@OptIn(ExperimentalTestApi::class)
+class MarkdownViewTest {
+  private val read = mutableListOf<String>()
+  private val opened = mutableListOf<String>()
+  private val browsed = mutableListOf<String>()
+
+  private fun ComposeUiTest.show(text: String, picture: PictureFile = PictureFile.Unreadable) {
+    val files =
+      PreviewFiles(
+        "/work/demo",
+        { path, onRead ->
+          read += path
+          onRead(picture)
+        },
+        opened::add,
+      )
+    val browser =
+      object : UriHandler {
+        override fun openUri(uri: String) {
+          browsed += uri
+        }
+      }
+    setContent {
+      CompositionLocalProvider(
+        LocalUriHandler provides browser,
+        LocalPictureDecoder provides
+          PictureDecoder { data ->
+            check(data.size == 1) { "broken" }
+            DecodedPicture(ImageBitmap(40, 20), 40, 20, "PNG")
+          },
+      ) {
+        MarkdownView(text, "/work/demo/docs/notes.md", SCHEME, files)
+      }
+    }
+  }
+
+  /** The Markdown is read and the pictures are decoded off the UI thread. */
+  private fun ComposeUiTest.shown(node: SemanticsMatcher): SemanticsNodeInteraction {
+    waitUntil(timeoutMillis = 5_000) { onAllNodes(node).fetchSemanticsNodes().isNotEmpty() }
+    return onNode(node)
+  }
+
+  private fun ComposeUiTest.shownText(text: String) = shown(hasText(text))
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * Links open http(s) in the browser and the project's files in Ideate; any other does nothing.
+   */
+  @Test
+  fun linksOpenOnlyTheWebAndTheProject() = runComposeUiTest {
+    show(
+      "[web](https://example.org/a)\n\n[file](../src/Main.java)\n\n" +
+        "[outside](../../secret.txt)\n\n[other](file:///etc/hosts)\n",
+    )
+    for (link in listOf("web", "file", "outside", "other")) shownText(link).performFirstLinkClick()
+    assertEquals(listOf("https://example.org/a"), browsed)
+    assertEquals(listOf("/work/demo/src/Main.java"), opened)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * A picture of the project shows in its own size; one from the web isn't asked for.
+   */
+  @Test
+  fun aPictureOfTheProjectShows() = runComposeUiTest {
+    show("![logo](logo.png)\n\n![web](https://example.org/b.png)\n", loaded(1))
+    val bounds = shown(hasContentDescription("logo")).getUnclippedBoundsInRoot()
+    assertEquals(40f to 20f, bounds.width.value to bounds.height.value)
+    shownText("web").assertExists()
+    assertEquals(listOf("/work/demo/docs/logo.png"), read)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * A picture that can't be decoded shows its text.
+   */
+  @Test
+  fun aBrokenPictureShowsItsText() = runComposeUiTest {
+    show("![logo](logo.png)\n", loaded(2))
+    shownText("logo").assertExists()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * A heading's letters are 2.2 times the text's, also after the runs' own looks.
+   */
+  @Test
+  fun aHeadingIsLarger() = runComposeUiTest {
+    show("# Title\n\ntext\n")
+    assertEquals(2.2f, letterSize("Title") / letterSize("text"), 0.01f)
+  }
+
+  private fun ComposeUiTest.letterSize(text: String): Float {
+    val layouts = mutableListOf<TextLayoutResult>()
+    shownText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+      it(layouts)
+    }
+    val input = layouts.single().layoutInput
+    val run = input.text.spanStyles.map { it.item.fontSize }.lastOrNull { it.isSp }
+    return (run ?: input.style.fontSize).value
+  }
+
+  private fun loaded(size: Int) = PictureFile.Loaded(ByteArray(size))
+
+  private companion object {
+    val SCHEME =
+      EditorScheme(
+        "Test",
+        listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFFFFFFF, background = 0xFF000000))),
+        listOf(mapOf("CARET_COLOR" to 0xFFFF0000)),
+        emptyMap(),
+      )
+  }
+}

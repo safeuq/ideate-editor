@@ -73,9 +73,11 @@ internal data class DocLook(
 internal fun documentationBlocks(
   html: String,
   imageText: String,
+  /** An arrow behind a link to the web. */
+  hasWebArrows: Boolean = true,
   /** The file of a picture that may be loaded, by its `src`; null for any other. */
   picturePath: (String) -> String? = { null },
-): List<DocBlock> = DocumentationReader(imageText, picturePath).read(parse(html))
+): List<DocBlock> = DocumentationReader(imageText, hasWebArrows, picturePath).read(parse(html))
 
 /** How long the page's text is, which decides the popup's width (`getPreferredContentWidth`). */
 internal fun List<DocBlock>.textLength(): Int = sumOf { block ->
@@ -168,6 +170,7 @@ private fun parse(html: String): Node {
 
 private class DocumentationReader(
   private val imageText: String,
+  private val hasWebArrows: Boolean,
   private val picturePath: (String) -> String?,
 ) {
   fun read(root: Node): List<DocBlock> {
@@ -337,7 +340,7 @@ private class DocumentationReader(
       else -> {
         val inner = lookIn(child, look)
         child.children.forEach { addRuns(it, inner, isPre || child.tag == "pre", runs) }
-        val isWebLink = child.tag == "a" && inner.link?.startsWith("http") == true
+        val isWebLink = hasWebArrows && child.tag == "a" && inner.link?.startsWith("http") == true
         if (isWebLink && runs.lastOrNull()?.iconPath != EXTERNAL_LINK)
           runs += DocRun("", inner, EXTERNAL_LINK)
       }

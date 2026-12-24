@@ -71,7 +71,9 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
@@ -310,7 +312,7 @@ private fun MoreButton(
 }
 
 /** The page's texts: colours and fonts, read once for all blocks. */
-private data class DocumentationText(
+internal data class DocumentationText(
   val label: TextStyle,
   val signature: TextStyle,
   /** In the text and in blocks, in the editor's text colour. */
@@ -321,22 +323,32 @@ private data class DocumentationText(
   val block: Color,
   val blockBorder: Color,
   val openLink: (String) -> Unit,
+  val underlinesLinks: Boolean = false,
+  /** In place of the page's own. */
+  val styles: Map<TextKind, TextStyle> = emptyMap(),
 ) {
+  fun inColor(color: Color) =
+    copy(
+      label = label.copy(color = color),
+      styles = styles.mapValues { it.value.copy(color = color) },
+    )
+
   fun style(kind: TextKind): TextStyle =
-    when (kind) {
-      TextKind.DEFINITION -> signature.withLine(CODE_LINE)
-      TextKind.SECTION_TITLE -> label.copy(color = grey).withLine(TEXT_LINE)
-      TextKind.EDGE,
-      TextKind.PARAGRAPH,
-      TextKind.BARE -> label.withLine(TEXT_LINE)
-      // `h1` is 8 larger than the text, … `h6` 1.
-      TextKind.HEADING_1 -> heading(8)
-      TextKind.HEADING_2 -> heading(6)
-      TextKind.HEADING_3 -> heading(4)
-      TextKind.HEADING_4 -> heading(3)
-      TextKind.HEADING_5 -> heading(2)
-      TextKind.HEADING_6 -> heading(1)
-    }
+    styles[kind]
+      ?: when (kind) {
+        TextKind.DEFINITION -> signature.withLine(CODE_LINE)
+        TextKind.SECTION_TITLE -> label.copy(color = grey).withLine(TEXT_LINE)
+        TextKind.EDGE,
+        TextKind.PARAGRAPH,
+        TextKind.BARE -> label.withLine(TEXT_LINE)
+        // `h1` is 8 larger than the text, … `h6` 1.
+        TextKind.HEADING_1 -> heading(8)
+        TextKind.HEADING_2 -> heading(6)
+        TextKind.HEADING_3 -> heading(4)
+        TextKind.HEADING_4 -> heading(3)
+        TextKind.HEADING_5 -> heading(2)
+        TextKind.HEADING_6 -> heading(1)
+      }
 
   private fun heading(larger: Int) =
     label.copy(fontSize = (uiFontSize + larger).sp, fontWeight = FontWeight.Bold)
@@ -349,7 +361,7 @@ private fun TextStyle.withLine(height: Int) =
   )
 
 @Composable
-private fun documentationText(
+internal fun documentationText(
   scheme: EditorScheme?,
   openLink: (String) -> Unit,
 ): DocumentationText {
@@ -460,13 +472,18 @@ private fun Modifier.spaceOf(kind: TextKind) =
  * share the width by what they would take on one line.
  */
 @Composable
-private fun TableView(table: DocBlock.Table, look: DocumentationText, side: Dp) {
+internal fun TableView(
+  table: DocBlock.Table,
+  look: DocumentationText,
+  side: Dp,
+  cell: @Composable (List<DocBlock>) -> Unit = { Blocks(it, look, side = 0.dp) },
+) {
   val columns = table.rows.maxOf { it.size }
   Layout(
     {
       for (row in table.rows) {
         for (column in 0 until columns) {
-          Column { Blocks(row.getOrNull(column).orEmpty(), look, side = 0.dp) }
+          Column { cell(row.getOrNull(column).orEmpty()) }
         }
       }
     },
@@ -512,7 +529,7 @@ private fun TableView(table: DocBlock.Table, look: DocumentationText, side: Dp) 
 private val codeShape = RoundedCornerShape(5.dp)
 
 @Composable
-private fun TextView(block: DocBlock.Text, look: DocumentationText, modifier: Modifier) {
+internal fun TextView(block: DocBlock.Text, look: DocumentationText, modifier: Modifier) {
   // `inlineCodeParentSelectors`: a box behind code in the text, not in the signature.
   val hasBoxes = block.kind != TextKind.DEFINITION && block.kind != TextKind.EDGE
   val text = remember(block, look) { annotated(block, look, hasBoxes) }
@@ -609,7 +626,7 @@ private fun spanStyle(run: DocLook, look: DocumentationText, isSmaller: Boolean)
     fontStyle = if (run.isItalic) FontStyle.Italic else null,
     fontFamily = if (run.isCode) look.code.fontFamily else null,
     // `getMonospaceFontSizeCorrection`: 96 % in the text, 100 % in the signature.
-    fontSize = if (run.isCode && isSmaller) look.code.fontSize * CODE_SCALE else look.code.fontSize,
+    fontSize = if (run.isCode && isSmaller) CODE_SCALE.em else TextUnit.Unspecified,
     baselineShift =
       when (run.shift) {
         1 -> BaselineShift.Superscript
@@ -619,7 +636,9 @@ private fun spanStyle(run: DocLook, look: DocumentationText, isSmaller: Boolean)
     textDecoration =
       TextDecoration.combine(
         listOfNotNull(
-          TextDecoration.Underline.takeIf { run.isUnderlined },
+          TextDecoration.Underline.takeIf {
+            run.isUnderlined || (look.underlinesLinks && run.link != null)
+          },
           TextDecoration.LineThrough.takeIf { run.isStruck },
         ),
       ),
