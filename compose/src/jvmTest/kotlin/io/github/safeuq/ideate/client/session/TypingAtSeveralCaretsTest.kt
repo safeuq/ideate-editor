@@ -374,6 +374,35 @@ class TypingAtSeveralCaretsTest {
     assertEquals(3, session.primary.id.number)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/610
+   *
+   * A rectangle's carets: the ones there are first, then new ones, the last line's the primary.
+   * From the bottom up that is the topmost. A letter takes the place of the whole rectangle.
+   */
+  @Test
+  fun aRectangleGetsCarets() {
+    open("abcd\nefgh\nijkl", caret(1, 0))
+    session.placeCarets(listOf(CaretPlace(13, 11), CaretPlace(8, 6), CaretPlace(3, 1)))
+    assertEquals(listOf(3, 8, 13), session.carets.map { it.offset })
+    assertEquals(listOf(1, 6, 11), session.carets.map { it.selectionStart })
+    assertEquals(listOf(3L, 2L, 1L), session.carets.map { it.id.number })
+    assertEquals(3, session.primary.id.number)
+    session.type('x')
+    assertEquals("axd\nexh\nixl", session.text)
+    session.placeCarets(listOf(CaretPlace(0)))
+    assertEquals(listOf(caret(1, 0)), session.carets)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/610 — the first 1000 lines get one. */
+  @Test
+  fun aRectangleHasAtMostAThousandCarets() {
+    open("ab\n".repeat(1200), caret(1, 0))
+    session.placeCarets(List(1200) { CaretPlace(it * 3 + 1, it * 3) })
+    assertEquals(1000, session.carets.size)
+    assertEquals(999 * 3 + 1, session.primary.offset)
+  }
+
   private companion object {
     val CURSORS =
       """

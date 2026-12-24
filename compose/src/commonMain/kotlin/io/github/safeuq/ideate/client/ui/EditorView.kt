@@ -84,8 +84,10 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
@@ -126,6 +128,7 @@ import io.github.safeuq.ideate.client.session.BreakpointHoverType
 import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.BreakpointSpot
 import io.github.safeuq.ideate.client.session.Breakpoints
+import io.github.safeuq.ideate.client.session.CaretPlace
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.ChangeMarkers
 import io.github.safeuq.ideate.client.session.DocumentLines
@@ -154,6 +157,7 @@ import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.LineBreakpointTypes
 import io.github.safeuq.ideate.client.session.LineNumeration
+import io.github.safeuq.ideate.client.session.LinePlace
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.ParameterInfoState
@@ -165,6 +169,7 @@ import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.session.Whitespaces
+import io.github.safeuq.ideate.client.session.blockSelection
 import io.github.safeuq.ideate.client.session.copiedRanges
 import io.github.safeuq.ideate.client.session.copiedText
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -178,6 +183,7 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.MouseStroke
 import io.github.safeuq.ideate.client.ui.terminal.MODIFIER_KEYS
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -492,6 +498,8 @@ class EditorActions(
    * A caret for each range, with it selected (ClientSession.selectRanges); null as [moveCarets].
    */
   val selectRanges: ((List<IntRange>) -> Unit)? = null,
+  /** The carets of a rectangle (ClientSession.placeCarets); null as [moveCarets]. */
+  val placeCarets: ((List<CaretPlace>) -> Unit)? = null,
   /**
    * A click on a hint ([InlineHint]) of this highlighter id at this point in window dp: the action
    * of a node of its tree, or null for the hint's menu.
@@ -2555,6 +2563,39 @@ fun EditorView(
 
   fun offsetAt(position: Offset): Int = placeAt(position).offset
 
+  /** The columns of a whole document line, without hints and wraps. */
+  fun lineColumns(line: Int): RowColumns =
+    RowColumns.of(currentLines.text(line), metrics.charWidth, measurer, textStyle)
+
+  fun linePlaceOf(offset: Int): LinePlace {
+    val line = currentLines.lineOf(offset)
+    val x = lineColumns(line).x(offset - currentLines.starts[line])
+    return LinePlace(line, (x / metrics.charWidth).roundToInt())
+  }
+
+  /**
+   * The line and column under [position], also past the line's end (`EditorImpl.getTargetPosition`
+   * without `trimToLineWidth`).
+   */
+  fun linePlaceAt(position: Offset): LinePlace {
+    val caret = placeAt(position)
+    val place = linePlaceOf(caret.offset)
+    val row = currentVisual.visualRowOf(caret.offset, caret.beforeWrap)
+    // The room behind a row that goes on in the next one is no place of its own.
+    if (caret.offset != currentVisual.row(row).end || caret.beforeWrap) return place
+    val past = columnAt(row, position.x).roundToInt() - currentVisual.row(row).length
+    return place.copy(column = place.column + maxOf(0, past))
+  }
+
+  /** The carets of the rectangle between [start] and [end]. */
+  fun rectangle(start: LinePlace, end: LinePlace): List<CaretPlace> {
+    val lines = currentLines
+    return blockSelection(start, end) { line, column ->
+      val inLine = lineColumns(line).at(column * metrics.charWidth).roundToInt()
+      minOf(lines.starts[line] + inLine, lines.end(line))
+    }
+  }
+
   /**
    * A left click on a hint (`DefaultInlayInteractionHandler.handleLeftClick`): opens or closes the
    * list there, or with ⌘ (Ctrl) runs the action. True when it ran one.
@@ -2587,10 +2628,63 @@ fun EditorView(
       focusRequester.requestFocus()
       return true
     }
+    val placeCarets = actions.placeCarets
+    if (
+      "EditorCreateRectangularSelection" in KeymapShortcuts.mouseActionIds(stroke) &&
+        placeCarets != null
+    ) {
+      sentMoves.clear()
+      placeCarets(rectangle(linePlaceOf(currentFile.carets.first().anchor), linePlaceAt(position)))
+      focusRequester.requestFocus()
+      return true
+    }
     if (KeymapDispatcher.mouseActionIds(stroke).isEmpty()) return false
     focusRequester.requestFocus()
     moveTo(place, anchor = null)
     return KeymapDispatcher.dispatch(stroke, mouseContext)
+  }
+
+  /**
+   * The drags of the keymap that make several carets (`EditorImpl.processMouseDragged`, its
+   * multiCaretSelection): a rectangle, one more rectangle beside the carets there are, or one more
+   * caret with its selection. The result is called for each move with the keys held then, which can
+   * change during the drag; false when they are for none of these.
+   */
+  fun caretsDrag(down: Offset): (position: Offset, modifiers: Int) -> Boolean {
+    val placeCarets = actions.placeCarets
+    val button = mousePresses.stroke?.button
+    if (placeCarets == null || button == null || down.x < metrics.gutterWidth) {
+      return { _, _ -> false }
+    }
+    fun idsWith(modifiers: Int) = KeymapShortcuts.mouseActionIds(MouseStroke(button, modifiers, 1))
+    fun adds(ids: Collection<String>) =
+      "EditorAddOrRemoveCaret" in ids || "EditorAddRectangularSelectionOnMouseDrag" in ids
+    val pressed = linePlaceAt(down)
+    val pressedOffset = offsetAt(down)
+    val before =
+      if (adds(idsWith(checkNotNull(mousePresses.stroke).modifiers)))
+        currentFile.carets.map { CaretPlace(it.offset, it.anchor) }
+      else emptyList()
+    var last = pressed
+    return { position, modifiers ->
+      val ids = idsWith(modifiers)
+      val replaces = "EditorCreateRectangularSelectionOnMouseDrag" in ids
+      val target = linePlaceAt(position)
+      // A drag after the press on a caret, which takes that one away, is ignored.
+      val ignored = !replaces && before.any { it.offset == pressedOffset }
+      if ((replaces || adds(ids)) && !ignored && target != last) {
+        if (last == pressed) focusRequester.requestFocus()
+        sentMoves.clear()
+        placeCarets(
+          before +
+            if (replaces || "EditorAddRectangularSelectionOnMouseDrag" in ids)
+              rectangle(pressed, target)
+            else listOf(CaretPlace(offsetAt(position), pressedOffset)),
+        )
+      }
+      last = target
+      replaces || adds(ids)
+    }
   }
 
   /**
@@ -3346,10 +3440,20 @@ fun EditorView(
                 // moved
                 // the caret to where a scroll started.
                 awaitEachGesture {
-                  val down = awaitFirstDown()
+                  // Not awaitFirstDown, which has no middle button.
+                  var down: PointerInputChange
+                  do down = awaitPointerEvent().changes.first() while (!down.changedToDown())
                   if (down.type != PointerType.Mouse) return@awaitEachGesture
                   val modifiers = currentEvent.keyboardModifiers
                   val primaryButton = currentEvent.buttons.isPrimaryPressed
+                  val selectCarets = caretsDrag(down.position)
+                  if (!primaryButton) {
+                    drag(down.id) { change ->
+                      val held = modifiersOf(currentEvent.keyboardModifiers)
+                      if (selectCarets(change.position, held)) change.consume()
+                    }
+                    return@awaitEachGesture
+                  }
                   if (overLineNumbers(down.position)) {
                     // A click on a line number selects the line, a drag line by line, ⇧-click
                     // from the selection's anchor line (EditorImpl, LINE_NUMBERS_AREA).
@@ -3398,7 +3502,10 @@ fun EditorView(
                     if (modifiers.isOnlyShift) selectionAnchor() else offsetAt(down.position)
                   drag(down.id) { change ->
                     change.consume()
-                    moveTo(placeAt(change.position), dragAnchor)
+                    val held = modifiersOf(currentEvent.keyboardModifiers)
+                    if (!selectCarets(change.position, held)) {
+                      moveTo(placeAt(change.position), dragAnchor)
+                    }
                   }
                 }
               },

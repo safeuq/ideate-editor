@@ -1929,6 +1929,12 @@ class ClientSession(
     selectedEditSession()?.selectRanges(ranges)
   }
 
+  /** A rectangle selected with the mouse ([EditSession.placeCarets]). */
+  fun placeCarets(places: List<CaretPlace>) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.placeCarets(places)
+  }
+
   /** Cut at several carets ([EditSession.cut]); the copy came before. */
   fun cut() = onRd {
     completion?.cancel()

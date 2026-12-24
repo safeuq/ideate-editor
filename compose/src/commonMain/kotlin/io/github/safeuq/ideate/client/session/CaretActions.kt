@@ -120,16 +120,30 @@ internal class CaretActions {
     newest: Long,
   ): List<EditorCaret> {
     if (ranges.isEmpty() || ranges.size > MAX_CARETS) return carets
-    val ids = carets.map { it.id }.sortedBy { it.number }
+    val ids = ids(carets, newest)
     return ranges.mapIndexed { index, range ->
       val end = range.last + 1
       EditorCaret(
-        ids.getOrNull(index) ?: RdCaretId(true, newest + index - ids.size + 1),
+        ids(index),
         if (shift == null) end else minOf(range.first + shift, end),
         range.first,
         end,
       )
     }
+  }
+
+  /** The carets at [places], the last one the primary: `CaretModelImpl.setCaretsAndSelections`. */
+  fun placing(places: List<CaretPlace>, carets: List<EditorCaret>, newest: Long) =
+    ids(carets, newest).let { ids ->
+      places.take(MAX_CARETS).mapIndexed { index, (offset, anchor) ->
+        EditorCaret(ids(index), offset, minOf(offset, anchor), maxOf(offset, anchor))
+      }
+    }
+
+  /** The ids of [carets], oldest first, then new ones. */
+  private fun ids(carets: List<EditorCaret>, newest: Long): (index: Int) -> RdCaretId {
+    val ids = carets.map { it.id }.sortedBy { it.number }
+    return { ids.getOrNull(it) ?: RdCaretId(true, newest + it - ids.size + 1) }
   }
 
   private val EditorCaret.hasSelection

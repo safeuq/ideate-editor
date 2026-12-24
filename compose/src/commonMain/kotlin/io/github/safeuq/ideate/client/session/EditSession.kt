@@ -705,6 +705,14 @@ class EditSession(
       setCarets(caretActions.selecting(inText, null, carets, newestNumber))
     }
 
+  /** A caret at each of [places], the last one the primary, instead of those there are. */
+  fun placeCarets(places: List<CaretPlace>) =
+    perform(atEveryCaret = true) {
+      setCarets(
+        caretActions.placing(places, carets, newestNumber).map { it.within(text.length) },
+      )
+    }
+
   private fun setCarets(changed: List<EditorCaret>, newPrimary: EditorCaret? = null) {
     val (after, kept) = mergedCarets(changed, (newPrimary ?: changed.maxBy { it.id.number }).id)
     if (after != carets) sendCaretChange(after, kept)

@@ -139,3 +139,31 @@ Not traced: a typed letter, because the scratch client gets no key presses, and 
 - The view doesn't scroll to the last match, which is the primary caret; with Scroll to Results During Typing off it shows the next match (`EditorSearchSession.selectAllOccurrences`).
 - **Checked against the backend**: `int` found six times, `long` typed over all of them, the saved file was right, and one Undo took back all six with their selections.
 - Left for later: issue 610 (column selection and rectangles) and issue 622 (the message over 1000 carets, whole-word search after Find Next).
+
+## Addendum (2026-12-24, 12:27 IST): rectangles with the mouse (issue `#610`, first part)
+
+**The gestures** are the keymap's, `$default`; a Mac swaps Ctrl and ⌘ in them (`MacOSDefaultKeymap`):
+
+| Mouse | Mac | Action | Result |
+|---|---|---|---|
+| Alt-drag, middle-button drag | ⌥-drag | `EditorCreateRectangularSelectionOnMouseDrag` | a rectangle instead of the carets |
+| Ctrl Alt Shift-drag | ⌥⇧⌘-drag | `EditorAddRectangularSelectionOnMouseDrag` | one more rectangle |
+| Alt Shift-drag | ⌥⇧-drag | `EditorAddOrRemoveCaret` | one more caret with an ordinary selection |
+| Alt Shift middle click | ⌥⇧ middle click | `EditorCreateRectangularSelection` | from the first caret's other selection end to the click |
+
+The keys count at every move (`EditorImpl.processMouseDragged`): ⌥ pressed during a drag makes the selection a rectangle.
+
+**Looked at in JetBrains Client** (own scratch client, drags posted by the inspector):
+
+- Columns 8 to 21 over lines of 40, 12, 40, 2 and 40 characters: four carets. The line of 12 has 8 to 12 selected, the line of 2 has no caret.
+- Pressed far behind the end of the line of 2: the rectangle starts at that column, and that line has no caret.
+- A tab counts for the columns it is drawn over.
+- Wrapped lines (`.md`): the columns are those of the whole line. A drag from row 2 of one paragraph to row 3 of the next selects columns 45 to 95 of both, over the rows' ends. Behind a wrapped row's end it is the next row's start.
+
+**In Ideate**: `blockSelection` is `EditorModificationUtil.calcBlockSelectionState` without column mode, `EditSession.placeCarets` is `CaretModelImpl.setCaretsAndSelections` (carets that exist are used first, the last place becomes the primary, only the first 1000 are kept).
+
+**Time per typed letter** in `EditSession`: 2 to 3 ms at 300 carets, about 12 ms at 1000. In the app 20 letters typed at once at 1000 carets were on the screen, and with the backend, within about 4 seconds.
+
+**Column Selection Mode, traced for the second part**: every line gets a caret. In a line that ends before the rectangle, JetBrains Client sends the caret as the line's end with the missing columns in `virtualDelta` (line of 2, column 20: offset 97, `virtualDelta` 18) and its selection as empty at the line's end, `virtualDelta` 0. The backend leaves both as they are. The selection behind the line's end is only painted by the client. The status bar shows "Column".
+
+Not done yet: Column Selection Mode, painting behind a line's end, pasting lines over a rectangle, the message above 1000 carets (`#622`).
