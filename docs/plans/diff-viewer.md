@@ -759,3 +759,18 @@ Commit 6fd6b50c sent the theme's editor scheme to the backend, and it is taken o
 | without it | High contrast | High contrast |
 
 `EditorColorsManagerImpl.getState` saves the current scheme's name, and `addNewTempEditorColorScheme` makes the client's scheme the current one. After a restart no scheme has that name, so `loadState` falls back to the default and the user's choice is gone. The dark edges in a light theme are back until there is a way that changes nothing on the backend.
+
+## Addendum 2026-12-24 15:04 IST: issues 665 to 668, the diff by touch
+
+| Touch | Before | Now |
+|---|---|---|
+| a sideways swipe in a side with a long line | the page beside the editor came in | the side scrolls, and the other side with it (`SyncScrollSupport.TwosideSyncScrollSupport`) |
+| a tap on the arrow of a toolbar too narrow for its buttons | nothing to see | the hidden buttons' popup, and its buttons work |
+| F7 on a hardware keyboard right after a diff was opened by touch | nothing until a tap in a side | goes to the next change |
+| a tap in a side | the soft keyboard | no keyboard, as the sides are read-only here |
+
+- 666: `ActionToolbarImpl.showAutoPopup` opens the popup when the mouse moves over the arrow. A tap sent a move, which opened it, and then the press, which closed it. A finger's tap now ends with one more move before it leaves. The popup is a panel the backend paints (`PopupLux`). Ideate only drew it; it now passes the pointer on and tells the backend the panel's place, so a button's tooltip stands under the button.
+- A popup the backend placed itself no longer goes under the popup before it.
+- When a side becomes editable (issue 649), the last two rows need another look.
+
+Looked at on a tablet: all four rows, both sides scrolled from either side, a tap and a swipe beside the popup and beside a menu. A long press on a button in the popup also presses it, as in every panel the backend paints. Left for issue 686: the popup shows only some of the hidden buttons, and it stays open when the mouse leaves it.
