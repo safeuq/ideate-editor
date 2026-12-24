@@ -3245,6 +3245,9 @@ fun EditorView(
         val caretRowShown = kind != EditorKind.EMBEDDED
         // Whether the rows show the caret's row at all.
         val caretInRows = !readOnly || kind == EditorKind.PREVIEW || kind == EditorKind.DIFF_SIDE
+        // DiffUtil turns the diff editors' caret row off.
+        fun hasCaretBand(row: Int) =
+          caretRowShown && kind != EditorKind.DIFF_SIDE && caretInRows && row == caretRow
         // By line, for the wrapped lines in the view: one long line can have 20,000 highlights, too
         // many for each of its rows to go through.
         val highlightsOfRows =
@@ -3279,15 +3282,7 @@ fun EditorView(
                       height = metrics.lineHeight,
                       highlights = rowHighlights(item.index),
                       caretRowColor =
-                        // DiffUtil turns the diff editors' caret row off.
-                        if (
-                          caretRowShown &&
-                            kind != EditorKind.DIFF_SIDE &&
-                            caretInRows &&
-                            item.index == caretRow
-                        )
-                          scheme.color("CARET_ROW_COLOR")
-                        else null,
+                        if (hasCaretBand(item.index)) scheme.color("CARET_ROW_COLOR") else null,
                       // None for a disabled breakpoint or one that does not suspend.
                       breakpointColor =
                         executionStyle?.background?.takeIf {
@@ -3932,6 +3927,7 @@ fun EditorView(
               // own settings.
               whitespaces = editorShown.whitespaces,
               caretRowShown = caretRowShown,
+              hasCaretBand = hasCaretBand(row),
               isCaretLine = caretInRows && caretLine in visualRow.firstLine..visualRow.lastLine,
               caretColumns =
                 if (!readOnly && focus.focused && !focus.focusInChild && focus.caretOn)
@@ -4725,6 +4721,8 @@ private fun EditorLine(
    * as `EditorTextField` sets `setCaretRowShown(false)`.
    */
   caretRowShown: Boolean = true,
+  /** The caret row's band is behind this row. */
+  hasCaretBand: Boolean = false,
   /** False in a console: no line number, no gutter icon. */
   showGutter: Boolean,
   /** False when "Show line numbers" is off ([editorShown]): no numbers are drawn. */
@@ -4960,6 +4958,8 @@ private fun EditorLine(
         fun drawBackgrounds(layers: IntRange) {
           for (highlight in highlights) {
             if (highlight.wholeLines || highlight.layer !in layers) continue
+            // IterationState.setAttributesFrom: the caret row covers the layers below its own.
+            if (hasCaretBand && highlight.layer < CARET_ROW_LAYER) continue
             val background = highlight.style.background ?: continue
             val from = column(highlight.start)
             val to = column(highlight.end)
@@ -5407,6 +5407,9 @@ internal fun styledLine(
   }
   return builder.toAnnotatedString()
 }
+
+/** `HighlighterLayer.CARET_ROW` */
+private const val CARET_ROW_LAYER = 2000
 
 /** `HighlighterLayer.SELECTION` */
 private const val SELECTION_LAYER = 6000
