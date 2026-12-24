@@ -26,8 +26,10 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.LxDefaultCursor
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxKeyEvent
 import com.jetbrains.rd.ide.model.LxMouseEvent
@@ -40,6 +42,7 @@ import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.awt.Cursor
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,7 +77,8 @@ class LuxPaneFocusTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/554
    *
    * A click on a text field of a Settings page: the backend then reports the field's caret. The
-   * pane keeps the focus, so the soft keyboard opens and typed keys reach the backend.
+   * pane keeps the focus, so the soft keyboard opens and typed keys reach the backend. Only a tap
+   * on a text opens it: a tap on the line numbers sets the caret too (issue 782).
    */
   @Test
   fun aPaneKeepsTheFocusWhenItsTextFieldGetsTheCaret() {
@@ -105,13 +109,26 @@ class LuxPaneFocusTest {
         }
       },
     ) {
-      onNode(isRoot()).performMouseInput { click(center) }
-      waitForIdle()
+      fun tap(cursor: Int) {
+        panel.cursor = LxDefaultCursor(cursor)
+        onNode(isRoot()).performTouchInput { click(Offset(150f, 100f)) }
+        mainClock.advanceTimeBy(300)
+        waitForIdle()
+      }
+      tap(Cursor.TEXT_CURSOR)
       assertEquals(false, keyboardOpen, "no text field yet")
 
       panel.caret = LxRect(12, 40, 1, 18)
       waitForIdle()
       assertTrue(keyboardOpen, "the keyboard opens for the text field")
+      tap(Cursor.DEFAULT_CURSOR)
+      assertEquals(
+        false,
+        keyboardOpen,
+        "closed with Back, it stays closed on a tap beside the text",
+      )
+      tap(Cursor.TEXT_CURSOR)
+      assertTrue(keyboardOpen, "a tap on the text opens it again")
       onNode(isRoot()).performKeyInput { pressKey(Key.A) }
       assertTrue(sent.any { it is LxKeyEvent }, "keys reach the backend")
 

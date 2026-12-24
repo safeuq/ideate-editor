@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
@@ -18,6 +19,7 @@ import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxMouseEventType
 import com.jetbrains.rd.ide.model.LxMouseWheelEvent
+import com.jetbrains.rd.ide.model.LxRoundRectShape
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.testing.showUi
 import java.awt.Cursor
@@ -36,16 +38,17 @@ class LuxFingerDragTest {
     up()
   }
 
-  private fun fingerDrag(cursor: LxCursor?, dragScrolls: Boolean = false, stepMillis: Long = 100) {
+  private fun fingerDrag(cursor: LxCursor?, stepMillis: Long = 100, thumb: Rect? = null) {
     val dialog = LuxDialog(1, true, false, false, "Merge", 300, 200)
     dialog.cursor = cursor
+    if (thumb != null)
+      dialog.handles.filled(LxRoundRectShape(0.0, 0.0, 7.0, 90.0, 7.0, 7.0), thumb, null, 0.5f)
     showUi(
       300,
       200,
       {
         Box(
-          Modifier.size(300.dp, 200.dp)
-            .luxPointer(dialog, 1f, { sent += it }, focus = null, dragScrolls = dragScrolls),
+          Modifier.size(300.dp, 200.dp).luxPointer(dialog, 1f, { sent += it }, focus = null),
         )
       },
     ) {
@@ -101,11 +104,12 @@ class LuxFingerDragTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/698
    *
-   * A tool window's list has the plain pointer.
+   * A list and the line numbers have the plain pointer. In a dialog a drag there selected lines
+   * (issue 780).
    */
   @Test
-  fun aFingerScrollsEverythingInAPane() {
-    fingerDrag(LxDefaultCursor(Cursor.DEFAULT_CURSOR), dragScrolls = true)
+  fun aFingerScrollsAListAndLineNumbers() {
+    fingerDrag(LxDefaultCursor(Cursor.DEFAULT_CURSOR))
     assertScrolled()
   }
 
@@ -168,6 +172,7 @@ class LuxFingerDragTest {
   private val realDrag =
     listOf(
       "Pressed 100,100",
+      "Dragged -5,-10",
       "Dragged -10,-20",
       "Dragged -15,-30",
       "Dragged -20,-40",
@@ -181,7 +186,7 @@ class LuxFingerDragTest {
    */
   @Test
   fun aFingerDragsAThumb() {
-    fingerDrag(LxDefaultCursor(Cursor.DEFAULT_CURSOR))
+    fingerDrag(LxDefaultCursor(Cursor.DEFAULT_CURSOR), thumb = Rect(97f, 60f, 104f, 150f))
     assertEquals(realDrag, buttons())
     assertEquals(emptyList(), wheels())
   }
@@ -192,24 +197,9 @@ class LuxFingerDragTest {
    * A splitter shows its own pointer, so its drag starts at once.
    */
   @Test
-  fun aFingerDragsADividerAlsoInAPane() {
-    fingerDrag(LxDefaultCursor(Cursor.E_RESIZE_CURSOR), dragScrolls = true)
-    assertEquals(
-      listOf("Pressed 100,100") + "Dragged -5,-10" + realDrag.drop(1),
-      buttons(),
-      "no wait: the pointer's shape says it",
-    )
-  }
-
-  /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/698
-   *
-   * The backend has not said yet what is under the finger.
-   */
-  @Test
-  fun aFlickTooShortToTellDoesNothing() {
-    fingerDrag(null, stepMillis = 10)
-    assertEquals(emptyList(), buttons())
+  fun aFingerDragsADivider() {
+    fingerDrag(LxDefaultCursor(Cursor.E_RESIZE_CURSOR))
+    assertEquals(realDrag, buttons())
     assertEquals(emptyList(), wheels())
   }
 

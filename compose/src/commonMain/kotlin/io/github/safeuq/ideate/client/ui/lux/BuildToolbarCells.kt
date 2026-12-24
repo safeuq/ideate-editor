@@ -206,7 +206,6 @@ internal fun BuildCellView(
         1f,
         send,
         focus = null,
-        dragScrolls = false,
         origin = IntOffset(cell.x, cell.y),
       ),
   ) {

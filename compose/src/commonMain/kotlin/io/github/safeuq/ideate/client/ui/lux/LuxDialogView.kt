@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -137,6 +138,8 @@ import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The backend's open windows: each dialog in its own window, oldest below, and the popups (a
@@ -408,7 +411,9 @@ internal fun rememberLuxFrame(
   val fonts = LocalClientFonts.current
   val fontResolver = LocalFontFamilyResolver.current
   val painter =
-    remember(dialog.id) { LuxPainter(images, fonts, fontResolver, density, dialog.diffBase) }
+    remember(dialog.id) {
+      LuxPainter(images, fonts, fontResolver, density, dialog.diffBase, dialog.handles)
+    }
   val pixelSize =
     IntSize(
       (dialog.width * density.density).roundToInt().coerceAtLeast(1),
@@ -448,10 +453,8 @@ internal fun LuxSurface(
   fit: Float,
   send: (LxEvent) -> Unit,
   softKeyboard: Boolean,
-  /** A pane, not a window: all finger drags scroll, and it doesn't take the focus by itself. */
+  /** A pane, not a window: it doesn't take the focus by itself. */
   pane: Boolean = false,
-  /** Off while Ideate scrolls the pane itself, over the soft keyboard ([LuxPaneView]). */
-  dragScrolls: Boolean = pane,
   /**
    * Called when the surface starts over on an empty bitmap of a new size. The backend then repaints
    * only what moved, so a pane asks it for a whole frame here, as JetBrains Client's
@@ -463,7 +466,7 @@ internal fun LuxSurface(
   val painted = frame.painted
   val bitmap = frame.bitmap
   LuxScale {
-    LuxContent(dialog, bitmap, painted, fit, send, softKeyboard, pane, dragScrolls)
+    LuxContent(dialog, bitmap, painted, fit, send, softKeyboard, pane)
   }
 }
 
@@ -476,19 +479,39 @@ private fun LuxContent(
   send: (LxEvent) -> Unit,
   softKeyboard: Boolean,
   pane: Boolean,
-  dragScrolls: Boolean,
 ) {
   val clipboard = LocalClipboardManager.current
   val keyboard = remember(dialog.id) { LuxKeyboard(send) { clipboard.getText()?.text } }
   val textInput = LocalEditorTextInput.current
   // The soft keyboard only while a text field has the focus: the backend then reports where its
-  // caret is (`inputLocation`), as JetBrains Client turns input methods on and off with it. The
+  // caret is (`inputLocation`), as JetBrains Client turns input methods on and off with it. And
+  // only after a tap on a text (issue 782): a tap on the line numbers sets the caret as well. The
   // canvas stays the same, so it keeps the focus; the keyboard connects when its modifier is added.
-  val wantsKeyboard = softKeyboard && dialog.acceptsText
+  var textTapped by remember(dialog.id) { mutableStateOf(false) }
+  val wantsKeyboard = softKeyboard && dialog.acceptsText && textTapped
+  val scope = rememberCoroutineScope()
+  val keyboardRoom = WindowInsets.ime
+  val screenDensity = LocalDensity.current
   val focus = remember(dialog.id) { FocusRequester() }
   // As LuxFrontendPanel.setFocusable: LuxEventSynchronizer.mousePressed asks for the focus on every
   // press, and Swing gives it to a focusable panel only.
-  Box(Modifier.luxPointer(dialog, fit, send, focus.takeIf { dialog.focusable }, dragScrolls)) {
+  Box(
+    Modifier.luxPointer(
+      dialog,
+      fit,
+      send,
+      focus.takeIf { dialog.focusable },
+      // Back had closed the keyboard: the input session would open it again on any tap.
+      // shortcut: a floating keyboard takes no room, so a tap beside the text closes it.
+      onPress = { if (keyboardRoom.getBottom(screenDensity) == 0) textTapped = false },
+      onTap = { heldMillis ->
+        scope.launch {
+          delay(CURSOR_WAIT_MILLIS - heldMillis)
+          if (dialog.overText) textTapped = true
+        }
+      },
+    ),
+  ) {
     LuxCanvas(
       dialog,
       bitmap,
@@ -513,17 +536,14 @@ internal fun Modifier.luxPointer(
   send: (LxEvent) -> Unit,
   focus: FocusRequester?,
   /**
-   * A finger's drag scrolls whatever is under it, for a panel with nothing around it to pan, e.g.
-   * the welcome project's recent projects list. Off for dialogs: there it scrolls text only, and
-   * drags the rest, e.g. a scroll bar's thumb.
-   */
-  dragScrolls: Boolean = false,
-  /**
    * Where the pointer's top-left corner is in the panel, in backend pixels: a cell cut out of it.
    */
   origin: IntOffset = IntOffset.Zero,
+  onPress: () -> Unit = {},
+  /** A click or tap, with how long the button or finger was down. */
+  onTap: (heldMillis: Long) -> Unit = {},
 ): Modifier =
-  pointerInput(dialog.id, fit, dragScrolls, origin) {
+  pointerInput(dialog.id, fit, origin) {
     val toBackend = 1f / (density * fit)
     var lastPress = 0L
     var lastPressAt = Offset.Zero
@@ -767,17 +787,18 @@ internal fun Modifier.luxPointer(
               } else if (pressHeld) {
                 if ((change.position - downAt).getDistance() > 8 * density) {
                   pressDeadline = null
-                  if (dialog.overText || dragScrolls && !dialog.overDivider) {
+                  // Everything scrolls, as in an app of the device, but what is there to be moved.
+                  if (
+                    dialog.overDivider || Offset(downX.toFloat(), downY.toFloat()) in dialog.handles
+                  ) {
+                    press()
+                    drag()
+                  } else {
                     scrolling = true
                     pressHeld = false
                     scrolledTo = downAt
                     touchScroll(TOUCH_BEGIN, 1)
                     touchScroll(TOUCH_BEGIN, 1, sideways = true)
-                  } else if (
-                    dialog.overDivider || change.uptimeMillis - pressTime >= CURSOR_WAIT_MILLIS
-                  ) {
-                    press()
-                    drag()
                   }
                 }
               } else if (change.pressed) drag() else mouse(LxMouseEventType.Moved, 0, 0)
@@ -815,6 +836,7 @@ internal fun Modifier.luxPointer(
               lastPressAt = change.position
               button = if (event.buttons.isSecondaryPressed) BUTTON3 else BUTTON1
               pressTime = change.uptimeMillis
+              onPress()
               if (touch) {
                 pressHeld = true
                 pressDeadline = change.uptimeMillis + viewConfiguration.longPressTimeoutMillis
@@ -837,7 +859,7 @@ internal fun Modifier.luxPointer(
                 touchScroll(TOUCH_END, 1, sideways = true)
                 mouse(LxMouseEventType.Exited, 0, 0)
               } else if (pressHeld && (change.position - downAt).getDistance() > 8 * density) {
-                // Too short to tell what it was over: nothing rather than a caret or a selection.
+                // It left without a move that tells where to: no caret and no selection.
                 pressHeld = false
                 inside = false
                 mouse(LxMouseEventType.Exited, 0, 0)
@@ -845,8 +867,10 @@ internal fun Modifier.luxPointer(
                 pressDeadline = null
                 if (pressHeld) press()
                 mouse(LxMouseEventType.Released, clicks, 0)
-                if ((change.position - downAt).getDistance() < 8 * density)
+                if ((change.position - downAt).getDistance() < 8 * density) {
                   mouse(LxMouseEventType.Clicked, clicks, 0)
+                  if (button == BUTTON1) onTap(change.uptimeMillis - pressTime)
+                }
                 // The finger leaves, so nothing stays hovered. One move before that: a toolbar with
                 // hidden buttons shows them when the pointer moves over its arrow
                 // (`ActionToolbarImpl.showAutoPopup`), and the press above closed them again. In
@@ -1164,8 +1188,9 @@ private fun downMask(button: Int) = if (button == BUTTON3) BUTTON3_DOWN else BUT
 private const val DOUBLE_CLICK_MILLIS = 500L
 
 /**
- * How long a finger's drag waits to hear what it started on ([LuxDialog.cursor]). shortcut: on a
- * slower connection a drag over text selects it, ask the backend at the press then.
+ * How long after a press the backend has told the pointer's shape ([LuxDialog.cursor]). shortcut:
+ * on a slower connection the shape is still the one of the tap before, so the keyboard may need a
+ * second tap; ask the backend at the press then.
  */
 private const val CURSOR_WAIT_MILLIS = 200L
 
@@ -1335,7 +1360,6 @@ fun LuxPaneView(
             send,
             softKeyboard = true,
             pane = true,
-            dragScrolls = vertical.maxValue == 0,
             onNewBitmap = onRepaint,
           )
           // The controls the client draws itself (spec 7.2), at the bounds the backend laid out.

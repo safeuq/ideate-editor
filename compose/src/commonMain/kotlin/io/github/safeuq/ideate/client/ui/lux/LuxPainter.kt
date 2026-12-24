@@ -115,6 +115,7 @@ class LuxPainter(
   @Suppress("UNUSED_PARAMETER") density: Density,
   /** The panel's own, so a new painter for it goes on from there ([LuxDialog.diffBase]). */
   private val diffBase: LuxDiffBase = LuxDiffBase(),
+  private val handles: LuxHandles = LuxHandles(),
 ) {
   private val textMeasurer =
     TextMeasurer(fontFamilyResolver, Density(1f, 1f), LayoutDirection.Ltr, cacheSize = 64)
@@ -200,7 +201,11 @@ class LuxPainter(
 
   private fun draw(canvas: Canvas, command: LxDrawCommand) {
     when (command) {
-      is LxFillShapeCommand -> canvas.drawPath(pathOf(command.shape), paint(PaintingStyle.Fill))
+      is LxFillShapeCommand -> {
+        val path = pathOf(command.shape)
+        canvas.drawPath(path, paint(PaintingStyle.Fill))
+        noteHandle(command.shape, path)
+      }
       is LxDrawShapeCommand -> canvas.drawPath(pathOf(command.shape), paint(PaintingStyle.Stroke))
       is LxDrawGlyphShapeCommand ->
         canvas.drawPath(pathOf(command.shape), paint(PaintingStyle.Fill))
@@ -214,6 +219,24 @@ class LuxPainter(
       // scroll, which Rename/New/Delete don't.
       else -> skip("command ${command::class.simpleName}")
     }
+  }
+
+  /** Tells [handles] of a filled shape, in the backend's pixels. */
+  private fun noteHandle(shape: LxShape, path: Path) {
+    fun backendPixels(rect: Rect) =
+      Rect(
+        rect.left / luxScreenScale,
+        rect.top / luxScreenScale,
+        rect.right / luxScreenScale,
+        rect.bottom / luxScreenScale,
+      )
+    val color = (state.paint as? LxColorPaint)?.let { colorOf(it.color) }
+    handles.filled(
+      shape,
+      backendPixels(matrixOf(state.transform).map(path.getBounds())),
+      state.clip?.let { backendPixels(pathOf(it).getBounds()) },
+      (color?.alpha ?: 1f) * state.alpha,
+    )
   }
 
   private fun drawText(
@@ -537,4 +560,41 @@ private fun rectOf(x: Double, y: Double, width: Double, height: Double) =
 /** The last image sent with `keepForDiff`: what an `LxDiffImage` patches, one for each panel. */
 class LuxDiffBase {
   internal var image: ImageBitmap? = null
+}
+
+/**
+ * The thumbs of scroll bars and sliders in a panel, known by their painting: the backend tells only
+ * the pointer's shape, a plain arrow over a thumb as over a list, and a finger drags the one and
+ * scrolls the other.
+ * - `ScrollBarPainter.Thumb`: a bar 7 to 14 wide, rounded on a Mac and see-through elsewhere, e.g.
+ *   162 × 7 in the merge window.
+ * - `DarculaSliderUI.paintThumb`: a filled polygon, about 14 × 20.
+ *
+ * shortcut: a control with its own handle, e.g. the color picker's, scrolls; add its shape here.
+ */
+class LuxHandles {
+  private val places = mutableListOf<Rect>()
+
+  operator fun contains(point: Offset): Boolean = places.any { it.contains(point) }
+
+  /** [shape] was filled at [bounds], cut to [clip]; both in the panel, in the backend's pixels. */
+  internal fun filled(shape: LxShape, bounds: Rect, clip: Rect?, alpha: Float) {
+    if (isHandle(shape, bounds, alpha)) {
+      // Swing cuts the painting to the control, which has one thumb: this one replaces it.
+      places.removeAll { clip == null || it.overlaps(clip) }
+      if (alpha > 0f) places += bounds
+    } else if (alpha == 1f)
+      places.removeAll { place ->
+        val repainted = clip?.intersect(place) ?: place
+        !repainted.isEmpty && bounds.intersect(repainted) == repainted
+      }
+  }
+
+  private fun isHandle(shape: LxShape, bounds: Rect, alpha: Float): Boolean {
+    val thickness = bounds.minDimension
+    val length = bounds.maxDimension
+    val bar = shape is LxRoundRectShape || alpha < 1f
+    return bar && thickness in 5f..14f && length >= 1.5f * thickness ||
+      shape is LxPathShape && thickness >= 12f && length <= 24f
+  }
 }
