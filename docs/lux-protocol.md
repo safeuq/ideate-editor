@@ -864,3 +864,27 @@ Checked on a tablet, in IntelliJ's merge window about 413 dp wide:
 Not seen there: the glide after a fast swipe. The swipes were made with `adb`, whose last move came 137 ms before the lift, so the finger counted as standing still; only a test covers it. A divider and a slider weren't tried by finger.
 
 Line numbers and lists show the plain arrow, as a thumb does, so they don't scroll by finger yet (issue 780). The keyboard also opens on a tap on the line numbers (issue 782).
+
+## Addendum (2026-12-25, 00:47 IST): lists and line numbers scroll by finger, the keyboard after a tap on text (issues 780, 782)
+
+A finger's drag in a painted panel scrolls whatever is under it, in dialogs as in tool windows. It
+drags only a divider (the pointer's shape says it) and a painted thumb. The backend has the plain
+arrow over a thumb as over a list or the line numbers, and nothing else in the protocol tells them
+apart, so `LuxHandles` knows thumbs by their painting. Measured in the merge window of Resolve
+Manually, in the backend's pixels:
+
+| painted | shape | size | opacity |
+| --- | --- | --- | --- |
+| scroll bar's thumb (Mac) | `LxRoundRectShape`, filled | 7 × 162, in a bar 14 wide | 140 of 255 |
+| scroll bar's thumb (elsewhere, from `ScrollBarPainter`) | rectangle | up to 14 wide | see-through |
+| slider's thumb (from `DarculaSliderUI.paintThumb`) | `LxPathShape`, filled | about 14 × 20 | opaque |
+| caret, separators | path or rectangle | 1 to 2 wide | opaque |
+
+An opaque fill over the whole visible part of a thumb removes it: its control was painted again. A
+control with a handle of its own, e.g. the color picker's field, now scrolls under a drag; a tap
+still sets it.
+
+The backend reports a caret (`inputLocation`) after a click on the line numbers as well, and for a
+dialog whose first field has the focus from the start. The soft keyboard opens only after a tap where
+the pointer is the text one, which is known up to 200 ms after the press. It also stays closed, once
+closed with Back, on a tap beside the text.
