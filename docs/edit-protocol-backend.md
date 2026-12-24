@@ -535,3 +535,26 @@ Fix: `applyChecked` compares first and calls `changed(null)` after. Test:
 `CaretRestoreOrderTest.aCaretMovedByTheListenerIsNotOutOfStep` (fails on the old order with the
 same message). Checked live with alpha and beta, two saved editors each: no `Out of step` line on
 connect or on the switch.
+
+## Addendum (2026-12-24, 19:15 IST): a replacement the backend's document ignores (issue 616)
+
+`PatchEngineDocumentSynchronizer.applyChange` first changes the document and then takes over the
+client's version. A document that ignored the change without an error would therefore answer with
+the version Ideate expects, and the check after a replacement (issue 603) would not notice it.
+
+Read in the sources of 263.7307.200 (not tried live; documents of closed-source plugins are not
+covered):
+
+| Document | What happens to a change |
+|---|---|
+| a file's (`DocumentImpl`, `DocumentMutatorImpl.replaceString`) | It is applied, or an exception is thrown and the version stays old, which the check notices. Skipped without a word only when the text would stay the same. |
+| a console's (`setCyclicBufferSize`) | Applied, then the oldest text is cut off: the texts can differ. |
+| an injected fragment's (`DocumentWindowImpl`) | Line breaks are dropped in a one-line fragment, and so are parts outside the fragment: the texts can differ. |
+
+So no file's document is known to do this, and Ideate doesn't check for it: that would mean asking
+for the whole text (`getEditorStates`) after every replacement.
+
+If a file's document ever does it, take Ideate's text back to the backend's at once. Otherwise
+`SavedTexts` holds the hash of a text that never was on disk, and after a crash a merge could start
+from that text and leave the ignored part out. A kept copy (issue 722) isn't deleted wrongly: it
+goes only when the file on disk has the text.
