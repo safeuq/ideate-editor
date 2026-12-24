@@ -285,4 +285,4 @@ internal fun DrawScope.drawHint(
 }
 
 /** `HintRenderer.BACKGROUND_ALPHA`. */
-private const val HINT_BACKGROUND_ALPHA = 0.55f
+internal const val HINT_BACKGROUND_ALPHA = 0.55f

@@ -214,12 +214,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val TOOLTIP_DELAY_MS = 500L
 
 /** Where each line starts; line i is text[starts[i] until end(i)], without its line break. */
+internal fun lineStartsOf(text: String): IntArray = buildList {
+  add(0)
+  text.forEachIndexed { index, character -> if (character == '\n') add(index + 1) }
+}
+  .toIntArray()
+
 private class Lines(val text: String) {
-  val starts: IntArray = buildList {
-    add(0)
-    text.forEachIndexed { index, character -> if (character == '\n') add(index + 1) }
-  }
-    .toIntArray()
+  val starts: IntArray = lineStartsOf(text)
   val count
     get() = starts.size
 
@@ -570,6 +572,8 @@ fun EditorView(
    * second one, as IntelliJ's `UnifiedDiffViewer` gutter.
    */
   unifiedLineNumbers: UnifiedLineNumbers? = null,
+  /** A diff side: its collapsed folds are separators, not placeholders. */
+  foldSeparators: FoldSeparators? = null,
   /**
    * Drawn over the text's top right corner, under the find bar (the inspections widget): in
    * IntelliJ it is inside the editor's scroll pane, which starts below `SearchReplaceComponent`.
@@ -626,7 +630,10 @@ fun EditorView(
   // Code folding (row 155 group D): the document's lines as visual rows. The list's items are
   // rows; a collapsed region's lines are one row.
   val folds =
-    if (kind == EditorKind.MAIN_EDITOR || kind == EditorKind.EMBEDDED) file.foldRegions
+    if (
+      kind == EditorKind.MAIN_EDITOR || kind == EditorKind.EMBEDDED || kind == EditorKind.DIFF_SIDE
+    )
+      file.foldRegions
     else emptyList()
   // The rows without soft wraps; an editor that isn't wrapped has only these.
   val unwrapped =
@@ -3444,6 +3451,27 @@ fun EditorView(
                   .ifEmpty { emptyList() }
               }
             val lineGuides = guidesByLine[line].orEmpty()
+            val separated = foldSeparators?.let {
+              visualRow.pieces.firstNotNullOfOrNull { it.region }
+            }
+            if (foldSeparators != null && separated != null) {
+              SeparatorRow(
+                visualRow,
+                separated,
+                foldSeparators,
+                label = { text ->
+                  val style = scheme.style(listOf(listOf("INLINE_PARAMETER_HINT")))
+                  val hint = Highlight(separated.id, separated.start, separated.start, 0, style)
+                  val placed = placedHint(0, hint, InlineHint(text, InlineHint.Kind.PLAIN))
+                  placed.text to placed.background
+                },
+                scheme,
+                metrics.lineHeight,
+                textLeft = { metrics.gutterWidth - scroll.x },
+                gutterWidth = metrics.gutterWidth,
+              )
+              return@items
+            }
             // What belongs to the line, not to its text, is drawn once: on the first row of a
             // wrapped line, or behind the last.
             val startsLine = visualRow.wrap == null

@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import androidx.compose.ui.unit.DpOffset
 import com.jetbrains.rd.ide.model.RdCaretId
+import com.jetbrains.rd.ide.model.TextControlId
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
@@ -398,7 +399,15 @@ data class DiffTab(
   val toolbar: LuxDialog? = null,
   /** A Unified viewer's two number columns (row 96); null for other viewers. */
   val unifiedLineNumbers: UnifiedLineNumbers? = null,
+  /** How the unchanged parts are folded; null until the viewer says it. */
+  val folding: DiffFolding? = null,
 )
+
+/**
+ * A diff viewer's `DiffFoldingSettings`: [contextRange] lines stay shown around a change, e.g. 4
+ * (-1 for no folds); [isExpanded] is what the toolbar's "Collapse Unchanged Fragments" turns off.
+ */
+data class DiffFolding(val contextRange: Int, val isExpanded: Boolean)
 
 /**
  * A changed range of a two-side diff (`DiffRange`), in 0-based lines, end exclusive: left [start1]
@@ -442,7 +451,13 @@ data class UnifiedLineNumbers(val left: List<DiffChange>, val right: List<DiffCh
  * [SessionState.embeddedEditors] under [key], or else the open file at [filePath] (the right side
  * of Compare with Same Repository Version on an open file is that file's own tab).
  */
-data class DiffSide(val title: String, val key: String, val filePath: String? = null)
+data class DiffSide(
+  val title: String,
+  val key: String,
+  val filePath: String? = null,
+  /** The side's text control, for asking the backend about its lines. */
+  val editorId: TextControlId? = null,
+)
 
 /**
  * A scope the backend marks with a `STICKY_LINE_MARKER` highlighter (`StickyLinesModelImpl`), in

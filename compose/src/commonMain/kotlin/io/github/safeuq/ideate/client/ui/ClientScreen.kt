@@ -2007,7 +2007,13 @@ private fun EditorIsland(
           modifier = Modifier.fillMaxWidth().height((42 * luxFactor).dp),
         )
       }
-      DiffPanes(state, diff, scheme, Modifier.fillMaxWidth().weight(1f))
+      DiffPanes(
+        state,
+        diff,
+        scheme,
+        session::diffFoldLabel,
+        Modifier.fillMaxWidth().weight(1f),
+      )
     } else if (selected != null && scheme != null) {
       val actions =
         remember(session) {

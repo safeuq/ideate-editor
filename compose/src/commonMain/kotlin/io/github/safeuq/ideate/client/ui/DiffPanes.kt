@@ -15,8 +15,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -30,15 +32,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.TextControlId
 import io.github.safeuq.ideate.client.session.DiffChange
 import io.github.safeuq.ideate.client.session.DiffMarks
 import io.github.safeuq.ideate.client.session.DiffTab
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
+import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -53,7 +58,14 @@ private val DIVIDER_WIDTH = 24.dp
  * (docs/plans/diff-viewer.md, steps 1 and 3).
  */
 @Composable
-fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier: Modifier) {
+fun DiffPanes(
+  state: SessionState,
+  diff: DiffTab,
+  scheme: EditorScheme,
+  /** What a fold over a side's lines first to last ends in ([ClientSession.diffFoldLabel]). */
+  foldLabel: suspend (editorId: TextControlId, first: Int, last: Int) -> String?,
+  modifier: Modifier,
+) {
   val fonts = LocalClientFonts.current
   diff.notice?.let { notice ->
     BasicText(
@@ -70,13 +82,77 @@ fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier
   val editorTops = remember(sideKeys) { sideKeys.map { mutableFloatStateOf(0f) } }
   // The side the user last touched or scrolled leads; the other follows it.
   var leader by remember(sideKeys) { mutableIntStateOf(0) }
-  if (listStates.size == 2) SyncScroll(listStates, leader, diff.changes)
+  val files =
+    diff.sides.map { side ->
+      state.embeddedEditors[side.key] ?: state.editors.firstOrNull { it.path == side.filePath }
+    }
+  val texts = files.map { it?.text.orEmpty() }
+  val lineStarts = remember(texts) { texts.map(::lineStartsOf) }
+  val blocks =
+    remember(diff.changes, diff.unifiedLineNumbers, diff.folding, lineStarts) {
+      val lineCounts = lineStarts.map { it.size }
+      val unified = diff.unifiedLineNumbers
+      when {
+        // Without every text the folds would be cut at the missing one's end.
+        diff.folding == null || files.any { it == null } -> emptyList()
+        unified != null ->
+          DiffFolds.blocks(
+            DiffFolds.unifiedChanges(unified, lineCounts[0]),
+            lineCounts,
+            diff.folding.contextRange,
+          )
+        // shortcut: a one-side diff has no folds here; IntelliJ gives it none either.
+        listStates.size == 2 ->
+          DiffFolds.blocks(diff.changes, lineCounts, diff.folding.contextRange)
+        else -> emptyList()
+      }
+    }
+  // shortcut: the folds' states go by the place of the unchanged part, so they start again when an
+  // edit adds or removes a change; keep them by lines (FoldingCache) if that is a bother.
+  val foldStates =
+    remember(sideKeys, diff.folding, blocks.map { it.id }) { mutableStateMapOf<Long, Boolean>() }
+  val isExpanded = { id: Long -> foldStates[id] ?: (diff.folding?.isExpanded != false) }
+  var hoveredFold by remember(sideKeys) { mutableStateOf<Long?>(null) }
+  val foldRegions =
+    diff.sides.indices.map { side ->
+      DiffFolds.regions(blocks, side, texts[side], lineStarts[side], isExpanded)
+    }
+  val visuals =
+    remember(texts, foldRegions) {
+      foldRegions.mapIndexed { side, regions ->
+        VisualLines(lineStarts[side], texts[side].length, regions)
+      }
+    }
+  if (listStates.size == 2) SyncScroll(listStates, visuals, leader, diff.changes)
   Row(modifier) {
     diff.sides.forEachIndexed { index, side ->
       if (index == 1 && listStates.size == 2)
-        DiffDivider(listStates, editorTops.map { it.floatValue }, diff.changes, scheme)
-      val file =
-        state.embeddedEditors[side.key] ?: state.editors.firstOrNull { it.path == side.filePath }
+        DiffDivider(
+          listStates,
+          visuals,
+          editorTops.map { it.floatValue },
+          diff.changes,
+          DiffFolds.joined(blocks, isExpanded),
+          hoveredFold,
+          scheme,
+        )
+      val file = files[index]
+      val currentFoldLabel by rememberUpdatedState(foldLabel)
+      val separators =
+        remember(side.key, side.editorId, foldStates) {
+          FoldSeparators(
+            isMirrored = index == 0 && listStates.size == 2,
+            hovered = { hoveredFold },
+            hover = { hoveredFold = it },
+            expand = { foldStates[it] = true },
+            loadLabel = { first, last ->
+              // UnifiedHighlightingTracker's folds have no labels.
+              side.editorId
+                ?.takeIf { listStates.size == 2 }
+                ?.let { currentFoldLabel(it, first, last) }
+            },
+          )
+        }
       Column(
         Modifier.weight(1f).pointerInput(sideKeys, index) {
           awaitPointerEventScope {
@@ -109,6 +185,9 @@ fun DiffPanes(state: SessionState, diff: DiffTab, scheme: EditorScheme, modifier
               editorTops[index].floatValue = it.positionInParent().y
             },
             diff.unifiedLineNumbers,
+            foldRegions[index],
+            separators,
+            setFoldsExpanded = { foldStates += it },
           )
       }
     }
@@ -133,6 +212,9 @@ private fun DiffSideEditor(
   modifier: Modifier,
   /** Set for the Unified viewer's one pane: two number columns. */
   unifiedLineNumbers: UnifiedLineNumbers?,
+  foldRegions: List<FoldRegion>,
+  separators: FoldSeparators,
+  setFoldsExpanded: (Map<Long, Boolean>) -> Unit,
 ) {
   var selection by remember(key, caretToShow) { mutableStateOf(backendCaret to backendCaret) }
   EditorView(
@@ -145,6 +227,7 @@ private fun DiffSideEditor(
       selectionStart = selection.second,
       selectionEnd = selection.first,
       caretToShow = caretToShow,
+      foldRegions = foldRegions,
     ),
     scheme,
     EditorActions(
@@ -155,11 +238,13 @@ private fun DiffSideEditor(
       },
       undo = {},
       redo = {},
+      setFoldsExpanded = setFoldsExpanded,
     ),
     modifier,
     kind = EditorKind.DIFF_SIDE,
     sharedListState = listState,
     unifiedLineNumbers = unifiedLineNumbers,
+    foldSeparators = separators,
   )
 }
 
@@ -170,8 +255,13 @@ private fun DiffSideEditor(
  * drives the leader back.
  */
 @Composable
-private fun SyncScroll(listStates: List<LazyListState>, leader: Int, changes: List<DiffChange>) {
-  LaunchedEffect(listStates, leader, changes) {
+private fun SyncScroll(
+  listStates: List<LazyListState>,
+  visuals: List<VisualLines>,
+  leader: Int,
+  changes: List<DiffChange>,
+) {
+  LaunchedEffect(listStates, visuals, leader, changes) {
     val lead = listStates[leader]
     val follow = listStates[1 - leader]
     val fromLeader = if (leader == 0) changes else changes.map(DiffGeometry::swapped)
@@ -180,13 +270,15 @@ private fun SyncScroll(listStates: List<LazyListState>, leader: Int, changes: Li
         val lineHeight = lead.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return@collect
         if (lineHeight == 0 || follow.layoutInfo.totalItemsCount == 0) return@collect
         val anchor = firstIndex * lineHeight + firstOffset + lead.layoutInfo.viewportSize.height / 3
-        val line = anchor / lineHeight
-        val otherLine = DiffGeometry.transferLine(line, fromLeader)
+        val row = anchor / lineHeight
+        val line = DiffFolds.lineOfRow(visuals[leader], row)
+        val otherRow =
+          DiffFolds.rowOfLine(visuals[1 - leader], DiffGeometry.transferLine(line, fromLeader))
         // The leader's line keeps its height on the other side: its offset into the line, too.
         val otherTop =
           maxOf(
             0,
-            otherLine * lineHeight + (anchor - line * lineHeight) -
+            otherRow * lineHeight + (anchor - row * lineHeight) -
               (anchor - firstIndex * lineHeight - firstOffset),
           )
         follow.scrollToItem(otherTop / lineHeight, otherTop % lineHeight)
@@ -201,8 +293,12 @@ private fun SyncScroll(listStates: List<LazyListState>, leader: Int, changes: Li
 @Composable
 private fun DiffDivider(
   listStates: List<LazyListState>,
+  visuals: List<VisualLines>,
   editorTops: List<Float>,
   changes: List<DiffChange>,
+  /** The separators to join, by their folds' start lines. */
+  separators: List<DiffFolds.Joined>,
+  hoveredFold: Long?,
   scheme: EditorScheme,
 ) {
   Canvas(
@@ -215,7 +311,12 @@ private fun DiffDivider(
     fun y(index: Int, line: Int): Float? {
       val first = listStates[index].layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
       return editorTops[index] +
-        DiffGeometry.lineY(line, first.index, first.offset.toFloat(), first.size.toFloat())
+        DiffGeometry.lineY(
+          DiffFolds.rowOfLine(visuals[index], line),
+          first.index,
+          first.offset.toFloat(),
+          first.size.toFloat(),
+        )
     }
     for (change in changes) {
       val leftTop = y(0, change.start1) ?: return@Canvas
@@ -231,6 +332,13 @@ private fun DiffDivider(
       drawPath(path(shape, close = true), Color(color))
       val middle = DiffGeometry.middleCurve(size.width, leftTop, leftBottom, rightTop, rightBottom)
       drawPath(path(middle, close = false), Color(color), style = Stroke(1.dp.toPx()))
+    }
+    for (separator in separators) {
+      val halfLine = (listStates[0].layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0) / 2f
+      val left = (y(0, separator.left) ?: return@Canvas) + halfLine
+      val right = (y(1, separator.right) ?: return@Canvas) + halfLine
+      if (maxOf(left, right) + halfLine < 0 || minOf(left, right) - halfLine > size.height) continue
+      drawSeparatorConnector(left, right, separator.id == hoveredFold, scheme)
     }
   }
 }

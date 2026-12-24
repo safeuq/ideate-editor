@@ -643,3 +643,29 @@ Measured in JetBrains Client (263.7307.200) with three changed files and another
 - `followOpenRequest` runs for diff editors as well.
 
 ⌘D in the list still runs `Compare.SameVersion`, in a "Diff" tab of its own (see `welcome-theme-keymap.md`).
+
+## Addendum 2026-12-24 11:45 IST: issue 634, Expand All and Collapse All fold the unchanged parts
+
+JetBrains Client (263.7307.200) makes a diff's folds itself; the backend's markup has none. `SideBySideHighlightingTracker.MyFoldingModel` and `UnifiedHighlightingTracker.MyFoldingModel` extend the platform's `FoldingModelSupport` and build the folds from the changed ranges. Ideate does the same in `ui/DiffFolds.kt`.
+
+**What the backend sends**
+
+| Model | Value | Use |
+|---|---|---|
+| `BeSideBySideDiffViewer.foldingSettings`, `BeUnifiedDiffViewer.foldingSettings` | `DiffFoldingSettings(contextRange = 4, isExpandByDefault = true)` | lines left at a change (-1: no folds); the toolbar's "Collapse Unchanged Fragments" sends `isExpandByDefault = false` |
+| `VcsModel.getFoldingDescription(editorId, lineNumber)` | `("ChangedC > method2()", anchorLine)` | the label, asked for the fold's first and last line |
+
+**The folds.** Between two changes there are up to three, inside each other, that leave 4, 8 and 16 lines of context. For a change of line 22 (0-based 21) at the file's start: lines 0–16, 0–12 and 0–4. Every side has its own lines, and all sides fold together. A side with under two lines has none. In a Unified pane the changes are the lines only one file has.
+
+| | JetBrains Client | Ideate |
+|---|---|---|
+| ⌘⇧- and ⌘⇧+ in a pane | all folds, both sides | the same |
+| Click on a separator, or on its gutter | that fold opens on both sides; the next one inside it stays closed | the same |
+| Separator | wave of 16 × 6 over gutter and text, no line number; `DIFF_SEPARATOR_WAVE` (#555555 dark) | the same |
+| Mouse over it | hand, wave 2 thick on both sides | the same |
+| Label | hint box 5 after the text's start; none in Unified | the same |
+| Divider | one line joins the two separators (`drawConnectorLine`) | the same |
+
+Scrolling in step and the divider count rows now, not lines (`DiffFolds.rowOfLine`, `lineOfRow`).
+
+Not done: `FoldingModelSupport` keeps the folds' states by their lines when an edit adds or removes a change; here they start again from the toolbar's setting.

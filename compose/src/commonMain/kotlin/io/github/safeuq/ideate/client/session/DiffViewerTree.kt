@@ -69,6 +69,7 @@ object DiffViewerTree {
         DiffSide(
           titles.getOrNull(index) ?: fallbackTitles[index],
           embeddedEditorKey(id),
+          editorId = id,
         )
       },
       changes =
@@ -82,6 +83,14 @@ object DiffViewerTree {
             state.rightSegments.map { DiffChange(it.start1, it.end1, it.start2, it.end2) },
           )
         },
+      folding =
+        when (viewer) {
+            is BeSideBySideDiffViewer -> viewer.foldingSettings
+            is BeUnifiedDiffViewer -> viewer.foldingSettings
+            else -> null
+          }
+          ?.valueOrNull
+          ?.let { DiffFolding(it.contextRange, it.isExpandByDefault) },
     )
   }
 

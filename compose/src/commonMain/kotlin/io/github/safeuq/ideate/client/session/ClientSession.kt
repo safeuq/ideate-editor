@@ -68,6 +68,8 @@ import com.jetbrains.rd.ide.model.DeclarativeInlayHintEventsModel
 import com.jetbrains.rd.ide.model.DefaultHighlighterModel
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DeferredIconModel
+import com.jetbrains.rd.ide.model.DiffFoldingDescriptionReply
+import com.jetbrains.rd.ide.model.DiffFoldingDescriptionRequest
 import com.jetbrains.rd.ide.model.DiffInnerMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffLineMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffMarkHighlighterModel
@@ -224,6 +226,7 @@ import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.session.terminal.terminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.withTerminals
+import io.github.safeuq.ideate.client.ui.DiffFolds
 import io.github.safeuq.ideate.client.ui.FileReplacement
 import io.github.safeuq.ideate.client.ui.FloatingToolbar
 import io.github.safeuq.ideate.client.ui.IS_MAC
@@ -4381,6 +4384,33 @@ class ClientSession(
     }
 
   /**
+   * What the fold over lines [first] to [last] of a diff side ends in, e.g. "ChangedC > method2()",
+   * as JetBrains Client's `MyfFoldingBuilder.getDescription`: `VcsModel.getFoldingDescription`.
+   */
+  suspend fun diffFoldLabel(editorId: TextControlId, first: Int, last: Int): String? {
+    suspend fun descriptionOf(line: Int): DiffFolds.Description? {
+      val answer = CompletableDeferred<DiffFoldingDescriptionReply?>()
+      onRdOr({ answer.complete(null) }) {
+        val vcs = solution?.vcsModel
+        if (vcs == null) answer.complete(null)
+        else
+          vcs.getFoldingDescription
+            .start(lifetime, DiffFoldingDescriptionRequest(editorId, line))
+            .result
+            .advise(lifetime) { result ->
+              answer.complete(
+                runCatching { result.unwrap() }
+                  .onFailure { log("No fold description for line $line: $it") }
+                  .getOrNull(),
+              )
+            }
+      }
+      return answer.await()?.let { DiffFolds.Description(it.description, it.anchorLine) }
+    }
+    return DiffFolds.label(first, descriptionOf(first), descriptionOf(last))
+  }
+
+  /**
    * Whether each of [actionIds] (the change popup's backend actions) is enabled at the caret, in
    * the popup toolbar's place (ActionPlaces.TOOLBAR), as `LineStatusActionBase.update` decides it.
    */
@@ -6353,9 +6383,11 @@ class ClientSession(
     fun watch(control: BeControl) {
       for (viewer in DiffViewerTree.sideBySideViewers(control)) {
         viewer.mapping.advise(compositeLifetime) { refresh() }
+        viewer.foldingSettings.advise(compositeLifetime) { refresh() }
       }
       // Row 96 logging: what the unified viewer's state holds, for the two-column gutter later.
       for (viewer in DiffViewerTree.unifiedViewers(control)) {
+        viewer.foldingSettings.advise(compositeLifetime) { refresh() }
         viewer.state.advise(compositeLifetime) { state ->
           val unified = state ?: return@advise
           logOnce(
