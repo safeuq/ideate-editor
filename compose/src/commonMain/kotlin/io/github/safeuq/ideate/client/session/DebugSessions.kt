@@ -738,6 +738,47 @@ internal class DebugSessions(
   }
 
   /**
+   * `InlineWatchInplaceEditor.doOKAction`: [expression] takes the place of the edited watch. An
+   * empty one leaves no watch, but one emptied and left ([isLeft]) stays (docs/deviations.md D74).
+   */
+  fun finishInlineWatch(field: InlineWatchField, expression: RecentExpression, isLeft: Boolean) {
+    val isEmpty = expression.text.isBlank()
+    if (isEmpty && isLeft) return
+    field.replaced?.let { old -> changeInlineWatches(field.id) { it - old } }
+    if (!isEmpty) addInlineWatch(field.id, expression, field.place)
+  }
+
+  /**
+   * `XAddToWatchesFromEditorActionHandler.getTextToEvaluate` without a selection: [onAnswer] gets
+   * the expression at [offset] of [document] (a `DocumentId`), whose text is [text]; null for none.
+   */
+  fun expressionAt(
+    id: String,
+    document: JsonElement,
+    text: String,
+    offset: Int,
+    onAnswer: (String?) -> Unit,
+  ) {
+    val frame = pauseOf(id)?.frame ?: return
+    launch {
+      val info =
+        try {
+          apis.evaluator.call("expressionInfoAtOffset", frame, document, offset, true)
+        } catch (failure: Exception) {
+          currentCoroutineContext().ensureActive()
+          log("Debug: no expression at the caret, ${failure::class.simpleName}")
+          null
+        }
+      onAnswer((info as? JsonObject)?.let { expressionText(it, text) }?.ifBlank { null })
+    }
+  }
+
+  /** The expression of [value], else the one of [root], whose popup it is in; null for none. */
+  fun expressionIn(value: DebugValue, root: DebugValue, onAnswer: (RecentExpression?) -> Unit) {
+    launch { onAnswer(expressionOf(value) ?: expressionOf(root)) }
+  }
+
+  /**
    * `XDebuggerWatchesManagerImpl.updateInlines`: the text of [path] has changed. [lineOf] tells
    * where a line is now; null removes the watch.
    */
@@ -1416,6 +1457,21 @@ internal class DebugSessions(
 }
 
 /** `…XDebuggerSessionEvent.SessionPaused` → `SessionPaused`. */
+/**
+ * `XDebuggerEvaluateActionHandler.getExpressionText`: an `ExpressionInfo`'s own text, else what it
+ * covers of the document's [text], e.g. `{"textRange":{"first":8,"second":13},…}`.
+ */
+internal fun expressionText(info: JsonObject, text: String): String? {
+  (info["expressionText"] as? JsonPrimitive)?.contentOrNull?.let {
+    return it
+  }
+  val range = info.getValue("textRange").jsonObject
+  val start = range.getValue("first").jsonPrimitive.int
+  val end = range.getValue("second").jsonPrimitive.int
+  // The backend's text may be a few keys behind.
+  return if (start in 0..end && end <= text.length) text.substring(start, end) else null
+}
+
 internal fun typeOf(message: JsonObject) =
   message["type"]?.jsonPrimitive?.content?.substringAfterLast('.')
 

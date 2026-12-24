@@ -176,6 +176,17 @@ class DebugWatch(
 data class WatchPlace(val path: String, val line: Int)
 
 /**
+ * `InlineWatchInplaceEditor`: the field in an editor's line, for a watch of the debug session [id]
+ * at [place], with [expression] in it at first. The new watch takes the place of [replaced].
+ */
+data class InlineWatchField(
+  val id: String,
+  val place: WatchPlace,
+  val expression: RecentExpression? = null,
+  val replaced: DebugWatch? = null,
+)
+
+/**
  * The editor tabs in JetBrains Client's own files, so Ideate and an installed JetBrains Client
  * share them for the same backend project. A project's folder is `<root>/projects/<sha1 of the
  * project id>` (`ThinClientProjectUtil.createProjectDir`), e.g. `projects/90838c85…ba48`; its

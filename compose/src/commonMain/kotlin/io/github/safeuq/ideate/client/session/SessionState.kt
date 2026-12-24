@@ -592,6 +592,8 @@ data class SessionState(
   val evaluateEditor: String? = null,
   /** The same for the editor in a watch's row ([DebugVariables.editing]). */
   val watchEditor: String? = null,
+  /** The field for an inline watch in its line; its editor is [watchEditor]. */
+  val inlineWatchField: InlineWatchField? = null,
   /** Diff tabs by their [EditorFile.path] in [editors], e.g. `diff:2:RdFileIdInMem(…)`. */
   val diffs: Map<String, DiffTab> = emptyMap(),
   /**

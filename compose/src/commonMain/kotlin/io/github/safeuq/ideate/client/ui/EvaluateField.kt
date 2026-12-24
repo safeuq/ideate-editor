@@ -39,6 +39,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.EditorKey
+import io.github.safeuq.ideate.client.session.InlineWatchField
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.ValueTree
@@ -227,6 +228,40 @@ internal fun WatchField(
   }
 }
 
+/**
+ * `InlineWatchInplaceEditor`: the field in a line of the editor (docs/deviations.md D74). Only
+ * [onFinish] changes the watches, with `isLeft` when the focus went elsewhere: an edited watch
+ * stays as it was with Escape and when the field goes, e.g. as the program stops.
+ */
+@Composable
+internal fun InlineWatchFieldEditor(
+  field: InlineWatchField,
+  state: SessionState,
+  actions: EditorActions,
+  recentExpressions: () -> List<String>,
+  replaceExpression: (key: String, text: String) -> Unit,
+  onShown: () -> Unit,
+  onFinish: (isLeft: Boolean) -> Unit,
+  onClose: () -> Unit,
+  width: Dp,
+) {
+  DisposableEffect(field) {
+    onShown()
+    onDispose(onClose)
+  }
+  WatchField(
+    state,
+    actions,
+    recentExpressions,
+    replaceExpression,
+    width,
+    Modifier,
+    onLeave = { onFinish(true) },
+    onCancel = onClose,
+    onGone = {},
+  )
+}
+
 @Composable
 internal fun EvaluateField(
   state: SessionState,
@@ -301,4 +336,28 @@ internal fun EvaluateField(
       RecentExpressions(list, editor, maxWidth) { recent = null }
     }
   }
+}
+
+/**
+ * The editor's menu with Add to Watches and Add Inline Watch, which the backend leaves out:
+ * `EditorPopupMenuDebug` is the client's, and stands before the run items.
+ */
+internal fun List<MenuEntry>.withWatchItems(onAdd: (inline: Boolean) -> Unit): List<MenuEntry> {
+  val above = indexOfLast {
+    val id = (it as? MenuItem)?.id ?: (it as? SubMenu)?.id
+    id in setOf("RenameElement", "RefactoringMenu", "Generate")
+  }
+  val at = if (above < 0) size else above + 1
+  val items =
+    listOf(
+      MenuSeparator,
+      MenuItem(IdeateBundle.message("debug.watch.add")) { onAdd(false) },
+      MenuItem(
+        IdeateBundle.message("debug.inline.watch.add"),
+        iconPath = "expui/debugger/addToWatch.svg",
+      ) {
+        onAdd(true)
+      },
+    )
+  return take(at) + items + drop(at)
 }

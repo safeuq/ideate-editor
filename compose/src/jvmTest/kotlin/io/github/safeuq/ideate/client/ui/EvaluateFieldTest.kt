@@ -25,11 +25,15 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.DebugWatch
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.InlineWatchField
+import io.github.safeuq.ideate.client.session.RecentExpression
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -240,6 +244,59 @@ class EvaluateFieldTest {
       state = state.copy(watchEditor = null)
       waitForIdle()
       assertEquals(listOf("gone"), ends)
+    }
+  }
+
+  /**
+   * Enter and a click elsewhere finish the edit of an inline watch; with Escape and the field gone
+   * with the program or the connection the old one stays.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun anEditedInlineWatchStaysUnlessTheEditIsFinished() {
+    val place = WatchPlace("/A.java", 1)
+    val edited =
+      InlineWatchField("1", place, replaced = DebugWatch(RecentExpression("a"), place = place))
+    val ends = mutableListOf<String>()
+    val elsewhere = FocusRequester()
+    val state = at("first").copy(evaluateEditor = null, watchEditor = "first")
+    var field by mutableStateOf<InlineWatchField?>(edited)
+    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    showUi(
+      600,
+      300,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.size(9.dp).focusRequester(elsewhere).focusable())
+          field?.let {
+            InlineWatchFieldEditor(
+              it,
+              state,
+              actions,
+              { emptyList() },
+              { _, _ -> },
+              onShown = {},
+              onFinish = { isLeft -> ends += "finished $isLeft" },
+              onClose = { ends += "closed" },
+              300.dp,
+            )
+          }
+        }
+      },
+    ) {
+      waitForIdle()
+      onNodeWithTag("watchField").performKeyInput { pressKey(Key.Escape) }
+      assertEquals(listOf("closed"), ends)
+      elsewhere.requestFocus()
+      waitForIdle()
+      assertEquals(listOf("closed", "finished true"), ends)
+      onNodeWithTag("watchField").performMouseInput { click() }
+      waitForIdle()
+      ends.clear()
+      field = null
+      waitForIdle()
+      assertEquals(listOf("closed"), ends)
     }
   }
 

@@ -1,10 +1,12 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -13,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
@@ -34,6 +37,7 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ExecutionPoint
+import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.InlinePiece
@@ -147,7 +151,7 @@ class InlineValuesTest {
     val file = EditorFile("/A.java", "int a;\nb;\n", emptyList(), emptyList(), editable = true)
     val values = listOf(7, 8).map { InlineValue("a", listOf(InlinePiece("MMMM", false)), it) }
     val links =
-      InlineValueLinks(mapOf(0 to values)) { value, _, close ->
+      InlineValueLinks(mapOf(0 to values)) { value, _, _, close ->
         LaunchedEffect(value) {
           opened += value
           close()
@@ -204,7 +208,7 @@ class InlineValuesTest {
     val file = EditorFile("/A.java", "int a;\nb;\n", emptyList(), emptyList(), editable = true)
     val value = InlineValue("a", listOf(InlinePiece("MMMM", false)), 7, isWatch = true)
     val links =
-      InlineValueLinks(mapOf(0 to listOf(value)), remove = { removed += it }) { row, _, close ->
+      InlineValueLinks(mapOf(0 to listOf(value)), remove = { removed += it }) { row, _, _, close ->
         LaunchedEffect(row) {
           opened += row
           close()
@@ -307,7 +311,7 @@ class InlineValuesTest {
             EditorActions({}, {}, { _, _ -> caret++ }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             inlineValues =
-              rememberInlineValueLinks(file.path, values) { value, _, _ ->
+              rememberInlineValueLinks(file.path, values) { value, _, _, _ ->
                 BasicText("popup $value at $caretNow")
               },
           )
@@ -428,6 +432,181 @@ class InlineValuesTest {
       onNodeWithText("Create renderer").performClick()
       assertEquals(listOf("ac", "row 0", "renderer 0"), asked)
     }
+  }
+
+  /**
+   * A value's popup had no link for an inline watch: it gives the selected row, an inline watch's
+   * own popup edits it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun aPopupAddsAnInlineWatch() {
+    val value = DebugValue(0, null, DebugValue.Place.VALUE, "a", listOf(ValueText("a = 1", PLAIN)))
+    val tree = ValueTree(DebugVariables.ofValue(JsonNull, value)) { _, _ -> }
+    val asked = mutableListOf<String?>()
+    var text by mutableStateOf<FullText?>(null)
+    var isInlineWatch by mutableStateOf(false)
+    showUi(
+      800,
+      600,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val changes =
+            ValueChanges(isInlineWatch = isInlineWatch, inlineWatch = { asked += it?.name })
+          // Another popup: one keeps the form it opened with.
+          key(text) {
+            InlineValuePopup(
+              tree,
+              text?.let { flowOf(it) },
+              scheme,
+              { emptyFlow() },
+              PopupPlacement(IntOffset.Zero, 0),
+              {},
+              changes,
+            )
+          }
+        }
+      },
+    ) {
+      onNodeWithText("Add as Inline Watch").performClick()
+      assertEquals(listOf<String?>("a"), asked)
+      isInlineWatch = true
+      waitForIdle()
+      onNodeWithText("Add as Inline Watch").assertDoesNotExist()
+      onNodeWithText("Edit Watch Expression").performClick()
+      text = FullText("one")
+      waitForIdle()
+      onNodeWithText("Edit Watch Expression").performClick()
+      assertEquals(listOf("a", "a", null), asked)
+    }
+  }
+
+  /**
+   * An inline watch's field is centred on its line: from the caret, else from the text's end, to
+   * the right edge.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun anInlineWatchsFieldIsInItsLine() {
+    val file = EditorFile("/A.java", "int a;\nbb;\n", emptyList(), emptyList(), editable = true)
+    var line by mutableStateOf<Int?>(null)
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file.copy(caret = 4),
+            scheme,
+            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            Modifier.size(400.dp, 200.dp),
+            inlineValues =
+              rememberInlineValueLinks(
+                file.path,
+                emptyMap(),
+                fieldLine = line,
+                field = { width -> Box(Modifier.size(width, 40.dp).testTag("field")) },
+              ) { _, _, _, _ ->
+              },
+          )
+        }
+      },
+    ) {
+      fun field() = onNodeWithTag("field").fetchSemanticsNode().boundsInRoot
+      onNodeWithTag("field").assertDoesNotExist()
+      line = 0
+      waitForIdle()
+      val first = field()
+      line = 1
+      waitForIdle()
+      val second = field()
+      assertEquals(400f, first.right, 1f)
+      assertEquals(40f, first.height, 1f)
+      assertTrue(second.center.y - first.center.y in 10f..30f, "one line further down")
+      assertTrue(second.left < first.left, "at column 3, not at the caret's 4")
+      assertTrue(second.left > 0)
+    }
+  }
+
+  /**
+   * An inline watch's field opens in its line also when that is out of view or folded away.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun aHiddenLineIsShownForItsField() {
+    val text = (0..99).joinToString("\n") { "line $it" }
+    var folds by
+      mutableStateOf(
+        listOf(FoldRegion(1, text.indexOf("line 60"), text.indexOf("line 90"), "...", false)),
+      )
+    var line by mutableStateOf<Int?>(null)
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            EditorFile("/A.java", text, emptyList(), emptyList(), foldRegions = folds),
+            scheme,
+            EditorActions(
+              {},
+              {},
+              { _, _ -> },
+              {},
+              {},
+              setFoldsExpanded = { changes ->
+                folds = folds.map { it.copy(expanded = changes[it.id] ?: it.expanded) }
+              },
+            ),
+            Modifier.size(400.dp, 200.dp),
+            inlineValues =
+              rememberInlineValueLinks(
+                "/A.java",
+                emptyMap(),
+                fieldLine = line,
+                field = { width -> Box(Modifier.size(width, 9.dp).testTag("field")) },
+              ) { _, _, _, _ ->
+              },
+          )
+        }
+      },
+    ) {
+      line = 40
+      waitForIdle()
+      onNodeWithTag("field").assertIsDisplayed()
+      assertEquals(false, folds.single().expanded)
+      line = 70
+      waitForIdle()
+      onNodeWithTag("field").assertIsDisplayed()
+      assertEquals(true, folds.single().expanded)
+      line = 0
+      waitForIdle()
+      onNodeWithTag("field").assertIsDisplayed()
+    }
+  }
+
+  /**
+   * The editor's menu had no watches while a program is paused; they stand above the run items.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun theEditorsMenuAddsWatches() {
+    val asked = mutableListOf<Boolean>()
+    fun labels(vararg ids: String) =
+      ids
+        .map { MenuItem(it, id = it) }
+        .withWatchItems { asked += it }
+        .onEach { if (it is MenuItem && it.id == null) it.onClick() }
+        .filterIsInstance<MenuItem>()
+        .map { it.label }
+    val added = listOf("Add to Watches", "Add Inline Watch")
+    assertEquals(listOf("Generate") + added + "RunClass", labels("Generate", "RunClass"))
+    assertEquals(listOf(false, true), asked)
+    assertEquals(listOf("Find") + added, labels("Find"))
   }
 
   /**

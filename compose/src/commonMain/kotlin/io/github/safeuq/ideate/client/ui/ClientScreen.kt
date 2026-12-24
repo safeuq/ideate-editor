@@ -119,6 +119,7 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.StructureViews
+import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.searchTabOf
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
@@ -2326,7 +2327,14 @@ private fun EditorIsland(
             session::closeReadOnlyHint.takeIf { state.readOnlyHint == selected.path },
           closeNotFoundHint =
             session::closeNotFoundHint.takeIf { state.notFoundHint == selected.path },
-          backendMenu = { contextMenu?.entries },
+          backendMenu = {
+            val entries = contextMenu?.entries
+            if (session.state.value.debug.selectedTab?.paused != true) entries
+            else
+              entries?.withWatchItems { inline ->
+                session.addWatchFromEditor(selected.path, inline)
+              }
+          },
           onStickyShown = { stickyShown = it },
           localClipboardEntries = localClipboardEntries,
           caretPopup =
@@ -3070,12 +3078,31 @@ private fun inlineValues(
   }
   val values =
     remember(variables, isShown) { variables?.takeIf { isShown }?.inlineValues().orEmpty() }
-  val tab = state.debug.selectedTab?.id
+  val tab = state.debug.selectedTab
+  val field =
+    state.inlineWatchField?.takeIf { it.place.path == path && it.id == tab?.id && tab.paused }
   return rememberInlineValueLinks(
     path,
     values,
-    remove = { value -> tab?.let { session.removeWatch(it, value) } },
-  ) { value, position, close ->
-    InlineValuePopup(state, value, session, position, close)
+    remove = { value -> tab?.let { session.removeWatch(it.id, value) } },
+    fieldLine = field?.place?.line,
+    field = { width ->
+      if (field != null) {
+        val finish = { isLeft: Boolean -> session.finishInlineWatch(field, isLeft) }
+        InlineWatchFieldEditor(
+          field,
+          state,
+          remember(session, field) { expressionActions(session) { finish(false) } },
+          session::recentInlineWatches,
+          session::replaceExpression,
+          onShown = { session.showInlineWatchField(field) },
+          onFinish = finish,
+          onClose = { session.closeInlineWatchField(field) },
+          width,
+        )
+      }
+    },
+  ) { value, line, position, close ->
+    InlineValuePopup(state, value, WatchPlace(path, line), session, position, close)
   }
 }

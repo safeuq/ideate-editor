@@ -66,6 +66,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -4269,7 +4270,38 @@ fun EditorView(
             )
           }
         }
-        inlineValues.Popup()
+        // InlineWatchInplaceEditor.getEditorBounds: from the caret to the right edge.
+        inlineValues.Popup(
+          reveal = { line ->
+            val folded = Folding.toExpandForCaret(latest.file.foldRegions, lines.starts[line])
+            if (folded.isNotEmpty()) {
+              actions.setFoldsExpanded(folded)
+              snapshotFlow { latest.visual.isHidden(line) }.first { !it }
+              // The list has the new rows, and has kept its place among them, after a frame.
+              withFrameNanos {}
+            }
+            val shown = listState.layoutInfo.visibleItemsInfo
+            val row = latest.visual.lastRowOfLine(line)
+            // The outer rows can be cut off.
+            if (shown.drop(1).dropLast(1).none { it.index == row })
+              listState.scrollToItem(maxOf(0, row - shown.size / 2))
+          },
+        ) { line ->
+          val row = if (line == caretLine) caretRow else visual.lastRowOfLine(line)
+          val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }
+          val x =
+            if (row == caretRow) caretX(row, caretColumn, caretHintsPassed)
+            else caretX(row, visual.text(row, file.text).length)
+          val leastWidth = with(density) { 200.dp.toPx() }
+          val left =
+            (metrics.gutterWidth + x - scroll.x)
+              .coerceAtMost(viewport.width - leastWidth)
+              .coerceAtLeast(metrics.gutterWidth)
+          item?.let {
+            val bottom = (it.offset + it.size).toFloat()
+            Rect(left, bottom - metrics.lineHeight, viewport.width.toFloat(), bottom)
+          }
+        }
         // A gutter icon's tooltip, right of the icon, its top at the line's top (showToolTip's
         // atRight).
         hover.changePopup?.let { popup ->

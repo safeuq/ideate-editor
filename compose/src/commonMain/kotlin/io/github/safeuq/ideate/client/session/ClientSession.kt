@@ -1205,8 +1205,11 @@ class ClientSession(
     }
   }
 
-  /** The session and the row of the watch whose field shows; rd thread only. */
-  private var watchEditedAt: Triple<String, Int, ValueTree?>? = null
+  /**
+   * What the shown watch field is for: the session, the row and the popup of a row's, or an
+   * [InlineWatchField]; rd thread only.
+   */
+  private var watchEditedAt: Any? = null
 
   /** The field in [row] ([DebugVariables.editing]), of a popup when there is a [tree]. */
   fun showWatchField(id: String, row: Int, tree: ValueTree? = null) = onRd {
@@ -1237,6 +1240,85 @@ class ClientSession(
     caretsToRestore[path] = { text -> text.length to 0 }
     editSessions[documentId]?.let { restoreCaret(path, it) }
   }
+
+  /** The editor of [field], once its line shows it. */
+  fun showInlineWatchField(field: InlineWatchField) = onRd {
+    val pause = mutableState.value.debug.tabs.firstOrNull { it.id == field.id }?.pause
+    val position = pause?.position ?: return@onRd
+    watchEditedAt = field
+    val expression = field.expression?.let(::expressionJson) ?: expressionJson("")
+    openDebugField("an inline watch", field.id, position, expression) { shown ->
+      if (watchEditedAt !== field) return@openDebugField closeExpressionEditor(shown)
+      mutableState.update { it.copy(watchEditor = shown) }
+    }
+  }
+
+  private fun openInlineWatchField(field: InlineWatchField) = mutableState.update {
+    it.copy(inlineWatchField = field)
+  }
+
+  /** Closes [field] and its editor; a watch that was edited stays as it was. */
+  fun closeInlineWatchField(field: InlineWatchField) {
+    mutableState.update {
+      if (it.inlineWatchField === field) it.copy(inlineWatchField = null) else it
+    }
+    onRd { if (watchEditedAt === field) hideWatchField() }
+  }
+
+  /** [DebugSessions.finishInlineWatch] with what [field] has. */
+  fun finishInlineWatch(field: InlineWatchField, isLeft: Boolean) = onRd {
+    if (watchEditedAt !== field) return@onRd
+    val expression = fieldExpression(mutableState.value.watchEditor) ?: return@onRd
+    val text = expression.getValue("expression").jsonPrimitive.content
+    hideWatchField()
+    if (text.isNotBlank()) saveRecentExpression(INLINE_WATCH_HISTORY, text, expression)
+    debugSessions?.finishInlineWatch(field, recentExpression(text, expression), isLeft)
+    closeInlineWatchField(field)
+  }
+
+  fun recentInlineWatches() = recentExpressions(INLINE_WATCH_HISTORY)
+
+  /**
+   * Add to Watches and Add Inline Watch ([inline]) in the menu of the editor at [path]
+   * (`XAddToWatchesFromEditorActionHandler`, `XAddToInlineWatchesFromEditorActionHandler`): the
+   * selected text, else the expression at the caret. Without one, an inline watch gets a field.
+   */
+  fun addWatchFromEditor(path: String, inline: Boolean) = onRd {
+    val current = mutableState.value
+    val id = current.debug.selectedTab?.takeIf { it.paused }?.id ?: return@onRd
+    val file = current.editors.firstOrNull { it.path == path } ?: return@onRd
+    val place = WatchPlace(path, file.text.substring(0, file.caret).count { it == '\n' })
+    fun add(text: String?) {
+      if (inline && text == null) openInlineWatchField(InlineWatchField(id, place))
+      else if (inline) debugSessions?.addInlineWatch(id, RecentExpression(text!!), place)
+      else text?.let { debugSessions?.addWatch(id, RecentExpression(it)) }
+    }
+    if (file.selectionStart != file.selectionEnd)
+      return@onRd add(file.text.substring(file.selectionStart, file.selectionEnd).ifBlank { null })
+    val protocol = luxProtocol ?: return@onRd
+    val documentId =
+      editSessions.keys.firstOrNull { pathOf(it) == path }
+        ?: return@onRd log("No edit session of $path; no watch added")
+    debugSessions?.expressionAt(id, documentIdJson(protocol, documentId), file.text, file.caret) {
+      onRd { add(it) }
+    }
+  }
+
+  /**
+   * Add as Inline Watch in the popup of [root], a value behind the line of [place], for [value] in
+   * it (`XDebuggerTreeInlayPopup.AddInlineWatch`).
+   */
+  fun addAsInlineWatch(id: String, value: DebugValue, root: DebugValue, place: WatchPlace) = onRd {
+    debugSessions?.expressionIn(value, root) {
+      openInlineWatchField(InlineWatchField(id, place, it))
+    }
+  }
+
+  /** Edit Watch Expression in the popup of an inline watch's value. */
+  fun editInlineWatch(id: String, watch: DebugWatch) =
+    openInlineWatchField(
+      InlineWatchField(id, checkNotNull(watch.place), watch.expression, replaced = watch),
+    )
 
   fun hideWatchField() = onRd {
     watchEditedAt = null
@@ -8926,6 +9008,21 @@ private fun dataContextBlob(protocol: IProtocol, projectId: RdProjectId): String
 }
 
 /**
+ * An open document's `DocumentId` JSON as JetBrains Client sends it
+ * (`FrontendDocumentRpcSerializer`): its [id] by rd's polymorphic writer, as base64.
+ */
+private fun documentIdJson(protocol: IProtocol, id: RdDocumentId): JsonObject {
+  val buffer = UnsafeBuffer(ByteArray(64))
+  protocol.serializers.writePolymorphic(
+    SerializationCtx(protocol.serializers, protocol.identity),
+    buffer,
+    id,
+  )
+  val bytes = buffer.getArray().copyOf(buffer.position)
+  return buildJsonObject { put("serializedValue", Base64.getEncoder().encodeToString(bytes)) }
+}
+
+/**
  * The VFS URL of a file the backend named [protocol] and [path], e.g. `jrt` and `/jdk!/java.base/
  * java/lang/String.class` give `jrt:///jdk!/java.base/java/lang/String.class`; null for a local
  * file, which is found by its path.
@@ -9223,6 +9320,9 @@ private const val EVALUATE_HISTORY = "evaluateExpression"
 
 /** The history of the field in a watch's row (`WatchInplaceEditor`). */
 private const val WATCH_HISTORY = "watch"
+
+/** The same for `InlineWatchInplaceEditor`. */
+private const val INLINE_WATCH_HISTORY = "inlineWatch"
 
 /** The history of the field for a new value (`SetValueInplaceEditor`). */
 private const val SET_VALUE_HISTORY = "setValue"

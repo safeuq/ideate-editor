@@ -784,3 +784,24 @@ read and save them, the group and its values, the values behind the lines, then 
 | Longest text | 20 MB (`FileSizeLimit`); colours up to 100,000 characters | the same |
 
 Colours: `JsonSyntaxHighlighterFactory`'s and `XmlHighlighterColors`' keys, found by a small scanner in `MarkupColours.kt`. Escapes and entities have no colour of their own, and formatted JSON and XML can't be folded.
+
+## Addendum 2026-12-24 20:32 IST: inline watches are built (`#582`, second part)
+
+- **Shown** as in the table above: the group "Inline Watches", the values behind their lines, and the line that moves
+  with the text. They are read from and saved to the workspace file.
+- **Added** from the editor's menu ("Add Inline Watch", or "Add to Watches" for an ordinary watch) and from the popup of
+  a value behind a line ("Add as Inline Watch"). With an expression at the caret the menu adds the watch at once,
+  without one it opens the field.
+- **Edited** in a field in the watch's line, from the popup's "Edit Watch Expression". How that differs from IntelliJ is
+  D74 in `docs/deviations.md`. The field keeps a text field's height and is centred on the line
+  (`InplaceEditor.setInplaceEditorBounds`).
+- **The menu's items are the client's.** The backend's `EditorPopupMenu` doesn't have those of `EditorPopupMenuDebug`,
+  so Ideate adds these two itself, after Rename, Refactor and Generate. The rest of that group is issue 747.
+- **The expression at the caret** is `XDebuggerEvaluatorApi.expressionInfoAtOffset`. Its document id is a
+  `serializedValue`: the base64 of the polymorphic rd `RdDocumentId`, not JSON.
+- **An undeclared method fails quietly.** `XValueApi.computeExpression` was not in `ValueApiDescriptor`, so Duplicate Watch
+  on a value always fell back to the value's name, e.g. `size` instead of `list.size`. The fakes in `DebugSessionsTest`
+  now refuse a method that its descriptor doesn't have, or with another number of parameters.
+- Checked in the running app on the desktop: both ways of adding, the field, Escape, a click elsewhere, the place links.
+  By test only: a folded or scrolled line, an emptied field, the program's end while editing. Not looked at on a phone.
+- Left over: dragging a value or text into the watches, and New Watch… while the program runs (issue 748).

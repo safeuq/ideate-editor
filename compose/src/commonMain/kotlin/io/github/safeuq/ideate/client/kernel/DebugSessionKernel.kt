@@ -118,6 +118,14 @@ internal val DebuggerEvaluatorApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi
         "position" to debuggerJson,
         "origin" to debuggerJson,
       ),
+      signature(
+        "expressionInfoAtOffset",
+        RemoteKind.Data(JsonElement.serializer().nullable),
+        "frameId" to debuggerJson,
+        "documentId" to debuggerJson,
+        "offset" to RemoteKind.Data(Int.serializer()),
+        "sideEffectsAllowed" to boolean,
+      ),
     ),
   )
 
@@ -160,6 +168,11 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
           nullable = false,
         ),
         "id" to debuggerJson,
+      ),
+      signature(
+        "computeExpression",
+        RemoteKind.Data(JsonElement.serializer().nullable),
+        "xValueId" to debuggerJson,
       ),
       signature(
         "computeInlineData",

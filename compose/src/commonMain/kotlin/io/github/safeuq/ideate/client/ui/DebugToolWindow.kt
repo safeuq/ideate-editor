@@ -611,7 +611,7 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
         sortKey = order.getValue(id),
         trailingLink =
           // InlineWatchNodeImpl.getLink: it is always this one.
-          row.watch?.place?.let { "${it.path.substringAfterLast('/')}:${it.line + 1}" }
+          row.watch?.place?.let { " ${it.path.substringAfterLast('/')}:${it.line + 1}" }
             ?: if (row.canEvaluateOnce) IdeateBundle.message("debug.watch.evaluate.once")
             else row.fullValue?.link,
       )

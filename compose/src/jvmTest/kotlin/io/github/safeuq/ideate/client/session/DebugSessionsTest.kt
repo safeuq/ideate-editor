@@ -1,8 +1,19 @@
 package io.github.safeuq.ideate.client.session
 
+import fleet.rpc.RemoteApiDescriptor
 import io.github.safeuq.ideate.client.kernel.DebugApis
+import io.github.safeuq.ideate.client.kernel.DebugSessionApiDescriptor
+import io.github.safeuq.ideate.client.kernel.DebugSessionTabApiDescriptor
+import io.github.safeuq.ideate.client.kernel.DebugSessionsApiDescriptor
+import io.github.safeuq.ideate.client.kernel.DebuggerEvaluatorApiDescriptor
 import io.github.safeuq.ideate.client.kernel.DebuggerJsonApi
+import io.github.safeuq.ideate.client.kernel.DebuggerNavigationApiDescriptor
+import io.github.safeuq.ideate.client.kernel.DebuggerValueModifierApiDescriptor
+import io.github.safeuq.ideate.client.kernel.ExecutionStackApiDescriptor
+import io.github.safeuq.ideate.client.kernel.JavaDebuggerActionsApiDescriptor
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
+import io.github.safeuq.ideate.client.kernel.ProcessHandlerApiDescriptor
+import io.github.safeuq.ideate.client.kernel.ValueApiDescriptor
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.asTree
 import io.github.safeuq.ideate.client.ui.viewAs
@@ -29,6 +40,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -68,11 +80,29 @@ class DebugSessionsTest {
       mapOf("events" to managerEvents.receiveAsFlow(), "muted" to muted.receiveAsFlow()) + flows,
     )
 
-  private fun api(name: String, answer: (String) -> Any? = { Unit }) =
-    DebuggerJsonApi { method, args ->
+  private fun api(
+    name: String,
+    descriptor: RemoteApiDescriptor<DebuggerJsonApi>,
+    answer: (String) -> Any? = { Unit },
+  ) =
+    fake(descriptor) { method, args ->
       calls += "$name.$method ${args.last()}"
       answer(method)
     }
+
+  /**
+   * Refuses what [descriptor] does not declare, as the RPC client does: Duplicate Watch asked for
+   * an undeclared method and took the bare name instead.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  private fun fake(
+    descriptor: RemoteApiDescriptor<DebuggerJsonApi>,
+    answer: suspend (String, Array<Any?>) -> Any?,
+  ) = DebuggerJsonApi { method, args ->
+    assertEquals(descriptor.getSignature(method).parameters.size, args.size, method)
+    answer(method, args)
+  }
 
   /** The answers of `evaluateFullValue`. */
   private val fullValues = Channel<JsonElement>(Channel.UNLIMITED)
@@ -84,6 +114,9 @@ class DebugSessionsTest {
   /** The answers of `computeExpression`, by the value's uid. */
   private val expressions = mutableMapOf<Int, JsonElement>()
 
+  /** The answer of `expressionInfoAtOffset`. */
+  private var expressionInfo: JsonElement? = null
+
   /** What `evaluateXExpression` gave, one for each call. */
   private val answers = mutableListOf<CompletableDeferred<JsonWithFlows>>()
 
@@ -93,9 +126,10 @@ class DebugSessionsTest {
   private val debug =
     DebugSessions(
       DebugApis(
-        manager = api("manager") { if (it == "sessions") running else Unit },
+        manager =
+          api("manager", DebugSessionsApiDescriptor) { if (it == "sessions") running else Unit },
         session =
-          api("session") {
+          api("session", DebugSessionApiDescriptor) {
             when (it) {
               "computeExecutionStacks" -> threads.receiveAsFlow()
               "createDocument" -> message("""{"expressionFlow":"events"}""")
@@ -103,7 +137,7 @@ class DebugSessionsTest {
             }
           },
         stack =
-          api("stack") {
+          api("stack", ExecutionStackApiDescriptor) {
             when (it) {
               "canDrop" -> true
               "dropFrame" -> Unit
@@ -111,19 +145,19 @@ class DebugSessionsTest {
             }
           },
         value =
-          DebuggerJsonApi { method, args ->
+          fake(ValueApiDescriptor) { method, args ->
             val uid = (args.last() as JsonObject).getValue("uid").jsonPrimitive.int
             if (method == "computeInlineData") {
               assertEquals("""{"uid":$uid}""", args.last().toString())
-              return@DebuggerJsonApi places.also { placesAsked += uid }[uid]
+              return@fake places.also { placesAsked += uid }[uid]
             }
             calls += "value.$method ${args.last()}"
-            if (method == "evaluateFullValue") return@DebuggerJsonApi fullValues.receiveAsFlow()
-            if (method == "computeExpression") return@DebuggerJsonApi expressions[uid]
+            if (method == "evaluateFullValue") return@fake fullValues.receiveAsFlow()
+            if (method == "computeExpression") return@fake expressions[uid]
             Channel<JsonWithFlows>(Channel.UNLIMITED).also { children[uid] = it }.receiveAsFlow()
           },
         tab =
-          api("tab") {
+          api("tab", DebugSessionTabApiDescriptor) {
             flowOf(
               JsonWithFlows(
                 Json.parseToJsonElement(
@@ -140,25 +174,26 @@ class DebugSessionsTest {
               ),
             )
           },
-        process = api("process") { JsonNull },
+        process = api("process", ProcessHandlerApiDescriptor) { JsonNull },
         evaluator =
-          DebuggerJsonApi { method, args ->
+          fake(DebuggerEvaluatorApiDescriptor) { method, args ->
             calls += "evaluator.$method ${args.joinToString(" ")}"
+            if (method == "expressionInfoAtOffset") return@fake expressionInfo
             CompletableDeferred<JsonWithFlows>().also { answers += it }
           },
         modifier =
-          DebuggerJsonApi { method, args ->
+          fake(DebuggerValueModifierApiDescriptor) { method, args ->
             calls += "modifier.$method ${args.joinToString(" ")}"
             if (method == "initialValueEditorText") "7"
             else CompletableDeferred<JsonElement>().also { valueAnswers += it }
           },
         navigation =
-          DebuggerJsonApi { method, args ->
+          fake(DebuggerNavigationApiDescriptor) { method, args ->
             calls += "navigation.$method ${args.joinToString(" ")}"
             CompletableDeferred(true)
           },
         javaActions =
-          DebuggerJsonApi { method, args ->
+          fake(JavaDebuggerActionsApiDescriptor) { method, args ->
             calls += "java.$method ${args.joinToString(" ")}"
             Unit
           },
@@ -1207,6 +1242,55 @@ class DebugSessionsTest {
     edit("c", null)
     assertEquals(listOf("b"), savedInline.map { it.first })
     assertEquals(listOf("ordinary"), saved.last().second)
+  }
+
+  /**
+   * The field in an inline watch's line changes it. Emptied, it removes the watch with Enter but
+   * not when it is only left.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun anInlineWatchIsEditedInItsLine() {
+    pausedWithTotal()
+    inlineWatch("a", 2)
+    val place = WatchPlace("/Main.java", 2)
+    fun finish(text: String, isLeft: Boolean) {
+      val field = InlineWatchField(tab().id, place, replaced = row(savedInline[0].first).watch)
+      debug.finishInlineWatch(field, RecentExpression(text), isLeft)
+    }
+    finish("b", isLeft = true)
+    assertEquals(listOf("b" to place), savedInline)
+    finish("c", isLeft = false)
+    assertEquals(listOf("c" to place), savedInline)
+    finish(" ", isLeft = true)
+    assertEquals(listOf("c" to place), savedInline)
+    finish(" ", isLeft = false)
+    assertEquals(emptyList(), savedInline)
+  }
+
+  /**
+   * The editor's menu could not add a watch. The backend says what is at the caret, by its text or
+   * by where it is in the document.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun theExpressionAtTheCaretIsFound() {
+    pausedWithTotal()
+    fun at(info: String?): String? {
+      expressionInfo = info?.let(Json::parseToJsonElement)
+      var found: String? = "no answer"
+      debug.expressionAt(tab().id, JsonPrimitive("document"), "int total = 1;", 5) { found = it }
+      return found
+    }
+    val range = """"textRange":{"first":4,"second":9}"""
+    assertEquals("total", at("""{$range,"expressionText":null}"""))
+    assertEquals("""evaluator.expressionInfoAtOffset {"uid":20} "document" 5 true""", calls.last())
+    assertEquals("a.total", at("""{$range,"expressionText":"a.total"}"""))
+    assertEquals(null, at(null))
+    // The backend's text was longer than ours.
+    assertEquals(null, at("""{"textRange":{"first":4,"second":90}}"""))
   }
 
   /**

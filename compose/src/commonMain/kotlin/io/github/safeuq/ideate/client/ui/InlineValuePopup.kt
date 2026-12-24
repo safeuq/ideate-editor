@@ -62,6 +62,7 @@ import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.FullValue
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.ValueTree
+import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -80,6 +81,8 @@ import kotlinx.coroutines.launch
 internal fun InlineValuePopup(
   state: SessionState,
   value: Int,
+  /** The line the value shows behind. */
+  place: WatchPlace,
   session: ClientSession,
   position: PopupPositionProvider,
   close: () -> Unit,
@@ -114,6 +117,13 @@ internal fun InlineValuePopup(
           session.createRenderer(tab.id, it, tree)
           close()
         },
+        isInlineWatch = opened.watch?.place != null,
+        inlineWatch = { row ->
+          val watch = opened.watch?.takeIf { it.place != null }
+          if (watch != null) session.editInlineWatch(tab.id, watch)
+          else session.addAsInlineWatch(tab.id, row ?: opened, opened, place)
+          close()
+        },
       ) { row, at, width, onClosed ->
         RowField(row, at, tab, state, session, width, tree, onClosed)
       }
@@ -128,13 +138,24 @@ internal class ValueChanges(
   val cancel: () -> Unit = {},
   val setText: (String) -> Unit = {},
   val createRenderer: (row: Int) -> Unit = {},
+  private val isInlineWatch: Boolean = false,
+  /** Gets the tree's selected row, if any. */
+  private val inlineWatch: (row: DebugValue?) -> Unit = {},
   /** The field in a row, at a place of the tree, which is so wide. */
   val field:
     @Composable
     (row: DebugValue, at: Offset, treeWidth: Dp, onClosed: () -> Unit) -> Unit =
     { _, _, _, _ ->
     },
-)
+) {
+  /** `XDebuggerTreeInlayPopup.AddInlineWatch` and `EditInlineWatch`. */
+  fun watchLink(row: DebugValue?): BarLink {
+    val text =
+      if (isInlineWatch) IdeateBundle.message("debug.inline.watch.edit")
+      else IdeateBundle.message("debug.inline.watch.add.as")
+    return BarLink(text, null) { inlineWatch(row) }
+  }
+}
 
 /** With [text], the value's whole text, "Show as object" leads to [tree]. */
 @Composable
@@ -156,7 +177,7 @@ internal fun InlineValuePopup(
     }
   AppPopup(position, onDismissRequest = close) {
     if (text == null || asObject) ValueTreeView(tree, window, scheme, fullText, changes)
-    else ValueTextView(tree, text, window, scheme, changes.setText) { asObject = true }
+    else ValueTextView(tree, text, window, scheme, changes) { asObject = true }
   }
 }
 
@@ -167,7 +188,7 @@ private fun ValueTextView(
   text: Flow<FullText>,
   window: DpSize,
   scheme: EditorScheme?,
-  setText: (String) -> Unit,
+  changes: ValueChanges,
   showAsObject: () -> Unit,
 ) {
   val variables by tree.variables.collectAsState()
@@ -185,7 +206,7 @@ private fun ValueTextView(
         BarLink(IdeateBundle.message("debug.set.text"), shortcut("⌃⏎", "Ctrl+Enter")) {
           edited = null
           set = FullText(field.text)
-          setText(field.text)
+          changes.setText(field.text)
         },
         BarLink(IdeateBundle.message("debug.set.cancel"), ESCAPE) { edited = null },
       )
@@ -196,6 +217,7 @@ private fun ValueTextView(
             edited = full?.text?.let { TextFieldValue(it, TextRange(it.length)) }
           }
           .takeIf { canSet },
+        changes.watchLink(null),
       )
   val barWidth = barWidth(bar)
   val style = editorTextStyle(Color.Unspecified)
@@ -237,7 +259,7 @@ private fun ValueTextView(
       .onPreviewKeyEvent { event ->
         val link =
           when {
-            edited == null -> bar.getOrNull(1).takeIf { event.isPlain(Key.F2) }
+            edited == null -> bar.firstOrNull { it.shortcut == "F2" && event.isPlain(Key.F2) }
             event.isPlain(Key.Escape) -> bar[1]
             event.key == Key.Enter && event.isCtrlPressed -> bar[0]
             else -> null
@@ -271,7 +293,7 @@ private fun KeyEvent.isPlain(key: Key) =
   this.key == key && !isShiftPressed && !isAltPressed && !isCtrlPressed && !isMetaPressed
 
 /** An action of the bar below, with its keys. */
-private class BarLink(val text: String, val shortcut: String?, val action: () -> Unit)
+internal class BarLink(val text: String, val shortcut: String?, val action: () -> Unit)
 
 /**
  * `XDebuggerPopupPanel.createCustomToolbarComponent`: 10 before a link, 4 behind it, and its keys
@@ -311,7 +333,7 @@ private fun barWidth(links: List<BarLink>): Dp {
 
 /**
  * `XDebuggerTreePopup`; the sizes are its `updateDebugPopupBounds`': it grows with the rows and
- * doesn't get smaller. Not in its bar yet: Add as Inline Watch (issue 582).
+ * doesn't get smaller.
  */
 @Composable
 private fun ValueTreeView(
@@ -363,6 +385,7 @@ private fun ValueTreeView(
               changes.createRenderer(it.id)
             }
           },
+        changes.watchLink(selected),
       )
   val density = LocalDensity.current
   val width =
