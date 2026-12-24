@@ -71,6 +71,10 @@ val protocolJars by
       "intellij.platform.syntax.util.jar",
       "intellij.platform.syntax.i18n.jar",
       "intellij.platform.syntax.extensions.jar",
+      // The line comparison and merge of IntelliJ's diff viewer (ByLineRt, MergeRangeUtil), to put
+      // unconfirmed edits back into a changed file (docs/plans/unconfirmed-edits.md). 562 KB, 125
+      // classes, no UI; its util-8 classes come through sliceUtilJars.
+      "intellij.platform.util.diff.jar",
     ),
   )
 
@@ -177,6 +181,7 @@ abstract class SliceUtilJars : DefaultTask() {
         "intellij.platform.syntax.util.jar",
         "intellij.platform.syntax.i18n.jar",
         "intellij.platform.syntax.extensions.jar",
+        "intellij.platform.util.diff.jar",
       )
     val SLICED_JARS = setOf("util-8.jar", "util_rt.jar")
     const val SLICE_LIMIT = 400

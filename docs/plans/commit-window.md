@@ -491,3 +491,10 @@ Checked live in a scratch repository with `git show`; the tick in the list was h
 | Rollback on `ChangedB.java` in the list `Later`, with another part of it in `Changes` | the dialog lists only `Later`; only its line was undone |
 
 Not checked live: a connection that is really lost, a panel that changes during the wait, a click by finger, Shelve and Move on a split file (by test only).
+
+## Addendum 2026-12-24 16:52 IST: two more live checks (issues 704, 709)
+
+| Tried | Result |
+|------|------|
+| a tick held back by 4 s, Commit, the connection cut while it waits, back after 15 s | after 5 s the click is dropped; after the reconnect the late tick shows and nothing is committed |
+| Shelve on `ChangedB.java` in the list `Later`, with another part of it in `Changes` | the dialog and the shelf's patch have only `Later`'s line; Unshelve brings it back, the other part stays as it was |

@@ -92,3 +92,21 @@ Left out: Show Details, the comparison settings, import changes and AI resolve, 
 | A narrow window | the three texts stacked at full width: Local version, Result, Patched version, about 9 lines each, scrolled together, previous and next change below. While the keyboard is open only Result shows. Same panes and arrows as the wide window. With a D entry | the user, 2026-12-24 |
 | When it is narrow | by the window's width, not the device, so also for a narrow window on a tablet. The exact width goes into the layout table | intellij-head |
 | Which text is where | left Local version, right Patched version, as Unshelve | intellij-head |
+
+## Addendum 2026-12-24 17:07 IST: step 1, the model
+
+`session/MergeModel.kt` holds the merge without a window. IntelliJ keeps the result's document, the changes' lines and Undo in three places. Here each step makes a new `MergeState` (the result's lines and the changes), and Undo goes back to the state before.
+
+| Action | Example: base `f`, left `left f`, right `right f` |
+|---|---|
+| `accept(right)`, then `accept(left)` | `right f`, then `right f` and `left f` below it |
+| `accept(left, only = true)`, IntelliJ's Ctrl-click | `left f`, and the right side's arrow is gone |
+| `ignore(left)`, then `accept(right)` | `f`, then `right f` |
+| `resolve`, the magic wand | nothing: both changed the same word. With `10, 2` and `1, 20` out of `1, 2` it gives `10, 20` |
+
+- `edit` takes what the user types in Result. Letters typed one behind the other are one step for Undo; several Backspaces are one step each, where IntelliJ joins them.
+- Texts too large to compare (`DiffTooBigException`) are one conflict over the whole text. IntelliJ shows an error instead.
+- One fault of IntelliJ is not copied: when a change at the start of the text deletes its lines, `updateRangeOnModification` puts the change one line too low. Read from the code, not tried in IntelliJ.
+- The jar `intellij.platform.util.diff.jar` is in the build. A test runs a merge and the magic wand with the APK's classes (Robolectric); not tried on a device.
+
+Nothing opens it yet; the window is step 2.
