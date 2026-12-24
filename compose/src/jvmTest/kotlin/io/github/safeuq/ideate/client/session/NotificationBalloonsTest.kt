@@ -13,12 +13,14 @@ import com.jetbrains.rd.ide.model.NotificationTimestampModel
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.RdCallActionRequest
+import io.github.safeuq.ideate.client.connection.WireMismatchException
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.recordActionCalls
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The backend's notifications as balloons. */
 class NotificationBalloonsTest {
@@ -143,6 +145,37 @@ class NotificationBalloonsTest {
     assertEquals(1, shownFor(101))
     assertEquals(0, shownFor(101))
     assertEquals(1, shownFor(101, 102))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/587
+   *
+   * After a cut the backend no longer has the old wire, so a new session starts and gets every
+   * notification again with its first values: the one the user has seen stays away, the one fired
+   * during the cut shows.
+   */
+  @Test
+  fun aNewSessionAfterARefusedOneShowsOnlyWhatIsNew() {
+    fun titles(vararg times: Long, refused: Boolean = false): List<String> =
+      FakeBackend().use { fakeBackend ->
+        fakeBackend.backend { protocol ->
+          times.forEachIndexed { index, time ->
+            protocol.newNotificationsModel.notifications[index] =
+              notification("Refused $time", "At $time", time = time)
+          }
+        }
+        val session = fakeBackend.session("/work/alpha")
+        fakeBackend.settle()
+        if (refused) {
+          val reason = "The backend no longer has our wire"
+          fakeBackend.connection.connectionLost(WireMismatchException(reason)) {}
+          fakeBackend.settle()
+          assertTrue(reason in session.state.value.connectionLost.orEmpty())
+        }
+        session.balloons.balloons.value.map { it.balloon.title }
+      }
+    assertEquals(listOf("At 201"), titles(201, refused = true))
+    assertEquals(listOf("At 202"), titles(201, 202))
   }
 
   /**

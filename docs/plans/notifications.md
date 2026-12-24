@@ -64,3 +64,10 @@ none came twice.
 
 A cut of ten minutes (16:01 to 16:12) was resumed as well (`WIRE_EXIST = 1`), again with nothing shown twice. So a lost
 line alone never led to a new session here; that case is still covered by `aReconnectShowsNoOldOnes` only.
+
+## Addendum (2026-12-24, 18:35 IST): Alt on the close button and a refused session
+
+- Seen live on macOS with two balloons ("Shortcuts conflicts" and "Built-in Server"): one Alt-click on Close closes both.
+- A backend that no longer has the old wire: `NotificationBalloonsTest.aNewSessionAfterARefusedOneShowsOnlyWhatIsNew`.
+  The new session gets every notification again with its first values. The one shown before stays away, one fired during
+  the cut shows. With `WireResumeTest.aBackendWithoutOurWireEndsIt` for the refusal itself, the case is covered.

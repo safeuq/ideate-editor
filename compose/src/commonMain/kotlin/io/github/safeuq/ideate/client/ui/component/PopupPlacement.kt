@@ -109,8 +109,9 @@ internal fun IntSize.keep(x: Int, y: Int, size: IntSize) =
 
 /**
  * A popup at [offset] from its parent's top left (e.g. under the caret line). With no room below it
- * goes above, [flipBy] px higher than its own top (the caret line's height), as IntelliJ's editor
- * popups do.
+ * goes above, [flipBy] px higher than its own top (the caret line's height), and with no room there
+ * either it stays below, moved up to the window's bottom edge
+ * (`AbstractPopup.getLocationAboveEditorLineIfPopupIsClippedAtTheBottom`).
  */
 class PopupPlacement(
   private val offset: IntOffset,
@@ -134,8 +135,10 @@ class PopupPlacement(
     if (above) {
       y -= popupContentSize.height
       if (y < 0) y += popupContentSize.height + flipBy
-    } else if (y + popupContentSize.height > windowSize.height)
-      y -= flipBy + popupContentSize.height
+    } else if (y + popupContentSize.height > windowSize.height) {
+      val yAbove = y - flipBy - popupContentSize.height
+      if (yAbove >= 0) y = yAbove
+    }
     return windowSize.keep(x, y, popupContentSize)
   }
 }

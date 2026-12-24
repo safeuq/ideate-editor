@@ -52,3 +52,13 @@ in a completion list or a search result isn't there either.
 ## Seen while checking
 
 The tip of issue 715 can lie over the popup.
+
+## Addendum (2026-12-24, 18:35 IST): on a tablet, and a page without room
+
+Seen on a tablet (2000 x 1200 sideways, Android 14): the popup opens with Ctrl+Q (the default keymap's key; F1 is Context
+Help there) and from View | Quick Documentation. A link, the ⋮ menu, Back, a tap outside and scrolling work by touch.
+The on-screen keyboard goes away with the popup and comes back after it. On macOS ⌃J opens it as well as F1.
+
+The page of `String`, 500 high, fits neither below the caret's line nor above it there. It was put at the window's top,
+over the line. Now it stays below and moves up to the window's bottom edge, as
+`AbstractPopup.getLocationAboveEditorLineIfPopupIsClippedAtTheBottom` does (issue 717, `PopupPlacementTest`).
