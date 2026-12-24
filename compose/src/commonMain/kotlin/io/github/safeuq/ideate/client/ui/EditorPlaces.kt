@@ -89,10 +89,14 @@ internal class ShownRows(
     return start to text.length - sameAtEnd
   }
 
-  /** The text changed right at the caret, as typing does (`EditorImpl.beforeChangedUpdate`). */
-  fun isChangedAtCaret(newText: String): Boolean {
+  /**
+   * The text changed right at the caret, as typing does (`EditorImpl.beforeChangedUpdate`). A caret
+   * that stays at [caretNow] can be in the new part: on a redo the backend's comes before the text.
+   */
+  fun isChangedAtCaret(newText: String, caretNow: Int): Boolean {
     val (start, end) = changeTo(newText)
-    return caret in start..end
+    return caret in start..end ||
+      (caret == caretNow && caret in start..end + newText.length - text.length)
   }
 
   /** Where [offset] is in [newText]; an offset in the changed part goes to its start. */

@@ -336,3 +336,9 @@ Typing at the caret still doesn't scroll through it.
 
 Test: `TypingWhileAFileLoadsTest.aChangeAwayFromTheCaretKeepsTheView` (lines added above, removed above, a fold that gets
 shorter, lines added below, and the caret out of view). Without the change the caret's line goes from 286 px to 330.
+
+## Addendum (2026-12-24, 18:47 IST): redo of an Enter scrolled by one row (issue 712)
+
+On a redo the backend's caret arrives a frame before its text, so the caret was no longer in the changed part of the old text,
+and the view treated the change as one away from the caret. A caret that stays where it is and lies in the new part of the new text
+now counts as "at the caret" too (`ShownRows.isChangedAtCaret`). Test: `aRedoneEnterDoesNotScroll`.

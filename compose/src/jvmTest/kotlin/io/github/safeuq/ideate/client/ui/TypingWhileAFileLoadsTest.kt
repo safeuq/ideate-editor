@@ -216,4 +216,22 @@ class TypingWhileAFileLoadsTest {
       assertEquals(202 to 7, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/712
+   *
+   * Redo of an Enter: the backend's caret comes a frame before its text. The view doesn't scroll.
+   */
+  @Test
+  fun aRedoneEnterDoesNotScroll() = showEditor {
+    file = opened("/Redo.java").copy(caret = 752)
+    waitForIdle()
+    val list = places.of(file.path).listState
+    val top = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+    file = file.copy(caret = 755)
+    waitForIdle()
+    file = file.copy(text = file.text.replaceRange(752, 752, "\n  "))
+    waitForIdle()
+    assertEquals(top, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
+  }
 }

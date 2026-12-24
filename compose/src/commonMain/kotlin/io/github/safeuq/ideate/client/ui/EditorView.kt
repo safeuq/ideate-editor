@@ -1332,7 +1332,7 @@ fun EditorView(
     if (
       !isTextSame &&
         !rows.hasOtherFoldsOrVisionsThan(rowsBefore) &&
-        rowsBefore.isChangedAtCaret(file.text)
+        rowsBefore.isChangedAtCaret(file.text, caret)
     )
       return@SideEffect
     val before = rowsBefore.visual
