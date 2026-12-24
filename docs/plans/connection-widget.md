@@ -323,3 +323,31 @@ with a later date into the scratch backend's log folder; the real log is then ne
 Checked live against a scratch backend with such a file: the tab, the wrapped rows, a changed log while scrolled to the end.
 A log shorter than 2,500 bytes ends in zero bytes, which the backend sends. Not on a phone. An editable
 `BeTextControlWithLanguage` is still not drawn; no tab has one.
+
+## Addendum (2026-12-24, 13:54 IST): pinning, moving and resizing the popup (issue 571)
+
+From the code of JetBrains Client (`UnattendedHostMenuLabelAction.actionPerformed`, `PopupSettingsKt`) and `AbstractPopup`:
+
+| What | JetBrains Client | Ideate (desktop) |
+|---|---|---|
+| The pin | `PropertiesComponent` "gtw_bcc_isDetached", for the whole app, off at first | `ConnectionPopupState`, the same key in `connection-popup.json` |
+| Unpinned | closes when it loses the focus or the main window moves | closes when it loses the focus |
+| Pinned | stays open, `WindowMoveListener` on the title; Escape closes it | the same |
+| Unpinned again | back under the widget (`positionForPopup`) | the same |
+| Resizing | `WindowResizeListenerEx`: 8 points at the edges on macOS, else 4; a corner is twice as long; unpinned only right and bottom | the same (`WindowResizeListener.kt`) |
+| Least size | 500 × 430 | the same |
+| Stored size | `setDimensionServiceKey("BackendControlCenterPopup")` | the same key, cut to the screen the popup opens on |
+| Stored place | written, but never used: after `popup.show(point)` comes `setLocation(point)` | not stored |
+
+Measured with intellij-inspector: the button is 24 × 26, 12 from the right edge, 6 from the top of the 39 high title; the title's
+text is in the middle of the room left of the button's panel (32 wide). Hovered and pinned have one background
+(`ActionButton.pressedBackground`, `IdeaActionButtonLookBCC`). A click on the widget while the popup is pinned opens a second
+window with the same bounds.
+
+`PopupFrame` (`ui/component/PopupPlacement.kt`) carries this to the host; `FramedPopup` does the dragging in the popup's
+window. What differs is D60.
+
+Checked live against a scratch backend: pin, unpin, moving, resizing, the widget's click, the "+" menu, a restart. Moving by the
+right distance, the focus and the "+" menu closing alone are checked by `FramedPopupTest` with real windows and posted events
+only: posted clicks don't move the focus of an app in the background. Not checked: a real mouse, Windows, Linux, a second
+screen. An unpinned popup doesn't close when another program moves or resizes the main window.

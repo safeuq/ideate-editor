@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
@@ -77,6 +78,8 @@ class WindowPopupHost(
   private val parentPopups: List<Window> = emptyList(),
   private val closeParents: () -> Unit = {},
 ) : PopupHost {
+  override val framesPopups = true
+
   /** The open popups that belong to a button ([DropDownPosition]) of [owner]. */
   private val openPopups = mutableListOf<ButtonPopup>()
 
@@ -133,12 +136,14 @@ class WindowPopupHost(
     position: PopupPositionProvider,
     onDismissRequest: (() -> Unit)?,
     focusable: Boolean,
+    frame: PopupFrame?,
     content: @Composable () -> Unit,
   ) {
     val locals = currentCompositionLocalContext
     val currentContent by rememberUpdatedState(content)
     val currentDismiss by rememberUpdatedState(onDismissRequest)
     val currentPosition by rememberUpdatedState(position)
+    val currentFrame by rememberUpdatedState(frame)
     // The layout this popup is called in, in the owner window's px, as Compose's Popup anchors.
     var anchor by remember { mutableStateOf<IntRect?>(null) }
     var contentSize by remember { mutableStateOf<IntSize?>(null) }
@@ -174,6 +179,10 @@ class WindowPopupHost(
           focusableWindowState = focusable
         }
       }
+    val framed =
+      remember(dialog) {
+        if (frame == null) null else FramedPopup(dialog, owner) { currentFrame!! }
+      }
     DisposableEffect(dialog) {
       dialog.setContent(
         onPreviewKeyEvent = { false },
@@ -186,15 +195,20 @@ class WindowPopupHost(
       ) {
         val childHost =
           WindowPopupHost(dialog, parentPopups + dialog) {
-            currentDismiss?.invoke()
+            if (currentFrame?.pinned != true) currentDismiss?.invoke()
             closeParents()
           }
         CompositionLocalProvider(locals) {
           CompositionLocalProvider(LocalPopupHost provides childHost) {
             val limit = screenArea(owner)
             // Measured against the screen, not the dialog's current size, which starts at 1 × 1.
-            Layout({ childHost.Content(currentContent) }) { measurables, _ ->
-              val constraints = Constraints(maxWidth = limit.width, maxHeight = limit.height)
+            Layout(
+              { childHost.Content(currentContent) },
+              framed?.let { Modifier.framed(it) } ?: Modifier,
+            ) { measurables, _ ->
+              val constraints =
+                framed?.size(this)?.let { Constraints.fixed(it.width, it.height) }
+                  ?: Constraints(maxWidth = limit.width, maxHeight = limit.height)
               val placeables = measurables.map { it.measure(constraints) }
               val width = placeables.maxOfOrNull { it.width } ?: 0
               val height = placeables.maxOfOrNull { it.height } ?: 0
@@ -212,6 +226,7 @@ class WindowPopupHost(
           override fun windowLostFocus(event: WindowEvent) {
             val opposite = event.oppositeWindow
             if (opposite != null && isOwnedBy(opposite, dialog)) return
+            if (currentFrame?.pinned == true) return
             if (opposite === owner)
               closedByFocus = buttonPopup.button()?.let { it to System.currentTimeMillis() }
             currentDismiss?.invoke()
@@ -242,9 +257,10 @@ class WindowPopupHost(
         dialog.dispose()
       }
     }
-    LaunchedEffect(dialog, anchor, contentSize, currentPosition) {
+    LaunchedEffect(dialog, anchor, contentSize, currentPosition, frame?.pinned) {
       val anchorInWindow = anchor ?: return@LaunchedEffect
       val size = contentSize ?: return@LaunchedEffect
+      if (framed?.staysInPlace() == true) return@LaunchedEffect
       dialog.bounds = popupBounds(owner, anchorInWindow, size, currentPosition)
     }
   }
@@ -298,7 +314,7 @@ internal fun popupBounds(
 }
 
 /** The usable part of [window]'s screen (no menu bar, no Dock), in AWT points. */
-private fun usableScreen(window: Window): Rectangle {
+internal fun usableScreen(window: Window): Rectangle {
   val configuration = window.graphicsConfiguration
   val screen = configuration.bounds
   val insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration)

@@ -9,6 +9,8 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -24,11 +26,16 @@ import androidx.compose.ui.window.PopupProperties
  * screen as their `windowSize`, so "keep inside the window" means "keep inside the screen" there.
  */
 interface PopupHost {
+  /** Whether a [PopupFrame] is honoured: only a popup in a window of its own can be moved. */
+  val framesPopups: Boolean
+    get() = false
+
   @Composable
   fun Show(
     position: PopupPositionProvider,
     onDismissRequest: (() -> Unit)?,
     focusable: Boolean,
+    frame: PopupFrame?,
     content: @Composable () -> Unit,
   )
 
@@ -40,6 +47,20 @@ interface PopupHost {
   @Composable fun Content(content: @Composable () -> Unit) = content()
 }
 
+/**
+ * A popup the user can resize, and pin (`ComponentPopupBuilder.setResizable`, `setMovable`,
+ * `setCancelOnClickOutside`). While [pinned] it stays open when it loses the focus and moves by its
+ * title, the upper [titleHeight]; unpinned again it goes back to its anchor. [size] is the size it
+ * opens with, [minimum] when null; [onResized] gets the size after each drag.
+ */
+class PopupFrame(
+  val pinned: Boolean,
+  val titleHeight: Dp,
+  val minimum: DpSize,
+  val size: DpSize?,
+  val onResized: (DpSize) -> Unit,
+)
+
 /** Compose's own popup, drawn inside the window. */
 object WindowLayerPopupHost : PopupHost {
   @Composable
@@ -47,6 +68,7 @@ object WindowLayerPopupHost : PopupHost {
     position: PopupPositionProvider,
     onDismissRequest: (() -> Unit)?,
     focusable: Boolean,
+    frame: PopupFrame?,
     content: @Composable () -> Unit,
   ) = Popup(position, onDismissRequest, PopupProperties(focusable = focusable), content)
 }
@@ -59,8 +81,9 @@ fun AppPopup(
   position: PopupPositionProvider,
   onDismissRequest: (() -> Unit)? = null,
   focusable: Boolean = true,
+  frame: PopupFrame? = null,
   content: @Composable () -> Unit,
-) = LocalPopupHost.current.Show(position, onDismissRequest, focusable, content)
+) = LocalPopupHost.current.Show(position, onDismissRequest, focusable, frame, content)
 
 /** A focusable popup drawn inside the window on every platform, with [AppPopup]s of its own. */
 @Composable

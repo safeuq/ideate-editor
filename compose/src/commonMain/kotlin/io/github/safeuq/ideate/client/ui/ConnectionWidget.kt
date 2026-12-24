@@ -4,6 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,12 +48,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.jetbrains.ide.model.uiautomation.BeProgressColor
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ConnectionDetails
+import io.github.safeuq.ideate.client.session.ConnectionPopupState
 import io.github.safeuq.ideate.client.session.ConnectionWidget
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -78,7 +83,9 @@ import io.github.safeuq.ideate.client.ui.component.DeterminateHorizontalProgress
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Link
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
+import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.TooltipPanel
@@ -90,6 +97,7 @@ import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.small
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -152,6 +160,21 @@ internal fun ConnectionWidget(
       AppPopup(
         DropDownPosition(beside = false),
         onDismissRequest = { isOpen = false },
+        frame =
+          PopupFrame(
+            pinned = ConnectionPopupState.isDetached,
+            titleHeight = DetailsLook.titleHeight.withLargerText(),
+            minimum = DpSize(DetailsLook.width, DetailsLook.height),
+            size = ConnectionPopupState.size?.let { DpSize(it.width.dp, it.height.dp) },
+            onResized = {
+              ConnectionPopupState.resized(
+                ConnectionPopupState.Size(
+                  it.width.value.roundToInt(),
+                  it.height.value.roundToInt(),
+                ),
+              )
+            },
+          ),
       ) {
         details()
       }
@@ -213,11 +236,15 @@ internal fun ConnectionDetailsPopup(
         .background(Islands.color("Popup.Header.activeBackground")),
       contentAlignment = Alignment.Center,
     ) {
+      val hasPin = LocalPopupHost.current.framesPopups
       BasicText(
         IdeateBundle.message("connection.details.title"),
+        // In the middle of the room left of the button's panel, as TitlePanel lays it out.
+        Modifier.padding(end = if (hasPin) DetailsLook.pinPanel else 0.dp),
         style = fonts.label().copy(fontWeight = FontWeight.Bold),
         maxLines = 1,
       )
+      if (hasPin) PinButton(Modifier.align(Alignment.CenterEnd))
     }
     details.header?.let { Panel(it, client) }
     var selected by remember { mutableStateOf(0) }
@@ -247,6 +274,24 @@ internal fun ConnectionDetailsPopup(
         }
       }
   }
+}
+
+/** The title's one action (`PopupSettingsKt.getPopupSettingsActions`). */
+@Composable
+private fun PinButton(modifier: Modifier) {
+  val pinned = ConnectionPopupState.isDetached
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
+  IconButton(
+    "expui/general/pin.svg",
+    if (pinned) IdeateBundle.message("connection.details.unpin")
+    else IdeateBundle.message("connection.details.pin"),
+    onClick = ConnectionPopupState::toggleDetached,
+    modifier.padding(end = DetailsLook.pinGap).hoverable(interaction),
+    size = DetailsLook.pinHeight,
+    width = DetailsLook.pinWidth,
+    selected = pinned || hovered, // IdeaActionButtonLookBCC has one colour for both
+  )
 }
 
 /** What the client itself puts into the backend's panel, and where typing and clicks go. */
@@ -628,6 +673,10 @@ private object DetailsLook {
   val width = 500.dp // PopupKt's minimum size
   val height = 430.dp
   val titleHeight = 39.dp
+  val pinWidth = 24.dp // PopupSettingsKt.createCustomComponent
+  val pinHeight = 26.dp
+  val pinGap = 12.dp // TitlePanel's 10 and the toolbar button's 2
+  val pinPanel = 32.dp
   val tabHeight = 29.dp
   val toolbarHeight = 34.dp
   val rowHeight = 24.dp

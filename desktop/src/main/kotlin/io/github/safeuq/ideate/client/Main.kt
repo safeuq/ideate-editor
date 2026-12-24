@@ -37,6 +37,7 @@ import io.github.safeuq.ideate.client.desktop.defaultConnectionsBounds
 import io.github.safeuq.ideate.client.desktop.rememberEditorPlace
 import io.github.safeuq.ideate.client.desktop.screens
 import io.github.safeuq.ideate.client.session.ActionHistory
+import io.github.safeuq.ideate.client.session.ConnectionPopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
@@ -152,6 +153,10 @@ fun main(arguments: Array<String>) {
   val settingsDialogText = FileText(dataFolder.resolve("settings-dialog.json"))
   SettingsDialogState.storage = settingsDialogText
   SettingsDialogState.loadState(settingsDialogText.read())
+  // JetBrains Client's pin and size of the connection widget's popup.
+  val connectionPopupText = FileText(dataFolder.resolve("connection-popup.json"))
+  ConnectionPopupState.storage = connectionPopupText
+  ConnectionPopupState.loadState(connectionPopupText.read())
   // JetBrains Client's TrustedDomainsSettings; its own list is read at the first start only.
   val workspace = jetBrainsWorkspace(dataFolder)
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))

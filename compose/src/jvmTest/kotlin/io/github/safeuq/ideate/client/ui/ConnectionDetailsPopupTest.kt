@@ -13,6 +13,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -28,6 +29,7 @@ import com.jetbrains.ide.model.uiautomation.BeTextBox
 import com.jetbrains.ide.model.uiautomation.BeTextBoxSettings
 import com.jetbrains.ide.model.uiautomation.UpdateSourceTrigger
 import io.github.safeuq.ideate.client.session.ConnectionDetails
+import io.github.safeuq.ideate.client.session.ConnectionPopupState
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
 import io.github.safeuq.ideate.client.session.PanelButton
 import io.github.safeuq.ideate.client.session.PanelButtonRoom
@@ -44,6 +46,9 @@ import io.github.safeuq.ideate.client.session.PopupTextField
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.PopupHost
+import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
@@ -51,6 +56,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The connection widget's popup: its places are JetBrains Client's (plans/connection-widget.md).
@@ -144,6 +150,7 @@ class ConnectionDetailsPopupTest {
     width: Int = 1000,
     disconnected: Boolean = false,
     fontScale: Float = 1f,
+    host: PopupHost = WindowLayerPopupHost,
     details: ConnectionDetails = this.details,
     currentDetails: () -> ConnectionDetails = { details },
     onSelect: (PanelTab) -> Unit = {},
@@ -156,6 +163,7 @@ class ConnectionDetailsPopupTest {
       {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
+          LocalPopupHost provides host,
           LocalDensity provides Density(1f, fontScale),
         ) {
           MainToolbar(
@@ -193,6 +201,35 @@ class ConnectionDetailsPopupTest {
     onAllNodesWithText("8ms").assertCountEquals(1)
     onAllNodesWithText("3.21").assertCountEquals(1)
     onAllNodesWithText("Lost").assertCountEquals(0)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/571
+   *
+   * The title's pin is there only where popups have windows of their own, so not on Android. A
+   * click pins the popup, and it is still pinned when it is opened again.
+   */
+  @Test
+  fun thePinIsInTheTitleWhereAPopupCanMove() {
+    popup { onAllNodesWithContentDescription("Pin").assertCountEquals(0) }
+    try {
+      popup(host = FramingHost) {
+        onNodeWithContentDescription("Pin").performClick()
+        waitForIdle()
+        assertTrue(ConnectionPopupState.isDetached)
+        val pin = onNodeWithContentDescription("Unpin").fetchSemanticsNode().boundsInRoot
+        val title = boundsOfText("Backend Status Details")
+        // The title is in the middle of the room left of the pin's panel, 32 wide.
+        assertEquals(500f - 12, pin.right - ((title.left + title.right).value - (500 - 32)) / 2, 1f)
+      }
+      popup(host = FramingHost) { onAllNodesWithContentDescription("Unpin").assertCountEquals(1) }
+    } finally {
+      ConnectionPopupState.loadState(null)
+    }
+  }
+
+  private object FramingHost : PopupHost by WindowLayerPopupHost {
+    override val framesPopups = true
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/518 */
