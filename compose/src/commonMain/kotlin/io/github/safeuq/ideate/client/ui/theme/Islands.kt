@@ -165,6 +165,8 @@ object Islands {
       "Debugger.Variables.modifyingValueForeground" to { lightOrDark(0xFF0000FF, 0xFF589DF6) },
       // JBUI.CurrentTheme.Tooltip.Actions.BACKGROUND
       "ToolTip.Actions.background" to { lightOrDark(0xFFEBEBEB, 0xFF43474A) },
+      // XDebuggerPopupPanel.getKeymapColor
+      "ToolTip.Actions.infoForeground" to { lightOrDark(0xFF99A4AD, 0xFF919191) },
       // JBUI.CurrentTheme.Tooltip: GRAYED_FOREGROUND and SEPARATOR_COLOR.
       "ToolTip.grayedForeground" to
         {

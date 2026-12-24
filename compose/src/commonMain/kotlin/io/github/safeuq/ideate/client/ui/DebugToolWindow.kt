@@ -74,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -82,6 +83,7 @@ import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.DebugPause
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugThread
+import io.github.safeuq.ideate.client.session.DebugValue
 import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.DebugView
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -93,6 +95,7 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.ValueStyle
+import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
@@ -307,8 +310,6 @@ private fun VariablesView(
   clicks.interval = LocalViewConfiguration.current.doubleTapTimeoutMillis
   LaunchedEffect(shown?.selected) { clicks.quiet() }
   val density = LocalDensity.current
-  val measurer = rememberTextMeasurer()
-  val nameStyle = LocalClientFonts.current.label()
   val tree =
     remember(shown, message, scheme, theme) {
       shown?.asTree(scheme) ?: message?.let(::messageTree) ?: ProjectTree()
@@ -411,27 +412,50 @@ private fun VariablesView(
     )
     editedAt?.let { at ->
       if (editing == null) return@let
-      // WatchInplaceEditor.getEditorBounds: after the icon, to the right edge; 34 high with the
-      // combo's border of 3 around its frame.
-      // XDebuggerTreeValueNodeInplaceEditor: a value's starts after the name and the " = ".
-      val edited = shown?.rows?.get(editing)?.takeIf { !it.isWatch }
-      val name = edited?.nameAndSeparator?.joinToString("") { it.text }.orEmpty()
-      val nameWidth = remember(name, nameStyle) { measurer.measure(name, nameStyle).size.width }
-      val start = with(density) { (at.x + nameWidth).toDp() } + 23.dp
-      WatchField(
-        tab,
-        editing,
-        state,
-        session,
-        maxWidth - start - 3.dp,
-        Modifier.offset(start, with(density) { at.y.toDp() } - 14.dp),
-        onClosed = { treeFocus.requestFocus() },
-      )
+      shown?.rows?.get(editing)?.let {
+        RowField(it, at, tab, state, session, maxWidth) { treeFocus.requestFocus() }
+      }
     }
     reading?.let { (text, at) -> FullValuePopup(text, at, scheme) { reading = null } }
     if (tree.nodes.isEmpty())
       EmptyText(IdeateBundle.message("debug.variables.not.available"), Modifier.fillMaxSize())
   }
+}
+
+/**
+ * The field in [value]'s row, whose middle and field start are at [at] of a tree [treeWidth] wide.
+ * With [tree] the row is in a popup.
+ */
+@Composable
+internal fun RowField(
+  value: DebugValue,
+  at: Offset,
+  tab: DebugTab,
+  state: SessionState,
+  session: ClientSession,
+  treeWidth: Dp,
+  tree: ValueTree? = null,
+  onClosed: () -> Unit,
+) {
+  // WatchInplaceEditor.getEditorBounds: after the icon, to the right edge; 34 high with the
+  // combo's border of 3 around its frame.
+  // XDebuggerTreeValueNodeInplaceEditor: a value's starts after the name and the " = ".
+  val name = if (value.isWatch) "" else value.nameAndSeparator.joinToString("") { it.text }
+  val measurer = rememberTextMeasurer()
+  val style = LocalClientFonts.current.label()
+  val nameWidth = remember(name, style) { measurer.measure(name, style).size.width }
+  val density = LocalDensity.current
+  val start = with(density) { (at.x + nameWidth).toDp() } + 23.dp
+  WatchField(
+    tab,
+    value.id,
+    state,
+    session,
+    treeWidth - start - 3.dp,
+    Modifier.offset(start, with(density) { at.y.toDp() } - 14.dp),
+    tree,
+    onClosed,
+  )
 }
 
 /**

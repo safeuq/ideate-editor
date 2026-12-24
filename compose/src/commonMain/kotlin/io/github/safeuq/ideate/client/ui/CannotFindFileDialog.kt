@@ -20,12 +20,12 @@ internal fun CannotFindFileDialog(url: String, onClose: () -> Unit) {
   )
 }
 
-/** `Messages.showErrorDialog`; without a [title] it is IntelliJ's own, "Error". */
+/** `Messages.showErrorDialog`. */
 @Composable
 internal fun ErrorDialog(
   message: String,
   onClose: () -> Unit,
-  title: String = IdeateBundle.message("title.error"),
+  title: String,
 ) {
   val ok = DialogAction(IdeateBundle.message("dialog.ok"), onClick = onClose)
   MessageDialog(

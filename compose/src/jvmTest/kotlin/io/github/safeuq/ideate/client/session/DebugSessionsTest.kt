@@ -1173,11 +1173,75 @@ class DebugSessionsTest {
     answer("ErrorOccurred", ""","message":"No secret"""")
     load("8")
     assertEquals(listOf("args = []", "total = 8"), variables())
-    assertEquals("No secret", debug.state.value.valueError)
+    assertEquals("No secret", debug.state.value.valueError?.message)
     debug.closeValueError()
     assertNull(debug.state.value.valueError)
     assertEquals(2, valueAnswers.size)
     assertTrue(log.none { "secret" in it }, "a value is in the log: $log")
+  }
+
+  /**
+   * The popup of a value in the editor had no Set Value. What is set there is asked for again in
+   * the popup too, where what was open is opened again; a text is sent as a string literal.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/532
+   */
+  @Test
+  fun aValueIsSetInItsPopup() {
+    fun loadPoint(id: Int) {
+      addValues(20, id to "point")
+      present(20, id, part("Value", "Point"), hasChildren = true)
+    }
+    fun loadX(point: Int, id: Int, value: String) {
+      addValues(point, id to "x", modifiable = true)
+      present(point, id, part("NumericValue", value))
+    }
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    loadPoint(32)
+    val tree = checkNotNull(debug.valueTree(tab().id, row("point")))
+    val loading = scope.launch { tree.load() }
+    loadX(32, 33, "7")
+    fun shown() =
+      tree.variables.value.asTree(null).visibleRows().map { (row, _) ->
+        row.fragments.joinToString("") { it.text }
+      }
+    fun x() = tree.variables.value.rows.values.single { it.name == "x" }.id
+    debug.editValue(tab().id, x(), tree)
+    assertEquals(x(), tree.variables.value.editing)
+    assertNull(pause().variables?.editing, "the Debug window has a field too")
+    debug.finishValue(tab().id, x(), expressionJson("8"), tree)
+    assertEquals("""modifier.setValue {"uid":33} ${expressionJson("8")}""", calls.last())
+    assertEquals(listOf("point = Point", "x = Modifying value…"), shown())
+
+    children.clear()
+    val success = Json.parseToJsonElement("""{"type":"$RPC.SetValueResult.Success"}""")
+    valueAnswers.last().complete(success)
+    loadPoint(42)
+    loadX(42, 43, "8")
+    assertEquals(listOf("point = Point", "x = 8"), shown())
+    loading.cancel()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/532
+   *
+   * A text set in its popup has to reach the program as it is, and only Java's debugger takes one.
+   */
+  @Test
+  fun aTextBecomesAStringLiteral() {
+    assertEquals(
+      """"the \\"world\\"\\n\\t\\\\ é \\u0007\\uD83D\\uDE00"""".replace("\\\\", "\\"),
+      javaStringLiteral("the \"world\"\n\t\\ é \u0007😀"),
+    )
+    val value = DebugValue(0, null, DebugValue.Place.VALUE, "name", emptyList(), plainText = "a")
+    assertNull(value.copy(canBeModified = true, kind = "PyValue").textExpression("b"))
+    assertNull(value.copy(kind = "JavaValue").textExpression("b"))
+    val java = value.copy(canBeModified = true, kind = "JavaValue")
+    assertEquals("\"b\"", java.textExpression("b"))
+    assertNull(java.copy(plainText = null).textExpression("b"))
   }
 
   private fun List<String>.framesCall() = last { "computeStackFrames" in it }

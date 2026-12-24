@@ -102,7 +102,7 @@ internal val DebuggerEvaluatorApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi
           RemoteKind.Data(
             JsonWithFlowsSerializer(
               // A `Deferred` is on the wire what a stream with one element is.
-              setOf("presentation", "fullValueEvaluator", "canBeModified"),
+              setOf("presentation", "fullValueEvaluator", "canBeModified", "descriptor"),
             ),
           ),
           nullable = false,
@@ -147,7 +147,7 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         RemoteKind.Flow(
           RemoteKind.Data(
             JsonWithFlowsSerializer(
-              setOf("textProvider", "canBeModified"),
+              setOf("textProvider", "canBeModified", "descriptor"),
               signalKeys = setOf("addNextChildren"),
             ),
           ),

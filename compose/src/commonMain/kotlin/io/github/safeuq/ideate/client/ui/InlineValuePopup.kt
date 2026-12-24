@@ -2,13 +2,20 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,10 +29,24 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -34,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DebugValue
+import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.FullValue
@@ -42,6 +65,8 @@ import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.label
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -64,18 +89,47 @@ internal fun InlineValuePopup(
   val opened = remember(value) { variables?.rows?.get(value) }
   val frame = remember(value) { variables?.frame }
   val tree = remember(value) { opened?.let { session.debugValueTree(tab?.id.orEmpty(), it) } }
-  if (opened == null || tree == null || variables?.frame != frame) {
+  if (tab == null || opened == null || tree == null || variables?.frame != frame) {
     LaunchedEffect(Unit) { close() }
     return
   }
+  val shown by tree.variables.collectAsState()
+  val root = shown.rows.getValue(DebugVariables.ROOT)
   val text =
-    remember(value) {
-      opened.plainText?.let { start ->
-        opened.fullValue?.let(session::fullDebugValue) ?: flowOf(FullText(start))
+    remember(tree, root.fullValue, root.plainText) {
+      root.plainText?.let { start ->
+        root.fullValue?.let(session::fullDebugValue) ?: flowOf(FullText(start))
       }
     }
-  InlineValuePopup(tree, text, state.scheme, session::fullDebugValue, position, close)
+  // The dialog with the error takes the popup's place, as in IntelliJ.
+  if (state.debug.valueError != null) LaunchedEffect(Unit) { close() }
+  val changes =
+    remember(tree, tab, state) {
+      ValueChanges(
+        edit = { session.editDebugValue(tab.id, it, tree) },
+        finish = { session.finishWatch(tab.id, it, tree) },
+        cancel = { session.cancelWatch(tab.id, tree) },
+        setText = { session.setDebugText(tab.id, tree, it) },
+      ) { row, at, width, onClosed ->
+        RowField(row, at, tab, state, session, width, tree, onClosed)
+      }
+    }
+  InlineValuePopup(tree, text, state.scheme, session::fullDebugValue, position, close, changes)
 }
+
+/** Set Value in the popup. */
+internal class ValueChanges(
+  val edit: (row: Int) -> Unit = {},
+  val finish: (row: Int) -> Unit = {},
+  val cancel: () -> Unit = {},
+  val setText: (String) -> Unit = {},
+  /** The field in a row, at a place of the tree, which is so wide. */
+  val field:
+    @Composable
+    (row: DebugValue, at: Offset, treeWidth: Dp, onClosed: () -> Unit) -> Unit =
+    { _, _, _, _ ->
+    },
+)
 
 /** With [text], the value's whole text, "Show as object" leads to [tree]. */
 @Composable
@@ -86,6 +140,7 @@ internal fun InlineValuePopup(
   fullText: (FullValue) -> Flow<FullText>,
   position: PopupPositionProvider,
   close: () -> Unit,
+  changes: ValueChanges = ValueChanges(),
 ) {
   var asObject by remember(tree) { mutableStateOf(text == null) }
   // shortcut: the window stands for the screen the sizes are parts of; when users with a small
@@ -95,25 +150,54 @@ internal fun InlineValuePopup(
       LocalWindowInfo.current.containerSize.let { DpSize(it.width.toDp(), it.height.toDp()) }
     }
   AppPopup(position, onDismissRequest = close) {
-    if (text == null || asObject) ValueTreeView(tree, window, scheme, fullText)
-    else ValueTextView(text, window, scheme) { asObject = true }
+    if (text == null || asObject) ValueTreeView(tree, window, scheme, fullText, changes)
+    else ValueTextView(tree, text, window, scheme, changes.setText) { asObject = true }
   }
 }
 
 /** `XDebuggerTextPopup`; the sizes are its `resizePopup`'s. */
 @Composable
 private fun ValueTextView(
+  tree: ValueTree,
   text: Flow<FullText>,
   window: DpSize,
   scheme: EditorScheme?,
+  setText: (String) -> Unit,
   showAsObject: () -> Unit,
 ) {
-  val full by text.collectAsState(null)
+  val variables by tree.variables.collectAsState()
+  LaunchedEffect(tree) { tree.load() }
+  val value = variables.rows.getValue(DebugVariables.ROOT)
+  val sent by text.collectAsState(null)
+  /** What was set, until the value is asked for again. */
+  var set by remember(value.container) { mutableStateOf<FullText?>(null) }
+  val full = set ?: sent
+  var edited by remember { mutableStateOf<TextFieldValue?>(null) }
+  val canSet = full?.failed == false && value.textExpression("") != null
+  val bar =
+    edited?.let { field ->
+      listOf(
+        BarLink(IdeateBundle.message("debug.set.text"), if (IS_MAC) "⌃⏎" else "Ctrl+Enter") {
+          edited = null
+          set = FullText(field.text)
+          setText(field.text)
+        },
+        BarLink(IdeateBundle.message("debug.set.cancel"), ESCAPE) { edited = null },
+      )
+    }
+      ?: listOfNotNull(
+        BarLink(IdeateBundle.message("debug.show.as.object"), null, showAsObject),
+        BarLink(IdeateBundle.message("debug.set.value.link"), "F2") {
+            edited = full?.text?.let { TextFieldValue(it, TextRange(it.length)) }
+          }
+          .takeIf { canSet },
+      )
+  val barWidth = barWidth(bar)
   val style = editorTextStyle(Color.Unspecified)
   val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
   val size =
-    remember(full, window, style, density) {
+    remember(full, window, style, density, barWidth) {
       with(density) {
         // More than the highest popup shows isn't measured.
         val start = fullTextShown(full).lineSequence().take(MOST_LINES).map { it.take(MOST_WIDTH) }
@@ -121,7 +205,7 @@ private fun ValueTextView(
         val inset = FULL_TEXT_GUTTER + 2.dp
         val widest = measurer.measure(lines, style, softWrap = false).size.width.toDp() + inset
         val width =
-          (maxOf(widest, SHOW_AS_OBJECT_WIDTH) + 30.dp)
+          (maxOf(widest, barWidth) + 30.dp)
             .coerceAtMost(minOf(mostWidthIn(window), 650.dp))
             .coerceAtLeast(maxOf(window.width / 5, 170.dp))
         val room = Constraints(maxWidth = (width - inset).roundToPx())
@@ -137,32 +221,93 @@ private fun ValueTextView(
         )
       }
     }
+  val focus = remember { FocusRequester() }
+  LaunchedEffect(edited == null) { focus.requestFocus() }
+  val foreground = scheme?.let { Color(it.foreground) } ?: Islands.text
   Column(
     Modifier.size(size)
       .background(scheme?.let { Color(it.background) } ?: Islands.popupBackground)
       .border(1.dp, Islands.popupBorder)
-      .padding(1.dp),
+      .padding(1.dp)
+      .onPreviewKeyEvent { event ->
+        val link =
+          when {
+            edited == null -> bar.getOrNull(1).takeIf { event.isPlain(Key.F2) }
+            event.isPlain(Key.Escape) -> bar[1]
+            event.key == Key.Enter && event.isCtrlPressed -> bar[0]
+            else -> null
+          }
+        if (event.type == KeyEventType.KeyDown) link?.action?.invoke()
+        link != null
+      },
   ) {
-    Box(Modifier.fillMaxWidth().weight(1f)) { FullTextView(full, scheme) }
-    // XDebuggerPopupPanel.createCustomToolbarComponent.
-    Box(
-      Modifier.fillMaxWidth()
-        .height(BAR_HEIGHT)
-        .background(Islands.color("ToolTip.Actions.background")),
-    ) {
-      Link(
-        IdeateBundle.message("debug.show.as.object"),
-        showAsObject,
-        Modifier.padding(start = 10.dp, top = 5.dp),
-      )
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+      when (val field = edited) {
+        null -> Box(Modifier.focusRequester(focus).focusable()) { FullTextView(full, scheme) }
+        else ->
+          BasicTextField(
+            field,
+            { edited = it },
+            Modifier.fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(start = FULL_TEXT_GUTTER)
+              .testTag("valueText")
+              .focusRequester(focus),
+            textStyle = editorTextStyle(foreground),
+            cursorBrush = SolidColor(foreground),
+          )
+      }
     }
+    Bar(bar)
+  }
+}
+
+private fun KeyEvent.isPlain(key: Key) =
+  this.key == key && !isShiftPressed && !isAltPressed && !isCtrlPressed && !isMetaPressed
+
+/** An action of the bar below, with its keys. */
+private class BarLink(val text: String, val shortcut: String?, val action: () -> Unit)
+
+/**
+ * `XDebuggerPopupPanel.createCustomToolbarComponent`: 10 before a link, 4 behind it, and its keys
+ * with 4 and 12 around them. It is there without links too, so that the popup keeps its height.
+ */
+@Composable
+private fun Bar(links: List<BarLink>) =
+  Row(
+    Modifier.fillMaxWidth()
+      .height(BAR_HEIGHT)
+      .background(Islands.color("ToolTip.Actions.background"))
+      .padding(top = 5.dp),
+  ) {
+    val style = LocalClientFonts.current.label()
+    val keys = style.copy(color = Islands.color("ToolTip.Actions.infoForeground"))
+    for (link in links) {
+      Link(link.text, link.action, Modifier.padding(start = 10.dp, end = 4.dp))
+      link.shortcut?.let { BasicText(it, Modifier.padding(start = 4.dp, end = 12.dp), keys) }
+    }
+  }
+
+@Composable
+private fun barWidth(links: List<BarLink>): Dp {
+  val measurer = rememberTextMeasurer()
+  val style = LocalClientFonts.current.label()
+  val texts = links.map { it.text to it.shortcut }
+  val density = LocalDensity.current
+  return remember(texts, style, density) {
+    fun width(text: String) = with(density) { measurer.measure(text, style).size.width.toDp() }
+    texts
+      .map { (text, shortcut) ->
+        width(text) + 14.dp + (shortcut?.let { width(it) + 16.dp } ?: 0.dp)
+      }
+      .fold(0.dp, Dp::plus)
   }
 }
 
 /**
  * `XDebuggerTreePopup`; the sizes are its `updateDebugPopupBounds`': it grows with the rows and
- * doesn't get smaller. Without a bar until one of its links exists: Set Value (issue 532), Create
- * Renderer (701), Add as Inline Watch (582).
+ * doesn't get smaller. Not in its bar yet: Create Renderer (issue 701) and Add as Inline Watch
+ * (582).
  */
 @Composable
 private fun ValueTreeView(
@@ -170,6 +315,7 @@ private fun ValueTreeView(
   window: DpSize,
   scheme: EditorScheme?,
   fullText: (FullValue) -> Flow<FullText>,
+  changes: ValueChanges,
 ) {
   LaunchedEffect(tree) { tree.load() }
   val variables by tree.variables.collectAsState()
@@ -182,32 +328,76 @@ private fun ValueTreeView(
   var reading by remember { mutableStateOf<Pair<Flow<FullText>, Offset>?>(null) }
   val contentWidth = with(LocalDensity.current) { scroll.contentWidth.toDp() }
   val rows = remember(shown) { shown.visibleRows().size }
-  val width = largestOf(contentWidth + 30.dp).coerceAtMost(mostWidthIn(window))
+  val selected = variables.selected?.let(variables.rows::get)
+  val editing = variables.editing?.takeIf { it in variables.rows }
+  /** The edited row's middle, and where its field starts. */
+  var editedAt by remember(editing) { mutableStateOf<Offset?>(null) }
+  val bar =
+    when {
+      editing != null ->
+        listOf(
+          BarLink(IdeateBundle.message("debug.set.text"), if (IS_MAC) "⏎" else "Enter") {
+            changes.finish(editing)
+            focus.requestFocus()
+          },
+          BarLink(IdeateBundle.message("debug.set.cancel"), ESCAPE) {
+            changes.cancel()
+            focus.requestFocus()
+          },
+        )
+      selected?.canBeModified == true ->
+        listOf(
+          BarLink(IdeateBundle.message("debug.set.value.link"), "F2") { changes.edit(selected.id) },
+        )
+      else -> emptyList()
+    }
+  val density = LocalDensity.current
+  val width =
+    largestOf(maxOf(contentWidth, barWidth(bar)) + 30.dp).coerceAtMost(mostWidthIn(window))
   val height =
-    largestOf(Islands.treeTopInset + Islands.treeRowHeight * rows + 30.dp)
+    largestOf(Islands.treeTopInset + Islands.treeRowHeight * rows + 30.dp + BAR_HEIGHT)
       .coerceAtMost(window.height / 2)
-  Box(
+  Column(
     Modifier.size(width, height)
       .background(Islands.popupBackground)
       .border(1.dp, Islands.popupBorder)
-      .padding(1.dp)
-      .onGloballyPositioned { origin = it.positionInWindow() },
+      .padding(1.dp),
   ) {
-    ProjectTreeView(
-      shown,
-      onToggle = { tree.toggle(it.id) },
-      onSelect = { tree.select(it.id) },
-      onOpen = { tree.more(it.id) },
-      Modifier.fillMaxSize().focusRequester(focus),
-      scroll,
-      onTrailingLink = { node, place ->
-        variables.rows[node.id]?.fullValue?.let { value ->
-          if (value.popup) reading = fullText(value) to place.center - origin
-          else scope.launch { fullText(value).collect {} }
-        }
-      },
-    )
-    reading?.let { (text, at) -> FullValuePopup(text, at, scheme) { reading = null } }
+    BoxWithConstraints(
+      Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { origin = it.positionInWindow() },
+    ) {
+      ProjectTreeView(
+        shown,
+        onToggle = { tree.toggle(it.id) },
+        onSelect = { tree.select(it.id) },
+        onOpen = { tree.more(it.id) },
+        Modifier.fillMaxSize().focusRequester(focus).onPreviewKeyEvent { event ->
+          val edits = editing == null && selected?.canBeModified == true && event.isPlain(Key.F2)
+          if (edits && event.type == KeyEventType.KeyDown) changes.edit(selected!!.id)
+          edits
+        },
+        scroll,
+        placedRow = editing ?: shown.selected,
+        onRowPlaced =
+          editing?.let {
+            { row, rendererX ->
+              val top = row.positionInWindow() - origin
+              editedAt = Offset(with(density) { rendererX.toPx() }, top.y + row.size.height / 2)
+            }
+          },
+        onTrailingLink = { node, place ->
+          variables.rows[node.id]?.fullValue?.let { value ->
+            if (value.popup) reading = fullText(value) to place.center - origin
+            else scope.launch { fullText(value).collect {} }
+          }
+        },
+      )
+      val at = editedAt
+      if (editing != null && at != null)
+        changes.field(variables.rows.getValue(editing), at, maxWidth) { focus.requestFocus() }
+      reading?.let { (text, at) -> FullValuePopup(text, at, scheme) { reading = null } }
+    }
+    Bar(bar)
   }
 }
 
@@ -227,8 +417,7 @@ private fun largestOf(size: Dp): Dp {
 
 private val BAR_HEIGHT = 27.dp
 
-/** The link with its insets, 10 and 4. */
-private val SHOW_AS_OBJECT_WIDTH = 110.dp
+private val ESCAPE = if (IS_MAC) "⎋" else "Escape"
 
 /** The lines, and characters of one, that a popup of 650 × 400 can show at the smallest font. */
 private const val MOST_LINES = 60

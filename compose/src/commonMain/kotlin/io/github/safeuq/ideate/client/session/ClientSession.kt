@@ -1191,15 +1191,15 @@ class ClientSession(
   }
 
   /** The session and the row of the watch whose field shows; rd thread only. */
-  private var watchEditedAt: Pair<String, Int>? = null
+  private var watchEditedAt: Triple<String, Int, ValueTree?>? = null
 
-  /** The field in [row], the one that [DebugVariables.editing] names. */
-  fun showWatchField(id: String, row: Int) = onRd {
+  /** The field in [row] ([DebugVariables.editing]), of a popup when there is a [tree]. */
+  fun showWatchField(id: String, row: Int, tree: ValueTree? = null) = onRd {
     val pause = mutableState.value.debug.tabs.firstOrNull { it.id == id }?.pause ?: return@onRd
     val position = pause.position ?: return@onRd
-    val at = id to row
+    val at = Triple(id, row, tree)
     watchEditedAt = at
-    val variables = pause.variables
+    val variables = debugSessions?.variablesIn(id, tree)
     val value = variables?.rows?.get(row) ?: return@onRd
     val expression =
       value.watch?.expression?.let(::expressionJson)
@@ -1234,21 +1234,29 @@ class ClientSession(
   fun editWatch(id: String, row: Int) = onRd { debugSessions?.editWatch(id, row) }
 
   /** Set Value: a field in [row] for its new value; [finishWatch] and [cancelWatch] end it. */
-  fun editDebugValue(id: String, row: Int) = onRd { debugSessions?.editValue(id, row) }
+  fun editDebugValue(id: String, row: Int, tree: ValueTree? = null) = onRd {
+    debugSessions?.editValue(id, row, tree)
+  }
+
+  fun setDebugText(id: String, tree: ValueTree, text: String) = onRd {
+    debugSessions?.setText(id, tree, text)
+  }
 
   fun closeDebugValueError() = onRd { debugSessions?.closeValueError() }
 
-  fun cancelWatch(id: String) = onRd { debugSessions?.cancelWatch(id) }
+  fun cancelWatch(id: String, tree: ValueTree? = null) = onRd {
+    debugSessions?.cancelWatch(id, tree)
+  }
 
   /** Keeps what is in [row]'s field: a new value, or a watch, where an empty field leaves none. */
-  fun finishWatch(id: String, row: Int) = onRd {
-    if (watchEditedAt != id to row) return@onRd
+  fun finishWatch(id: String, row: Int, tree: ValueTree? = null) = onRd {
+    if (watchEditedAt != Triple(id, row, tree)) return@onRd
     val expression = fieldExpression(mutableState.value.watchEditor) ?: return@onRd
     val text = expression.getValue("expression").jsonPrimitive.content
-    val isWatch = isWatch(id, row)
+    val isWatch = isWatch(id, row, tree)
     val history = if (isWatch) WATCH_HISTORY else SET_VALUE_HISTORY
     if (text.isNotBlank()) saveRecentExpression(history, text, expression)
-    if (!isWatch) return@onRd debugSessions?.finishValue(id, row, expression) ?: Unit
+    if (!isWatch) return@onRd debugSessions?.finishValue(id, row, expression, tree) ?: Unit
     debugSessions?.finishWatch(
       id,
       row,
@@ -1256,14 +1264,12 @@ class ClientSession(
     )
   }
 
-  private fun isWatch(id: String, row: Int): Boolean {
-    val pause = mutableState.value.debug.tabs.firstOrNull { it.id == id }?.pause
-    return pause?.variables?.rows?.get(row)?.isWatch == true
-  }
+  private fun isWatch(id: String, row: Int, tree: ValueTree?) =
+    debugSessions?.variablesIn(id, tree)?.rows?.get(row)?.isWatch == true
 
   /** The expressions watched before, or the values set, newest first. */
-  fun recentInRow(id: String, row: Int) =
-    recentExpressions(if (isWatch(id, row)) WATCH_HISTORY else SET_VALUE_HISTORY)
+  fun recentInRow(id: String, row: Int, tree: ValueTree? = null) =
+    recentExpressions(if (isWatch(id, row, tree)) WATCH_HISTORY else SET_VALUE_HISTORY)
 
   /** Enter in the Evaluate field; an empty one does nothing. */
   fun evaluate(id: String) = onRd {

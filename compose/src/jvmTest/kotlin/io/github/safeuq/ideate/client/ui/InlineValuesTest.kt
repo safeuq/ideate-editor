@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -259,6 +260,67 @@ class InlineValuesTest {
       waitForIdle()
       onNodeWithText("name = a").assertExists()
       onNodeWithText("second").assertDoesNotExist()
+    }
+  }
+
+  /**
+   * The popups had no Set Value. A text is changed in the popup itself: Set sends it, Cancel leaves
+   * it; a tree says which row is to be changed.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/532
+   */
+  @Test
+  fun aPopupSetsItsValue() {
+    val value =
+      DebugValue(
+        0,
+        null,
+        DebugValue.Place.VALUE,
+        "name",
+        listOf(ValueText("name = a", PLAIN)),
+        plainText = "a",
+        canBeModified = true,
+        kind = "JavaValue",
+      )
+    val tree = ValueTree(DebugVariables.ofValue(JsonNull, value)) { _, _ -> }
+    val asked = mutableListOf<String>()
+    val changes = ValueChanges(edit = { asked += "row $it" }, setText = { asked += it })
+    showUi(
+      800,
+      600,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          InlineValuePopup(
+            tree,
+            flowOf(FullText("a")),
+            scheme,
+            { emptyFlow() },
+            PopupPlacement(IntOffset.Zero, 0),
+            {},
+            changes,
+          )
+        }
+      },
+    ) {
+      onNodeWithText("Set value").performClick()
+      waitForIdle()
+      onNodeWithTag("valueText").performTextInput("b")
+      onNodeWithText("Show as object").assertDoesNotExist()
+      onNodeWithText("Cancel").performClick()
+      waitForIdle()
+      onNodeWithText("a").assertExists()
+      assertEquals(emptyList(), asked)
+
+      onNodeWithText("Set value").performClick()
+      waitForIdle()
+      onNodeWithTag("valueText").performTextInput("c")
+      onNodeWithText("Set").performClick()
+      waitForIdle()
+      onNodeWithText("ac").assertExists()
+      onNodeWithText("Show as object").performClick()
+      waitForIdle()
+      onNodeWithText("Set value").performClick()
+      assertEquals(listOf("ac", "row 0"), asked)
     }
   }
 

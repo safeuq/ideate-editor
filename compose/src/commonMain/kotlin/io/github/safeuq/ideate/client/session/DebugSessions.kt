@@ -145,6 +145,9 @@ data class DebugTab(
   val configurationName: String = name,
 )
 
+/** Why the program did not take a value (`Messages.showErrorDialog`). */
+data class ValueError(val message: String, val title: String)
+
 /** The Debug window: no tabs, no window. */
 data class DebugState(
   val tabs: List<DebugTab> = emptyList(),
@@ -155,7 +158,7 @@ data class DebugState(
   /** `isShowLibraryStackFrames`: false folds the libraries' frames. */
   val libraryFrames: Boolean = false,
   /** Why the program didn't take the value of Set Value: a dialog shows it. */
-  val valueError: String? = null,
+  val valueError: ValueError? = null,
 ) {
   val selectedTab: DebugTab?
     get() = tabs.firstOrNull { it.id == selected }
@@ -592,8 +595,21 @@ internal class DebugSessions(
   }
 
   /** The tree for the popup of [value] in the current frame; null while the program runs. */
-  fun valueTree(id: String, value: DebugValue): ValueTree? =
-    pauseOf(id)?.frame?.let { ValueTree(DebugVariables.ofValue(it, value), ::loadOpened) }
+  fun valueTree(id: String, value: DebugValue): ValueTree? {
+    val variables = pauseOf(id)?.variables ?: return null
+    val path = variables.path(value)
+    val root =
+      state
+        .mapNotNull { pauseOf(id)?.variables?.takeIf { it.frame == variables.frame } }
+        .distinctUntilChangedBy { it.rows }
+        .mapNotNull { now -> now.rows.values.firstOrNull { now.path(it) == path } }
+        .distinctUntilChanged()
+    return ValueTree(DebugVariables.ofValue(variables.frame, value), root, ::loadOpened)
+  }
+
+  /** The variables of [id]'s frame, or those in the popup [tree]. */
+  fun variablesIn(id: String, tree: ValueTree?): DebugVariables? =
+    if (tree != null) tree.variables.value else pauseOf(id)?.variables
 
   /** `XValueNodeImpl.updateInlineDebuggerData`: where in the frame's file each value shows. */
   private suspend fun loadInlinePlaces(id: String, pause: DebugPause, frame: JsonElement) =
@@ -696,7 +712,9 @@ internal class DebugSessions(
   fun editWatch(id: String, row: Int) = onVariables(id) { it.editingWatch(row) }
 
   /** `WatchInplaceEditor.cancelEditing`. */
-  fun cancelWatch(id: String) = onVariables(id) { it.notEditing() }
+  fun cancelWatch(id: String, tree: ValueTree? = null) {
+    if (tree != null) tree.change { it.notEditing() } else onVariables(id) { it.notEditing() }
+  }
 
   /**
    * `WatchInplaceEditor.doOKAction`: a new watch of [expression] in place of the one edited in
@@ -719,15 +737,28 @@ internal class DebugSessions(
     }
   }
 
-  /** `SetValueInplaceEditor.show`: the field for [row]'s value, once its text is known. */
-  fun editValue(id: String, row: Int) {
-    val pause = pauseOf(id) ?: return
-    val frame = pause.frame ?: return
-    val value = pause.variables?.rows?.get(row)?.takeIf { it.canBeModified } ?: return
+  /**
+   * `SetValueInplaceEditor.show`: the field for [row]'s value, once its text is known; with [tree]
+   * the row is in a popup.
+   */
+  fun editValue(id: String, row: Int, tree: ValueTree? = null) {
+    val value = variablesIn(id, tree)?.rows?.get(row)?.takeIf { it.canBeModified } ?: return
+    val change = changeIn(id, tree) ?: return
     launch {
       val text = apis.modifier.call("initialValueEditorText", value.valueId) as String?
-      changeVariables(id, pause, frame) { it.editingValue(row, text) }
+      change { it.editingValue(row, text) }
     }
+  }
+
+  /** Changes [variablesIn] unless the program has gone on since now. */
+  private fun changeIn(
+    id: String,
+    tree: ValueTree?,
+  ): (((DebugVariables) -> DebugVariables) -> Unit)? {
+    if (tree != null) return tree::change
+    val pause = pauseOf(id) ?: return null
+    val frame = pause.frame ?: return null
+    return { changeVariables(id, pause, frame, it) }
   }
 
   /**
@@ -735,16 +766,38 @@ internal class DebugSessions(
    * asks for all the variables again, also after an error. Nothing when [row] isn't being edited
    * any more.
    */
-  fun finishValue(id: String, row: Int, expression: JsonObject) {
-    val pause = pauseOf(id) ?: return
-    val frame = pause.frame ?: return
-    val before = pause.variables?.takeIf { it.editing == row }?.rows?.get(row) ?: return
-    changeVariables(id, pause, frame) { it.notEditing().modifying(row) }
+  fun finishValue(id: String, row: Int, expression: JsonObject, tree: ValueTree? = null) {
+    val before = variablesIn(id, tree)?.takeIf { it.editing == row }?.rows?.get(row) ?: return
+    val change = changeIn(id, tree) ?: return
+    change { it.notEditing() }
+    setValue(before, expression, IdeateBundle.message("title.error"), change)
+  }
+
+  /** `XDebuggerTextPopup.SetTextValueAction`: the value of the popup [tree] becomes [text]. */
+  fun setText(id: String, tree: ValueTree, text: String) {
+    val before = tree.variables.value.rows.getValue(DebugVariables.ROOT)
+    val expression = before.textExpression(text) ?: return
+    val change = changeIn(id, tree) ?: return
+    setValue(
+      before,
+      expressionJson(expression),
+      IdeateBundle.message("debug.set.text.failed"),
+      change,
+    )
+  }
+
+  private fun setValue(
+    before: DebugValue,
+    expression: JsonObject,
+    errorTitle: String,
+    change: ((DebugVariables) -> DebugVariables) -> Unit,
+  ) {
+    change { it.modifying(before.id) }
     launch {
       setValue(before.valueId, expression)?.let { error ->
         // The result's row isn't asked for again.
-        changeVariables(id, pause, frame) { it.with(before) }
-        state.update { it.copy(valueError = error) }
+        change { it.with(before) }
+        state.update { it.copy(valueError = ValueError(error, errorTitle)) }
       }
       rebuilds.emit(Unit)
     }
@@ -814,7 +867,7 @@ internal class DebugSessions(
         val shown = value.getValue("presentationData").jsonObject
         change { it.evaluated(watch, valueId) }
         onEvaluated()
-        launch { askCanBeModified(answer, dto, ::change) }
+        launch { askMore(answer, dto, ::change) }
         launch {
           answer.flow(shown["fullValueEvaluator"])?.collect { full ->
             change { it.withFullValue(valueId, full.json) }
@@ -885,7 +938,7 @@ internal class DebugSessions(
         }
         listOf("topValues", "children")
           .flatMap { event.json.jsonObject[it]?.jsonArray.orEmpty() }
-          .forEach { launch { askCanBeModified(event, it.jsonObject, change) } }
+          .forEach { launch { askMore(event, it.jsonObject, change) } }
       }
     } catch (failure: Exception) {
       if (failure is CancellationException) throw failure
@@ -894,19 +947,23 @@ internal class DebugSessions(
     }
   }
 
-  /** `XValueDto.canBeModified` of the value [dto] in [message]. */
-  private suspend fun askCanBeModified(
+  /** What comes later of the value [dto] (`XValueDto`) in [message]. */
+  private suspend fun askMore(
     message: JsonWithFlows,
     dto: JsonObject,
     change: ((DebugVariables) -> DebugVariables) -> Unit,
-  ) {
-    try {
-      val answer = message.flow(dto["canBeModified"])?.firstOrNull() ?: return
-      if (answer.json.jsonPrimitive.boolean) change { it.modifiable(dto.getValue("id")) }
-    } catch (failure: Exception) {
-      if (failure is CancellationException) throw failure
-      log("Debug: whether a value can be set is unknown, ${failure::class.simpleName}")
+  ) = coroutineScope {
+    fun ask(key: String, set: DebugValue.(JsonElement) -> DebugValue) = launch {
+      try {
+        val answer = message.flow(dto[key])?.firstOrNull() ?: return@launch
+        change { variables -> variables.with(dto.getValue("id")) { it.set(answer.json) } }
+      } catch (failure: Exception) {
+        if (failure is CancellationException) throw failure
+        log("Debug: $key of a value is unknown, ${failure::class.simpleName}")
+      }
     }
+    ask("canBeModified") { copy(canBeModified = it.jsonPrimitive.boolean) }
+    ask("descriptor") { copy(kind = it.jsonObject.getValue("kind").jsonPrimitive.content) }
   }
 
   private fun onVariables(id: String, change: (DebugVariables) -> DebugVariables) {

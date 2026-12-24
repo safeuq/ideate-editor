@@ -3,10 +3,16 @@ package io.github.safeuq.ideate.client.session
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.DEBUGGER_RPC_PACKAGE
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -79,6 +85,8 @@ data class DebugValue(
   val plainText: String? = null,
   /** `XValueDto.canBeModified`: Set Value can change it. */
   val canBeModified: Boolean = false,
+  /** `XDescriptor.kind`: the debugger it comes from, e.g. "JavaValue", also for Kotlin. */
+  val kind: String? = null,
 ) {
   val isWatch: Boolean
     get() = place == Place.WATCH
@@ -86,6 +94,14 @@ data class DebugValue(
   /** An `XValueId` as such, without the type an `XContainerId` needs. */
   val valueId: JsonObject
     get() = JsonObject(checkNotNull(container) { "The row has no value" }.jsonObject - "type")
+
+  /**
+   * The expression that gives this text the value [text]; null when it is no text, or its debugger
+   * has no `XValueTextModificationPreparator`, which only Java's has.
+   */
+  fun textExpression(text: String): String? =
+    if (plainText == null || !canBeModified || kind != "JavaValue") null
+    else javaStringLiteral(text)
 
   /** The start of [text] that stays while the value is being changed, e.g. `total = `. */
   val nameAndSeparator: List<ValueText>
@@ -198,7 +214,7 @@ data class DebugVariables(
       }
 
   /** The names from the top down to [row]. */
-  private fun path(row: DebugValue): List<String> =
+  internal fun path(row: DebugValue): List<String> =
     row.parent?.let(rows::get)?.let(::path).orEmpty() +
       // Not the path of a variable called "result", or of the variable that is watched.
       when (row.place) {
@@ -328,11 +344,11 @@ data class DebugVariables(
   /** With [row] in place of the one with its id, if there still is one. */
   fun with(row: DebugValue) = if (row.id in rows) copy(rows = rows + (row.id to row)) else this
 
-  /** The value [id] (`XValueId`) can be changed with Set Value. */
-  fun modifiable(id: JsonElement): DebugVariables {
+  /** With what the backend tells later about the value [id] (`XValueId`). */
+  fun with(id: JsonElement, change: (DebugValue) -> DebugValue): DebugVariables {
     val container = containerId("XValueId", id)
     val row = rows.values.firstOrNull { it.container == container } ?: return this
-    return with(row.copy(canBeModified = true))
+    return with(change(row))
   }
 
   fun notEditing(): DebugVariables {
@@ -638,6 +654,25 @@ data class DebugVariables(
     )
   }
 
+  /**
+   * [ofValue]'s variables with [row] as the value. When it was asked for again, what was open is
+   * opened again (`XDebuggerTree.rebuildAndRestore`).
+   */
+  fun withRoot(row: DebugValue): DebugVariables {
+    val old = rows.getValue(ROOT)
+    // Its text comes after the row; a popup that shows it as a text goes on doing so.
+    val new =
+      row.copy(parent = null, inlineAt = emptyList(), plainText = row.plainText ?: old.plainText)
+    if (new.container == old.container) return with(new.copy(id = ROOT))
+    if (new.waiting) return this
+    val opened = ofValue(frame, new)
+    return opened.copy(
+      memory = memory,
+      selected = ROOT.takeIf { selected == ROOT },
+      expanded = if (ROOT in expanded) opened.expanded else emptySet(),
+    )
+  }
+
   companion object {
     fun of(frame: JsonElement, memory: VariablesMemory?) =
       DebugVariables(frame, memory ?: VariablesMemory(), before = memory).loading(null)
@@ -646,7 +681,10 @@ data class DebugVariables(
     fun ofValue(frame: JsonElement, value: DebugValue) =
       DebugVariables(frame)
         .adding(listOf(value.copy(parent = null, inlineAt = emptyList())))
-        .copy(selected = 0, expanded = if (value.hasChildren) setOf(0) else emptySet())
+        .copy(selected = ROOT, expanded = if (value.hasChildren) setOf(ROOT) else emptySet())
+
+    /** The only top row of [ofValue]. */
+    const val ROOT = 0
   }
 }
 
@@ -657,16 +695,29 @@ data class DebugVariables(
 class ValueTree
 internal constructor(
   value: DebugVariables,
+  /** The value's row in the variables, which are asked for again when one of them was changed. */
+  private val root: Flow<DebugValue> = emptyFlow(),
   private val loadOpened:
     suspend (Flow<DebugVariables?>, ((DebugVariables) -> DebugVariables) -> Unit) -> Unit,
 ) {
   private val mutableVariables = MutableStateFlow(value)
   val variables: StateFlow<DebugVariables> = mutableVariables
 
-  private fun change(change: (DebugVariables) -> DebugVariables) = mutableVariables.update(change)
+  internal fun change(change: (DebugVariables) -> DebugVariables) = mutableVariables.update(change)
 
   /** Loads the children of what is open, until it is cancelled: the values can change. */
-  suspend fun load() = loadOpened(variables, ::change)
+  suspend fun load() = coroutineScope {
+    launch { root.collect { row -> change { it.withRoot(row) } } }
+    variables
+      .map { it.rows.getValue(DebugVariables.ROOT).container }
+      .distinctUntilChanged()
+      .collectLatest { container ->
+        loadOpened(variables) { change ->
+          // An answer about the value before the last change comes too late.
+          change { if (it.rows[DebugVariables.ROOT]?.container == container) change(it) else it }
+        }
+      }
+  }
 
   fun toggle(row: Int) = change { it.toggled(row) }
 
@@ -767,4 +818,37 @@ private fun escaped(value: String, style: ValueStyle, special: String = ""): Lis
   }
   if (start < value.length) pieces += ValueText(value.substring(start), style)
   return pieces
+}
+
+/** `StringUtil.isPrintableUnicode`. */
+private fun Char.isPrintable() =
+  category !in
+    setOf(
+      CharCategory.UNASSIGNED,
+      CharCategory.LINE_SEPARATOR,
+      CharCategory.PARAGRAPH_SEPARATOR,
+      CharCategory.CONTROL,
+      CharCategory.FORMAT,
+      CharCategory.PRIVATE_USE,
+      CharCategory.SURROGATE,
+    ) && this !in '\uFE00'..'\uFE0F'
+
+/** `convertToJavaStringLiteral`, e.g. `"the \\"world\\""` for `the "world"`. */
+internal fun javaStringLiteral(text: String) = buildString {
+  append('"')
+  for (character in text) {
+    when (character) {
+      '\b' -> append("\\b")
+      '\t' -> append("\\t")
+      '\n' -> append("\\n")
+      '\u000c' -> append("\\f")
+      '\r' -> append("\\r")
+      '\\' -> append("\\\\")
+      '"' -> append("\\\"")
+      else ->
+        if (character.isPrintable()) append(character)
+        else append("\\u").append(character.code.toString(16).uppercase().padStart(4, '0'))
+    }
+  }
+  append('"')
 }

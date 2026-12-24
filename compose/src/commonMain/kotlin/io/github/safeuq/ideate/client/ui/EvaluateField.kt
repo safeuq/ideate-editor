@@ -41,6 +41,7 @@ import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
@@ -133,17 +134,19 @@ internal fun WatchField(
   session: ClientSession,
   width: Dp,
   modifier: Modifier,
+  /** The popup's, when the row is in one. */
+  tree: ValueTree? = null,
   /** Enter, Escape or a step closed it: the keys go back to the tree. */
   onClosed: () -> Unit,
 ) {
-  DisposableEffect(session, tab.id, row) {
-    session.showWatchField(tab.id, row)
+  DisposableEffect(session, tab.id, row, tree) {
+    session.showWatchField(tab.id, row, tree)
     onDispose { session.hideWatchField() }
   }
-  val finish = { session.finishWatch(tab.id, row) }
+  val finish = { session.finishWatch(tab.id, row, tree) }
   val currentClosed by rememberUpdatedState(onClosed)
   val actions =
-    remember(session, tab.id, row) {
+    remember(session, tab.id, row, tree) {
       expressionActions(session) {
         finish()
         currentClosed()
@@ -152,13 +155,13 @@ internal fun WatchField(
   WatchField(
     state,
     actions,
-    { session.recentInRow(tab.id, row) },
+    { session.recentInRow(tab.id, row, tree) },
     session::replaceExpression,
     width,
     modifier,
     onLeave = finish,
     onCancel = {
-      session.cancelWatch(tab.id)
+      session.cancelWatch(tab.id, tree)
       onClosed()
     },
     onGone = onClosed,

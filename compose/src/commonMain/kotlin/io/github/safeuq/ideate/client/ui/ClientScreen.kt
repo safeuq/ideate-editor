@@ -472,7 +472,9 @@ fun ClientScreen(
           }
         }
       }
-    state.debug.valueError?.let { ErrorDialog(it, session::closeDebugValueError) }
+    state.debug.valueError?.let {
+      ErrorDialog(it.message, session::closeDebugValueError, it.title)
+    }
     state.cannotFindFile?.let { url ->
       key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
     }
