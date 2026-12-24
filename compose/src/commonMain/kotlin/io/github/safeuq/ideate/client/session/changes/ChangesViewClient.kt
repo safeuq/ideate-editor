@@ -6,6 +6,7 @@ import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -272,6 +273,39 @@ fun changesViewSelection(view: ChangesView): JsonObject {
   }
 }
 
+/**
+ * What the backend's diff preview shows for the selected row of [view], as JetBrains Client's
+ * `ChangesViewDiffableSelectionHelper` sends it (`ChangesViewDiffableSelection`), or null when no
+ * file is selected. With `A.java`, `B.java` in `Changes` and `c.txt` unversioned:
+ *
+ * | Selected row | selectedChange         | previousChange | nextChange | counter |
+ * |--------------|------------------------|----------------|------------|---------|
+ * | `B.java`     | B.java                 | A.java         | c.txt      | 2 of 2  |
+ * | `Changes`    | [current], else A.java | null           | B.java     | 1 of 2  |
+ *
+ * [current] is the file the preview shows now: a group that holds it keeps it.
+ */
+fun diffableSelection(view: ChangesView, current: String?): JsonObject? {
+  val groups = view.lists.map { it.changes } + listOf(view.unversioned)
+  val selected =
+    if (view.selected == GROUP_UNVERSIONED) view.unversioned
+    else
+      view.lists.firstOrNull { it.id == view.selected }?.changes
+        ?: groups.flatten().filter { it.path == view.selected }.take(1)
+  val shown = selected.firstOrNull { it.path == current } ?: selected.firstOrNull() ?: return null
+  // Several selected files are walked among themselves, a single one through the whole list.
+  val walked = if (selected.size > 1) selected else groups.flatten()
+  val place = walked.indexOf(shown)
+  val group = groups.first { shown in it }
+  return buildJsonObject {
+    put("selectedChange", shown.treePath)
+    put("previousChange", walked.getOrNull(place - 1)?.treePath ?: JsonNull)
+    put("nextChange", walked.getOrNull(place + 1)?.treePath ?: JsonNull)
+    put("selectedIndex", group.indexOf(shown))
+    put("changesCount", group.size)
+  }
+}
+
 /** `src/demo` for `/p/src/demo/Main.java` under `/p`; null for a file at the root. */
 internal fun folderOf(path: String, projectRoot: String?): String? {
   val parent = path.substringBeforeLast('/', "")
@@ -301,6 +335,10 @@ class ChangesViewClient(
   private var jobs: List<Job> = emptyList()
   private val loggedFlows = mutableSetOf<String>()
 
+  /** The file the diff preview shows, see [diffableSelection]. */
+  private var previewed: String? = null
+  private val diffSelection = MutableStateFlow<JsonElement>(JsonNull)
+
   @Synchronized
   fun open() {
     if (jobs.isNotEmpty()) return
@@ -317,6 +355,7 @@ class ChangesViewClient(
         kernel.changesViewEvents(
           guarded("getBackendChangesViewEvents") { json -> onEvent(json.jsonObject) },
         ),
+        kernel.changesDiffSelections(diffSelection),
       )
   }
 
@@ -341,7 +380,9 @@ class ChangesViewClient(
         kernel.notifyRefreshPerformed(counter)
       }
       // `{"path": {"filePath": {"path": "/p/src/Main.java", …}, "changeId": …}}`: the backend asks
-      // for that row to be selected (e.g. Commit File… from the editor); its group opens.
+      // for that row to be selected (e.g. Commit File… from the editor, or the preview's Compare
+      // Next File); its group opens. In a selected group only the preview moves
+      // (`ChangesViewDiffableSelectionHelper.moveWithinExplicitSelection`).
       type.endsWith("SelectPath") -> {
         val path =
           requireNotNull(
@@ -351,7 +392,8 @@ class ChangesViewClient(
           ) {
             "SelectPath without a path: $event"
           }
-        select(path)
+        val group = view.selected?.let(::groupPaths).orEmpty()
+        if (group.size > 1 && path in group) preview(path) else select(path)
       }
       else -> log("Changes view: event not handled: ${event.toString().take(300)}")
     }
@@ -393,6 +435,26 @@ class ChangesViewClient(
     selectionChanged()
   }
 
+  @Synchronized
+  private fun preview(path: String) {
+    previewed = path
+    updateDiffSelection()
+  }
+
+  private fun updateDiffSelection() {
+    val selection = diffableSelection(view, previewed)
+    previewed =
+      selection?.getValue("selectedChange")?.jsonObject?.get("filePath")?.jsonObject?.text("path")
+    diffSelection.value = selection ?: JsonNull
+  }
+
+  /** Shows the diff preview of the selected file, as a double click or Enter on it. */
+  fun showDiff() {
+    val selection = diffSelection.value
+    if (selection == JsonNull) return log("Changes view: no file selected; no diff")
+    kernel.performChangesDiff(selection)
+  }
+
   /** The selection as `ChangesViewSelection` JSON text, see [changesViewSelection]. */
   fun selectionJson(): String = changesViewSelection(view).toString()
 
@@ -415,6 +477,7 @@ class ChangesViewClient(
   @Synchronized
   private fun update(change: (ChangesView) -> ChangesView) {
     view = change(view)
+    updateDiffSelection()
     publish(view)
   }
 

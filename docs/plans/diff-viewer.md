@@ -619,3 +619,27 @@ Live on be33, with the demo repository's "Change Long" commit (Long.java, 3 chan
 | First next difference | `expects [1, 0, 1, 0]`, ours 0/0, out of step, lands on change 2 | `expects [1, 0, 1, 0]`, ours 1/0, caret 582/588 (line 31), no out-of-step |
 
 A local-changes diff (Show Diff from the Commit window) takes another path: its left side's text comes from `getEditorStates` (`takeStateIfMissed`), and that answer already carries the caret on change 1 with caret version 1.
+
+## Addendum 2026-12-24 11:30 IST: issue 636, one preview for the changes list
+
+Measured in JetBrains Client (263.7307.200) with three changed files and another file's tab in front:
+
+| Gesture in the changes list | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| Single click | the file in front stays | the same | the same |
+| Double click | the one "Commit" tab comes to the front with the clicked file | a "Diff" tab per file; an open one stayed behind | as JetBrains Client |
+| Enter | not measured (the inspector can't press keys); the source uses the same handler (`handleEnterOrDoubleClick`) | opened the file | the "Commit" tab |
+| Show Diff, toolbar and row menu | the "Commit" tab | a "Diff" tab per file | the "Commit" tab |
+
+**What was wrong**
+
+- Ideate ran the backend's `Diff.ShowDiff`. The backend finds the list's preview only when the client reports what is selected (`RpcChangesViewProxy.hasContentToDiff`), and Ideate never did.
+- A diff editor's open request (`openWithFocus`) was not followed, because `openDiff` returned before it. An open preview stayed behind.
+
+**Now**
+
+- `ChangesViewClient` sends `ChangesViewDiffApi.notifySelectionUpdated` with the selected change, its neighbours, its index and the count (`ChangesViewDiffableSelectionHelper`), so the preview shows "2/3 files" and its previous and next file arrows work. They move the list's selection too.
+- `ClientSession.changesShowDiff` calls `performDiffAction`; `withDiffPreview` points the menus' Show Diff at it (`ShowEditorDiffPreviewActionProvider`).
+- `followOpenRequest` runs for diff editors as well.
+
+⌘D in the list still runs `Compare.SameVersion`, in a "Diff" tab of its own (see `welcome-theme-keymap.md`).

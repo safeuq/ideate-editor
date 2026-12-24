@@ -141,6 +141,8 @@ fun ProjectTreeView(
   onCheck: (TreeNode) -> Unit = {},
   /** A double click on a row with no children; null: the same as Enter. */
   onDoubleClick: ((TreeNode) -> Unit)? = null,
+  /** Enter on a row with no children; null: [onOpen]. */
+  onEnter: ((TreeNode) -> Unit)? = null,
   /** A click on a row's [TextFragment.link]. */
   onLink: (TreeNode) -> Unit = {},
   /** A click or tap on a row, after it is selected; the arrow keys only select. */
@@ -216,8 +218,11 @@ fun ProjectTreeView(
           if (node.id in tree.expanded) onToggle(node)
           else node.parentId?.let { parent -> tree.nodes[parent]?.let(onSelect) }
         }
-      Key.Enter -> current?.let(::openOrToggle)
-      // Jump to Source: opens a file row, as Enter does; a group row stays as it is.
+      Key.Enter ->
+        current?.let { node ->
+          if (onEnter != null && !node.hasChildren) onEnter(node) else openOrToggle(node)
+        }
+      // Jump to Source: opens a file row; a group row stays as it is.
       Key.F4 -> current?.takeIf { !it.hasChildren }?.let(onOpen)
       else -> return false
     }

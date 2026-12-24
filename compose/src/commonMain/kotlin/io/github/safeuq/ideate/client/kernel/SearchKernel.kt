@@ -105,6 +105,7 @@ private constructor(
     val buildTree: BuildTreeApi,
     val changeLists: ChangeListsApi,
     val changesView: ChangesViewApi,
+    val changesDiff: ChangesViewDiffApi,
     val inclusion: ChangesViewInclusionModelApi,
     val languages: LanguageCustomizationApi,
     val findInFiles: FindInFilesApi,
@@ -370,6 +371,28 @@ private constructor(
   /** The answer to `RefreshRequested(refreshCounter)`. */
   fun notifyRefreshPerformed(refreshCounter: Int): Job =
     inKernel("Changes") { it.changesView.notifyRefreshPerformed(projectId(), refreshCounter) }
+
+  /**
+   * Tells the backend each of [selections] (`ChangesViewDiffableSelection` JSON, or JSON null): the
+   * file its diff preview shows. One that is overtaken by the next is dropped, as JetBrains Client
+   * does.
+   */
+  fun changesDiffSelections(selections: Flow<JsonElement>): Job =
+    inKernel("Changes") { connected ->
+      selections.collectLatest {
+        connected.changesDiff.notifySelectionUpdated(projectId(), it)
+      }
+    }
+
+  /**
+   * Shows the changes list's diff preview. [selection] goes first: without one the backend opens
+   * nothing, and the one from [changesDiffSelections] may still be on its way.
+   */
+  fun performChangesDiff(selection: JsonElement): Job =
+    inKernel("Changes") {
+      it.changesDiff.notifySelectionUpdated(projectId(), selection)
+      it.changesDiff.performDiffAction(projectId())
+    }
 
   /** Checks ([included]) or unchecks [items] (`InclusionDto` JSON) for the commit. */
   fun setIncluded(items: JsonElement, included: Boolean): Job =
@@ -875,6 +898,11 @@ private constructor(
                       ChangesViewApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(ChangesViewApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      ChangesViewDiffApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(ChangesViewDiffApiDescriptor.getApiFqn()),
                     ),
                     proxy.proxy(
                       ChangesViewInclusionModelApiDescriptor,
@@ -1424,6 +1452,28 @@ private object ChangesViewApiDescriptor :
         vcsUnit,
         "refreshCounter" to RemoteKind.Data(Int.serializer()),
       ),
+    ),
+  )
+
+/** IntelliJ's `ChangesViewDiffApi` (platform/vcs-impl/shared/.../rpc/ChangesViewDiffApi.kt). */
+class ChangesViewDiffApi(private val proxy: suspend (String, Array<Any?>) -> Any?) :
+  RemoteApi<Unit> {
+  suspend fun performDiffAction(projectId: JsonElement) {
+    proxy("performDiffAction", arrayOf(projectId))
+  }
+
+  suspend fun notifySelectionUpdated(projectId: JsonElement, selection: JsonElement) {
+    proxy("notifySelectionUpdated", arrayOf(projectId, selection))
+  }
+}
+
+private object ChangesViewDiffApiDescriptor :
+  VcsJsonApiDescriptor<ChangesViewDiffApi>(
+    "ChangesViewDiffApi",
+    ::ChangesViewDiffApi,
+    mapOf(
+      vcsSignature("performDiffAction", vcsUnit),
+      vcsSignature("notifySelectionUpdated", vcsUnit, "selection" to vcsJson),
     ),
   )
 

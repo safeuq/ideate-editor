@@ -6,13 +6,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TextFragment
@@ -80,6 +84,51 @@ class ProjectTreeGesturesTest {
       assertEquals(listOf(2), doubleClicked, "double clicked")
       assertEquals(emptyList(), opened, "opened")
       assertEquals(listOf(1), toggled, "folded")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/636
+   *
+   * Enter on a file row of the Commit window shows its diff, as a double click does; F4 still opens
+   * the file.
+   */
+  @Test
+  fun enterOnAFileRowRunsItsOwnAction() {
+    val entered = mutableListOf<Int>()
+    val opened = mutableListOf<Int>()
+    val file =
+      TreeNode(
+        2,
+        null,
+        listOf(TextFragment("Main.kt", 0, null)),
+        emptyList(),
+        false,
+        false,
+        "/Main.kt",
+        2,
+      )
+    showUi(
+      240,
+      60,
+      {
+        ProjectTreeView(
+          ProjectTree(mapOf(2 to file), selected = 2),
+          onToggle = {},
+          onSelect = {},
+          onOpen = { opened += it.id },
+          onEnter = { entered += it.id },
+          modifier = Modifier.fillMaxSize(),
+        )
+      },
+    ) {
+      onNodeWithText("Main.kt").performMouseInput { click() }
+      waitForIdle()
+      onNode(isFocused()).performKeyInput { pressKey(Key.Enter) }
+      assertEquals(listOf(2), entered, "Enter")
+      assertEquals(emptyList(), opened, "Enter opens no file")
+      onNode(isFocused()).performKeyInput { pressKey(Key.F4) }
+      assertEquals(listOf(2), opened, "F4")
     }
   }
 

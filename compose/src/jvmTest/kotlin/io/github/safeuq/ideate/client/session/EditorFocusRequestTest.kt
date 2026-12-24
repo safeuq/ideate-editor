@@ -4,14 +4,17 @@ import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
+import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.diffGrid
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.testing.showDiffTab
 import io.github.safeuq.ideate.client.testing.solutionFor
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -43,6 +46,46 @@ class EditorFocusRequestTest {
     fakeBackend.settle()
   }
 
+  /** The backend shows an editor that is open already (`FileEditorManagerImpl.openFile`). */
+  private fun openAgain(
+    compositeId: RdFileEditorCompositeId,
+    id: Int,
+    focus: Boolean,
+    select: Boolean,
+  ) {
+    fakeBackend.backend { protocol ->
+      protocol
+        .solutionFor(projectId)
+        .fileEditorsModel
+        .backendDeferredComposites[compositeId]!!
+        .model
+        .valueOrNull!!
+        .openWithFocus
+        .set(OpenWithFocusRequest(id, focus, select, OpenModeModel.DEFAULT, false, false, false))
+    }
+    fakeBackend.settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/636
+   *
+   * The changes list has one diff preview for all its files. With a file in front, a double click
+   * on another change brings the open preview back, and the focus with it.
+   */
+  @Test
+  fun `an open diff preview comes back to the front`() {
+    val session = session()
+    fakeBackend.backend { protocol -> protocol.addComposite(fileId, composite) }
+    openFile()
+    val preview = RdFileEditorCompositeId(RdFileIdOld("diff", "Preview"), "c", 2, projectId)
+    fakeBackend.backend { protocol -> protocol.showDiffTab(preview, diffGrid()) }
+    fakeBackend.settle()
+    assertEquals(PATH, session.state.value.selectedEditor, "a preview in the background")
+    openAgain(preview, 1, focus = true, select = true)
+    assertEquals(session.state.value.diffs.keys.single(), session.state.value.selectedEditor)
+    assertEquals(1, session.state.value.editorFocusRequests)
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/359
    *
@@ -56,17 +99,7 @@ class EditorFocusRequestTest {
     openFile()
     assertEquals(PATH, session.state.value.selectedEditor)
     fun requestsAfter(id: Int, focus: Boolean, select: Boolean): Int {
-      fakeBackend.backend { protocol ->
-        protocol
-          .solutionFor(projectId)
-          .fileEditorsModel
-          .backendDeferredComposites[composite]!!
-          .model
-          .valueOrNull!!
-          .openWithFocus
-          .set(OpenWithFocusRequest(id, focus, select, OpenModeModel.DEFAULT, false, false, false))
-      }
-      fakeBackend.settle()
+      openAgain(composite, id, focus, select)
       return session.state.value.editorFocusRequests
     }
     assertEquals(0, requestsAfter(1, focus = true, select = false), "restored tab")

@@ -1,48 +1,21 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
-import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
-import io.github.safeuq.ideate.client.testing.recordActionCalls
+import io.github.safeuq.ideate.client.ui.MenuItem
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
-/** The Commit window's changes list asks the backend for its diff and its context menu. */
+/** The Commit window's changes list asks the backend for its context menu. */
 class ChangesListActionsTest {
   private val fakeBackend = FakeBackend()
 
   @AfterTest fun closeBackend() = fakeBackend.close()
-
-  /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/201
-   *
-   * A double click on a changes file row runs the backend's `Diff.ShowDiff` at the changes
-   * toolbar's place, with the list's selection (`CHANGES_VIEW_SELECTION`) in its context.
-   */
-  @Test
-  fun showDiffRunsTheBackendsActionOnTheSelection() {
-    val calls = CopyOnWriteArrayList<RdCallActionRequest>()
-    fakeBackend.backend { protocol ->
-      protocol.recordActionCalls(calls)
-      protocol.addSolution(1, "/home/demo")
-    }
-    fakeBackend.settle()
-    val session = fakeBackend.session("/home/demo")
-    fakeBackend.settle()
-    session.changesShowDiff()
-    fakeBackend.settle()
-    val call = calls.single()
-    assertEquals(
-      "Diff.ShowDiff" to ClientSession.CHANGES_TOOLBAR_PLACE,
-      call.actionId to call.actionPlace,
-    )
-    assertContains(call.timestampSetModel.toString(), ClientSession.CHANGES_VIEW_SELECTION_KEY)
-  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/200
@@ -73,5 +46,20 @@ class ChangesListActionsTest {
       ask.actionId to ask.place,
     )
     assertContains(ask.timestampSetModel.toString(), ClientSession.CHANGES_VIEW_SELECTION_KEY)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/636
+   *
+   * Show Diff of the list's toolbar and row menu shows the list's one preview; every other entry
+   * still runs on the backend.
+   */
+  @Test
+  fun showDiffOfTheMenusOpensTheListsPreview() {
+    val ran = mutableListOf<String>()
+    fun item(id: String) = MenuItem(id, id = id, onClick = { ran += "backend $id" })
+    val entries = listOf(item("Diff.ShowDiff"), item("Diff.ShowStandaloneDiff"))
+    withDiffPreview(entries) { ran += "preview" }.forEach { (it as MenuItem).onClick() }
+    assertEquals(listOf("preview", "backend Diff.ShowStandaloneDiff"), ran)
   }
 }

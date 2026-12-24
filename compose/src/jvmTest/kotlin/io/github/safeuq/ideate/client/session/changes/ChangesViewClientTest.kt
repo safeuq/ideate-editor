@@ -3,8 +3,10 @@ package io.github.safeuq.ideate.client.session.changes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 private const val RPC = "com.intellij.platform.vcs.impl.shared.rpc"
 
@@ -172,5 +174,44 @@ class ChangesViewClientTest {
         .toString(),
     )
     assertEquals("[]", changesViewSelection(base)["selectedPaths"].toString())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/636
+   *
+   * The diff preview's file, its neighbours and its counter, as JetBrains Client sends them: a file
+   * is walked through the whole list and counted in its group; a selected group is walked within
+   * itself and keeps the file the preview shows.
+   */
+  @Test
+  fun theDiffPreviewGetsTheSelectedFileAndItsNeighbours() {
+    val view =
+      ChangesView(lists = parseChangeLists(lists), unversioned = parseUnversioned(unversioned))
+    fun shown(selected: String?, current: String? = null) =
+      diffableSelection(view.copy(selected = selected), current)?.let { selection ->
+        fun path(key: String) =
+          (selection[key] as? JsonObject)
+            ?.getValue("filePath")
+            ?.jsonObject
+            ?.getValue("path")
+            ?.jsonPrimitive
+            ?.content
+        listOf(
+          path("selectedChange"),
+          path("previousChange"),
+          path("nextChange"),
+          "${selection["selectedIndex"]} of ${selection["changesCount"]}",
+        )
+      }
+    val main = "/p/src/demo/Main.java"
+    assertEquals(listOf(main, null, "/p/a.txt", "0 of 1"), shown(main))
+    assertEquals(listOf("/p/a.txt", main, "/p/notes/b.txt", "0 of 2"), shown("/p/a.txt"))
+    assertEquals(listOf("/p/a.txt", null, "/p/notes/b.txt", "0 of 2"), shown(GROUP_UNVERSIONED))
+    assertEquals(
+      listOf("/p/notes/b.txt", "/p/a.txt", null, "1 of 2"),
+      shown(GROUP_UNVERSIONED, current = "/p/notes/b.txt"),
+    )
+    assertEquals(null, shown(null), "nothing selected")
+    assertEquals(null, shown("list-2"), "an empty change list")
   }
 }

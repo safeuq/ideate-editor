@@ -1301,14 +1301,15 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
     ProjectTreeView(
       tree,
       onToggle = { node -> node.path?.let(client::toggleGroup) },
-      // A tap selects a row; Enter or F4 on a file row opens the file, as JetBrains Client does.
-      // A double click on a file row shows its diff (the backend's Show Diff on the selection).
+      // A tap selects a row, and F4 on a file row opens the file. A double click and Enter show its
+      // diff, as IntelliJ's `ChangesViewInputHandler.handleEnterOrDoubleClick` does.
       onSelect = { node -> node.path?.let(client::select) },
       onOpen = { node -> node.path?.takeIf { node.parentId != null }?.let(session::open) },
       onDoubleClick = { node ->
         node.path?.let(client::select)
         session.changesShowDiff()
       },
+      onEnter = { session.changesShowDiff() },
       // Right click or long press: the backend's menu for the row, which onMenu selects first.
       onMenu = { session.changesMenu() },
       menuEntries = { state.contextMenu?.entries },

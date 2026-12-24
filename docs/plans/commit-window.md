@@ -403,3 +403,7 @@ Live:
 - The short vertical Problems toolbar shows two buttons and »; its popup holds the 3 hidden buttons, with the bottoms lined up.
 
 Left out: right-aligning the popup for a right-anchored tool window (`showAutoPopup` does). It is marked `ponytail:` if not already, and comes when a right-side tool window has an overflowing toolbar.
+
+## Addendum (2026-12-24, 11:30 IST): Enter and Show Diff in the changes list (issue 636)
+
+Double click, Enter and Show Diff on a file show the list's one "Commit" diff preview, by `ChangesViewDiffApi.performDiffAction` instead of the backend's `Diff.ShowDiff`. F4 still opens the file. Details are in `diff-viewer.md`.

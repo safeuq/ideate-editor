@@ -445,6 +445,8 @@ class ClientSession(
   private val toolbarSerials = mutableMapOf<Int, String>()
   /** The menu serial of the Commit window's toolbar being loaded; rd thread only. */
   private var changesToolbarSerial = 0
+  /** The changes list's open context menu, by its [menuSerials] number. */
+  private var changesMenuSerial = 0
   private val backendViews: BackendToolWindowViews =
     BackendToolWindowViews(
       { icon -> iconPaths(icon).firstOrNull() },
@@ -2741,20 +2743,19 @@ class ClientSession(
   fun changesMenu() {
     val serial = startMenu()
     onRd {
+      changesMenuSerial = serial
       val context = changesContext() ?: return@onRd log("No changes list; no menu")
       actionMenus?.show(serial, CHANGES_POPUP_GROUP, CHANGES_POPUP_PLACE, context)
     }
   }
 
   /**
-   * A double click on a file row of the changes list, after it is selected: the backend's
-   * `Diff.ShowDiff` for the selection, which opens the diff tab. JetBrains Client asks
-   * `ChangesViewDiffApi.performDiffAction` for the same (IntelliJ's default "Show diff on double
-   * click"); the action at the toolbar's place, checked live in row 80, does it with no new API.
+   * A double click, Enter or Show Diff on a file of the changes list: the list's one diff preview,
+   * by `ChangesViewDiffApi.performDiffAction` as JetBrains Client's
+   * `FrontendCommitChangesViewWithToolbarPanel`.
    */
   fun changesShowDiff() = onRd {
-    val context = changesContext() ?: return@onRd log("No changes list; no diff")
-    actionMenus?.runAction(SHOW_DIFF_ACTION, CHANGES_TOOLBAR_PLACE, context)
+    changesView?.showDiff() ?: log("No changes list; no diff")
   }
 
   /**
@@ -4797,7 +4798,12 @@ class ClientSession(
         ::log,
         publish = publish@{ serial, entries ->
             if (serial == changesToolbarSerial) {
-              val toolbar = changesToolbarEntries(afterEach(entries) { refreshChangesToolbar() })
+              val toolbar =
+                changesToolbarEntries(
+                  afterEach(withDiffPreview(entries, ::changesShowDiff)) {
+                    refreshChangesToolbar()
+                  },
+                )
               mutableState.update { it.copy(changesToolbar = toolbar) }
               return@publish
             }
@@ -4809,9 +4815,12 @@ class ClientSession(
               return@publish
             }
             mutableState.update {
-              if (it.contextMenu?.serial == serial)
-                it.copy(contextMenu = it.contextMenu.copy(entries = entries))
-              else it
+              if (it.contextMenu?.serial == serial) {
+                val shown =
+                  if (serial == changesMenuSerial) withDiffPreview(entries, ::changesShowDiff)
+                  else entries
+                it.copy(contextMenu = it.contextMenu.copy(entries = shown))
+              } else it
             }
           },
         applyPatch = { patch ->
@@ -5254,16 +5263,15 @@ class ClientSession(
                 "${it.id.providerId}#${it.id.index} ${it.model::class.simpleName}"
               },
           )
-          composite.editors
-            .firstOrNull { it.model is DiffBeFileEditorModel }
-            ?.let { editor ->
-              openDiff(compositeLifetime, compositeId, deferred, composite, editor)
-              return@advise
-            }
-          // The same for a file that is already open.
+          val diffEditor = composite.editors.firstOrNull { it.model is DiffBeFileEditorModel }
+          if (diffEditor != null)
+            openDiff(compositeLifetime, compositeId, deferred, composite, diffEditor)
+          // The same for an editor that is already open, e.g. the changes list's one diff preview
+          // (`EditorTabDiffPreview.previewFile`) when another change is double-clicked.
           composite.openWithFocus.advise(compositeLifetime) { request ->
             followOpenRequest(compositeId, request)
           }
+          if (diffEditor != null) return@advise
           // A file the backend opened itself (e.g. from the Packages pane): ask the VFS for its
           // path.
           (composite.fileId as? RdFileIdNew)?.let { fileId ->
@@ -7191,8 +7199,6 @@ class ClientSession(
 
     /** Ideate's own name for the connection widget's popup; the actions there don't read it. */
     const val CONNECTION_POPUP_PLACE = "BackendControlCenter"
-    /** The Show Diff action the changes list's double click runs. */
-    const val SHOW_DIFF_ACTION = "Diff.ShowDiff"
     /** `VcsTransferableDataKeys.CHANGES_VIEW_SELECTION`'s name, the custom data key. */
     const val CHANGES_VIEW_SELECTION_KEY = "VcsTransferableDataKeys.CHANGES_VIEW_SELECTION"
     /** How long after a main menu item ran a popup or tool window is put on it: 5 s. */
@@ -7667,6 +7673,16 @@ internal fun IScheduler.queueOrDrop(
     }
   if (!queued) dropped()
 }
+
+/**
+ * [entries] with the changes list's Show Diff running [showDiff]. JetBrains Client's action finds
+ * the list's preview (`ShowEditorDiffPreviewActionProvider`); the backend, asked by id, doesn't,
+ * and opens a "Diff" tab per file.
+ */
+internal fun withDiffPreview(entries: List<MenuEntry>, showDiff: () -> Unit): List<MenuEntry> =
+  entries.map { entry ->
+    if (entry is MenuItem && entry.id == "Diff.ShowDiff") entry.copy(onClick = showDiff) else entry
+  }
 
 /**
  * Whether a document whose text controls are of [kinds] gets a file tab. As in JetBrains Client,
