@@ -164,12 +164,13 @@ internal fun termuxProjectItems(
         backend.port,
         backend,
         saved.find { it.project == backend.project },
+        state.termuxDetails[backend.project]?.name,
       )
     }
   val closed =
     saved
       .filter { entry -> state.discovered.none { it.project == entry.project } }
-      .map { TermuxProject(it.project, it.port, null, it) }
+      .map { TermuxProject(it.project, it.port, null, it, state.termuxDetails[it.project]?.name) }
   val projects = running + closed
   val duplicates = getDuplicateProjectNames(projects.map { it.name })
   return projects.mapNotNull { project ->
@@ -181,7 +182,7 @@ internal fun termuxProjectItems(
       projectPath = project.path ?: project.address,
       name = if (project.name in duplicates) project.path ?: project.address else project.name,
       location = location,
-      branch = null,
+      branch = state.termuxDetails[project.path]?.branch,
       lightIcons = emptyList(),
       darkIcons = emptyList(),
       color = null,
@@ -215,9 +216,11 @@ private class TermuxProject(
   port: Int,
   val backend: DiscoveredBackend?,
   val saved: SavedConnection?,
+  /** From the project's `.idea/.name`. */
+  ownName: String?,
 ) {
   val address = "127.0.0.1:$port"
-  val name = path?.trimEnd('/')?.substringAfterLast('/') ?: "port $port"
+  val name = ownName ?: path?.trimEnd('/')?.substringAfterLast('/') ?: "port $port"
 }
 
 /**

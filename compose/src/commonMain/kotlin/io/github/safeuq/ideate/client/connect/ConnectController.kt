@@ -197,6 +197,7 @@ class ConnectController(
     mutableStateOf(if (termux?.isInstalled == true) ConnectPage.PHONE else ConnectPage.LINK)
   private var saved by mutableStateOf(history.entries())
   private var localBackends by mutableStateOf(emptyList<DiscoveredBackend>())
+  private var termuxDetails by mutableStateOf(emptyMap<String, ProjectDetails>())
   private var termuxAccess by mutableStateOf<TermuxAccess?>(null)
   /**
    * "Take over?" (another client has Termux's backend) or "Take back" (another client took it from
@@ -354,6 +355,7 @@ class ConnectController(
       opening,
       sshController?.state ?: SshPageState(),
       stopping,
+      termuxDetails,
     )
 
   /**
@@ -1529,9 +1531,22 @@ class ConnectController(
             }
             else -> localBackends = emptyList()
           }
+          readTermuxDetails()
         },
         onFailure = { failure -> fail(failure.message ?: failure.toString()) },
       )
+    }
+  }
+
+  /** Names and branches for the rows, which show already: a failure only leaves them out. */
+  private fun readTermuxDetails() {
+    val savedPaths = saved.filter { it.kind == ConnectionKind.TERMUX }.mapNotNull { it.project }
+    val paths = (localBackends.mapNotNull { it.project } + savedPaths).distinct()
+    if (paths.isEmpty()) return
+    requireTermux().readDetails(paths) { result ->
+      result
+        .onSuccess { termuxDetails = it }
+        .onFailure { println("Names and branches not read: ${it::class.simpleName}") }
     }
   }
 

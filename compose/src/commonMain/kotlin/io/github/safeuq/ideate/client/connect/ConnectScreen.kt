@@ -99,6 +99,8 @@ data class ConnectScreenState(
   val ssh: SshPageState = SshPageState(),
   /** `intellij-backend stop` is running for this project: the "Stopping IDE Backend" popup. */
   val stopping: String? = null,
+  /** Name and branch of Termux's projects by path, where they are known. */
+  val termuxDetails: Map<String, ProjectDetails> = emptyMap(),
 )
 
 /**

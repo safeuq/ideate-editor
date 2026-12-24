@@ -99,3 +99,23 @@ Each part is IntelliJ's, with its name:
 
 - The group header is gone as on the desktop. Its Refresh is now left of New Project, because Android's page doesn't poll.
 - The search field doesn't take the focus by itself: that would bring up the phone's keyboard. The keys work once it has it.
+
+## Addendum (2026-12-24, 12:04 IST): branch and name on Android
+
+`Termux.READ_DETAILS` is one read-only script for all listed projects, run by Termux's `sh` when the page opens and on
+Refresh, after `status`. The rows show before it; without its answer they only lack the branch.
+
+```
+start
+0/name/Payments
+0/head/ref: refs/heads/feature/payouts
+2/head/9bba4a0c1d2e3f405162738495a6b7c8d9e0f112
+end
+```
+
+- The number is the project's place in the arguments, so a path with any character can't mix up the rows.
+- The desktop's code reads the two texts (`projectNameIn`, `GitRecentProjectsBranchesService.branchIn`), and a test
+  compares the script with the desktop's reading.
+- Termux returns the last 102,400 characters of an output and cuts the start off without a mark (`ResultSender.java`,
+  `DataUtils.java` in termux-app's master, read on 2026-12-24; not compared with the installed version). So output without
+  both `start` and `end` isn't used. At most 512 bytes of a file are read.

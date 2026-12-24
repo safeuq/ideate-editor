@@ -36,7 +36,11 @@ internal fun readProjectDetails(projectPath: String): ProjectDetails? {
 
 /** `RecentProjectsManagerBase.readProjectName`: `.idea/.name`, null without one. */
 private fun readProjectName(project: Path): String? =
-  readText(project.resolve(".idea/.name"))?.lineSequence()?.firstOrNull()?.trim()?.ifEmpty { null }
+  readText(project.resolve(".idea/.name"))?.let(::projectNameIn)
+
+/** The project's name in the text of its `.idea/.name`. */
+internal fun projectNameIn(text: String): String? =
+  text.lineSequence().first().trim().ifEmpty { null }
 
 internal fun readText(file: Path): String? = readSmallFile(file)?.decodeToString()
 

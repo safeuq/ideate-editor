@@ -38,6 +38,15 @@ interface Termux {
   /** The folders directly inside [path], sorted like IntelliJ's file chooser (ignoring case). */
   fun listFolders(path: String, onResult: (kotlin.Result<List<Folder>>) -> Unit)
 
+  /**
+   * The name and branch of the projects at [paths], by path; a project with neither is left out.
+   * Never the icons (issue 642).
+   */
+  fun readDetails(
+    paths: List<String>,
+    onResult: (kotlin.Result<Map<String, ProjectDetails>>) -> Unit,
+  )
+
   companion object {
     /**
      * Termux's home folder; RUN_COMMAND passes arguments without a shell, so `~` isn't expanded.
@@ -92,6 +101,67 @@ done"""
           )
         }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
+    /**
+     * Shell script for [readDetails], read-only. It prints `start`, then per project (`$1` is
+     * project 0) the first line of its `.idea/.name` and of its git `HEAD`, then `end`:
+     * ```
+     * start
+     * 0/name/Payments
+     * 0/head/ref: refs/heads/feature/payouts
+     * end
+     * ```
+     *
+     * The project's number stands for its path, which may hold any character. Which `HEAD` it is
+     * follows [GitRecentProjectsBranchesService].
+     */
+    const val READ_DETAILS =
+      """exec 2>/dev/null
+echo start
+index=0
+for project in "${'$'}@"; do
+  if [ -f "${'$'}project/.idea/.name" ]; then
+    printf '%s/name/%s\n' "${'$'}index" "${'$'}(head -c 512 "${'$'}project/.idea/.name" | head -n 1)"
+  fi
+  folder=${'$'}{project%/}
+  while :; do
+    git="${'$'}folder/.git"
+    if [ -f "${'$'}git" ]; then
+      line=${'$'}(head -c 512 "${'$'}git" | head -n 1)
+      case ${'$'}line in gitdir:*) git=${'$'}{line#gitdir:} ;; esac
+      git=${'$'}{git# }
+      case ${'$'}git in /*) ;; *) git="${'$'}folder/${'$'}git" ;; esac
+    fi
+    if [ -f "${'$'}git/HEAD" ]; then
+      printf '%s/head/%s\n' "${'$'}index" "${'$'}(head -c 512 "${'$'}git/HEAD" | head -n 1)"
+      break
+    fi
+    case ${'$'}folder in */*) folder=${'$'}{folder%/*} ;; *) break ;; esac
+  done
+  index=${'$'}((index + 1))
+done
+echo end"""
+
+    /**
+     * Parses [READ_DETAILS]' output for [paths]. Termux sends the last 102,400 characters of an
+     * output and doesn't say when it cut the start off, so output without both `start` and `end`
+     * counts as none.
+     */
+    fun parseDetails(paths: List<String>, output: String): Map<String, ProjectDetails> {
+      val lines = output.removeSuffix("\n").split('\n')
+      if (lines.size < 2 || lines.first() != "start" || lines.last() != "end") return emptyMap()
+      return lines
+        .subList(1, lines.size - 1)
+        .map { it.split('/', limit = 3) }
+        .groupBy({ (index) -> paths[index.toInt()] }, { (_, kind, text) -> kind to text })
+        .mapValues { (_, values) ->
+          val texts = values.toMap()
+          ProjectDetails(
+            name = texts["name"]?.let(::projectNameIn),
+            branch = texts["head"]?.let(GitRecentProjectsBranchesService::branchIn),
+          )
+        }
+    }
   }
 }
 

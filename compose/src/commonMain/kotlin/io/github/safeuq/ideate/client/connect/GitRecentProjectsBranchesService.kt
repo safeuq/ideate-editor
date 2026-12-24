@@ -17,8 +17,12 @@ internal object GitRecentProjectsBranchesService {
   fun getCurrentBranch(project: Path): String? {
     val gitDir =
       generateSequence(project) { it.parent }.firstNotNullOfOrNull(::findGitDir) ?: return null
-    val target =
-      readText(gitDir.resolve("HEAD"))?.trim()?.takeIf { it.startsWith("ref:") } ?: return null
+    return readText(gitDir.resolve("HEAD"))?.let(::branchIn)
+  }
+
+  /** The branch in the text of a `HEAD` file. */
+  fun branchIn(head: String): String? {
+    val target = head.trim().takeIf { it.startsWith("ref:") } ?: return null
     val reference = target.removePrefix("ref:").trim()
     val prefix =
       listOf("refs/heads/", "refs/remotes/", "refs/tags/").firstOrNull(reference::startsWith)

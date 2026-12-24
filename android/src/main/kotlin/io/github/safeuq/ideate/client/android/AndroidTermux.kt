@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import io.github.safeuq.ideate.client.connect.ProjectDetails
 import io.github.safeuq.ideate.client.connect.Termux
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -115,6 +116,14 @@ class AndroidTermux(private val context: Context, private val askPermission: () 
           Termux.parseFolders(output.stdout)
         },
       )
+    }
+
+  override fun readDetails(
+    paths: List<String>,
+    onResult: (kotlin.Result<Map<String, ProjectDetails>>) -> Unit,
+  ) =
+    run(listOf("-c", Termux.READ_DETAILS, "sh") + paths, SHELL) { result ->
+      onResult(result.mapCatching { Termux.parseDetails(paths, it.stdout) })
     }
 
   /**
