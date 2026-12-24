@@ -100,8 +100,10 @@ fun ZoomedWindow(content: @Composable () -> Unit) {
   CompositionLocalProvider(
     LocalZoomedDensity provides zoomed,
     LocalDensity provides zoomed,
-    content = content,
-  )
+  ) {
+    KeepMeasureReads()
+    content()
+  }
 }
 
 /**
@@ -112,7 +114,9 @@ fun ZoomedWindow(content: @Composable () -> Unit) {
 fun ZoomedLayer(content: @Composable () -> Unit) =
   CompositionLocalProvider(
     LocalDensity provides (LocalZoomedDensity.current ?: LocalDensity.current),
-    content = content,
-  )
+  ) {
+    KeepMeasureReads()
+    content()
+  }
 
 private const val PANELS_FOLLOW_MS = 300L

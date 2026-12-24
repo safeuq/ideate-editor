@@ -789,3 +789,15 @@ Deviation D25. Test: `LinkFailedTextTest`.
 The "Editor reconnect" popup now shows only when a dropped connection can't be resumed. Before that, the toolbar has a
 red icon and "No connection", and an edited file has a strip over it ([`android-app.md`](android-app.md), last
 addendum). The full connection widget is issue 518.
+
+## Addendum (2026-12-25, 01:34 IST): lists that stop following their data after a layout change (issue 781)
+
+Seen on a tablet: after the window went from wide to narrow (the phone's pages), a folder opened in the Project tree showed its arrow open and no files. Another change of the window's size brought them. The backend had sent the files and the session had them.
+
+The cause is in Compose's runtime, since 1.13.0 (Compose 1.12.2 is fine; androidx runtime 1.13.1 and 1.14.0-alpha03 have the same code):
+
+1. Each window, and each popup or dialog layer, has one `SnapshotStateObserver`. It keeps one table (`ObservedScopeMap`) per kind of read, e.g. "read while measuring".
+2. `clear(scope)` drops a table that has become empty. When a `BoxWithConstraints` swaps its whole content for another layout, that happens in the middle of a measurement, and the table can be the one in use.
+3. `ensureMap` got a shortcut in 1.13.0: if the current table is for the same kind of read, use it. After step 2 that is the dropped table, so everything read in the rest of that measurement is written where no change is ever looked up. A `LazyColumn` reads its rows while measuring, so it keeps the rows it had.
+
+It isn't tied to the tree: any list made in such a pass is affected. `KeepMeasureReads` (ui/theme/MeasureReads.kt) is a node of no size that reads a state while measuring, so the table never gets empty. It is in `ZoomedWindow` and `ZoomedLayer`, which every window, popup and dialog uses, and in the desktop's popups with a window of their own (`WindowPopupHost`; no test of its own). A new kind of window or layer needs one of these too. `MeasureReadsTest.composeStillForgetsWhatItReadWhenTheLayoutChanges` fails once Compose has fixed it; then the node can go.

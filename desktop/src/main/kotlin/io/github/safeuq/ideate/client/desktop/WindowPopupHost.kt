@@ -49,6 +49,7 @@ import io.github.safeuq.ideate.client.ui.component.PopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.RoomLimit
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
+import io.github.safeuq.ideate.client.ui.theme.KeepMeasureReads
 import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.Dialog
@@ -239,7 +240,10 @@ class WindowPopupHost(
             val limit = screenArea(owner)
             // Measured against the screen, not the dialog's current size, which starts at 1 × 1.
             Layout(
-              { childHost.Content(currentContent) },
+              {
+                KeepMeasureReads()
+                childHost.Content(currentContent)
+              },
               framed?.let { Modifier.framed(it) } ?: Modifier,
             ) { measurables, _ ->
               val constraints =
