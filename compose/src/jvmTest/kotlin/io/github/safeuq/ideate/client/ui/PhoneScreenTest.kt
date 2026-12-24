@@ -494,6 +494,44 @@ class PhoneScreenTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/552
+   *
+   * The focus goes with the editor that had it. Something on the screen has it then, as no key
+   * reaches a screen without focus.
+   */
+  @Test
+  fun `the screen has the focus when the focused editor closes`() {
+    val session = session(listOf("Main.java"))
+    var closed by mutableStateOf(false)
+    showUi(
+      1200,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          ClientScreen(if (closed) state.copy(editors = emptyList()) else state, session)
+        }
+      },
+    ) {
+      fun focused() =
+        onRoot().fetchSemanticsNode().all().filter {
+          it.config.getOrNull(SemanticsProperties.Focused) == true
+        }
+      waitUntil(timeoutMillis = 5_000) {
+        onAllNodesWithText("document-", substring = true).fetchSemanticsNodes().isNotEmpty()
+      }
+      onRoot().performMouseInput { click(Offset(900f, 300f)) }
+      waitForIdle()
+      assertTrue(focused().single().boundsInRoot.left > 0f, "the editor has the focus")
+      closed = true
+      waitForIdle()
+      mainClock.advanceTimeBy(1_000)
+      waitForIdle()
+      assertEquals(1, focused().size)
+    }
+  }
+
+  /**
    * The backend shows a window that has no stripe button yet, e.g. Find after Open in Find Window:
    * it is under ⋯, and opens all the same.
    *

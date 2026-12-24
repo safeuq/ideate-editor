@@ -8,8 +8,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeysDown
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -46,7 +49,7 @@ class ToolWindowActionsTest {
   }
 
   /** The screen with Project open at the left and Structure under it. */
-  private fun screen(check: ComposeUiTest.() -> Unit) {
+  private fun screen(width: Int = 1200, height: Int = 900, check: ComposeUiTest.() -> Unit) {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
     fakeBackend.backend { protocol -> protocol.addSolution(1, "/home/demo") }
     fakeBackend.settle()
@@ -54,8 +57,8 @@ class ToolWindowActionsTest {
     fakeBackend.settle()
     windows.open(ToolWindow.STRUCTURE)
     showUi(
-      1200,
-      900,
+      width,
+      height,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
           ClientScreen(session.state.collectAsState().value, session, windows = windows)
@@ -156,6 +159,27 @@ class ToolWindowActionsTest {
     assertNull(session.activeToolWindow)
     assertEquals(setOf("Project", "Structure"), open())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/552
+   *
+   * On a phone held upright a tool window covers the editor. The shortcuts work there too: the
+   * covered editor gave the focus to nothing, and then no key reached the screen.
+   */
+  @Test
+  fun shortcutsWorkWhileAWindowCoversTheEditorOnAPhone() =
+    screen(411, 800) {
+      val button =
+        onAllNodesWithContentDescription("Project").fetchSemanticsNodes().maxBy {
+          it.boundsInRoot.top
+        }
+      onRoot().performTouchInput { click(button.boundsInRoot.center) }
+      mainClock.advanceTimeBy(2_000)
+      waitForIdle()
+      assertTrue("Project" in open())
+      press(Key.F12, listOf(Key.ShiftLeft, Key.MetaLeft))
+      assertTrue("Project" !in open(), "the key hides the windows: ${open()}")
+    }
 
   /** `ResizeToolWindowAction`: "to Left" makes the left window smaller and the right one larger. */
   @Test

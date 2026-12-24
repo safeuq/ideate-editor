@@ -389,8 +389,11 @@ fun ClientScreen(
   // The root takes the focus when the screen first shows, so ⌘O and double Shift work before
   // anything is clicked: with nothing focused, no key event reaches onPreviewKeyEvent (row 46). A
   // click on the editor or a field moves the focus there; a focusable Box opens no soft keyboard.
+  // Again each time nothing has the focus any more: a tool window covers the editor on a phone, or
+  // the view that had it is gone (issue 552).
   val rootFocus = remember { FocusRequester() }
-  LaunchedEffect(Unit) { rootFocus.requestFocus() }
+  var hasFocus by remember { mutableStateOf(false) }
+  LaunchedEffect(hasFocus) { if (!hasFocus) rootFocus.requestFocus() }
   // A view in the screen has the focus, not the root itself: a click gave it to the terminal, a
   // tool window or a field (row 132).
   var focusInScreen by remember { mutableStateOf(false) }
@@ -447,7 +450,10 @@ fun ClientScreen(
         windowKeys.unhandled(event) || (isFocusEditorKey(event) && toolWindowKeys.focusEditor())
       }
       // After the key handlers: they see the root's own events only as its parents.
-      .onFocusChanged { focusInScreen = it.hasFocus && !it.isFocused }
+      .onFocusChanged {
+        hasFocus = it.hasFocus
+        focusInScreen = it.hasFocus && !it.isFocused
+      }
       .focusRequester(rootFocus)
       .focusable()
       // Where the pointer is, for a popup the backend places "at the mouse". It reads Compose
