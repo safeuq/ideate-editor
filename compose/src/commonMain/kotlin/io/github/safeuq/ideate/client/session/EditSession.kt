@@ -225,7 +225,8 @@ class EditSession(
    * [cutFrom]: an insertion can be what is left of a replacement whose unchanged part was cut off,
    * e.g. "\n " → "\n " sent as two spaces inserted after "\n ". `RightSide` says that text before
    * the insertion was replaced too, `LeftSide` text after it. [blank]: the text inserted is only
-   * spaces and line breaks.
+   * spaces and line breaks. [wholeText]: it stands for a new text of the whole file, e.g. one read
+   * from the disk again (`DocumentEvent.isWholeTextReplaced`).
    */
   data class TextEdit(
     val offset: Int,
@@ -233,6 +234,7 @@ class EditSession(
     val insertedLength: Int,
     val cutFrom: RdTextModificationKind = RdTextModificationKind.NotSpecified,
     val blank: Boolean = false,
+    val wholeText: Boolean = false,
   ) {
     /**
      * Where the range [start]..[end] is after this edit, the way IntelliJ moves a non-greedy range
@@ -1878,6 +1880,7 @@ class EditSession(
             if (item.oldText.isEmpty() && item.isWholeTextReplaced != true) item.modificationKind
             else RdTextModificationKind.NotSpecified,
             blank = item.newText.isBlank(),
+            wholeText = item.isWholeTextReplaced == true,
           )
         }
       is RdSelectionChangeBase ->

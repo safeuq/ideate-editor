@@ -57,6 +57,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.consumeAsFlow
@@ -772,6 +773,38 @@ private constructor(
   ): Job = inKernel("Breakpoints") { it.breakpointApi.call(method, breakpointId, requestId, value) }
 
   /**
+   * `setLine`, or without a [line] `updatePosition`. [version] is the text the place is in, a
+   * `DocumentPatchVersion`, e.g. `{"version":12,"hash":-8127346123}`; null: the backend takes the
+   * place as it is. shortcut: no `highlightRange`, which only a breakpoint type that keeps its own
+   * range in the text reads (`highlightRangeMoved`); send it once Ideate supports such a type.
+   * [refusals]: how often the backend has refused this move.
+   */
+  fun moveBreakpoint(
+    breakpointId: JsonElement,
+    requestId: Long,
+    line: Int?,
+    version: JsonElement,
+    refusals: Int,
+    answer: (Boolean?) -> Unit,
+  ): Job =
+    inKernel("Breakpoints") {
+      var taken: Boolean? = null
+      try {
+        // JetBrains Client asks again at once; this leaves the backend time to get our edits.
+        delay((refusals * MOVE_RETRY_MS).coerceAtMost(MAX_MOVE_RETRY_MS))
+        taken =
+          if (line == null)
+            it.breakpointApi.call("updatePosition", breakpointId, requestId, version, JsonNull)
+              as Boolean
+          else
+            it.breakpointApi.call("setLine", breakpointId, requestId, line, version, JsonNull)
+              as Boolean
+      } finally {
+        answer(taken)
+      }
+    }
+
+  /**
    * `addBreakpointThroughLux`: the backend asks for what the type needs, e.g. an exception's class,
    * and [onAdded] gets the new breakpoint's id; not called when the user cancelled.
    */
@@ -1079,6 +1112,8 @@ private constructor(
     /** The route JetBrains Client sends backend calls to; Ideate's FleetRpc uses the same. */
     private val BACKEND_ROUTE = UID.fromString("fleet")
     private const val CHUNK = 50
+    private const val MOVE_RETRY_MS = 100L
+    private const val MAX_MOVE_RETRY_MS = 2000L
 
     /**
      * Connects for the project with kernel id [kernelProjectId] (e.g. `m3nniruk9k7j4qsibjui`);

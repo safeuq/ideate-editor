@@ -661,3 +661,40 @@ Scratch JetBrains Client, `Main.java`, a `mouse_move` to (20, 161) of `EditorGut
 ## Addendum (2026-12-16, 10:39 IST): density
 
 The JetBrains Client measurements written today were made at the default (normal) density. The scratch config has no density setting saved. See check-box-gap-and-icon-button-focus.md.
+
+## Addendum (2026-12-24, 18:47 IST): breakpoints move with their code (issue 719)
+
+This replaces the earlier note that the line moves after an edit are the backend's: the backend never moves a breakpoint.
+
+How JetBrains Client does it: `FrontendXLineBreakpointVisualizationManager.MyDocumentListener` calls `updatePosition()` on
+every document change. `FrontendXLineBreakpointProxy.positionChanged` then sends `XBreakpointApi.setLine(id, requestId, line,
+documentPatchVersion, highlightRange)`, or `updatePosition` when the line is the same. The backend answers false while its
+document isn't at that version and committed (`awaitDocumentIsInSyncAndCommitted`), and the client asks again
+(`retryUntilVersionMatchWithRange`). So a new line is never applied to the old text. `BreakpointRequestCounter` drops the
+states that answer older requests. A breakpoint whose range is gone, or a second one on a line, is removed
+(`cleanUpBreakpoints`).
+
+Ideate does the same: `Breakpoints.moved` works out the new lines, `BreakpointMoves` sends them (one request per breakpoint at a
+time; several quick moves go as one). A whole-text change (a file changed on disk) goes through a line diff, as
+`DocumentLineDiff.translateLine`.
+
+Checked live with a scratch backend, breakpoint on `Thread.sleep` in line 7:
+
+| Case | Result |
+|---|---|
+| Two Enters above, then debug | the backend has line 9, and the program stops in line 9 |
+| Undo of one Enter | line 8 |
+| The line above deleted | line 7 |
+| The breakpoint's own line deleted | the breakpoint is removed |
+| Two Enters above without a connection | line 9 at once; the backend has line 9 0.4 s after the reconnect |
+| File changed on disk: two lines at the top, one at the end | moved once by two lines, 55 to 57 |
+
+After an edit during a debug session or right before one, the class must be compiled again: with the old class the
+moved line has no code, and the breakpoint shows as invalid.
+
+Limits:
+
+- `highlightRange` is sent as null.
+- An inter-line breakpoint whose line was deleted stays on that line without asking the backend (`canPutAt`).
+- When a connection is replaced between an edit's confirmation and the answer to `setLine`, that move is lost.
+  JetBrains Client has no handling for this either.

@@ -1,5 +1,10 @@
 package io.github.safeuq.ideate.client.session
 
+import com.intellij.diff.comparison.ByLineRt
+import com.intellij.diff.comparison.CancellationChecker
+import com.intellij.diff.comparison.ComparisonPolicy
+import com.intellij.diff.comparison.DiffTooBigException
+import com.jetbrains.rd.ide.model.RdDocumentVersion
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
@@ -666,6 +671,136 @@ object Breakpoints {
       breakpoint == null -> breakpoints - key
       else -> breakpoints + (key to breakpoint)
     }
+
+  /**
+   * The new line of each of [breakpoints] after [edits] made [newText] of [oldText]; null: it goes.
+   * That is one whose code was deleted, and the second of two that are on one line now
+   * (FrontendXLineBreakpointVisualizationManager.cleanUpBreakpoints).
+   */
+  fun moved(
+    breakpoints: Map<String, LineBreakpoint>,
+    oldText: String,
+    newText: String,
+    edits: List<EditSession.TextEdit>,
+  ): Map<String, Int?> {
+    val lines = mutableMapOf<String, Int?>()
+    val lineStarts = LineStarts(oldText)
+    val taken = mutableSetOf<Any>()
+    // A diff only when an edit asks for it, and once for all.
+    val throughDiff by lazy { linesThroughDiff(oldText, newText) }
+    fun place(breakpoint: LineBreakpoint, line: Int): Any =
+      Triple(breakpoint.typeId, line, breakpoint.placement)
+    for ((key, breakpoint) in breakpoints) {
+      val line =
+        movedLine(breakpoint.line, oldText, newText, edits, lineStarts) { throughDiff?.invoke(it) }
+      if (line != null) {
+        // One of a lambda in the line may share it with others.
+        lines[key] = line.takeIf { taken.add(place(breakpoint, line)) || !breakpoint.fullLine }
+      }
+    }
+    // One between two lines takes the next line's place (createInterLineSaveCandidate).
+    // shortcut: without asking whether the type can be there (`canPutAt`), which only a line
+    // without code refuses; the backend shows it as invalid in a debug session.
+    val lineCount = newText.count { it == '\n' } + 1
+    for ((key, breakpoint) in breakpoints) if (key !in lines) {
+      lines[key] =
+        breakpoint.line.takeIf {
+          breakpoint.placement == "INTER_LINE" && it < lineCount && taken.add(place(breakpoint, it))
+        }
+    }
+    return lines
+  }
+
+  /** `DocumentPatchVersion` JSON. */
+  fun patchVersion(version: RdDocumentVersion): JsonObject = buildJsonObject {
+    put("version", version.value)
+    put("hash", version.hash)
+  }
+
+  /** Where each line of a text starts. */
+  private class LineStarts(text: String) {
+    private val starts = buildList {
+      add(0)
+      text.forEachIndexed { offset, character -> if (character == '\n') add(offset + 1) }
+    }
+    private val length = text.length
+
+    /** From the first character that is no space to the end of [line]; null: no such line. */
+    fun code(line: Int, text: String): Pair<Int, Int>? {
+      val start = starts.getOrNull(line) ?: return null
+      val end = starts.getOrNull(line + 1)?.minus(1) ?: length
+      val code = (start until end).firstOrNull { text[it] != ' ' && text[it] != '\t' } ?: start
+      return code to end
+    }
+  }
+
+  /**
+   * A breakpoint's line as its highlighter moves it (`addPersistentLineHighlighter`): the range of
+   * the line's code goes with each edit (`RangeMarkerImpl.applyChange`), and the line is where it
+   * starts then. A text replaced as a whole, or for the most part, is compared instead
+   * (`PersistentRangeMarkerUtil.shouldTranslateViaDiff`). null: the code was deleted.
+   */
+  private fun movedLine(
+    line: Int,
+    oldText: String,
+    newText: String,
+    edits: List<EditSession.TextEdit>,
+    lineStarts: LineStarts,
+    throughDiff: (Int) -> Int?,
+  ): Int? {
+    // The text isn't there yet: nothing has moved.
+    var (start, end) = lineStarts.code(line, oldText) ?: return line
+    for (edit in edits) {
+      val editEnd = edit.offset + edit.removedLength
+      val touches = edit.offset < end && editEnd > start
+      val most = maxOf(edit.insertedLength, edit.removedLength) * 5L >= newText.length * 4L
+      if (edit.wholeText || (touches && most))
+        throughDiff(line)?.let {
+          return it
+        }
+      val deleted =
+        if (start == end) edit.offset < start && start < editEnd
+        else edit.offset <= start && editEnd >= end && !(edit.offset == start && editEnd == end)
+      if (deleted) return null
+      val newStart = edit.shiftedStart(start, end)
+      end = edit.shiftedEnd(start, end, newStart)
+      start = newStart
+    }
+    return newText.substring(0, start.coerceAtMost(newText.length)).count { it == '\n' }
+  }
+
+  /**
+   * Which line of [newText] a line of [oldText] is, as `DocumentLineDiff.translateLine`: in lines
+   * that changed, the one at the same distance from their top. null: too much to compare.
+   */
+  private fun linesThroughDiff(oldText: String, newText: String): ((Int) -> Int)? {
+    val newLines = newText.split('\n')
+    val same =
+      try {
+        ByLineRt.compare(
+            oldText.split('\n'),
+            newLines,
+            ComparisonPolicy.DEFAULT,
+            CancellationChecker.EMPTY,
+          )
+          .iterateUnchanged()
+          .toList()
+      } catch (_: DiffTooBigException) {
+        return null
+      }
+    return { line ->
+      val before = same.lastOrNull { it.start1 <= line }
+      if (before != null && line < before.end1) line - before.start1 + before.start2
+      else {
+        val changedFrom = before?.end1 ?: 0
+        val shownFrom = before?.end2 ?: 0
+        val shownUntil = same.firstOrNull { it.start1 > line }?.start2 ?: newLines.size
+        (shownFrom + minOf(line - changedFrom, shownUntil - shownFrom)).coerceAtMost(
+          newLines.lastIndex,
+        )
+      }
+    }
+  }
 
   /**
    * Whether [breakpoint]'s line gets `BREAKPOINT_ATTRIBUTES`' background: not when it is disabled

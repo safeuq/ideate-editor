@@ -314,6 +314,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 /**
@@ -4294,6 +4295,7 @@ class ClientSession(
             val key = json.getValue("breakpointId").toString()
             // As the frontend's proxy scope ends: stop following its state.
             breakpointStates.remove(key)?.cancel()
+            breakpointMoves.forget(key)
             mutableState.update {
               it.copy(
                 breakpoints = it.breakpoints - key,
@@ -4561,21 +4563,86 @@ class ClientSession(
           icon = it.customIcon ?: icon
           sessionIcon = it.sessionIcon
         }
+        val requestId = state.json.jsonObject["requestId"]?.jsonPrimitive?.long ?: 0
         val breakpoint =
           Breakpoints.fromState(id, state.json.jsonObject, icon, typeId, interLineTypes)
             ?.copy(sessionIcon = sessionIcon)
-        mutableState.update {
-          it.copy(
-            breakpoints = Breakpoints.withState(it.breakpoints, key, breakpoint),
+        mutableState.update { shown ->
+          // Asked in here: a move meanwhile runs this again.
+          val line =
+            shown.breakpoints[key]?.line.takeIf { !breakpointMoves.takesLine(key, requestId) }
+          shown.copy(
+            breakpoints =
+              Breakpoints.withState(
+                shown.breakpoints,
+                key,
+                breakpoint?.run { copy(line = line ?: this.line) },
+              ),
             // One removed meanwhile stays out.
             projectBreakpoints =
-              if (key in it.projectBreakpoints)
-                it.projectBreakpoints + (key to projectBreakpoint(state.json.jsonObject))
-              else it.projectBreakpoints,
+              if (key in shown.projectBreakpoints)
+                shown.projectBreakpoints + (key to projectBreakpoint(state.json.jsonObject))
+              else shown.projectBreakpoints,
           )
         }
         refreshLogpointBoxes(kernel, emptySet())
       }
+  }
+
+  private val breakpointMoves =
+    BreakpointMoves({ ++breakpointRequestId }) { key, move, answer ->
+      onRdOr({ answer(null) }) {
+        val breakpoint = mutableState.value.breakpoints[key]
+        val kernel = findKernel
+        if (breakpoint == null || kernel == null) return@onRdOr answer(null)
+        // Our text's version, edits the backend hasn't confirmed included: it refuses the line
+        // until
+        // it has them. A closed file has none; its edits have gone out before.
+        val version =
+          editSessions.entries
+            .firstOrNull { pathOf(it.key) == breakpoint.path }
+            ?.value
+            ?.backendDocumentVersion
+        kernel.moveBreakpoint(
+          breakpoint.id,
+          move.requestId,
+          move.line,
+          version?.let(Breakpoints::patchVersion) ?: JsonNull,
+          move.refusals,
+          answer,
+        )
+      }
+    }
+
+  /**
+   * Takes the breakpoints of [documentId] along with [edits] that were just made, whoever made them
+   * (FrontendXLineBreakpointVisualizationManager.MyDocumentListener).
+   */
+  private fun moveBreakpoints(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+    val path = pathOf(documentId)
+    val here = mutableState.value.breakpoints.filterValues { it.path == path }
+    if (here.isEmpty()) return
+    val oldText = documentTexts[documentId] ?: return
+    val newText = editSessions[documentId]?.text ?: return
+    Breakpoints.moved(here, oldText, newText, edits).forEach { (key, line) ->
+      val breakpoint = here.getValue(key)
+      if (line == null) {
+        log("Breakpoint $key: its line is gone or taken; removed")
+        return@forEach findKernel?.let { removeBreakpoint(it, breakpoint.id) } ?: Unit
+      }
+      breakpointMoves.moved(key, line.takeIf { it != breakpoint.line })
+      if (line != breakpoint.line)
+        mutableState.update {
+          it.copy(
+            breakpoints =
+              Breakpoints.withState(
+                it.breakpoints,
+                key,
+                it.breakpoints[key]?.copy(line = line),
+              ),
+          )
+        }
+    }
   }
 
   private fun customIcon(presentation: JsonElement?): String? =
@@ -4706,6 +4773,7 @@ class ClientSession(
   /** FrontendXBreakpointManager.removeBreakpoint removes it locally first. */
   private fun removeBreakpoint(kernel: SearchKernel, id: JsonElement) {
     val key = id.toString()
+    breakpointMoves.forget(key)
     mutableState.update {
       it.copy(
         breakpoints = it.breakpoints - key,
@@ -7391,6 +7459,7 @@ class ClientSession(
           val sameText = editSessions[documentId]?.text == documentTexts[documentId]
           if (!replayingEarlyPatches && edits.isNotEmpty() && !sameText) {
             shiftHighlights(documentId, edits)
+            moveBreakpoints(documentId, edits)
             // The backend can't be the one who edits then.
             disconnectedRequests.edited(pathOf(documentId))
             filePathOf(documentId)?.let(savedTexts::edited)

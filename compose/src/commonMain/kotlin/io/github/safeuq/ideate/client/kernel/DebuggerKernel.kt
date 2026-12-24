@@ -248,7 +248,8 @@ internal val CREATE_DOCUMENT_PARAMETERS =
  * `setX(breakpointId: XBreakpointId, requestId: Long, value)`, the value as JSON (a Boolean, a
  * `SuspendPolicy` name or an `XExpressionDto?`). Also `createDocument(frontendDocumentId,
  * breakpointId, expression, sourcePosition, evaluationMode): XExpressionDocumentDto?`, whose
- * `expressionFlow` is a flow (session/ExpressionDocuments.kt), and the group new breakpoints go to.
+ * `expressionFlow` is a flow (session/ExpressionDocuments.kt), the group new breakpoints go to, and
+ * a breakpoint's place after an edit (session/BreakpointMoves.kt).
  */
 internal val XBreakpointApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -262,6 +263,23 @@ internal val XBreakpointApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         value to debuggerJson,
       )
     } +
+      signature(
+        "setLine",
+        RemoteKind.Data(Boolean.serializer()),
+        "breakpointId" to debuggerJson,
+        "requestId" to RemoteKind.Data(Long.serializer()),
+        "line" to RemoteKind.Data(Int.serializer()),
+        "documentPatchVersion" to debuggerJson,
+        "highlightRange" to debuggerJson,
+      ) +
+      signature(
+        "updatePosition",
+        RemoteKind.Data(Boolean.serializer()),
+        "breakpointId" to debuggerJson,
+        "requestId" to RemoteKind.Data(Long.serializer()),
+        "documentPatchVersion" to debuggerJson,
+        "highlightRange" to debuggerJson,
+      ) +
       signature(
         "createDocument",
         RemoteKind.Data(JsonWithFlowsSerializer(setOf("expressionFlow")).nullable),
