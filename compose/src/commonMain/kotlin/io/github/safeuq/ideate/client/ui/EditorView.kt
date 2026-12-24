@@ -1276,7 +1276,8 @@ fun EditorView(
           .padding(start = with(density) { metrics.gutterWidth.toDp() })
           .clipToBounds()
           .offset { IntOffset((left - scroll.x).roundToInt(), 0) }
-          .wrapContentWidth(Alignment.Start, unbounded = true),
+          .wrapContentWidth(Alignment.Start, unbounded = true)
+          .onSizeChanged { if (!above) visionBounds.widthsBehind[row] = it.width },
       )
     }
   latest.foldAnchors = foldAnchors
@@ -1515,13 +1516,17 @@ fun EditorView(
       inlineValues.values,
       lines,
       if (isWrapped) visual else null,
+      if (inlineValues.values.isEmpty()) null else visionBounds.widthsBehind.toMap(),
     ) {
       val wideColumns = wideWidth.value / metrics.charWidth
       val withValues =
         inlineValues.values
           .filterKeys { it < lines.count }
           .maxOfOrNull { (line, values) ->
-            val texts = values.sumOf { inlineText(it).length + INLINE_VALUE_GAP }
+            val vision = visionBounds.widthsBehind[visual.lastRowOfLine(line)] ?: 0
+            val texts =
+              values.sumOf { inlineText(it).length + INLINE_VALUE_GAP } +
+                ceil(vision / metrics.charWidth).toInt()
             if (!isWrapped) lines.columns(line, wideColumns) + texts
             else {
               val row = visual.row(visual.lastRowOfLine(line))
@@ -3963,6 +3968,7 @@ fun EditorView(
                 else inlineValues.values[visualRow.lastLine].orEmpty(),
               hoveredInlineValue = inlineValues.hovered?.takeIf { it.first == row }?.second,
               onInlineValuesPlaced = { inlineValues.placed[row] = it },
+              visionWidth = { if (row in visionsAfter) visionBounds.widthsBehind[row] else null },
               isExecutionLine = executionPoint?.line == visualRow.lastLine,
               breakpoint = breakpointsByLine[line].takeIf { startsLine },
               breakpointGhost =
@@ -3979,7 +3985,12 @@ fun EditorView(
               val end = visual.columnOf(row, visualRow.end)
               val hints = hintsByRow[row] ?: RowHints.NONE
               val left = wrapIndent(row) + columnsOf(row).x(end) + hints.textShift(end)
-              visionRow(row, entries, left + 5 * density.density, false)
+              visionRow(
+                row,
+                entries,
+                left + metrics.charWidth + VISION_MARGIN * density.density,
+                false,
+              )
             }
           }
         }
@@ -4762,6 +4773,8 @@ private fun EditorLine(
   hoveredInlineValue: Int? = null,
   /** Gets the places of [inlineValues] when they are drawn. */
   onInlineValuesPlaced: (List<PlacedInlineValue>) -> Unit = {},
+  /** [CodeVisionBounds.widthsBehind] of this row: [inlineValues] come after the entries. */
+  visionWidth: () -> Int? = { null },
   /** The debugger's current line is the last of this row: [inlineValues] have another colour. */
   isExecutionLine: Boolean = false,
   /** The line breakpoint on this line, drawn over its number, if any. */
@@ -5058,7 +5071,10 @@ private fun EditorLine(
         }
         // InlineDebugRendererBase.paint: a plain space (EditorPainter), then the inlay's own space
         // and twice its margin of a quarter; two spaces and the arrow's place follow the text.
-        var valueX = x(lineText.length) + (1 + INLINE_VALUE_INSET) * metrics.charWidth
+        var valueX =
+          x(lineText.length) +
+            (1 + INLINE_VALUE_INSET) * metrics.charWidth +
+            (visionWidth()?.let { it + 2 * VISION_MARGIN * density.density } ?: 0f)
         val arrowSize = INLINE_ARROW_WIDTH.dp.toPx()
         val placed = inlineLayouts.mapIndexed { index, value ->
           drawText(
@@ -5407,6 +5423,9 @@ internal fun styledLine(
   }
   return builder.toAnnotatedString()
 }
+
+/** `InlineCodeVisionInlayRenderer`'s `CodeVisionTheme`: dp on both sides of a row's entries. */
+private const val VISION_MARGIN = 5
 
 /** `HighlighterLayer.CARET_ROW` */
 private const val CARET_ROW_LAYER = 2000

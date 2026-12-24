@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.session.CodeVisionEntry
+import io.github.safeuq.ideate.client.session.CodeVisionLayout
 import io.github.safeuq.ideate.client.session.DebugValue
 import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -33,6 +35,7 @@ import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ExecutionPoint
 import io.github.safeuq.ideate.client.session.FullText
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.InlinePiece
 import io.github.safeuq.ideate.client.session.InlineValue
 import io.github.safeuq.ideate.client.session.TextStyle
@@ -45,6 +48,7 @@ import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.JsonNull
@@ -184,6 +188,48 @@ class InlineValuesTest {
       editor.performMouseInput { click(Offset(shown.first() - 6f, 10f)) }
       waitForIdle()
       assertEquals(listOf(8), opened, "a click before the text opened a popup")
+    }
+  }
+
+  /**
+   * A value was drawn over "1 usage" behind the same line. It comes after the entries, as in
+   * JetBrains Client, and is clicked there.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/703
+   */
+  @Test
+  fun aValueComesAfterTheUsages() {
+    val usages =
+      Highlight(1, 0, 6, 0, TextStyle(), codeVision = CodeVisionEntry("usages", "1 usage"))
+    val file = EditorFile("/A.java", "int a;\nb;\n", listOf(usages), emptyList(), editable = true)
+    val links =
+      InlineValueLinks(mapOf(0 to listOf(InlineValue("a", listOf(InlinePiece("MMMM", false)), 7))))
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+            inlineValues = links,
+            codeVision = CodeVisionLayout(afterLineByDefault = true),
+          )
+        }
+      },
+    ) {
+      val entry = onNodeWithText("1 usage").fetchSemanticsNode().boundsInRoot
+      val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+      val value =
+        (0 until pixels.width).filter { x ->
+          (0 until 20).any { y ->
+            pixels[x, y].let { it.red > 0.6f && it.green < 0.3f && it.blue < 0.3f }
+          }
+        }
+      assertTrue(value.isNotEmpty(), "no value")
+      assertTrue(value.first() > entry.right, "${value.first()} is over the entry, $entry")
     }
   }
 

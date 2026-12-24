@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +54,9 @@ import kotlinx.coroutines.delay
 /** The entries that show, by place, so that the editor's own menu leaves them alone. */
 internal class CodeVisionBounds {
   private val places = mutableMapOf<Long, LayoutCoordinates>()
+
+  /** How wide (px) the entries behind a row's text are; the values of a paused program follow. */
+  val widthsBehind = mutableStateMapOf<Int, Int>()
 
   fun set(id: Long, coordinates: LayoutCoordinates?) {
     if (coordinates == null) places.remove(id) else places[id] = coordinates
