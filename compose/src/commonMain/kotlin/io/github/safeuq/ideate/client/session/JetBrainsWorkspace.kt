@@ -1904,6 +1904,8 @@ data class Whitespaces(
 internal const val DEBUG_FRAMES_PROPORTION = "debugger.layout.watches.defaultThreadsProportion"
 internal const val SHOW_LIBRARY_FRAMES = "showLibraryStackFrames"
 internal const val SCROLL_TO_RESULTS = "SCROLL_TO_RESULTS_DURING_TYPING"
+internal const val SKIP_DOCUMENTATION_POPUP = "documentation.skip.popup"
+internal const val UPDATE_DOCUMENTATION = "documentation.auto.update"
 
 /**
  * IntelliJ's "Show Tool Window Names" (`UISettings.showToolWindowsNames`): the width of the left

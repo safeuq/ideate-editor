@@ -396,7 +396,14 @@ class ClientSession(
     sharedConnection ?: BackendConnection(link, identity, inForeground, ::log)
   private val lifetimeDefinition = connection.lifetime.createNested()
   private val lifetime: Lifetime = lifetimeDefinition
-  private val mutableState = SettledState(MutableStateFlow(SessionState()))
+  private val mutableState =
+    SettledState(
+      MutableStateFlow(
+        SessionState(
+          documentationOptions = savedEditors?.documentationOptions() ?: DocumentationOptions(),
+        ),
+      ),
+    )
   val state: StateFlow<SessionState> = mutableState
   private val mutableLogLines = MutableStateFlow(emptyList<String>())
 
@@ -507,7 +514,12 @@ class ClientSession(
     }
   private val toolWindows =
     BackendToolWindows({ icon -> iconPaths(icon).firstOrNull() }) { windows ->
-      mutableState.update { it.copy(toolWindows = windows.withDebug(it.debug)) }
+      mutableState.update {
+        it.copy(
+          toolWindows =
+            windows.withDebug(it.debug).withDocumentation(it.documentationWindow != null),
+        )
+      }
     }
   /**
    * Toolbars being loaded for backend tool windows: the menu serial and the window, e.g. Gradle.
@@ -874,8 +886,10 @@ class ClientSession(
     }
 
   /** Shows tool window [windowId], the same request the backend's "activate tool window" makes. */
-  fun showToolWindow(windowId: String) = mutableState.update {
-    it.copy(showRequest = ShowRequest(windowId, (it.showRequest?.serial ?: 0) + 1))
+  fun showToolWindow(windowId: String, focus: Boolean = false) = mutableState.update {
+    it.copy(
+      showRequest = ShowRequest(windowId, (it.showRequest?.serial ?: 0) + 1, focus = focus),
+    )
   }
 
   /**
@@ -2013,7 +2027,10 @@ class ClientSession(
    * The backend tool windows on screen, e.g. `{"Gradle"}`: the backend builds their content only
    * while they show.
    */
-  fun setBackendToolWindowsShown(ids: Set<String>) = onRd { backendViews.setShown(ids) }
+  fun setBackendToolWindowsShown(ids: Set<String>) = onRd {
+    documentationWindowShown = DOCUMENTATION_WINDOW in ids
+    backendViews.setShown(ids)
+  }
 
   /**
    * The window gained or lost the focus: `FrontendIdeFrameSynchronizer`'s `windowGainedFocus` and
@@ -3984,64 +4001,193 @@ class ClientSession(
       }
   }
 
-  /** The open documentation popup's requests; the next popup or closing it ends them. */
-  private val documentationRequests = SequentialLifetimes(lifetime)
-  private var documentationRequest: Lifetime? = null
-  private var documentationSession: QuickDocSession? = null
+  /**
+   * What answers one shown documentation, in the popup or the tool window: its requests end with
+   * [lifetime], and the backend's [session] has the pages of its links. The page itself is in
+   * [SessionState]. Moving it to the window hands this over, as
+   * `DocumentationToolWindowManager.showInToolWindow(ui)` does.
+   */
+  private class DocumentationBrowser(val lifetime: LifetimeDefinition) {
+    var session: QuickDocSession? = null
+  }
+
+  private var documentationPopup: DocumentationBrowser? = null
+  private var documentationWindow: DocumentationBrowser? = null
+  /** Asked for, for the window, which keeps its page until the answer. */
+  private var documentationNext: DocumentationBrowser? = null
+  private var documentationWindowShown = false
+  /** When F1 last put a page into the window; F1 again soon after that focuses it. */
+  private var documentationShownAt: Long? = null
 
   /**
-   * The documentation of the symbol at the caret of the selected file, as JetBrains Client's
-   * `AsyncTarget` asks for it (docs/plans/quick-documentation.md). The popup opens with the page,
-   * or after [DOCUMENTATION_WAIT_MS] without one (`showDocumentationPopup`).
+   * Quick Documentation (F1) of the symbol at the caret of the selected file, as
+   * `DocumentationManager.actionPerformed`: the tool window on screen takes the focus, as it
+   * follows the caret anyway, or without Auto-Update gets the page. Else the popup opens, or the
+   * tool window without Show Documentation Popup First.
    */
   fun openQuickDocumentation() = onRd {
-    val path = mutableState.value.selectedEditor ?: return@onRd
-    val session = selectedEditSession() ?: return@onRd
-    val model = solution?.quickDocHostModel ?: return@onRd
-    val request = documentationRequests.next()
-    documentationRequest = request
-    documentationSession = null
-    mutableState.update { it.copy(quickDocumentation = null) }
-    val showLoading = {
-      if (request.isAlive && mutableState.value.quickDocumentation == null)
-        mutableState.update { it.copy(quickDocumentation = QuickDocumentation(path)) }
+    if (selectedEditSession() == null) return@onRd
+    val options = mutableState.value.documentationOptions
+    val isSecond =
+      documentationShownAt?.let { System.nanoTime() - it < DOCUMENTATION_FOCUS_NANOS } == true
+    if (documentationWindowShown && (options.autoUpdate || isSecond)) {
+      documentationShownAt = null
+      showToolWindow(DOCUMENTATION_WINDOW, focus = true)
+    } else if (documentationWindowShown || !options.popupFirst) {
+      loadDocumentationWindow(isAsked = true)
+    } else {
+      openDocumentationPopup()
     }
-    markupTimer.schedule({ onRd(showLoading) }, DOCUMENTATION_WAIT_MS, TimeUnit.MILLISECONDS)
-    model.startQuickDocSession
-      .start(request, SessionRequest(session.editorId, session.caret, false, "", ""))
-      .result
-      .advise(request) { result ->
-        val answer = runCatching { result.unwrap() }.getOrNull()
-        documentationSession = answer
-        // Without a symbol there's no session: "No documentation found.", an empty page.
-        val page = answer?.let { documentationPage(it.initialInfo) } ?: DocumentationPage("")
-        mutableState.update {
-          it.copy(quickDocumentation = QuickDocumentation(path).opened(page))
-        }
-      }
   }
 
   /**
-   * A click on a link in the popup, as `DocumentationBrowser.handleLinkRequest`: a `psi_element://`
-   * link is the next page, a web address opens in the browser after the usual question.
+   * The popup opens with the page, or after [DOCUMENTATION_WAIT_MS] without one
+   * (`showDocumentationPopup`).
    */
-  fun openDocumentationLink(url: String) = onRd {
+  private fun openDocumentationPopup() {
+    val path = mutableState.value.selectedEditor ?: return
+    documentationPopup?.lifetime?.terminate()
+    val browser = DocumentationBrowser(lifetime.createNested())
+    documentationPopup = browser
+    mutableState.update { it.copy(quickDocumentation = null) }
+    val showLoading = {
+      if (browser.lifetime.isAlive) changeDocumentation(browser) { it ?: QuickDocumentation(path) }
+    }
+    markupTimer.schedule({ onRd(showLoading) }, DOCUMENTATION_WAIT_MS, TimeUnit.MILLISECONDS)
+    loadDocumentation(browser) { page ->
+      // Without a symbol there's no session: "No documentation found.", an empty page.
+      changeDocumentation(browser) {
+        QuickDocumentation(path).opened(page ?: DocumentationPage(""))
+      }
+    }
+  }
+
+  /** The symbol at the caret, as JetBrains Client's `AsyncTarget` asks for it; null without one. */
+  private fun loadDocumentation(
+    browser: DocumentationBrowser,
+    answered: (DocumentationPage?) -> Unit,
+  ) {
+    val editor = selectedEditSession() ?: return
+    val model = solution?.quickDocHostModel ?: return
+    model.startQuickDocSession
+      .start(browser.lifetime, SessionRequest(editor.editorId, editor.caret, false, "", ""))
+      .result
+      .advise(browser.lifetime) { result ->
+        browser.session = runCatching { result.unwrap() }.getOrNull()
+        answered(browser.session?.let { documentationPage(it.initialInfo) })
+      }
+  }
+
+  /** Changes what [browser] shows, wherever that is by now; nothing once it is closed. */
+  private fun changeDocumentation(
+    browser: DocumentationBrowser,
+    change: (QuickDocumentation?) -> QuickDocumentation?,
+  ) = mutableState.update {
+    when (browser) {
+      documentationPopup -> it.copy(quickDocumentation = change(it.quickDocumentation))
+      documentationWindow -> it.copy(documentationWindow = change(it.documentationWindow))
+      else -> it
+    }
+  }
+
+  /**
+   * Puts the page of the symbol at the caret into the tool window. [isAsked]: by F1, which opens
+   * the window and also says that there is no page; else the window follows the caret
+   * (`DocumentationToolWindowUpdater`) and keeps its page where there is no symbol, or the same.
+   */
+  private fun loadDocumentationWindow(isAsked: Boolean) {
+    val path = mutableState.value.selectedEditor ?: return
+    documentationNext?.lifetime?.terminate()
+    val browser = DocumentationBrowser(lifetime.createNested())
+    documentationNext = browser
+    loadDocumentation(browser) { page ->
+      documentationNext = null
+      val shown = mutableState.value.documentationWindow?.page
+      if (!isAsked && (page == null || page.html == shown?.html)) browser.lifetime.terminate()
+      else
+        setDocumentationWindow(
+          browser,
+          QuickDocumentation(path).opened(page ?: DocumentationPage("")),
+          isAsked,
+        )
+    }
+  }
+
+  private fun setDocumentationWindow(
+    browser: DocumentationBrowser,
+    documentation: QuickDocumentation,
+    show: Boolean,
+  ) {
+    documentationWindow?.lifetime?.terminate()
+    documentationWindow = browser
+    mutableState.update {
+      it.copy(
+        documentationWindow = documentation,
+        toolWindows = it.toolWindows.withDocumentation(true),
+      )
+    }
+    if (!show) return
+    documentationShownAt = System.nanoTime()
+    showToolWindow(DOCUMENTATION_WINDOW)
+  }
+
+  /** The caret moved while the tool window is on screen. */
+  fun updateDocumentationWindow() = onRd {
+    if (documentationWindow != null && mutableState.value.documentationOptions.autoUpdate)
+      loadDocumentationWindow(isAsked = false)
+  }
+
+  /** Open in Documentation Tool Window, and F1 in the popup: its page and history move there. */
+  fun moveDocumentationToWindow() = onRd {
+    val browser = documentationPopup ?: return@onRd
+    val documentation = mutableState.value.quickDocumentation ?: return@onRd
+    documentationNext?.lifetime?.terminate()
+    documentationNext = null
+    documentationPopup = null
+    mutableState.update { it.copy(quickDocumentation = null) }
+    setDocumentationWindow(browser, documentation, show = true)
+  }
+
+  /** Close Tab: without its page the window goes away. */
+  fun closeDocumentationWindow() = onRd {
+    documentationNext?.lifetime?.terminate()
+    documentationNext = null
+    documentationWindow?.lifetime?.terminate()
+    documentationWindow = null
+    mutableState.update {
+      it.copy(documentationWindow = null, toolWindows = it.toolWindows.withDocumentation(false))
+    }
+  }
+
+  fun setDocumentationOptions(options: DocumentationOptions) {
+    savedEditors?.saveDocumentationOptions(options)
+    mutableState.update { it.copy(documentationOptions = options) }
+  }
+
+  /**
+   * A click on a link in the popup, or [inWindow] in the tool window, as
+   * `DocumentationBrowser.handleLinkRequest`: a `psi_element://` link is the next page, a web
+   * address opens in the browser after the usual question.
+   */
+  fun openDocumentationLink(url: String, inWindow: Boolean = false) = onRd {
     if (QuickDocumentation.isWebLink(url)) {
       // The popup is a window of its own and would cover the question.
-      closeQuickDocumentation()
+      if (!inWindow) closeQuickDocumentation()
       mutableState.update { it.copy(urlsToOpen = it.urlsToOpen + url) }
       return@onRd
     }
     if (!QuickDocumentation.isBackendLink(url)) return@onRd
-    val from = mutableState.value.quickDocumentation?.page ?: return@onRd
-    val request = documentationRequest ?: return@onRd
-    documentationSession?.fetchInfoByLink?.start(request, url)?.result?.advise(request) { result ->
+    val browser = (if (inWindow) documentationWindow else documentationPopup) ?: return@onRd
+    val from =
+      mutableState.value
+        .let { if (inWindow) it.documentationWindow else it.quickDocumentation }
+        ?.page ?: return@onRd
+    val request = browser.lifetime
+    browser.session?.fetchInfoByLink?.start(request, url)?.result?.advise(request) { result ->
       // The backend has no page for the link: the shown one stays, as there.
       val info = runCatching { result.unwrap() }.getOrNull() ?: return@advise
-      mutableState.update { state ->
-        val shown = state.quickDocumentation
-        if (shown?.page !== from) state
-        else state.copy(quickDocumentation = shown.opened(documentationPage(info)))
+      changeDocumentation(browser) { shown ->
+        if (shown?.page !== from) shown else shown.opened(documentationPage(info))
       }
     }
   }
@@ -4052,9 +4198,15 @@ class ClientSession(
       it.copy(quickDocumentation = it.quickDocumentation?.let(change))
     }
 
+  /** Back and Forward in the tool window. */
+  fun changeDocumentationWindow(change: (QuickDocumentation) -> QuickDocumentation) =
+    mutableState.update {
+      it.copy(documentationWindow = it.documentationWindow?.let(change))
+    }
+
   fun closeQuickDocumentation() = onRd {
-    documentationRequests.terminateCurrent()
-    documentationSession = null
+    documentationPopup?.lifetime?.terminate()
+    documentationPopup = null
     mutableState.update { it.copy(quickDocumentation = null) }
   }
 
@@ -6692,6 +6844,7 @@ class ClientSession(
           searchEverywhere = null
           closeFileStructure()
           closeQuickDocumentation()
+          closeDocumentationWindow()
           mutableState.update { it.copy(search = null, searchAvailable = false) }
         }
       }
@@ -9544,6 +9697,8 @@ class ClientSession(
     private const val EDITED_PAUSE_MS = 3_000L
     /** `DEFAULT_UI_RESPONSE_TIMEOUT`: how long the popup waits for its first page. */
     private const val DOCUMENTATION_WAIT_MS = 300L
+    /** `documentation.v2.tw.focus.invocation.timeout`, 500 ms. */
+    private const val DOCUMENTATION_FOCUS_NANOS = 500_000_000L
     const val REPLACE_IN_PATH = "ReplaceInPath"
 
     /** How long Replace in Files waits for a file to open. */

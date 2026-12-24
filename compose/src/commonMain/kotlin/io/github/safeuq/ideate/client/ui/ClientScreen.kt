@@ -109,6 +109,7 @@ import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
+import io.github.safeuq.ideate.client.session.DOCUMENTATION_WINDOW
 import io.github.safeuq.ideate.client.session.EditorWindow
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
@@ -1179,14 +1180,21 @@ fun ClientScreen(
       val window = buttons.all.firstOrNull { it.id == request.windowId } ?: return@LaunchedEffect
       handledRequest = request.serial
       if (request.show && window !in shown) barClick(window)
+      if (request.focus) focusRequest = window.id
       if (!request.show && windows.isOpen(window)) closeWindow(window)
     }
 
-    // RunContentManagerImpl: the Debug window goes away with its last tab.
-    LaunchedEffect(state.debug.tabs.isEmpty()) {
-      if (state.debug.tabs.isNotEmpty()) return@LaunchedEffect
-      windows.open.values.firstOrNull { it.id == DEBUG_WINDOW }?.let(::closeWindow)
-      windows.forget(DEBUG_WINDOW)
+    // RunContentManagerImpl: the Debug window goes away with its last tab; Documentation too.
+    val withoutTabs =
+      listOfNotNull(
+        DEBUG_WINDOW.takeIf { state.debug.tabs.isEmpty() },
+        DOCUMENTATION_WINDOW.takeIf { state.documentationWindow == null },
+      )
+    LaunchedEffect(withoutTabs) {
+      for (id in withoutTabs) {
+        windows.open.values.firstOrNull { it.id == id }?.let(::closeWindow)
+        windows.forget(id)
+      }
     }
 
     // Opening a file from a tool window shows the editor on a phone held upright.
@@ -1278,6 +1286,7 @@ fun ClientScreen(
                 session.selectDebugTab(sessions[it].id)
               }
             }
+          window == ToolWindow.DOCUMENTATION -> documentationTab(session::closeDocumentationWindow)
           window == ToolWindow.PROBLEMS ->
             HeaderTabList(ProblemsTab.entries.map { it.title }, problemsTab.ordinal) {
               problemsTab = ProblemsTab.entries[it]
@@ -1379,6 +1388,12 @@ fun ClientScreen(
             if (!hasButtons) emptyList()
             else
               when (window) {
+                ToolWindow.DOCUMENTATION ->
+                  documentationGearMenu(
+                    state.documentationOptions,
+                    session::setDocumentationOptions,
+                    session::closeDocumentationWindow,
+                  )
                 ToolWindow.TERMINAL ->
                   terminalGearMenu {
                     // TerminalUtil.TERMINAL_CONFIGURABLE_ID
@@ -1394,7 +1409,10 @@ fun ClientScreen(
                   ?.plus(MenuSeparator)
                   .orEmpty() +
                 windowGroup,
-          titleButtons = state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
+          titleButtons =
+            if (window == ToolWindow.DOCUMENTATION)
+              historyItems(state.documentationWindow, session::changeDocumentationWindow)
+            else state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
           toolbarButtons =
             state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),
           // The window is on screen, so its stripe button's tap hides it (and on a phone held
@@ -2111,6 +2129,16 @@ private fun ToolWindowContent(
     window == ToolWindow.PROBLEMS ->
       ProblemsToolWindow(state, session, problemsTab, onNavigated, Modifier.fillMaxSize(), scroll)
     window == ToolWindow.NOTIFICATIONS -> NotificationsToolWindow(session, Modifier.fillMaxSize())
+    window == ToolWindow.DOCUMENTATION ->
+      DocumentationToolWindow(
+        state.documentationWindow,
+        state.scheme,
+        state.selectedEditor to
+          state.editors.firstOrNull { it.path == state.selectedEditor }?.caret,
+        onCaretMoved = session::updateDocumentationWindow,
+        session::changeDocumentationWindow,
+        openLink = { session.openDocumentationLink(it, inWindow = true) },
+      )
     window.id == DEBUG_WINDOW ->
       DebugToolWindow(
         state,
@@ -2558,7 +2586,10 @@ private fun EditorWindowView(
                         documentation,
                         state.scheme,
                         session::changeDocumentation,
-                        session::openDocumentationLink,
+                        openLink = { session.openDocumentationLink(it) },
+                        state.documentationOptions,
+                        session::setDocumentationOptions,
+                        openWindow = session::moveDocumentationToWindow,
                       )
                     }
                   },

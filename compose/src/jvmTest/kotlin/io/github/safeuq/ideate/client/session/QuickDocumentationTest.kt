@@ -11,11 +11,13 @@ import com.jetbrains.rd.ide.model.RichAttributedStringModel
 import com.jetbrains.rd.ide.model.RichAttributedTextModel
 import com.jetbrains.rd.ide.model.quickDocHostModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.solutionFor
+import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,7 +56,10 @@ class QuickDocumentationTest {
       null,
     )
 
-  private fun session(hasSymbol: Boolean = true): ClientSession {
+  private fun session(
+    hasSymbol: Boolean = true,
+    slot: OpenEditors.Slot? = null,
+  ): ClientSession {
     lateinit var project: RdProjectId
     lateinit var composite: RdFileEditorCompositeId
     fakeBackend.backend { protocol ->
@@ -64,7 +69,7 @@ class QuickDocumentationTest {
       composite = protocol.answerFileOpen(project, PATH, 7, 24)
     }
     fakeBackend.settle()
-    val session = fakeBackend.session("/home/demo", initialFile = PATH)
+    val session = fakeBackend.session("/home/demo", initialFile = PATH, savedEditors = slot)
     fakeBackend.settle()
     fakeBackend.backend { protocol ->
       protocol.openDocument(
@@ -77,9 +82,9 @@ class QuickDocumentationTest {
       protocol.setCompositeEditor(composite, 24)
       protocol.solutionFor(project).quickDocHostModel.startQuickDocSession.set { request ->
         offsets += request.offset
-        if (!hasSymbol) null
+        if (!hasSymbol || request.offset == NO_SYMBOL) null
         else
-          QuickDocSession(info("first"), request.editorId).apply {
+          QuickDocSession(info(pageAt(request.offset)), request.editorId).apply {
             fetchInfoByLink.set { url ->
               check(!url.endsWith("gone"))
               info("page of $url")
@@ -94,7 +99,125 @@ class QuickDocumentationTest {
     return session
   }
 
+  private fun pageAt(offset: Int) = if (offset == 8) "first" else "page at $offset"
+
   private fun ClientSession.shown() = state.value.quickDocumentation
+
+  private fun ClientSession.inWindow() = state.value.documentationWindow
+
+  private fun ClientSession.hasWindow() =
+    state.value.toolWindows.any { it.id == DOCUMENTATION_WINDOW }
+
+  /** As the screen does once the window is open. */
+  private fun ClientSession.windowIsShown() {
+    setBackendToolWindowsShown(setOf(DOCUMENTATION_WINDOW))
+    fakeBackend.settle()
+  }
+
+  private fun ClientSession.pressF1() {
+    openQuickDocumentation()
+    fakeBackend.settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
+   * The page moves with its history, its links go on working there, and Close Tab ends the window.
+   */
+  @Test
+  fun thePageMovesIntoTheToolWindow() {
+    val session = session()
+    session.openDocumentationLink("psi_element://java.util.List")
+    fakeBackend.settle()
+    assertEquals(false, session.hasWindow())
+    session.moveDocumentationToWindow()
+    fakeBackend.settle()
+    assertNull(session.shown())
+    assertEquals(2, session.inWindow()?.pages?.size)
+    assertEquals(true, session.hasWindow())
+    assertEquals(DOCUMENTATION_WINDOW, session.state.value.showRequest?.windowId)
+
+    session.openDocumentationLink("psi_element://java.util.Map", inWindow = true)
+    fakeBackend.settle()
+    assertEquals("page of psi_element://java.util.Map", session.inWindow()?.page?.html)
+    session.changeDocumentationWindow { it.back().back() }
+    assertEquals("first", session.inWindow()?.page?.html)
+    session.closeDocumentationWindow()
+    fakeBackend.settle()
+    assertNull(session.inWindow())
+    assertEquals(false, session.hasWindow())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
+   * The window on screen follows the caret; F1 only gives it the focus. Where there is no symbol it
+   * keeps its page.
+   */
+  @Test
+  fun theToolWindowFollowsTheCaret() {
+    val session = session()
+    session.moveDocumentationToWindow()
+    session.windowIsShown()
+    session.pressF1()
+    assertNull(session.shown())
+    assertEquals(true, session.state.value.showRequest?.focus)
+    assertEquals(listOf(8), offsets)
+
+    session.moveCaret(3)
+    session.updateDocumentationWindow()
+    fakeBackend.settle()
+    assertEquals("page at 3", session.inWindow()?.page?.html)
+    session.moveCaret(NO_SYMBOL)
+    session.updateDocumentationWindow()
+    fakeBackend.settle()
+    assertEquals("page at 3", session.inWindow()?.page?.html)
+    assertEquals(listOf(8, 3, NO_SYMBOL), offsets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
+   * Without Auto-Update from Source F1 changes the page, and once more right away it focuses the
+   * window.
+   */
+  @Test
+  fun withoutAutoUpdateF1ChangesThePage() {
+    val session = session()
+    session.setDocumentationOptions(DocumentationOptions(autoUpdate = false))
+    session.moveDocumentationToWindow()
+    session.windowIsShown()
+    session.moveCaret(3)
+    session.updateDocumentationWindow()
+    fakeBackend.settle()
+    assertEquals("first", session.inWindow()?.page?.html)
+    // Moving the page there counts as shown by F1, so the time for the second F1 has to pass.
+    Thread.sleep(600)
+    session.pressF1()
+    assertEquals("page at 3", session.inWindow()?.page?.html)
+    assertNull(session.shown())
+    assertEquals(false, session.state.value.showRequest?.focus)
+    session.pressF1()
+    assertEquals(true, session.state.value.showRequest?.focus)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
+   * Show Documentation Popup First is off: F1 opens the window; the choice is kept.
+   */
+  @Test
+  fun withoutThePopupF1OpensTheToolWindow() {
+    val choices = MemoryText()
+    val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
+    val slot = OpenEditors(MemoryText(), workspace, choices).slot("link")
+    slot.saveDocumentationOptions(DocumentationOptions(popupFirst = false))
+    val session = session(slot = slot)
+    assertNull(session.shown())
+    assertEquals("first", session.inWindow()?.page?.html)
+    session.setDocumentationOptions(DocumentationOptions())
+    assertEquals(DocumentationOptions(), slot.documentationOptions())
+  }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/677 */
   @Test
@@ -152,5 +275,6 @@ class QuickDocumentationTest {
 
   private companion object {
     const val PATH = "/home/demo/Main.java"
+    const val NO_SYMBOL = 5
   }
 }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +81,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.DocumentationOptions
 import io.github.safeuq.ideate.client.session.DocumentationPage
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.QuickDocumentation
@@ -86,13 +90,13 @@ import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
-import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** `DocumentationHtmlUtil` and the measured sizes, docs/plans/quick-documentation.md. */
@@ -114,7 +118,8 @@ internal object DocumentationLook {
 
 /**
  * IntelliJ's Quick Documentation popup (`DocumentationPopupUI`, F1), at the caret as the editor's
- * other caret popups. [change] is Back and Forward, [openLink] gets a clicked link's address.
+ * other caret popups. [change] is Back and Forward, [openLink] gets a clicked link's address,
+ * [openWindow] moves the page into the tool window.
  */
 @Composable
 internal fun QuickDocumentationPopup(
@@ -122,26 +127,175 @@ internal fun QuickDocumentationPopup(
   scheme: EditorScheme?,
   change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
   openLink: (String) -> Unit,
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
+  openWindow: () -> Unit,
 ) {
-  val page = documentation.page
   val focus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+  DocumentationPane(
+    documentation,
+    change,
+    onSameKey = openWindow,
+    Modifier.popupContainer(DocumentationLook.radius),
+    focus,
+  ) { scroll ->
+    val page = documentation.page
+    val blocks = pageBlocks(page)
+    val look = documentationText(scheme, openLink)
+    // A link's page may make the popup wider, never narrower (`DocumentationPopupUI.updatePopup`).
+    val widest = remember {
+      object {
+        var width = 0.dp
+      }
+    }
+    val width = maxOf(widest.width, pageWidth(blocks, look))
+    if (page != null) widest.width = width
+    PageView(
+      page,
+      blocks,
+      look,
+      Modifier.heightIn(max = DocumentationLook.maximumHeight).width(width).verticalScroll(scroll),
+    )
+    MoreButton(
+      documentation,
+      change,
+      options,
+      setOptions,
+      openWindow,
+      Modifier.align(Alignment.BottomEnd),
+    )
+  }
+}
+
+/**
+ * The Documentation tool window's page (`DocumentationToolWindowUI`). [caret] is the selected file
+ * and its caret: 300 ms after it moved, [onCaretMoved] asks for the page there
+ * (`DocumentationToolWindowUpdater.requestAutoUpdate`). A hidden window isn't composed, so it
+ * doesn't follow, as there (`hideNotify`).
+ */
+@Composable
+internal fun DocumentationToolWindow(
+  documentation: QuickDocumentation?,
+  scheme: EditorScheme?,
+  caret: Any?,
+  onCaretMoved: () -> Unit,
+  change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  openLink: (String) -> Unit,
+) {
+  val follow by rememberUpdatedState(onCaretMoved)
+  var followed by remember { mutableStateOf(caret) }
+  LaunchedEffect(caret) {
+    if (caret == followed) return@LaunchedEffect
+    delay(CARET_WAIT_MS)
+    followed = caret
+    follow()
+  }
+  if (documentation == null) return
+  DocumentationPane(documentation, change, onSameKey = {}, Modifier.fillMaxSize()) { scroll ->
+    val background = Islands.color("ToolWindow.background")
+    BoxWithConstraints(Modifier.background(background)) {
+      PageView(
+        documentation.page,
+        pageBlocks(documentation.page),
+        documentationText(scheme, openLink, background),
+        // The location is at the window's lower edge also under a short page.
+        Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight),
+      )
+    }
+  }
+}
+
+private const val CARET_WAIT_MS = 300L
+
+/** The window's only tab. JetBrains Client names it so for every symbol. */
+internal fun documentationTab(close: () -> Unit) =
+  HeaderTabList(
+    listOf("* " + IdeateBundle.message("toolwindow.stripe.documentation.v2")),
+    selected = 0,
+    listOf(true),
+    onClose = { close() },
+  ) {}
+
+/** `DocumentationToolWindowManager`'s `setAdditionalGearActions`, then `CloseAllAction`. */
+internal fun documentationGearMenu(
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
+  close: () -> Unit,
+): List<MenuEntry> =
+  listOf(
+    popupFirstItem(options, setOptions),
+    MenuItem(
+      IdeateBundle.message("action.Documentation.ToggleAutoUpdate.text"),
+      checked = options.autoUpdate,
+    ) {
+      setOptions(options.copy(autoUpdate = !options.autoUpdate))
+    },
+    MenuSeparator,
+    MenuItem(IdeateBundle.message("documentation.close.all"), onClick = close),
+  )
+
+private fun popupFirstItem(
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
+) =
+  MenuItem(
+    IdeateBundle.message("action.Documentation.ToggleShowInPopup.text"),
+    checked = options.popupFirst,
+  ) {
+    setOptions(options.copy(popupFirst = !options.popupFirst))
+  }
+
+/** `navigationActions()`: Back and Forward, in the popup's menu and the window's header. */
+internal fun historyItems(
+  documentation: QuickDocumentation?,
+  change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+): List<MenuItem> =
+  listOf(
+    MenuItem(
+      IdeateBundle.message("documentation.back"),
+      ActionMenus.shortcutText(BACK_ACTION),
+      documentation?.canGoBack == true,
+      "expui/general/left.svg",
+    ) {
+      change { it.back() }
+    },
+    MenuItem(
+      IdeateBundle.message("documentation.forward"),
+      ActionMenus.shortcutText(FORWARD_ACTION),
+      documentation?.canGoForward == true,
+      "expui/general/right.svg",
+    ) {
+      change { it.forward() }
+    },
+  )
+
+/** The keys and the scroll place of each page, for the popup and the tool window. */
+@Composable
+private fun DocumentationPane(
+  documentation: QuickDocumentation,
+  change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  onSameKey: () -> Unit,
+  modifier: Modifier,
+  focus: FocusRequester = remember { FocusRequester() },
+  content: @Composable BoxScope.(ScrollState) -> Unit,
+) {
   val scope = rememberCoroutineScope()
   // Back shows a page where it was left (`DocumentationUI.uiSnapshot`).
   val scrolls = remember { mutableMapOf<DocumentationPage?, ScrollState>() }
-  val scroll = scrolls.getOrPut(page) { ScrollState(0) }
-  LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+  scrolls.keys.retainAll(documentation.pages.toSet<DocumentationPage?>() + null)
+  val scroll = scrolls.getOrPut(documentation.page) { ScrollState(0) }
   val line = with(LocalDensity.current) { TEXT_LINE.sp.toPx() }
   Box(
-    Modifier.popupContainer(DocumentationLook.radius)
+    modifier
       .onPreviewKeyEvent { event ->
         event.type == KeyEventType.KeyDown &&
-          onKey(event, change) { scope.launch { scroll.scrollBy(it(scroll, line)) } }
+          onKey(event, change, onSameKey) { scope.launch { scroll.scrollBy(it(scroll, line)) } }
       }
       .focusRequester(focus)
       .focusable(),
   ) {
-    PageView(page, scheme, scroll, openLink)
-    MoreButton(documentation, change, Modifier.align(Alignment.BottomEnd))
+    content(scroll)
   }
 }
 
@@ -149,6 +303,7 @@ internal fun QuickDocumentationPopup(
 private fun onKey(
   event: KeyEvent,
   change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  onSameKey: () -> Unit,
   scrollBy: ((ScrollState, line: Float) -> Float) -> Unit,
 ): Boolean {
   val stroke = keyStrokeOf(event)
@@ -157,9 +312,7 @@ private fun onKey(
       it.secondKeyStroke == null && KeyStrokeText.same(it.firstKeyStroke, stroke)
     }
   when {
-    // There it moves the page into the Documentation tool window.
-    isKeyOf(QUICK_DOCUMENTATION_ACTION) ->
-      KeymapDispatcher.sayMissing(IdeateBundle.message("documentation.tool.window"))
+    isKeyOf(QUICK_DOCUMENTATION_ACTION) -> onSameKey()
     isKeyOf(BACK_ACTION) -> change { it.back() }
     isKeyOf(FORWARD_ACTION) -> change { it.forward() }
     event.key == Key.DirectionUp -> scrollBy { _, line -> -line }
@@ -174,34 +327,25 @@ private fun onKey(
 }
 
 @Composable
-private fun PageView(
-  page: DocumentationPage?,
-  scheme: EditorScheme?,
-  scroll: ScrollState,
-  openLink: (String) -> Unit,
-) {
-  val blocks =
-    remember(page) {
-      when {
-        page == null -> message(IdeateBundle.message("documentation.fetching"))
-        else ->
-          documentationBlocks(page.html, IdeateBundle.message("documentation.picture")).ifEmpty {
-            message(IdeateBundle.message("documentation.not.found"))
-          }
-      }
-    }
-  val look = documentationText(scheme, openLink)
-  // A link's page may make the popup wider, never narrower (`DocumentationPopupUI.updatePopup`).
-  val widest = remember {
-    object {
-      var width = 0.dp
+private fun pageBlocks(page: DocumentationPage?): List<DocBlock> =
+  remember(page) {
+    when {
+      page == null -> message(IdeateBundle.message("documentation.fetching"))
+      else ->
+        documentationBlocks(page.html, IdeateBundle.message("documentation.picture")).ifEmpty {
+          message(IdeateBundle.message("documentation.not.found"))
+        }
     }
   }
-  val width = maxOf(widest.width, pageWidth(blocks, look))
-  if (page != null) widest.width = width
-  Column(
-    Modifier.heightIn(max = DocumentationLook.maximumHeight).width(width).verticalScroll(scroll),
-  ) {
+
+@Composable
+private fun PageView(
+  page: DocumentationPage?,
+  blocks: List<DocBlock>,
+  look: DocumentationText,
+  modifier: Modifier,
+) {
+  Column(modifier, Arrangement.SpaceBetween) {
     SelectionContainer {
       Column(Modifier.fillMaxWidth().padding(top = 10.dp)) { Blocks(blocks, look) }
     }
@@ -214,7 +358,7 @@ private fun PageView(
 internal fun HtmlPage(html: String, scheme: EditorScheme?) {
   val blocks =
     remember(html) { documentationBlocks(html, IdeateBundle.message("documentation.picture")) }
-  val look = documentationText(scheme) {}
+  val look = documentationText(scheme, openLink = {})
   SelectionContainer {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { Blocks(blocks, look) }
   }
@@ -267,6 +411,9 @@ private fun Location(page: DocumentationPage) {
 private fun MoreButton(
   documentation: QuickDocumentation,
   change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
+  openWindow: () -> Unit,
   modifier: Modifier,
 ) {
   var isMenuOpen by remember { mutableStateOf(false) }
@@ -289,22 +436,13 @@ private fun MoreButton(
           {
             listOf(
               MenuItem(
-                IdeateBundle.message("documentation.back"),
-                ActionMenus.shortcutText(BACK_ACTION),
-                documentation.canGoBack,
-                "expui/general/left.svg",
-              ) {
-                change { it.back() }
-              },
-              MenuItem(
-                IdeateBundle.message("documentation.forward"),
-                ActionMenus.shortcutText(FORWARD_ACTION),
-                documentation.canGoForward,
-                "expui/general/right.svg",
-              ) {
-                change { it.forward() }
-              },
-            )
+                IdeateBundle.message("action.Documentation.OpenInToolWindow.text"),
+                ActionMenus.shortcutText(QUICK_DOCUMENTATION_ACTION),
+                onClick = openWindow,
+              ),
+              popupFirstItem(options, setOptions),
+              MenuSeparator,
+            ) + historyItems(documentation, change)
           },
           close = { isMenuOpen = false },
         )
@@ -361,11 +499,12 @@ private fun TextStyle.withLine(height: Int) =
 internal fun documentationText(
   scheme: EditorScheme?,
   openLink: (String) -> Unit,
+  background: Color = Islands.popupBackground,
 ): DocumentationText {
   val fonts = LocalClientFonts.current
   val label = fonts.label()
-  val popup = Islands.popupBackground
-  fun mixed(color: Color, percent: Int) = color.copy(alpha = percent / 100f).compositeOver(popup)
+  fun mixed(color: Color, percent: Int) =
+    color.copy(alpha = percent / 100f).compositeOver(background)
   return DocumentationText(
     label = label,
     signature = label.copy(fontFamily = fonts.editor),
@@ -385,7 +524,7 @@ internal fun documentationText(
     block =
       mixed(
         Islands.color("Code.Block.backgroundColor") {
-          scheme?.let { Color(it.background) } ?: popup
+          scheme?.let { Color(it.background) } ?: background
         },
         Islands.int("Code.Block.backgroundOpacity", 100),
       ),

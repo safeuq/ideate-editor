@@ -92,8 +92,10 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BackendToolWindow
+import io.github.safeuq.ideate.client.session.DOCUMENTATION_WINDOW
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.StripeNames
+import io.github.safeuq.ideate.client.session.withDocumentation
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.Border
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
@@ -178,6 +180,14 @@ class ToolWindow(val id: String, val title: String, val icon: String?, val place
         IdeateBundle.message("toolwindow.stripe.Notifications"),
         "expui/toolwindows/notifications.svg",
         Place.RIGHT_TOP,
+      )
+    /** The frontend's own too, while it has a page ([withDocumentation]). */
+    val DOCUMENTATION =
+      ToolWindow(
+        DOCUMENTATION_WINDOW,
+        IdeateBundle.message("toolwindow.stripe.documentation.v2"),
+        "expui/toolwindows/documentation.svg",
+        Place.RIGHT_BOTTOM,
       )
   }
 }

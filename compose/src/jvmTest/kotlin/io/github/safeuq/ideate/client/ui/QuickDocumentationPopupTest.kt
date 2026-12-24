@@ -1,13 +1,22 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -15,14 +24,13 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.DocumentationOptions
 import io.github.safeuq.ideate.client.session.DocumentationPage
 import io.github.safeuq.ideate.client.session.QuickDocumentation
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
-import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
  * The popup's texts, links and keys.
@@ -33,10 +41,24 @@ import kotlin.test.assertTrue
 class QuickDocumentationPopupTest {
   private var shown by mutableStateOf(QuickDocumentation("/demo/Main.java"))
   private val links = mutableListOf<String>()
+  private var options by mutableStateOf(DocumentationOptions())
+  private var moves = 0
 
   private fun ComposeUiTest.show() {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
-    setContent { QuickDocumentationPopup(shown, null, { shown = it(shown) }, links::add) }
+    setContent {
+      CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
+        QuickDocumentationPopup(
+          shown,
+          null,
+          { shown = it(shown) },
+          links::add,
+          options,
+          { options = it },
+          { moves++ },
+        )
+      }
+    }
     waitForIdle()
   }
 
@@ -76,21 +98,65 @@ class QuickDocumentationPopupTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/677
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
    *
-   * F1 once more is the Documentation tool window there; the popup says so and stays.
+   * F1 once more and the first row of ⋮ move the page into the tool window.
    */
   @Test
-  fun theSameKeyAgainSaysWhatIsMissing() = runComposeUiTest {
+  fun theSameKeyAndTheMenuOpenTheToolWindow() = runComposeUiTest {
     show()
     open("<p>first</p>")
-    val before = KeymapDispatcher.givenUp?.number ?: 0
     onNode(isRoot()).performKeyInput { pressKey(Key.F1) }
     waitForIdle()
-    val notice = checkNotNull(KeymapDispatcher.givenUp)
-    assertEquals(before + 1, notice.number)
-    assertTrue(IdeateBundle.message("documentation.tool.window") in notice.text)
-    onNodeWithText("first").assertExists()
+    assertEquals(1, moves)
+    val more = IdeateBundle.message("documentation.more")
+    onNodeWithContentDescription(more).performClick()
+    onNodeWithText(IdeateBundle.message("action.Documentation.ToggleShowInPopup.text"))
+      .performClick()
+    waitForIdle()
+    assertEquals(false, options.popupFirst)
+    onNodeWithContentDescription(more).performClick()
+    onNodeWithText(IdeateBundle.message("action.Documentation.OpenInToolWindow.text"))
+      .performClick()
+    waitForIdle()
+    assertEquals(2, moves)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
+   * The tool window asks for the page 300 ms after the caret moved, once for several moves, and not
+   * when it opens. The location is at its lower edge.
+   */
+  @Test
+  fun theToolWindowFollowsTheCaretAfterAWhile() = runComposeUiTest {
+    var caret by mutableStateOf(1)
+    var asked = 0
+    shown = shown.opened(DocumentationPage("<p>first</p>", "alpha"))
+    mainClock.autoAdvance = false
+    setContent {
+      Box(Modifier.size(456.dp, 600.dp)) {
+        DocumentationToolWindow(
+          shown,
+          null,
+          caret,
+          onCaretMoved = { asked++ },
+          { shown = it(shown) },
+          links::add,
+        )
+      }
+    }
+    mainClock.advanceTimeBy(1000)
+    assertEquals(0, asked)
+    for (offset in 2..4) {
+      caret = offset
+      mainClock.advanceTimeBy(100)
+    }
+    assertEquals(0, asked)
+    mainClock.advanceTimeBy(400)
+    assertEquals(1, asked)
+    val location = onNodeWithText("alpha").getUnclippedBoundsInRoot()
+    assertEquals(584f, location.bottom.value, 3f)
   }
 
   /**

@@ -156,6 +156,19 @@ class OpenEditors(
       override fun saveScrollToResults(scroll: Boolean) =
         uiChoices.choose(SCROLL_TO_RESULTS, scroll.toString())
 
+      override fun documentationOptions(): DocumentationOptions {
+        val chosen = uiChoices.choices()
+        return DocumentationOptions(
+          popupFirst = chosen[SKIP_DOCUMENTATION_POPUP] != "true",
+          autoUpdate = chosen[UPDATE_DOCUMENTATION] != "false",
+        )
+      }
+
+      override fun saveDocumentationOptions(options: DocumentationOptions) {
+        uiChoices.choose(SKIP_DOCUMENTATION_POPUP, (!options.popupFirst).toString())
+        uiChoices.choose(UPDATE_DOCUMENTATION, options.autoUpdate.toString())
+      }
+
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)
 
       override fun terminalFont(projectId: String) =
@@ -279,6 +292,11 @@ class OpenEditors(
 
     /** Whether the editor shows the variables ([JetBrainsWorkspace.showValuesInline]). */
     fun showValuesInline(projectId: String): Boolean = true
+
+    /** The Documentation menus' choices, app-wide in Ideate's own file. */
+    fun documentationOptions(): DocumentationOptions = DocumentationOptions()
+
+    fun saveDocumentationOptions(options: DocumentationOptions) {}
 
     /** What editors show ([JetBrainsWorkspace.editorShown]). */
     fun editorShown(projectId: String): EditorShown = EditorShown()

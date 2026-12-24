@@ -570,3 +570,7 @@ JetBrains Client therefore makes the backend's frame as wide as its own window, 
 `docs/plans/tool-window-layout.md` now holds all of this research. In short: the client sets `solution.ideFrameSynchronizerModel.frameSize` (`LxSize`) and `frameLocation` (`LxPoint`) from `FrontendIdeFrameSynchronizer`, and the backend's `UnattendedHostFrameSyncProtocolListener` calls `IdeFrameImpl.setSize` and `setLocation` for a `ClientType.CONTROLLER` session.
 
 Correction to the addendum of 20:50 IST above: "the sizes the backend saves are the ones the user saw" is wrong. The backend only gets the frame's size; Commit's saved 350.5 / 1400 is IntelliJ's default 0.25 of that frame, not the width shown in the client.
+
+## Addendum (2026-12-25, 00:16 IST): Documentation
+
+Documentation (`documentation.v2`, `expui/toolwindows/documentation.svg`) is one more window the frontend registers itself, at the right in the lower group. Ideate adds it with `withDocumentation` while the window has a page, and it goes away with its tab. See [`plans/quick-documentation.md`](plans/quick-documentation.md).

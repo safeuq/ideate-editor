@@ -67,3 +67,36 @@ over the line. Now it stays below and moves up to the window's bottom edge, as
 
 A popup that fits neither below nor above still covers the caret's line. What changed is where it lies: at the window's
 bottom edge instead of its top.
+
+## Addendum (2026-12-25, 00:16 IST): the Documentation tool window (issue 714, first part)
+
+Built: the tool window, F1 in the popup, Open in Documentation Tool Window, Show Documentation Popup First, Auto-Update
+from Source, Close All, the tab's ✕, Back and Forward in the header. Still open in 714: Show on Mouse Move and Adjust
+Font Size….
+
+Measured in JetBrains Client 263.7307.200 (units, light theme):
+
+| Part | What it shows |
+|---|---|
+| Window | id `documentation.v2`, title "Documentation", at the right, stripe button in the lower group; it exists only while it has a page |
+| Header | 41 high: the title, one tab "* Documentation" with ✕, though it is the only one; Back, Forward, ⋮ and — while the mouse is over the header |
+| Page | starts 10 from the top, 20 at the sides, on the tool window's background, no ⋮ over it |
+| Location line | 39 high at the window's lower edge, also under a short page |
+| ⋮ | ✓Show Documentation Popup First, ✓Show on Mouse Move, ✓Auto-Update from Source, Adjust Font Size…, separator, Close All, then the rows of every tool window |
+| Popup's ⋮ | Open in Documentation Tool Window (F1), ✓Show Documentation Popup First, ✓Show on Mouse Move, Adjust Font Size…, separator, Back, Forward |
+
+What F1 does (`DocumentationManager.actionPerformed`), first match wins:
+
+| State | F1 |
+|---|---|
+| The window is on screen and follows the caret | focuses the window, the page stays |
+| The window is on screen, Auto-Update is off | loads the caret's page into it; F1 again within 500 ms focuses it |
+| Show Documentation Popup First is off | opens the window with the page |
+| otherwise | opens the popup; F1 in the popup moves its page and its history into the window |
+
+The window follows the caret 300 ms after it last moved and only while it is on screen
+(`DocumentationToolWindowUpdater`). Where there is no symbol it keeps its page. That it follows is from the sources; it
+could not be seen in JetBrains Client.
+
+Both options are the frontend's own (`documentation.skip.popup`, `documentation.auto.update`), saved with Ideate's other
+choices. JetBrains Client keeps them in its application properties.

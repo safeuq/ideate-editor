@@ -294,7 +294,13 @@ enum class FocusedPane {
   PROJECT,
 }
 
-data class ShowRequest(val windowId: String, val serial: Int, val show: Boolean = true)
+/** [focus]: the window takes the focus, also when it is on screen already. */
+data class ShowRequest(
+  val windowId: String,
+  val serial: Int,
+  val show: Boolean = true,
+  val focus: Boolean = false,
+)
 
 /** A console's text and its colors, e.g. the Run window's `Main` output. */
 data class ConsoleText(
@@ -694,6 +700,9 @@ data class SessionState(
   val recentFiles: RecentFileLists = RecentFileLists(),
   /** The open Quick Documentation popup (F1); null while it's closed. */
   val quickDocumentation: QuickDocumentation? = null,
+  /** What the Documentation tool window shows; null without one, and then there is no window. */
+  val documentationWindow: QuickDocumentation? = null,
+  val documentationOptions: DocumentationOptions = DocumentationOptions(),
   /** The open Search Everywhere popup. */
   val search: SearchPopup? = null,
   /** The open Find in Files (⇧⌘F) or Replace in Files (⇧⌘R) popup. */
