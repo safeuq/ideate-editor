@@ -88,6 +88,7 @@ import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.NO_KERNING
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
+import kotlin.math.ceil
 
 /**
  * Replays a Lux dialog's drawing (docs/lux-protocol.md, sections 1 and 5) as the JetBrains Client's
@@ -134,18 +135,35 @@ class LuxPainter(
     for (operation in operations) {
       operation.stateChanges.forEach(::apply)
       canvas.save()
+      val clip = state.clip
+      if (clip is LxRectShape) canvas.clipRect(wholePixels(clip, left))
       canvas.scale(left, left)
-      state.clip?.let { clip -> canvas.clipPath(clip) }
+      if (clip != null && clip !is LxRectShape) canvas.clipPath(pathOf(clip))
       canvas.concat(matrixOf(state.transform))
       draw(canvas, operation.command)
       canvas.restore()
     }
   }
 
+  /**
+   * A rectangular clip on the canvas's whole pixels, as AWT has it
+   * (`SunGraphics2D.validateCompClip` → `Region.clipRound`). At density 1.5 a clip can start at
+   * 10.5; cutting pixel 10 in half, every repaint left some of the old colour in it.
+   */
+  private fun wholePixels(clip: LxRectShape, scale: Float): Rect {
+    fun rounded(place: Double) = ceil(place * scale - 0.5).toFloat()
+    return Rect(
+      rounded(clip.x),
+      rounded(clip.y),
+      rounded(clip.x + clip.width),
+      rounded(clip.y + clip.height),
+    )
+  }
+
   private class State {
     /** AWT order: m00 m10 m01 m11 m02 m12. */
     var transform = IDENTITY
-    var clip: Path? = null
+    var clip: LxShape? = null
     var paint: LxPaint? = null
     var font: LxFont? = null
     var stroke: LxBasicStroke? = null
@@ -156,7 +174,7 @@ class LuxPainter(
   private fun apply(change: LxStateChange) {
     when (change) {
       is LxTransformStateChange -> state.transform = change.transform.matrix
-      is LxClipStateChange -> state.clip = change.shape?.let(::pathOf)
+      is LxClipStateChange -> state.clip = change.shape
       is LxPaintStateChange -> state.paint = change.paint
       is LxFontStateChange -> state.font = change.font
       is LxStrokeStateChange ->

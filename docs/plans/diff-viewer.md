@@ -774,3 +774,7 @@ Commit 6fd6b50c sent the theme's editor scheme to the backend, and it is taken o
 - When a side becomes editable (issue 649), the last two rows need another look.
 
 Looked at on a tablet: all four rows, both sides scrolled from either side, a tap and a swipe beside the popup and beside a menu. A long press on a button in the popup also presses it, as in every panel the backend paints. Left for issue 686: the popup shows only some of the hidden buttons, and it stays open when the mouse leaves it.
+
+## Addendum 2026-12-24 15:10 IST: issue 669, boxes around parts painted again
+
+At density 1.5 a thin line of the old colour stayed around a button or label the backend painted again. The clip of such a part can start on half a pixel, and Ideate cut that pixel in half. AWT puts a rectangular clip on whole pixels (`SunGraphics2D.validateCompClip`, `Region.clipRound`), and `LuxPainter` now does the same. Tested on a bitmap; not looked at on the tablet again yet.
