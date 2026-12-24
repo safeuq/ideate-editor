@@ -392,6 +392,13 @@ class EditSession(
   private var undoSizesKnown = false
 
   /**
+   * The backend answered an undo with sizes -1 and -1: its stacks aren't the ones the request
+   * expected (`RdUndoUtils.isUndoCorrupted`). From then on Undo and Redo are its own actions, as
+   * with JetBrains Client's `SpeculativeUndoService.markSpeculativeUndoCorrupted`.
+   */
+  private var undoCorrupted = false
+
+  /**
    * How often the backend moved the caret by itself, not in answer to a request: navigation, e.g. a
    * symbol chosen in Search Everywhere puts the caret on `method399` at offset 64440.
    */
@@ -438,7 +445,7 @@ class EditSession(
 
   /** How Undo and Redo reach the backend for this editor: see [undoPath]. */
   val undoPath
-    get() = undoPath(identity)
+    get() = if (undoCorrupted) UndoPath.BACKEND_ACTION else undoPath(identity)
 
   private val pending = ArrayDeque<Pending>()
   /** The action running now, for the requests it sends. */
@@ -949,13 +956,15 @@ class EditSession(
    * Undo or redo. Nothing changes here; the backend's answer carries the change (JetBrains Client
    * undoes locally first, Ideate has no undo history of its own). The stack sizes are the ones
    * expected after it, as the backend compares them after undoing (docs/edit-protocol-backend.md
-   * 1.6b): undo moves one step from the undo stacks to the redo stacks, redo the other way.
+   * 1.6b): undo moves one step from the file's undo stack to its redo stack, redo the other way.
+   * The global stacks (index 0) only change with a command over several files; when that or a size
+   * unknown here makes them differ, the backend says so ([undoCorrupted]).
    */
   fun undo(isUndo: Boolean = true) {
     if (!canEdit() || !identity.fileEditorKnown) return
     val step = if (isUndo) -1 else 1
-    val expectedUndo = undoSizes.map { maxOf(0, it + step) }
-    val expectedRedo = redoSizes.map { maxOf(0, it - step) }
+    val expectedUndo = listOf(undoSizes[0], maxOf(0, undoSizes[1] + step))
+    val expectedRedo = listOf(redoSizes[0], maxOf(0, redoSizes[1] - step))
     val request =
       RdUndoRedoRequest(
         RdFileEditorIdStrict(identity.fileEditorId, false),
@@ -1789,9 +1798,11 @@ class EditSession(
               )
         }
       is RdStackSizeItem -> {
-        undoSizesKnown = true
+        if (item.undoSize == -1 && item.redoSize == -1) undoCorrupted = true
+        undoSizesKnown = !undoCorrupted
         editedSinceUndoSizes = false
-        if (item.fileId == null) {
+        if (undoCorrupted) backendUndo = null
+        else if (item.fileId == null) {
           undoSizes = listOf(item.undoSize, undoSizes[1])
           redoSizes = listOf(item.redoSize, redoSizes[1])
         } else {

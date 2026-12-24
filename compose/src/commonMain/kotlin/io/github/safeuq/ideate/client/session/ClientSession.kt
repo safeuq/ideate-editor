@@ -2059,6 +2059,7 @@ class ClientSession(
           if (isUndo) UNDO_ACTION else REDO_ACTION,
           KEYBOARD_PLACE,
           session.actionTimestamps(),
+          done = ::askUndo,
         )
     }
   }

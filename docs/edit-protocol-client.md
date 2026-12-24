@@ -522,3 +522,18 @@ After the second time Ideate takes the backend's text and shows "The last change
 ### The caret after a refused Undo (600)
 
 An Undo sends no guess of its own. When the user refuses it in the Clear Read-Only Status dialog, the answer has no change of the text but it has the caret, which the backend already moved to the change (`caretChange(69)` while Ideate's caret was at 8). `EditSession.sameEdit` took a request without a caret as equal to any answer, so the caret was dropped. It now compares the carets always, as `areChangesEquivalent` does (4.1). Checked live: the caret and the status bar are both at 3:17.
+
+### Undo when the stack sizes don't match (560)
+
+`RdUndoRedoRequest` carries the sizes that the client expects after the undo. When the backend's differ, it has undone the step all the same, but sends `RdStackSizeItem(fileId, -1, -1)` instead of the sizes (`RdUndoUtils.undoCorruptionItem`) and logs "undo/redo stacks are out of sync".
+
+Ideate has no undo history of its own, so it often can't know the sizes. Example: a word and an Enter are two steps. Ideate sends `undo [0, 0]`, the backend has `undo [0, 1]` left, and answers -1 and -1 for the file.
+
+| | Before | Now |
+|---|---|---|
+| -1 and -1 | taken as "nothing left": Undo and Redo went grey with text still to undo | the sizes are unknown again, and this editor's Undo and Redo run the backend's `$Undo` and `$Redo` |
+| Global stacks (index 0) | expected to move with every step, so each file's first undo was reported as out of sync | expected to stay; only a command over several files moves them |
+
+JetBrains Client does the same with `SpeculativeUndoService.markSpeculativeUndoCorrupted`: after it, `UndoRedoActionCustomization` leaves that editor's undo to the backend. It goes back when the editor's undo stack is cleared; Ideate doesn't until the file is opened again.
+
+**Checked live** on the desktop with 263.7307.200: four steps undone to the end, then `$Undo` was disabled; one step redone. The backend logged one mismatch, for the file only, at the first undo. The grey state of the buttons on the phone's keyboard bar has a test only.
