@@ -7,8 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import com.jetbrains.ide.model.uiautomation.BeneluxView
@@ -228,6 +230,29 @@ class EditorStripsTest {
       assertEquals(605 to 300, clickedAt.last())
     }
     assertEquals(0, places.strips.size, "gone with its strip")
+  }
+
+  /**
+   * With a mouse the links are reached by a sideways wheel, which is also what the desktop makes of
+   * Shift and the wheel. The backend gets no wheel event for it.
+   */
+  @Test
+  fun aSidewaysWheelScrollsATooWideStrip() {
+    val session = session()
+    openWithStrip(7, index = 1, luxId = 21)
+    val places = EditorPlaces()
+    showStrip(session, scrollsSideways = true, places) {
+      fakeBackend.settle()
+      waitForIdle()
+      val pointer = Offset(300f, 20f)
+      onNode(isRoot()).performMouseInput {
+        moveTo(pointer)
+        scroll(50f, ScrollWheel.Horizontal)
+      }
+      waitForIdle()
+      assertFalse(places.stripScrollsAt(pointer, -10f), "at its end")
+      assertTrue(places.stripScrollsAt(pointer, 10f), "and back")
+    }
   }
 
   /** Desktop and tablet: as wide as the window, where the backend cuts the text as in IntelliJ. */
