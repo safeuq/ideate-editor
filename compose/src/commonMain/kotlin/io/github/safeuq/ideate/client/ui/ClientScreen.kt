@@ -1,5 +1,3 @@
-@file:OptIn(kotlinx.coroutines.FlowPreview::class)
-
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
@@ -119,7 +117,6 @@ import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
-import io.github.safeuq.ideate.client.session.IdeateLayout
 import io.github.safeuq.ideate.client.session.LayoutsMenu
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
@@ -198,7 +195,6 @@ import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -209,21 +205,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 // Only common Compose APIs here (no AWT, no desktop-only modules), so this screen can move to
 // Android as is.
-
-/** Phone upright shows one of these at a time; swipes move between them. */
-private enum class Page {
-  LEFT,
-  /** The editor, or the bottom tool windows in its place. */
-  MIDDLE,
-  RIGHT,
-}
-
-private fun Side.page() =
-  when (this) {
-    Side.LEFT -> Page.LEFT
-    Side.RIGHT -> Page.RIGHT
-    Side.BOTTOM -> Page.MIDDLE
-  }
 
 /**
  * The main window: main toolbar, tool window bars, the editor island and open tool windows, status
@@ -430,19 +411,13 @@ fun ClientScreen(
     delay(5_000)
     if (notice == shown) notice = null
   }
-  // Search Everywhere's earlier searches, per tab, for as long as this screen lives.
-  val searchHistories = remember { mutableMapOf<SearchTab, SearchHistory>() }
   // The root takes the focus when the screen first shows, so ⌘O and double Shift work before
   // anything is clicked: with nothing focused, no key event reaches onPreviewKeyEvent (row 46). A
   // click on the editor or a field moves the focus there; a focusable Box opens no soft keyboard.
   // Again each time nothing has the focus any more: a tool window covers the editor on a phone, or
   // the view that had it is gone (issue 552).
-  val rootFocus = remember { FocusRequester() }
-  var hasFocus by remember { mutableStateOf(false) }
-  LaunchedEffect(hasFocus) { if (!hasFocus) rootFocus.requestFocus() }
-  // A view in the screen has the focus, not the root itself: a click gave it to the terminal, a
-  // tool window or a field (row 132).
-  var focusInScreen by remember { mutableStateOf(false) }
+  val focus = remember { ScreenFocus() }
+  LaunchedEffect(focus.hasFocus) { if (!focus.hasFocus) focus.root.requestFocus() }
   LaunchedEffect(chosenStripeNames) {
     val chosen = chosenStripeNames ?: return@LaunchedEffect
     // Written once a drag of the bar's edge rests.
@@ -501,10 +476,10 @@ fun ClientScreen(
       }
       // After the key handlers: they see the root's own events only as its parents.
       .onFocusChanged {
-        hasFocus = it.hasFocus
-        focusInScreen = it.hasFocus && !it.isFocused
+        focus.hasFocus = it.hasFocus
+        focus.inScreen = it.hasFocus && !it.isFocused
       }
-      .focusRequester(rootFocus)
+      .focusRequester(focus.root)
       .focusable()
       // Where the pointer is, for a popup the backend places "at the mouse". It reads Compose
       // pointer events: the real mouse or touch screen, and also the agent MCP's injected clicks
@@ -544,96 +519,15 @@ fun ClientScreen(
       }
       .then(insets),
   ) {
-    state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
-    state.terminateQuestions.firstOrNull()?.let { question ->
-      key(question) {
-        TerminateProcessDialog(question) { terminate, doNotAsk ->
-          session.answerTerminate(question, terminate, doNotAsk)
-        }
-      }
-    }
-    state.debug.closing
-      ?.let { id -> state.debug.tabs.firstOrNull { it.id == id } }
-      ?.let { tab ->
-        key(tab.id) {
-          TerminateProcessDialog(
-            TerminateQuestion(listOf(tab.name), emptyList(), emptyList()),
-            onDisconnect = { session.answerDebugClose(tab.id, ProcessClose.DISCONNECT, it) },
-          ) { terminate, doNotAsk ->
-            session.answerDebugClose(tab.id, ProcessClose.TERMINATE.takeIf { terminate }, doNotAsk)
-          }
-        }
-      }
-    if (state.breakpointsDialog.open) BreakpointsDialog(state, session, windowKeys)
-    state.projectClosing
-      ?.takeIf { it.asks }
-      ?.let { closing ->
-        key(closing) {
-          TerminateProcessDialog(
-            TerminateQuestion(listOf(closing.name), emptyList(), emptyList()),
-            onDisconnect = { session.answerProjectClose(closing, ProcessClose.DISCONNECT, it) },
-          ) { terminate, doNotAsk ->
-            session.answerProjectClose(
-              closing,
-              ProcessClose.TERMINATE.takeIf { terminate },
-              doNotAsk,
-            )
-          }
-        }
-      }
-    state.debug.valueError?.let {
-      ErrorDialog(it.message, session::closeDebugValueError, it.title)
-    }
-    state.cannotFindFile?.let { url ->
-      key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
-    }
-    UrlsToOpen(state.urlsToOpen, session::closeUrlQuestion, session::urlNotOpened)
-    state.assignShortcut?.let { actionId ->
-      key(actionId) {
-        AssignShortcut(
-          actionId,
-          session.actionSearch::placeOf,
-          onClose = session::assignShortcutClosed,
-        )
-      }
-    }
-    // The Settings window (row 157): the client's own dialog, never the backend's action.
-    state.settings?.let { open ->
-      key(open) { SettingsWindow(state, session, open, onClose = session::settingsWindowClosed) }
-    }
+    ScreenDialogs(state, session, windowKeys)
     val layout = screenLayout()
     val screenWidth = maxWidth.value
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
     val phoneWidth = maxWidth.value < 600f
-    var page by remember { mutableStateOf(Page.MIDDLE) }
-    // Phone upright: the middle page shows the bottom windows instead of the editor.
-    var showBottom by remember { mutableStateOf(false) }
-    // Phone sideways: the side whose window shows beside the editor; null: the editor alone.
-    var compactPage by remember { mutableStateOf<Side?>(null) }
-    // Phone upright on a page whose side has no open window (e.g. LEFT after Project closed):
-    // back to the editor. Used after a restore and after a rotation.
-    fun leaveEmptyPage() {
-      val side =
-        when (page) {
-          Page.LEFT -> Side.LEFT
-          Page.RIGHT -> Side.RIGHT
-          Page.MIDDLE -> Side.BOTTOM.takeIf { showBottom }
-        }
-      if (side != null && windows.openOn(side).isEmpty()) {
-        page = Page.MIDDLE
-        showBottom = false
-      }
-    }
-    // Window ids, most recently used first, as JetBrains Client's <recentWindows>: ["Structure",
-    // "Project"]. COMPACT shows the side's window that comes first here.
-    var recent by remember { mutableStateOf(emptyList<String>()) }
-    fun touched(window: ToolWindow) {
-      if (recent.firstOrNull() != window.id) recent = listOf(window.id) + (recent - window.id)
-    }
+    val manager = remember { ToolWindowManagerState() }
     val paneDensity = LocalDensity.current
     val savedWeights = rememberPaneWeights(session)
     val panes = remember { PaneSizes(savedWeights) }
-    var weights by panes::weights
     // The room of the panes and the editor, a gap larger than painted (ThreePanes); null: not
     // measured yet.
     var paneRoomPx by remember { mutableStateOf<IntSize?>(null) }
@@ -649,209 +543,37 @@ fun ClientScreen(
     // One per tool window, so each keeps its position; the pager asks the ones on screen.
     val windowScrolls = remember { mutableMapOf<ToolWindow, SidewaysScroll>() }
     fun scrollOf(window: ToolWindow) = windowScrolls.getOrPut(window) { SidewaysScroll() }
-    // The project's layout as read from JetBrains Client's file: the bars take its places and
-    // order.
-    var buttonsLayout by remember { mutableStateOf<SavedLayout?>(null) }
-    // The window Resize ▸ Maximize Tool Window maximized, with its size before, in dp at 100 %.
-    var maximized by remember { mutableStateOf<Pair<String, Float>?>(null) }
     // What Hide All Tool Windows hid, until its key brings it back; one per project.
     var hiddenLayout by remember(state.projectId) { mutableStateOf<HiddenLayout?>(null) }
     // A "W" in the label font: IntelliJ's stretch step (WindowAction.getPreferredDelta), in px.
     val letterW = rememberTextMeasurer().measure("W", LocalClientFonts.current.label()).size
     val buttons =
-      remember(state.toolWindows, buttonsLayout) {
-        toolWindowButtons(state.toolWindows, buttonsLayout)
+      remember(state.toolWindows, manager.buttonsLayout) {
+        toolWindowButtons(state.toolWindows, manager.buttonsLayout)
       }
-    val latestToolWindows = rememberUpdatedState(state.toolWindows)
-    // The project whose layout was read from JetBrains Client's workspace file; saving waits for
-    // it.
-    var layoutRestoredFor by remember { mutableStateOf<String?>(null) }
-    // Saved open windows the backend hadn't listed within LAYOUT_WAIT_MS (a plugin removed, Commit
-    // in a project without version control, or just a slow backend), by id with the place the file
-    // gave them. One that comes later opens then (the late restore below); the ones still missing
-    // when the layout is next saved are written closed, so the next open doesn't wait for them.
-    var neverListed by remember { mutableStateOf<Map<String, Place>>(emptyMap()) }
-    // IntelliJ's "Remember size for each tool window", read with the layout; while on, each
-    // window's own width by id, e.g. {"Commit": 0.4, "Project": 0.2}.
-    var rememberSizeForEachWindow by remember { mutableStateOf(false) }
-    var windowWeights by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
     val latestButtons = rememberUpdatedState(buttons)
     val latestLayout = rememberUpdatedState(layout)
-    /** Opens and closes the windows as [saved] has them, with its places and sizes. */
-    fun showWindows(saved: SavedLayout) {
-      windowWeights = saved.windowWeights
-      buttonsLayout = saved
-      // Built here with the layout just read, not the previous composition's buttons, so a moved
-      // window opens on its saved side.
-      val buttons = toolWindowButtons(latestToolWindows.value, saved)
-      weights = saved.toPaneWeights(weights, buttons)
-      val known = buttons.byPlace.values.flatten() + buttons.more
-      val knownIds = known.map { it.id }.toSet()
-      neverListed =
-        (saved.visible - knownIds).mapNotNull { id -> saved.places[id]?.let { id to it } }.toMap()
-      windows.restore(
-        known.filter { it.id in saved.visible }.associate { it.place.name to it.id },
-        buttons,
-      )
-    }
-    // A layout of Window | Layouts asked for while the project's own is still on its way, which
-    // would replace it. Also before the project is known; a switch to another project drops it.
-    var isLayoutWanted by remember { mutableStateOf(false) }
-    LaunchedEffect(state.projectId) {
-      val projectId = state.projectId ?: return@LaunchedEffect
-      if (layoutRestoredFor == projectId) return@LaunchedEffect
-      if (layoutRestoredFor != null) isLayoutWanted = false
-      awaitWindowPlace(projectId)
-      // The previous project's sides and order must not apply to this one while its file is read.
-      buttonsLayout = null
-      // Nothing saved: the defaults, or the older connection-keyed panes rememberPaneWeights read.
-      // ponytail: parsed off the main thread; the tabs' own read still runs on the session's.
-      val saved =
-        if (windowsRestored) null
-        else
-          withContext(Dispatchers.IO) { session.savedLayout() }
-            ?: ToolWindowDefaultLayoutManager.layoutForNewProject()
-      neverListed = emptyMap()
-      rememberSizeForEachWindow =
-        withContext(Dispatchers.IO) { session.rememberSizeForEachToolWindow() }
-      buttonsLayout = saved
-      if (saved != null) {
-        // The backend's windows (Commit, Problems View) come some time after the client's own: wait
-        // for every saved one, at most LAYOUT_WAIT_MS, so none is left closed.
-        withTimeoutOrNull(LAYOUT_WAIT_MS) {
-          snapshotFlow { toolWindowButtons(latestToolWindows.value, saved) }
-            .first { buttons ->
-              val ids = (buttons.byPlace.values.flatten() + buttons.more).map { it.id }.toSet()
-              ids.isNotEmpty() && ids.containsAll(saved.visible)
-            }
-        }
-        showWindows(saved)
-        recent = saved.recent
-        val ideate = saved.ideate
-        page =
-          when (ideate?.portraitPage) {
-            Side.LEFT -> Page.LEFT
-            Side.RIGHT -> Page.RIGHT
-            Side.BOTTOM,
-            null -> Page.MIDDLE
-          }
-        showBottom = ideate?.portraitPage == Side.BOTTOM
-        leaveEmptyPage()
-        compactPage = ideate?.compactPage
-        ideate?.compactWidth?.let { weights = weights.copy(compact = it) }
-      }
-      panes.changeProject(layoutRestoredFor, projectId)
-      layoutRestoredFor = projectId
-    }
-    // A late restore: a saved open window the backend lists only after LAYOUT_WAIT_MS (a slow
-    // backend still indexing) opens at its place when it comes, instead of being written closed.
-    LaunchedEffect(buttons) {
-      if (neverListed.isEmpty()) return@LaunchedEffect
-      val arrived =
-        (buttons.byPlace.values.flatten() + buttons.more).filter { it.id in neverListed }
-      if (arrived.isEmpty()) return@LaunchedEffect
-      for (window in arrived) {
-        // Only into an empty place: a window the user opened while waiting stays.
-        if (window.place !in windows.open) windows.open(window)
-      }
-      neverListed = neverListed - arrived.map { it.id }.toSet()
-    }
-    // "Remember size for each tool window" on: a side takes its new window's own width when the
-    // window changes, and a drag is recorded for the window shown (nextSideWeights). Starts from no
-    // windows, so the restored ones take their own widths too.
-    LaunchedEffect(layoutRestoredFor, rememberSizeForEachWindow) {
-      if (!rememberSizeForEachWindow || layoutRestoredFor == null) return@LaunchedEffect
-      var previousWindows = emptyMap<Side, List<String>>()
-      var previousWeights = weights
-      snapshotFlow { sideWindows(windows) to weights }
-        .collect { (currentWindows, currentWeights) ->
-          val (nextWeights, nextWindowWeights) =
-            nextSideWeights(
-              previousWindows,
-              currentWindows,
-              previousWeights,
-              currentWeights,
-              windowWeights,
-            )
-          windowWeights = nextWindowWeights
-          previousWindows = currentWindows
-          previousWeights = nextWeights
-          if (nextWeights != currentWeights) weights = nextWeights
-        }
-    }
-    // Every layout writes the open windows (`visible`), each split's `sideWeight` and
-    // <recentWindows>. WIDE also writes the widths (`unified_weights`, each window's `weight`), so
-    // a phone's sizes never reach JetBrains Client; PORTRAIT and COMPACT write instead Ideate's own
-    // component, e.g. <portrait page="left"/> <compact width="0.42" page="bottom"/>. Runs only once
-    // this project's layout was restored: after a project switch, nothing of the old project's
-    // screen is saved into the new project's file while the restore waits.
-    LaunchedEffect(layoutRestoredFor, state.projectId, layout) {
-      if (layoutRestoredFor == null || layoutRestoredFor != state.projectId) return@LaunchedEffect
-      // The buttons are read when saving, not when this started: a window the backend lists later
-      // and that was opened and closed again must be written closed.
-      snapshotFlow {
-          listOf(
-            windows.saved(),
-            weights,
-            latestButtons.value,
-            buttonsLayout?.grouped,
-            buttonsLayout?.orders,
-            buttonsLayout?.moreSide,
-            recent,
-            page,
-            showBottom,
-            compactPage,
-          )
-        }
-        .drop(1)
-        .debounce(PaneWeights.SAVE_DELAY_MS)
-        .collect {
-          val wide =
-            savedLayout(
-              windows,
-              weights,
-              latestButtons.value,
-              neverListed,
-              if (rememberSizeForEachWindow) windowWeights else emptyMap(),
-              buttonsLayout?.hiddenButtons.orEmpty(),
-              buttonsLayout?.grouped.orEmpty(),
-              buttonsLayout?.orders.orEmpty(),
-              buttonsLayout?.moreSide,
-            )
-          val saved =
-            if (layout == ScreenLayout.WIDE) wide.copy(recent = recent)
-            else {
-              val portraitPage =
-                when {
-                  page == Page.LEFT -> Side.LEFT
-                  page == Page.RIGHT -> Side.RIGHT
-                  showBottom -> Side.BOTTOM
-                  else -> null
-                }
-              wide.copy(
-                unifiedWeights = emptyMap(),
-                windowWeights = emptyMap(),
-                recent = recent,
-                ideate = IdeateLayout(portraitPage, weights.compact, compactPage),
-              )
-            }
-          withContext(Dispatchers.IO) { session.saveLayout(saved) }
-        }
-    }
-    // After a rotation: the open windows stay; a phone held upright on a page with nothing open
-    // goes
-    // to the editor.
-    LaunchedEffect(layout) {
-      if (layout != ScreenLayout.PORTRAIT) return@LaunchedEffect
-      leaveEmptyPage()
-    }
+    ToolWindowLayoutEffects(
+      manager,
+      state,
+      session,
+      windows,
+      panes,
+      buttons,
+      layout,
+      windowsRestored,
+      awaitWindowPlace,
+    )
     // Phone upright: the middle page shows the bottom windows instead of the editor when asked to
     // and any is open.
     val bottomShown =
-      layout == ScreenLayout.PORTRAIT && showBottom && windows.openOn(Side.BOTTOM).isNotEmpty()
+      layout == ScreenLayout.PORTRAIT &&
+        manager.showBottom &&
+        windows.openOn(Side.BOTTOM).isNotEmpty()
     // Phone sideways: the one window beside the editor.
     val compactWindow =
-      if (layout == ScreenLayout.COMPACT) windows.compactWindow(compactPage, recent) else null
+      if (layout == ScreenLayout.COMPACT) windows.compactWindow(manager.compactPage, manager.recent)
+      else null
     val openPanes =
       when (layout) {
         ScreenLayout.WIDE ->
@@ -860,14 +582,15 @@ fun ClientScreen(
         ScreenLayout.PORTRAIT -> emptySet()
       }
     val shownPanes = panes.shown(openPanes, windowSize, paneRoom)
-    LaunchedEffect(shownPanes, windowSize, layoutRestoredFor, state.projectId) {
-      if (layoutRestoredFor != null && layoutRestoredFor == state.projectId)
+    LaunchedEffect(shownPanes, windowSize, manager.layoutRestoredFor, state.projectId) {
+      if (manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.projectId)
         panes.saveShown(shownPanes, windowSize)
     }
     // ToolWindowPane.setComponent: another window on a side sets the side's size from the saved
     // share again. The phone layouts have no sides, so there the sizes wait for the wide one.
-    LaunchedEffect(layoutRestoredFor, state.projectId) {
-      if (layoutRestoredFor == null || layoutRestoredFor != state.projectId) return@LaunchedEffect
+    LaunchedEffect(manager.layoutRestoredFor, state.projectId) {
+      if (manager.layoutRestoredFor == null || manager.layoutRestoredFor != state.projectId)
+        return@LaunchedEffect
       var before = sideWindows(windows)
       snapshotFlow { sideWindows(windows) }
         .collect { now ->
@@ -878,23 +601,19 @@ fun ClientScreen(
           before = now
         }
     }
-    val editorCovered = layout == ScreenLayout.PORTRAIT && (page != Page.MIDDLE || bottomShown)
+    val editorCovered =
+      layout == ScreenLayout.PORTRAIT && (manager.page != Page.MIDDLE || bottomShown)
     // A tool window covering the editor takes the keyboard away with it.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(editorCovered) { if (editorCovered) focusManager.clearFocus() }
 
     // Phone upright, back to the editor: from a side page or the bottom windows, which stay open.
     fun backToEditor() {
-      if (page != Page.MIDDLE) page = Page.MIDDLE else showBottom = false
+      if (manager.page != Page.MIDDLE) manager.page = Page.MIDDLE else manager.showBottom = false
     }
     LocalBackHandler.current(editorCovered) { backToEditor() }
 
-    // The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing.
-    var activeWindow by remember { mutableStateOf<String?>(null) }
-    SideEffect { session.activeToolWindow = activeWindow }
-    // Asked for after the window closes; the editor composed anew without the bottom area would
-    // drop a focus given before that.
-    var editorFocusRequests by remember { mutableStateOf(0) }
+    SideEffect { session.activeToolWindow = focus.activeWindow }
     // The window with the place it has now. Compose keeps a click handler made with an older copy,
     // as two copies of a window are equal, so an action must not trust its [window]'s place.
     fun current(window: ToolWindow): ToolWindow =
@@ -907,14 +626,14 @@ fun ClientScreen(
     // does (moveFocusAfter → activateEditorComponent).
     fun closeWindow(window: ToolWindow) {
       val side = current(window).place.side
-      if (activeWindow == window.id) editorFocusRequests++
+      if (focus.activeWindow == window.id) focus.editorRequests++
       windows.close(window)
       if (
         layout == ScreenLayout.PORTRAIT &&
           side.page() != Page.MIDDLE &&
           windows.openOn(side).isEmpty()
       )
-        page = Page.MIDDLE
+        manager.page = Page.MIDDLE
     }
 
     // The windows on screen, whose buttons are highlighted.
@@ -924,7 +643,7 @@ fun ClientScreen(
         ScreenLayout.PORTRAIT ->
           windows.open.values
             .filter {
-              it.place.side.page() == page && (it.place.side != Side.BOTTOM || bottomShown)
+              it.place.side.page() == manager.page && (it.place.side != Side.BOTTOM || bottomShown)
             }
             .toSet()
         ScreenLayout.WIDE -> windows.open.values.toSet()
@@ -944,7 +663,8 @@ fun ClientScreen(
     ) {
       val wasOpen = show || windows.isOpen(window)
       windows.close(window)
-      buttonsLayout = buttonsLayout.moved(latestButtons.value, window, place, before)
+      manager.buttonsLayout =
+        manager.buttonsLayout.moved(latestButtons.value, window, place, before)
       if (wasOpen) windows.open(ToolWindow(window.id, window.title, window.icon, place))
     }
 
@@ -953,9 +673,9 @@ fun ClientScreen(
       drag.open = windows.open.toMap()
       drag.onDrop = { window, drop ->
         moveWindow(window, drop.place, drop.before, show = true)
-        touched(window)
+        manager.touched(window)
       }
-      drag.onMoreDrop = { side -> buttonsLayout = buttonsLayout.withMoreOn(side) }
+      drag.onMoreDrop = { side -> manager.buttonsLayout = manager.buttonsLayout.withMoreOn(side) }
       if (layout != ScreenLayout.WIDE) drag.panes = null
       drag.width = screenWidth
     }
@@ -965,7 +685,7 @@ fun ClientScreen(
     LaunchedEffect(Unit) {
       snapshotFlow { windows.open.values.toList() }
         .collect { open ->
-          buttonsLayout = open.fold(buttonsLayout) { saved, it -> saved.shown(it) }
+          manager.buttonsLayout = open.fold(manager.buttonsLayout) { saved, it -> saved.shown(it) }
         }
     }
 
@@ -998,24 +718,24 @@ fun ClientScreen(
     fun stretch(window: ToolWindow, grow: Boolean) {
       val letter = if (current(window).place.side == Side.BOTTOM) letterW.height else letterW.width
       val step = with(paneDensity) { (5 * letter).toDp() }.value
-      maximized = null
+      manager.maximized = null
       resize(window) { if (grow) it + step else it - step }
     }
 
     // Resize ▸ Maximize Tool Window: as ToolWindowPane.setMaximized, the side as large as the
     // editor's least size allows; the second time its size before.
     fun toggleMaximized(window: ToolWindow) {
-      val before = maximized?.takeIf { it.first == window.id }?.second?.div(IdeScale.factor)
-      maximized = null
+      val before = manager.maximized?.takeIf { it.first == window.id }?.second?.div(IdeScale.factor)
+      manager.maximized = null
       resize(window) { shown ->
-        if (before == null) maximized = window.id to shown * IdeScale.factor
+        if (before == null) manager.maximized = window.id to shown * IdeScale.factor
         before ?: Float.MAX_VALUE
       }
     }
 
     fun removeFromSidebar(window: ToolWindow) {
       closeWindow(window)
-      buttonsLayout = buttonsLayout.removedFromSidebar(window)
+      manager.buttonsLayout = manager.buttonsLayout.removedFromSidebar(window)
     }
 
     SideEffect {
@@ -1044,13 +764,13 @@ fun ClientScreen(
       val action = barAction(windows.isOpen(window), window in shownNow)
       if (action == BarAction.CLOSE) return closeWindow(window)
       if (action == BarAction.OPEN) windows.open(window)
-      touched(window)
+      manager.touched(window)
       when (layout) {
         ScreenLayout.PORTRAIT -> {
-          page = window.place.side.page()
-          if (window.place.side == Side.BOTTOM) showBottom = true
+          manager.page = window.place.side.page()
+          if (window.place.side == Side.BOTTOM) manager.showBottom = true
         }
-        ScreenLayout.COMPACT -> compactPage = window.place.side
+        ScreenLayout.COMPACT -> manager.compactPage = window.place.side
         ScreenLayout.WIDE -> Unit
       }
     }
@@ -1059,32 +779,27 @@ fun ClientScreen(
     // for Project, its view's name; the other windows' tab names are not sent (null, as the trace's
     // Commit line).
     val activeContentName =
-      if (activeWindow == ToolWindow.PROJECT.id) state.projectViews.current?.name ?: "Project"
+      if (focus.activeWindow == ToolWindow.PROJECT.id) state.projectViews.current?.name ?: "Project"
       else null
-    LaunchedEffect(activeWindow, activeContentName) {
-      session.setActiveToolWindow(activeWindow, activeContentName)
+    LaunchedEffect(focus.activeWindow, activeContentName) {
+      session.setActiveToolWindow(focus.activeWindow, activeContentName)
     }
-    // Each window on screen's focus, by id; a window that comes on screen takes it once composed.
-    val windowFocus = remember { mutableStateMapOf<String, FocusRequester>() }
-    val windowFields = remember { WindowFields() }
-    var focusRequest by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(focusRequest) {
-      val id = focusRequest ?: return@LaunchedEffect
+    LaunchedEffect(focus.windowRequest) {
+      val id = focus.windowRequest ?: return@LaunchedEffect
       // A window that just opened is composed only when the panes are laid out, after this started,
       // and Git's content, which the backend paints, comes later still.
       withTimeoutOrNull(FOCUS_WAIT_MS) {
-        while (windowFocus[id]?.requestFocus() != true) withFrameNanos {}
+        while (focus.windows[id]?.requestFocus() != true) withFrameNanos {}
       }
-      windowFields.focusNext()
-      focusRequest = null
+      focus.windowFields.focusNext()
+      focus.windowRequest = null
     }
     val editorFocus = currentEditor.focus
-    var editorHadFocusLast by remember { mutableStateOf(false) }
-    LaunchedEffect(editorFocusRequests) {
-      if (editorFocusRequests == 0) return@LaunchedEffect
-      editorHadFocusLast = true
+    LaunchedEffect(focus.editorRequests) {
+      if (focus.editorRequests == 0) return@LaunchedEffect
+      focus.editorHadLast = true
       // The root keeps the keys working where the editor is off screen (phone upright).
-      if (!editorFocus.requestFocus()) rootFocus.requestFocus()
+      if (!editorFocus.requestFocus()) focus.root.requestFocus()
     }
     // Ideate's own actions for Search Everywhere's Actions tab, the windows' Activate…ToolWindow
     // and Go to File and the like: in JetBrains Client they are frontend actions, which the backend
@@ -1110,44 +825,54 @@ fun ClientScreen(
       if (shown.isEmpty()) {
         val hidden = hiddenLayout ?: return false
         hiddenLayout = null
-        buttonsLayout = hidden.buttonsLayout
-        weights = hidden.weights
+        manager.buttonsLayout = hidden.buttonsLayout
+        panes.weights = hidden.weights
         windows.open.clear()
         hidden.open.filter { it in buttons.all }.forEach(windows::open)
         return true
       }
-      hiddenLayout = HiddenLayout(windows.open.values.toList(), buttonsLayout, weights)
+      hiddenLayout =
+        HiddenLayout(windows.open.values.toList(), manager.buttonsLayout, panes.weights)
       windows.open.values.toList().forEach(::closeWindow)
-      editorFocusRequests++
+      focus.editorRequests++
       return true
     }
     // Window | Layouts (ToolWindowManagerImpl.setLayout). On a phone the page in front stays, as
     // long as something is open on it.
     fun showActiveLayout() {
-      val hadFocus = activeWindow
+      val hadFocus = focus.activeWindow
       hiddenLayout = null
-      maximized = null
-      showWindows(ToolWindowDefaultLayoutManager.layoutFor(buttons.all, buttonsLayout))
-      leaveEmptyPage()
-      if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) editorFocusRequests++
+      manager.maximized = null
+      manager.showWindows(
+        ToolWindowDefaultLayoutManager.layoutFor(buttons.all, manager.buttonsLayout),
+        state.toolWindows,
+        windows,
+        panes,
+      )
+      manager.leaveEmptyPage(windows)
+      if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) focus.editorRequests++
     }
-    val isLayoutRestored = layoutRestoredFor != null && layoutRestoredFor == state.projectId
-    layoutActions.show = { if (isLayoutRestored) showActiveLayout() else isLayoutWanted = true }
-    LaunchedEffect(isLayoutRestored, isLayoutWanted) {
-      if (!isLayoutRestored || !isLayoutWanted) return@LaunchedEffect
-      isLayoutWanted = false
+    val isLayoutRestored =
+      manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.projectId
+    layoutActions.show = {
+      if (isLayoutRestored) showActiveLayout() else manager.isLayoutWanted = true
+    }
+    LaunchedEffect(isLayoutRestored, manager.isLayoutWanted) {
+      if (!isLayoutRestored || !manager.isLayoutWanted) return@LaunchedEffect
+      manager.isLayoutWanted = false
       showActiveLayout()
     }
     layoutActions.current = {
       if (!isLayoutRestored) null
       else {
-        val saved = buttonsLayout
+        val saved = manager.buttonsLayout
         val onScreen =
           savedLayout(
             windows,
-            weights,
+            panes.weights,
             buttons,
-            windowWeights = if (rememberSizeForEachWindow) windowWeights else emptyMap(),
+            windowWeights =
+              if (manager.rememberSizeForEachWindow) manager.windowWeights else emptyMap(),
             // A window under ⋯ has no button of its own.
             hiddenButtons = saved?.hiddenButtons.orEmpty() + buttons.more.map { it.id },
             grouped = saved?.grouped.orEmpty(),
@@ -1162,8 +887,8 @@ fun ClientScreen(
           )
         // Those the backend doesn't have now stay as they were.
         onScreen.copy(
-          places = saved?.places.orEmpty() + neverListed + onScreen.places,
-          visible = onScreen.visible + neverListed.keys,
+          places = saved?.places.orEmpty() + manager.neverListed + onScreen.places,
+          visible = onScreen.visible + manager.neverListed.keys,
           orders = saved?.orders.orEmpty() + onScreen.orders,
         )
       }
@@ -1171,19 +896,20 @@ fun ClientScreen(
     // The keys of IntelliJ's Window | Active Tool Window, each as its action class. False: disabled
     // now, so the key goes on to the focused view.
     fun runToolWindowAction(action: ToolWindowAction): Boolean {
-      val active = buttons.all.firstOrNull { it.id == activeWindow }
+      val active = buttons.all.firstOrNull { it.id == focus.activeWindow }
       // `lastActiveToolWindowId`: the first of the used windows that is available.
       val lastActive =
-        active ?: recent.firstNotNullOfOrNull { id -> buttons.all.firstOrNull { it.id == id } }
+        active
+          ?: manager.recent.firstNotNullOfOrNull { id -> buttons.all.firstOrNull { it.id == id } }
       when (action) {
         ToolWindowAction.HIDE_ACTIVE ->
           closeWindow(lastActive?.takeIf { it in shown } ?: return false)
         ToolWindowAction.HIDE_ALL -> return hideOrRestoreAll()
         ToolWindowAction.JUMP_TO_LAST -> {
           // Not one of the actions the terminal leaves to the window: F12 is the shell's.
-          if (lastActive == null || activeWindow == ToolWindow.TERMINAL.id) return false
-          if (lastActive in shown) touched(lastActive) else barClick(lastActive)
-          focusRequest = lastActive.id
+          if (lastActive == null || focus.activeWindow == ToolWindow.TERMINAL.id) return false
+          if (lastActive in shown) manager.touched(lastActive) else barClick(lastActive)
+          focus.windowRequest = lastActive.id
         }
         ToolWindowAction.MAXIMIZE -> toggleMaximized(active ?: return false)
         else -> {
@@ -1198,11 +924,11 @@ fun ClientScreen(
     // closed (`ToolWindowContentUi.computeCloseTarget`). The terminal closes its own tab.
     val focusScope = rememberCoroutineScope()
     fun closeContent(): Boolean {
-      val window = buttons.all.firstOrNull { it.id == activeWindow }
+      val window = buttons.all.firstOrNull { it.id == focus.activeWindow }
       if (window == null) {
         val current = state.splitters.currentWindow
         session.closeEditor(current.selected ?: return false, current.id)
-        editorFocusRequests++
+        focus.editorRequests++
         return true
       }
       if (window == ToolWindow.TERMINAL) return false
@@ -1227,14 +953,14 @@ fun ClientScreen(
           withTimeoutOrNull(FOCUS_WAIT_MS) {
             session.state.map(::tabCount).first { it < before }
           }
-        if (left == 0) editorFocusRequests++ else if (left != null) focusRequest = window.id
+        if (left == 0) focus.editorRequests++ else if (left != null) focus.windowRequest = window.id
       }
       return true
     }
     // EditorsSplitters' ACTIVATE_EDITOR_ON_ESCAPE_HANDLER: Escape no view took.
     toolWindowKeys.focusEditor = {
-      val takesFocus = activeWindow != null || session.state.value.crumbBar != null
-      if (takesFocus) editorFocusRequests++
+      val takesFocus = focus.activeWindow != null || session.state.value.crumbBar != null
+      if (takesFocus) focus.editorRequests++
       takesFocus
     }
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
@@ -1247,21 +973,21 @@ fun ClientScreen(
       val window =
         buttons.all.firstOrNull { activateToolWindowActionId(it.id) == actionId }
           ?: return@activate false
-      if (activeWindow == window.id) {
+      if (focus.activeWindow == window.id) {
         closeWindow(window)
-        activeWindow = null
-        editorFocusRequests++
+        focus.activeWindow = null
+        focus.editorRequests++
       } else {
-        if (window in shown) touched(window) else barClick(window)
-        focusRequest = window.id
+        if (window in shown) manager.touched(window) else barClick(window)
+        focus.windowRequest = window.id
       }
       true
     }
 
     switcher.stripeWindows = { buttons.byPlace.values.flatten() }
     switcher.openWindow = { window ->
-      if (window in shown) touched(window) else barClick(window)
-      focusRequest = window.id
+      if (window in shown) manager.touched(window) else barClick(window)
+      focus.windowRequest = window.id
     }
     switcher.hideWindow = { window -> if (window in shown) closeWindow(window) }
 
@@ -1300,7 +1026,7 @@ fun ClientScreen(
       val window = buttons.all.firstOrNull { it.id == request.windowId } ?: return@LaunchedEffect
       handledRequest = request.serial
       if (request.show && window !in shown) barClick(window)
-      if (request.focus) focusRequest = window.id
+      if (request.focus) focus.windowRequest = window.id
       if (!request.show && windows.isOpen(window)) closeWindow(window)
     }
 
@@ -1320,8 +1046,8 @@ fun ClientScreen(
     // Opening a file from a tool window shows the editor on a phone held upright.
     fun onNavigated() {
       if (layout != ScreenLayout.PORTRAIT) return
-      page = Page.MIDDLE
-      showBottom = false
+      manager.page = Page.MIDDLE
+      manager.showBottom = false
     }
 
     // A double click in a tool window also gives the editor the focus:
@@ -1332,18 +1058,16 @@ fun ClientScreen(
     LaunchedEffect(state.editorFocusRequests) {
       if (state.editorFocusRequests == 0) return@LaunchedEffect
       onNavigated()
-      if (!fingerPress || state.selectedEditor in state.diffs) editorFocusRequests++
+      if (!fingerPress || state.selectedEditor in state.diffs) focus.editorRequests++
     }
     fun onOpenedFromWindow() {
       onNavigated()
-      if (!fingerPress) editorFocusRequests++
+      if (!fingerPress) focus.editorRequests++
     }
 
     // Which terminal has the keyboard, for the keyboard bar under the tool window bar.
     val terminalFocus = remember { TerminalFocus() }
-    // Whether the editor island has the keyboard, for the keyboard bar's Undo and Redo.
-    var editorFocused by remember { mutableStateOf(false) }
-    SideEffect { if (focusInScreen) editorHadFocusLast = editorFocused }
+    SideEffect { if (focus.inScreen) focus.editorHadLast = focus.inEditor }
     // A file opened anew has no editor for a moment, and the focus goes with the old one's: the new
     // editor takes it, unless another view has it by then. The same for a diff's sides.
     val shownEditor = state.editors.firstOrNull { it.path == state.selectedEditor }?.path
@@ -1352,28 +1076,28 @@ fun ClientScreen(
     // And when another editor window becomes the current one, e.g. after a split, or the current
     // one's view moves to another place in the tree, which takes the focus from it.
     LaunchedEffect(shownEditor, shownSides, state.splitters.currentId, state.splitters.root) {
-      if (shownEditor == null || !editorHadFocusLast) return@LaunchedEffect
+      if (shownEditor == null || !focus.editorHadLast) return@LaunchedEffect
       val keyboardWasOpen = softKeyboard.isOpen
       // Until the old editor's loss of the focus is known.
       withFrameNanos {}
-      val isInOtherWindow = editorFocused && !currentEditor.hasFocus
-      if (!focusInScreen || isInOtherWindow)
-        softKeyboard.giveFocus(keyboardWasOpen, { focusInScreen }) { editorFocusRequests++ }
+      val isInOtherWindow = focus.inEditor && !currentEditor.hasFocus
+      if (!focus.inScreen || isInOtherWindow)
+        softKeyboard.giveFocus(keyboardWasOpen, { focus.inScreen }) { focus.editorRequests++ }
     }
     KeepFocusInNewLayout(
       softKeyboard,
       focusedView = {
         val find = state.selectedEditor?.let { currentEditor.places.of(it).find }
-        activeWindow?.let { FocusedWindow(it, windowFields.focused) }
+        focus.activeWindow?.let { FocusedWindow(it, focus.windowFields.focused) }
           ?: find?.focusedField
-          ?: state.selectedEditor.takeIf { editorFocused }
+          ?: state.selectedEditor.takeIf { focus.inEditor }
       },
-      hasFocus = { focusInScreen && windowFields.next == null },
+      hasFocus = { focus.inScreen && focus.windowFields.next == null },
     ) { view ->
       if (view is FocusedWindow) {
         val window = windows.open.values.firstOrNull { it.id == view.id }
         if (window != null) {
-          windowFields.next = view.field
+          focus.windowFields.next = view.field
           // Where one view shows at a time, it is the one that had the focus.
           return@KeepFocusInNewLayout switcher.openWindow(window)
         }
@@ -1381,7 +1105,7 @@ fun ClientScreen(
       onNavigated()
       if (view is FindField)
         state.selectedEditor?.let { currentEditor.places.of(it).find.focusAgain(view) }
-      else editorFocusRequests++
+      else focus.editorRequests++
     }
     val terminalSplits = remember { TerminalSplits() }
 
@@ -1398,13 +1122,14 @@ fun ClientScreen(
       // Project's header picks the view: Project, Packages, Project Files, ….
       val views = state.projectViews.takeIf { window == ToolWindow.PROJECT && it.options.size > 1 }
       val ownFocus = remember(window.id) { FocusRequester() }
-      val focus = if (window == ToolWindow.TERMINAL) terminalSplits.active.focus else ownFocus
-      DisposableEffect(window.id, focus) {
-        windowFocus[window.id] = focus
-        onDispose { if (windowFocus[window.id] === focus) windowFocus.remove(window.id) }
+      val contentFocus =
+        if (window == ToolWindow.TERMINAL) terminalSplits.active.focus else ownFocus
+      DisposableEffect(window.id, contentFocus) {
+        focus.windows[window.id] = contentFocus
+        onDispose { if (focus.windows[window.id] === contentFocus) focus.windows.remove(window.id) }
       }
       DisposableEffect(window.id) {
-        onDispose { if (activeWindow == window.id) activeWindow = null }
+        onDispose { if (focus.activeWindow == window.id) focus.activeWindow = null }
       }
       val tabs: HeaderTabList? =
         when {
@@ -1455,19 +1180,19 @@ fun ClientScreen(
         }
       val tabCount = tabs?.names?.size ?: 0
       if (tabCount > 1) hadSeveralTabs += window.id
-      val grouped = buttonsLayout.groupsTabs(window.id)
+      val grouped = manager.buttonsLayout.groupsTabs(window.id)
       // IntelliJ's group for every window (`createPopupGroup`): ends the gear menu and a tab's
       // menu.
       val windowGroup =
         windowMenu(
           window.place,
-          maximized?.first == window.id,
+          manager.maximized?.first == window.id,
           onMove = { place -> moveWindow(window, place) },
           onStretch = { grow -> stretch(window, grow) },
           onMaximize = { toggleMaximized(window) },
           onRemove = { removeFromSidebar(window) },
           grouped = grouped.takeIf { window.id in hadSeveralTabs },
-          onGroup = { buttonsLayout = buttonsLayout.groupingTabs(window, it) },
+          onGroup = { manager.buttonsLayout = manager.buttonsLayout.groupingTabs(window, it) },
         )
       // The window, or one [cell] of a split Terminal window.
       @Composable
@@ -1527,9 +1252,9 @@ fun ClientScreen(
                 ?.let { { isActive, _ -> HeaderTabs(it, isActive, grouped) } },
           actions = headerActions(window, state, session),
           onHeaderPress = {
-            if (cell == null) focusRequest = window.id else terminalSplits.activate(cell)
+            if (cell == null) focus.windowRequest = window.id else terminalSplits.activate(cell)
           },
-          windowActive = cell != null && activeWindow == window.id,
+          windowActive = cell != null && focus.activeWindow == window.id,
           // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every
           // window.
           options =
@@ -1573,14 +1298,16 @@ fun ClientScreen(
           val scroll = scrollOf(window)
           // The focus goes to the content, the tree or the shell, not to the header's buttons.
           Box(
-            Modifier.fillMaxSize().focusRequester(cell?.focus ?: focus).onGloballyPositioned {
-              scroll.bounds = it.boundsInRoot()
-            },
+            Modifier.fillMaxSize()
+              .focusRequester(cell?.focus ?: contentFocus)
+              .onGloballyPositioned {
+                scroll.bounds = it.boundsInRoot()
+              },
           ) {
             if (cell != null)
               TerminalToolWindow(state, session, terminalFocus, terminalSplits, cell)
             else
-              CompositionLocalProvider(LocalWindowFields provides windowFields) {
+              CompositionLocalProvider(LocalWindowFields provides focus.windowFields) {
                 ToolWindowContent(
                   window,
                   state,
@@ -1606,14 +1333,14 @@ fun ClientScreen(
             drag.windowBounds[window.id] = it.boundsInRoot().toDp(screenDensity)
           }
           .onFocusChanged {
-            if (it.hasFocus) activeWindow = window.id
-            else if (activeWindow == window.id) activeWindow = null
+            if (it.hasFocus) focus.activeWindow = window.id
+            else if (focus.activeWindow == window.id) focus.activeWindow = null
           }
           .pointerInput(window.id) {
             // A touch anywhere in the pane makes it the most recently used; never consumed.
             awaitEachGesture {
               awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-              touched(window)
+              manager.touched(window)
             }
           }
       if (window == ToolWindow.TERMINAL) {
@@ -1643,16 +1370,16 @@ fun ClientScreen(
           stacked,
           proportion =
             when (side) {
-              Side.LEFT -> weights.leftSplit
-              Side.RIGHT -> weights.rightSplit
-              Side.BOTTOM -> weights.bottomSplit
+              Side.LEFT -> panes.weights.leftSplit
+              Side.RIGHT -> panes.weights.rightSplit
+              Side.BOTTOM -> panes.weights.bottomSplit
             },
           onProportion = {
-            weights =
+            panes.weights =
               when (side) {
-                Side.LEFT -> weights.copy(leftSplit = it)
-                Side.RIGHT -> weights.copy(rightSplit = it)
-                Side.BOTTOM -> weights.copy(bottomSplit = it)
+                Side.LEFT -> panes.weights.copy(leftSplit = it)
+                Side.RIGHT -> panes.weights.copy(rightSplit = it)
+                Side.BOTTOM -> panes.weights.copy(bottomSplit = it)
               }
           },
           modifier,
@@ -1677,7 +1404,7 @@ fun ClientScreen(
           problemsTab = ProblemsTab.FILE
           barClick(ToolWindow.PROBLEMS)
         },
-        modifier.onFocusChanged { editorFocused = it.hasFocus },
+        modifier.onFocusChanged { focus.inEditor = it.hasFocus },
         terminalFocus,
         selectIn,
       )
@@ -1735,7 +1462,8 @@ fun ClientScreen(
         islandsStart =
           if (layout == ScreenLayout.PORTRAIT) Islands.islandGap else Islands.stripeThickness,
         back =
-          if (editorCovered) ToolbarBack(pointsRight = page == Page.LEFT, onClick = ::backToEditor)
+          if (editorCovered)
+            ToolbarBack(pointsRight = manager.page == Page.LEFT, onClick = ::backToEditor)
           else null,
         runSelector = state.runSelector,
         runButtons = state.runButtons,
@@ -1788,10 +1516,10 @@ fun ClientScreen(
               Page.RIGHT -> windows.openOn(Side.RIGHT).size > 1
             }
           SlidePager(
-            current = page,
+            current = manager.page,
             // A side page shows when it has windows open or to open again.
             neighbour = { step ->
-              when (page) {
+              when (manager.page) {
                 Page.LEFT -> Page.MIDDLE.takeIf { step > 0 }
                 Page.MIDDLE ->
                   if (step < 0) Page.LEFT.takeIf { windows.canShow(Side.LEFT) }
@@ -1804,12 +1532,12 @@ fun ClientScreen(
               // A swipe to an empty side page opens its last windows again.
               if (target != Page.MIDDLE)
                 windows.reopen(if (target == Page.LEFT) Side.LEFT else Side.RIGHT)
-              page = target
+              manager.page = target
             },
             // A sideways swipe scrolls the page's content (the editor's text, its tab row or a
             // tool window's tree, SidewaysScroll.canScroll) unless it is already at that edge.
             canSlide = { down, dragX ->
-              !when (page) {
+              !when (manager.page) {
                 Page.LEFT -> scrolls(Side.LEFT, dragX, down)
                 Page.MIDDLE ->
                   when {
@@ -1826,7 +1554,7 @@ fun ClientScreen(
             keep = Page.entries,
             // Two islands on a page (the side's halves, or both bottom windows) keep their gap and
             // corners.
-            alwaysRounded = twoIslands(page),
+            alwaysRounded = twoIslands(manager.page),
           ) { target, radius ->
             // A page with two islands is always inset by the gap, at rest and while it slides, so
             // no page changes size during a swipe.
@@ -1854,7 +1582,7 @@ fun ClientScreen(
               vertical = false,
               windowInfo.isWindowFocused,
               Modifier.fillMaxWidth(),
-              active = activeWindow,
+              active = focus.activeWindow,
               badges = badges,
               drag = drag,
             )
@@ -1871,7 +1599,7 @@ fun ClientScreen(
               Modifier.fillMaxHeight(),
               top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
               foot = listOf(Place.BOTTOM_LEFT),
-              active = activeWindow,
+              active = focus.activeWindow,
               badges = badges,
               drag = drag,
               namesWidth = stripeNames.left,
@@ -1919,7 +1647,7 @@ fun ClientScreen(
               top = listOf(Place.RIGHT_TOP, Place.RIGHT_BOTTOM),
               foot = listOf(Place.BOTTOM_RIGHT),
               mirrored = true,
-              active = activeWindow,
+              active = focus.activeWindow,
               badges = badges,
               drag = drag,
               namesWidth = stripeNames.right,
@@ -1937,7 +1665,7 @@ fun ClientScreen(
               vertical = true,
               windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
-              active = activeWindow,
+              active = focus.activeWindow,
               badges = badges,
               drag = drag,
               namesWidth = stripeNames.left,
@@ -1976,7 +1704,7 @@ fun ClientScreen(
       // Redo.
       if (keyboardOpen) {
         val terminal = terminalFocus.focused
-        val editor = state.keyBarEditor(editorFocused)
+        val editor = state.keyBarEditor(focus.inEditor)
         when {
           terminal != null -> TerminalKeyBar(terminal)
           editor != null -> {
@@ -2000,7 +1728,7 @@ fun ClientScreen(
     }
     SystemShortcutsNotice(session)
     val typesOnScreenKeyboard =
-      editorFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+      focus.inEditor && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     NotificationBalloons(
       session,
       balloonArea,
@@ -2026,22 +1754,21 @@ fun ClientScreen(
         state.crumbBar?.hasKeyboard == true ||
         switcher.host.model != null ||
         quickSwitch.step != null
-    var editorBeforeBackendPopup by remember { mutableStateOf(false) }
     // After composition, before the popup's own focus request runs.
-    SideEffect { if (backendPopupShown && editorFocused) editorBeforeBackendPopup = true }
+    SideEffect { if (backendPopupShown && focus.inEditor) focus.editorBeforePopup = true }
     LaunchedEffect(backendPopupShown) {
-      if (!backendPopupShown && editorBeforeBackendPopup) {
-        editorBeforeBackendPopup = false
+      if (!backendPopupShown && focus.editorBeforePopup) {
+        focus.editorBeforePopup = false
         // Not when the click that closed it gave the focus to another view (the terminal), nor
         // while a backend dialog the popup's item opened has it (row 132).
         if (
           focusBackToEditor(
             editorHadKeys = true,
             popupStillShown = false,
-            somethingFocused = focusInScreen || state.luxDialogs.any { !it.popup },
+            somethingFocused = focus.inScreen || state.luxDialogs.any { !it.popup },
           )
         )
-          editorFocusRequests++
+          focus.editorRequests++
       }
     }
     // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
@@ -2054,56 +1781,150 @@ fun ClientScreen(
         BackendOverlays(state, session, Modifier.overWindow())
     }
     if (popupOwner == null) BackendOverlays(state, session, Modifier.fillMaxSize())
-    state.fileStructure?.let { fileStructure ->
-      val popupsAreWindows = LocalPopupHost.current.framesPopups
-      Box(Modifier.fillMaxSize()) {
-        FileStructurePopup(
-          fileStructure,
-          fileName = state.selectedEditor?.substringAfterLast('/').orEmpty(),
-          change = session::onFileStructure,
-          onNavigate = {
-            session.navigateFromFileStructure(it)
-            onNavigated()
-            // Not for a finger: the focus would open the soft keyboard. A desktop has none, and the
-            // press in the popup's own window isn't seen here.
-            if (!fingerPress || popupsAreWindows) editorFocusRequests++
-          },
-          onClose = session::closeFileStructure,
-        )
+    ScreenPopups(
+      state,
+      session,
+      switcher,
+      quickSwitch,
+      layoutActions,
+      screenHeight = maxHeight,
+      isFingerPress = { fingerPress },
+      onNavigated = ::onNavigated,
+      focusEditor = { focus.editorRequests++ },
+    )
+  }
+}
+
+/** The questions and dialogs of the client's own that stand over the whole window. */
+@Composable
+private fun ScreenDialogs(state: SessionState, session: ClientSession, windowKeys: WindowKeys) {
+  state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
+  state.terminateQuestions.firstOrNull()?.let { question ->
+    key(question) {
+      TerminateProcessDialog(question) { terminate, doNotAsk ->
+        session.answerTerminate(question, terminate, doNotAsk)
       }
     }
-    val switcherIsWindow = LocalPopupHost.current.framesPopups
-    switcher.fileChosen = {
-      onNavigated()
-      // As for the File Structure popup.
-      if (!fingerPress || switcherIsWindow) editorFocusRequests++
+  }
+  state.debug.closing
+    ?.let { id -> state.debug.tabs.firstOrNull { it.id == id } }
+    ?.let { tab ->
+      key(tab.id) {
+        TerminateProcessDialog(
+          TerminateQuestion(listOf(tab.name), emptyList(), emptyList()),
+          onDisconnect = { session.answerDebugClose(tab.id, ProcessClose.DISCONNECT, it) },
+        ) { terminate, doNotAsk ->
+          session.answerDebugClose(tab.id, ProcessClose.TERMINATE.takeIf { terminate }, doNotAsk)
+        }
+      }
     }
-    Box(Modifier.fillMaxSize()) { SwitcherPopup(switcher.host, state.recentFiles) }
-    Box(Modifier.fillMaxSize()) { QuickSwitchSchemePopup(quickSwitch) }
-    ToolWindowLayoutDialogs(layoutActions)
-    state.findInFiles?.let { opened ->
-      FindInFilesPopup(
-        opened.query,
-        opened.replace,
-        session,
-        state.scheme,
-        top = Islands.toolbarHeight + Islands.islandGap,
-        screenHeight = maxHeight,
-        onChosen = ::onNavigated,
+  if (state.breakpointsDialog.open) BreakpointsDialog(state, session, windowKeys)
+  state.projectClosing
+    ?.takeIf { it.asks }
+    ?.let { closing ->
+      key(closing) {
+        TerminateProcessDialog(
+          TerminateQuestion(listOf(closing.name), emptyList(), emptyList()),
+          onDisconnect = { session.answerProjectClose(closing, ProcessClose.DISCONNECT, it) },
+        ) { terminate, doNotAsk ->
+          session.answerProjectClose(
+            closing,
+            ProcessClose.TERMINATE.takeIf { terminate },
+            doNotAsk,
+          )
+        }
+      }
+    }
+  state.debug.valueError?.let {
+    ErrorDialog(it.message, session::closeDebugValueError, it.title)
+  }
+  state.cannotFindFile?.let { url ->
+    key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
+  }
+  UrlsToOpen(state.urlsToOpen, session::closeUrlQuestion, session::urlNotOpened)
+  state.assignShortcut?.let { actionId ->
+    key(actionId) {
+      AssignShortcut(
+        actionId,
+        session.actionSearch::placeOf,
+        onClose = session::assignShortcutClosed,
       )
     }
-    val search = session.searchEverywhere
-    if (state.search != null && search != null) {
-      SearchEverywherePopup(
-        state.search,
-        search,
-        // Under the main toolbar, which the popup must not cover on a phone.
-        top = Islands.toolbarHeight + Islands.islandGap,
-        maxHeight = maxHeight * 0.6f,
-        onChosen = ::onNavigated,
-        history = searchHistories.getOrPut(state.search.tab) { SearchHistory(size = 50) },
+  }
+  // The Settings window (row 157): the client's own dialog, never the backend's action.
+  state.settings?.let { open ->
+    key(open) { SettingsWindow(state, session, open, onClose = session::settingsWindowClosed) }
+  }
+}
+
+/**
+ * The popups the client draws itself: File Structure, the Switcher and Recent Files, Quick Switch
+ * Scheme, Find in Files and Search Everywhere. [onNavigated] shows the editor when one of them
+ * opened a file, [focusEditor] gives it the focus.
+ */
+@Composable
+private fun ScreenPopups(
+  state: SessionState,
+  session: ClientSession,
+  switcher: ScreenSwitcher,
+  quickSwitch: QuickSwitchScheme,
+  layoutActions: ToolWindowLayoutActions,
+  screenHeight: Dp,
+  isFingerPress: () -> Boolean,
+  onNavigated: () -> Unit,
+  focusEditor: () -> Unit,
+) {
+  // Search Everywhere's earlier searches, per tab, for as long as this screen lives.
+  val searchHistories = remember { mutableMapOf<SearchTab, SearchHistory>() }
+  state.fileStructure?.let { fileStructure ->
+    val popupsAreWindows = LocalPopupHost.current.framesPopups
+    Box(Modifier.fillMaxSize()) {
+      FileStructurePopup(
+        fileStructure,
+        fileName = state.selectedEditor?.substringAfterLast('/').orEmpty(),
+        change = session::onFileStructure,
+        onNavigate = {
+          session.navigateFromFileStructure(it)
+          onNavigated()
+          // Not for a finger: the focus would open the soft keyboard. A desktop has none, and the
+          // press in the popup's own window isn't seen here.
+          if (!isFingerPress() || popupsAreWindows) focusEditor()
+        },
+        onClose = session::closeFileStructure,
       )
     }
+  }
+  val switcherIsWindow = LocalPopupHost.current.framesPopups
+  switcher.fileChosen = {
+    onNavigated()
+    // As for the File Structure popup.
+    if (!isFingerPress() || switcherIsWindow) focusEditor()
+  }
+  Box(Modifier.fillMaxSize()) { SwitcherPopup(switcher.host, state.recentFiles) }
+  Box(Modifier.fillMaxSize()) { QuickSwitchSchemePopup(quickSwitch) }
+  ToolWindowLayoutDialogs(layoutActions)
+  state.findInFiles?.let { opened ->
+    FindInFilesPopup(
+      opened.query,
+      opened.replace,
+      session,
+      state.scheme,
+      top = Islands.toolbarHeight + Islands.islandGap,
+      screenHeight = screenHeight,
+      onChosen = onNavigated,
+    )
+  }
+  val search = session.searchEverywhere
+  if (state.search != null && search != null) {
+    SearchEverywherePopup(
+      state.search,
+      search,
+      // Under the main toolbar, which the popup must not cover on a phone.
+      top = Islands.toolbarHeight + Islands.islandGap,
+      maxHeight = screenHeight * 0.6f,
+      onChosen = onNavigated,
+      history = searchHistories.getOrPut(state.search.tab) { SearchHistory(size = 50) },
+    )
   }
 }
 
@@ -3451,9 +3272,6 @@ private fun PaneWeights.width(side: Side) =
     Side.BOTTOM -> bottom
   }
 
-/** How long the layout restore waits for the backend's tool windows to be listed. */
-private const val LAYOUT_WAIT_MS = 5000L
-
 /** The tool window with the focus, and its text field that has it (`WindowFields`). */
 private data class FocusedWindow(val id: String, val field: String?)
 
@@ -3467,45 +3285,44 @@ private fun PaneWeights.split(side: Side) =
     Side.BOTTOM -> bottomSplit
   }
 
-/**
- * [current] with the sizes from the file: the unified weights, and each split from the first
- * window's `sideWeight` (or 1 minus the second's). Windows go by their buttons' places.
- */
-private fun SavedLayout.toPaneWeights(
-  current: PaneWeights,
-  buttons: ToolWindowButtons,
-): PaneWeights {
-  val known = buttons.byPlace.values.flatten() + buttons.more
-  fun split(side: Side, default: Float): Float {
-    val onSide = known.filter { it.place.side == side }
-    onSide
-      .firstOrNull { !it.place.split && it.id in visible }
-      ?.let { window ->
-        sideWeights[window.id]?.let {
-          return it
-        }
-      }
-    onSide
-      .firstOrNull { it.place.split && it.id in visible }
-      ?.let { window ->
-        sideWeights[window.id]?.let {
-          return 1f - it
-        }
-      }
-    return default
-  }
-  val fixed =
-    PaneWeights.from(
-      mapOf(
-        "left" to (unifiedWeights["left"] ?: current.left),
-        "right" to (unifiedWeights["right"] ?: current.right),
-        "bottom" to (unifiedWeights["bottom"] ?: current.bottom),
-        "leftSplit" to split(Side.LEFT, current.leftSplit),
-        "rightSplit" to split(Side.RIGHT, current.rightSplit),
-        "bottomSplit" to split(Side.BOTTOM, current.bottomSplit),
-      ),
-    )
-  return fixed.copy(compact = current.compact)
+/** What has the keyboard focus in ClientScreen, and who gets it next. */
+private class ScreenFocus {
+  /** The screen's root: with nothing else focused, the window's keys work through it. */
+  val root = FocusRequester()
+
+  /** The root or a view in the screen has the focus. */
+  var hasFocus by mutableStateOf(false)
+
+  /**
+   * A view in the screen has the focus, not the root itself: a click gave it to the terminal, a
+   * tool window or a field (row 132).
+   */
+  var inScreen by mutableStateOf(false)
+
+  /** Whether the editor island has the keyboard, for the keyboard bar's Undo and Redo. */
+  var inEditor by mutableStateOf(false)
+
+  /** The editor had the focus before it went to no view, e.g. when a file is opened anew. */
+  var editorHadLast by mutableStateOf(false)
+
+  /** The editor had the focus when the first of the backend's popups opened. */
+  var editorBeforePopup by mutableStateOf(false)
+
+  /**
+   * Counts the requests to focus the editor. Asked for after the window closes; the editor composed
+   * anew without the bottom area would drop a focus given before that.
+   */
+  var editorRequests by mutableStateOf(0)
+
+  /** The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing. */
+  var activeWindow by mutableStateOf<String?>(null)
+
+  /** The window that is to take the focus, by id. */
+  var windowRequest by mutableStateOf<String?>(null)
+
+  /** Each window on screen's focus, by id; a window that comes on screen takes it once composed. */
+  val windows = mutableStateMapOf<String, FocusRequester>()
+  val windowFields = WindowFields()
 }
 
 /** Where the root's key handler finds the tool windows' Activate…ToolWindow actions. */
