@@ -95,6 +95,10 @@ data class DebugValue(
   val isWatch: Boolean
     get() = place == Place.WATCH
 
+  /** A paused watch without a value: a link evaluates it once (`WatchNodeImpl.EvaluateLink`). */
+  val canEvaluateOnce: Boolean
+    get() = watch?.paused == true && !waiting && raw == null
+
   /** An `XValueId` as such, without the type an `XContainerId` needs. */
   val valueId: JsonObject
     get() = JsonObject(checkNotNull(container) { "The row has no value" }.jsonObject - "type")
@@ -297,7 +301,7 @@ data class DebugVariables(
             DebugValue.Place.WATCH,
             name,
             text,
-            iconPath = if (watch.paused) "expui/run/pause.svg" else WATCH_ICON,
+            iconPath = if (watch.paused) PAUSED_ICON else WATCH_ICON,
             waiting = !watch.paused,
             watch = watch,
             order = orderOf(watch),
@@ -305,6 +309,14 @@ data class DebugVariables(
         },
       )
   }
+
+  /** `XPauseWatchAction.perform`: only the icon changes, the value [row] shows stays. */
+  fun pausing(row: Int, watch: DebugWatch) =
+    rows[row]?.let { with(it.copy(watch = watch, iconPath = PAUSED_ICON)) } ?: this
+
+  /** [watch] is evaluated once though it is paused. */
+  fun evaluatingOnce(watch: DebugWatch) =
+    changing(watch) { it.copy(text = collecting(it.name), iconPath = WATCH_ICON, waiting = true) }
 
   /**
    * `WatchesRootNode.editWatch(null)`: an empty row below the selected watch, else below them all,
@@ -620,6 +632,7 @@ data class DebugVariables(
       else
         before != null &&
           row.place != DebugValue.Place.RESULT &&
+          row.watch?.paused != true &&
           (row.parent == null || path.dropLast(1) in before.expanded) &&
           before.values[path] != raw
     val named = shown["isShownName"]?.jsonPrimitive?.boolean != false
@@ -743,6 +756,7 @@ internal fun containerId(type: String, id: JsonElement) =
   JsonObject(mapOf("type" to JsonPrimitive("$DEBUGGER_RPC_PACKAGE.$type")) + id.jsonObject)
 
 /** `AllIcons.Debugger.Db_watch`. */
+private const val PAUSED_ICON = "expui/run/pause.svg"
 private const val WATCH_ICON = "expui/debugger/watch.svg"
 
 /** `XValueNodeImpl.MAX_NAME_LENGTH`. */

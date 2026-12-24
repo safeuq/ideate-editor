@@ -314,6 +314,11 @@ private fun VariablesView(
     remember(shown, message, scheme, theme) {
       shown?.asTree(scheme) ?: message?.let(::messageTree) ?: ProjectTree()
     }
+  fun copyValue(row: Int) {
+    scope.launch {
+      session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
+    }
+  }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
   BoxWithConstraints(modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
     ProjectTreeView(
@@ -345,7 +350,22 @@ private fun VariablesView(
               selected?.hasTypeSource == true && event.isTypeSource() -> {
                 { session.jumpToDebugSource(tab.id, selected.id, type = true) }
               }
+              selected != null && event.isMenuKey(Key.C) -> {
+                { copyValue(selected.id) }
+              }
+              shown != null && event.isMenuKey(Key.V) -> {
+                { clipboard.getText()?.let { session.pasteWatch(tab.id, it.text) } }
+              }
+              selected != null && event.isMenuKey(Key.D) -> {
+                { session.duplicateWatch(tab.id, selected.id) }
+              }
               row == null -> null
+              event.isMoveLine(Key.DirectionUp) -> {
+                { session.moveWatch(tab.id, row, -1) }
+              }
+              event.isMoveLine(Key.DirectionDown) -> {
+                { session.moveWatch(tab.id, row, 1) }
+              }
               event.isDelete() -> {
                 { session.removeWatch(tab.id, row) }
               }
@@ -362,6 +382,8 @@ private fun VariablesView(
       menuEntries = {
         val watches = shown?.rows?.values?.any { it.watch != null } == true
         val onWatch = shown?.rows?.get(menuRow)?.watch != null
+        val pausable = shown?.rows?.get(menuRow)?.takeIf { it.watch?.canBePaused == true }
+        val paused = pausable?.watch?.paused == true
         listOfNotNull(
           // XDebugger.Watches.Tree.Popup.
           MenuItem(IdeateBundle.message("debug.watch.new"), enabled = shown != null) {
@@ -378,6 +400,16 @@ private fun VariablesView(
               session.editWatch(tab.id, menuRow)
             }
             .takeIf { onWatch },
+          pausable?.let {
+            MenuItem(
+              if (paused) IdeateBundle.message("debug.watch.resume")
+              else IdeateBundle.message("debug.watch.pause"),
+              enabled = !it.waiting,
+              iconPath = if (paused) "expui/toolwindows/run.svg" else "expui/run/pause.svg",
+            ) {
+              session.pauseWatch(tab.id, it.id)
+            }
+          },
           MenuSeparator,
           MenuItem(
               IdeateBundle.message("debug.set.value"),
@@ -388,12 +420,10 @@ private fun VariablesView(
             .takeIf { shown?.rows?.get(menuRow)?.isWatch != true },
           MenuItem(
             IdeateBundle.message("debug.copy.value"),
+            shortcut = shortcut("⌘C", "Ctrl+C"),
             enabled = shown?.rows?.get(menuRow)?.raw != null,
           ) {
-            val row = menuRow
-            scope.launch {
-              session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
-            }
+            copyValue(menuRow)
           },
           MenuSeparator,
           MenuItem(
@@ -413,10 +443,13 @@ private fun VariablesView(
         )
       },
       onTrailingLink = { node, place ->
-        shown?.rows?.get(node.id)?.fullValue?.let { value ->
-          if (value.popup) reading = session.fullDebugValue(value) to place.center - origin
-          else scope.launch { session.fullDebugValue(value).collect {} }
-        }
+        val row = shown?.rows?.get(node.id)
+        if (row?.canEvaluateOnce == true) session.evaluatePausedWatch(tab.id, row.id)
+        else
+          row?.fullValue?.let { value ->
+            if (value.popup) reading = session.fullDebugValue(value) to place.center - origin
+            else scope.launch { session.fullDebugValue(value).collect {} }
+          }
       },
       onClick = {
         // [shown] is still from before the click: its selection is the one the click found.
@@ -568,7 +601,9 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
         isDirectory = false,
         path = null,
         sortKey = order.getValue(id),
-        trailingLink = row.fullValue?.link,
+        trailingLink =
+          if (row.canEvaluateOnce) IdeateBundle.message("debug.watch.evaluate.once")
+          else row.fullValue?.link,
       )
     },
     expanded,
@@ -952,6 +987,18 @@ internal fun debugToolbar(
     ),
   )
 }
+
+/** [key] with ⌘ on a Mac, with Ctrl elsewhere. */
+private fun KeyEvent.isMenuKey(key: Key) =
+  this.key == key &&
+    isMetaPressed == IS_MAC &&
+    isCtrlPressed != IS_MAC &&
+    !isShiftPressed &&
+    !isAltPressed
+
+/** `MoveLineUp` and `MoveLineDown`'s keys, with the arrow [key]. */
+private fun KeyEvent.isMoveLine(key: Key) =
+  this.key == key && isAltPressed && isShiftPressed && !isMetaPressed && !isCtrlPressed
 
 /** `EditSource`'s keys: F4, and on a Mac also ⌘↓. */
 private fun KeyEvent.isEditSource() =

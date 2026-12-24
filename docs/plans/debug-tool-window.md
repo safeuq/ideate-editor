@@ -729,3 +729,20 @@ values start, so clicks and the width to scroll follow.
 - **Call:** `showCreateRendererDialog(xValueId)` of `com.intellij.java.debugger.impl.shared.rpc.JavaDebuggerLuxActionsApi`. The backend opens "Java Type Renderers" with a new entry for the value's type as a Lux dialog.
 - **Checked live** with IntelliJ 263.7307.200: the dialog opens for an `int`.
 - **Not there yet:** "Create Renderer" in the Variables view's menu (View as), and "Add as Inline Watch" (issue 582).
+
+## Addendum 2026-12-24 19:40 IST: pause, move, copy and paste of watches (`#582`, first part)
+
+- **Pause Watch / Resume Watch** (`XPauseWatchAction`): in the menu after Edit…. A paused watch keeps
+  its value until the next stop. Then its row says "The watch is paused… Evaluate" and asks the
+  backend for nothing. Evaluate (`WatchNodeImpl.EvaluateLink`) fetches the value for this stop only.
+- **Move** (`XMoveWatchUp`, `XMoveWatchDown`): ⌥⇧↑ and ⌥⇧↓. The order is saved and nothing is
+  evaluated again.
+- **Duplicate** (`XCopyWatchAction`): ⌘D. A watch's copy goes right below it. On a value it adds a
+  watch of the value's expression (`XValueApi.computeExpression`), else of its name.
+- **Copy and Paste**: ⌘C is Copy Value, as before. After it on a watch, ⌘V adds that watch again
+  below the others (`XWatchTransferable`). Any other text on the clipboard does nothing.
+- Two watches of the same expression: at the next stop the selection is on the first of them,
+  because the selection is found again by name.
+- Checked in the running app: pause, resume, Evaluate, move down, duplicate. Copy and Paste only by
+  test, as they use the computer's clipboard.
+- Still open: inline watches, dragging a value into the watches, New Watch… while the program runs.

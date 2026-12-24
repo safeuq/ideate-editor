@@ -4,6 +4,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -130,6 +132,17 @@ internal fun expressionJson(expression: RecentExpression) = buildJsonObject {
   )
   put("customInfo", expression.customInfo)
   put("mode", expression.mode)
+}
+
+/** [text] to be saved, with the language and mode of [document], an `XExpressionDto` of it. */
+internal fun recentExpression(text: String, document: JsonObject?): RecentExpression {
+  val latest = document?.takeIf { it["expression"]?.jsonPrimitive?.contentOrNull == text }
+  return RecentExpression(
+    text,
+    (latest?.get("language") as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull,
+    latest?.get("customInfo")?.jsonPrimitive?.contentOrNull,
+    latest?.get("mode")?.jsonPrimitive?.contentOrNull ?: "EXPRESSION",
+  )
 }
 
 private val PRIVATE_TEXT =

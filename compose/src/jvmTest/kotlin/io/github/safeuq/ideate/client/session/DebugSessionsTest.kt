@@ -74,6 +74,9 @@ class DebugSessionsTest {
   private val places = mutableMapOf<Int, JsonWithFlows>()
   private val placesAsked = mutableListOf<Int>()
 
+  /** The answers of `computeExpression`, by the value's uid. */
+  private val expressions = mutableMapOf<Int, JsonElement>()
+
   /** What `evaluateXExpression` gave, one for each call. */
   private val answers = mutableListOf<CompletableDeferred<JsonWithFlows>>()
 
@@ -109,6 +112,7 @@ class DebugSessionsTest {
             }
             calls += "value.$method ${args.last()}"
             if (method == "evaluateFullValue") return@DebuggerJsonApi fullValues.receiveAsFlow()
+            if (method == "computeExpression") return@DebuggerJsonApi expressions[uid]
             Channel<JsonWithFlows>(Channel.UNLIMITED).also { children[uid] = it }.receiveAsFlow()
           },
         tab =
@@ -1067,6 +1071,105 @@ class DebugSessionsTest {
     debug.removeAllWatches(tab().id)
     assertEquals("Application" to emptyList(), saved.last())
     assertEquals(listOf("Collecting data…"), variables())
+  }
+
+  /**
+   * A watch could not be paused. It keeps the value it has until the next pause of the program,
+   * where a link evaluates it once; a resumed one is evaluated again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun aPausedWatchIsNotEvaluated() {
+    fun watchIcon() = row("a").iconPath
+    pausedWithTotal()
+    watch("a")
+    debug.pauseWatch(tab().id, row("a").id)
+    assertEquals(false, row("a").watch?.paused, "paused while it was evaluated")
+    answers.single().complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    debug.pauseWatch(tab().id, row("a").id)
+    assertEquals(listOf("a = 6", "total = 3"), variables())
+    assertEquals("expui/run/pause.svg", watchIcon())
+    assertEquals(false, row("a").canEvaluateOnce)
+    assertEquals(row("a").id, pause().variables?.selected)
+    assertEquals(1, answers.size)
+
+    pauseAt(9, 19)
+    assertEquals("a The watch is paused", variables().first())
+    assertEquals(1, answers.size, "a paused watch was evaluated")
+    debug.evaluatePausedWatch(tab().id, row("a").id)
+    assertEquals("a = Collecting data…", variables().first())
+    answers[1].complete(evaluated(42))
+    presentResult(part("NumericValue", "7"))
+    assertEquals("a = 7", variables().first())
+    debug.evaluatePausedWatch(tab().id, row("a").id)
+    assertEquals(2, answers.size)
+
+    debug.pauseWatch(tab().id, row("a").id)
+    assertEquals("a = Collecting data…", variables().first())
+    assertEquals(false, row("a").watch?.paused)
+    assertEquals(row("a").id, pause().variables?.selected)
+    assertEquals(3, answers.size)
+  }
+
+  /**
+   * A watch stayed where it was added, and there was no way to copy one.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun aWatchIsMovedAndCopied() {
+    pausedWithTotal()
+    listOf("a", "b", "c").forEach(::watch)
+    val moved = row("c").id
+    debug.moveWatch(tab().id, moved, -1)
+    debug.moveWatch(tab().id, moved, -1)
+    // It is the first one: nothing to swap it with.
+    debug.moveWatch(tab().id, moved, -1)
+    assertEquals("Application" to listOf("c", "a", "b"), saved.last())
+    debug.moveWatch(tab().id, moved, 1)
+    assertEquals("Application" to listOf("a", "c", "b"), saved.last())
+    assertEquals(
+      listOf("a", "c", "b", "total"),
+      variables().map { it.substringBefore(" =") },
+    )
+    assertEquals(moved, pause().variables?.selected)
+    assertEquals(3, answers.size, "a moved watch was evaluated again")
+
+    debug.duplicateWatch(tab().id, moved)
+    assertEquals("Application" to listOf("a", "c", "c", "b"), saved.last())
+    // A value's expression, else its name.
+    expressions[31] = expressionJson("this.total")
+    debug.duplicateWatch(tab().id, row("total").id)
+    assertEquals("this.total", saved.last().second.last())
+    expressions.clear()
+    debug.duplicateWatch(tab().id, row("total").id)
+    assertEquals("total", saved.last().second.last())
+  }
+
+  /**
+   * Copy Value on a watch copied its value alone: now Paste adds the watch again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun aCopiedWatchIsPasted() {
+    pausedWithTotal()
+    listOf("a", "b").forEach(::watch)
+    answers[0].complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    fun copy(name: String) = runBlocking { debug.textToCopy(tab().id, row(name).id) }
+    assertEquals("6", copy("a"))
+    debug.pasteWatch(tab().id, "something else")
+    assertEquals(listOf("a", "b"), saved.last().second)
+    debug.pasteWatch(tab().id, "6")
+    assertEquals(listOf("a", "b", "a"), saved.last().second)
+    // A value that is no watch is a text only.
+    assertEquals("3", copy("total"))
+    debug.pasteWatch(tab().id, "3")
+    debug.pasteWatch(tab().id, "6")
+    assertEquals(listOf("a", "b", "a"), saved.last().second)
   }
 
   /**

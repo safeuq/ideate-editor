@@ -240,6 +240,12 @@ internal class DebugSessions(
       onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
+  /** The paused watches to evaluate once. */
+  private val pausedEvaluations = MutableSharedFlow<DebugWatch>(extraBufferCapacity = 8)
+
+  /** The text of the watch that Copy Value copied last, and its expression. */
+  @Volatile private var copiedWatch: Pair<String, RecentExpression>? = null
+
   /** `XDebuggerUtilImpl.rebuildAllSessionsViews`: a value was set, so others may have changed. */
   private val rebuilds = MutableSharedFlow<Unit>()
 
@@ -663,6 +669,18 @@ internal class DebugSessions(
   private suspend fun loadWatches(id: String, pause: DebugPause, frame: JsonElement) =
     coroutineScope {
       val evaluating = mutableMapOf<DebugWatch, Job>()
+      fun evaluate(watch: DebugWatch) {
+        evaluating[watch] = launch {
+          evaluate(id, pause, frame, watch, expressionJson(watch.expression)) {}
+        }
+      }
+      launch(start = CoroutineStart.UNDISPATCHED) {
+        pausedEvaluations.collect { watch ->
+          changeVariables(id, pause, frame) { it.evaluatingOnce(watch) }
+          evaluating[watch]?.cancel()
+          evaluate(watch)
+        }
+      }
       watches
         .map { it[configurationNameOf(id)].orEmpty() }
         .distinctUntilChanged()
@@ -670,10 +688,7 @@ internal class DebugSessions(
           changeVariables(id, pause, frame) { it.watching(shown) }
           (evaluating.keys - shown.toSet()).forEach { evaluating.remove(it)?.cancel() }
           for (watch in shown) {
-            if (watch.paused || watch in evaluating) continue
-            evaluating[watch] = launch {
-              evaluate(id, pause, frame, watch, expressionJson(watch.expression)) {}
-            }
+            if (!watch.paused && watch !in evaluating) evaluate(watch)
           }
         }
     }
@@ -689,11 +704,94 @@ internal class DebugSessions(
     onVariables(id) { it.watching(now) }
   }
 
-  /** `XWatchesViewImpl.addWatchExpression`: below the other watches, and selected. */
-  fun addWatch(id: String, expression: RecentExpression) {
+  /**
+   * `XWatchesViewImpl.addWatchExpression`: below [above], else below the other watches, and
+   * selected.
+   */
+  fun addWatch(id: String, expression: RecentExpression, above: DebugWatch? = null) {
     val watch = DebugWatch(expression)
-    changeWatches(id) { it + watch }
+    changeWatches(id) { before ->
+      val index = above?.let { before.indexOf(it) + 1 }?.takeIf { it > 0 } ?: before.size
+      before.take(index) + watch + before.drop(index)
+    }
     onVariables(id) { it.selecting(watch) }
+  }
+
+  private fun watchRow(id: String, row: Int) =
+    pauseOf(id)?.variables?.rows?.get(row)?.takeIf { it.watch != null }
+
+  /**
+   * `XPauseWatchAction`: a paused watch keeps the value it has until the next pause of the program;
+   * a resumed one is evaluated again. Nothing while it is being evaluated.
+   */
+  fun pauseWatch(id: String, row: Int) {
+    val value = watchRow(id, row)?.takeIf { !it.waiting } ?: return
+    val watch = checkNotNull(value.watch).takeIf { it.canBePaused } ?: return
+    val changed = DebugWatch(watch.expression, paused = !watch.paused)
+    // The row of a paused watch stays: known before the list changes, no new one comes for it.
+    if (changed.paused) onVariables(id) { it.pausing(row, changed) }
+    changeWatches(id) { before -> before.map { if (it === watch) changed else it } }
+    if (!changed.paused) onVariables(id) { it.selecting(changed) }
+  }
+
+  /** `WatchNodeImpl.EvaluateLink`. */
+  fun evaluatePausedWatch(id: String, row: Int) {
+    val value = watchRow(id, row)?.takeIf { it.canEvaluateOnce } ?: return
+    pausedEvaluations.tryEmit(checkNotNull(value.watch))
+  }
+
+  /**
+   * `XMoveWatchUp` ([by] -1) and `XMoveWatchDown` (1): the watch swaps places with the next one.
+   */
+  fun moveWatch(id: String, row: Int, by: Int) {
+    val watch = watchRow(id, row)?.watch ?: return
+    val before = watches.value[configurationNameOf(id) ?: return].orEmpty()
+    val index = before.indexOf(watch)
+    val other = before.getOrNull(index + by) ?: return
+    changeWatches(id) {
+      it.toMutableList().apply {
+        this[index] = other
+        this[index + by] = watch
+      }
+    }
+  }
+
+  /**
+   * `XCopyWatchAction`: a new watch of a value's expression, else of its name; a watch's own is
+   * right below it.
+   */
+  fun duplicateWatch(id: String, row: Int) {
+    val value = pauseOf(id)?.variables?.rows?.get(row) ?: return
+    value.watch?.let {
+      return addWatch(id, it.expression, above = it)
+    }
+    if (value.container?.jsonObject?.let(::typeOf) != "XValueId") return
+    launch {
+      val expression = expressionOf(value)
+      if (expression != null || value.place != DebugValue.Place.RESULT)
+        addWatch(id, expression ?: RecentExpression(value.name))
+    }
+  }
+
+  /** `XValueNodeImpl.calculateEvaluationExpression`; null when there is none. */
+  private suspend fun expressionOf(value: DebugValue): RecentExpression? =
+    try {
+      (apis.value.call("computeExpression", value.valueId) as JsonElement?)
+        ?.let { it as? JsonObject }
+        ?.let { recentExpression(it.getValue("expression").jsonPrimitive.content, it) }
+    } catch (failure: Exception) {
+      currentCoroutineContext().ensureActive()
+      log("Debug: a value's expression failed with ${failure::class.simpleName}")
+      null
+    }
+
+  /**
+   * Paste in the variables, with [text] on the clipboard: a watch that Copy Value copied is added
+   * below the others (`XWatchTransferable`).
+   */
+  // shortcut: a watch copied in another window isn't known here; when users ask for it.
+  fun pasteWatch(id: String, text: String) {
+    copiedWatch?.takeIf { it.first == text }?.let { addWatch(id, it.second) }
   }
 
   /** Remove Watch; the watch that takes its place is selected, else the last one. */
@@ -1044,8 +1142,11 @@ internal class DebugSessions(
    */
   suspend fun textToCopy(id: String, row: Int): String? {
     val value = pauseOf(id)?.variables?.rows?.get(row) ?: return null
-    val full = value.fullValue?.takeIf { it.popup } ?: return value.raw
-    return value.raw?.let { fullText(full).firstOrNull()?.text }
+    val full = value.fullValue?.takeIf { it.popup }
+    val text =
+      if (full == null) value.raw else value.raw?.let { fullText(full).firstOrNull()?.text }
+    if (text != null) copiedWatch = value.watch?.let { text to it.expression }
+    return text
   }
 
   /** Tells whether the Threads & Variables view shows. */

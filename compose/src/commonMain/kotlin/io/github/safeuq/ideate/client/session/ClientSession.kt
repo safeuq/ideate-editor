@@ -1311,6 +1311,21 @@ class ClientSession(
 
   fun removeAllWatches(id: String) = onRd { debugSessions?.removeAllWatches(id) }
 
+  /** Pause Watch, and Resume Watch for a paused one. */
+  fun pauseWatch(id: String, row: Int) = onRd { debugSessions?.pauseWatch(id, row) }
+
+  /** The link in a paused watch's row: its value for once. */
+  fun evaluatePausedWatch(id: String, row: Int) = onRd {
+    debugSessions?.evaluatePausedWatch(id, row)
+  }
+
+  fun moveWatch(id: String, row: Int, by: Int) = onRd { debugSessions?.moveWatch(id, row, by) }
+
+  fun duplicateWatch(id: String, row: Int) = onRd { debugSessions?.duplicateWatch(id, row) }
+
+  /** Paste, with [text] on the clipboard. */
+  fun pasteWatch(id: String, text: String) = onRd { debugSessions?.pasteWatch(id, text) }
+
   /** The expressions evaluated before, newest first. */
   fun recentEvaluations() = recentExpressions(EVALUATE_HISTORY)
 
@@ -4679,16 +4694,6 @@ class ClientSession(
   private fun saveRecentExpression(historyId: String, text: String, document: JsonObject?) {
     val project = projectId?.value ?: return
     savedEditors?.addRecentExpression(project, historyId, recentExpression(text, document))
-  }
-
-  private fun recentExpression(text: String, document: JsonObject?): RecentExpression {
-    val latest = document?.takeIf { it["expression"]?.jsonPrimitive?.contentOrNull == text }
-    return RecentExpression(
-      text,
-      (latest?.get("language") as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull,
-      latest?.get("customInfo")?.jsonPrimitive?.contentOrNull,
-      latest?.get("mode")?.jsonPrimitive?.contentOrNull ?: "EXPRESSION",
-    )
   }
 
   /** What colours an expression field's text, by the field's embedded editor key. */
