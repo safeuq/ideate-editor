@@ -897,6 +897,8 @@ data class LookupItem(
    */
   val group: String? = null,
   val groupOrder: Int = 0,
+  /** Stays in the autopopup although the text has it already ([autopopupIsMeaningless]). */
+  val worthShowing: Boolean = false,
 )
 
 data class ClipboardText(val text: String, val serial: Int)

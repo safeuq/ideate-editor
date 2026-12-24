@@ -455,8 +455,10 @@ class Completion(
       "CompletionFinished" -> {
         // The backend restarted the request after a write action: follow the new request id.
         val reason = event["reason"]!!.jsonObject
-        if (reason.string("type").endsWith("RestartingAfterWriteAction"))
+        if (reason.string("type").endsWith("RestartingAfterWriteAction")) {
           current.requestId = reason["request"]!!.jsonObject["id"]!!.jsonObject.string("id")
+          current.itemsFinished = false
+        }
       }
       // BackendSettings, AddWatchedPrefix, Advertisement, ExpensivePresentations,
       // ModCommandResults: not used yet.
@@ -498,6 +500,14 @@ class Completion(
   private fun show(current: Popup) {
     if (popup !== current) return
     val visible = current.visible()
+    // The backend analyses nothing while its lookup is open, so an empty one must not stay.
+    if (
+      !current.explicit &&
+        !current.focused &&
+        current.itemsFinished &&
+        autopopupIsMeaningless(visible, current.edit.text, current.edit.caret, current.prefix)
+    )
+      return cancel()
     if (visible.none { it.id == current.selectedId })
       visible.firstOrNull()?.let { select(current, it.id, publishNow = false) }
     publish(
@@ -574,6 +584,20 @@ internal fun backspaceInLookup(prefixLength: Int, typedSinceOpen: Int): Backspac
     else -> BackspaceInLookup.HIDE
   }
 
+/**
+ * Whether an autopopup with [items] has nothing to offer: none is left, or the [text] has each
+ * already where the [prefix] before the [caret] starts, e.g. only `total` after "total" was typed
+ * (`CompletionProgressIndicator.hideAutopopupIfMeaningless`).
+ */
+internal fun autopopupIsMeaningless(
+  items: List<LookupItem>,
+  text: String,
+  caret: Int,
+  prefix: String,
+): Boolean = items.all {
+  !it.worthShowing && text.startsWith(it.lookupString, caret - prefix.length)
+}
+
 private fun toLookupItem(item: JsonObject): LookupItem {
   val presentation = item["presentation"]!!.jsonObject
   fun flag(name: String) = presentation[name]?.jsonPrimitive?.boolean ?: false
@@ -592,6 +616,7 @@ private fun toLookupItem(item: JsonObject): LookupItem {
     // {"order":1,"displayName":"Commands"}
     group = (item["completionGroup"] as? JsonObject)?.string("displayName"),
     groupOrder = (item["completionGroup"] as? JsonObject)?.get("order")?.jsonPrimitive?.int ?: 0,
+    worthShowing = item["isWorthShowingInAutoPopup"]?.jsonPrimitive?.boolean ?: false,
   )
 }
 

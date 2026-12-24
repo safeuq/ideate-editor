@@ -8,6 +8,26 @@ import kotlinx.serialization.json.put
 
 class CompletionTest {
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/605
+   *
+   * "n" opened the list, "qxw" left nothing in it, but the completion stayed open. The backend
+   * analyses nothing during a completion, so the unknown name never turned red.
+   */
+  @Test
+  fun anAutopopupWithNothingToOfferCloses() {
+    fun item(name: String, worthShowing: Boolean = false) =
+      LookupItem(name, name, name, "", "", null, false, false, worthShowing = worthShowing)
+    fun meaningless(text: String, prefix: String, vararg items: LookupItem) =
+      autopopupIsMeaningless(items.toList(), text, text.length, prefix)
+
+    assertEquals(true, meaningless("total + nqxw", "nqxw"))
+    assertEquals(true, meaningless("1 + total", "total", item("total")))
+    assertEquals(false, meaningless("1 + total", "total", item("total"), item("totalCount")))
+    assertEquals(false, meaningless("1 + tot", "tot", item("total")))
+    assertEquals(false, meaningless("1 + total", "total", item("total", worthShowing = true)))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/384
    *
    * Camel humps match like the recorded popup.

@@ -3,10 +3,12 @@ package io.github.safeuq.ideate.client.session
 import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
+import com.jetbrains.rd.ide.model.PermanentHeaderComponentTextControlExtension
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.ide.model.TextControlModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.reactive.IViewableMap
@@ -30,6 +32,43 @@ class ExpressionEditorsTest {
   private val fakeBackend = FakeBackend()
 
   @AfterTest fun closeBackend() = fakeBackend.close()
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/605
+   *
+   * An expression typed into an empty field was never analysed. The text control had no header
+   * extension: the backend threw while it set up its editor and never said it was ready. And
+   * "visible" and "focused" are signals, so they are lost when sent before it is ready.
+   */
+  @Test
+  fun theEditorIsReportedVisibleOnceTheBackendHasMadeIt() {
+    fakeBackend.backend { it.addSolution(1, "/home/demo") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.client { session.expressionEditors.expect("box") {} }
+    val received = mutableListOf<String>()
+    lateinit var control: TextControlModel
+    fakeBackend.backend { protocol ->
+      val documentId = protocol.addExpressionDocument("box", "")
+      protocol.documentsOperationModel.documents.getValue(documentId).textControls.view(
+        Lifetime.Eternal,
+      ) { lifetime, _, model ->
+        control = model
+        model.visibleChangedFromFrontend.advise(lifetime) { received += "visible $it" }
+        model.focusChangedFromFrontend.advise(lifetime) { received += "focused $it" }
+      }
+    }
+    fakeBackend.settle()
+    fakeBackend.backend {
+      assertTrue(control.extensions.any { it is PermanentHeaderComponentTextControlExtension })
+      assertEquals(emptyList(), received)
+    }
+
+    fakeBackend.backend { control.backendReadyForEvents.set(true) }
+    fakeBackend.settle()
+    fakeBackend.backend { assertEquals(listOf("visible true", "focused true"), received) }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/444
@@ -57,7 +96,7 @@ class ExpressionEditorsTest {
       val (id, model) = controls.entries.single()
       control = id as KernelAwareTextControlId
       assertEquals(CreationSide.Frontend, model.creationSide)
-      assertTrue(model.extensions.single() is MarkupTextControlExtension)
+      assertEquals(1, model.extensions.count { it is MarkupTextControlExtension })
       val caret = assertNotNull(model.initialState).caretState.carets.single()
       assertTrue(caret.id.isClient)
       assertEquals(1, caret.id.number)

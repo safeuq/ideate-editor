@@ -213,6 +213,7 @@ import com.jetbrains.rd.util.reactive.AddRemove
 import com.jetbrains.rd.util.reactive.IScheduler
 import com.jetbrains.rd.util.reactive.ISource
 import com.jetbrains.rd.util.reactive.adviseOnce
+import com.jetbrains.rd.util.reactive.adviseUntil
 import com.jetbrains.rd.util.reactive.hasTrueValue
 import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -5228,8 +5229,10 @@ class ClientSession(
         // The backend runs code analysis (unused, method declarations, fields, errors) only for
         // visible
         // editors, and for their visible range. ponytail: reports the whole document as visible.
-        control.visibleChangedFromFrontend.fire(true)
-        control.focusChangedFromFrontend.fire(true)
+        whenBackendReady(controlLifetime, control) {
+          control.visibleChangedFromFrontend.fire(true)
+          control.focusChangedFromFrontend.fire(true)
+        }
         control.visibleRange.set(
           VisibleRange(0, documentTexts[documentId]?.length ?: Int.MAX_VALUE, emptyList()),
         )
@@ -6966,10 +6969,26 @@ class ClientSession(
     attachMarkup(controlLifetime, documentId, markup, DiffMarks.source(key))
     // As for a file's editor: the backend fills only a visible editor's markup. No focus: the
     // pane is read-only.
-    control.visibleChangedFromFrontend.fire(true)
+    whenBackendReady(controlLifetime, control) { control.visibleChangedFromFrontend.fire(true) }
     control.visibleRange.set(
       VisibleRange(0, documentTexts[documentId]?.length ?: Int.MAX_VALUE, emptyList()),
     )
+  }
+
+  /**
+   * Runs [send] once the backend has made its editor for [control], as JetBrains Client does
+   * (`EditorSynchronizerBase.EventSignalBucket`). A signal keeps no value: one that comes before
+   * that is lost, the backend takes the editor for hidden and never analyses it.
+   */
+  private fun whenBackendReady(
+    controlLifetime: Lifetime,
+    control: TextControlModel,
+    send: () -> Unit,
+  ) {
+    control.backendReadyForEvents.adviseUntil(controlLifetime) { ready ->
+      if (ready) send()
+      ready
+    }
   }
 
   /** Documents shown only by a diff side: their highlights come from that side's markup alone. */

@@ -477,3 +477,14 @@ backend doesn't analyse a field's text, and then there is no outline either (#60
 (`XDebuggerExpressionComboBox`'s constructor), the logpoint box was on screen in that trace, so the call was most likely the box's. The mode
 is saved with the expression, and the backend's file for it comes from that saved mode, so `total` saved as `CODE_FRAGMENT` is
 "Not a statement". `ExpressionField.LOGPOINT` is the box, `LOG` the field.
+
+## Addendum 2026-12-24 14:49 IST: why a new expression was not analysed (issue 605)
+
+`total + nope` typed into an empty "Evaluate and log" or "Condition" never turned red. Two causes, both checked live by switching the fix off:
+
+1. **The text control had no header extension.** JetBrains Client gives its own text controls two extensions, one from each `FrontendEditorExtensionsProvider`: `PermanentHeaderComponentTextControlExtension` and `MarkupTextControlExtension`. Ideate sent only the second. `BackendEditorHost.attachEditorListeners` then threw in `BackendEditorSynchronizer.applyHeaderToModel` ("Document doesn't have an extension of type class ...PermanentHeaderComponentTextControlExtension", in the backend's log only), before it sets `TextControlModel.backendReadyForEvents`.
+2. **An empty completion stayed open.** `n` opens the list, `qxw` leaves nothing in it; Ideate hid the list but did not end the session. The backend pauses its analysis while a lookup is open ("Highlighting is paused temporarily", `LookupImpl`). Now `autopopupIsMeaningless` ends it, as `CompletionProgressIndicator.hideAutopopupIfMeaningless`. This was so in every editor.
+
+Also as the client now: `visibleChangedFromFrontend` and `focusChangedFromFrontend` are signals and keep no value, so they are sent only once `backendReadyForEvents` is true (`EditorSynchronizerBase.EventSignalBucket`).
+
+Not a bug: while the list is open with entries, a word can be red in part (`no` of `nope`, which also matches `UnsupportedOperationException`). The rest follows when the list closes. IntelliJ pauses the same way.

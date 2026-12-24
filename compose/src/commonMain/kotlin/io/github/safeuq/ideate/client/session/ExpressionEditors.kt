@@ -7,6 +7,7 @@ import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
 import com.jetbrains.rd.ide.model.PatchEngineTextControlModel
+import com.jetbrains.rd.ide.model.PermanentHeaderComponentTextControlExtension
 import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
@@ -136,8 +137,10 @@ class ExpressionEditors(private val clientId: () -> String) {
 
 /**
  * A text control made on the client, as `FrontendTextControlHost` makes it: creationSide Frontend,
- * the client's caret 1 at offset 0 of no version yet, and the markup extension the backend's
- * highlighting comes through.
+ * the client's caret 1 at offset 0 of no version yet, and the extensions of the client's two
+ * `FrontendEditorExtensionsProvider`s: the markup the backend's highlighting comes through, and the
+ * header. Without the header the backend's `BackendEditorSynchronizer.applyHeaderToModel` throws,
+ * its editor is never ready (`backendReadyForEvents`) and never analysed.
  *
  * The generated class shows Kotlin only a private constructor; its public five-parameter one
  * (focusOnCreation: Boolean?, creationSide, extensions, initialState, deferFrontendBound: Boolean)
@@ -159,7 +162,7 @@ private fun clientTextControl(): PatchEngineTextControlModel {
     .newInstance(
       null,
       CreationSide.Frontend,
-      arrayOf<TextControlExtension>(MarkupTextControlExtension()),
+      arrayOf(PermanentHeaderComponentTextControlExtension(), MarkupTextControlExtension()),
       TextControlInitialState(
         RdCaretState(
           caretId,
