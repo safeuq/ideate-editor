@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,7 +22,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import io.github.safeuq.ideate.client.connect.AndroidWindowPlace
 import io.github.safeuq.ideate.client.connect.ConnectController
@@ -227,8 +232,23 @@ internal fun IdeateWindow(
         sideBySide = PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW),
         stacked = PointerIcon(android.view.PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW),
       ),
-    content = content,
-  )
+  ) {
+    Box(Modifier.backKeyToActivity(), propagateMinConstraints = true) { content() }
+  }
+}
+
+/**
+ * The Back key goes to the activity's back handlers. Compose uses it to leave a focused text field
+ * (`getFocusDirection`): the user then pressed Back once more for nothing visible.
+ */
+@Composable
+internal fun Modifier.backKeyToActivity(): Modifier {
+  val activity = LocalActivity.current ?: return this
+  val view = LocalView.current
+  // As `Activity.dispatchKeyEvent` does for a key no view took.
+  return onKeyEvent {
+    it.key == Key.Back && it.nativeKeyEvent.dispatch(activity, view.keyDispatcherState, activity)
+  }
 }
 
 /**
