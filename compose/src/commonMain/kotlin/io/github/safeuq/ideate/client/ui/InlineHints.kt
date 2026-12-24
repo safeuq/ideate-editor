@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.InlineHint
@@ -86,9 +88,45 @@ internal data class PlacedHint(
 )
 
 /**
- * The hints of one visual row, by place. Every x of the row's text is the plain one (column ×
- * character width) plus one of the three shifts here, and every column under a pointer comes from
- * [columnAt].
+ * The x of each column of a row's text, px from its start and without hints. [layout] is null for a
+ * row whose characters are all [charWidth] wide; Chinese, Japanese and Korean ones, emoji and tabs
+ * are not. Behind the text every column is [charWidth] wide.
+ */
+internal class RowColumns(private val charWidth: Float, private val layout: TextLayoutResult?) {
+  private val length = layout?.layoutInput?.text?.length ?: 0
+
+  fun x(column: Int): Float =
+    if (layout == null) column * charWidth
+    else
+      layout.getHorizontalPosition(column.coerceIn(0, length), usePrimaryDirection = true) +
+        (column - length).coerceAtLeast(0) * charWidth
+
+  /**
+   * The column at [x] with its fraction: rounded, the nearest place for a caret; rounded down, a
+   * column of the character there.
+   */
+  fun at(x: Float): Float {
+    if (layout == null || x < 0f) return x / charWidth
+    val end = x(length)
+    if (x >= end) return length + (x - end) / charWidth
+    val nearest = layout.getOffsetForPosition(Offset(x, 0f))
+    // Under a half, so that rounding never ends between the two halves of a surrogate pair.
+    return nearest + ((x - x(nearest)) / charWidth).coerceIn(-0.49f, 0.49f)
+  }
+
+  companion object {
+    /** shortcut: without the row's bold and italic parts; add them when their widths differ. */
+    fun of(text: String, charWidth: Float, measurer: TextMeasurer, style: TextStyle) =
+      RowColumns(
+        charWidth,
+        if (text.all { it in ' '..'~' }) null else measurer.measure(text, style, softWrap = false),
+      )
+  }
+}
+
+/**
+ * The hints of one visual row, by place. Every x of the row's text is the plain one ([RowColumns])
+ * plus one of the three shifts here, and every column under a pointer comes from [columnAt].
  */
 internal data class RowHints(val hints: List<PlacedHint>) {
   /** To the left edge of the character at [column]: every hint there is before it. */
@@ -103,15 +141,15 @@ internal data class RowHints(val hints: List<PlacedHint>) {
   }
 
   /** The column at [x] px from the row's start, with its fraction; a hint is all one column. */
-  fun columnAt(x: Float, charWidth: Float): Float {
+  fun columnAt(x: Float, columns: RowColumns): Float {
     var before = 0f
     for (hint in hints) {
-      val left = hint.column * charWidth + before
+      val left = columns.x(hint.column) + before
       if (x < left) break
       if (x < left + hint.width) return hint.column.toFloat()
       before += hint.width
     }
-    return (x - before) / charWidth
+    return columns.at(x - before)
   }
 
   // Loops, not sumOf over a filtered list: drawing asks for many x's per row.

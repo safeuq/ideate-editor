@@ -158,10 +158,10 @@ internal fun matchXs(
   visual: VisualLines,
   row: Int,
   range: IntRange,
-  charWidth: Float,
+  columns: RowColumns,
   hints: RowHints = RowHints.NONE,
 ): Pair<Float, Float> {
   val first = visual.columnOf(row, range.first)
   val end = visual.columnOf(row, range.last + 1)
-  return first * charWidth + hints.textShift(first) to end * charWidth + hints.endShift(end)
+  return columns.x(first) + hints.textShift(first) to columns.x(end) + hints.endShift(end)
 }

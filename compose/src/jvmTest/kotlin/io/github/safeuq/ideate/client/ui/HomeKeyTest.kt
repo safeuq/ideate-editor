@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.SoftWrap
 import io.github.safeuq.ideate.client.session.VisualLines
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -224,16 +225,19 @@ class HomeKeyTest {
         caret,
         caret,
         caret,
-        column,
+        column.toFloat(),
         upward,
         before,
-        indent = { if (it == 0) 0 else 2 },
+        RowGeometry(
+          caretX = { row, column -> column + if (row == 0) 0f else 2f },
+          columnAt = { row, x -> x.roundToInt() - if (row == 0) 0 else 2 },
+        ),
       )
-    assertEquals(CaretMove(9, 4), vertical(4, false, 4, upward = false), "straight down")
-    assertEquals(CaretMove(12, 7, true), vertical(7, true, 7, upward = false))
-    assertEquals(CaretMove(14, 7), vertical(12, true, 7, upward = false))
-    assertEquals(CaretMove(7, 9, true), vertical(12, true, 9, upward = true))
-    assertEquals(CaretMove(7, 2), vertical(12, false, 2, upward = true))
+    assertEquals(CaretMove(9, 4f), vertical(4, false, 4, upward = false), "straight down")
+    assertEquals(CaretMove(12, 7f, true), vertical(7, true, 7, upward = false))
+    assertEquals(CaretMove(14, 7f), vertical(12, true, 7, upward = false))
+    assertEquals(CaretMove(7, 9f, true), vertical(12, true, 9, upward = true))
+    assertEquals(CaretMove(7, 2f), vertical(12, false, 2, upward = true))
   }
 
   /**
@@ -247,8 +251,8 @@ class HomeKeyTest {
     val text = "abcdef\nab\nabcdef"
     val visual = VisualLines(intArrayOf(0, 7, 10), text.length, emptyList())
     fun target(caret: Int, start: Int, end: Int, preferred: Int, upward: Boolean) =
-      verticalArrowTarget(visual, text.length, caret, start, end, preferred, upward).let {
-        it.offset to it.keptColumn
+      verticalArrowTarget(visual, text.length, caret, start, end, preferred.toFloat(), upward).let {
+        it.offset to it.keptX?.roundToInt()
       }
     // No selection, caret 4 (row 0, column 4), preferred 4, down: row 1 column 4 clamps to
     // "ab"'s end, offset 9; the column stays 4 (keepColumn = true).

@@ -5,26 +5,36 @@ import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.VisualLines
+import kotlin.math.roundToInt
 
 /**
- * Where a move takes one caret. [keptColumn] is the column the next Up or Down aims at when the row
- * reached is too short for it; null for the column the caret then stands in. With [beforeWrap] the
- * caret stands at the end of the row that a soft wrap at [offset] ends, else at the start of the
- * next one.
+ * Where a move takes one caret. [keptX] is the x the next Up or Down aims at when the row reached
+ * is too short for it (px, see [RowGeometry]); null for the place the caret then stands at. With
+ * [beforeWrap] the caret stands at the end of the row that a soft wrap at [offset] ends, else at
+ * the start of the next one.
  */
 internal data class CaretMove(
   val offset: Int,
-  val keptColumn: Int? = null,
+  val keptX: Float? = null,
   val beforeWrap: Boolean = false,
 )
 
 /**
- * The column each caret keeps while it goes up and down (`CaretImpl.myDesiredX`), and which carets
- * stand before a soft wrap. Both hold only as long as the caret stands where that move left it:
- * typing, a click or the backend sets `myDesiredX` back to -1.
+ * Where the columns of a visual row stand: px from the text area's left edge, with the row's hints
+ * and the indent of a row after a soft wrap. Without arguments every column is 1 px wide.
+ */
+internal class RowGeometry(
+  val caretX: (row: Int, column: Int) -> Float = { _, column -> column.toFloat() },
+  val columnAt: (row: Int, x: Float) -> Int = { _, x -> x.roundToInt() },
+)
+
+/**
+ * The x each caret keeps while it goes up and down (`CaretImpl.myDesiredX`), and which carets stand
+ * before a soft wrap. Both hold only as long as the caret stands where that move left it: typing, a
+ * click or the backend sets `myDesiredX` back to -1.
  */
 internal class KeptColumns {
-  private val columns = mutableMapOf<RdCaretId, Pair<Int, Int>>()
+  private val xs = mutableMapOf<RdCaretId, Pair<Int, Float>>()
   /** The offset of the wrap each caret stands before. Drawn, so changes are seen. */
   val beforeWrap = mutableStateMapOf<RdCaretId, Int>()
 
@@ -33,14 +43,14 @@ internal class KeptColumns {
   fun rowOf(caret: EditorCaret, visual: VisualLines) =
     visual.visualRowOf(caret.offset, isBeforeWrap(caret))
 
-  /** The column [caret] aims at. */
-  fun of(caret: EditorCaret, visual: VisualLines, indent: (row: Int) -> Int = { 0 }): Int =
-    columns[caret.id]?.takeIf { it.first == caret.offset }?.second
-      ?: rowOf(caret, visual).let { visual.columnOf(it, caret.offset) + indent(it) }
+  /** The x [caret] aims at. */
+  fun of(caret: EditorCaret, visual: VisualLines, geometry: RowGeometry): Float =
+    xs[caret.id]?.takeIf { it.first == caret.offset }?.second
+      ?: rowOf(caret, visual).let { geometry.caretX(it, visual.columnOf(it, caret.offset)) }
 
   /** The caret [id] goes to [offset], as [move] says. */
   fun moved(id: RdCaretId, offset: Int, move: CaretMove) {
-    if (move.keptColumn == null) columns -= id else columns[id] = offset to move.keptColumn
+    if (move.keptX == null) xs -= id else xs[id] = offset to move.keptX
     // A caret that leaves the wrap keeps its entry: the old place is drawn until the session has
     // the new one.
     if (move.beforeWrap) beforeWrap[id] = offset else if (beforeWrap[id] == offset) beforeWrap -= id
@@ -266,35 +276,32 @@ internal fun verticalArrowTarget(
   caret: Int,
   selectionStart: Int,
   selectionEnd: Int,
-  preferredColumn: Int,
+  preferredX: Float,
   upward: Boolean,
   beforeWrap: Boolean = false,
-  indent: (row: Int) -> Int = { 0 },
+  geometry: RowGeometry = RowGeometry(),
 ): CaretMove {
   val origin = upDownOrigin(caret, selectionStart, selectionEnd, down = !upward)
   val row = visual.visualRowOf(origin, beforeWrap && origin == caret)
-  val column =
-    if (selectionStart == selectionEnd) preferredColumn
-    else visual.columnOf(row, origin) + indent(row)
+  val x =
+    if (selectionStart == selectionEnd) preferredX
+    else geometry.caretX(row, visual.columnOf(row, origin))
   val target = if (upward) row - 1 else row + 1
-  if (target in 0 until visual.rowCount) return rowMove(visual, target, column, indent)
+  if (target in 0 until visual.rowCount) return rowMove(visual, target, x, geometry)
   val end = if (upward) 0 else textLength
   val last = visual.visualRowOf(end)
-  return CaretMove(end, visual.columnOf(last, end) + indent(last))
+  return CaretMove(end, geometry.caretX(last, visual.columnOf(last, end)))
 }
 
-/**
- * To [column] of [row], counted from the text area's left edge: a row after a soft wrap starts
- * [indent] columns further right.
- */
+/** To [x] of [row]. */
 internal fun rowMove(
   visual: VisualLines,
   row: Int,
-  column: Int,
-  indent: (row: Int) -> Int,
+  x: Float,
+  geometry: RowGeometry,
 ): CaretMove {
-  val offset = visual.offsetAt(row, maxOf(0, column - indent(row)))
-  return CaretMove(offset, column, visual.isBeforeWrap(row, offset))
+  val offset = visual.offsetAt(row, maxOf(0, geometry.columnAt(row, x)))
+  return CaretMove(offset, x, visual.isBeforeWrap(row, offset))
 }
 
 /**

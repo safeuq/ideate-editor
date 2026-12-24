@@ -164,6 +164,7 @@ import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.session.Whitespaces
 import io.github.safeuq.ideate.client.session.copiedRanges
 import io.github.safeuq.ideate.client.session.copiedText
+import io.github.safeuq.ideate.client.session.isWide
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
@@ -1132,17 +1133,24 @@ fun EditorView(
   // The mouse handlers outlive a composition.
   val currentHints by rememberUpdatedState(hintsByRow)
   val currentVisual by rememberUpdatedState(visual)
+  val currentFile by rememberUpdatedState(file)
   /** How far (px) [row] is moved right as the part of a line after a soft wrap. */
   fun wrapIndent(row: Int): Float = currentVisual.rows.getOrNull(row)?.wrap?.indent ?: 0f
+  fun columnsOf(row: Int): RowColumns =
+    RowColumns.of(
+      currentVisual.text(row, currentFile.text),
+      metrics.charWidth,
+      measurer,
+      textStyle,
+    )
   /** The x (px, from the text's left edge) of a caret at [column] of [row]. */
   fun caretX(row: Int, column: Int): Float =
-    wrapIndent(row) + column * metrics.charWidth + (currentHints[row]?.caretShift(column) ?: 0f)
+    wrapIndent(row) + columnsOf(row).x(column) + (currentHints[row]?.caretShift(column) ?: 0f)
+  /** The column of [row] at [x] px from the text's left edge, with its fraction. */
+  fun columnAtTextX(row: Int, x: Float): Float =
+    (currentHints[row] ?: RowHints.NONE).columnAt(x - wrapIndent(row), columnsOf(row))
   /** The column of [row] at [x] px in the editor, with its fraction. */
-  fun columnAt(row: Int, x: Float): Float =
-    (currentHints[row] ?: RowHints.NONE).columnAt(
-      x - metrics.gutterWidth + scroll.x - wrapIndent(row),
-      metrics.charWidth,
-    )
+  fun columnAt(row: Int, x: Float): Float = columnAtTextX(row, x - metrics.gutterWidth + scroll.x)
   // IndentGuideRenderer: a guide is drawn on the lines after its start line and before its end
   // line.
   val guidesByLine =
@@ -1272,7 +1280,6 @@ fun EditorView(
     }
   val currentMapper by rememberUpdatedState(mapper)
   val currentFoldAnchors by rememberUpdatedState(foldAnchors)
-  val currentFile by rememberUpdatedState(file)
   val currentLookup by rememberUpdatedState(lookup)
 
   // IntelliJ hides the completion popup when the editor stops showing (LookupImpl's hideNotify).
@@ -1435,22 +1442,29 @@ fun EditorView(
     }
   }
 
-  // In characters, as [longestLine].
+  // In columns; a Chinese, Japanese or Korean character is wider than one.
   val longestWithValues =
-    remember(longestLine, inlineValues, lines, if (isWrapped) visual else null) {
+    remember(metrics.charWidth, wideWidth, inlineValues, lines, if (isWrapped) visual else null) {
+      fun columnsOfLine(line: Int): Int {
+        val wide = (lines.starts[line] until lines.end(line)).count { isWide(file.text[it]) }
+        val length = lines.end(line) - lines.starts[line]
+        return if (wide == 0) length
+        else length + ceil(wide * (wideWidth.value / metrics.charWidth - 1f)).toInt()
+      }
       val withValues =
         inlineValues
           .filterKeys { it < lines.count }
           .maxOfOrNull { (line, values) ->
             val texts = values.sumOf { inlineText(it).length + INLINE_VALUE_GAP }
-            if (!isWrapped) lines.end(line) - lines.starts[line] + texts
+            if (!isWrapped) columnsOfLine(line) + texts
             else {
               val row = visual.row(visual.lastRowOfLine(line))
               ceil((row.wrap?.indent ?: 0f) / metrics.charWidth).toInt() + row.length + texts
             }
           }
       // A wrapped line fits; only what stands after it can reach further.
-      maxOf(if (isWrapped) 0 else longestLine, withValues ?: 0)
+      val longest = if (isWrapped) 0 else (0 until lines.count).maxOfOrNull(::columnsOfLine) ?: 0
+      maxOf(longest, withValues ?: 0)
     }
   // In px, what the hints add to the longest line. 0 or less: a longer line without hints
   // decides.
@@ -1695,7 +1709,7 @@ fun EditorView(
       stickyScroll.launch { listState.scrollToItem(maxOf(0, row - shown / 2)) }
     }
     val (startX, endX) =
-      matchXs(currentVisual, row, range, metrics.charWidth, currentHints[row] ?: RowHints.NONE)
+      matchXs(currentVisual, row, range, columnsOf(row), currentHints[row] ?: RowHints.NONE)
     scroll.x =
       sidewaysScrollToShow(
         scroll.x,
@@ -1930,8 +1944,7 @@ fun EditorView(
     val line = lines.lineOf(caret)
     // Up and down go by visual rows: a collapsed region is one row.
     val row = keptColumns.rowOf(currentFile.primaryCaret, visual)
-    /** How many columns further right the text of a row after a soft wrap starts. */
-    fun indent(row: Int) = (wrapIndent(row) / metrics.charWidth).roundToInt()
+    val geometry = RowGeometry(::caretX) { row, x -> columnAtTextX(row, x).roundToInt() }
     // With a selection the plain arrow starts at the selection's edge and keeps its column,
     // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33).
     fun upOrDown(upward: Boolean, extend: Boolean) =
@@ -1942,10 +1955,10 @@ fun EditorView(
           it.offset,
           if (extend) it.offset else it.selectionStart,
           if (extend) it.offset else it.selectionEnd,
-          keptColumns.of(it, visual, ::indent),
+          keptColumns.of(it, visual, geometry),
           upward,
           keptColumns.isBeforeWrap(it),
-          ::indent,
+          geometry,
         )
       }
     // Page Up / Page Down (EditorActionUtil.moveCaretPageUp :811-818, moveCaretPageDown
@@ -1964,7 +1977,7 @@ fun EditorView(
         moveEach(extend) {
           val from = keptColumns.rowOf(it, visual)
           val to = pageMove(from, visual.rowCount, move.firstVisibleRow, pageRows, down).caretRow
-          rowMove(visual, to, keptColumns.of(it, visual, ::indent), ::indent)
+          rowMove(visual, to, keptColumns.of(it, visual, geometry), geometry)
         }
       }
     }
@@ -1983,8 +1996,11 @@ fun EditorView(
       // The caret keeps its visual column (moveToVisualPosition with the caret's column).
       moveEach(extend) {
         val from = keptColumns.rowOf(it, visual)
-        rowMove(visual, target, visual.columnOf(from, it.offset) + indent(from), ::indent)
-          .copy(keptColumn = null)
+        // How many columns further right the text of a row after a soft wrap starts.
+        fun indent(row: Int) = (wrapIndent(row) / metrics.charWidth).roundToInt()
+        val column = visual.columnOf(from, it.offset) + indent(from) - indent(target)
+        val offset = visual.offsetAt(target, maxOf(0, column))
+        CaretMove(offset, beforeWrap = visual.isBeforeWrap(target, offset))
       }
     }
     // Scroll Up / Scroll Down (ScrollUpAction.java:22 and ScrollDownAction, via
@@ -3797,7 +3813,18 @@ fun EditorView(
             PopupPlacement(IntOffset(0, (y - height / 2).roundToInt()), 0),
             focusable = false,
           ) {
-            EditorFragment(file, lines, scheme, metrics, firstLine, shownLines, width, height, font)
+            EditorFragment(
+              file,
+              lines,
+              scheme,
+              metrics,
+              { RowColumns.of(lines.text(it), metrics.charWidth, measurer, textStyle) },
+              firstLine,
+              shownLines,
+              width,
+              height,
+              font,
+            )
           }
         }
         stripeMarks?.let { (highlights, y) ->
@@ -4904,6 +4931,7 @@ private fun EditorFragment(
   lines: Lines,
   scheme: EditorScheme,
   metrics: EditorMetrics,
+  columnsOf: (line: Int) -> RowColumns,
   firstLine: Int,
   shownLines: Int,
   width: Float,
@@ -4961,7 +4989,7 @@ private fun EditorFragment(
       sharedListState = listState,
     )
     for ((line, texts) in labels) {
-      val x = metrics.gutterWidth + (lines.end(line) - lines.starts[line]) * metrics.charWidth
+      val x = metrics.gutterWidth + columnsOf(line).x(lines.end(line) - lines.starts[line])
       val y = (line - firstLine) * metrics.lineHeight + 1
       Row(
         with(density) {

@@ -381,32 +381,7 @@ class SoftWraps(
       character in 'a'..'z' ||
       character in 'A'..'Z'
 
-  /**
-   * Characters two columns wide in Unicode's `EastAsianWidth`, and the emoji of one `Char`. A pair
-   * of surrogates (most emoji) counts as two columns already.
-   *
-   * shortcut: letters of other scripts count as one column; measure each when a row of them is cut
-   * at the right edge.
-   */
-  private fun isWide(character: Char): Boolean =
-    character >= '\u1100' &&
-      when (character) {
-        in '\u1100'..'\u115f',
-        in '\u2e80'..'\ua4cf',
-        in '\ua960'..'\ua97f',
-        in '\uac00'..'\ud7a3',
-        in '\uf900'..'\ufaff',
-        in '\ufe30'..'\ufe6f',
-        in '\uff00'..'\uff60',
-        in '\uffe0'..'\uffe6' -> true
-        else -> character in WIDE_EMOJI
-      }
-
   private companion object {
-    const val WIDE_EMOJI =
-      "\u231a\u231b\u23e9\u23ea\u23eb\u23ec\u23f0\u23f3\u2614\u2615\u26a1\u26bd\u26be\u26c4\u26c5" +
-        "\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753\u2754" +
-        "\u2755\u2757\u2795\u2796\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55"
     /** `BASIC_LOOK_BACK_LENGTH`. */
     const val LOOK_BACK = 10
     /** Characters compared at once ([Unchanged]). */
@@ -418,3 +393,29 @@ class SoftWraps(
     const val BREAK_BEFORE = "(."
   }
 }
+
+/**
+ * Characters two columns wide in Unicode's `EastAsianWidth`, and the emoji of one `Char`. A pair of
+ * surrogates (most emoji) counts as two columns already.
+ *
+ * shortcut: letters of other scripts count as one column; measure each when a row of them is cut at
+ * the right edge.
+ */
+internal fun isWide(character: Char): Boolean =
+  character >= '\u1100' &&
+    when (character) {
+      in '\u1100'..'\u115f',
+      in '\u2e80'..'\ua4cf',
+      in '\ua960'..'\ua97f',
+      in '\uac00'..'\ud7a3',
+      in '\uf900'..'\ufaff',
+      in '\ufe30'..'\ufe6f',
+      in '\uff00'..'\uff60',
+      in '\uffe0'..'\uffe6' -> true
+      else -> character in WIDE_EMOJI
+    }
+
+private const val WIDE_EMOJI =
+  "\u231a\u231b\u23e9\u23ea\u23eb\u23ec\u23f0\u23f3\u2614\u2615\u26a1\u26bd\u26be\u26c4\u26c5" +
+    "\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753\u2754" +
+    "\u2755\u2757\u2795\u2796\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55"

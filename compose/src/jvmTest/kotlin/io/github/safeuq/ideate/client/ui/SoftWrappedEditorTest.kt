@@ -29,6 +29,7 @@ import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.editorFont
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -121,6 +122,55 @@ class SoftWrappedEditorTest {
       }
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/625 — every character counted as one
+   * column, but a Chinese one is wider: a click landed too far right, Up and Down went sideways,
+   * and the end of a long line could not be scrolled into view.
+   */
+  @Test
+  fun wideCharactersKeepTheirPlaces() =
+    showEditor("中文字符测试文本内容很长\nabcdefghijklmnopqrstuvwxyz\na😀😀b\n" + "中".repeat(200), "/A.java") {
+      fun clickAt(x: Float, row: Int): Int {
+        onNodeWithTag("editor").performMouseInput {
+          click(Offset(x, ((row + 0.5f) * rowHeight).dp.toPx()))
+        }
+        waitForIdle()
+        return file.caret
+      }
+      /** The left edge of the caret drawn in [row]. */
+      fun caretX(row: Int): Float {
+        val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+        val y = (row + 0.5f) * rowHeight * pixels.height / HEIGHT
+        return (0 until pixels.width).first { pixels[it, y.toInt()] == Color.Red }.toFloat()
+      }
+      clickRow(0, atEnd = false)
+      // Where a caret is drawn, a click puts it.
+      press(Key.MoveHome)
+      val start = caretX(0)
+      repeat(6) { press(Key.DirectionRight) }
+      val sixth = caretX(0)
+      clickAt(sixth + 100f, 1)
+      assertEquals(6, clickAt(sixth + 1f, 0))
+      // Down goes straight down, to a narrower character with a higher column.
+      press(Key.DirectionDown)
+      val below = file.caret - 13
+      assertTrue(below > 7, "column $below")
+      assertTrue(abs(caretX(1) - sixth) <= (sixth - start) / 6 / 2 + 1)
+      press(Key.DirectionUp)
+      assertEquals(6, file.caret)
+      // No click ends up inside an emoji, which is two Chars.
+      val emoji = file.text.indexOf("a😀")
+      for (step in 0..60) {
+        val at = clickAt(start + step, 2)
+        assertTrue(at - emoji !in setOf(2, 4), "inside an emoji at +$step")
+      }
+      // The end of a long line comes into view.
+      clickAt(start + 1f, 3)
+      press(Key.MoveEnd)
+      assertEquals(file.text.length, file.caret)
+      assertTrue(caretX(3) > start)
+    }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/602 — a long line fills several rows, and a

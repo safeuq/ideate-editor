@@ -18,7 +18,7 @@ class FindRow161Test {
     val text = "ab{0123456789}cd"
     val fold = FoldRegion(1, 2, 14, "{...}", expanded = false)
     val visual = VisualLines(intArrayOf(0), text.length, listOf(fold))
-    assertEquals(70f to 90f, matchXs(visual, 0, 14..15, 10f))
+    assertEquals(70f to 90f, matchXs(visual, 0, 14..15, RowColumns(10f, null)))
   }
 
   /**

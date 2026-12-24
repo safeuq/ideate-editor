@@ -125,9 +125,9 @@ class EditorInlineHintsTest {
     // Ten wide characters: before, in and after the first hint, then after both.
     assertEquals(
       listOf(2.5f, 3f, 3f, 4f),
-      listOf(25f, 30f, 53f, 64f).map { hints.columnAt(it, 10f) },
+      listOf(25f, 30f, 53f, 64f).map { hints.columnAt(it, RowColumns(10f, null)) },
     )
-    assertEquals(11f, hints.columnAt(110f + 48f, 10f))
+    assertEquals(11f, hints.columnAt(110f + 48f, RowColumns(10f, null)))
   }
 
   private val scheme =
