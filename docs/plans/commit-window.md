@@ -498,3 +498,17 @@ Not checked live: a connection that is really lost, a panel that changes during 
 |------|------|
 | a tick held back by 4 s, Commit, the connection cut while it waits, back after 15 s | after 5 s the click is dropped; after the reconnect the late tick shows and nothing is committed |
 | Shelve on `ChangedB.java` in the list `Later`, with another part of it in `Changes` | the dialog and the shelf's patch have only `Later`'s line; Unshelve brings it back, the other part stays as it was |
+
+## Addendum (2026-12-24, 18:59 IST): the icon of a deleted file (issue 711)
+
+The backend has no icon for a deleted file, and Ideate has no list of file types. The row now shows the icon that the backend
+sent for another file with the same extension (`fileTypeIcons`):
+
+| Deleted file | Icon | From |
+|---|---|---|
+| `gone.xml` | `expui/fileTypes/xml.svg` | e.g. `pom.xml` in the Project tree |
+| `Gone.java` | `expui/fileTypes/java.svg` | fixed: an existing Java file's icon is a class or an interface, not the file type |
+| `gone.zig`, no other such file seen | `expui/fileTypes/text.svg` | nothing to take it from |
+
+A file that exists shows the same icon until its own one arrives. JetBrains Client knows more: it asks its plugins
+(`FileTypeManager.getFileTypeByFileName`), which also know names without an extension, e.g. `Dockerfile`.

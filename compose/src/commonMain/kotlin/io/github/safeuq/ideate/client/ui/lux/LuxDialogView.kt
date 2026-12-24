@@ -1408,15 +1408,45 @@ internal fun CommitHoldLine(hold: CommitHold, onCancel: () -> Unit) {
   }
 }
 
-/** The rows of [view]; a file's icon can come after its row (`ClientSession.fetchFileIcon`). */
+/**
+ * The rows of [view]; a file's icon can come after its row (`ClientSession.fetchFileIcon`). A
+ * deleted file never gets one: its row shows [fileTypeIcons]' instead.
+ */
 @Composable
 internal fun changesListTree(view: ChangesView, state: SessionState): ProjectTree {
   val projectRoot = state.tree.children(null).firstOrNull()?.path
   return remember(view, projectRoot, state.tabIcons, state.tree) {
+    val typeIcons by lazy { fileTypeIcons(state) }
     changesTree(view, projectRoot) { path ->
-      io.github.safeuq.ideate.client.ui.fileIconPath(state, path)
+      val icon = io.github.safeuq.ideate.client.ui.fileIconPath(state, path)
+      if (icon == TEXT_ICON) typeIcons[extensionOf(path)] ?: icon else icon
     }
   }
+}
+
+private const val TEXT_ICON = "expui/fileTypes/text.svg"
+
+private fun extensionOf(path: String) = path.substringAfterLast('/').substringAfterLast('.', "")
+
+/**
+ * A file extension's icon, e.g. `xml` → `expui/fileTypes/xml.svg`, for a file the backend has no
+ * icon for. JetBrains Client asks its plugins (`VcsUtil.getIcon` →
+ * `FileTypeManager.getFileTypeByFileName`).
+ *
+ * shortcut: taken from the icons the backend sent for other files, so a type none of them has keeps
+ * the text icon; needs the backend's list of file types.
+ */
+private fun fileTypeIcons(state: SessionState): Map<String, String> {
+  val treeIcons =
+    state.tree.nodes.values
+      .filterNot { it.isDirectory }
+      .mapNotNull { node -> node.iconPaths.firstOrNull()?.let { (node.path ?: "") to it } }
+  val sent =
+    (treeIcons + state.tabIcons.toList())
+      // `Main.java`'s is what it declares (class, interface), not its type.
+      .filter { (path, icon) -> extensionOf(path) != "" && "expui/nodes/" !in icon }
+      .associate { (path, icon) -> extensionOf(path) to icon }
+  return sent + ("java" to "expui/fileTypes/java.svg")
 }
 
 /**
