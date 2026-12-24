@@ -8,20 +8,26 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.EditorShown
+import io.github.safeuq.ideate.client.session.TextDrop
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.editorShown
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -118,6 +124,72 @@ class WatchDragTest {
       mainClock.advanceTimeBy(1000)
       waitForIdle()
       assertEquals(false, carets.isEmpty(), "the click placed no caret")
+    }
+  }
+
+  /**
+   * Selected text is dragged to another place of the editor, where a caret shows; Escape, a drop on
+   * itself and the setting turned off move nothing.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/767
+   */
+  @Test
+  fun selectedTextIsDraggedInTheEditor() {
+    val content = "one two\nthree\nfour"
+    val file =
+      EditorFile("/work/Notes.txt", content, emptyList(), emptyList(), editable = true)
+        .copy(selectionStart = 0, selectionEnd = 7, caret = 7)
+    val drops = mutableListOf<TextDrop>()
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.size(400.dp, 200.dp).testTag("area")) {
+            WatchDragArea {
+              EditorView(
+                file,
+                scheme,
+                EditorActions(
+                  type = {},
+                  key = {},
+                  moveCaret = { caret, anchor -> carets += caret to anchor },
+                  undo = {},
+                  redo = {},
+                  dropText = { drops += it },
+                ),
+                Modifier.size(400.dp, 200.dp),
+                inlineValues = rememberInlineValueLinks(file.path, emptyMap()) { _, _, _, _ -> },
+              )
+            }
+          }
+        }
+      },
+    ) {
+      val inText = Offset(100f, 10f)
+      val below = Offset(390f, 150f)
+      drag(inText, below) { onNodeWithTag("drop caret").assertExists() }
+      assertEquals(listOf(TextDrop(content, 0, 7, content.length, copies = false)), drops)
+      assertEquals(emptyList(), carets)
+      onNodeWithTag("drop caret").assertDoesNotExist()
+
+      drops.clear()
+      drag(inText, Offset(110f, 10f)) { onNodeWithTag("drop caret").assertDoesNotExist() }
+      drag(inText, below) {
+        onNodeWithTag("area").performKeyInput { pressKey(Key.Escape) }
+        onNodeWithTag("drop caret").assertDoesNotExist()
+      }
+      assertEquals(emptyList(), drops)
+      assertEquals(emptyList(), carets)
+
+      try {
+        editorShown = EditorShown(dragAndDrop = false)
+        drag(inText, below)
+      } finally {
+        editorShown = EditorShown()
+      }
+      assertEquals(emptyList(), drops)
+      assertEquals(false, carets.isEmpty(), "the mouse selected nothing")
     }
   }
 

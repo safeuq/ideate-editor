@@ -1045,6 +1045,9 @@ class JetBrainsWorkspaceTest {
     assertEquals(SoftWrapSettings("*.java", 4), workspace.editorShown(projectId).softWraps)
     editor("""<option name="USE_CUSTOM_SOFT_WRAP_INDENT" value="false" />""")
     assertEquals(SoftWrapSettings(indent = null), workspace.editorShown(projectId).softWraps)
+    // Dragging selected text: on by default, only "false" turns it off.
+    editor("""<option name="IS_DND_ENABLED" value="false" />""")
+    assertEquals(EditorShown(dragAndDrop = false), workspace.editorShown(projectId))
     editor("")
     // The block caret: off by default, only "true" turns it on.
     assertEquals(EditorShown(), workspace.editorShown(projectId))

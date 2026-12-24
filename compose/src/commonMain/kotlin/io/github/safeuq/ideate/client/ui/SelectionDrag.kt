@@ -1,0 +1,132 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.TextDrop
+import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
+import io.github.safeuq.ideate.client.ui.theme.editorShown
+
+/** The selected text of an editor that the mouse drags; [drop] is null where it can't be moved. */
+internal class SelectionDrag(
+  /** The file as it is now: the text can change during the drag. */
+  val file: () -> EditorFile,
+  /** The pointer's place in the text, null outside it. */
+  val offsetAt: (Offset) -> Int?,
+  val focus: () -> Unit,
+  val drop: ((TextDrop) -> Unit)?,
+) {
+  /** What letting go at [position] does, null for nothing. */
+  fun dropAt(position: Offset, copies: Boolean): TextDrop? {
+    val file = file()
+    if (drop == null || file.otherCarets.isNotEmpty() || file.selectionStart >= file.selectionEnd)
+      return null
+    val to = offsetAt(position) ?: return null
+    return TextDrop(file.text, file.selectionStart, file.selectionEnd, to, copies).takeIf {
+      it.changes
+    }
+  }
+}
+
+/**
+ * `EditorImpl.runMouseDraggedCommand`: from a press in the selection the mouse drags the text;
+ * false when it is to select. With "Move code fragments with drag-and-drop" off it always selects.
+ *
+ * shortcut: the text doesn't scroll by itself at the editor's edge, only by the wheel; when long
+ * files need it. No drop in another editor yet.
+ */
+internal suspend fun AwaitPointerEventScope.dragsSelection(
+  links: InlineValueLinks,
+  down: PointerInputChange,
+  origin: Offset,
+  selection: SelectionDrag,
+): Boolean {
+  val drag = links.watchDrag ?: return false
+  val file = selection.file()
+  val pressed = selection.offsetAt(down.position) ?: return false
+  if (!editorShown.dragAndDrop || pressed !in file.selectionStart until file.selectionEnd)
+    return false
+  if (drag.target == null && (selection.drop == null || file.otherCarets.isNotEmpty())) return false
+  val text = file.text.substring(file.selectionStart, file.selectionEnd)
+  followToWatches(
+    drag,
+    down,
+    { origin + it },
+    over = { position ->
+      val drops =
+        drag.reached == null &&
+          selection.dropAt(position, copiesText(currentEvent.keyboardModifiers)) != null
+      drag.overEditor = if (drops) links to position else null
+    },
+    dropped = { position, modifiers ->
+      selection.dropAt(position, copiesText(modifiers))?.let { selection.drop?.invoke(it) }
+    },
+  ) {
+    // Escape comes to the editor then.
+    selection.focus()
+    WatchDrag.Dragged(text, iconPath = null, own = null) { it.add(text) }
+  }
+  return true
+}
+
+/** `UIUtil.isControlKeyDown`, and on a Mac ⌥, with which the system copies. */
+internal fun copiesText(modifiers: PointerKeyboardModifiers, isMac: Boolean = IS_MAC): Boolean =
+  if (isMac) modifiers.isMetaPressed || modifiers.isAltPressed else modifiers.isCtrlPressed
+
+/** Only a plain press, or one with IntelliJ's key for a copy; the others select or add carets. */
+internal fun startsTextDrag(modifiers: PointerKeyboardModifiers): Boolean =
+  modifiersOf(modifiers).let {
+    it == 0 || it == if (IS_MAC) KeyStrokeText.META else KeyStrokeText.CONTROL
+  }
+
+/** Escape ends a drag without a drop; true when it did. */
+internal fun InlineValueLinks.cancelsDrag(event: KeyEvent): Boolean {
+  val drag = watchDrag?.takeIf { it.dragged != null } ?: return false
+  if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) return false
+  drag.dragged = null
+  drag.overEditor = null
+  return true
+}
+
+/** The caret where the dragged text would go; [placeOf] gives its top left corner in px. */
+@Composable
+internal fun InlineValueLinks.DropCaret(
+  height: Float,
+  color: Color,
+  placeOf: (Offset) -> Offset?,
+) {
+  val (editor, pointer) = watchDrag?.overEditor ?: return
+  val place = placeOf(pointer)?.takeIf { editor === this } ?: return
+  val heightInDp: Dp = with(LocalDensity.current) { height.toDp() }
+  Box(
+    Modifier.testTag("drop caret")
+      .offset { place.round() }
+      .size(CARET_WIDTH.dp, heightInDp)
+      .background(color),
+  )
+}
+
+/** `EditorSettingsExternalizable`'s default line cursor width. */
+private const val CARET_WIDTH = 2

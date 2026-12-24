@@ -1544,6 +1544,33 @@ class EditSession(
   }
 
   /**
+   * `EditorImpl.handleDrop` and `EditorTransferHandler.removeDraggedOutFragment`: the dragged text
+   * goes to its new place and is selected there, the caret at its start. One command, so one Undo
+   * takes it back, and a refusal leaves the text where it was; the indentation stays (D82). Nothing
+   * happens when the text is no longer the one the mouse was let go over.
+   */
+  fun drop(drop: TextDrop) = perform {
+    if (drop.text != text || !drop.changes) return@perform
+    val dragged = text.substring(drop.start, drop.end)
+    val length = dragged.length
+    val start = if (drop.copies || drop.to < drop.start) drop.to else drop.to - length
+    val edited =
+      edit(
+        "#",
+        "#",
+        null,
+        null,
+        at = { CaretEdit(start, "", dragged, start) },
+        elsewhere = if (drop.copies) emptyList() else listOf(CaretEdit(drop.start, dragged, "")),
+      ) { patch ->
+        RdApplyPatchRequest(patch)
+      }
+    if (!edited) return@perform
+    sendTransparentMarker(checksEdit = true)
+    sendCaretChange(listOf(EditorCaret(primary.id, start, start, start + length)))
+  }
+
+  /**
    * Puts the edits back that made [result] of [base], as [restoredEdits] says: one command, so one
    * Undo takes them back; the carets stay at their text. Compared anew whenever the edit runs
    * again, e.g. since another client's change came first. [answered] hears what became of them once

@@ -2317,6 +2317,7 @@ private fun EditorIsland(
             moveCarets = session::moveCarets,
             caretAction = session::caretAction,
             cutAtCarets = session::cut,
+            dropText = session::dropText,
             selectRanges = session::selectRanges,
             placeCarets = session::placeCarets,
             toggleColumnMode = session::toggleColumnMode,

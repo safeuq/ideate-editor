@@ -937,3 +937,22 @@ once for a file that is on its way. The traces are in [editor-splits.md](editor-
 - Checked in the running app on the desktop (23:53 to 00:00 IST): the button at an indented line, in the gutter at the
   last `}`, none at the method's line, a click runs to line 11, Resume there runs on, the bulb's place. Not checked: a
   light theme, by touch.
+
+## Addendum 2026-12-25 00:22 IST: dragging selected text in the editor (`#767`)
+
+- **What IntelliJ does** (`EditorImpl.runMouseDraggedCommand`): a press inside the selection that moves 5 px drags the
+  text. A drop in the text moves it, a drop on the watches adds a watch. With the setting "Move code fragments with
+  drag-and-drop" off (`IS_DND_ENABLED` in `editor.xml`) the drag selects, and nothing goes to the watches either.
+- **In Ideate:** `dragsSelection` starts the drag that the watches already had, and `WatchDrag.overEditor` holds the place
+  in the text. `EditSession.drop` sends one `RdApplyPatchRequest` with the insertion and the deletion; see D82 in
+  [deviations.md](../deviations.md) for the indentation. The moved text is selected afterwards, the caret at its start.
+- **Copy instead of move:** ⌘ on a Mac, at the press or later; ⌥ only when it is pressed after the drag began, as ⌥ with
+  the press selects a column. Ctrl on the other systems.
+- **Nothing changes** when the text is dropped inside the selection, after Escape, or when the file is read-only.
+- **Left out:** no scrolling by itself at the editor's edge (the wheel scrolls during the drag), no drop in another
+  editor, no other mouse pointer for a copy, no drag with several carets. A finger's long press and drag still selects.
+- Checked in the running app on the desktop (00:20 to 00:22 IST): the move, one Undo for it, the copy with ⌘, a drop
+  inside the selection, a click in the selection, the drag to the watches. By tests only: Escape, a refused change, the
+  setting. Not checked: ⌥ pressed during the drag, Linux and Windows.
+- The buttons of `#756` were also looked at in the light theme (00:27 IST): Run to Cursor on the editor's background and
+  the white Resume on the program's line can both be read, and so can the drop caret.

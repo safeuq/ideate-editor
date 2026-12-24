@@ -340,4 +340,63 @@ class EditReplaceTest {
     assertEquals(null, session.confirmedText(session.documentVersionValue.toLong(), hash))
     assertEquals(null, session.confirmedText(null, null))
   }
+
+  private fun drop(start: Int, end: Int, to: Int, copies: Boolean = false) =
+    session.drop(TextDrop(session.text, start, end, to, copies))
+
+  private fun selected() =
+    session.carets.single().let { Triple(it.offset, it.selectionStart, it.selectionEnd) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/767
+   *
+   * Dragged text goes to its new place in one command, before or behind the old one, and is
+   * selected there with the caret at its start; copied, the old text stays.
+   */
+  @Test
+  fun draggedTextMovesInOneCommand() {
+    drop(4, 7, 0)
+    assertEquals("barfoo ", session.text)
+    assertEquals(Triple(0, 0, 3), selected())
+    val withChanges =
+      sent.filterIsInstance<RdApplyPatchRequest>().filter { request ->
+        request.patch.changes.any { it is RdDocumentChange }
+      }
+    assertEquals(
+      listOf(Triple(4, "bar", ""), Triple(0, "", "bar")),
+      withChanges.single().patch.changes.filterIsInstance<RdDocumentChange>().map {
+        Triple(it.offset, it.oldText, it.newText)
+      },
+    )
+    drop(0, 3, 7)
+    assertEquals("foo bar", session.text)
+    assertEquals(Triple(4, 4, 7), selected())
+    drop(0, 3, 7, copies = true)
+    assertEquals("foo barfoo", session.text)
+    assertEquals(Triple(7, 7, 10), selected())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/767
+   *
+   * The dragged text is never lost: a refused move leaves it at its old place, and so do a
+   * read-only file, a text that changed meanwhile and a drop on itself.
+   */
+  @Test
+  fun aRefusedDropLeavesTheText() {
+    drop(4, 7, 0)
+    session.failure(1)
+    assertEquals("foo bar", session.text)
+
+    val sentBefore = sent.size
+    session.drop(TextDrop("foo bar!", 4, 7, 0, copies = false))
+    for (to in 4..7) drop(4, 7, to)
+    drop(4, 7, 5, copies = true)
+    assertEquals(sentBefore, sent.size)
+    writable = false
+    drop(4, 7, 0)
+    assertEquals(1, refusals)
+    assertEquals("foo bar", session.text)
+    assertEquals(sentBefore, sent.size)
+  }
 }

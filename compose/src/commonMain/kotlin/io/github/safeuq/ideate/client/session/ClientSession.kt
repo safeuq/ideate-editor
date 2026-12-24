@@ -2323,6 +2323,12 @@ class ClientSession(
     selectedEditSession()?.deleteToWord(actionId, toStart, camelWords)
   }
 
+  /** Selected text dragged to another place of the selected file ([EditSession.drop]). */
+  fun dropText(drop: TextDrop) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.drop(drop)
+  }
+
   /** The find bar's Replace and Replace All ([EditSession.replace]); the completion hides first. */
   fun replaceText(
     offset: Int,

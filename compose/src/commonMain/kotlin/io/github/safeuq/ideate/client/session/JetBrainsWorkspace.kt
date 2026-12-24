@@ -1101,8 +1101,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * and the full line height caret default to false, only "true" turns them on (lines 101 and 102);
    * the whitespace marks default to off, only "true" turns them on (lines 109-113); the line
    * numeration defaults to ABSOLUTE, a name the enum does not know included (lines 53, 86, 362).
-   * `STICKY_LINES_LIMIT` (line 94) defaults to 5 and is not clamped (`StickyLinesManager.kt`:65
-   * reads `editor.settings.stickyLinesLimit`).
+   * Dragging selected text (`IS_DND_ENABLED`, line 122) defaults to true. `STICKY_LINES_LIMIT`
+   * (line 94) defaults to 5 and is not clamped (`StickyLinesManager.kt`:65 reads
+   * `editor.settings.stickyLinesLimit`).
    */
   fun editorShown(projectId: String): EditorShown =
     EditorShown(
@@ -1153,6 +1154,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           it.name == optionValue(projectId, "editor.xml", "EditorSettings", "LINE_NUMERATION")
         } ?: LineNumeration.ABSOLUTE,
       softWraps = softWraps(projectId),
+      dragAndDrop =
+        optionValue(projectId, "editor.xml", "EditorSettings", "IS_DND_ENABLED") != "false",
       whitespaces =
         Whitespaces(
           shown =
@@ -1852,6 +1855,8 @@ data class EditorShown(
   val lineNumeration: LineNumeration = LineNumeration.ABSOLUTE,
   /** On for the default masks unless the user chose otherwise. */
   val softWraps: SoftWrapSettings = SoftWrapSettings(),
+  /** "Move code fragments with drag-and-drop"; off, a drag in the selection selects anew. */
+  val dragAndDrop: Boolean = true,
 )
 
 /**

@@ -16,17 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.PopupPositionProvider
-import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.InlineValue
 import io.github.safeuq.ideate.client.session.QuickValue
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
@@ -57,7 +54,7 @@ class InlineValueLinks(
   /** The button that runs the program to the line under the mouse; here for the same reason. */
   internal val runToCursor = RunToCursorButton()
 
-  /** Null where nothing can be dragged to the watches; here for the same reason as [quick]. */
+  /** Null where the selected text can't be dragged; here for the same reason as [quick]. */
   internal var watchDrag: WatchDrag? = null
 
   /** By line of the file. */
@@ -219,24 +216,3 @@ internal fun rememberInlineValueLinks(
 
 /** For an editor without a paused program. */
 internal val noInlineValues = InlineValueLinks()
-
-/**
- * `EditorImpl.runMouseDraggedCommand`: from [offset] in the selection of [file] the mouse drags the
- * text; false when it is to select. Only while the variables show, as text can't be dropped in the
- * editor yet.
- */
-internal suspend fun AwaitPointerEventScope.dragsSelection(
-  links: InlineValueLinks,
-  down: PointerInputChange,
-  file: EditorFile,
-  offset: Int,
-  origin: Offset,
-): Boolean {
-  val drag = links.watchDrag?.takeIf { it.target != null } ?: return false
-  if (offset < file.selectionStart || offset >= file.selectionEnd) return false
-  val text = file.text.substring(file.selectionStart, file.selectionEnd)
-  followToWatches(drag, down, { origin + it }) {
-    WatchDrag.Dragged(text, iconPath = null, own = null) { it.add(text) }
-  }
-  return true
-}

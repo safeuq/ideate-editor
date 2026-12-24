@@ -173,6 +173,7 @@ import io.github.safeuq.ideate.client.session.ParameterInfoState
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SoftWraps
 import io.github.safeuq.ideate.client.session.TextAnnotations
+import io.github.safeuq.ideate.client.session.TextDrop
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.TextPlace
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
@@ -514,6 +515,8 @@ class EditorActions(
   val caretAction: ((actionId: String, offset: Int?, repeated: Boolean) -> Unit)? = null,
   /** Deletes what a Cut at several carets just copied (ClientSession.cut). */
   val cutAtCarets: () -> Unit = {},
+  /** Selected text dragged to another place (ClientSession.dropText); null: only to the watches. */
+  val dropText: ((TextDrop) -> Unit)? = null,
   /**
    * A caret for each range, with it selected (ClientSession.selectRanges); null as [moveCarets].
    */
@@ -2828,6 +2831,24 @@ fun EditorView(
 
   fun offsetAt(position: Offset): Int = placeAt(position).offset
 
+  fun isOverText(position: Offset): Boolean =
+    position.x >= metrics.gutterWidth &&
+      position.x < listState.layoutInfo.viewportSize.width &&
+      position.y >= 0 &&
+      position.y < listState.layoutInfo.viewportSize.height
+
+  /** The top left corner of a caret put at [position], in the editor in px. */
+  fun caretCornerAt(position: Offset): Offset? {
+    val place = placeAt(position)
+    val row = latest.visual.visualRowOf(place.offset)
+    val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return null
+    return Offset(
+      metrics.gutterWidth - scroll.x +
+        caretX(row, latest.visual.columnOf(row, place.offset), place.hintsPassed),
+      item.offset + (rowGaps[row] ?: 0) + metrics.caretTop,
+    )
+  }
+
   /**
    * The line and column under [position], also past the line's end (`EditorImpl.getTargetPosition`
    * without `trimToLineWidth`).
@@ -3456,6 +3477,7 @@ fun EditorView(
               .focusable()
               .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) inlineValues.runToCursor.hide()
+                if (inlineValues.cancelsDrag(event)) return@onPreviewKeyEvent true
                 if (focus.focusInChild) return@onPreviewKeyEvent false
                 // Letting go of ⌘ (Ctrl) drops the underline, as in IntelliJ.
                 if (event.type == KeyEventType.KeyUp && !showsLink(modifiersOf(event))) {
@@ -3874,13 +3896,17 @@ fun EditorView(
                     return@awaitEachGesture
                   }
                   if (
-                    modifiersOf(modifiers) == 0 &&
+                    startsTextDrag(modifiers) &&
                       dragsSelection(
                         inlineValues,
                         down,
-                        latest.file,
-                        offsetAt(down.position),
                         press.editorOrigin,
+                        SelectionDrag(
+                          { latest.file },
+                          { position -> position.takeIf(::isOverText)?.let(::offsetAt) },
+                          { focus.focusRequester.requestFocus() },
+                          actions.dropText.takeIf { !readOnly },
+                        ),
                       )
                   )
                     return@awaitEachGesture
@@ -4637,6 +4663,11 @@ fun EditorView(
             )
           }
         }
+        inlineValues.DropCaret(
+          metrics.caretHeight,
+          Color(scheme.color("CARET_COLOR") ?: scheme.foreground),
+          ::caretCornerAt,
+        )
         inlineValues.runToCursor.Button(metrics.gutterWidth, scheme) { row ->
           listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == row }

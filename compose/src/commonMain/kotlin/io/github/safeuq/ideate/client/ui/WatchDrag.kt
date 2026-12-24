@@ -27,7 +27,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -61,12 +63,15 @@ class WatchDrag {
     val drop: (Target) -> Unit,
   )
 
-  /** Null while no variables show: then nothing can be dragged. */
+  /** Null while no variables show. */
   internal var target: Target? = null
 
   internal var dragged by mutableStateOf<Dragged?>(null)
 
   internal var pointer by mutableStateOf(Offset.Zero)
+
+  /** The editor ([InlineValueLinks]) the text would drop in, and the pointer in it, in px. */
+  internal var overEditor by mutableStateOf<Pair<InlineValueLinks, Offset>?>(null)
 
   /** `XWatchesViewImpl.update`: not on the value itself. */
   internal val reached: Target?
@@ -82,7 +87,8 @@ internal val LocalWatchDrag = staticCompositionLocalOf { WatchDrag() }
 internal fun WatchDragArea(content: @Composable () -> Unit) {
   val drag = remember { WatchDrag() }
   CompositionLocalProvider(LocalWatchDrag provides drag) { content() }
-  val dragged = drag.dragged ?: return
+  // In the editor a caret shows the place, and the picture would cover the text.
+  val dragged = drag.dragged?.takeIf { drag.target != null && drag.overEditor == null } ?: return
   var origin by remember { mutableStateOf(Offset.Zero) }
   Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
     Column(
@@ -116,36 +122,45 @@ internal fun WatchDragArea(content: @Composable () -> Unit) {
 
 /**
  * Follows the mouse from [down] until it is let go; [inWindow] turns its position into one in the
- * window. Let go outside the variables nothing happens.
+ * window. [over] hears of each move of the drag; let go outside the variables, [dropped] gets the
+ * place. Without [WatchDrag.dragged] (Escape) the rest of the drag does nothing.
  */
 internal suspend fun AwaitPointerEventScope.followToWatches(
   drag: WatchDrag,
   down: PointerInputChange,
   inWindow: (Offset) -> Offset,
+  over: (Offset) -> Unit = {},
+  dropped: (Offset, PointerKeyboardModifiers) -> Unit = { _, _ -> },
   start: () -> WatchDrag.Dragged?,
 ) {
+  var isStarted = false
   try {
     while (true) {
-      val change =
-        awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull {
-          it.id == down.id
-        } ?: break
+      val event = awaitPointerEvent(PointerEventPass.Initial)
+      // The wheel scrolls the text under the drag.
+      if (event.type == PointerEventType.Scroll) continue
+      val change = event.changes.firstOrNull { it.id == down.id } ?: break
       drag.pointer = inWindow(change.position)
-      if (drag.dragged == null) {
+      if (!isStarted) {
         if (!change.pressed) break
         val moved = (change.position - down.position).getDistance() / density
         if (moved < DRAG_DEAD_ZONE) continue
         drag.dragged = start() ?: break
+        isStarted = true
       }
       change.consume()
+      val dragged = drag.dragged
+      if (dragged != null) over(change.position)
       if (!change.pressed) {
-        val drop = drag.dragged?.drop
-        drag.reached?.let { drop?.invoke(it) }
+        val target = drag.reached
+        if (target != null) dragged?.drop?.invoke(target)
+        else if (dragged != null) dropped(change.position, event.keyboardModifiers)
         break
       }
     }
   } finally {
     drag.dragged = null
+    drag.overEditor = null
   }
 }
 
