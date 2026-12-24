@@ -902,3 +902,8 @@ Left out: values of a second program that is paused in the same file, while its 
   go in the editor would move in IntelliJ: issue 767.
 - **Left out:** dragging from the Evaluate field and the popups, from other apps, and more than one value at a time
   (Ideate's tree selects one).
+- **The gutter's menus** have none of the debugger's items (`EditorPopupMenuDebug` is a part of the editor's own menu):
+  `BackendMenu.isEditorPopup`, issue `#771`.
+- Checked in the running app on the desktop (22:58 and 23:35 IST): dragging a value and selected text, a click in the
+  selection, the watches while the program runs, New Watch… there (`1 + 2` shows ` = 3` at the next stop), the run icon's
+  menu at a breakpoint. Not checked: Edit and Remove while the program runs, by touch.
