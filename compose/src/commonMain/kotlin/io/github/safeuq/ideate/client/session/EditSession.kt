@@ -310,9 +310,14 @@ class EditSession(
     text = text.replaceRange(offset, end, inserted)
   }
 
+  /** The edits [rollBackPending] made, not reported yet. */
+  private val rolledBack = mutableListOf<TextEdit>()
+
   private fun report(edits: List<TextEdit>) {
     reportedText = text
-    changed(edits)
+    val all = rolledBack + edits
+    rolledBack.clear()
+    changed(all)
   }
 
   /**
@@ -1180,6 +1185,7 @@ class EditSession(
       replay(earlier.drop(1), resend, done = earlier.first().action)
       actionTaken(earlier.first().action)
     } else replay(earlier, resend, done = null)
+    if (rolledBack.isNotEmpty()) report(emptyList())
   }
 
   /**
@@ -1665,9 +1671,10 @@ class EditSession(
   /** Undoes all pending local edits (newest first); [pending] itself is left as it is. */
   private fun rollBackPending() {
     val oldest = pending.firstOrNull() ?: return
-    // Tell the highlight bookkeeping how the text moves back, newest edit first.
+    // The highlights must hear how the text moves back, newest edit first; with the next report, so
+    // that the text without the pending edits is never shown.
     for (request in pending.reversed()) for (edit in request.edits.reversed()) {
-      report(listOf(TextEdit(edit.offset, edit.insertedLength, edit.removedLength)))
+      rolledBack += TextEdit(edit.offset, edit.insertedLength, edit.removedLength)
     }
     restore(oldest.undoState)
   }

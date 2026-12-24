@@ -519,6 +519,11 @@ class EditorActions(
   /** More carets above or below in that mode, or fewer (ClientSession.cloneCarets). */
   val cloneCarets: (above: Boolean, times: Int, repeated: Boolean) -> Unit = { _, _, _ -> },
   /**
+   * Before the carets move: by offset, how many of the hints there each will stand behind
+   * ([CaretMove.hintsPassed]). Typing needs it.
+   */
+  val hintsPassed: (Map<Int, Int>) -> Unit = {},
+  /**
    * A click on a hint ([InlineHint]) of this highlighter id at this point in window dp: the action
    * of a node of its tree, or null for the hint's menu.
    */
@@ -1254,6 +1259,7 @@ fun EditorView(
   val caret = file.caret
   val carets = remember(file) { file.carets }
   val keptColumns = remember(file.path) { KeptColumns() }
+  keptColumns.typed = file.hintsPassed
   val sentMoves = remember(file.path) { SentMoves() }
   val lastAction = remember(file.path) { LastAction() }
   // ParameterInfoController closes the hint when the caret leaves the call's argument range. The
@@ -1752,6 +1758,7 @@ fun EditorView(
     keptColumns.settle(currentFile.carets)
     val target = move.offset.coerceIn(0, currentFile.text.length)
     keptColumns.moved(currentFile.primaryCaret.id, target, move)
+    actions.hintsPassed(move.hintsPassed?.let { mapOf(target to it) }.orEmpty())
     val placeCarets = actions.placeCarets
     if (move.past > 0 && placeCarets != null)
       placeCarets(listOf(CaretPlace(target, anchor ?: target, move.past)))
@@ -1767,12 +1774,14 @@ fun EditorView(
     val moveCarets = actions.moveCarets
     val shown = if (moveCarets == null) listOf(now.primaryCaret) else now.carets
     keptColumns.settle(shown)
+    val passed = mutableMapOf<Int, Int>()
     val moved =
       sentMoves.latest(shown, now.text).map { caret ->
         val to = move(caret)
         val target = to.offset.coerceIn(0, now.text.length)
         val anchor = if (extend) caret.anchor else target
         keptColumns.moved(caret.id, target, to)
+        to.hintsPassed?.let { passed[target] = it }
         EditorCaret(
           caret.id,
           target,
@@ -1783,6 +1792,7 @@ fun EditorView(
         )
       }
     sentMoves.sent(moved)
+    actions.hintsPassed(passed)
     if (moveCarets != null && (moved.size > 1 || now.columnMode)) moveCarets(moved)
     else moved.single().let { actions.moveCaret(it.offset, it.anchor) }
   }
@@ -2932,6 +2942,14 @@ fun EditorView(
       "EditorAddOrRemoveCaret" in KeymapShortcuts.mouseActionIds(stroke) &&
         caretAction("EditorAddOrRemoveCaret", place.offset)
     ) {
+      actions.hintsPassed(
+        buildMap {
+          for (caret in currentFile.carets) keptColumns.hintsPassed(caret)?.let {
+            put(caret.offset, it)
+          }
+          place.hintsPassed?.let { put(place.offset, it) }
+        },
+      )
       keptColumns.adding(place, currentFile.carets)
       focusRequester.requestFocus()
       return true

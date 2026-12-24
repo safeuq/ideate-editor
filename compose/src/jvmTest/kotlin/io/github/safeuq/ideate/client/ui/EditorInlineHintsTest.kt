@@ -494,6 +494,7 @@ class EditorInlineHintsTest {
         )
         .copy(caret = 2, selectionStart = 2, selectionEnd = 2, otherCarets = listOf(second))
     var file by mutableStateOf(shown)
+    var passed = emptyMap<Int, Int>()
     val actions =
       EditorActions(
         {},
@@ -509,6 +510,7 @@ class EditorInlineHintsTest {
         },
         {},
         {},
+        hintsPassed = { passed = it },
         moveCarets = { carets ->
           val primary = carets.first { it.id == file.caretId }
           file =
@@ -589,6 +591,43 @@ class EditorInlineHintsTest {
         assertEquals(3, file.caret)
         assertEquals(listOf(expected), drawn())
       }
+      // The session is told the side of every caret moved, for the text typed next.
+      assertEquals(mapOf(3 to 1), passed)
+      // Behind text just typed there is no move: the file says that the caret is before the hint.
+      file =
+        file.copy(
+          text = "of(a1)\nof(1)\nlonger line",
+          highlights = listOf(highlight(4, plain("e1:"))),
+          caret = 4,
+          selectionStart = 4,
+          selectionEnd = 4,
+          hintsPassed = mapOf(4 to 0),
+        )
+      waitForIdle()
+      val typed = drawn().single()
+      press(Key.DirectionRight)
+      assertTrue(drawn().single() > typed + 10, "$typed is before the hint")
+      file = file.copy(text = text)
+      // Of two hints at one offset, the one of the text before it is the last.
+      file =
+        file.copy(
+          highlights =
+            listOf(
+              highlight(3, plain(": a long one", preceding = true)),
+              highlight(3, plain("b:")).copy(id = 2),
+            ),
+        )
+      waitForIdle()
+      press(Key.MoveHome)
+      repeat(3) { press(Key.DirectionRight) }
+      val first = drawn().single()
+      press(Key.DirectionRight)
+      val between = drawn().single()
+      press(Key.DirectionRight)
+      assertTrue(
+        between - first < drawn().single() - between,
+        "$first, $between, ${drawn()}: the short hint comes first",
+      )
       // End goes behind a hint that belongs to the text before it, too.
       file = file.copy(highlights = listOf(highlight(5, plain(": int", preceding = true))))
       waitForIdle()

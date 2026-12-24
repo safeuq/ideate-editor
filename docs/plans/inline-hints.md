@@ -136,3 +136,23 @@ In IntelliJ every inline hint is one visual column, so an offset with one hint h
 The list of "2 usages" opens at the click, not at the caret. The click sends `ClickPosition(x, y, text control)`, in dp of the editor's content; the backend sends the same point back in `RdShowUsagesSession.popupWindowContext` (`RdEditorScreenPositionPopupWindowContext`), and `FrontendShowUsagesManager.getPopupLocation` opens the list there. Without a point it opens at the caret, as for Cmd+B. This replaces "sent as null" in the addendum above. The keys stay with the editor after a click, so Up, Down, Enter and Escape work in the list. The author entry opens no popup: it turns "Annotate with Git Blame" on.
 
 Still open in issue 612: icons in hints, typing beside a hint, hints shown only while Ctrl is held.
+
+## Addendum 2026-12-24 13:42 IST: typing beside a hint (issue 612, step 4; issue 661)
+
+IntelliJ's code: `InlayModelImpl.beforeDocumentChange` and `INLINE_ELEMENTS_COMPARATOR`; `EditorModificationUtilEx.insertStringAtCaret` for the caret afterwards. `|` is the caret, `<…>` a hint:
+
+| Before | Type `a` |
+|---|---|
+| `of(\|<e1:>1)` | `of(a\|<e1:>1)`: the hint moves right |
+| `of(<e1:>\|1)` | `of(<e1:>a\|1)`: the hint stays |
+| `of(<e1:>\|<: int>1)` | `of(<e1:>a\|<: int>1)`: only the hints behind the caret move |
+
+- Behind typed text the caret stands before every hint there, so the next letter goes to the same side.
+- Text inserted where no caret stands: `e1:` stays, `: int` (a hint of the text before it) moves right. Step 1 had this the wrong way round.
+- Two hints at one offset: `e1:` first, `: int` last. Step 1 had this the wrong way round, too.
+- The view tells the session the side of each caret it moves (`EditorActions.hintsPassed`); the session moves the hints (`ClientSession.shiftHighlights`) and gives the caret's side after typing back in `EditorFile.hintsPassed`.
+- Limit: text typed before the last caret move and not confirmed yet is typed again with the default side when a change of the backend's arrives. The hint is on the wrong side then until the backend sends it again.
+
+Issue 661, found by this step's test: a backend change that arrives while typed text is unconfirmed takes the text back and types it again, but the highlights were not moved back (since e115015e). `EditSession.rollBackPending` now keeps its edits for the next report.
+
+Still open in issue 612: icons in hints, hints shown only while Ctrl is held.

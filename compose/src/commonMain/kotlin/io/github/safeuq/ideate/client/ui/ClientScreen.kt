@@ -2075,6 +2075,7 @@ private fun EditorIsland(
             toggleColumnMode = session::toggleColumnMode,
             cloneCarets = session::cloneCarets,
             hintClicked = session::hintClicked,
+            hintsPassed = session::hintsPassed,
             codeVisionClicked = session::codeVisionClicked,
             hintTooltip = session::hintTooltip,
             lineTakesBreakpoint = session::lineTakesBreakpoint,

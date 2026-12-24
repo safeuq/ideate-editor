@@ -266,12 +266,11 @@ internal data class RowHints(val hints: List<PlacedHint>) {
                 place(visual.columnOf(row, offset), highlight, hint)
               }
               .sortedWith(
-                compareBy(
-                  { it.column },
-                  { it.hint.atLineEnd },
-                  { !it.hint.relatesToPrecedingText },
-                  { -it.hint.priority },
-                ),
+                compareBy<PlacedHint>({ it.column }, { it.hint.atLineEnd }).thenBy(
+                  InlineHint.ORDER,
+                ) {
+                  it.hint
+                },
               ),
           )
         }

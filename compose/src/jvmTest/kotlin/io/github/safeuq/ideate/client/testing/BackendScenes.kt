@@ -117,7 +117,11 @@ import com.jetbrains.rd.ide.model.GatewayHostnameDisplayKind
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HighlighterList
+import com.jetbrains.rd.ide.model.HighlighterModel
+import com.jetbrains.rd.ide.model.HintInlayHighlighterModel
 import com.jetbrains.rd.ide.model.IconModel
+import com.jetbrains.rd.ide.model.InlayPlacement
+import com.jetbrains.rd.ide.model.InlayProperties
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.LuxLayoutSource
 import com.jetbrains.rd.ide.model.LxDialog
@@ -765,20 +769,6 @@ internal fun IProtocol.addDiffMark(
   start: Int,
   end: Int,
 ) {
-  val document =
-    requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
-  val markup =
-    requireNotNull(
-      document.textControls.values
-        .single()
-        .extensions
-        .filterIsInstance<MarkupTextControlExtension>()
-        .single()
-        .markup
-        .valueOrNull as? RdMarkupModel,
-    ) {
-      "The client set no markup on $documentId's control yet: settle first"
-    }
   // The diff marks' serializers, which VcsModel registers (as for [showDiffTab]).
   solutionFor(projectId).vcsModel
   val paint = DiffPaintMode(BackgroundType.DEFAULT, BorderType.NONE)
@@ -802,8 +792,64 @@ internal fun IProtocol.addDiffMark(
       start = start,
       end = end,
     )
-  markup.highlightersAdded.fire(HighlighterList(listOf(HighlighterElement(mark, emptyList()))))
+  addHighlighter(documentId, mark)
 }
+
+private fun IProtocol.addHighlighter(documentId: RdDocumentId, highlighter: HighlighterModel) {
+  val document =
+    requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
+  val markup =
+    requireNotNull(
+      document.textControls.values
+        .single()
+        .extensions
+        .filterIsInstance<MarkupTextControlExtension>()
+        .single()
+        .markup
+        .valueOrNull as? RdMarkupModel,
+    ) {
+      "The client set no markup on $documentId's control yet: settle first"
+    }
+  markup.highlightersAdded.fire(
+    HighlighterList(listOf(HighlighterElement(highlighter, emptyList()))),
+  )
+}
+
+/** An inline hint, e.g. `e1:`, at [offset] of the document [openDocument] made `withMarkup`. */
+internal fun IProtocol.addHint(
+  documentId: RdDocumentId,
+  documentText: String,
+  id: Long,
+  offset: Int,
+  hint: String,
+  relatesToPrecedingText: Boolean,
+) =
+  addHighlighter(
+    documentId,
+    HintInlayHighlighterModel(
+      placement = InlayPlacement.INLINE,
+      relatesToPrecedingText = relatesToPrecedingText,
+      priority = 0,
+      text =
+        RichTextModel(
+          listOf(RichStringModel(hint, null, null, null, EffectStyle.None, FontStyle.Regular)),
+        ),
+      icon = null,
+      inlayProperties = InlayProperties(false, false, false, false, false, false, null),
+      layer = 0,
+      isExactRange = true,
+      documentVersion = RdDocumentVersion(0, VersionHashes.reset(documentText)),
+      isGreedyToLeft = false,
+      isGreedyToRight = false,
+      isThinErrorStripeMark = false,
+      textToHighlight = null,
+      textAttributesKey = null,
+      id = id,
+      properties = HighlighterProperties("", "", false, false, false, false),
+      start = offset,
+      end = offset,
+    ),
+  )
 
 /**
  * The backend answers the client opening [path] (e.g. "/home/demo/Main.java"), as for a tap in the

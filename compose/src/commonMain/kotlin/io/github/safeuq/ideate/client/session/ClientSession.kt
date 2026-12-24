@@ -5199,6 +5199,7 @@ class ClientSession(
         editSessions.remove(documentId)
         foldEvents.remove(documentId)
         foldStates.remove(documentId)
+        hintsPassed.remove(documentId)
         softWrapChoices.remove(documentId)
         loggedFolds.remove(documentId)
         loggedVcsMarkers.remove(documentId)
@@ -6769,6 +6770,7 @@ class ClientSession(
           val sameText = editSessions[documentId]?.text == documentTexts[documentId]
           if (!replayingEarlyPatches && edits.isNotEmpty() && !sameText) {
             shiftHighlights(documentId, edits)
+            caretsTyped(documentId, edits)
             // The backend can't be the one who edits then.
             disconnectedRequests.edited(pathOf(documentId))
           }
@@ -6854,17 +6856,56 @@ class ClientSession(
     return requestId
   }
 
+  /**
+   * By offset, how many of the hints there a caret stands behind. It keeps every place typed at
+   * since the caret was last moved: a rebase types there again.
+   *
+   * shortcut: a rebase after an edit of the backend's further up, or with text typed before the
+   * last caret move, puts a hint on its default side until the backend sends its hints again; keep
+   * the places with each pending edit if that is seen.
+   */
+  private val hintsPassed = mutableMapOf<RdDocumentId, MutableMap<Int, Int>>()
+
+  /** The view moved the selected file's carets; [EditorFile.hintsPassed] for their new places. */
+  fun hintsPassed(places: Map<Int, Int>) = onRd {
+    hintsPassed[selectedEditSession()?.documentId ?: return@onRd] = places.toMutableMap()
+  }
+
+  /** Behind the text just typed, a caret stands before every hint (`insertStringAtCaret`). */
+  private fun caretsTyped(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+    val ends =
+      edits.mapNotNullTo(mutableSetOf()) { edit ->
+        (edit.offset + edit.insertedLength).takeIf { edit.insertedLength > 0 }
+      }
+    for (caret in editSessions[documentId]?.carets.orEmpty()) if (caret.offset in ends)
+      hintsPassed.getOrPut(documentId, ::mutableMapOf)[caret.offset] = 0
+  }
+
   /** Keeps highlighter ranges in place over local edits until the backend sends fresh ones. */
   private fun shiftHighlights(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
     val highlights = documentHighlights[documentId] ?: return
+    val passed = hintsPassed[documentId].orEmpty()
+    val hintsAt =
+      highlights.values
+        .mapNotNull {
+          it.hint?.takeIf { hint -> !hint.atLineEnd && it.start in passed }?.to(it.start)
+        }
+        .groupBy({ it.second }, { it.first })
+        .mapValues { (_, hints) -> hints.sortedWith(InlineHint.ORDER) }
     for ((key, highlight) in highlights.entries.toList()) {
+      // InlayModelImpl.beforeDocumentChange: text typed at a caret pushes the hints behind the
+      // caret
+      // to the right. Any other text goes in front of a hint of the text before it only.
+      val stays =
+        highlight.hint?.let { hint ->
+          val index = hintsAt[highlight.start]?.indexOfFirst { it === hint } ?: -1
+          if (index >= 0) index < passed.getValue(highlight.start) else !hint.relatesToPrecedingText
+        } == true
       // Every edit for every highlight, e.g. 3000 x 12000: no object per step.
       var start = highlight.start
       var end = highlight.end
       for (edit in edits) {
-        // Text typed right behind a hint of the text before it does not push the hint away.
-        val stays = highlight.hint?.relatesToPrecedingText == true && start == edit.offset
-        if (stays) continue
+        if (stays && start == edit.offset) continue
         val newStart = edit.shiftedStart(start, end)
         end = edit.shiftedEnd(start, end, newStart)
         start = newStart
@@ -7120,6 +7161,10 @@ class ClientSession(
         canUndo = session?.canUndo == true,
         canRedo = session?.canRedo == true,
         annotations = resolveAnnotations(documentId, text, scheme),
+        hintsPassed =
+          hintsPassed[documentId].orEmpty().filterKeys { offset ->
+            session?.carets.orEmpty().any { it.offset == offset }
+          },
         change = session?.change,
       )
     // Debug aid: CLIENT_HIGHLIGHT_DUMP=<file> writes every highlight with its keys and covered

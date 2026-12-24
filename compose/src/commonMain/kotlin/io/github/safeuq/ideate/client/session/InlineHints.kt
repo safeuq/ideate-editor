@@ -44,6 +44,11 @@ data class InlineHint(
     return copy(text = parts.joinToString("") { it.text }, parts = parts)
   }
 
+  companion object {
+    /** Of the hints at one offset, from left to right (`INLINE_ELEMENTS_COMPARATOR`). */
+    val ORDER: Comparator<InlineHint> = compareBy({ it.relatesToPrecedingText }, { -it.priority })
+  }
+
   enum class Kind {
     /** `HintInlayHighlighterModel`, drawn by `FrontendInlayModelAdapter.createRenderer`. */
     PLAIN,
