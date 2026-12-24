@@ -2096,6 +2096,58 @@ fun EditorView(
     }
   }
 
+  /**
+   * Shows the change popup of [range] with its top at [top] (px in the view), as
+   * `FrontendVcsGutterMarkRenderer.showHintAt`: the old text from the backend (none for an added
+   * range). The caret goes to [row], one of the range's, so the backend's Rollback and Show Diff
+   * (`LineStatusActionBase`, which take the range at the caret) act on it.
+   */
+  fun showChange(range: ChangeLines, top: Float, row: Int = range.line1) {
+    hover.changePopup = ChangePopupState(range, top)
+    val offset =
+      latest.lines.starts[latest.visual.lineOfRow(row).coerceAtMost(latest.lines.count - 1)]
+    actions.moveCaret(offset, offset)
+    if (range.hasOldText) {
+      actions.changeMarkerOldContent(range.marker.id) { text ->
+        hover.changePopup = hover.changePopup?.takeIf { it.range == range }?.copy(oldText = text)
+      }
+    }
+    actions.changeMarkerActionsEnabled(
+      listOf(ChangeMarkers.ROLLBACK_ACTION, ChangeMarkers.SHOW_DIFF_ACTION),
+    ) { enabled ->
+      hover.changePopup = hover.changePopup?.takeIf { it.range == range }?.copy(enabled = enabled)
+    }
+  }
+
+  /** The view's place for [row] with `ScrollType.CENTER`; null before the first layout. */
+  fun placeWithCentered(row: Int): Pair<Int, Int>? {
+    val layout = listState.layoutInfo
+    if (layout.visibleItemsInfo.isEmpty()) return null
+    val height = layout.viewportEndOffset - layout.viewportStartOffset
+    // shortcut: the "vertical scroll offset" setting is fixed at its default 1; read editor.xml
+    // when someone changes it.
+    return latest.mapper.scrollPosition(centerScrollY(row, height, latest.mapper, scrollOffset = 1))
+  }
+
+  /**
+   * Next / Previous Change, from the keys, the main menu and the popup's arrows, as JetBrains
+   * Client's `FrontendShowChangeMarkerAction`: the caret goes to [range]'s last line, which scrolls
+   * there (`LineStatusMarkerRendererWithPopup.moveToRange`), then the popup shows under it.
+   */
+  fun showChangeAt(range: ChangeLines) {
+    val row = if (range.isEmpty) range.line2 else range.line2 - 1
+    val (item, offset) = placeWithCentered(row) ?: return
+    stickyScroll.launch {
+      listState.scrollToItem(item, offset)
+      val scrolled =
+        latest.mapper.scrollY(
+          listState.firstVisibleItemIndex,
+          listState.firstVisibleItemScrollOffset,
+        )
+      showChange(range, (latest.mapper.visualLineToYRange(row)[1] - scrolled).toFloat(), row)
+    }
+  }
+
   fun performEditorAction(actionId: String): Boolean {
     val repeatedClone = memory.lastAction.id in CLONE_CARET_ACTIONS
     val repeatedSelect = memory.lastAction.id in CaretActions.SELECT_ACTIONS
@@ -2240,14 +2292,8 @@ fun EditorView(
     // Scroll to Center (ScrollToCenterAction.java:32, ScrollPositionCalculatorImpl :120-147 and
     // :186-188, in HomeKey.kt): the caret's row lands mid-view, clamped to the content.
     fun scrollToCenter() {
-      val layout = listState.layoutInfo
       // No laid-out row yet means no row height; the key does nothing until the list is measured.
-      if (layout.visibleItemsInfo.isEmpty()) return
-      val height = layout.viewportEndOffset - layout.viewportStartOffset
-      // shortcut: the "vertical scroll offset" setting is fixed at its default 1; read editor.xml
-      // when someone changes it.
-      val (item, offset) =
-        mapper.scrollPosition(centerScrollY(row, height, mapper, scrollOffset = 1))
+      val (item, offset) = placeWithCentered(row) ?: return
       stickyScroll.launch { listState.scrollToItem(item, offset) }
     }
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
@@ -2396,6 +2442,9 @@ fun EditorView(
       "EditorIncreaseFontSizeGlobal" -> changeEditorFontSize(fontFor(isConsole).size + 1)
       "EditorDecreaseFontSizeGlobal" -> changeEditorFontSize(fontFor(isConsole).size - 1)
       "EditorResetFontSizeGlobal" -> resetEditorFontSize()
+      "VcsShowNextChangeMarker" -> ChangeMarkers.next(latest.changeRanges, row)?.let(::showChangeAt)
+      "VcsShowPrevChangeMarker" ->
+        ChangeMarkers.previous(latest.changeRanges, row)?.let(::showChangeAt)
       "EditorAddCaretPerSelectedLine",
       "SelectNextOccurrence",
       "UnselectPreviousOccurrence",
@@ -2651,39 +2700,6 @@ fun EditorView(
     // The ranges are in visual rows (VisualLines.rowRange).
     val y = latest.mapper.scrollY(first.index, -first.offset) + position.y
     return ChangeMarkers.at(latest.changeRanges, y, latest.mapper)
-  }
-
-  /**
-   * Shows the change popup of [range] with its top at [top] (px in the view), as
-   * `FrontendVcsGutterMarkRenderer.showHintAt`: the old text from the backend (none for an added
-   * range). The caret goes to the range's first line, so the backend's Rollback and Show Diff
-   * (`LineStatusActionBase`, which take the range at the caret) act on it.
-   */
-  fun showChange(range: ChangeLines, top: Float) {
-    hover.changePopup = ChangePopupState(range, top)
-    val offset =
-      latest.lines.starts[latest.visual.lineOfRow(range.line1).coerceAtMost(latest.lines.count - 1)]
-    actions.moveCaret(offset, offset)
-    if (range.hasOldText) {
-      actions.changeMarkerOldContent(range.marker.id) { text ->
-        hover.changePopup = hover.changePopup?.takeIf { it.range == range }?.copy(oldText = text)
-      }
-    }
-    actions.changeMarkerActionsEnabled(
-      listOf(ChangeMarkers.ROLLBACK_ACTION, ChangeMarkers.SHOW_DIFF_ACTION),
-    ) { enabled ->
-      hover.changePopup = hover.changePopup?.takeIf { it.range == range }?.copy(enabled = enabled)
-    }
-  }
-
-  /** Previous / Next in the popup: the popup moves to that change, under its first line. */
-  fun showChangeAt(range: ChangeLines) {
-    val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return
-    val top =
-      (latest.mapper.visualLineToYRange(range.line1)[1] -
-          latest.mapper.scrollY(first.index, -first.offset))
-        .toFloat()
-    showChange(range, top)
   }
 
   fun rightClickAt(position: Offset): GutterIcons.RightClick =

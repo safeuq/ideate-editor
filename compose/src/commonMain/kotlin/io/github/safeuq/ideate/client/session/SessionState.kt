@@ -797,6 +797,10 @@ data class SessionState(
   val selectedTextFile: String?
     get() = selectedEditor?.takeIf { terminalIdOf(it) == null && it !in diffs }
 
+  /** The file of [selectedTextFile]. */
+  val shownTextFile: EditorFile?
+    get() = selectedTextFile?.let { path -> editors.firstOrNull { it.path == path } }
+
   /** The selected debug session, while it is paused and the backend can be asked. */
   val pausedTab: DebugTab?
     get() = debug.selectedTab?.takeIf { it.paused && !disconnected }

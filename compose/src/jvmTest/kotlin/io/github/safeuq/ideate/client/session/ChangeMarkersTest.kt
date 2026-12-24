@@ -96,6 +96,42 @@ class ChangeMarkersTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/760
+   *
+   * The menu rows of Next and Previous Change are on exactly when the action finds a change, on
+   * every line and with every kind of change.
+   */
+  @Test
+  fun theMenuRowsAreOnWhenThereIsAChangeToGoTo() {
+    val text = "123456789\n".repeat(10)
+    val markers =
+      listOf(
+        ChangeMarker(1, 20, 39, ChangeMarkers.MODIFIED),
+        ChangeMarker(2, 60, 60, ChangeMarkers.DELETED),
+        ChangeMarker(3, 80, 89, ChangeMarkers.INSERTED),
+      )
+    val ranges = markers.map { ChangeMarkers.lines(it, lineOf) }
+    fun on(caret: Int, vararg changes: ChangeMarker): List<String?> {
+      val file =
+        EditorFile("/a.txt", text, emptyList(), emptyList(), changeMarkers = changes.toList())
+          .copy(caret = caret)
+      val state = SessionState(editors = listOf(file), selectedEditor = "/a.txt")
+      return listOf("VcsShowNextChangeMarker", "VcsShowPrevChangeMarker").filter {
+        MainMenuClientItems.isOn(it, state)
+      }
+    }
+    for (line in 0..9) for (column in listOf(0, 5, 9)) {
+      val expected =
+        listOfNotNull(
+          "VcsShowNextChangeMarker".takeIf { ChangeMarkers.next(ranges, line) != null },
+          "VcsShowPrevChangeMarker".takeIf { ChangeMarkers.previous(ranges, line) != null },
+        )
+      assertEquals(expected, on(line * 10 + column, *markers.toTypedArray()), "$line:$column")
+    }
+    assertEquals(emptyList(), on(45), "a file without changes")
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/321
    *
    * Popup shows the old lines.

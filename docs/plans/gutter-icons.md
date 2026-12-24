@@ -698,3 +698,20 @@ Limits:
 - An inter-line breakpoint whose line was deleted stays on that line without asking the backend (`canPutAt`).
 - When a connection is replaced between an edit's confirmation and the answer to `setLine`, that move is lost.
   JetBrains Client has no handling for this either.
+
+## Addendum (2026-12-24, 23:07 IST): Next Change and Previous Change (issue 760)
+
+`VcsShowNextChangeMarker` (⌃⌥⇧↓) and `VcsShowPrevChangeMarker` (⌃⌥⇧↑) work from the keys, the main menu (Navigate | Navigate
+in File) and Find Action. The popup's two arrows run the same code (`showChangeAt` in EditorView.kt), so they scroll now, too.
+
+JetBrains Client's flow, from the bytecode of `FrontendShowChangeMarkerAction` in `intellij.platform.vcs.frontend.split.jar`:
+
+| Step | JetBrains Client | Example: caret on line 1, lines 51 to 53 changed |
+|---|---|---|
+| find | the first range that ends after the caret's line and doesn't contain it | lines 51 to 53 |
+| move | `LineStatusMarkerRendererWithPopup.moveToRange`: the start of the range's last line; for a deletion, the line after it | caret to 53:1 |
+| scroll | `ScrollType.CENTER`, which puts the line a third of the way down | line 53 at 100 of 300 px |
+| popup | `showHintAt` without a mouse position, once the scrolling has ended | under line 53 |
+
+The two menu rows are grey when there is no change in that direction (`On.NEXT_CHANGE`, `On.PREVIOUS_CHANGE`). A click on a
+marker is as before: the caret goes to the range's first line and nothing scrolls.

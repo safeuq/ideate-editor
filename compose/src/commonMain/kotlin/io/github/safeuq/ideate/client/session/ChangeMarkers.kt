@@ -136,6 +136,23 @@ object ChangeMarkers {
     ranges.sortedBy { it.line1 }.lastOrNull { line > it.line1 && !it.selectedBy(line) }
 
   /**
+   * Whether [next] finds one from the caret's line. By offsets, because the main menu asks at every
+   * change of the state and the lines would have to be counted for it.
+   */
+  fun hasNext(file: EditorFile): Boolean {
+    if (file.changeMarkers.isEmpty()) return false
+    val lineEnd = file.text.indexOf('\n', file.caret)
+    return lineEnd >= 0 && file.changeMarkers.any { it.start > lineEnd }
+  }
+
+  /** Whether [previous] finds one from the caret's line, as [hasNext]. */
+  fun hasPrevious(file: EditorFile): Boolean {
+    if (file.changeMarkers.isEmpty() || file.caret == 0) return false
+    val lineStart = file.text.lastIndexOf('\n', file.caret - 1) + 1
+    return file.changeMarkers.any { (if (it.type == DELETED) it.start else it.end) < lineStart }
+  }
+
+  /**
    * The popup's editor rows: the old text's lines (the backend's answer ends with the last line's
    * newline); none for an added range, whose popup is the toolbar alone.
    */

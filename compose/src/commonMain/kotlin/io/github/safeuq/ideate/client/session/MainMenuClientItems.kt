@@ -43,6 +43,8 @@ internal object MainMenuClientItems {
     FILE({ it.selectedEditor != null }),
     /** A text editor is selected. */
     EDITOR({ it.selectedTextFile != null }),
+    NEXT_CHANGE({ state -> state.shownTextFile?.let(ChangeMarkers::hasNext) == true }),
+    PREVIOUS_CHANGE({ state -> state.shownTextFile?.let(ChangeMarkers::hasPrevious) == true }),
     /** The selected debug session is paused, as [ClientSession.debugAction] asks. */
     PAUSED({ it.pausedTab != null }),
     STEP_OVER({ it.pausedTab?.canStepOver == true }),
@@ -485,6 +487,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Custom Folding…",
         "VcsShowNextChangeMarker",
+        On.NEXT_CHANGE,
       ),
       Row(
         "Navigate",
@@ -493,6 +496,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Next Change",
         "VcsShowPrevChangeMarker",
+        On.PREVIOUS_CHANGE,
       ),
       Row("Navigate", "", "Select In…", Kind.ITEM, "Navigate in File", "SelectIn", On.EDITOR),
       Row("Navigate", "", "Jump to Navigation Bar", Kind.ITEM, "Select In…", "ShowNavBar"),
