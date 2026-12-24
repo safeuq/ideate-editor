@@ -102,7 +102,13 @@ internal val DebuggerEvaluatorApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi
           RemoteKind.Data(
             JsonWithFlowsSerializer(
               // A `Deferred` is on the wire what a stream with one element is.
-              setOf("presentation", "fullValueEvaluator", "canBeModified", "descriptor"),
+              setOf(
+                "presentation",
+                "fullValueEvaluator",
+                "canBeModified",
+                "descriptor",
+                "canNavigateToTypeSource",
+              ),
             ),
           ),
           nullable = false,
@@ -147,7 +153,7 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         RemoteKind.Flow(
           RemoteKind.Data(
             JsonWithFlowsSerializer(
-              setOf("textProvider", "canBeModified", "descriptor"),
+              setOf("textProvider", "canBeModified", "descriptor", "canNavigateToTypeSource"),
               signalKeys = setOf("addNextChildren"),
             ),
           ),
@@ -192,6 +198,21 @@ internal val DebuggerValueModifierApiDescriptor: RemoteApiDescriptor<DebuggerJso
     ),
   )
 
+/**
+ * IntelliJ's `XDebuggerNavigationApi`: the backend itself opens the place, as for a click there.
+ */
+internal val DebuggerNavigationApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "$DEBUGGER_RPC_PACKAGE.XDebuggerNavigationApi",
+    listOf("navigateToXValue", "navigateToXValueType").associate {
+      signature(
+        it,
+        RemoteKind.Deferred(RemoteKind.Data(Boolean.serializer()), nullable = false),
+        "xValueId" to debuggerJson,
+      )
+    },
+  )
+
 /** IntelliJ's `XDebugSessionTabApi`: when to show a session's tab, and when it paused. */
 internal val DebugSessionTabApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -229,4 +250,5 @@ internal class DebugApis(
   val process: DebuggerJsonApi,
   val evaluator: DebuggerJsonApi,
   val modifier: DebuggerJsonApi,
+  val navigation: DebuggerJsonApi,
 )

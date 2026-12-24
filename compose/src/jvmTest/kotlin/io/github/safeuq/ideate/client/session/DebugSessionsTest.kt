@@ -141,6 +141,11 @@ class DebugSessionsTest {
             if (method == "initialValueEditorText") "7"
             else CompletableDeferred<JsonElement>().also { valueAnswers += it }
           },
+        navigation =
+          DebuggerJsonApi { method, args ->
+            calls += "navigation.$method ${args.joinToString(" ")}"
+            CompletableDeferred(true)
+          },
       ),
       JsonNull,
       scope,
@@ -227,9 +232,12 @@ class DebugSessionsTest {
     vararg values: Pair<Int, String>,
     last: Boolean = true,
     modifiable: Boolean = false,
+    source: Boolean = false,
+    typeSource: Boolean = false,
   ) {
     val dtos = values.joinToString { (id, _) ->
-      """{"id":{"uid":$id},"name":null,"canBeModified":"modifiable"}"""
+      """{"id":{"uid":$id},"name":null,"canBeModified":"modifiable",
+        "canNavigateToSource":$source,"canNavigateToTypeSource":"typeSource"}"""
     }
     children
       .getValue(container)
@@ -239,6 +247,7 @@ class DebugSessionsTest {
             "names":[${values.joinToString { "\"${it.second}\"" }}],"children":[$dtos],
             "topGroups":[],"bottomGroups":[],"topValues":[]}""",
           "modifiable" to flowOf(message("$modifiable")),
+          "typeSource" to flowOf(message("$typeSource")),
         ),
       )
   }
@@ -1223,6 +1232,35 @@ class DebugSessionsTest {
     loadX(42, 43, "8")
     assertEquals(listOf("point = Point", "x = 8"), shown())
     loading.cancel()
+  }
+
+  /**
+   * The Variables view had no Jump To Source and Jump To Type Source. The backend opens the place;
+   * a value without one isn't asked about.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/532
+   */
+  @Test
+  fun aValuesSourceOpens() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "total", source = true, last = false)
+    addValues(20, 33 to "name", typeSource = true)
+    fun asked() = calls.filter { it.startsWith("navigation.") }
+    debug.jumpToSource(tab().id, row("total").id, type = true)
+    debug.jumpToSource(tab().id, row("name").id, type = false)
+    assertEquals(emptyList(), asked())
+    debug.jumpToSource(tab().id, row("total").id, type = false)
+    debug.jumpToSource(tab().id, row("name").id, type = true)
+    assertEquals(
+      listOf(
+        """navigation.navigateToXValue {"uid":32}""",
+        """navigation.navigateToXValueType {"uid":33}""",
+      ),
+      asked(),
+    )
   }
 
   /**

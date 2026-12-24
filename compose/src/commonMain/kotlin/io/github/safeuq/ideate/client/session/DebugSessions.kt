@@ -962,8 +962,28 @@ internal class DebugSessions(
         log("Debug: $key of a value is unknown, ${failure::class.simpleName}")
       }
     }
+    if (dto["canNavigateToSource"]?.jsonPrimitive?.boolean == true)
+      change { variables -> variables.with(dto.getValue("id")) { it.copy(hasSource = true) } }
+    ask("canNavigateToTypeSource") { copy(hasTypeSource = it.jsonPrimitive.boolean) }
     ask("canBeModified") { copy(canBeModified = it.jsonPrimitive.boolean) }
     ask("descriptor") { copy(kind = it.jsonObject.getValue("kind").jsonPrimitive.content) }
+  }
+
+  /**
+   * `XJumpToSourceAction`, and `XJumpToTypeSourceAction` with [type]: the backend opens the file.
+   */
+  fun jumpToSource(id: String, row: Int, type: Boolean) {
+    val value = variablesIn(id, null)?.rows?.get(row) ?: return
+    if (!(if (type) value.hasTypeSource else value.hasSource)) return
+    launch {
+      try {
+        val method = if (type) "navigateToXValueType" else "navigateToXValue"
+        (apis.navigation.call(method, value.valueId) as Deferred<*>).await()
+      } catch (failure: Exception) {
+        currentCoroutineContext().ensureActive()
+        log("Debug: a value's source didn't open, ${failure::class.simpleName}")
+      }
+    }
   }
 
   private fun onVariables(id: String, change: (DebugVariables) -> DebugVariables) {

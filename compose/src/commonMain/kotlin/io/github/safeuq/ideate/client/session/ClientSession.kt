@@ -1238,6 +1238,10 @@ class ClientSession(
     debugSessions?.editValue(id, row, tree)
   }
 
+  fun jumpToDebugSource(id: String, row: Int, type: Boolean) = onRd {
+    debugSessions?.jumpToSource(id, row, type)
+  }
+
   fun setDebugText(id: String, tree: ValueTree, text: String) = onRd {
     debugSessions?.setText(id, tree, text)
   }

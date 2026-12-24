@@ -693,3 +693,25 @@ A watch keeps F2 for its own expression, and its menu has no "Set Value…", as 
 The field's text comes from the backend a little after the field, so it is selected the way a file's saved caret is put
 back (`caretsToRestore`). Still open in issue 532: Set Value in the two popups of a value in the editor, and Jump To
 Source and Jump To Type Source.
+
+## Addendum 2026-12-24 19:09 IST: Set Value in a value's popup, Jump To Source (issue 532)
+
+Both popups have the bar of `XDebuggerPopupPanel` now, 27 high, also when it has no link:
+
+| Popup | Links | While editing |
+|---|---|---|
+| Text (`XDebuggerTextPopup`) | Show as object, Set value (F2) | Set (Ctrl+Enter), Cancel (Escape) |
+| Tree (`XDebuggerTreePopup`) | Set value (F2), when the selected row can be changed | Set (Enter), Cancel (Escape) |
+
+- The tree's field is the one of the Variables view (`RowField`). The methods of `DebugSessions` take the popup's
+  `ValueTree` for a row in it.
+- A text goes to the program as a string literal (`javaStringLiteral`): typed `a "b"`, sent `"a \"b\""`. Only
+  Java's debugger takes one, so other kinds (`XDescriptor.kind` not "JavaValue") have no "Set value" there.
+- After a value is set the popup asks for its value again and opens the rows that were open.
+
+"Jump To Source" and "Jump To Type Source" in the Variables view's menu call `navigateToXValue` and
+`navigateToXValueType` of `XDebuggerNavigationApi`. The backend opens the file, as for a click there; the client gets no
+position. Keys: F4, on a Mac also ⌘↓, and Shift+F4.
+
+Not there yet: the menu for a right click in the popup's tree, "Create Renderer" (issue 701) and "Add as Inline Watch"
+(issue 582) in its bar.

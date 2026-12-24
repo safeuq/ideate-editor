@@ -339,6 +339,12 @@ private fun VariablesView(
               selected?.canBeModified == true && event.key == Key.F2 && !event.hasModifiers() -> {
                 { session.editDebugValue(tab.id, selected.id) }
               }
+              selected?.hasSource == true && event.isEditSource() -> {
+                { session.jumpToDebugSource(tab.id, selected.id, type = false) }
+              }
+              selected?.hasTypeSource == true && event.isTypeSource() -> {
+                { session.jumpToDebugSource(tab.id, selected.id, type = true) }
+              }
               row == null -> null
               event.isDelete() -> {
                 { session.removeWatch(tab.id, row) }
@@ -388,6 +394,21 @@ private fun VariablesView(
             scope.launch {
               session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
             }
+          },
+          MenuSeparator,
+          MenuItem(
+            IdeateBundle.message("debug.jump.to.source"),
+            shortcut = shortcut("⌘↓", "F4"),
+            enabled = shown?.rows?.get(menuRow)?.hasSource == true,
+          ) {
+            session.jumpToDebugSource(tab.id, menuRow, type = false)
+          },
+          MenuItem(
+            IdeateBundle.message("debug.jump.to.type.source"),
+            shortcut = shortcut("⇧F4", "Shift+F4"),
+            enabled = shown?.rows?.get(menuRow)?.hasTypeSource == true,
+          ) {
+            session.jumpToDebugSource(tab.id, menuRow, type = true)
           },
         )
       },
@@ -931,3 +952,11 @@ internal fun debugToolbar(
     ),
   )
 }
+
+/** `EditSource`'s keys: F4, and on a Mac also ⌘↓. */
+private fun KeyEvent.isEditSource() =
+  key == Key.F4 && !hasModifiers() ||
+    IS_MAC && key == Key.DirectionDown && isMetaPressed && !isShiftPressed && !isAltPressed
+
+private fun KeyEvent.isTypeSource() =
+  key == Key.F4 && isShiftPressed && !isMetaPressed && !isCtrlPressed && !isAltPressed

@@ -177,7 +177,7 @@ private fun ValueTextView(
   val bar =
     edited?.let { field ->
       listOf(
-        BarLink(IdeateBundle.message("debug.set.text"), if (IS_MAC) "⌃⏎" else "Ctrl+Enter") {
+        BarLink(IdeateBundle.message("debug.set.text"), shortcut("⌃⏎", "Ctrl+Enter")) {
           edited = null
           set = FullText(field.text)
           setText(field.text)
@@ -336,7 +336,7 @@ private fun ValueTreeView(
     when {
       editing != null ->
         listOf(
-          BarLink(IdeateBundle.message("debug.set.text"), if (IS_MAC) "⏎" else "Enter") {
+          BarLink(IdeateBundle.message("debug.set.text"), shortcut("⏎", "Enter")) {
             changes.finish(editing)
             focus.requestFocus()
           },
@@ -417,7 +417,7 @@ private fun largestOf(size: Dp): Dp {
 
 private val BAR_HEIGHT = 27.dp
 
-private val ESCAPE = if (IS_MAC) "⎋" else "Escape"
+private val ESCAPE = shortcut("⎋", "Escape")
 
 /** The lines, and characters of one, that a popup of 650 × 400 can show at the smallest font. */
 private const val MOST_LINES = 60

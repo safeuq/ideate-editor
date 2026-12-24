@@ -87,6 +87,10 @@ data class DebugValue(
   val canBeModified: Boolean = false,
   /** `XDescriptor.kind`: the debugger it comes from, e.g. "JavaValue", also for Kotlin. */
   val kind: String? = null,
+  /** `XValueDto.canNavigateToSource`: Jump To Source opens where it is declared. */
+  val hasSource: Boolean = false,
+  /** `XValueDto.canNavigateToTypeSource`: Jump To Type Source opens its class. */
+  val hasTypeSource: Boolean = false,
 ) {
   val isWatch: Boolean
     get() = place == Place.WATCH

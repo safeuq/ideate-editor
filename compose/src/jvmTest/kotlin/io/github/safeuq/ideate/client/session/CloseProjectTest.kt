@@ -561,6 +561,7 @@ class CloseProjectTest {
           process = DebuggerJsonApi { method, args -> processCalls += "$method ${args.last()}" },
           evaluator = none,
           modifier = none,
+          navigation = none,
         ),
         JsonNull,
         scope,
