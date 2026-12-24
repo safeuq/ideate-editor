@@ -470,6 +470,7 @@ fun ClientScreen(
       // pointer events: the real mouse or touch screen, and also the agent MCP's injected clicks
       // and moves, so in an agent-driven run "at the mouse" is the agent's last point, on purpose.
       .trackPointer(session::pointerAt)
+      .runsMouseShortcuts { rootKeys.takeIf { state.luxDialogs.all { it.popup } } }
       .pointerInput(Unit) {
         awaitPointerEventScope {
           while (true) {

@@ -25,7 +25,9 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ViewConfiguration
+import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.MouseStroke
 
@@ -109,6 +111,42 @@ internal fun Modifier.recordsMouseStrokes(
           else -> continue
         }
         event.changes.forEach { it.consume() }
+      }
+    }
+  }
+}
+
+/**
+ * `IdeMouseEventDispatcher.dispatchMouseEvent` for the window: a side button's press and a click of
+ * the middle button run their actions wherever no view below took them. [context] is null while
+ * nothing may run, e.g. under a dialog.
+ *
+ * shortcut: the left and right buttons run theirs in the editor only, as rows and buttons act on
+ * them without consuming them; add them once those do.
+ */
+internal fun Modifier.runsMouseShortcuts(context: () -> KeyContext?): Modifier = composed {
+  val currentContext by rememberUpdatedState(context)
+  pointerInput(Unit) {
+    val presses = MousePresses()
+    var isTaken = false
+    awaitPointerEventScope {
+      while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.first()
+        val stroke =
+          when (event.type) {
+            PointerEventType.Press -> {
+              isTaken = change.isConsumed
+              presses.pressed(event, viewConfiguration)?.takeIf { it.button > 3 }
+            }
+            PointerEventType.Release ->
+              presses.stroke?.takeIf {
+                it.button == 2 && presses.isClick(change.position, viewConfiguration)
+              }
+            else -> null
+          }
+        if (stroke == null || isTaken || change.isConsumed) continue
+        currentContext()?.let { KeymapDispatcher.dispatch(stroke, it) }
       }
     }
   }

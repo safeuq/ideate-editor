@@ -3546,7 +3546,8 @@ fun EditorView(
                         (press.mousePresses.stroke?.button ?: 1) in 2..3 &&
                         press.mousePresses.isClick(change.position, viewConfiguration)
                     ) {
-                      runMouseShortcut(change.position)
+                      // Else the window runs it a second time (`runsMouseShortcuts`).
+                      if (runMouseShortcut(change.position)) change.consume()
                     }
                     if (event.type == PointerEventType.Press) {
                       val stroke = press.mousePresses.pressed(event, viewConfiguration)

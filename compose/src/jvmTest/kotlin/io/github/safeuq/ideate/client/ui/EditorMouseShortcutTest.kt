@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -50,6 +51,15 @@ class EditorMouseShortcutTest {
   private val ran = mutableListOf<String>()
   private val carets = mutableListOf<Pair<Int, Int?>>()
   private var enabled = true
+  private val ranByWindow = mutableListOf<String>()
+  private val windowKeys =
+    object : KeyContext {
+      override val editableText = false
+
+      override fun perform(actionId: String) = ranByWindow.add(actionId)
+
+      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+    }
   private var caretAction: ((String, Int?, Boolean) -> Unit)? = null
 
   @AfterTest
@@ -91,7 +101,9 @@ class EditorMouseShortcutTest {
       200,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          EditorView(file, scheme, actions, Modifier.size(300.dp, 200.dp).testTag("editor"))
+          Box(Modifier.runsMouseShortcuts { windowKeys }) {
+            EditorView(file, scheme, actions, Modifier.size(300.dp, 200.dp).testTag("editor"))
+          }
         }
       },
     ) {
@@ -128,6 +140,20 @@ class EditorMouseShortcutTest {
       assertEquals(1, carets.size)
       click(listOf(Key.CtrlLeft), button = MouseButton.Tertiary)
       assertEquals(listOf("GotoDeclaration", "QuickJavaDoc"), ran)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/593
+   *
+   * The window runs what no view took: the editor's own clicks aren't among them.
+   */
+  @Test
+  fun `the window does not run the editor's click again`() =
+    showEditor("QuickJavaDoc" to "button2", "Back" to "button4") {
+      click(button = MouseButton.Tertiary)
+      click(button = MouseButton(3))
+      assertEquals(listOf("QuickJavaDoc", "Back"), ran)
+      assertEquals(emptyList(), ranByWindow)
     }
 
   /**

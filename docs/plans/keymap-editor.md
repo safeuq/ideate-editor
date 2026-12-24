@@ -497,3 +497,19 @@ Ideate lists some of JetBrains Client's actions that it can't run (`FRONTEND_ONL
 Under Editor Actions 30 rows showed their id, e.g. `EditorPageDown`. The backend names these actions as members of the group but doesn't register them, because JetBrains Client runs them itself, so no text comes with them. Their texts are now in `IdeateBundle` with the keys of `ActionsBundle` (`action.EditorPageDown.text=Page Down`), and the tree looks there before it shows an id. The menus leave such actions out, as before (e.g. Column Selection Mode in Edit, the font size ones in View).
 
 Seen on a phone held upright: the page has the whole width there (`#537`), so "Reload All from Disk" stands whole beside Ctrl Alt Y.
+
+## Addendum (2026-12-25, 00:05 IST): mouse shortcuts outside the editor (issue `#593`)
+
+`IdeMouseEventDispatcher` sees each mouse event before the components do. `Modifier.runsMouseShortcuts` (`MousePresses.kt`)
+sits at the window's root and sees each event after the views, so a view that uses one keeps it.
+
+| Button | Runs | In the window |
+|---|---|---|
+| 4 and 5 (Back, Forward) | when pressed | everywhere, e.g. over the Project view |
+| 2 (middle) | when let go, if the mouse didn't move | everywhere a view hasn't used it |
+| 1 and 3 (left, right) | | in the editor's text only, as before |
+
+- Under a blocking dialog nothing runs. IntelliJ still runs the few actions that allow it (`isEnabledInModalContext`).
+- The pads of the Keymap page and of the mouse shortcut dialog record a button and run nothing (`MouseShortcutPanel`).
+- Not yet: the left and right buttons elsewhere, as rows and buttons act on them without consuming them, and force touch,
+  for which Compose has no event.
