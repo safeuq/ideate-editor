@@ -125,6 +125,7 @@ class FramedPopupTest {
       assertEquals(home, popup.location, "an unpinned popup moved")
 
       drag(popup, 196, 146, 50, 30)
+      waitUntil { popup.width == 250 && sizes.lastOrNull()?.width == 250.dp }
       assertEquals(Rectangle(home, Dimension(250, 180)), popup.bounds)
       assertEquals(DpSize(250.dp, 180.dp), sizes.last())
 
@@ -132,9 +133,11 @@ class FramedPopupTest {
       Thread.sleep(300)
       assertEquals(home, popup.location, "pinning moved the popup")
       drag(popup, 100, 20, 60, 40)
+      waitUntil { popup.x == home.x + 60 }
       assertEquals(Point(home.x + 60, home.y + 40), popup.location, "moved by the title")
       drag(popup, 3, 100, -20, 0)
-      Thread.sleep(300)
+      // The drag's last step can come late on a busy machine (issue 688).
+      waitUntil { popup.width == 270 }
       assertEquals(Rectangle(home.x + 40, home.y + 40, 270, 180), popup.bounds, "from the left")
       loseFocus(popup, frame)
       assertTrue(open.value, "a pinned popup closed with the focus")
