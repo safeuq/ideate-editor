@@ -17,7 +17,6 @@ import com.jetbrains.codeWithMe.model.RdToolWindowFocusLocation
 import com.jetbrains.codeWithMe.model.SyntaxHighlighterModel
 import com.jetbrains.codeWithMe.model.UserPermissionModel
 import com.jetbrains.codeWithMe.model.VfsModel
-import com.jetbrains.codeWithMe.model.codeWithMeConnectionExtModel
 import com.jetbrains.codeWithMe.model.codeWithMeDiagnosticsModel
 import com.jetbrains.codeWithMe.model.codeWithMeExternalSystemNotificationModel
 import com.jetbrains.codeWithMe.model.codeWithMeRunConfigurationsModel
@@ -2629,9 +2628,10 @@ class ClientSession(
   /**
    * File | Close Project, Search Everywhere's Close Project and a project tab's close button:
    * JetBrains Client's `ThinClientCloseProject` (docs/plans/close-project.md). With another project
-   * open, the project closes and the backend is told as `DisconnectOnProjectClosingListener` does
-   * (`CodeWithMeConnectionExtModel.closeProject`); the backend then removes its solution, which
-   * closes the tab. The last project: [showWelcomeScreenOrExit].
+   * open, the backend's own Close Project action runs: it asks about each program that still runs
+   * and then removes the project's solution, which closes the tab. The client's signal
+   * (`CodeWithMeConnectionExtModel.closeProject`) closes without asking (D70). The last project:
+   * [showWelcomeScreenOrExit].
    *
    * A debugged program that still runs in it is ended or left first, one after another, as
    * `BaseContentCloseListener.canClose(project)` does ([SessionState.projectClosing]).
@@ -2669,8 +2669,13 @@ class ClientSession(
       return
     }
     log("Close project $hostPath")
-    val protocol = luxProtocol ?: return
-    protocol.codeWithMeConnectionExtModel.closeProject.fire(closing.projectId)
+    actionMenus?.runAction(
+      CLOSE_PROJECT,
+      MAIN_MENU,
+      ActionTimestampSetModel(listOf(ProjectTimestampModel(closing.projectId))),
+      // Not closed some other way then: a program could still run in it.
+      disabled = { log("$hostPath stays open: the backend didn't take $CLOSE_PROJECT") },
+    )
   }
 
   /** The answer to [question]; null is Cancel and keeps the project. */

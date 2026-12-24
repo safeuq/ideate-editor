@@ -145,6 +145,7 @@ import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
 import com.jetbrains.rd.ide.model.PatchEngineTextControlModel
 import com.jetbrains.rd.ide.model.PresentationModel
+import com.jetbrains.rd.ide.model.ProjectTimestampModel
 import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
@@ -1133,16 +1134,31 @@ internal fun IProtocol.answerToolbarGroups(
 }
 
 /**
- * The backend closes a project when the client says so
- * (`CodeWithMeConnectionExtModel.closeProject`, as `DisconnectOnProjectClosingListener` sends it):
- * each id goes to [closed] and its solution is removed, as the backend disposes the project.
+ * The backend's Close Project action (`CloseProject`, needs [recordActionCalls] for its `update`):
+ * the project's id goes to [closed] and its solution is removed, as the backend disposes the
+ * project. While [cancelled] says so, the user answers Cancel to the question about a running
+ * program, and the project stays. The client's own signal
+ * (`CodeWithMeConnectionExtModel.closeProject`) would close it without that question: it fails the
+ * test.
  */
-internal fun IProtocol.closeProjectsWhenAsked(closed: MutableList<RdProjectId>) {
-  codeWithMeConnectionExtModel.closeProject.advise(lifetime) { projectId ->
-    closed += projectId
-    solutionModel.solutions.entries
-      .filter { it.value.projectId == projectId }
-      .forEach { solutionModel.solutions.remove(it.key) }
+internal fun IProtocol.closeProjectsWhenAsked(
+  closed: MutableList<RdProjectId>,
+  cancelled: () -> Boolean = { false },
+) {
+  codeWithMeConnectionExtModel.closeProject.advise(lifetime) { error("Closed without a question") }
+  documentsOperationModel.requestResponseModel.requestsWithTime.advise(lifetime) { requests ->
+    requests.requests
+      .map { it.request }
+      .filterIsInstance<RdCallActionRequest>()
+      .filter { it.actionId == "CloseProject" && !cancelled() }
+      .flatMap { it.timestampSetModel.models }
+      .filterIsInstance<ProjectTimestampModel>()
+      .forEach { project ->
+        closed += project.projectId
+        solutionModel.solutions.entries
+          .filter { it.value.projectId == project.projectId }
+          .forEach { solutionModel.solutions.remove(it.key) }
+      }
   }
 }
 

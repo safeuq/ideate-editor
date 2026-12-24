@@ -239,3 +239,23 @@ a `FlowRow` now: one row where it fits, as IntelliJ, otherwise the last buttons 
 `ExitQuestionDialogTest.aPhoneShowsAllThreeButtons`.
 
 Not checked: Back under desktop windowing, a phone held sideways, a terminal that runs something on the phone.
+
+## Addendum 2026-12-24, 17:22 IST: a running program is asked about before its project closes (issue 543)
+
+Checked with JetBrains Client 263.7307.200, two projects open, the endless Shell Script `Forever` started with Run in one of them: closing that project asked nothing, the project was gone and `Forever` ran on, where nobody could see or stop it. The client fires `codeWithMeConnectionExtModel.closeProject`, and the backend closes the project without its listeners' questions.
+
+Ideate now runs the backend's `CloseProject` action for that project instead (`ClientSession.closeProjectNow`, D70 in `docs/deviations.md`). The backend then asks as IntelliJ does (`BaseContentCloseListener.canClose`, `TerminateRemoteProcessDialog`).
+
+| Program in the project | Who asks | Checked live |
+|---|---|---|
+| started with Run | the backend, "Process 'Forever' Is Running" | Cancel: project, tab and program stay. Terminate: the program ends, the project closes. Also for a project that isn't shown |
+| started with Debug | Ideate (`SessionState.projectClosing`, issue 533) | the backend doesn't ask: with Ideate's question switched off, the project closed and the debugged `Loop` ran on |
+| `Loop` in Debug, `Forever` and `Forever2` with Run | first Ideate about `Loop`, then the backend about the other two, one after the other | each program was asked about once |
+
+- Each program is ended when its question is answered, as in IntelliJ. Cancel at a later question keeps the project, but the programs already ended stay ended.
+- If the backend doesn't take the action, the project stays open and the log says so. There is no fallback to the signal: it would close without asking.
+- The connection drops for about 20 s while the backend's question is open, and the same Ideate comes back: the question is still there, Cancel works, and project and program stay (checked through a relay stopped in between).
+- Ideate killed while the question is open: the project stays open until a new Ideate connects. The backend then drops the old session and acts as if Disconnect had been chosen: the project closes, its programs run on. If nobody comes back, `WireStorage` ends the old session after 7 days (`rdct.connection.rd.reconnection.timeout.seconds`, read from the bytecode); that should then go the same way, not tried.
+- Quitting Ideate is unchanged (issue 490). It doesn't close projects, so no program is asked about; after Keep Running the backend and what runs in it go on.
+
+Tests: `CloseProjectTest` (the action is run and not the signal; `cancelInTheBackendsQuestionKeepsTheProject`).

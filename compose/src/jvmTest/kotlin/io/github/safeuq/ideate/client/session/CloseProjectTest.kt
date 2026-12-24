@@ -38,12 +38,13 @@ class CloseProjectTest {
   private val closed = CopyOnWriteArrayList<RdProjectId>()
   private val fired = CopyOnWriteArrayList<String>()
   private val actionCalls = CopyOnWriteArrayList<RdCallActionRequest>()
+  private var cancelled = false
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
   private fun open(vararg hostPaths: String, exitSilently: Boolean = false) {
     fakeBackend.backend { protocol ->
-      protocol.closeProjectsWhenAsked(closed)
+      protocol.closeProjectsWhenAsked(closed) { cancelled }
       protocol.recordActionCalls(actionCalls)
       hostPaths.forEachIndexed { index, hostPath ->
         val solution = protocol.addSolution(index + 1, hostPath)
@@ -56,9 +57,12 @@ class CloseProjectTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/455
    *
-   * With another project open, closing one tells the backend as JetBrains Client does
-   * (`closeProject` with its id), not by running the backend's CloseProject action, and asks
-   * nothing; the backend removes it and its tab goes.
+   * With another project open, closing one asks nothing here; the backend removes it and its tab
+   * goes.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/543
+   *
+   * The backend's own CloseProject action runs, for that project: it asks about running programs.
    */
   @Test
   fun closingOneOfTwoProjectsTellsTheBackend() {
@@ -69,9 +73,35 @@ class CloseProjectTest {
     fakeBackend.settle()
 
     assertEquals(listOf(RdProjectId("p-beta")), closed)
-    assertEquals(emptyList(), actionCalls)
+    assertEquals(listOf("CloseProject"), actionCalls.map { it.actionId })
     assertEquals(emptyList(), fired)
     assertEquals(listOf("/work/alpha"), session.state.value.openProjects.map { it.hostPath })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/543
+   *
+   * Cancel in the backend's question about a running program keeps the project, and it can be
+   * closed later.
+   */
+  @Test
+  fun cancelInTheBackendsQuestionKeepsTheProject() {
+    cancelled = true
+    open("/work/alpha", "/work/beta")
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+
+    session.closeProject("/work/alpha")
+    fakeBackend.settle()
+    assertEquals(
+      listOf("/work/alpha", "/work/beta"),
+      session.state.value.openProjects.map { it.hostPath },
+    )
+    assertFalse(session.state.value.exited)
+
+    cancelled = false
+    session.closeProject("/work/alpha")
+    fakeBackend.settle()
+    assertEquals(listOf(RdProjectId("p-alpha")), closed)
   }
 
   /**
@@ -439,8 +469,7 @@ class CloseProjectTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/455
    *
-   * Search Everywhere's Close Project row (the backend's CloseProject action) closes the project as
-   * the client does, not on the backend.
+   * Search Everywhere's Close Project row closes the project once, as the menu's row does.
    */
   @Test
   fun searchEverywheresRowClosesAsTheClientDoes() {
@@ -449,7 +478,7 @@ class CloseProjectTest {
     session.runFoundAction("CloseProject")
     fakeBackend.settle()
     assertEquals(listOf(RdProjectId("p-beta")), closed)
-    assertEquals(emptyList(), actionCalls)
+    assertEquals(1, actionCalls.size)
   }
 
   /**
