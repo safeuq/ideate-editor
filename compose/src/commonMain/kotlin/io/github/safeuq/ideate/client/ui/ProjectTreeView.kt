@@ -344,7 +344,8 @@ private fun MenuArea(
   content: @Composable () -> Unit,
 ) {
   if (onOpen == null) content()
-  else ContextMenuArea(entries, Modifier.fillMaxWidth(), onOpen = { onOpen() }) { content() }
+  else
+    ContextMenuArea(entries, Modifier.fillMaxWidth(), onOpen = { _, _ -> onOpen() }) { content() }
 }
 
 @Composable

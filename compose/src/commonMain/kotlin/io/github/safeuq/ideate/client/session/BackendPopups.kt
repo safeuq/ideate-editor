@@ -61,6 +61,7 @@ import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -213,7 +214,8 @@ class PopupRow(
   val number: String? = null,
   /**
    * What a choice does in a row the client adds to a backend's list popup, e.g. "Backend Status
-   * Details" in the run widget's More Actions on a phone; null for the backend's own rows.
+   * Details" in the run widget's More Actions on a phone or "Go to Declaration" in a hint's menu;
+   * null for the backend's own rows.
    */
   internal val onChoose: (() -> Unit)? = null,
 ) {
@@ -372,6 +374,27 @@ internal class BackendPopups(
     return !onItsWay
   }
 
+  private var editorPopupRow: Pair<PopupRow, TimeMark>? = null
+
+  /**
+   * The next list popup the backend opens in the editor starts with [row], the client's own, and a
+   * line under it (a hint's menu); null: with its own rows only.
+   *
+   * shortcut: a popup asked for otherwise within [POPUP_ARRIVES_WITHIN] of a menu that never came
+   * gets the row; tell the popups apart if that ever shows.
+   */
+  fun nextEditorPopupStartsWith(row: PopupRow?) {
+    editorPopupRow = row?.let { it to TimeSource.Monotonic.markNow() }
+  }
+
+  private fun takeEditorPopupRow(position: BePopupPositionContext?): PopupRow? {
+    if (position !is BePopupPositionEditorContext) return null
+    return editorPopupRow
+      ?.also { editorPopupRow = null }
+      ?.takeIf { (_, asked) -> asked.elapsedNow() < POPUP_ARRIVES_WITHIN }
+      ?.first
+  }
+
   /**
    * The click that opened a popup with [position], or null: More Actions' popup comes with a point,
    * a status bar widget's with the widget's id as the owner, the project widget's with a number as
@@ -412,14 +435,17 @@ internal class BackendPopups(
     readyIcons[id]?.let(use) ?: waitingForIcon.getOrPut(id) { mutableListOf() }.add(use)
   }
 
-  /** A row of a list, with its deferred icon if that is ready already. */
-  private fun row(line: BeTreeGridLine): PopupRow {
+  /**
+   * A row of a list, with its deferred icon if that is ready already. [lineAbove]: a separator over
+   * it also without a title.
+   */
+  private fun row(line: BeTreeGridLine, lineAbove: Boolean = false): PopupRow {
     val row = BeRow.of(line, iconPath)
     return PopupRow(
         row.icon,
         row.text,
         line,
-        row.header,
+        row.header ?: "".takeIf { lineAbove },
         row.details,
         row.deferredIcon,
         row.insets,
@@ -600,10 +626,16 @@ internal class BackendPopups(
     val lines = step.items.toList().filterIsInstance<BeListPopupLine>()
     val click = clickOf(model.context.valueOrNull)
     val clientRow = click?.clientRow
-    val rows = lines.map(::row).filterNot { clientRow != null && it.text == EMPTY_MENU_FILLER }
+    val firstRow = takeEditorPopupRow(model.context.valueOrNull)
+    val rows =
+      lines
+        .mapIndexed { index, line -> row(line, lineAbove = firstRow != null && index == 0) }
+        .filterNot {
+          (clientRow != null || firstRow != null) && it.text == EMPTY_MENU_FILLER
+        }
     val list =
       PopupList(
-        rows + listOfNotNull(clientRow),
+        listOfNotNull(firstRow) + rows + listOfNotNull(clientRow),
         wizard,
         listPopup = true,
         searchEnabled = step.isSearchEnabled.value,
@@ -747,7 +779,8 @@ internal class BackendPopups(
     val line = row.line as? BeListPopupLine ?: return
     val popup =
       shown.values.firstOrNull { list in it.items || it.submenu?.second === list } ?: return
-    wizard?.selectedValueChanged?.fire(list.rows.indexOf(row))
+    // The backend counts its own rows only.
+    wizard?.selectedValueChanged?.fire(list.rows.filter { it.line != null }.indexOf(row))
     // A click on a row or Enter is a final choice even when the row has a submenu
     // (`ListPopupImpl.handleFinalChoices`: only the row's arrow opens it), e.g. Alt+Enter's
     // "Initialize variable 'gre'", whose submenu holds its options. As JetBrains Client's

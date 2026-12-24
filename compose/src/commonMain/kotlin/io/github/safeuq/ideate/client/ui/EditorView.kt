@@ -520,9 +520,14 @@ class EditorActions(
   val cloneCarets: (above: Boolean, times: Int, repeated: Boolean) -> Unit = { _, _, _ -> },
   /**
    * A click on a hint ([InlineHint]) of this highlighter id at this point in window dp: the action
-   * of a node of its tree, or null for the hint's menu.
+   * of a node of its tree.
    */
-  val hintClicked: (InlineHint, Long, action: Int?, IntOffset) -> Unit = { _, _, _, _ -> },
+  val hintClicked: (InlineHint, Long, action: Int, IntOffset) -> Unit = { _, _, _, _ -> },
+  /**
+   * The hint's own menu, there too. With an action, that of the part under the finger, the menu
+   * starts with an entry for it.
+   */
+  val hintMenu: (InlineHint, Long, action: Int?, IntOffset) -> Unit = { _, _, _, _ -> },
   /**
    * A click on this Code Vision entry at this point of the editor's content in dp, or with an
    * action on that row of its menu.
@@ -3307,7 +3312,7 @@ fun EditorView(
             hintAt(position)?.first?.hint?.kind != InlineHint.Kind.DECLARATIVE
         },
         // Like IntelliJ: a right click outside the selection moves the caret there first.
-        onOpen = onOpen@{ position ->
+        onOpen = onOpen@{ position, byTouch ->
             // The entry opens its own menu.
             if (visionBounds.contain(editorOrigin + position)) return@onOpen
             val icon = gutterIconAt(position)
@@ -3349,10 +3354,15 @@ fun EditorView(
                 val end = maxOf(current.selectionStart, current.selectionEnd)
                 if (start == end || offset !in start..end) moveTo(place, anchor = null)
                 // The backend opens a declarative hint's own menu as a popup.
-                val placed = hintAt(position)?.first
-                if (placed?.hint?.kind == InlineHint.Kind.DECLARATIVE)
-                  actions.hintClicked(placed.hint, placed.id, null, windowPoint(position))
-                else actions.openMenu()
+                val hint = hintAt(position)
+                if (hint?.first?.hint?.kind == InlineHint.Kind.DECLARATIVE) {
+                  val (placed, x) = hint
+                  // A finger has no Cmd or Ctrl for [clickHint]. A part that opens a list has its
+                  // tap.
+                  val pressed = if (byTouch) placed.partAt(x, density.density) else null
+                  val action = pressed?.takeIf { it.list == null }?.action
+                  actions.hintMenu(placed.hint, placed.id, action, windowPoint(position))
+                } else actions.openMenu()
               }
             }
             if (icon != null) {

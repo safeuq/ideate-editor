@@ -74,6 +74,7 @@ import com.jetbrains.rd.ide.model.CustomDataTimestampModel
 import com.jetbrains.rd.ide.model.CustomImageIconModel
 import com.jetbrains.rd.ide.model.CustomStyleHighlighterModel
 import com.jetbrains.rd.ide.model.DeclarativeHintActionInvokedEvent
+import com.jetbrains.rd.ide.model.DeclarativeHintEvent
 import com.jetbrains.rd.ide.model.DeclarativeHintOpenMenuEvent
 import com.jetbrains.rd.ide.model.DeclarativeInlayHintEventsModel
 import com.jetbrains.rd.ide.model.DefaultHighlighterModel
@@ -4596,23 +4597,47 @@ class ClientSession(
   }
 
   /**
-   * A click at [point] (window dp) on the declarative hint of highlighter [id], as
-   * `FrontendDeclarativeInlayInteractionHandler`: runs the action of its tree's node [action], or
-   * with null asks for the hint's menu, which the backend opens as a popup.
+   * A click on [action] of hint [id] at [point] in window dp
+   * (`FrontendDeclarativeInlayInteractionHandler`): the backend runs it.
    */
-  fun hintClicked(hint: InlineHint, id: Long, action: Int?, point: IntOffset) = onRd {
+  fun hintClicked(hint: InlineHint, id: Long, action: Int, point: IntOffset) =
+    sendHintEvent(hint, id, "action") {
+      DeclarativeHintActionInvokedEvent(action.toByte(), clickAt(pointRect(point)), id, 0)
+    }
+
+  /**
+   * The menu of hint [id], which the backend opens as a popup. With [action], that of the part a
+   * finger pressed, it starts with an entry that runs it; the payload doesn't tell what the action
+   * does, so the name is a general one.
+   */
+  fun hintMenu(hint: InlineHint, id: Long, action: Int?, point: IntOffset) =
+    sendHintEvent(hint, id, "menu") {
+      backendPopups?.nextEditorPopupStartsWith(
+        action?.let {
+          PopupRow(null, IdeateBundle.message("editor.hint.go.to.declaration")) {
+            hintClicked(hint, id, it, point)
+          }
+        },
+      )
+      DeclarativeHintOpenMenuEvent(clickAt(pointRect(point), button = 3), id, 0)
+    }
+
+  private fun pointRect(point: IntOffset) = IntRect(point.x, point.y, point.x + 1, point.y + 1)
+
+  /** One hint per highlighter, so an event is always for its first (InlineHints.of). */
+  private fun sendHintEvent(
+    hint: InlineHint,
+    id: Long,
+    asked: String,
+    event: () -> DeclarativeHintEvent,
+  ) = onRd {
     val events =
       markupsById[hint.markupKey]
         ?.extensions
         ?.filterIsInstance<DeclarativeInlayHintEventsModel>()
         ?.firstOrNull() ?: return@onRd log("Hint $id is gone; its click not sent")
-    log("Hint $id: ${if (action == null) "menu" else "action"} asked for")
-    val place = IntRect(point.x, point.y, point.x + 1, point.y + 1)
-    // One hint per highlighter, so always its first (InlineHints.of).
-    events.sendEvent.fire(
-      if (action == null) DeclarativeHintOpenMenuEvent(clickAt(place, button = 3), id, 0)
-      else DeclarativeHintActionInvokedEvent(action.toByte(), clickAt(place), id, 0),
-    )
+    log("Hint $id: $asked asked for")
+    events.sendEvent.fire(event())
   }
 
   /**

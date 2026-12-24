@@ -103,14 +103,15 @@ data class MenuHeading(val label: String) : MenuEntry
  * [entries] is read while the menu shows, so a caller backed by Compose state can fill it in later;
  * while it is null no menu shows, only a spinner after a moment (MenuOrSpinner). [onOpen] gets the
  * press position in [content]'s coordinates first (the editor moves its caret there, as IntelliJ
- * does on a right click). [opensMenu] false for a press position: [onOpen] runs, but no menu shows
- * (a gutter icon's right-click action that is not a menu).
+ * does on a right click), and whether a finger's long press opened it. [opensMenu] false for a
+ * press position: [onOpen] runs, but no menu shows (a gutter icon's right-click action that is not
+ * a menu).
  */
 @Composable
 fun ContextMenuArea(
   entries: () -> List<MenuEntry>?,
   modifier: Modifier = Modifier,
-  onOpen: (Offset) -> Unit = {},
+  onOpen: (Offset, byTouch: Boolean) -> Unit = { _, _ -> },
   opensMenu: (Offset) -> Boolean = { true },
   content: @Composable BoxScope.() -> Unit,
 ) {
@@ -128,7 +129,7 @@ fun ContextMenuArea(
       .pointerInput(Unit) {
         fun show(position: Offset, byTouch: Boolean) {
           val menu = currentOpensMenu(position)
-          currentOnOpen(position)
+          currentOnOpen(position, byTouch)
           if (menu) open = OpenMenu(position, byTouch)
         }
         awaitEachGesture {

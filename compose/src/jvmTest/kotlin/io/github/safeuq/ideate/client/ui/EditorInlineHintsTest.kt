@@ -40,6 +40,7 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.HintPart
 import io.github.safeuq.ideate.client.session.HintTree
 import io.github.safeuq.ideate.client.session.InlineHint
 import io.github.safeuq.ideate.client.session.LookupKey
@@ -283,6 +284,10 @@ class EditorInlineHintsTest {
           assertEquals(3L, id)
           clicks += action
         },
+        hintMenu = { _, _, action, _ ->
+          assertEquals(null, action, "a right click offers no action")
+          clicks += null
+        },
       )
     showUi(
       300,
@@ -335,15 +340,19 @@ class EditorInlineHintsTest {
   }
 
   /**
-   * By touch: a long press on a hint asks for its own menu, not the editor's, and a tap outside
-   * closes the popup at the caret (that menu, Alt+Enter's list).
+   * By touch: a long press on a hint asks for its own menu, not the editor's, with the action of
+   * the part under the finger, and a tap outside closes the popup at the caret (that menu,
+   * Alt+Enter's list). A right click after that offers no action.
    *
-   * Bug: https://github.com/safeuq/ideate-editor/issues/612
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612 and
+   * https://github.com/safeuq/ideate-editor/issues/682
    */
   @Test
   fun aLongPressOpensAHintsMenuAndATapOutsideClosesIt() {
-    val hint = InlineHint("Integer", InlineHint.Kind.DECLARATIVE)
+    val parts = listOf(HintPart("List<", action = 1), HintPart("Integer>", action = 4))
+    val hint = InlineHint("List<Integer>", InlineHint.Kind.DECLARATIVE, parts = parts)
     var menu by mutableStateOf(false)
+    val asked = mutableListOf<Int?>()
     var editorMenus = 0
     val actions =
       EditorActions(
@@ -353,7 +362,10 @@ class EditorInlineHintsTest {
         {},
         {},
         openMenu = { editorMenus++ },
-        hintClicked = { _, _, _, _ -> menu = true },
+        hintMenu = { _, _, action, _ ->
+          asked += action
+          menu = true
+        },
       )
     showUi(
       300,
@@ -377,7 +389,7 @@ class EditorInlineHintsTest {
         }
       },
     ) {
-      val onHint = columns("editor", isBox).average().toFloat()
+      val onHint = columns("editor", isBox).last() - 12f * density.density
       onNodeWithTag("editor").performTouchInput { longClick(Offset(onHint, 10 * density)) }
       waitForIdle()
       onNodeWithTag("menu").assertExists()
@@ -385,7 +397,63 @@ class EditorInlineHintsTest {
       onNodeWithTag("editor").performTouchInput { click(Offset(250 * density, 180 * density)) }
       waitForIdle()
       onNodeWithTag("menu").assertDoesNotExist()
+      onNodeWithTag("editor").performMouseInput { rightClick(Offset(onHint, 10 * density)) }
+      waitForIdle()
+      assertEquals(listOf(4, null), asked)
     }
+  }
+
+  /**
+   * The hint's menu gets the entry for the pressed part's action only by touch, and not for a part
+   * without one or for the "..." that opens a list.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/682
+   */
+  @Test
+  fun aHintsMenuOffersOnlyTheActionOfThePartUnderAFinger() {
+    fun asked(part: HintPart, byTouch: Boolean): List<Int?> {
+      val hint = InlineHint(part.text, InlineHint.Kind.DECLARATIVE, parts = listOf(part))
+      val asked = mutableListOf<Int?>()
+      val actions =
+        EditorActions(
+          {},
+          {},
+          { _, _ -> },
+          {},
+          {},
+          hintMenu = { _, _, action, _ -> asked += action },
+        )
+      showUi(
+        300,
+        100,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            EditorView(
+              EditorFile(
+                "/A.java",
+                "of(M);\n",
+                listOf(highlight(3, hint)),
+                emptyList(),
+                editable = true,
+              ),
+              scheme,
+              actions,
+              Modifier.size(300.dp, 100.dp).testTag("editor"),
+            )
+          }
+        },
+      ) {
+        val at = Offset(columns("editor", isBox).average().toFloat(), 10 * density.density)
+        if (byTouch) onNodeWithTag("editor").performTouchInput { longClick(at) }
+        else onNodeWithTag("editor").performMouseInput { rightClick(at) }
+        waitForIdle()
+      }
+      return asked
+    }
+    assertEquals(listOf<Int?>(4), asked(HintPart("Integer", action = 4), byTouch = true))
+    assertEquals(listOf(null), asked(HintPart("Integer", action = 4), byTouch = false))
+    assertEquals(listOf(null), asked(HintPart("Integer"), byTouch = true))
+    assertEquals(listOf(null), asked(HintPart("<...>", action = 4, list = 2), byTouch = true))
   }
 
   /**

@@ -185,3 +185,13 @@ Read in IntelliJ 263.7307.200; an IntelliJ backend sends neither:
 | Hints shown only while Ctrl is held (`InlayProperties.inPushToHintMode`) | always false, same `createModel`; IntelliJ's own sources have no push-to-hint |
 
 JetBrains Client has code for both, most likely for Rider's backend. So nothing of issue 612 is left to build; a long press and a tap beside the menu are still to be checked on a touch device.
+
+## Addendum 2026-12-24 14:54 IST: a hint's action by touch (issue 682)
+
+A finger has no Cmd or Ctrl, so a type hint's long-press menu starts with "Go to Declaration" (deviation D62).
+
+- The menu is the backend's popup. `ClientSession.hintMenu` hands the entry to `BackendPopups.nextEditorPopupStartsWith` before it asks for the menu, and the next list popup in the editor gets it as its first row, with a line under it.
+- The row's number that goes back to the backend (`WizardPopupContent.selectedValueChanged`) counts the backend's rows only.
+- `ContextMenuArea.onOpen` says whether a finger opened the menu. The editor's own `fingerPress` is one press behind at a right click, because the menu sees the press first.
+- What an action can be: `InlayActionHandler` has four implementations in IntelliJ 263.7307.200 (`psi.pointer.navigation.handler`, `java.fqn.class`, `kotlin.fqn.class`, `py.pseudo.keyword.pattern`), and all four navigate. Opening a shortened list is not an action but the tap itself (`HintPart.list`), so it gets no entry.
+- Checked on a phone (S24+), 15:10 IST: a long press on `Integer` in `forEach(Integer item ->` shows "Go to Declaration", the line, "Disable 'Lambda parameter types' Inlay Hints"; the entry opens `Integer.class` at its declaration.

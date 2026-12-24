@@ -1,17 +1,28 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.ui.unit.IntOffset
+import com.jetbrains.ide.model.uiautomation.BePosition
+import com.jetbrains.rd.ide.model.BeAbstractPopup
+import com.jetbrains.rd.ide.model.BePopupPositionEditorContext
 import com.jetbrains.rd.ide.model.ChangeReason
+import com.jetbrains.rd.ide.model.DeclarativeHintActionInvokedEvent
+import com.jetbrains.rd.ide.model.DeclarativeHintEvent
+import com.jetbrains.rd.ide.model.DeclarativeInlayHintEventsModel
+import com.jetbrains.rd.ide.model.MarkupTextControlExtension
 import com.jetbrains.rd.ide.model.RdDocumentChange
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentVersion
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
+import com.jetbrains.rd.ide.model.RdMarkupModel
 import com.jetbrains.rd.ide.model.RdPatch
 import com.jetbrains.rd.ide.model.RdPatchWithMetadata
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdTextModificationKind
+import com.jetbrains.rd.ide.model.WizardPopupContent
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.requestResponseModel
+import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addHint
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -20,11 +31,12 @@ import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.testing.showBackendListPopup
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Where inline hints go when text is typed at their offset (`InlayModelImpl`). */
+/** Where inline hints go when text is typed at their offset (`InlayModelImpl`), and their menu. */
 class TypingBesideHintsTest {
   private val fakeBackend = FakeBackend()
   private val path = "/home/demo/Main.java"
@@ -166,5 +178,83 @@ class TypingBesideHintsTest {
     session.moveCaret(4)
     fakeBackend.settle()
     assertEquals("of( <e1:>ab<: int> 1);" to false, shown())
+  }
+
+  /**
+   * A finger could open a type hint's menu but not go to the type. The menu now starts with an
+   * entry for the action of the part under the finger, with a line below it; it sends the event of
+   * a Cmd-click. The backend still gets its own rows' numbers, and the next popup has only its
+   * rows.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/682
+   */
+  @Test
+  fun aHintsMenuStartsWithTheActionUnderTheFinger() {
+    open("List" to true)
+    val events = mutableListOf<DeclarativeHintEvent>()
+    val selected = mutableListOf<Int>()
+    val popups = mutableListOf<BeAbstractPopup>()
+    fakeBackend.backend { protocol ->
+      val document = protocol.documentsOperationModel.documents.getValue(documentId)
+      val control = document.textControls.keys.single()
+      val markup =
+        document.textControls.values
+          .single()
+          .extensions
+          .filterIsInstance<MarkupTextControlExtension>()
+          .single()
+          .markup
+          .valueOrNull as RdMarkupModel
+      val model = markup.extensions.filterIsInstance<DeclarativeInlayHintEventsModel>().single()
+      model.sendEvent.advise(Lifetime.Eternal) { events += it }
+      popups +=
+        (1..3).map {
+          protocol.showBackendListPopup(
+            it,
+            requireNotNull(control.projectId),
+            "",
+            "Disable Hints",
+            "Settings",
+            position = BePopupPositionEditorContext(control, BePosition.CURSOR),
+          )
+        }
+      (popups.first().content as WizardPopupContent).selectedValueChanged.advise(Lifetime.Eternal) {
+        selected += it
+      }
+    }
+    fakeBackend.settle()
+    val hint =
+      requireNotNull(
+        session.state.value.editors
+          .single { it.path == path }
+          .highlights
+          .firstNotNullOf { it.hint },
+      )
+    fun menu(popup: Int, action: Int?): PopupList {
+      session.hintMenu(hint, 1, action, IntOffset(40, 10))
+      fakeBackend.settle()
+      fakeBackend.backend { popups[popup].loaded.fire(Unit) }
+      fakeBackend.settle()
+      return session.state.value.backendPopups.last().items.single() as PopupList
+    }
+    val first = menu(0, action = 4)
+    assertEquals(
+      listOf("Go to Declaration" to null, "Disable Hints" to "", "Settings" to null),
+      first.rows.map { it.text to it.header },
+    )
+    session.popupSelect(first, first.rows[1])
+    fakeBackend.settle()
+    assertEquals(listOf(0), selected)
+    session.popupSelect(first, first.rows.first())
+    fakeBackend.settle()
+    val invoked = events.last() as DeclarativeHintActionInvokedEvent
+    assertEquals(4, invoked.nodeIndex.toInt())
+    // A popup nobody asked for from a hint.
+    fakeBackend.backend { popups[1].loaded.fire(Unit) }
+    fakeBackend.settle()
+    val other = session.state.value.backendPopups.last().items.single() as PopupList
+    assertEquals(listOf("Disable Hints", "Settings"), other.rows.map { it.text })
+    // The part has no action, or it was a right click.
+    assertEquals(listOf("Disable Hints", "Settings"), menu(2, action = null).rows.map { it.text })
   }
 }

@@ -632,7 +632,7 @@ fun TerminalView(
           terminalContextMenu(selection != null, screen.alternate) { performTerminalAction(it) }
         withLinkMenu(local, onLink = menuLinkId != null, linkMenuEntries)
       },
-      onOpen = { position ->
+      onOpen = { position, _ ->
         linkMenuEntries = null
         menuLinkId = linkAt(position)?.takeIf { it.uri == null }?.id
         menuLinkId?.let { link -> actions.linkMenu(link) { linkMenuEntries = it } }
