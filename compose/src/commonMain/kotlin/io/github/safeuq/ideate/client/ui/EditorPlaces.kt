@@ -76,12 +76,33 @@ internal class ShownRows(
   fun hasOtherFoldsOrVisionsThan(other: ShownRows): Boolean =
     folds.collapsed() != other.folds.collapsed() || visions.ids() != other.visions.ids()
 
+  /** Where [newText] differs: from the first to the second offset in [text]. */
+  private fun changeTo(newText: String): Pair<Int, Int> {
+    val shorter = minOf(text.length, newText.length)
+    var start = 0
+    while (start < shorter && text[start] == newText[start]) start++
+    var sameAtEnd = 0
+    while (
+      sameAtEnd < shorter - start &&
+        text[text.length - 1 - sameAtEnd] == newText[newText.length - 1 - sameAtEnd]
+    ) sameAtEnd++
+    return start to text.length - sameAtEnd
+  }
+
+  /** The text changed right at the caret, as typing does (`EditorImpl.beforeChangedUpdate`). */
+  fun isChangedAtCaret(newText: String): Boolean {
+    val (start, end) = changeTo(newText)
+    return caret in start..end
+  }
+
   /** Where [offset] is in [newText]; an offset in the changed part goes to its start. */
   fun offsetIn(newText: String, offset: Int): Int {
-    val start = text.commonPrefixWith(newText).length
-    if (offset <= start) return offset
-    val sameAtEnd = text.drop(start).commonSuffixWith(newText.drop(start)).length
-    return if (offset >= text.length - sameAtEnd) offset + newText.length - text.length else start
+    val (start, end) = changeTo(newText)
+    return when {
+      offset <= start -> offset
+      offset >= end -> offset + newText.length - text.length
+      else -> start
+    }
   }
 
   private fun List<FoldRegion>.collapsed() = filterNot { it.expanded }.mapTo(HashSet()) { it.id }

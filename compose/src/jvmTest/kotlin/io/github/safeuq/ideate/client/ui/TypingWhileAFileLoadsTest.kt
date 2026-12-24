@@ -163,4 +163,57 @@ class TypingWhileAFileLoadsTest {
     assertEquals(48, tried)
     assertEquals("", jumps.joinToString("\n"))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/712
+   *
+   * A change of the text away from the caret keeps the view too: a file changed on disk.
+   */
+  @Test
+  fun aChangeAwayFromTheCaretKeepsTheView() {
+    val folded = listOf(FoldRegion(1, 10, 259, "...", expanded = false))
+    val changes =
+      mapOf<String, (EditorFile) -> EditorFile>(
+        "two lines added above" to
+          { shown ->
+            shown.copy(text = "1234\n1234\n" + shown.text, caret = shown.caret + 10)
+          },
+        "two lines removed above" to
+          { shown ->
+            shown.copy(text = shown.text.drop(10), caret = shown.caret - 10)
+          },
+        "a fold above gets shorter with the text" to
+          { shown ->
+            shown.copy(
+              text = shown.text.replaceRange(100, 104, "else"),
+              foldRegions = folded.map { it.copy(end = 99) },
+            )
+          },
+        "lines added below" to { shown -> shown.copy(text = shown.text + "line\n") },
+      )
+    showEditor {
+      for ((name, change) in changes) {
+        val start = opened("/$name")
+        file =
+          start.copy(
+            // Lines that differ from the others, else removing them looks like removing the last.
+            text = start.text.replaceRange(0, 10, "1234\n5678\n"),
+            foldRegions = folded.takeIf { "fold" in name }.orEmpty(),
+          )
+        waitForIdle()
+        val top = places.of(file.path).caretRow!!.start
+        file = change(file)
+        waitForIdle()
+        assertEquals(top, places.of(file.path).caretRow!!.start, name)
+      }
+      file = opened("/The caret out of view")
+      waitForIdle()
+      val list = places.of(file.path).listState
+      runOnIdle { runBlocking { list.scrollToItem(200, 7) } }
+      waitForIdle()
+      file = changes.getValue("two lines added above")(file)
+      waitForIdle()
+      assertEquals(202 to 7, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
+    }
+  }
 }

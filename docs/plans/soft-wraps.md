@@ -319,3 +319,20 @@ Now:
 
 Tests: `TypingWhileAFileLoadsTest` (the 48 cases, and 48 with the caret out of view), `FoldsKeepThePlaceTest`,
 `SoftWrappedEditorTest`.
+
+## Addendum (2026-12-24, 18:30 IST): a text change away from the caret keeps the view (issue 712)
+
+The live look at issue 712 showed one more case. The file changed on disk, the backend reloaded it, and the caret's line
+moved by one row, because a fold above it opened. With three lines added above it would move by three.
+
+IntelliJ keeps the view for this: `EditorImpl.beforeChangedUpdate` saves the place when the change isn't at the caret,
+and a bulk update always does. Now `EditorView` does the same. `ShownRows.isChangedAtCaret` compares the two texts.
+Typing at the caret still doesn't scroll through it.
+
+| Seen live, caret's line in the middle of the view | Result |
+|---|---|
+| typing right after a cold start, while the usages arrive; folds and parameter hints were there | the line stays |
+| three lines added above on disk | the line stays, its number goes from 69 to 72 |
+
+Test: `TypingWhileAFileLoadsTest.aChangeAwayFromTheCaretKeepsTheView` (lines added above, removed above, a fold that gets
+shorter, lines added below, and the caret out of view). Without the change the caret's line goes from 286 px to 330.
