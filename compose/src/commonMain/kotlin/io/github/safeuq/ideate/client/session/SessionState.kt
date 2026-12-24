@@ -321,7 +321,7 @@ enum class EditorKind {
   EMBEDDED,
   /**
    * One side of a diff tab (IntelliJ's `EditorKind.DIFF`): the main editor's gutter and line
-   * numbers, read-only like a console; the caret and selection are held by the caller.
+   * numbers. Typed into when its file is [EditorFile.editable], else read-only like a console.
    */
   DIFF_SIDE,
   /**
@@ -436,8 +436,8 @@ sealed interface PictureFile {
 }
 
 /**
- * A diff tab's two panes (docs/plans/diff-viewer.md, step 1), left then right, read-only. Its tab
- * is an [EditorFile] whose path is the key of [SessionState.diffs].
+ * A diff tab's two panes (docs/plans/diff-viewer.md, step 1), left then right. Its tab is an
+ * [EditorFile] whose path is the key of [SessionState.diffs].
  */
 data class DiffTab(
   val sides: List<DiffSide> = emptyList(),
@@ -500,13 +500,11 @@ data class UnifiedLineNumbers(val left: List<DiffChange>, val right: List<DiffCh
 
 /**
  * One pane: [title] above it, e.g. "abc1234" or "Your version"; its text is
- * [SessionState.embeddedEditors] under [key], or else the open file at [filePath] (the right side
- * of Compare with Same Repository Version on an open file is that file's own tab).
+ * [SessionState.embeddedEditors] under [key].
  */
 data class DiffSide(
   val title: String,
   val key: String,
-  val filePath: String? = null,
   /** The side's text control, for asking the backend about its lines. */
   val editorId: TextControlId? = null,
   /** Before the title, e.g. the lock of a side that can't be edited. */
@@ -650,20 +648,15 @@ data class SessionState(
   /** The same for a file open in several windows: each editor has panels of its own. */
   val windowStrips: Map<EditorTab, List<EditorStrip>> = emptyMap(),
   /**
-   * Change marks of a diff side whose file has a tab, by side key: the pane draws them over the
-   * tab's own highlights.
+   * The found places in Find's preview of a file that has a tab, by the preview's key: it draws
+   * them over the tab's own highlights.
    */
   val diffMarks: Map<String, List<Highlight>> = emptyMap(),
   /** Each diff side's own gutter icons by side key: the arrows and tick boxes of its changes. */
   val diffIcons: Map<String, List<GutterIcon>> = emptyMap(),
   /**
-   * Where the backend put the caret of a diff side that shows another control's text (a tab's or
-   * another diff's), by side key.
-   */
-  val diffCarets: Map<String, DiffCaret> = emptyMap(),
-  /**
    * The files of the usage previews (`UsagePreviewPanel` in the Find window) and diff sides, by the
-   * [embeddedEditorKey] of their text control: a file with a tab has no entry in [embeddedEditors].
+   * [embeddedEditorKey] of their text control.
    */
   val previewFiles: Map<String, String> = emptyMap(),
   /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
@@ -1015,6 +1008,3 @@ data class AddedLogpointBox(val key: String, val serial: Int) {
       (after - before).firstOrNull()?.let { AddedLogpointBox(it, (last?.serial ?: 0) + 1) } ?: last
   }
 }
-
-/** [moves] goes up with each move, as [EditorFile.caretToShow] does. */
-data class DiffCaret(val offset: Int, val moves: Int)

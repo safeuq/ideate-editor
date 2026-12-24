@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -53,7 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.TextControlId
-import io.github.safeuq.ideate.client.session.DiffCaret
+import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DiffChange
 import io.github.safeuq.ideate.client.session.DiffMarks
 import io.github.safeuq.ideate.client.session.DiffSide
@@ -66,6 +67,7 @@ import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.VisualLines
@@ -80,9 +82,9 @@ import kotlinx.coroutines.flow.drop
 internal val DIVIDER_WIDTH = 24.dp
 
 /**
- * A diff tab's two sides next to each other, half the width each, read-only, with their titles
- * above and IntelliJ's divider between them; scrolling one side scrolls the other
- * (docs/plans/diff-viewer.md, steps 1 and 3).
+ * A diff tab's two sides next to each other, half the width each, with their titles above and
+ * IntelliJ's divider between them; scrolling one side scrolls the other (docs/plans/diff-viewer.md,
+ * steps 1 and 3).
  */
 @Composable
 internal fun DiffPanes(
@@ -96,6 +98,9 @@ internal fun DiffPanes(
   /** Tells the backend which side has the focus ([ClientSession.diffSideFocused]). */
   sideFocused: (key: String) -> Unit,
   iconActions: DiffIconActions,
+  /** What typing does in a side with a file's current version ([typingActions]). */
+  typing: EditorActions,
+  closeReadOnlyHint: () -> Unit,
   /** Where the editor's focus goes: the side that had it last. */
   editorFocus: FocusRequester,
   place: DiffPlace,
@@ -170,9 +175,7 @@ internal fun DiffPanes(
   if (listStates.size == 2) SyncScroll(listStates, place.scrolls, visuals, leader, diff.changes)
   val highlights =
     diff.sides.mapIndexed { index, side ->
-      val shown = files[index]?.highlights.orEmpty()
-      if (side.key in state.embeddedEditors) shown
-      else highlightsWithMarks(shown, state.diffMarks[side.key])
+      files[index]?.highlights.orEmpty()
     }
   val icons = diff.sides.map { state.diffIcons[it.key].orEmpty() }
   val gutterSizes =
@@ -243,14 +246,13 @@ internal fun DiffPanes(
         if (hasTitles)
           DiffTitle(side, gutterSizes[index], clickTick = { iconActions.clickTick(side.key) })
         if (file == null) return@Column
-        val own = state.diffCarets[side.key]
-        // Counted on from the text's own moves, so the first one of its own is a change, too.
-        val caret = DiffCaret(own?.offset ?: file.caret, file.caretToShow + (own?.moves ?: 0))
-        var selection by
-          remember(side.key, caret.moves) { mutableStateOf(caret.offset to caret.offset) }
+        // A side that can't be typed in keeps its selection here, so it follows at once.
+        var ownSelection by
+          remember(side.key, file.caretToShow) { mutableStateOf(file.caret to file.caret) }
+        val selection = if (file.editable) file.caret to file.primaryCaret.anchor else ownSelection
         var differencesShown by remember(side.key) { mutableIntStateOf(0) }
         fun select(moved: Pair<Int, Int>) {
-          selection = moved
+          ownSelection = moved
           moveCaret(side.key, moved.first, moved.second)
         }
         showChange[index] = { change ->
@@ -288,7 +290,7 @@ internal fun DiffPanes(
                   showChange.values.forEach { it(change) }
                 } != null
             },
-            caretToShow = caret.moves + differencesShown,
+            caretToShow = file.caretToShow + differencesShown,
             // Clipped, so a long line scrolls sideways under its own edge, not the other side.
             Modifier.weight(1f)
               .fillMaxHeight()
@@ -297,6 +299,7 @@ internal fun DiffPanes(
               .then(
                 if (index == focusedSide) Modifier.focusRequester(editorFocus) else Modifier,
               )
+              .reportsFocus(side.key, typing.focusEmbedded)
               .onFocusChanged {
                 if (it.hasFocus) {
                   focusedSide = index
@@ -311,6 +314,12 @@ internal fun DiffPanes(
             // The left side's are in its own gutter ([DiffGutter]).
             if (isMirrored) emptyList() else icons[index],
             DiffIconActions(::runIcon, iconActions.hover, iconActions.tooltip),
+            file.takeIf { it.editable },
+            typing,
+            state.lookup?.takeIf { it.path == side.key },
+            closeReadOnlyHint.takeIf {
+              state.readOnlyHint == file.path && state.focusedEmbedded == side.key
+            },
           )
           if (isMirrored)
             DiffGutter(
@@ -417,7 +426,7 @@ internal fun changeBlocks(
 }
 
 private fun fileOf(side: DiffSide, state: SessionState): EditorFile? =
-  state.embeddedEditors[side.key] ?: state.editors.firstOrNull { it.path == side.filePath }
+  state.embeddedEditors[side.key]
 
 /**
  * The sides of [diff] that show an editor. Their texts come after the tab, so the focus can only go
@@ -427,9 +436,9 @@ internal fun shownSides(diff: DiffTab, state: SessionState): List<String> =
   diff.sides.filter { fileOf(it, state) != null }.map { it.key }
 
 /**
- * One read-only side: the main editor's gutter and line numbers, no typing; the caret and selection
- * live here, so text can be selected and copied. It never takes the editor's keys elsewhere. Its
- * gutter's icons work: a change's tick box, and the arrow that copies it to the other side.
+ * One side: the main editor's gutter and line numbers. Its gutter's icons work: a change's tick
+ * box, and the arrow that copies it to the other side. The side with the file's current version is
+ * typed into ([editedFile]); in another one text can be selected and copied.
  */
 @Composable
 internal fun DiffSideEditor(
@@ -454,8 +463,13 @@ internal fun DiffSideEditor(
   setFoldsExpanded: (Map<Long, Boolean>) -> Unit,
   gutterIcons: List<GutterIcon>,
   iconActions: DiffIconActions,
+  /** The file as this side shows it, with all its carets; null where nothing can be typed. */
+  editedFile: EditorFile? = null,
+  typing: EditorActions = EditorActions({}, {}, { _, _ -> }, {}, {}),
+  lookup: Lookup? = null,
+  closeReadOnlyHint: (() -> Unit)? = null,
 ) {
-  EditorView(
+  val shown =
     EditorFile(
       path = "diff-side:$key",
       text = text,
@@ -467,16 +481,54 @@ internal fun DiffSideEditor(
       caretToShow = caretToShow,
       foldRegions = foldRegions,
       gutterIcons = gutterIcons,
-    ),
+    )
+  EditorView(
+    if (editedFile == null) shown
+    else
+      shown.copy(
+        editable = true,
+        selectionStart = editedFile.selectionStart,
+        selectionEnd = editedFile.selectionEnd,
+        caretId = editedFile.caretId,
+        caretPast = editedFile.caretPast,
+        anchorPast = editedFile.anchorPast,
+        otherCarets = editedFile.otherCarets,
+        columnMode = editedFile.columnMode,
+        canUndo = editedFile.canUndo,
+        canRedo = editedFile.canRedo,
+        change = editedFile.change,
+      ),
     scheme,
     EditorActions(
-      type = {},
-      key = {},
+      type = typing.type,
+      key = typing.key,
       moveCaret = { offset, anchor ->
         select(offset.coerceIn(0, text.length) to anchor.coerceIn(0, text.length))
       },
-      undo = {},
-      redo = {},
+      undo = typing.undo,
+      redo = typing.redo,
+      complete = typing.complete,
+      lookupKey = typing.lookupKey,
+      chooseLookupItem = typing.chooseLookupItem,
+      paste = typing.paste,
+      pasteSimple = typing.pasteSimple,
+      copied = typing.copied,
+      runAction = typing.runAction,
+      deleteToWord = typing.deleteToWord,
+      duplicateLine = typing.duplicateLine,
+      deleteLine = typing.deleteLine,
+      startNewLine = typing.startNewLine,
+      splitLine = typing.splitLine,
+      moveCarets = typing.moveCarets,
+      caretAction = typing.caretAction,
+      cutAtCarets = typing.cutAtCarets,
+      dropText = typing.dropText,
+      selectRanges = typing.selectRanges,
+      placeCarets = typing.placeCarets,
+      toggleColumnMode = typing.toggleColumnMode,
+      cloneCarets = typing.cloneCarets,
+      replaceText = typing.replaceText,
+      replacedAll = typing.replacedAll,
       nextDifference = nextDifference,
       setFoldsExpanded = setFoldsExpanded,
       gutterAction = { actionId, point -> iconActions.run(key, actionId, point) },
@@ -490,8 +542,48 @@ internal fun DiffSideEditor(
     unifiedLineNumbers = unifiedLineNumbers,
     foldSeparators = separators,
     isMirrored = isMirrored,
+    lookup = lookup,
+    closeReadOnlyHint = closeReadOnlyHint,
   )
 }
+
+/** Typing in an editor beside the tabs; the session sends it to the one that has the focus. */
+internal fun typingActions(session: ClientSession) =
+  EditorActions(
+    session::type,
+    session::key,
+    { offset, anchor -> session.moveCaret(offset, anchor) },
+    session::undo,
+    session::redo,
+    session::complete,
+    session::lookupKey,
+    session::chooseLookupItem,
+    session::paste,
+    session::pasteSimple,
+    session::copied,
+    runAction = session::runEditorAction,
+    deleteToWord = { actionId, toStart, camelWords ->
+      session.deleteToWord(actionId, toStart, camelWords)
+    },
+    duplicateLine = session::duplicateLine,
+    deleteLine = session::deleteLine,
+    startNewLine = session::startNewLine,
+    splitLine = session::splitLine,
+    moveCarets = session::moveCarets,
+    caretAction = session::caretAction,
+    cutAtCarets = session::cut,
+    dropText = session::dropText,
+    selectRanges = session::selectRanges,
+    placeCarets = session::placeCarets,
+    toggleColumnMode = session::toggleColumnMode,
+    toggleInsertMode = session::toggleInsertMode,
+    cloneCarets = session::cloneCarets,
+    focusEmbedded = session::focusEmbedded,
+    replaceText = { change, caretAfter, wholeText ->
+      session.replaceText(change.offset, change.oldText, change.newText, caretAfter, wholeText)
+    },
+    replacedAll = session::showReplaced,
+  )
 
 /**
  * `SyncScrollSupport.TwosideSyncScrollSupport.syncVerticalScroll`: the [leader]'s line at one third
@@ -574,38 +666,43 @@ internal fun DiffDivider(
           first.size.toFloat(),
         )
     }
-    for ((change, block) in changes.zip(blocks)) {
-      val leftTop = y(0, change.start1) ?: return@Canvas
-      val leftBottom = y(0, change.end1) ?: return@Canvas
-      val rightTop = y(1, change.start2) ?: return@Canvas
-      val rightBottom = y(1, change.end2) ?: return@Canvas
-      if (maxOf(leftBottom, rightBottom) < 0 || minOf(leftTop, rightTop) > size.height) continue
-      val border = block?.gutterBorder
-      val color =
-        block?.gutterBackground.takeIf { border != null }
-          ?: scheme.style(listOf(listOf(colorKey(change)))).background
-          ?: continue
-      val shape =
-        DiffGeometry.curveTrapezium(size.width, leftTop, leftBottom, rightTop, rightBottom)
-      drawPath(path(shape, close = true), Color(color))
-      val middle = DiffGeometry.middleCurve(size.width, leftTop, leftBottom, rightTop, rightBottom)
-      drawPath(path(middle, close = false), Color(color), style = Stroke(1.dp.toPx()))
-      if (border != null) {
-        // drawCurveLine: 1 dp inside the shape's top and bottom.
-        val half = 0.5.dp.toPx()
-        for ((left, right) in
-          listOf(leftTop + half to rightTop + half, leftBottom - half to rightBottom - half)) {
-          val line = DiffGeometry.middleCurve(size.width, left, left, right, right)
-          drawPath(path(line, close = false), Color(border), style = Stroke(1.dp.toPx()))
+    // Not over the titles above the texts: `DiffDividerDrawUtil.getDividerGraphics`.
+    clipRect(top = editorTops.min()) {
+      for ((change, block) in changes.zip(blocks)) {
+        val leftTop = y(0, change.start1) ?: return@clipRect
+        val leftBottom = y(0, change.end1) ?: return@clipRect
+        val rightTop = y(1, change.start2) ?: return@clipRect
+        val rightBottom = y(1, change.end2) ?: return@clipRect
+        if (maxOf(leftBottom, rightBottom) < 0 || minOf(leftTop, rightTop) > size.height) continue
+        val border = block?.gutterBorder
+        val color =
+          block?.gutterBackground.takeIf { border != null }
+            ?: scheme.style(listOf(listOf(colorKey(change)))).background
+            ?: continue
+        val shape =
+          DiffGeometry.curveTrapezium(size.width, leftTop, leftBottom, rightTop, rightBottom)
+        drawPath(path(shape, close = true), Color(color))
+        val middle =
+          DiffGeometry.middleCurve(size.width, leftTop, leftBottom, rightTop, rightBottom)
+        drawPath(path(middle, close = false), Color(color), style = Stroke(1.dp.toPx()))
+        if (border != null) {
+          // drawCurveLine: 1 dp inside the shape's top and bottom.
+          val half = 0.5.dp.toPx()
+          for ((left, right) in
+            listOf(leftTop + half to rightTop + half, leftBottom - half to rightBottom - half)) {
+            val line = DiffGeometry.middleCurve(size.width, left, left, right, right)
+            drawPath(path(line, close = false), Color(border), style = Stroke(1.dp.toPx()))
+          }
         }
       }
-    }
-    for (separator in separators) {
-      val halfLine = (listStates[0].layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0) / 2f
-      val left = (y(0, separator.left) ?: return@Canvas) + halfLine
-      val right = (y(1, separator.right) ?: return@Canvas) + halfLine
-      if (maxOf(left, right) + halfLine < 0 || minOf(left, right) - halfLine > size.height) continue
-      drawSeparatorConnector(left, right, separator.id == hoveredFold, scheme)
+      for (separator in separators) {
+        val halfLine = (listStates[0].layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0) / 2f
+        val left = (y(0, separator.left) ?: return@clipRect) + halfLine
+        val right = (y(1, separator.right) ?: return@clipRect) + halfLine
+        if (maxOf(left, right) + halfLine < 0 || minOf(left, right) - halfLine > size.height)
+          continue
+        drawSeparatorConnector(left, right, separator.id == hoveredFold, scheme)
+      }
     }
   }
 }
@@ -623,8 +720,8 @@ private fun path(points: List<Offset>, close: Boolean) =
   }
 
 /**
- * A side over a file tab: the tab's highlights plus the side's own change marks, in layer order (a
- * side without a tab has its marks in its own highlights already).
+ * Find's preview over a file tab: the tab's highlights plus the preview's own marks, in layer order
+ * (without a tab they are in its own highlights already).
  */
 internal fun highlightsWithMarks(highlights: List<Highlight>, marks: List<Highlight>?) =
   if (marks.isNullOrEmpty()) highlights

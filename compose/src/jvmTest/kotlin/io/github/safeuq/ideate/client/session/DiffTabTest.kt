@@ -1,5 +1,16 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlWithConstraints
 import com.jetbrains.ide.model.uiautomation.BeGrid
@@ -7,6 +18,7 @@ import com.jetbrains.ide.model.uiautomation.BeGridBagLayoutPanel
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeRichText
 import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionReferenceModel
 import com.jetbrains.rd.ide.model.BeDiffContentPanel
 import com.jetbrains.rd.ide.model.BeDiffFilePathLabel
@@ -39,6 +51,7 @@ import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addCodeVision
 import io.github.safeuq.ideate.client.testing.addDiffMark
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -50,9 +63,14 @@ import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.resetDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showDiffTab
+import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.sideBySideViewer
+import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.testing.unifiedViewer
+import io.github.safeuq.ideate.client.ui.ClientScreen
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -372,10 +390,70 @@ class DiffTabTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/649
+   *
+   * `no usages` and the author show in the file's tab only: `CodeVisionHost.isEditorApplicable`
+   * takes main editors.
+   */
+  @Test
+  fun aDiffSideShowsNoUsages() {
+    val path = "/home/demo/Main.java"
+    val text = "class Main {}"
+    val project = RdProjectId("p-demo")
+    val fileId = RdFileIdNew(7, 7, 0)
+    lateinit var documentId: RdDocumentId
+    lateinit var composite: RdFileEditorCompositeId
+    fakeBackend.backend { protocol ->
+      protocol.expectEditorSchemes()
+      protocol.addSolution(1, "/home/demo").isLoaded.set(true)
+      composite = protocol.answerFileOpen(project, path, backendId = 7, index = 24)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo", initialFile = path)
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.sendEditorSchemes()
+      documentId =
+        protocol.openDocument(
+          project,
+          path,
+          text,
+          fileId = fileId,
+          withCaret = true,
+          withMarkup = true,
+        )
+      protocol.setCompositeEditor(composite, 24)
+    }
+    fakeBackend.settle()
+    fakeBackend.backend { it.addCodeVision(documentId, text, 1, 0..4, "no usages") }
+    fakeBackend.settle()
+    // Highlights are published a little later than they come (`MARKUP_DELAY_MS`).
+    Thread.sleep(300)
+    fakeBackend.settle()
+    val side =
+      KernelAwareTextControlId("right", documentId, 25, TextControlLocation.Diff, "c", project)
+    fakeBackend.backend { protocol ->
+      protocol.addTextControl(documentId, project, "right", TextControlLocation.Diff)
+      protocol.showDiffTab(
+        RdFileEditorCompositeId(RdFileIdOld("diff", "d"), "c", 5, project),
+        diffGrid(sideBySideViewer(control("left", 0, project), side)),
+      )
+    }
+    fakeBackend.settle()
+    fun visions(file: EditorFile) = file.highlights.mapNotNull { it.codeVision?.text }
+    assertEquals(
+      listOf("no usages"),
+      visions(session.state.value.editors.first { it.path == path }),
+    )
+    val inSide = session.state.value.embeddedEditors.getValue("kernel:right")
+    assertEquals(listOf(text, emptyList<String>()), listOf(inSide.text, visions(inSide)))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/651
    *
    * The toolbar's next difference moves the caret of the diff's own text control. A second diff of
-   * the same file has no edit session, and follows its caret all the same.
+   * the same file follows its own.
    */
   @Test
   fun aSecondDiffFollowsItsOwnCaret() {
@@ -397,31 +475,136 @@ class DiffTabTest {
     fakeBackend.settle()
     val session = fakeBackend.session("/home/demo")
     fakeBackend.settle()
-    fun moveCaret(name: String, offset: Int) {
-      val id = RdCaretId(true, 1)
-      val position = DocOffsetAndVirtualModel(offset, 0, false)
-      val caret = RdCaret(id, position, RdSelection(position, position))
-      val state = RdCaretState(id, listOf(caret), RdDocumentVersion(1, 0))
-      val patch =
-        RdPatch(
-          listOf(RdCaretStateChange(state, state, side(name))),
-          emptyList(),
-          emptyList(),
-          emptyList(),
+    fakeBackend.backend { protocol ->
+      protocol.addTextControl(documentId, project, "second", TextControlLocation.Diff)
+      for ((name, index) in listOf("first" to 24, "second" to 25)) {
+        val side =
+          KernelAwareTextControlId(name, documentId, index, TextControlLocation.Diff, "c", project)
+        protocol.showDiffTab(
+          RdFileEditorCompositeId(RdFileIdOld("diff", name), "c", index, project),
+          diffGrid(sideBySideViewer(control("left of $name", 0, project), side)),
         )
+      }
+    }
+    fakeBackend.settle()
+    fun shown(name: String) =
+      session.state.value.embeddedEditors.getValue("kernel:$name").let {
+        it.caret to it.caretToShow
+      }
+    val before = shown("second")
+    fakeBackend.backend { it.moveCaret(documentId, project, "second", 25, 6) }
+    fakeBackend.settle()
+    assertEquals(6 to before.second + 1, shown("second"))
+    assertEquals(0, shown("first").first)
+  }
+
+  private fun IProtocol.moveCaret(
+    documentId: RdDocumentId,
+    project: RdProjectId,
+    name: String,
+    index: Int,
+    offset: Int,
+  ) {
+    val side =
+      KernelAwareTextControlId(name, documentId, index, TextControlLocation.Diff, "c", project)
+    val id = RdCaretId(true, 1)
+    val position = DocOffsetAndVirtualModel(offset, 0, false)
+    val caret = RdCaret(id, position, RdSelection(position, position))
+    val state = RdCaretState(id, listOf(caret), RdDocumentVersion(1, 0))
+    val patch =
+      RdPatch(
+        listOf(RdCaretStateChange(state, state, side)),
+        emptyList(),
+        emptyList(),
+        emptyList(),
+      )
+    documentsOperationModel.requestResponseModel.backendPatches.fire(
+      RdPatchWithMetadata(patch, ChangeReason.INIT, "", 0),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/649
+   *
+   * The side with the current version takes typing at its own caret, and the file's tab shows it at
+   * once with its caret kept. After the diff, typing goes on at the tab's caret.
+   */
+  @Test
+  fun typingInADiffSideKeepsTheTabsCaret() {
+    val path = "/home/demo/Main.java"
+    val project = RdProjectId("p-demo")
+    val fileId = RdFileIdNew(7, 7, 0)
+    lateinit var documentId: RdDocumentId
+    lateinit var composite: RdFileEditorCompositeId
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo").isLoaded.set(true)
+      composite = protocol.answerFileOpen(project, path, backendId = 7, index = 24)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo", initialFile = path)
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      documentId =
+        protocol.openDocument(project, path, "class Main {}", fileId = fileId, withCaret = true)
+      protocol.setCompositeEditor(composite, 24)
+    }
+    fakeBackend.settle()
+    val side =
+      KernelAwareTextControlId("right", documentId, 25, TextControlLocation.Diff, "c", project)
+    fun setReadonly(isReadonly: Boolean) {
       fakeBackend.backend { protocol ->
-        protocol.documentsOperationModel.requestResponseModel.backendPatches.fire(
-          RdPatchWithMetadata(patch, ChangeReason.INIT, "", 0),
-        )
+        protocol.documentsOperationModel.documents[documentId]!!
+          .textControls[side]!!
+          .isReadonly
+          .set(isReadonly)
       }
       fakeBackend.settle()
     }
-    fun caretOf(name: String) = session.state.value.diffCarets["kernel:$name"]
-    moveCaret("second", 6)
-    assertEquals(DiffCaret(6, moves = 1), caretOf("second"))
-    moveCaret("second", 6)
-    assertEquals(DiffCaret(6, moves = 2), caretOf("second"), "moved again")
-    assertEquals(null, caretOf("first"))
+    fakeBackend.backend { protocol ->
+      protocol.addTextControl(documentId, project, "right", TextControlLocation.Diff)
+      protocol.showDiffTab(
+        RdFileEditorCompositeId(RdFileIdOld("diff", "d"), "c", 5, project),
+        diffGrid(sideBySideViewer(control("left", 0, project), side)),
+      )
+    }
+    fakeBackend.settle()
+    fakeBackend.backend { it.moveCaret(documentId, project, "right", 25, 6) }
+    fakeBackend.settle()
+    fun inSide() = session.state.value.embeddedEditors.getValue("kernel:right")
+    fun inTab() = session.state.value.editors.first { it.path == path }
+    assertEquals(false, inSide().editable, "until the backend says so")
+    setReadonly(false)
+    assertEquals(true, inSide().editable)
+
+    session.focusEmbedded("kernel:right")
+    session.type('x')
+    fakeBackend.settle()
+    assertEquals(listOf("class xMain {}", "class xMain {}"), listOf(inSide().text, inTab().text))
+    assertEquals(listOf(7, 0), listOf(inSide().caret, inTab().caret))
+    assertEquals("kernel:right", session.completionEditor("right")?.first)
+
+    session.focusEmbedded(null)
+    session.type('y')
+    fakeBackend.settle()
+    assertEquals(listOf("yclass xMain {}", "yclass xMain {}"), listOf(inSide().text, inTab().text))
+    assertEquals(listOf(8, 1), listOf(inSide().caret, inTab().caret))
+    // A lost connection keeps the side's letters like the tab's: once, in the file's order.
+    var unconfirmed: List<UnconfirmedFile>? = null
+    fakeBackend.connection.askUnconfirmedEdits { unconfirmed = it }
+    fakeBackend.settle()
+    val kept = checkNotNull(unconfirmed).single()
+    assertEquals(listOf(path, "yclass xMain {}"), listOf(kept.path, kept.result))
+
+    // The side goes on without the tab.
+    session.closeEditor(path)
+    fakeBackend.settle()
+    assertEquals(emptyList(), session.state.value.editors.filter { it.path == path })
+    session.focusEmbedded("kernel:right")
+    session.type('z')
+    fakeBackend.settle()
+    assertEquals(listOf("yclass xzMain {}", 9), listOf(inSide().text, inSide().caret))
+    setReadonly(true)
+    assertEquals(false, inSide().editable)
   }
 
   /**
@@ -490,11 +673,135 @@ class DiffTabTest {
       )
     }
     fakeBackend.settle()
-    fun sideFile() = session.state.value.diffs.values.single().sides.last().filePath
+    fun sideFile() = session.state.value.embeddedEditors["kernel:right"]?.path
     assertEquals("document-7", sideFile())
     session.open(path)
     fakeBackend.settle()
     assertEquals(path, sideFile())
+  }
+
+  /** A diff whose right side is a file without a tab. */
+  private fun sessionWithUntabbedSide(): ClientSession {
+    val project = RdProjectId("p-demo")
+    val fileId = RdFileIdNew(7, 7, 0)
+    val documentId = RdDocumentIdWithFileId(fileId)
+    val side =
+      KernelAwareTextControlId("right", documentId, 24, TextControlLocation.Diff, "c", project)
+    fakeBackend.backend { protocol ->
+      protocol.expectEditorSchemes()
+      protocol.addSolution(1, "/home/demo")
+      protocol.answerFileOpen(project, PATH, backendId = 7, index = 1)
+      protocol.openDocument(
+        project,
+        PATH,
+        "class Main {}",
+        kind = TextControlLocation.Diff,
+        fileId = fileId,
+        withCaret = true,
+        controlName = "right",
+      )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.sendEditorSchemes()
+      protocol.documentsOperationModel.documents[documentId]!!
+        .textControls[side]!!
+        .isReadonly
+        .set(false)
+      protocol.showDiffTab(
+        RdFileEditorCompositeId(RdFileIdOld("diff", "d"), "c", 5, project),
+        diffGrid(sideBySideViewer(control("left", 0, project), side)),
+      )
+    }
+    fakeBackend.settle()
+    return session
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/649
+   *
+   * A lost connection keeps what was typed under the file's path, which a file without a tab
+   * doesn't have until someone asks the backend.
+   */
+  @Test
+  fun textTypedInADiffOfAFileWithoutATabIsKept() {
+    val session = sessionWithUntabbedSide()
+    session.focusEmbedded("kernel:right")
+    session.type('x')
+    fakeBackend.settle()
+    var unconfirmed: List<UnconfirmedFile>? = null
+    fakeBackend.connection.askUnconfirmedEdits { unconfirmed = it }
+    fakeBackend.settle()
+    val kept = checkNotNull(unconfirmed).map { it.path to it.result }
+    assertEquals(listOf(PATH to "xclass Main {}"), kept)
+    assertEquals(emptyList(), session.state.value.editors.filter { it.path == PATH })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/649
+   *
+   * The file gets a tab while the user types in the diff's side, e.g. after a reconnect: the next
+   * letter still goes to the side's caret, and the tab keeps its own.
+   */
+  @Test
+  fun aTabThatComesWhileTheSideIsTypedInTakesNoLetters() {
+    val session = sessionWithUntabbedSide()
+    session.focusEmbedded("kernel:right")
+    session.type('x')
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.addTextControl(
+        RdDocumentIdWithFileId(RdFileIdNew(7, 7, 0)),
+        RdProjectId("p-demo"),
+        "tab",
+        TextControlLocation.EditorTab,
+      )
+    }
+    fakeBackend.settle()
+    session.type('y')
+    fakeBackend.settle()
+    val side = session.state.value.embeddedEditors.getValue("kernel:right")
+    assertEquals(listOf("xyclass Main {}", 2), listOf(side.text, side.caret))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/649
+   *
+   * A click into the text of the side with the current version, then the keyboard's keys.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun aDiffsPaneTakesKeys() {
+    val session = sessionWithUntabbedSide()
+    fun text() = session.state.value.embeddedEditors.getValue("kernel:right").text
+    showUi(
+      1200,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ClientScreen(session.state.collectAsState().value, session)
+        }
+      },
+    ) {
+      fun settle() {
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        fakeBackend.settle()
+        waitForIdle()
+      }
+      settle()
+      onRoot().performMouseInput { click(Offset(1000f, 400f)) }
+      settle()
+      assertEquals("kernel:right", session.state.value.focusedEmbedded)
+      onNode(isFocused()).performKeyInput { pressKey(Key.X) }
+      settle()
+      assertEquals("class Main {}x", text())
+      onNode(isFocused()).performKeyInput { pressKey(Key.Backspace) }
+      settle()
+      assertEquals("class Main {}", text())
+    }
   }
 
   /**
@@ -552,5 +859,21 @@ class DiffTabTest {
     fakeBackend.backend { it.resetDocument(documentId, "class Other {}") }
     fakeBackend.settle()
     assertEquals("class Other {}", text(), "after an edit")
+    // Deviation D88: the backend lets it be edited, Ideate doesn't.
+    fakeBackend.backend { protocol ->
+      protocol.documentsOperationModel.documents[documentId]!!
+        .textControls[unified]!!
+        .isReadonly
+        .set(false)
+    }
+    fakeBackend.settle()
+    assertEquals(
+      false,
+      session.state.value.embeddedEditors.getValue(embeddedEditorKey(unified)).editable,
+    )
+  }
+
+  private companion object {
+    const val PATH = "/home/demo/Main.java"
   }
 }

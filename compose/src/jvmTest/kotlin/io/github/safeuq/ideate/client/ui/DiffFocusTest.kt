@@ -49,7 +49,9 @@ class DiffFocusTest {
    * The backend asks for the focus as it opens a diff, before the sides' texts are there. The right
    * side takes it once it shows; the next file's diff keeps it on the side clicked last.
    *
-   * The same after a finger's tap (issue 667), as no keyboard opens in a side (issue 668).
+   * The same after a finger's tap (issue 667), as no keyboard opens in a side (issue 668): never
+   * where nothing can be typed, and in a side with the current version (issue 649) only once its
+   * text is clicked.
    */
   @Test
   fun `a diff takes the focus once its sides show`() {
@@ -62,11 +64,12 @@ class DiffFocusTest {
     fakeBackend.settle()
     fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
     fakeBackend.settle()
-    for (finger in listOf(false, true)) {
+    for ((finger, editable) in listOf(false to false, true to false, true to true)) {
       var keyboards = 0
       var requests by mutableStateOf(0)
       var shownFile by mutableStateOf("first")
       var hasTexts by mutableStateOf(false)
+      var isDiffShown by mutableStateOf(true)
       showUi(
         1200,
         800,
@@ -80,11 +83,11 @@ class DiffFocusTest {
               },
           ) {
             val state = session.state.collectAsState().value
-            val file = state.editors.single()
+            val file = state.editors.single().copy(editable = editable)
             val sides = listOf("left", "right").map { DiffSide("The $it side", "$shownFile $it") }
             ClientScreen(
               state.copy(
-                diffs = mapOf(file.path to DiffTab(sides)),
+                diffs = if (isDiffShown) mapOf(file.path to DiffTab(sides)) else emptyMap(),
                 embeddedEditors = if (hasTexts) sides.associate { it.key to file } else emptyMap(),
                 editorFocusRequests = requests,
               ),
@@ -106,6 +109,7 @@ class DiffFocusTest {
         hasTexts = true
         settle()
         assertEquals("right", focusedSide(), "finger = $finger")
+        assertEquals(0, keyboards)
         val leftTitle = boundsOfText("The left side")
         onRoot().performMouseInput {
           click(Offset(leftTitle.left.toPx() + 150, leftTitle.bottom.toPx() + 60))
@@ -118,7 +122,12 @@ class DiffFocusTest {
         hasTexts = true
         settle()
         assertEquals("left", focusedSide(), "the next file")
-        assertEquals(0, keyboards)
+        assertEquals(editable, keyboards > 0)
+        assertEquals("second left", session.state.value.focusedEmbedded)
+        isDiffShown = false
+        settle()
+        fakeBackend.settle()
+        assertEquals(null, session.state.value.focusedEmbedded, "the typing goes to the tab again")
       }
     }
   }

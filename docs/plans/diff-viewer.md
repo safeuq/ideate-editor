@@ -847,3 +847,39 @@ Ideate didn't read `resize`. It now does what `PopupViewControl.loadPopup` does:
 The popup stays open when the pointer leaves it, in JetBrains Client too.
 
 **656, dark edges in a light theme.** Nothing changes for now: sending the editor scheme as JetBrains Client does can lose the user's own scheme on the backend. The choices are in the issue.
+
+## Addendum 2026-12-25 02:29 IST: issue 649, typing in the diff (step 2)
+
+Side by side, the side whose file can be changed takes typing. The backend says which side that is: `isReadonly` of its text control is false.
+
+**One session, several editors.** A side is one more editor of its document. It joins the file's `EditSession` when its control comes and has carets of its own there (`EditSession.inEditor`). So a letter typed in the side is in the tab at once and the other way round, and neither moves the other's caret. The tab can close while the side stays.
+
+| | In a side |
+|---|---|
+| Keys | go to the side whose text was clicked last (`ClientSession.focusedEmbedded`); `DiffPanes` has a tab's actions |
+| Keyboard of a phone | opens after a tap on the side's text, not when the diff opens (issues 667, 668) |
+| Undo, Redo | file with a tab: `RdUndoRedoRequest`. Without one: the backend's `$Undo` and `$Redo`, as `UndoRedoActionCustomization` does |
+| Path | a file without a tab has none here, so Ideate asks the backend for it. Text that isn't confirmed when the connection drops is kept under the path |
+| "no usages" rows | not shown (`CodeVisionHost.isEditorApplicable`) |
+
+Looked at live on the desktop, scratch project, dark theme:
+
+| Done in the side | Seen |
+|---|---|
+| Letters, Enter, completion with Tab, two carets, undo, redo, Save | as in a tab; the file on disk is right |
+| Connection cut for a moment while typing | the letters are there once |
+| Backend restarted before it confirmed the letters, file without a tab | the "Patch Conflict" window; after Accept Right they are in the file once |
+| File changed on disk meanwhile | the new text shows after about 10 s, the caret stays, the differences are counted anew |
+| File turned read-only, known to the backend | the letter is refused, with the hint and the "Clear Read-Only Status" dialog, as in a tab |
+
+**Known limits**
+
+- A file made read-only on disk takes letters until the backend notices, in a tab too. Saved in that time from a side, the backend logged "Cannot save" and the letter was gone from the side. The same key order wasn't tried in a tab.
+- After Redo in a file without a tab the caret stands before the text that came back. The backend sends it there.
+- Parameter Info, the bulb, links and hover work only in a tab.
+- After a letter the changes' colours are off by the letter until the backend sends the new differences.
+- Unified can only be read (D88, issue 796).
+
+Not tried: Local History after typing in a side.
+
+**Issue 797.** The strip between the texts painted a change just above the first visible line into the title row. It is now limited to the texts' height, as in `DiffDividerDrawUtil.getDividerGraphics`.

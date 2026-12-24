@@ -330,13 +330,17 @@ class EditSession(
    */
   fun addEditor(identity: EditorIdentity) {
     require(identity.documentId == documentId) { "${identity.editorId} is not of $documentId" }
-    if (caretModelOf(identity.editorId) == null) caretModels += CaretModel(identity)
+    if (caretModelOf(identity.editorId) != null) return
+    val added = CaretModel(identity)
+    caretModels += added
+    // The document's first tab, after a diff side or preview.
+    if (tab == null && identity.editorId.kind == TextControlLocation.EditorTab) tab = added
   }
 
   /** The user works in [editorId] from now on; what is still unanswered stays with its editor. */
   fun select(editorId: TextControlId) {
-    caretModel =
-      requireNotNull(caretModelOf(editorId)) { "$editorId is not an editor of $documentId" }
+    caretModel = caretsOf(editorId)
+    if (editorId.kind == TextControlLocation.EditorTab) tab = caretModel
   }
 
   private fun caretModelIn(compositeId: RdFileEditorCompositeId) = caretModels.firstOrNull {
@@ -346,6 +350,7 @@ class EditSession(
   /** The same by the editor's composite; false while its text control isn't there yet. */
   fun select(compositeId: RdFileEditorCompositeId): Boolean {
     caretModel = caretModelIn(compositeId) ?: return false
+    tab = caretModel
     return true
   }
 
@@ -357,12 +362,35 @@ class EditSession(
     return seen
   }
 
+  /** The tab used last; a diff side or preview of its file can have the focus meanwhile. */
+  private var tab = caretModel.takeIf { it.identity.editorId.kind == TextControlLocation.EditorTab }
+
+  /** A diff side or preview lost the focus: actions act in the file's tab again, if it has one. */
+  fun selectTab() {
+    caretModel = tab ?: return
+  }
+
+  /** The editor the file's tab shows, also while a diff side has the focus. */
+  internal val tabEditorId
+    get() = (tab ?: caretModel).identity.editorId
+
+  internal fun hasEditor(editorId: TextControlId) = caretModelOf(editorId) != null
+
+  private fun caretsOf(editorId: TextControlId) =
+    requireNotNull(caretModelOf(editorId)) { "$editorId is not an editor of $documentId" }
+
+  /** Runs [body] in [editorId], wherever the user works. */
+  internal fun inEditor(editorId: TextControlId, body: () -> Unit) =
+    inEditor(caretsOf(editorId)) { body() }
+
   /** The editor closed. Answers whether the document has another one, which is selected then. */
   fun removeEditor(editorId: TextControlId): Boolean {
     val closed = caretModelOf(editorId) ?: return true
     if (caretModels.size == 1) return false
     caretModels -= closed
-    if (closed === caretModel) caretModel = caretModels.last()
+    if (closed === tab)
+      tab = caretModels.lastOrNull { it.identity.editorId.kind == TextControlLocation.EditorTab }
+    if (closed === caretModel) caretModel = tab ?: caretModels.last()
     return true
   }
 

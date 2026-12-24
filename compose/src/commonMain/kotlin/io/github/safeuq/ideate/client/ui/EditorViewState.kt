@@ -274,6 +274,11 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
 
 /** The editor's focus, and what takes it or waits for it; kept when another file shows. */
 internal class EditorFocus(val focusRequester: FocusRequester) {
+  /**
+   * The user clicked into the text. A diff side takes the focus by itself when the diff opens; the
+   * soft keyboard waits for this.
+   */
+  var textClicked by mutableStateOf(false)
   var focused by mutableStateOf(false)
 
   // Focus in a child (the logpoint box's field): its keys are not the editor's.

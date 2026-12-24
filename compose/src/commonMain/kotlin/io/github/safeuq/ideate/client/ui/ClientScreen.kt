@@ -2561,6 +2561,8 @@ private fun EditorWindowView(
               session::clickDiffTick,
             )
           },
+          remember(session) { typingActions(session) },
+          session::closeReadOnlyHint,
           editorFocus,
           editorPlaces.ofDiff(selected.path, diff.sides.map { it.key }),
           Modifier.fillMaxWidth().weight(1f),

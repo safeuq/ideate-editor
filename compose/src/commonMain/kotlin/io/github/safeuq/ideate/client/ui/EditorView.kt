@@ -663,8 +663,9 @@ fun EditorView(
   val latest = remember { EditorLatest() }
   latest.breakpoints = breakpointsByLine
   latest.breakpointList = breakpoints
-  // A console and a diff side: no caret, no typing; text can be selected and copied.
-  val readOnly = isConsole || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW
+  // A console, and a diff side of an old revision: no typing; text can be selected and copied.
+  val readOnly =
+    isConsole || kind == EditorKind.PREVIEW || kind == EditorKind.DIFF_SIDE && !file.editable
   // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
   val hintColor = Islands.textSecondary
   // A console and an embedded editor (the commit message box) have no line numbers or icons.
@@ -3070,6 +3071,30 @@ fun EditorView(
           onClick = ::copy,
         ),
       )
+    val cut =
+      MenuItem(
+        IdeateBundle.message("editor.menu.cut"),
+        keymapShortcut("\$Cut"),
+        enabled = current.editable,
+        iconPath = "expui/general/cut.svg",
+        onClick = ::cut,
+      )
+    val copy =
+      MenuItem(
+        IdeateBundle.message("editor.menu.copy"),
+        keymapShortcut("\$Copy"),
+        iconPath = "expui/general/copy.svg",
+        onClick = ::copy,
+      )
+    val paste =
+      MenuItem(
+        IdeateBundle.message("editor.menu.paste"),
+        keymapShortcut("\$Paste"),
+        enabled = current.editable,
+        iconPath = "expui/general/paste.svg",
+        onClick = ::paste,
+      )
+    if (kind == EditorKind.DIFF_SIDE) return listOf(cut, copy, paste)
     return listOf(
       MenuItem(
         IdeateBundle.message("editor.menu.show.context.actions"),
@@ -3111,26 +3136,9 @@ fun EditorView(
           ),
         ),
       ),
-      MenuItem(
-        IdeateBundle.message("editor.menu.cut"),
-        keymapShortcut("\$Cut"),
-        enabled = current.editable,
-        iconPath = "expui/general/cut.svg",
-        onClick = ::cut,
-      ),
-      MenuItem(
-        IdeateBundle.message("editor.menu.copy"),
-        keymapShortcut("\$Copy"),
-        iconPath = "expui/general/copy.svg",
-        onClick = ::copy,
-      ),
-      MenuItem(
-        IdeateBundle.message("editor.menu.paste"),
-        keymapShortcut("\$Paste"),
-        enabled = current.editable,
-        iconPath = "expui/general/paste.svg",
-        onClick = ::paste,
-      ),
+      cut,
+      copy,
+      paste,
       columnModeItem(),
       MenuSeparator,
       MenuItem(
@@ -3501,7 +3509,11 @@ fun EditorView(
               }
               // No keyboard on a phone where nothing can be typed.
               .then(
-                if (kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW) Modifier
+                if (
+                  kind == EditorKind.PREVIEW ||
+                    kind == EditorKind.DIFF_SIDE && (readOnly || !focus.textClicked)
+                )
+                  Modifier
                 else LocalEditorTextInput.current(keyboardTarget),
               )
               .focusable()
@@ -3810,8 +3822,10 @@ fun EditorView(
                     // finger's in the gutter doesn't, as the keyboard would cover the code (D41).
                     val onBreakpoint =
                       !press.middlePress && breakpointAreaAt(position) != GutterArea.OTHER
-                    if (!press.fingerPress || !onBreakpoint && gutterIconAt(position) == null)
+                    if (!press.fingerPress || !onBreakpoint && gutterIconAt(position) == null) {
+                      focus.textClicked = true
                       focus.focusRequester.requestFocus()
+                    }
                     // The icons area off an icon: a breakpoint, the caret stays (EditorImpl doesn't
                     // move it in the line markers area). A finger on a line number too; the mouse
                     // has its own handler there, which takes the press.
