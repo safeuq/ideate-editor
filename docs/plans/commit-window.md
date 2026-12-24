@@ -460,3 +460,34 @@ Checked live in a scratch repository, each time with `git show`:
 | B unticked in the list, Commit clicked right after it | nothing, "Select files to commit" |
 
 The last two are one try each on a backend on the same machine. A tick in the list goes over the kernel's connection and the click on Commit over the other one, so nothing keeps their order on a slow connection: with the list's tick held back by 2 s, a file unticked just before Commit was committed (issue 709, open). JetBrains Client sends the tick by the same call.
+
+## Addendum 2026-12-24 16:45 IST: Commit waits for the ticks (issue 709, D67)
+
+Two connections, no order between them:
+
+| Input | Goes over | Its answer |
+|------|------|------|
+| tick in the changes list | the kernel's (`ChangesViewInclusionModelApi.add` or `remove`) | the call returns after the model changed; `InclusionChanged` brings the new state |
+| tick in a diff's gutter | the other one, as an action | the answer to the action's run |
+| box over a diff's side | the other one, as a click | none; the box changes its icon |
+| Commit, Commit and Push, Amend | the other one, as a click at a point of the painted panel | - |
+
+A tick is open until its answer. Commit waits while one is open, or while the ticks shown are not those of the last `InclusionChanged` (`ChangesViewClient.hold`).
+
+- **What waits:** a press or key in the panel that has the changes list, with the rest of that click, and the actions in `TICK_ACTIONS`. Those are the actions in IntelliJ's sources that read the commit workflow or the inclusion model. Rollback is one of them: `RollbackAction` takes the ticks instead of the selection where IntelliJ prefers check boxes. Typing in the message and all other actions go on; otherwise Enter would fall behind the letters.
+- **What doesn't:** Move to Another Changelist, Show Diff and Create Patch from Changes take the selected row, which is sent with the action.
+- **The click's place:** the line about the wait takes its room from the list's rows, so nothing the backend painted moves. If the panel, its size or the place of its list or message box differs when the wait ends, the click is dropped.
+- **Two quick clicks on the box over a side:** the box is locked until its first answer.
+
+Checked live in a scratch repository with `git show`; the tick in the list was held back in a test build:
+
+| Tried | Result |
+|------|------|
+| before this change: 2 s, a file unticked, Commit | the unticked file was committed |
+| 2 s, a file unticked, Commit | the line shows, then only the other file is committed |
+| 8 s, a file ticked, Commit twice | after 5 s "Nothing was committed", the tick is off; at 8 s it comes on, nothing is committed |
+| one of two changes unticked in the diff, Commit at once | only the other change |
+| the box over the side ticked, Commit at once | nothing; the backend refused. By the sources its commit panel learns of a tick only after the client has confirmed `InclusionChanged` (`notifyInclusionUpdateApplied`), so a click before that is refused |
+| Rollback on `ChangedB.java` in the list `Later`, with another part of it in `Changes` | the dialog lists only `Later`; only its line was undone |
+
+Not checked live: a connection that is really lost, a panel that changes during the wait, a click by finger, Shelve and Move on a split file (by test only).

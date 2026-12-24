@@ -83,6 +83,10 @@ data class ChangesView(
   val ticked: Map<String, List<TickedChanges>> = emptyMap(),
   val collapsed: Set<String> = emptySet(),
   val expandedUnversioned: Boolean = false,
+  /** [included] as the backend last confirmed it (`InclusionChanged`). */
+  val confirmed: Set<String> = emptySet(),
+  /** Why the last commit was held back, for the line under the list; null: it wasn't. */
+  val commitHold: CommitHold? = null,
   /** The selected row: a file's [ChangedFile.key], or a group's key; null: none. */
   val selected: String? = null,
 ) {
@@ -100,6 +104,34 @@ data class ChangesView(
 }
 
 const val GROUP_UNVERSIONED = "unversioned"
+
+/** What happened to a click on Commit that came before the backend had confirmed every tick. */
+enum class CommitHold {
+  WAITING,
+  /** Dropped: the backend didn't confirm the ticks within [ChangesViewClient.TICK_WAIT_MS]. */
+  NOT_CONFIRMED,
+  /** Dropped: the panel changed meanwhile, so the click could land on another button. */
+  PANEL_CHANGED,
+}
+
+/**
+ * The backend's actions that take the ticks: the commit actions and executors, and those of the
+ * changes list that read `VcsDataKeys.COMMIT_WORKFLOW_HANDLER` or the inclusion model
+ * (`RollbackAction.getSelectedChanges`). An executor of a plugin has a button in the painted panel,
+ * where every press waits.
+ */
+val TICK_ACTIONS =
+  setOf(
+    "ActivityView.CreatePatch",
+    "ChangesView.CreatePatch",
+    "ChangesView.Revert",
+    "ChangesView.Shelve",
+    "CheckinFiles",
+    "CheckinProject",
+    "Git.Commit.And.Push.Executor",
+    "Hg.Commit.And.Push.Executor",
+    "Vcs.RunCommitChecks",
+  )
 
 /**
  * The files' order in a list without folders, IntelliJ's `ChangesComparator` (flattened): by name,
@@ -469,6 +501,27 @@ internal fun folderOf(path: String, projectRoot: String?): String? {
   }
 }
 
+/**
+ * The tick boxes over the diff's sides that were clicked and have no answer yet. Such a click has
+ * none of its own; the box changes its icon. A second click before that does nothing: after two the
+ * icon would be the one it was, and nothing would tell when the backend had both.
+ */
+internal class TickLocks {
+  private val waiting = mutableMapOf<String, () -> Unit>()
+
+  /** Runs [send] and calls [answered] at [unlock]; at once, without [send], while [key] waits. */
+  fun click(key: String, answered: () -> Unit, send: () -> Unit) {
+    if (key in waiting) return answered()
+    waiting[key] = answered
+    send()
+  }
+
+  /** The box [key] changed or is gone; with [click], only if it still waits for that one. */
+  fun unlock(key: String, click: (() -> Unit)? = waiting[key]) {
+    if (click != null && waiting[key] === click) waiting.remove(key)?.invoke()
+  }
+}
+
 /** The backend's side of the Commit window's list; `SearchKernel` in the app. */
 interface ChangesBackend {
   fun changeLists(onLists: (JsonElement) -> Unit): Job
@@ -504,8 +557,20 @@ class ChangesViewClient(
   private val log: (String) -> Unit,
   /** The selected row changed: the toolbar's actions are asked again for the new selection. */
   private val selectionChanged: () -> Unit = {},
+  /** Runs an action after so many milliseconds. */
+  private val later: (delayMillis: Long, action: () -> Unit) -> Unit = { _, _ -> },
 ) {
   @Volatile private var view = ChangesView()
+
+  /** The ticks without an answer: the list's calls ([Job]), and any object for one in a diff. */
+  private val openTicks = mutableSetOf<Any>()
+
+  /** The input that waits for the ticks, in order; see [hold]. */
+  private val held = mutableListOf<() -> Unit>()
+  private var heldPlace: () -> Any? = { null }
+  private var placeAtHold: Any? = null
+  private var holdCount = 0
+  private var ignoresInput = false
   private var jobs: List<Job> = emptyList()
   private val loggedFlows = mutableSetOf<String>()
 
@@ -547,14 +612,100 @@ class ChangesViewClient(
   fun close() {
     jobs.forEach(Job::cancel)
     jobs = emptyList()
+    // Nothing tells the confirmed ticks any more; the next [open] gets them all again.
+    drop(null)
+    view = view.copy(included = view.confirmed)
+  }
+
+  /**
+   * Keeps [step], a part of a click or an action that may commit, until the backend has confirmed
+   * every tick; false when there is nothing to wait for and the caller runs it. JetBrains Client
+   * has no such wait: its ticks and its clicks also take different connections, and on a slow one a
+   * file unticked just before Commit was committed (issue 709).
+   *
+   * Only a step that [starts] a click or an action begins the wait. While it lasts, the rest of
+   * that click is kept too, a second click is ignored and one that [cancels] drops the first.
+   * [place] tells where the click lands; if that changes, the click is dropped.
+   */
+  @Synchronized
+  fun hold(
+    step: () -> Unit,
+    starts: Boolean = true,
+    cancels: Boolean = false,
+    place: () -> Any? = { null },
+  ): Boolean {
+    when {
+      held.isEmpty() -> {
+        if (!starts || isSettled()) return false
+        log("Changes view: a commit waits for ${openTicks.size} ticks")
+        held += step
+        heldPlace = place
+        placeAtHold = place()
+        ignoresInput = false
+        val hold = ++holdCount
+        update { it.copy(commitHold = CommitHold.WAITING) }
+        later(TICK_WAIT_MS) { giveUp(hold) }
+      }
+      cancels -> cancelHold()
+      starts -> ignoresInput = true
+      !ignoresInput -> held += step
+    }
+    return true
+  }
+
+  /** The user no longer wants the commit that waits. */
+  @Synchronized fun cancelHold() = drop(null)
+
+  /** A tick made in a diff: call the result once it is answered. Null: the ticks are locked. */
+  @Synchronized
+  fun openTick(): (() -> Unit)? {
+    if (held.isNotEmpty()) return null
+    val tick = Any()
+    openTicks += tick
+    update { it.copy(commitHold = null) }
+    return { answered(tick) }
+  }
+
+  @Synchronized
+  private fun answered(tick: Any) {
+    openTicks -= tick
+    releaseIfSettled()
+  }
+
+  private fun isSettled() = openTicks.isEmpty() && view.included == view.confirmed
+
+  private fun releaseIfSettled() {
+    if (held.isEmpty() || !isSettled()) return
+    if (heldPlace() != placeAtHold) return drop(CommitHold.PANEL_CHANGED)
+    val steps = held.toList()
+    drop(null)
+    steps.forEach { it() }
+  }
+
+  @Synchronized
+  private fun giveUp(hold: Int) {
+    if (held.isEmpty() || hold != holdCount) return
+    log("Changes view: the ticks are not confirmed; nothing committed")
+    // A tick in a diff goes the same way as the next click, so it can't be overtaken; the list's
+    // calls stay open until they end.
+    openTicks.removeAll { it !is Job }
+    drop(CommitHold.NOT_CONFIRMED)
+    update { it.copy(included = it.confirmed) }
+  }
+
+  private fun drop(reason: CommitHold?) {
+    held.clear()
+    if (view.commitHold != reason) update { it.copy(commitHold = reason) }
   }
 
   private fun onEvent(event: JsonObject) {
     val type = (event["type"] as? JsonPrimitive)?.content.orEmpty()
     when {
       type.endsWith("InclusionChanged") -> {
-        update { it.copy(included = includedKeys(event)) }
+        val confirmed = includedKeys(event)
+        update { it.copy(included = confirmed, confirmed = confirmed) }
         kernel.notifyInclusionUpdateApplied()
+        settle()
       }
       type.endsWith("RefreshRequested") -> {
         val counter =
@@ -580,17 +731,29 @@ class ChangesViewClient(
     }
   }
 
-  /** Checks or unchecks the files of [keys] for the commit: one file, or a group's files. */
+  @Synchronized private fun settle() = releaseIfSettled()
+
+  /**
+   * Checks or unchecks the files of [keys] for the commit: one file, or a group's files. Does
+   * nothing while a commit waits for the ticks.
+   */
+  @Synchronized
   fun setIncluded(keys: Collection<String>, included: Boolean) {
+    if (held.isNotEmpty()) return log("Changes view: a commit waits; the ticks are locked")
     val files = view.files.filter { it.key in keys }
     log(
       "Changes view: ${if (included) "include" else "exclude"} ${files.size} of ${keys.size} files",
     )
     if (files.isEmpty()) return
     update {
-      it.copy(included = if (included) it.included + keys else it.included - keys.toSet())
+      it.copy(
+        included = if (included) it.included + keys else it.included - keys.toSet(),
+        commitHold = null,
+      )
     }
-    kernel.setIncluded(buildJsonArray { files.forEach { add(it.inclusion) } }, included)
+    val call = kernel.setIncluded(buildJsonArray { files.forEach { add(it.inclusion) } }, included)
+    openTicks += call
+    call.invokeOnCompletion { answered(call) }
   }
 
   /** The [ChangedFile.key]s of the group [key] (a list id or [GROUP_UNVERSIONED]). */
@@ -677,5 +840,10 @@ class ChangesViewClient(
   private fun logFirst(flow: String, json: JsonElement) {
     if (synchronized(loggedFlows) { loggedFlows.add(flow) })
       log("Changes view: first $flow: ${json.toString().take(2000)}")
+  }
+
+  companion object {
+    /** How long a commit waits for the ticks before it is dropped. */
+    const val TICK_WAIT_MS = 5_000L
   }
 }

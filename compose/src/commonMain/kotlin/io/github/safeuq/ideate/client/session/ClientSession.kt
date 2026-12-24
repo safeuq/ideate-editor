@@ -118,6 +118,10 @@ import com.jetbrains.rd.ide.model.IndicatorIconModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.LensPoint
 import com.jetbrains.rd.ide.model.LineAnnotationStateModel
+import com.jetbrains.rd.ide.model.LxKeyEvent
+import com.jetbrains.rd.ide.model.LxKeyEventType
+import com.jetbrains.rd.ide.model.LxMouseEvent
+import com.jetbrains.rd.ide.model.LxMouseEventType
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxWindowEvent
@@ -234,6 +238,8 @@ import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toArgb
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toStyle
 import io.github.safeuq.ideate.client.session.buildtree.BuildTrees
 import io.github.safeuq.ideate.client.session.changes.ChangesViewClient
+import io.github.safeuq.ideate.client.session.changes.TICK_ACTIONS
+import io.github.safeuq.ideate.client.session.changes.TickLocks
 import io.github.safeuq.ideate.client.session.console.ConsoleDocuments
 import io.github.safeuq.ideate.client.session.terminal.OpenShellAction
 import io.github.safeuq.ideate.client.session.terminal.TerminalFileUrl
@@ -3339,8 +3345,23 @@ class ClientSession(
 
   fun repaintBackendPanel(windowId: String) = onRd { backendViews.repaintPanel(windowId) }
 
-  fun backendPanelEvent(windowId: String, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
-    backendViews.panelEvent(windowId, event)
+  fun backendPanelEvent(windowId: String, event: com.jetbrains.rd.ide.model.LxEvent) {
+    val send = { onRd { backendViews.panelEvent(windowId, event) } }
+    fun panel() = mutableState.value.backendViews[windowId]?.panel
+    val showsChanges = panel()?.locals.orEmpty().any { it is PanelChangesView }
+    val key = event as? LxKeyEvent
+    val waits =
+      showsChanges &&
+        changesView?.hold(
+          send,
+          starts =
+            key?.type == LxKeyEventType.Pressed ||
+              (event as? LxMouseEvent)?.type == LxMouseEventType.Pressed,
+          cancels =
+            key?.type == LxKeyEventType.Pressed && key.keyCode == java.awt.event.KeyEvent.VK_ESCAPE,
+          place = { panel()?.let { listOf(it.id, it.width, it.height, it.locals) } },
+        ) == true
+    if (!waits) send()
   }
 
   /** The Settings window's lifetime (row 157): its open pages live until it closes. */
@@ -3769,23 +3790,38 @@ class ClientSession(
    * [gutterAction] in the diff side [key], whose highlighters only that side's editor has: the
    * arrow that copies a change to the other side, a change's tick box.
    */
-  fun diffGutterAction(key: String, actionId: String, point: IntOffset) = onRd {
-    val (documentId, sides) =
-      sideClaims.entries.firstOrNull { key in it.value }
-        ?: return@onRd log("No side $key; $actionId not run")
-    val session = editSessions[documentId] ?: return@onRd log("No text for $key; $actionId not run")
-    runGutterAction(
-      actionId,
-      point,
-      if (embeddedKeys[documentId] == key) session.actionTimestamps()
-      else session.actionTimestampsOf(sides.getValue(key).controlId),
-    )
+  fun diffGutterAction(key: String, actionId: String, point: IntOffset) =
+    whileTickOpen { answered ->
+      val (documentId, sides) =
+        sideClaims.entries.firstOrNull { key in it.value }
+          ?: return@whileTickOpen answered().also { log("No side $key; $actionId not run") }
+      val session =
+        editSessions[documentId]
+          ?: return@whileTickOpen answered().also { log("No text for $key; $actionId not run") }
+      runGutterAction(
+        actionId,
+        point,
+        if (embeddedKeys[documentId] == key) session.actionTimestamps()
+        else session.actionTimestampsOf(sides.getValue(key).controlId),
+        answered,
+      )
+    }
+
+  /**
+   * Runs [tick], a click in a diff that may change what is committed; a commit waits until it calls
+   * its parameter ([ChangesViewClient.openTick]). While a commit waits, nothing happens.
+   */
+  private fun whileTickOpen(tick: (answered: () -> Unit) -> Unit) {
+    val changes = changesView ?: return onRd { tick {} }
+    val answered = changes.openTick() ?: return log("A commit waits; the click in the diff is off")
+    onRdOr(answered) { tick(answered) }
   }
 
   private fun runGutterAction(
     actionId: String,
     point: IntOffset,
     timestamps: ActionTimestampSetModel,
+    answered: () -> Unit = {},
   ) {
     log("Gutter click: $actionId at $point")
     actionMenus?.runAction(
@@ -3796,8 +3832,14 @@ class ClientSession(
       // must not be null") and a two-target icon shows no list; with it the backend places the
       // list at the click (BePopupPositionScreenPointContext).
       clickAt(IntRect(point.x, point.y, point.x + 1, point.y + 1)),
-      done = { log("Gutter click: $actionId answered") },
-      disabled = { log("Gutter click: $actionId disabled or unknown") },
+      done = {
+        log("Gutter click: $actionId answered")
+        answered()
+      },
+      disabled = {
+        log("Gutter click: $actionId disabled or unknown")
+        answered()
+      },
       enabled = {
         log("Gutter click: $actionId enabled")
         true
@@ -5209,6 +5251,9 @@ class ClientSession(
         applyPatch = { patch ->
           editSessions.values.filter { it.concerns(patch) }.forEach { it.backendPatch(patch) }
         },
+        hold = { actionId, run ->
+          actionId in TICK_ACTIONS && changesView?.hold({ onRd(run) }) == true
+        },
       )
     protocol.uIAutomationInteractionModel.contextMenu.viewNotNull(lifetime) { _, menu ->
       showBackendMenu(menu)
@@ -5582,6 +5627,9 @@ class ClientSession(
             publish = { view -> mutableState.update { it.copy(changesView = view) } },
             ::log,
             selectionChanged = ::refreshChangesToolbar,
+            later = { delayMillis, action ->
+              markupTimer.schedule(action, delayMillis, TimeUnit.MILLISECONDS)
+            },
           )
         solutionLifetime.onTermination { changesView = null }
         searchEverywhere =
@@ -6731,9 +6779,15 @@ class ClientSession(
       }
       for ((key, tick) in DiffViewerTree.titleTicks(control)) {
         if (diffTitleTicks.put(key, tick) === tick) continue
-        tick.content.icon.advise(compositeLifetime) { refresh() }
+        tick.content.icon.advise(compositeLifetime) {
+          diffTickLocks.unlock(key)
+          refresh()
+        }
         tick.visible.advise(compositeLifetime) { refresh() }
-        compositeLifetime.onTermination { diffTitleTicks -= key }
+        compositeLifetime.onTermination {
+          diffTitleTicks -= key
+          diffTickLocks.unlock(key)
+        }
       }
       // Row 96 logging: what the unified viewer's state holds, for the two-column gutter later.
       for (viewer in DiffViewerTree.unifiedViewers(control)) {
@@ -6876,7 +6930,19 @@ class ClientSession(
   private val diffTitleTicks = mutableMapOf<String, BeButton>()
 
   /** A click on the tick box over the diff side [key]. */
-  fun clickDiffTick(key: String) = onRd { diffTitleTicks[key]?.action?.click?.fire(Unit) }
+  fun clickDiffTick(key: String) = whileTickOpen { answered ->
+    val tick = diffTitleTicks[key] ?: return@whileTickOpen answered()
+    diffTickLocks.click(key, answered) {
+      tick.action.click.fire(Unit)
+      markupTimer.schedule(
+        { onRd { diffTickLocks.unlock(key, answered) } },
+        ChangesViewClient.TICK_WAIT_MS,
+        TimeUnit.MILLISECONDS,
+      )
+    }
+  }
+
+  private val diffTickLocks = TickLocks()
 
   /**
    * The user moved the caret in the diff side [key]: the toolbar's next difference starts there.

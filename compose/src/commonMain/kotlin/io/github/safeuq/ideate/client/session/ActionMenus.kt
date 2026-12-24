@@ -63,6 +63,8 @@ internal class ActionMenus(
    * sessions apply them.
    */
   private val applyPatch: (RdPatch) -> Unit,
+  /** Keeps an action's run for later, or gives false: `ChangesViewClient.hold`. */
+  private val hold: (actionId: String, run: () -> Unit) -> Boolean = { _, _ -> false },
 ) {
   /** Requests of chosen items, to log the backend's answer and then call [Running.done]. */
   private val running = mutableMapOf<Long, Running>()
@@ -432,6 +434,19 @@ internal class ActionMenus(
     done: () -> Unit = {},
     inputEvent: InputEventModel? = null,
     again: ((beforeRequest: Long?) -> () -> Unit)? = null,
+  ) {
+    val run = { sendNow(actionId, presentation, place, timestamps, done, inputEvent, again) }
+    if (!hold(actionId, run)) run()
+  }
+
+  private fun sendNow(
+    actionId: String,
+    presentation: PresentationModel,
+    place: String,
+    timestamps: ActionTimestampSetModel,
+    done: () -> Unit,
+    inputEvent: InputEventModel?,
+    again: ((beforeRequest: Long?) -> () -> Unit)?,
   ) {
     // The backend runs only an action whose presentation, as sent back, is enabled: the one the
     // menu showed, or the one `update` returned.

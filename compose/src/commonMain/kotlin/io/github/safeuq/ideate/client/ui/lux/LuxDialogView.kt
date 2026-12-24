@@ -2,20 +2,25 @@ package io.github.safeuq.ideate.client.ui.lux
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -95,6 +100,7 @@ import io.github.safeuq.ideate.client.session.PanelLocal
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.changes.ChangesView
+import io.github.safeuq.ideate.client.session.changes.CommitHold
 import io.github.safeuq.ideate.client.session.changes.changesTree
 import io.github.safeuq.ideate.client.ui.EditorActions
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
@@ -119,8 +125,10 @@ import io.github.safeuq.ideate.client.ui.keymap.keyCodeOf
 import io.github.safeuq.ideate.client.ui.popup.PopupLayer
 import io.github.safeuq.ideate.client.ui.previewAt
 import io.github.safeuq.ideate.client.ui.reportsFocus
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -1365,6 +1373,38 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
         node.path?.takeIf { node.parentId != null }?.let(session::fetchFileIcon)
       },
     )
+    view.commitHold?.let { CommitHoldLine(it, client::cancelHold) }
+  }
+}
+
+/**
+ * Why Commit did nothing yet, under the list's rows: it takes its room from them, so nothing the
+ * backend painted moves under a click that waits (issue 709).
+ */
+@Composable
+internal fun CommitHoldLine(hold: CommitHold, onCancel: () -> Unit) {
+  val fonts = LocalClientFonts.current
+  val text =
+    when (hold) {
+      CommitHold.WAITING -> IdeateBundle.message("commit.waits.for.ticks")
+      CommitHold.NOT_CONFIRMED -> IdeateBundle.message("commit.ticks.not.confirmed")
+      CommitHold.PANEL_CHANGED -> IdeateBundle.message("commit.panel.changed")
+    }
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    BasicText(
+      text,
+      Modifier.weight(1f, fill = false),
+      style = fonts.uiWrappedText(color = Islands.textSecondary),
+    )
+    if (hold == CommitHold.WAITING)
+      BasicText(
+        IdeateBundle.message("commit.waits.cancel"),
+        Modifier.clickable(onClick = onCancel),
+        style = fonts.uiWrappedText(color = Islands.link),
+      )
   }
 }
 

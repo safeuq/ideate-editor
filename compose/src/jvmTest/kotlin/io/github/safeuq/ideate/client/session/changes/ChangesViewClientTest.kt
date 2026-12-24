@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session.changes
 import io.github.safeuq.ideate.client.session.TreeNode
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
@@ -326,6 +327,12 @@ class ChangesViewClientTest {
     val tree = changesTree(marked, "/p") { "icon.svg" }
     assertEquals(listOf(false, true), tree.children(null).map { it.checked })
     assertEquals(later.id, tree.selected)
+    // Show Diff: Later's part, after the first list's.
+    val shown = diffableSelection(marked, null)!!
+    fun listOf(change: String) =
+      shown[change]!!.jsonObject["changeId"]!!.jsonObject["changeListId"]!!.jsonPrimitive.content
+    assertEquals("list-1" to "list-2", listOf("previousChange") to listOf("selectedChange"))
+    // Rollback, Shelve and Move to Another Changelist: the selection sent with the action.
     assertEquals(
       "list-2",
       changesViewSelection(marked)["selectedPaths"]!!
@@ -347,43 +354,208 @@ class ChangesViewClientTest {
    */
   @Test
   fun theBackendIsToldToSynchronizeTheTicksAfterEveryRefresh() {
-    val calls = mutableListOf<String>()
-    lateinit var sendLists: (JsonElement) -> Unit
-    lateinit var sendEvent: (JsonElement) -> Unit
-    fun call(name: String): Job = Job().also { calls += name }
-    val backend =
-      object : ChangesBackend {
-        override fun changeLists(onLists: (JsonElement) -> Unit) =
-          Job().also { sendLists = onLists }
-
-        override fun unversionedFiles(onFiles: (JsonElement) -> Unit): Job = Job()
-
-        override fun changesViewEvents(onEvent: (JsonElement) -> Unit) =
-          Job().also { sendEvent = onEvent }
-
-        override fun partialChanges(onEvent: (JsonElement) -> Unit): Job = Job()
-
-        override fun notifyRefreshPerformed(refreshCounter: Int) = call("refreshed $refreshCounter")
-
-        override fun synchronizeInclusion() = call("synchronize")
-
-        override fun changesDiffSelections(selections: Flow<JsonElement>): Job = Job()
-
-        override fun performChangesDiff(selection: JsonElement): Job = Job()
-
-        override fun setIncluded(items: JsonElement, included: Boolean): Job = Job()
-
-        override fun notifyInclusionUpdateApplied(): Job = Job()
-      }
+    val backend = FakeBackend()
     ChangesViewClient(backend, publish = {}, log = {}).open()
-    sendLists(lists)
-    assertEquals(listOf("synchronize"), calls)
-    sendEvent(
+    backend.sendLists(lists)
+    assertEquals(listOf("synchronize"), backend.calls)
+    backend.sendEvent(
       Json.parseToJsonElement(
         """{"type": "$RPC.BackendChangesViewEvent.RefreshRequested", "withDelay": false,
           "refreshCounter": 7}""",
       ),
     )
-    assertEquals(listOf("synchronize", "synchronize", "refreshed 7"), calls)
+    assertEquals(listOf("synchronize", "synchronize", "refreshed 7"), backend.calls)
+  }
+
+  private class FakeBackend : ChangesBackend {
+    val calls = mutableListOf<String>()
+    val ticks = mutableListOf<CompletableJob>()
+    lateinit var sendLists: (JsonElement) -> Unit
+    lateinit var sendEvent: (JsonElement) -> Unit
+
+    fun confirm(vararg keys: String) =
+      sendEvent(
+        Json.parseToJsonElement(
+          """{"type": "$RPC.BackendChangesViewEvent.InclusionChanged", "inclusionState": [${keys.joinToString {
+            """{"changeId": {"changeListId": "list-1", "filePath": "$it"}}"""
+          }}]}""",
+        ),
+      )
+
+    private fun call(name: String): Job = Job().also { calls += name }
+
+    override fun changeLists(onLists: (JsonElement) -> Unit) = Job().also { sendLists = onLists }
+
+    override fun unversionedFiles(onFiles: (JsonElement) -> Unit): Job = Job()
+
+    override fun changesViewEvents(onEvent: (JsonElement) -> Unit) =
+      Job().also { sendEvent = onEvent }
+
+    override fun partialChanges(onEvent: (JsonElement) -> Unit): Job = Job()
+
+    override fun notifyRefreshPerformed(refreshCounter: Int) = call("refreshed $refreshCounter")
+
+    override fun synchronizeInclusion() = call("synchronize")
+
+    override fun changesDiffSelections(selections: Flow<JsonElement>): Job = Job()
+
+    override fun performChangesDiff(selection: JsonElement): Job = Job()
+
+    override fun setIncluded(items: JsonElement, included: Boolean): Job =
+      Job().also { ticks += it }
+
+    override fun notifyInclusionUpdateApplied(): Job = Job()
+  }
+
+  /** The Commit window with Main.java ticked, and what a test sent to the backend's panel. */
+  private inner class CommitWindow {
+    val backend = FakeBackend()
+    val sent = mutableListOf<String>()
+    val timers = mutableListOf<() -> Unit>()
+    var place = "480,300"
+    lateinit var view: ChangesView
+    val client =
+      ChangesViewClient(
+        backend,
+        publish = { view = it },
+        log = {},
+        later = { _, action -> timers += action },
+      )
+
+    init {
+      client.open()
+      backend.sendLists(lists)
+      backend.confirm(MAIN_PATH)
+    }
+
+    fun input(name: String, starts: Boolean = false, cancels: Boolean = false) {
+      val send = { sent.add(name).let {} }
+      if (!client.hold(send, starts, cancels) { place }) send()
+    }
+
+    fun click(name: String) {
+      input("press $name", starts = true)
+      input("release $name")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/709
+   *
+   * The file unticked just before Commit: the click goes only when the call has its answer and the
+   * backend's own state is the one shown.
+   */
+  @Test
+  fun commitWaitsForTheTicksTheBackendHasNotConfirmed() {
+    val window = CommitWindow()
+    window.click("Commit")
+    assertEquals(listOf("press Commit", "release Commit"), window.sent, "all ticks confirmed")
+    window.sent.clear()
+    window.client.setIncluded(listOf(MAIN), false)
+    window.input("move")
+    window.click("Commit")
+    assertEquals(listOf("move"), window.sent)
+    assertEquals(CommitHold.WAITING, window.view.commitHold)
+    window.backend.ticks.single().complete()
+    assertEquals(listOf("move"), window.sent, "answered, but the state is not here")
+    window.backend.confirm()
+    assertEquals(listOf("move", "press Commit", "release Commit"), window.sent)
+    assertEquals(null, window.view.commitHold)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/709
+   *
+   * Two clicks while Commit waits are one commit; ticks are locked; Escape drops the click.
+   */
+  @Test
+  fun whileCommitWaitsASecondClickAndTicksDoNothing() {
+    val window = CommitWindow()
+    window.client.setIncluded(listOf(MAIN), false)
+    window.click("Commit")
+    window.click("Commit")
+    window.client.setIncluded(listOf(MAIN), true)
+    assertEquals(1, window.backend.ticks.size)
+    assertEquals(null, window.client.openTick(), "a tick in a diff")
+    window.backend.ticks.single().complete()
+    window.backend.confirm()
+    assertEquals(listOf("press Commit", "release Commit"), window.sent)
+
+    window.sent.clear()
+    window.client.setIncluded(listOf(MAIN), true)
+    window.click("Commit")
+    window.input("Escape", starts = true, cancels = true)
+    window.backend.ticks.last().complete()
+    window.backend.confirm(MAIN_PATH)
+    assertEquals(emptyList<String>(), window.sent)
+    assertEquals(null, window.view.commitHold)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/709
+   *
+   * A click is a point in the painted panel: when that changed, it could land on another button.
+   */
+  @Test
+  fun aClickThatWaitedIsDroppedWhenThePanelChanged() {
+    val window = CommitWindow()
+    window.client.setIncluded(listOf(MAIN), false)
+    window.click("Commit")
+    window.place = "480,260"
+    window.backend.ticks.single().complete()
+    window.backend.confirm()
+    assertEquals(emptyList<String>(), window.sent)
+    assertEquals(CommitHold.PANEL_CHANGED, window.view.commitHold)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/709
+   *
+   * No answer in time: nothing is sent, also not later, and the list shows the backend's ticks. A
+   * timer of an earlier wait ends nothing.
+   */
+  @Test
+  fun withoutAnAnswerNothingIsCommittedAndTheBackendsTicksShow() {
+    val window = CommitWindow()
+    window.client.setIncluded(listOf(MAIN), false)
+    window.click("Commit")
+    window.client.cancelHold()
+    window.click("Commit")
+    window.timers.first()()
+    assertEquals(CommitHold.WAITING, window.view.commitHold)
+    window.timers.last()()
+    assertEquals(CommitHold.NOT_CONFIRMED, window.view.commitHold)
+    assertEquals(setOf(MAIN), window.view.included)
+    window.backend.ticks.single().complete()
+    window.backend.confirm()
+    assertEquals(emptyList<String>(), window.sent)
+    window.click("Commit")
+    assertEquals(listOf("press Commit", "release Commit"), window.sent, "the next click goes")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/709
+   *
+   * A tick made in a diff is open until its answer; the box over a side is locked until then.
+   */
+  @Test
+  fun commitWaitsForTicksMadeInADiffAndTheirBoxIsLocked() {
+    val window = CommitWindow()
+    val locks = TickLocks()
+    var clicks = 0
+    repeat(2) { locks.click("side", window.client.openTick()!!) { clicks++ } }
+    assertEquals(1, clicks)
+    window.click("Commit")
+    locks.unlock("other side")
+    assertEquals(emptyList<String>(), window.sent)
+    locks.unlock("side")
+    assertEquals(listOf("press Commit", "release Commit"), window.sent)
+    locks.click("side", {}) { clicks++ }
+    assertEquals(2, clicks)
+  }
+
+  private companion object {
+    const val MAIN_PATH = "/p/src/demo/Main.java"
+    const val MAIN = "list-1:$MAIN_PATH"
   }
 }
