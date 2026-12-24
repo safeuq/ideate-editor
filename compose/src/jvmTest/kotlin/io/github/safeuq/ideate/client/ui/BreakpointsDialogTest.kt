@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
@@ -19,8 +21,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.BreakpointType
@@ -34,6 +38,7 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -274,6 +279,51 @@ class BreakpointsDialogTest {
       waitForIdle()
     }
     assertEquals(listOf<MasterBreakpoint?>(MasterBreakpoint(key("second"), true)), masters)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/692
+   *
+   * The list of "Disable until" has the newest first and those always there (timestamp 0) last. A
+   * disabled one is grey, in the closed box too, but not while it is the selected row.
+   */
+  @Test
+  fun theListOfDisableUntilIsAsIntelliJs() {
+    val always = breakpoint("always", 0, line = -1, isDefault = true)
+    val second = state.projectBreakpoints.getValue(key("second"))
+    val off = second.copy(fields = second.fields.copy(enabled = false), description = "mine")
+    state =
+      state.copy(
+        breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")),
+        projectBreakpoints =
+          (state.projectBreakpoints.values + listOf(always, off, breakpoint("third", 5)))
+            .associateBy { it.key },
+      )
+    showDialog {
+      fun colourOf(text: String): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        // The tree's row, then the list's or the box's.
+        onAllNodesWithText(text)[1].performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+          it(layouts)
+        }
+        return layouts.single().layoutInput.style.color
+      }
+      onNodeWithTag("masterBreakpoint").performClick()
+      waitForIdle()
+      val names = listOf("third", "second (mine)", "always")
+      val tops = names.map {
+        onAllNodesWithText(it)[1].fetchSemanticsNode().positionInRoot.y
+      }
+      assertEquals(tops.sorted(), tops)
+      assertEquals(Islands.text, colourOf("third"))
+      assertEquals(Islands.textSecondary, colourOf("second (mine)"))
+      onAllNodesWithText("second (mine)")[1].performMouseInput { moveTo(center) }
+      waitForIdle()
+      assertEquals(Islands.text, colourOf("second (mine)"))
+      onAllNodesWithText("second (mine)")[1].performClick()
+      waitForIdle()
+      assertEquals(Islands.textSecondary, colourOf("second (mine)"))
+    }
   }
 
   /**

@@ -75,6 +75,7 @@ import io.github.safeuq.ideate.client.ui.dialog.DialogStyle
 import io.github.safeuq.ideate.client.ui.dialog.DialogWrapper
 import io.github.safeuq.ideate.client.ui.dialog.InputDialog
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
+import io.github.safeuq.ideate.client.ui.popup.textWithComment
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -293,7 +294,7 @@ internal fun BreakpointsDialog(
                   remember(state.projectBreakpoints) {
                     (state.projectBreakpoints - breakpoint.key)
                       .values
-                      .sortedWith(ProjectBreakpoints.order)
+                      .sortedWith(ProjectBreakpoints.masterOrder)
                   },
                 types = state.breakpointTypes,
                 source = { SourcePreview(breakpoint, state, filePreview, it) },
@@ -743,7 +744,10 @@ private fun MasterBreakpointFields(
   }
 }
 
-/** `BreakpointChooser`'s combo box: `<None>`, then [others]. */
+/**
+ * `BreakpointChooser`'s combo box: `<None>`, then [others], drawn as in the dialog's tree
+ * (`XBreakpointItem.setupGenericRenderer`): the disabled ones grey, the description in italics.
+ */
 @Composable
 private fun MasterBreakpointComboBox(
   chosen: ProjectBreakpoint?,
@@ -779,9 +783,12 @@ private fun MasterBreakpointComboBox(
     ) {
       chosen?.let { icons.painter(iconOf(it)) }?.let { Image(it, null, Modifier.size(16.dp)) }
       BasicText(
-        chosen?.displayText ?: none,
+        textWithComment(chosen?.displayText ?: none, chosen?.description),
         Modifier.weight(1f),
-        style = LocalClientFonts.current.label(),
+        style =
+          LocalClientFonts.current.label(
+            if (chosen?.fields?.enabled == false) Islands.textSecondary else Islands.text,
+          ),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -793,7 +800,13 @@ private fun MasterBreakpointComboBox(
           // BreakpointChooser's renderer: the icon's middle at 14, the text at 32, "<None>" at 16.
           listOf(PopupRow(null, none, insets = RowInsets(left = 24))) +
             others.map {
-              PopupRow(iconOf(it), it.displayText, insets = RowInsets(left = 14, iconGap = 10))
+              PopupRow(
+                iconOf(it),
+                it.displayText,
+                insets = RowInsets(left = 14, iconGap = 10),
+                grayed = !it.fields.enabled,
+                comment = it.description,
+              )
             }
         PopupList(rows, listPopup = true).also {
           it.selected = others.indexOfFirst { other -> other.key == chosen?.key } + 1

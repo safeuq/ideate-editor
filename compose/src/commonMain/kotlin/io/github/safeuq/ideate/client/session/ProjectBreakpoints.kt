@@ -138,6 +138,9 @@ object ProjectBreakpoints {
   val order: Comparator<ProjectBreakpoint> =
     compareByDescending<ProjectBreakpoint> { it.isDefault }.thenByDescending { it.timestamp }
 
+  /** `XMasterBreakpointPanel.getBreakpointItemsExceptMy`: the newest first, all types together. */
+  val masterOrder: Comparator<ProjectBreakpoint> = compareByDescending { it.timestamp }
+
   /** The type's icon for [breakpoint] (`XBreakpointUIUtil.calculateSpecialIcon`). */
   fun icon(breakpoint: ProjectBreakpoint, type: BreakpointType?): String {
     val fields = breakpoint.fields

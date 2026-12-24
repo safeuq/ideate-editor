@@ -62,13 +62,17 @@ import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
@@ -301,6 +305,12 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
       }
     }
   }
+}
+
+/** [text] with [comment] in italics after it, e.g. "Main.java:5 (before the loop)". */
+internal fun textWithComment(text: String, comment: String?) = buildAnnotatedString {
+  append(text)
+  comment?.let { withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(" ($it)") } }
 }
 
 /**
@@ -555,7 +565,7 @@ internal fun PopupListView(
         }
         if (details.isEmpty())
           BasicText(
-            row.text,
+            textWithComment(row.text, row.comment),
             Modifier.padding(
               end = if (row.number == null) 0.dp else Look.numberedTextEnd,
               top = insets.lineGap.dp,
@@ -564,7 +574,12 @@ internal fun PopupListView(
             style =
               text.copy(
                 fontWeight = if (row.bold) FontWeight.SemiBold else text.fontWeight,
-                color = if (row.enabled) text.color else Islands.textDisabled,
+                color =
+                  when {
+                    !row.enabled -> Islands.textDisabled
+                    row.grayed && index != list.selected -> Islands.textSecondary
+                    else -> text.color
+                  },
               ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -105,3 +105,14 @@ Same backend and program as in section 6, breakpoints on lines 5 and 7.
 - Section 6 names the Debug toolbar as a way in, but part 1 had not proven it. It is now: its button opens the dialog on the
   breakpoint the program is stopped at. The Run menu's row still has a test only: background test windows have no macOS menu bar.
 - Open: the source shows only for a file with a tab (#596).
+
+## Addendum 2026-12-24 16:58 IST: the list of "Disable until hitting" (issue 692)
+
+| | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| Order | newest first, by the breakpoint's time stamp (`XMasterBreakpointPanel.getBreakpointItemsExceptMy`) | the backend's order | newest first |
+| A breakpoint that is switched off | grey text, unless its row is selected | as the others | grey, in the closed box too |
+| The user's description | after the name, in italics | not shown | shown |
+
+Checked live with four line breakpoints and one exception breakpoint, two of them switched off: the order is line 63,
+the exception, 59 (grey), 55, then both "Any exception" (grey). The description has a test only.

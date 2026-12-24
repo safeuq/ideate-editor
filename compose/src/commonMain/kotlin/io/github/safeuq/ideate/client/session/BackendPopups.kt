@@ -211,6 +211,10 @@ class PopupRow(
   val bold: Boolean = false,
   /** `ListPopupStep.isSelectable`: a greyed row that the pointer and the keys pass over. */
   val enabled: Boolean = true,
+  /** [text] in grey unless the row is selected, e.g. a disabled breakpoint; it can be chosen. */
+  val grayed: Boolean = false,
+  /** In italics after [text], e.g. a breakpoint's description. */
+  val comment: String? = null,
   /** [BeRow.number]: "1" in a numbered list popup, in a column of its own before [text]. */
   val number: String? = null,
   /**
