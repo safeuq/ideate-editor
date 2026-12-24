@@ -1018,7 +1018,7 @@ fun EditorView(
     if (find.open) (find.result as? FindResult.Matches)?.ranges.orEmpty() else emptyList()
   val selectionLow = minOf(file.selectionStart, file.selectionEnd)
   val selectionHigh = maxOf(file.selectionStart, file.selectionEnd)
-  val currentMatch = findMatches.indexOf(find.currentRange(selectionLow, selectionHigh))
+  val currentMatch = findMatches.indexOf(find.current)
   val searchHighlights =
     remember(findMatches, currentMatch, find.excluded, scheme) {
       fun style(key: String) =
@@ -1821,8 +1821,8 @@ fun EditorView(
    * Selection the selection stays, as it is the scope (`SelectionManager.updateSelection`).
    */
   fun showMatch(range: IntRange) {
-    if (find.inSelection) find.scopedMatch = range
-    else actions.moveCaret(range.last + 1, range.first)
+    find.current = range
+    if (!find.inSelection) actions.moveCaret(range.last + 1, range.first)
     val row = latest.visual.visualRowOf(range.first)
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == row }
@@ -1857,7 +1857,7 @@ fun EditorView(
     val high = maxOf(now.selectionStart, now.selectionEnd)
     val selected = now.text.substring(low, high)
     find.inSelection = replace && '\n' in selected
-    find.scopedMatch = null
+    find.current = null
     find.startSelection = (low until high).takeIf { low < high }
     val query = if (find.inSelection) "" else findBarOpenQuery(selected, lastFindOptions.query)
     find.options = find.options.copy(query = query)
@@ -1879,7 +1879,7 @@ fun EditorView(
     find.result = result
     val ranges = (result as? FindResult.Matches)?.ranges ?: return
     if (ranges.isEmpty()) return
-    val from = find.scopedMatch.takeIf { find.inSelection }
+    val from = find.current.takeIf { find.inSelection }
     val low = from?.first ?: minOf(now.selectionStart, now.selectionEnd)
     val high =
       when {
@@ -1921,8 +1921,8 @@ fun EditorView(
   }
 
   /**
-   * Replace: LivePreviewController.performReplace on the selected match, then the next one. With no
-   * match selected (the caret was moved by hand) it only selects the next match.
+   * Replace: LivePreviewController.performReplace on the current match, wherever the caret is, then
+   * the next one is selected.
    */
   fun replaceCurrent() {
     val now = latest.file
@@ -1930,10 +1930,8 @@ fun EditorView(
     val low = minOf(now.selectionStart, now.selectionEnd)
     val high = maxOf(now.selectionStart, now.selectionEnd)
     val options = find.options
-    val current = find.currentRange(low, high)
-    val range =
-      (findIn(now, find) as? FindResult.Matches)?.ranges?.firstOrNull { it == current }
-        ?: return findStep(forward = true)
+    val ranges = (findIn(now, find) as? FindResult.Matches)?.ranges.orEmpty()
+    val range = currentAfterSearch(ranges, find.current, now.caret) ?: return
     val replacement =
       when (
         val built = replacementFor(now.text, range, options, find.replacement, find.preserveCase)
@@ -1946,17 +1944,16 @@ fun EditorView(
       }
     val change =
       trimmedChange(now.text, range.first, range.last + 1, replacement)
-        ?: return findStep(forward = true)
+        ?: return showMatch(nextMatch(ranges, range.first, range.last + 1, forward = true))
     val end = range.first + replacement.length
     // The search after the change selects the first match from here.
     find.origin = end
     find.searched = null
     actions.moveCaret(range.last + 1, range.last + 1)
     actions.replaceText(change, end, false)
-    if (find.inSelection) {
-      find.scopedMatch = null
+    find.current = null
+    if (find.inSelection)
       actions.moveCaret(high + replacement.length - (range.last + 1 - range.first), low)
-    }
   }
 
   /**
@@ -1992,12 +1989,10 @@ fun EditorView(
       )
   }
 
-  /** ExcludeAction.onClick: excludes the selected match, or takes it back in, and goes on. */
+  /** ExcludeAction.onClick: excludes the current match, or takes it back in, and goes on. */
   fun excludeCurrent() {
     val now = latest.file
-    val low = minOf(now.selectionStart, now.selectionEnd)
-    val high = maxOf(now.selectionStart, now.selectionEnd)
-    val range = find.currentRange(low, high) ?: return
+    val range = find.current ?: return
     val excluded = movedRanges(find.excluded, find.excludedIn, now.text)
     find.excluded = if (range in excluded) excluded - setOf(range) else excluded + setOf(range)
     find.excludedIn = now.text
@@ -2010,7 +2005,7 @@ fun EditorView(
    */
   fun toggleInSelection() {
     find.inSelection = !find.inSelection
-    find.scopedMatch = null
+    find.current = null
     find.searched = null
     if (!find.inSelection) return
     val text = latest.file.text
@@ -3240,13 +3235,21 @@ fun EditorView(
       lastFindOptions = options
       lastOccurrence = null
     }
-    if (find.searched == options) return@LaunchedEffect
+    val ranges = (result as? FindResult.Matches)?.ranges.orEmpty()
+    if (find.searched == options) {
+      find.current = currentAfterSearch(ranges, find.current, latest.file.caret)
+      return@LaunchedEffect
+    }
     // Between a replacement and the selection put back round it there is no scope to search in.
     if (find.inSelection && selectionLow == selectionHigh) return@LaunchedEffect
     val show = scrollToResults || find.searched == null
     find.searched = options
-    val ranges = (result as? FindResult.Matches)?.ranges.orEmpty()
-    if (ranges.isNotEmpty() && show) showMatch(ranges[currentIndex(ranges, find.origin)])
+    find.current = ranges.getOrNull(currentIndex(ranges, find.origin))
+    if (show) find.current?.let(::showMatch)
+  }
+  // SearchResults.caretPositionChanged: a match the caret comes to is the current one.
+  LaunchedEffect(find, file.caret) {
+    if (file.carets.size == 1) matchAt(findMatches, file.caret)?.let { find.current = it }
   }
 
   // Esc in the find bar: the editor takes the focus back once the bar has left the layout (asked

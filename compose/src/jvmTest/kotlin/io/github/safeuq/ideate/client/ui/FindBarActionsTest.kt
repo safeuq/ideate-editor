@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -180,6 +182,86 @@ class FindBarActionsTest {
       onNodeWithText("Replace All").performClick()
       waitForIdle()
       assertEquals(listOf(3, 2), counts.toList())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * Replace takes the current match also when a click has put the caret elsewhere, and a match the
+   * caret comes to is the current one.
+   */
+  @Test
+  fun replaceTakesTheCurrentMatchWithTheCaretElsewhere() {
+    lastFindOptions = FindOptions("one")
+    var file by
+      mutableStateOf(
+        EditorFile("/a.txt", "one\none two\none", emptyList(), emptyList(), editable = true),
+      )
+    fun moveTo(caret: Int, anchor: Int) {
+      file =
+        file.copy(
+          caret = caret,
+          selectionStart = minOf(caret, anchor),
+          selectionEnd = maxOf(caret, anchor),
+        )
+    }
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = ::moveTo,
+        undo = {},
+        redo = {},
+        replaceText = { change, caret, _ ->
+          file =
+            file.copy(
+              text =
+                file.text.replaceRange(
+                  change.offset,
+                  change.offset + change.oldText.length,
+                  change.newText,
+                ),
+              caret = caret,
+              selectionStart = caret,
+              selectionEnd = caret,
+            )
+        },
+      )
+    showUi(
+      900,
+      240,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(file, SCHEME, actions, Modifier.size(900.dp, 240.dp).testTag("editor"))
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performMouseInput { click(Offset(300.dp.toPx(), 10.dp.toPx())) }
+      waitForIdle()
+      moveTo(0, 0)
+      waitForIdle()
+      onNodeWithTag("editor").performKeyInput {
+        withKeyDown(Key.MetaLeft) { pressKey(Key.R) }
+      }
+      waitUntil(timeoutMillis = 5_000) { file.selectionStart < file.selectionEnd }
+      onNodeWithText("1/3").assertExists()
+      // Into "two": the first match stays the current one.
+      moveTo(10, 10)
+      waitForIdle()
+      onNodeWithText("1/3").assertExists()
+      onAllNodesWithText("Replace").onLast().performClick()
+      waitForIdle()
+      assertEquals("\none two\none", file.text)
+      waitUntil(timeoutMillis = 5_000) { file.selectionStart < file.selectionEnd }
+      assertEquals(1 to 4, file.selectionStart to file.selectionEnd)
+      // Into the last match.
+      moveTo(10, 10)
+      waitForIdle()
+      onNodeWithText("2/2").assertExists()
+      onAllNodesWithText("Replace").onLast().performClick()
+      waitForIdle()
+      assertEquals("\none two\n", file.text)
     }
   }
 

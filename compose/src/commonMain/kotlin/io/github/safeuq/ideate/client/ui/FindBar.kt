@@ -74,16 +74,14 @@ class FindBarState {
   var excludedIn = ""
   /** Search In Selection (`!FindModel.isGlobal`): the editor's selection is the scope. */
   var inSelection by mutableStateOf(false)
-  /** With [inSelection] the match shown as the current one; else that is the editor's selection. */
-  var scopedMatch by mutableStateOf<IntRange?>(null)
+  /**
+   * The match Replace and Exclude act on (`SearchResults.myCursor`); it stays when the caret goes.
+   */
+  var current by mutableStateOf<IntRange?>(null)
   /**
    * The selection the bar was opened with (`EditorSearchSession.myStartSessionSelectionMarker`).
    */
   var startSelection: IntRange? = null
-
-  /** The current match when the editor's selection goes from [low] to [high]. */
-  fun currentRange(low: Int, high: Int): IntRange? =
-    if (inSelection) scopedMatch else (low until high).takeIf { low < high }
 }
 
 /** [findAll] in [file] with [find]'s options, Search Scope and Search In Selection. */

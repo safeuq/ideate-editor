@@ -126,6 +126,26 @@ fun currentIndex(ranges: List<IntRange>, caret: Int): Int =
   ranges.indexOfFirst { it.first >= caret }.takeIf { it >= 0 } ?: 0
 
 /**
+ * `SearchResults.getOccurrenceAtCaret`: the first of [ranges] with [caret] in it or at its edge.
+ */
+fun matchAt(ranges: List<IntRange>, caret: Int): IntRange? = ranges.firstOrNull {
+  caret in it.first..it.last + 1
+}
+
+/**
+ * The current match after a search found [ranges] (`SearchResults.updateCursor`): one that touches
+ * the [old] one, else the next from the [caret], else the first.
+ */
+fun currentAfterSearch(ranges: List<IntRange>, old: IntRange?, caret: Int): IntRange? {
+  val kept =
+    if (old == null) matchAt(ranges, caret)
+    else
+      ranges.firstOrNull { it.first == old.first }
+        ?: ranges.lastOrNull { it.first <= old.last + 1 && it.last + 1 >= old.first }
+  return kept ?: ranges.getOrNull(currentIndex(ranges, caret))
+}
+
+/**
  * The query the find bar opens with (`EditorSearchSession`'s initial text): the selection when it
  * is on one line, else the session's last query.
  */

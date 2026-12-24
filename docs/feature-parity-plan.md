@@ -1109,3 +1109,16 @@ The Find window's preview (`UsagePreviewPanel`) comes as a `BeEditorImpl` in the
 - Checked live on the desktop with the macOS keymap; the Emacs keymap only in the test (`FindBarActionsTest`).
 - Left in issue 586: Replace with no match selected, saving Scroll to Results During Typing, the New Line button, the
   shortcut in the empty field's "Search in selection" hint, the preview of the replacement.
+
+## Addendum (2026-12-25, 00:21 IST): Replace with the caret elsewhere (issue 586, second part)
+
+| Case | Before | Now, as `SearchResults` |
+|---|---|---|
+| "1/3" shown, a click puts the caret elsewhere | "3 results", Replace only selected the next match | still "1/3", Replace replaces the first match |
+| The caret comes into a match or to its edge | not current unless selected exactly | it is the current one, e.g. "2/3" (`caretPositionChanged`) |
+| The text changes | the current match was lost | the match that touches the old one, else the next from the caret, else the first (`updateCursor`) |
+
+- `FindBarState.current` is IntelliJ's `myCursor`. Replace and Exclude act on it; Find Next still starts from the caret.
+- IntelliJ also removes the selection when the caret comes to a match; Ideate leaves it.
+- Left in issue 586: saving Scroll to Results During Typing, the New Line button, the shortcut in the empty field's
+  "Search in selection" hint, the preview of the replacement.

@@ -88,6 +88,23 @@ class EditorSearchTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * After a search the current match is the one that touches the old one, else the next from the
+   * caret, else the first.
+   */
+  @Test
+  fun theCurrentMatchStaysAfterASearch() {
+    val matches = listOf(0..2, 10..12, 20..22)
+    assertEquals(10..12, currentAfterSearch(matches, 10..15, 0))
+    assertEquals(10..12, currentAfterSearch(matches, 11..11, 0))
+    assertEquals(20..22, currentAfterSearch(matches, 15..17, 14))
+    assertEquals(0..2, currentAfterSearch(matches, 30..32, 33))
+    assertEquals(10..12, currentAfterSearch(matches, null, 13))
+    assertEquals(null, currentAfterSearch(emptyList(), 0..2, 0))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/259
    *
    * Current index wraps to the first.
