@@ -30,11 +30,13 @@ import io.github.safeuq.ideate.client.connection.WireStatus
 import io.github.safeuq.ideate.client.connection.isBackendRestart
 import io.github.safeuq.ideate.client.session.BackendConnection
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.OpenProject
 import io.github.safeuq.ideate.client.session.SavedScreen
 import io.github.safeuq.ideate.client.session.SavedSession
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.UnconfirmedFile
 import io.github.safeuq.ideate.client.session.handOver
 import io.github.safeuq.ideate.client.session.terminal.RunningShells
 import io.github.safeuq.ideate.client.ssh.SshPortForwarder
@@ -100,8 +102,9 @@ class ConnectController(
   /** The exit answers kept by "Don't ask again" (ExitChoices); null keeps none. */
   private val exitChoices: StoredText? = null,
   /**
-   * The names of the files whose last edits may be lost, one per line, until the user has read
-   * [lostEdits]: the process can end before the backend confirms them. Null keeps none.
+   * The typed text that may be lost ([LostEdit]s as JSON), until the user has read [lostEdits]: the
+   * process can end before the backend confirms it. In a place no backup or other app reads
+   * ([PrivateText]). Null keeps none.
    */
   private val storedLostEdits: StoredText? = null,
   ssh: SshSetup? = null,
@@ -424,7 +427,7 @@ class ConnectController(
    * Ends this client's session, without a question, and shows the connect screen. The backend and
    * its project keep running, and the history entry reconnects, unless the user's answer stopped
    * the backend ([ClientSession.stopsBackend]). While disconnected, edits the backend hasn't
-   * confirmed end with the session: [lostEdits] names their files.
+   * confirmed end with the session: [lostEdits] keeps their text.
    */
   fun leave() {
     val stopsBackend = session?.stopsBackend == true
@@ -576,78 +579,82 @@ class ConnectController(
       )
   }
 
-  /** Edits the backend never confirmed are gone (docs/deviations.md D28); null when none are. */
-  internal var lostEdits by
-    mutableStateOf(storedLostEdits?.read()?.takeIf { it.isNotEmpty() }?.let(::lostEditsMessage))
+  /** Edits the backend never confirmed are gone (docs/deviations.md D28); they stay until OK. */
+  internal var lostEdits by mutableStateOf(readLostEdits())
     private set
 
-  private fun lostEditsMessage(files: String) =
-    ConnectMessage(
-      IdeateBundle.message("connect.lost.edits", files),
-      MessageKind.WARNING,
-      IdeateBundle.message("connect.lost.edits.title"),
-    )
-
-  private fun warnAboutLostEdits(files: List<String>) {
-    if (files.isEmpty()) return forgetConfirmedEdits()
-    val lines = files.joinToString("\n")
-    storedLostEdits?.write(lines)
-    lostEdits = lostEditsMessage(lines)
+  private fun readLostEdits(): List<LostEdit> {
+    val stored = storedLostEdits?.read()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    return try {
+      Json.decodeFromString<List<LostEdit>>(stored)
+    } catch (unreadable: IllegalArgumentException) {
+      // Its message quotes the text.
+      println("The lost edits can't be read: ${unreadable::class.simpleName}")
+      emptyList()
+    }
   }
 
-  /** Names stored a moment ago may be confirmed by now; those of [lostEdits] stay until OK. */
-  private fun forgetConfirmedEdits() {
+  @Volatile private var keptEdits: List<LostEdit>? = null
+
+  /** Stores [lostEdits] and [unconfirmed], which may be lost next. */
+  private fun keepEdits(unconfirmed: List<LostEdit> = emptyList()) {
+    val edits = lostEdits + unconfirmed
+    if (edits == keptEdits) return
+    storedLostEdits?.write(if (edits.isEmpty()) "" else Json.encodeToString(edits))
+    keptEdits = edits
+  }
+
+  private fun warnAboutLostEdits(edits: List<LostEdit>) {
     storingEdits?.cancel()
-    if (lostEdits == null) storedLostEdits?.write("")
+    lostEdits += edits
+    keepEdits()
   }
 
   /**
-   * The session is about to end. While disconnected, its unconfirmed edits end with it: their file
-   * names are stored, also for the next start, and [name] gets them on the rd thread.
+   * The session is about to end. While disconnected, its unconfirmed edits end with it: they are
+   * stored, also for the next start, and [lost] gets them on the rd thread. Others stored a moment
+   * ago may be confirmed by now.
    */
-  private fun keepUnconfirmedEdits(name: (List<String>) -> Unit = {}) {
-    forgetConfirmedEdits()
+  private fun keepUnconfirmedEdits(lost: (List<LostEdit>) -> Unit = {}) {
+    storingEdits?.cancel()
+    keepEdits()
     val connection = session?.connection?.takeIf { it.disconnected.value } ?: return
     connection.askUnconfirmedEdits { files ->
       if (files.isEmpty()) return@askUnconfirmedEdits
-      storedLostEdits?.write(files.joinToString("\n"))
-      name(files)
+      val edits = files.flatMap { it.edits }
+      keepEdits(edits)
+      lost(edits)
     }
   }
 
   internal fun lostEditsRead() {
-    storedLostEdits?.write("")
-    lostEdits = null
+    lostEdits = emptyList()
+    keepEdits()
   }
 
   private var storingEdits: Job? = null
 
   /**
-   * Stores the names of the files with unconfirmed edits, looking each second until [connection]
-   * ends, so that the next start can name them however the process ended. With the connection up
-   * and the app in front only files seen twice in a row count: an edit is on its way for a moment
-   * each time a key is pressed. Nothing while [lostEdits] waits to be read: its names are stored
-   * already.
+   * Stores the unconfirmed edits, looking each second until [connection] ends, so that the next
+   * start can show them however the process ended. With the connection up and the app in front only
+   * files whose oldest edit was seen twice count: an edit is on its way for a moment each time a
+   * key is pressed.
    */
   internal fun storeUnconfirmedEdits(connection: BackendConnection) {
-    val storage = storedLostEdits ?: return
+    if (storedLostEdits == null) return
     storingEdits?.cancel()
     storingEdits = main.launch {
-      var seen = emptyList<String>()
-      var stored: String? = null
+      var seen = emptyMap<String, Long>()
       while (connection.lifetime.isAlive) {
-        val answer = CompletableDeferred<List<String>>()
+        val answer = CompletableDeferred<List<UnconfirmedFile>>()
         connection.askUnconfirmedEdits { answer.complete(it) }
         // No answer: the connection ended between the question and its turn. The next one is told.
         val files = withTimeoutOrNull(UNCONFIRMED_EDITS_MILLIS) { answer.await() } ?: continue
         val atOnce = connection.disconnected.value || !inForeground
-        val names = files.filter { atOnce || it in seen }.joinToString("\n")
-        seen = files
-        if (lostEdits != null) stored = null
-        else if (names != stored) {
-          storage.write(names)
-          stored = names
-        }
+        keepEdits(
+          files.filter { atOnce || seen[it.path] == it.oldestRequest }.flatMap { it.edits },
+        )
+        seen = files.associate { it.path to it.oldestRequest }
         delay(UNCONFIRMED_EDITS_MILLIS)
       }
     }
@@ -1618,7 +1625,8 @@ fun ConnectApp(controller: ConnectController, fonts: ClientFonts, modifier: Modi
 
 @Composable
 private fun LostEditsMessage(controller: ConnectController) {
-  controller.lostEdits?.let { MessageDialogOk(it, controller::lostEditsRead) }
+  if (controller.lostEdits.isNotEmpty())
+    LostEditsDialog(controller.lostEdits, controller::lostEditsRead)
 }
 
 /**

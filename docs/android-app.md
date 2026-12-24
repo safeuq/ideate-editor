@@ -394,3 +394,22 @@ Leaving or quitting with the connection up removes the names, as those edits are
 Live on the desktop: connection cut, "// lost" typed in `Main.java`, the process ended with `kill -9`; the next start said
 "Changes Lost", `Main.java`. Typing for about 3 s with the connection up stored nothing. Not tried again on a phone.
 Not covered: a crash within the first second after an edit.
+
+## Addendum (2026-12-24, 14:56 IST): the lost text itself is kept (issue 530)
+
+"Changes Lost" now shows the typed text the backend never confirmed, not only the files' names (D28; the user decided it).
+
+| When | `lost-edits.json` |
+|---|---|
+| Typing with a good connection | no file |
+| Disconnected, or the app in the background | written within about a second |
+| Connected, but the oldest edit unconfirmed at two looks a second apart | written |
+| The backend confirms, or the user presses OK | deleted |
+
+An entry is one place in a file: `{"file":"Main.java","line":7,"text":"int count = 0;"}`. A second loss is added to the first.
+
+- **Where:** `noBackupFilesDir`, which neither a cloud backup nor a device transfer reads. The preferences would be backed up
+  (issue 684). A new version replaces the file in one step (`PrivateText`), so a process killed while writing leaves a whole one.
+- **Not kept:** text typed into a field without a file. The commit message box and a password field look the same to the client:
+  a text control of kind `Unknown`.
+- **The dialog** can open while the user types, so its text has the focus: Enter and Escape do nothing there.

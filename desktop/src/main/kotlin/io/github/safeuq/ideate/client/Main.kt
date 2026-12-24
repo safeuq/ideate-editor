@@ -16,6 +16,7 @@ import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.ConnectScreen
 import io.github.safeuq.ideate.client.connect.ConnectionHistory
 import io.github.safeuq.ideate.client.connect.EditorApp
+import io.github.safeuq.ideate.client.connect.PrivateText
 import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
@@ -175,7 +176,7 @@ fun main(arguments: Array<String>) {
         ),
       termux = null,
       exitChoices = FileText(dataFolder.resolve("exit-choices.properties")),
-      storedLostEdits = FileText(dataFolder.resolve("lost-edits.txt")),
+      storedLostEdits = PrivateText(dataFolder.resolve("lost-edits.json")),
       ssh =
         SshSetup(
           hosts = FileText(dataFolder.resolve("ssh-hosts.json")),

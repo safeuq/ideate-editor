@@ -1,9 +1,13 @@
 package io.github.safeuq.ideate.client.connect
 
 import io.github.safeuq.ideate.client.connection.ClientCertificate
+import io.github.safeuq.ideate.client.session.LostEdit
+import io.github.safeuq.ideate.client.session.UnconfirmedFile
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.PrintStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -12,14 +16,14 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
 
 /** The files with unconfirmed edits outlive the app's process, which Android can end. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -27,13 +31,13 @@ class StoredLostEditsTest {
   private val fakeBackend = FakeBackend()
   private val stored = MemoryText()
   @Volatile private var unconfirmed = listOf("Main.java", "notes.md")
-  @Volatile private var typed: (() -> List<String>)? = null
+  @Volatile private var typed: (() -> List<UnconfirmedFile>)? = null
 
   @BeforeTest
   fun start() {
     Dispatchers.setMain(Dispatchers.Default.limitedParallelism(1))
     fakeBackend.connection.unconfirmedEdits(fakeBackend.connection.lifetime) {
-      typed?.invoke() ?: unconfirmed
+      typed?.invoke() ?: unconfirmed.map { unconfirmedFile(it, 1) }
     }
   }
 
@@ -45,10 +49,20 @@ class StoredLostEditsTest {
 
   private fun onMain(action: () -> Unit) = runBlocking(Dispatchers.Main) { action() }
 
-  private fun waitForStored(text: String) {
+  private fun editOf(name: String) = LostEdit(name, 7, "typed in $name")
+
+  private fun unconfirmedFile(name: String, request: Long) =
+    UnconfirmedFile("/work/$name", request, listOf(editOf(name)))
+
+  private fun storedEdits() =
+    stored.text?.takeIf { it.isNotEmpty() }?.let { Json.decodeFromString<List<LostEdit>>(it) }
+
+  /** Waits until the text typed in [names] is stored; no names: nothing is. */
+  private fun waitForStored(vararg names: String) {
+    val expected = names.map(::editOf).ifEmpty { null }
     val deadline = System.nanoTime() + 5_000_000_000
-    while (stored.text != text && System.nanoTime() < deadline) Thread.sleep(10)
-    assertEquals(text, stored.text)
+    while (storedEdits() != expected && System.nanoTime() < deadline) Thread.sleep(10)
+    assertEquals(expected, storedEdits())
   }
 
   /**
@@ -60,15 +74,14 @@ class StoredLostEditsTest {
   fun theNextStartNamesTheFiles() {
     val before = testConnectController(stored)
     before.storeUnconfirmedEdits(fakeBackend.connection)
-    waitForStored("Main.java\nnotes.md")
+    waitForStored("Main.java", "notes.md")
     // The process ends: nothing else is called.
 
     val after = testConnectController(stored)
-    val message = assertNotNull(after.lostEdits)
-    assertEquals("Changes Lost", message.title)
-    assertContains(message.text, "Main.java\nnotes.md")
+    assertEquals(listOf(editOf("Main.java"), editOf("notes.md")), after.lostEdits)
     after.lostEditsRead()
-    assertNull(testConnectController(stored).lostEdits)
+    assertEquals("", stored.text)
+    assertEquals(emptyList(), testConnectController(stored).lostEdits)
     before.close()
   }
 
@@ -81,12 +94,12 @@ class StoredLostEditsTest {
   fun confirmedEditsAreForgotten() {
     val controller = testConnectController(stored)
     controller.storeUnconfirmedEdits(fakeBackend.connection)
-    waitForStored("Main.java\nnotes.md")
+    waitForStored("Main.java", "notes.md")
     unconfirmed = listOf("notes.md")
     waitForStored("notes.md")
     unconfirmed = emptyList()
-    waitForStored("")
-    assertNull(testConnectController(stored).lostEdits)
+    waitForStored()
+    assertEquals(emptyList(), testConnectController(stored).lostEdits)
     controller.close()
   }
 
@@ -113,8 +126,8 @@ class StoredLostEditsTest {
       controller.saveScreen()
     }
     Thread.sleep(300)
-    assertEquals("Main.java\nnotes.md", stored.text)
-    assertNotNull(testConnectController(stored).lostEdits)
+    waitForStored("Main.java", "notes.md")
+    assertTrue(testConnectController(stored).lostEdits.isNotEmpty())
     controller.close()
   }
 
@@ -143,7 +156,7 @@ class StoredLostEditsTest {
     fakeBackend.connectionDown(true)
     unconfirmed = listOf("Main.java")
     waitForStored("Main.java")
-    assertNotNull(testConnectController(stored).lostEdits)
+    assertTrue(testConnectController(stored).lostEdits.isNotEmpty())
     controller.close()
   }
 
@@ -156,7 +169,7 @@ class StoredLostEditsTest {
   @Test
   fun onlyEditsThatWaitAreStoredWhileConnected() {
     val looks = AtomicInteger()
-    typed = { listOf("File${looks.incrementAndGet()}.java") }
+    typed = { listOf(unconfirmedFile("Main.java", looks.incrementAndGet().toLong())) }
     val controller = connected()
     val deadline = System.nanoTime() + 10_000_000_000
     while (looks.get() < 4 && System.nanoTime() < deadline) {
@@ -165,10 +178,10 @@ class StoredLostEditsTest {
     }
     assertTrue(looks.get() >= 4, "looked ${looks.get()} times")
     typed = null
-    waitForStored("Main.java\nnotes.md")
+    waitForStored("Main.java", "notes.md")
     onMain { controller.leave() }
     assertEquals("", stored.text)
-    assertNull(testConnectController(stored).lostEdits)
+    assertEquals(emptyList(), testConnectController(stored).lostEdits)
     controller.close()
   }
 
@@ -193,9 +206,9 @@ class StoredLostEditsTest {
       while (controller.session == null && System.nanoTime() < deadline) Thread.sleep(10)
       fakeBackend.connectionDown(down)
       onMain { controller.leave() }
-      if (down) waitForStored("Main.java\nnotes.md")
+      if (down) waitForStored("Main.java", "notes.md")
       Thread.sleep(300)
-      onMain { assertEquals(down, controller.lostEdits != null) }
+      onMain { assertEquals(down, controller.lostEdits.isNotEmpty()) }
       controller.close()
     }
   }
@@ -219,7 +232,51 @@ class StoredLostEditsTest {
     val exited = CountDownLatch(1)
     onMain { controller.quit { exited.countDown() } }
     assertTrue(exited.await(10, TimeUnit.SECONDS))
-    assertEquals("Main.java\nnotes.md", stored.text)
-    assertNotNull(testConnectController(stored).lostEdits)
+    waitForStored("Main.java", "notes.md")
+    assertTrue(testConnectController(stored).lostEdits.isNotEmpty())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/530
+   *
+   * A second loss before OK keeps the first one's text too, also over the next start.
+   */
+  @Test
+  fun aSecondLossKeepsTheFirst() {
+    stored.text = Json.encodeToString(listOf(editOf("first.md")))
+    unconfirmed = listOf("Main.java")
+    val controller = connected()
+    fakeBackend.connectionDown(true)
+    waitForStored("first.md", "Main.java")
+    onMain { controller.leave() }
+    fakeBackend.settle()
+    onMain {}
+    waitForStored("first.md", "Main.java")
+    onMain { assertEquals(listOf(editOf("first.md"), editOf("Main.java")), controller.lostEdits) }
+    assertEquals(2, testConnectController(stored).lostEdits.size)
+    onMain { controller.lostEditsRead() }
+    assertEquals("", stored.text)
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/530
+   *
+   * A stored text that can't be read must not stop the app's start, nor show up in the log.
+   */
+  @Test
+  fun anUnreadableTextIsNotLogged() {
+    stored.text = "[{\"file\":\"Main.java\",\"text\":\"my typed te"
+    val log = ByteArrayOutputStream()
+    val before = System.out
+    System.setOut(PrintStream(log))
+    try {
+      assertEquals(emptyList(), testConnectController(stored).lostEdits)
+    } finally {
+      System.setOut(before)
+    }
+    assertContains(log.toString(), "can't be read")
+    assertFalse("my typed" in log.toString())
+    assertFalse("typed in" in editOf("Main.java").toString())
   }
 }

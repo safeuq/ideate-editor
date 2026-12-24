@@ -1,8 +1,10 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdInMem
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.TextControlLocation
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
@@ -22,8 +24,9 @@ class DisconnectedSessionTest {
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
+  private lateinit var project: RdProjectId
+
   private fun sessionWithAFile(): ClientSession {
-    lateinit var project: RdProjectId
     lateinit var composite: RdFileEditorCompositeId
     fakeBackend.backend { protocol ->
       val solution = protocol.addSolution(1, "/home/demo")
@@ -70,19 +73,19 @@ class DisconnectedSessionTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/516
    *
-   * JetBrains Client drops these edits without a word; Ideate names the files (D28).
+   * JetBrains Client drops these edits without a word; Ideate keeps the text (D28).
    */
   @Test
   fun aLostConnectionNamesTheFilesWithUnconfirmedEdits() {
     val session = sessionWithAFile()
     session.type('x')
     fakeBackend.settle()
-    val lostWith = mutableListOf<List<String>>()
+    val lostWith = mutableListOf<List<LostEdit>>()
     fakeBackend.connection.connectionLost(IOException("gone")) {
       lostWith += fakeBackend.connection.lostEdits
     }
     fakeBackend.settle()
-    assertEquals(listOf(listOf("Main.java")), lostWith)
+    assertEquals(listOf(listOf(LostEdit("Main.java", 1, "x"))), lostWith)
     assertTrue("gone" in session.state.value.connectionLost.orEmpty())
   }
 
@@ -95,5 +98,40 @@ class DisconnectedSessionTest {
     fakeBackend.connection.connectionLost(IOException("gone")) {}
     fakeBackend.settle()
     assertEquals(emptyList(), fakeBackend.connection.lostEdits)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/530
+   *
+   * A text control without a file, e.g. a password field or the commit message box, which look the
+   * same: what is typed there is never kept, also when the backend gives it a file id.
+   */
+  @Test
+  fun textTypedIntoAFieldIsNeverKept() {
+    val session = sessionWithAFile()
+    for (fileId in listOf(RdFileIdInMem("password"), RdFileIdNew(8, 8, 0))) {
+      val before = session.state.value.embeddedEditors.keys
+      fakeBackend.backend { protocol ->
+        protocol.openDocument(
+          project,
+          "password",
+          "",
+          TextControlLocation.Unknown,
+          fileId,
+          withCaret = true,
+          controlName = "field-$fileId",
+        )
+      }
+      fakeBackend.settle()
+      val key = (session.state.value.embeddedEditors.keys - before).single()
+      session.focusEmbedded(key)
+      "secret".forEach(session::type)
+      fakeBackend.settle()
+      assertEquals("secret", session.state.value.embeddedEditors.getValue(key).text)
+    }
+    var unconfirmed: List<UnconfirmedFile>? = null
+    fakeBackend.connection.askUnconfirmedEdits { unconfirmed = it }
+    fakeBackend.settle()
+    assertEquals(emptyList(), unconfirmed)
   }
 }

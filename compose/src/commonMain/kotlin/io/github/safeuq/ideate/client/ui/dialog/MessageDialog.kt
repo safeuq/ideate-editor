@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui.dialog
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -63,12 +64,14 @@ fun MessageDialog(
   doNotAsk: Boolean? = null,
   onDoNotAsk: (Boolean) -> Unit = {},
   doNotAskText: String = IdeateBundle.message("dialog.do.not.ask"),
+  /** Under the message, e.g. a text to read; it takes the focus and with it the first keys. */
+  details: (@Composable () -> Unit)? = null,
 ) {
   require(actions.isNotEmpty()) { "A message dialog needs at least one button" }
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
   val width = alertDialogWidth(message, buttonsWidth(actions))
-  DialogWindow(actions, onCancel, focusFrame = focused == null) {
+  DialogWindow(actions, onCancel, focusFrame = focused == null && details == null) {
     Row(
       Modifier.width(width)
         // AlertDialog.background = popup-bg; its PopupBorder in popup-border.
@@ -81,6 +84,8 @@ fun MessageDialog(
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText(title, style = fonts.h4())
         BasicText(message, style = fonts.uiWrappedText())
+        // In a low window it gives way to the buttons.
+        if (details != null) Box(Modifier.weight(1f, fill = false)) { details() }
         // 12 between the message and the check box: 8 from the column plus 4. Its 4 inset lies left
         // of the text (checkBoxLeftOffset), so that the box itself lines up with it.
         if (doNotAsk != null)

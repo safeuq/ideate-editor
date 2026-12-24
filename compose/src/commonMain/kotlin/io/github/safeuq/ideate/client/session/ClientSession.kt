@@ -4933,10 +4933,12 @@ class ClientSession(
       actionSearch.disconnected = disconnected
     }
     connection.unconfirmedEdits(lifetime) {
-      editSessions
-        .filterValues { it.hasUnconfirmedEdit }
-        .keys
-        .map { pathOf(it).substringAfterLast('/') }
+      editSessions.mapNotNull { (documentId, editSession) ->
+        // Files only: nothing tells a password field from the commit message box, both text
+        // controls
+        // of kind Unknown without a file.
+        filePathOf(documentId)?.let(editSession::unconfirmed)
+      }
     }
     // An rd extension: it exists from its first access, and the backend fills it after that. Made
     // here, as `FrontendRdEelInitializer` reads it on connect; a first read when a tab starts
@@ -7378,8 +7380,13 @@ class ClientSession(
 
   private fun pathOf(documentId: RdDocumentId): String {
     val fileId = (documentId as? RdDocumentIdWithFileId)?.fileId as? RdFileIdNew
+    return filePathOf(documentId) ?: "document-${fileId?.backendId ?: documentId.hashCode()}"
+  }
+
+  /** The path of [documentId]'s file; null when it has none or the backend hasn't named it yet. */
+  private fun filePathOf(documentId: RdDocumentId): String? {
+    val fileId = (documentId as? RdDocumentIdWithFileId)?.fileId as? RdFileIdNew
     return fileId?.let { documentPaths[it.backendId] }
-      ?: "document-${fileId?.backendId ?: documentId.hashCode()}"
   }
 
   private fun log(message: String) {

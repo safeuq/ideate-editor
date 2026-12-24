@@ -491,8 +491,12 @@ class EditSession(
   }
 
   /** Whether the backend has yet to answer a change of the text. */
-  val hasUnconfirmedEdit
-    get() = pending.any { it.edits.isNotEmpty() }
+  /** The edits the backend hasn't confirmed, of the file at [path]; null without any. */
+  fun unconfirmed(path: String): UnconfirmedFile? {
+    val oldest = pending.firstOrNull { it.edits.isNotEmpty() } ?: return null
+    val edits = lostEditsOf(path.substringAfterLast('/'), text, pending.flatMap { it.edits })
+    return UnconfirmedFile(path, oldest.requestId, edits)
+  }
 
   fun hasPending(requestId: Long) = pending.any { it.requestId == requestId }
 
