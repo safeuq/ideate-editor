@@ -551,6 +551,7 @@ button minus the stripe's icon padding, not over the whole button:
 | Corners | arc 12, compact 8 (diameters): radius 6 / 4 | radius 6 | `Button.ToolWindow.arc` (`JBUI.CurrentTheme.Toolbar.stripeButtonArc`) |
 | Colour of a shown window | `#FFFFFF29`, `#4A4A4F` on the bar | `#393B40` (hover's shade) | `ActionButton.pressedBackground` = `toolbar-bg-pressed` = `transparent-white-40` |
 | Bar width | 35 in compact: the button against the window edge, then 3 to the islands | 40, buttons centred | measured |
+| With names (Show Tool Window Names) | bar 59, button 57 high, 71 with two lines of text | no names | `docs/plans/tool-window-layout.md`, issue 557 |
 | Separator | 1 dp `#FFFFFF21` (`#43454A` on the bar), as long as the highlight and lined up with it, 5 from the buttons on either side (an 11 gap) | `#393B40`, 20 long, 6 from the buttons | `toolbar-border`; measured |
 
 A focused tool window's button uses `ToolWindow.Button.selectedBackground` (`toolbar-selected-bg` = blue-60)

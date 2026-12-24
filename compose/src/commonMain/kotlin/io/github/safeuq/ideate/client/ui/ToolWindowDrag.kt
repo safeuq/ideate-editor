@@ -22,6 +22,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -58,7 +59,12 @@ data class DropBar(
  * The menu of [window]'s button; null: of ⋯. Opened at [position] in dp from the root; null: by a
  * finger, in the middle.
  */
-data class ButtonMenu(val window: ToolWindow?, val position: Offset?)
+data class ButtonMenu(
+  val window: ToolWindow?,
+  val position: Offset?,
+  /** The bar's own menu, opened where it has no button. */
+  val ofBar: Boolean = false,
+)
 
 /**
  * Dragging a tool window's button, as IntelliJ's `ToolWindowDragHelper`: the bars and panes tell
@@ -100,6 +106,8 @@ class ToolWindowDrag {
   var onMoreDrop: (Side) -> Unit = {}
   /** The menu of a window's button; null: of ⋯. */
   var menuEntries: (ToolWindow?) -> List<MenuEntry> = { emptyList() }
+  /** The menu of a side bar where it has no button (`ResizeStripeManager`). */
+  var barMenuEntries: () -> List<MenuEntry> = { emptyList() }
   var buttons = ToolWindowButtons(emptyMap(), emptyList())
   /** The open windows; their rectangles are in [windowBounds]. */
   var open: Map<Place, ToolWindow> = emptyMap()
@@ -112,6 +120,24 @@ class ToolWindowDrag {
   /** The whole screen's width. */
   var width = 0f
   val bars = mutableMapOf<Any, DropBar>()
+
+  /** How long [window]'s button is along its bar; longer with its name. */
+  fun lengthOf(window: ToolWindow): Float {
+    val button = buttonBounds[window.id] ?: return Islands.stripeButtonLength.value
+    return if (bars.values.any { it.vertical }) button.height else button.width
+  }
+
+  /** `paintDraggingButton`: the dragged button without its icon padding, and without its name. */
+  fun pictureSize(): Size {
+    val button = window?.let { buttonBounds[it.id] } ?: moreBounds
+    val width = if (bars.values.any { it.vertical }) button?.width else null
+    val padding = Islands.stripeHighlightStart + Islands.stripeHighlightEnd
+    return Size(
+      (width ?: Islands.stripeButtonWidth.value) - padding.value,
+      (window?.let(::lengthOf) ?: Islands.stripeButtonLength.value) -
+        Islands.stripeHighlightTop.value * 2,
+    )
+  }
 
   fun windowAt(position: Offset): ToolWindow? =
     buttons.byPlace.values.flatten().firstOrNull { buttonBounds[it.id]?.contains(position) == true }
@@ -184,17 +210,17 @@ class ToolWindowDrag {
   // DROP_SIDE_WIDTH (the default size of a window) from below, or its buttons and a bit more. In
   // between, on a high window, is no target.
   private fun barTarget(bar: DropBar, window: ToolWindow, position: Offset): ToolWindowDrop? {
-    val length = Islands.stripeButtonLength.value
+    val length = lengthOf(window)
     // The dragged button's own start, not the pointer: the gap then opens under the button.
     val along = if (bar.vertical) position.y - grab.y else position.x - grab.x
     if (bar.foot.isEmpty() || position.y < bar.bounds.center.y)
-      return buttons.section(bar.top, window).dropAt(along - bar.start, length)
+      return buttons.section(bar.top, window).dropAt(along - bar.start, length, ::lengthOf)
     val section = buttons.section(bar.foot, window, fromTheFoot = true)
-    val height = section.groups.sumOf { it.second.size } * length
+    val height = section.groups.flatMap { it.second }.map(::lengthOf).sum()
     val zone = maxOf(DROP_SIDE_WIDTH, height + DROP_FOOT_EXTRA)
     if (position.y < bar.bounds.bottom - zone) return null
     // The foot already has the gap: it starts one button higher.
-    return section.dropAt(along - (bar.bounds.bottom - height - length), length)
+    return section.dropAt(along - (bar.bounds.bottom - height - length), length, ::lengthOf)
   }
 }
 
@@ -321,7 +347,18 @@ internal fun Modifier.dragsButtons(
         val inset = pictureInset(vertical, mirrored)
         val window = drag.windowAt(at)
         val more = drag.moreBounds?.takeIf { drag.buttons.more.isNotEmpty() && it.contains(at) }
-        val button = window?.let { drag.buttonBounds[it.id] } ?: more ?: return@awaitEachGesture
+        val button = window?.let { drag.buttonBounds[it.id] } ?: more
+        if (button == null) {
+          val asks =
+            currentEvent.buttons.isSecondaryPressed ||
+              down.type == PointerType.Touch && isLongPress(down)
+          if (!vertical || !asks) return@awaitEachGesture
+          down.consume()
+          val position = at.takeIf { down.type != PointerType.Touch }
+          drag.menu = ButtonMenu(null, position, ofBar = true)
+          consumeUntilUp()
+          return@awaitEachGesture
+        }
         val grab = at - button.topLeft
         fun start() =
           if (window != null) drag.start(window, grab, inset) else drag.startMore(grab, inset)
@@ -361,7 +398,7 @@ internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
   drag.menu?.let { menu ->
     MenuAt(
       menu.position?.let { it * density.density },
-      { drag.menuEntries(menu.window) },
+      { if (menu.ofBar) drag.barMenuEntries() else drag.menuEntries(menu.window) },
       close = { drag.menu = null },
     )
   }
@@ -404,11 +441,11 @@ internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
           .background(Islands.color("ToolWindow.DragAndDrop.areaBackground")),
       )
     }
-    val picture = Islands.stripeButtonLength - Islands.stripeHighlightTop * 2
+    val picture = drag.pictureSize()
     val at = drag.pointer - drag.grab + drag.inset
     Box(
       Modifier.offset { px(at) }
-        .size(picture)
+        .size(picture.width.dp, picture.height.dp)
         .alpha(PICTURE_OPACITY)
         .background(Islands.color("ToolWindow.Button.DragAndDrop.buttonFloatingBackground")),
       contentAlignment = Alignment.Center,
@@ -424,11 +461,11 @@ internal fun ToolWindowDragOverlay(drag: ToolWindowDrag) {
         val tooltip = measurables.single().measure(Constraints())
         val left = px(at)
         val gap = TOOLTIP_GAP.dp.roundToPx()
-        val side = picture.roundToPx()
         layout(constraints.maxWidth, constraints.maxHeight) {
           tooltip.place(
-            if (onRight) left.x + side + gap else left.x - gap - tooltip.width,
-            left.y + (side - tooltip.height) / 2,
+            if (onRight) left.x + picture.width.dp.roundToPx() + gap
+            else left.x - gap - tooltip.width,
+            left.y + (picture.height.dp.roundToPx() - tooltip.height) / 2,
           )
         }
       }

@@ -37,6 +37,7 @@ import io.github.safeuq.ideate.client.session.OpenProject
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.stripeNames
 
 /** Each tab's width for [count] tabs in [total]: equal, the last takes the remainder. */
 internal fun projectTabWidths(total: Int, count: Int): List<Int> {
@@ -68,21 +69,24 @@ val LocalProjectSwipeArea = staticCompositionLocalOf<ProjectSwipeArea?> { null }
  * The tab bar's insets. With Islands, IslandsUICustomization.configureToolWindowPane's `empty(0,
  * left toolbar + 1, 2, right toolbar + 2)` on macOS's window tabs container: 39, 40, 2 (compact 34,
  * 35, 2). Without Islands the client sets no border (by source, not measured; row 179): not ported,
- * the stripe-based insets stay.
+ * the stripe-based insets stay. A bar with names is wider.
  */
-internal fun projectTabsPadding(): PaddingValues =
-  if (Islands.isIslands)
+internal fun projectTabsPadding(): PaddingValues {
+  val left = stripeButtonWidth(stripeNames.left) - Islands.stripeButtonWidth
+  val right = stripeButtonWidth(stripeNames.right) - Islands.stripeButtonWidth
+  return if (Islands.isIslands)
     PaddingValues(
-      start = Islands.stripeBarWidth + 1.dp,
-      end = Islands.stripeBarWidth + 2.dp,
+      start = Islands.stripeBarWidth + 1.dp + left,
+      end = Islands.stripeBarWidth + 2.dp + right,
       bottom = 2.dp,
     )
   else
     PaddingValues(
-      start = Islands.stripeThickness + 1.dp,
-      end = Islands.stripeThickness + 2.dp,
+      start = Islands.stripeThickness + 1.dp + left,
+      end = Islands.stripeThickness + 2.dp + right,
       bottom = 2.dp,
     )
+}
 
 /**
  * IntelliJ's macOS project tabs (WindowTabsComponent, IslandsUICustomization.paintProjectTab): one

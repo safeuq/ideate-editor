@@ -115,6 +115,46 @@ class OpenEditorsTest {
   }
 
   /**
+   * The names under the tool windows' icons start as JetBrains Client stored them; a choice made
+   * here goes to Ideate's own file.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/557
+   */
+  @Test
+  fun theToolWindowNamesAreKept() {
+    val root = Files.createTempDirectory("ideate").toFile()
+    val saved = root.resolve("options").apply { mkdirs() }.resolve("ui.lnf.xml")
+    fun save(vararg options: Pair<String, String>) =
+      saved.writeText(
+        options.joinToString(
+          "",
+          """<application><component name="UISettings">""",
+          "</component></application>",
+        ) { (name, value) ->
+          """<option name="$name" value="$value" />"""
+        },
+      )
+    val choices = MemoryText()
+    fun slot() =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), root), choices).slot("link")
+    assertEquals(StripeNames(), slot().stripeNames("p1"))
+    save("TOOL_WINDOW_LEFT_SIDE_CUSTOM_WIDTH" to "72")
+    assertEquals(StripeNames(), slot().stripeNames("p1"))
+    save(
+      "SHOW_TOOL_WINDOW_NAMES" to "true",
+      "TOOL_WINDOW_LEFT_SIDE_CUSTOM_WIDTH" to "72",
+      "TOOL_WINDOW_RIGHT_SIDE_CUSTOM_WIDTH" to "59",
+    )
+    val before = saved.readText()
+    assertEquals(StripeNames(72, 59), slot().stripeNames("p1"))
+    slot().saveStripeNames(StripeNames(80, 59))
+    assertEquals(StripeNames(80, 59), slot().stripeNames("p1"))
+    slot().saveStripeNames(StripeNames())
+    assertEquals(StripeNames(), slot().stripeNames("p1"))
+    assertEquals(before, saved.readText())
+  }
+
+  /**
    * "Show values inline" (Settings, Data Views) is on until the file says otherwise.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/534

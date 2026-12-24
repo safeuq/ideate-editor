@@ -4,9 +4,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.test.ComposeUiTest
@@ -23,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.StripeNames
 import io.github.safeuq.ideate.client.testing.assertScreenshot
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -57,6 +62,7 @@ class ToolWindowDragTest {
   private var systemTakesTouch = false
   private val clicks = mutableListOf<ToolWindow>()
   private val hidden = mutableListOf<ToolWindow>()
+  private var names by mutableStateOf(StripeNames())
   private val moreDrops = mutableListOf<Side>()
   private val drops = mutableListOf<Pair<ToolWindow, ToolWindowDrop>>()
 
@@ -64,6 +70,7 @@ class ToolWindowDragTest {
   private fun bar(
     more: List<ToolWindow> = emptyList(),
     overlay: Boolean = true,
+    namesWidth: Int = 0,
     check: ComposeUiTest.(ToolWindowDrag) -> Unit,
   ) {
     val buttons =
@@ -81,8 +88,16 @@ class ToolWindowDragTest {
     drag.width = 600f
     drag.menuEntries = { window ->
       if (window == null) moreButtonMenu(Side.LEFT) { moreDrops += it }
-      else buttonMenu(window.place, onHide = { hidden += window }, onMove = {})
+      else
+        buttonMenu(
+          window.place,
+          onHide = { hidden += window },
+          onMove = {},
+          showNames = showNamesItem(names) { names = it },
+        )
     }
+    drag.barMenuEntries = { listOf(showNamesItem(names) { names = it }) }
+    names = StripeNames(namesWidth, namesWidth)
     showUi(
       600,
       400,
@@ -106,6 +121,8 @@ class ToolWindowDragTest {
           top = listOf(Place.LEFT_TOP, Place.LEFT_BOTTOM),
           foot = listOf(Place.BOTTOM_LEFT),
           drag = drag,
+          namesWidth = names.left,
+          onNamesWidth = { names = names.copy(left = it) },
         )
         // The header of Commit's open window, at 100..300.
         Box(Modifier.offset(100.dp).size(200.dp, 40.dp).dragsWindow(drag, commit))
@@ -359,4 +376,75 @@ class ToolWindowDragTest {
     assertEquals(emptyList(), drops.toList())
     assertEquals(emptyList(), clicks.toList())
   }
+
+  private fun ComposeUiTest.top(title: String) =
+    onNodeWithContentDescription(title).getUnclippedBoundsInRoot().top.value
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/557
+   *
+   * The menu of a button and of the bar's empty part shows and hides the names. A named button is
+   * 57 high, 71 with two lines, measured in JetBrains Client; the icon keeps its place in it.
+   */
+  @Test
+  fun theMenuShowsTheNames() = bar { drag ->
+    assertEquals(40f, top("Commit") - top("Project"))
+    screen().performMouseInput { rightClick(Offset(20f, 200f)) }
+    waitForIdle()
+    assertEquals(true, drag.menu?.ofBar)
+    onNodeWithText("Hide").assertDoesNotExist()
+    onNodeWithText("Show Tool Window Names").performClick()
+    waitForIdle()
+    assertEquals(StripeNames(59, 59), names)
+    assertEquals(57f, top("Commit") - top("Project"))
+    assertEquals(400f - 71, top("Version Control"))
+    assertScreenshot("tool-window-names", screen())
+
+    screen().performMouseInput { rightClick(Offset(20f, 20f)) }
+    waitForIdle()
+    onNodeWithText("Show Tool Window Names").performClick()
+    waitForIdle()
+    assertEquals(StripeNames(), names)
+    assertEquals(40f, top("Commit") - top("Project"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/557
+   *
+   * With names, Project is at 1..58 and Commit at 58..115; Terminal at 272..329 and Version Control
+   * at 329..400. A dragged button still lands where it is let go.
+   */
+  @Test
+  fun aNamedButtonLandsWhereItIsLetGo() =
+    bar(namesWidth = 59) { drag ->
+      dragTo(Offset(20f, 20f), Offset(20f, 300f))
+      assertEquals(project to ToolWindowDrop(Place.BOTTOM_LEFT, terminal, 1), drops.last())
+      // Its start is at 70, before Commit's middle at 86; with buttons 40 long it was after it.
+      dragTo(Offset(20f, 340f), Offset(20f, 81f))
+      assertEquals(versionControl to ToolWindowDrop(Place.LEFT_TOP, commit, 1), drops.last())
+      dragTo(Offset(20f, 20f), Offset(200f, 60f), release = false)
+      assertEquals(Size(51f, 47f), drag.pictureSize())
+      screen().performMouseInput { release() }
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/557
+   *
+   * The bar's edge is dragged between 40 and 100 (`ResizeStripeManager.checkMinMax`); a click on it
+   * changes nothing.
+   */
+  @Test
+  fun theNamedBarsEdgeIsDragged() =
+    bar(namesWidth = 59) {
+      screen().performMouseInput { click(Offset(60f, 200f)) }
+      waitForIdle()
+      assertEquals(59, names.left)
+      dragTo(Offset(60f, 200f), Offset(81f, 200f))
+      assertEquals(80, names.left)
+      dragTo(Offset(81f, 200f), Offset(300f, 200f))
+      assertEquals(100, names.left)
+      dragTo(Offset(101f, 200f), Offset(5f, 200f))
+      assertEquals(40, names.left)
+      assertEquals(emptyList(), clicks.toList())
+    }
 }

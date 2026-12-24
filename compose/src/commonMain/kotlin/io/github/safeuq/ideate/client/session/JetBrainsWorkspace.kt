@@ -963,6 +963,11 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   fun rememberSizeForEachToolWindow(projectId: String): Boolean =
     optionIsTrue(projectId, "ui.lnf.xml", "UISettings", "REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI")
 
+  /** Show Tool Window Names and the bars' widths, from the same component. */
+  fun stripeNames(projectId: String): StripeNames = StripeNames.of {
+    optionValue(projectId, "ui.lnf.xml", "UISettings", it)
+  }
+
   /**
    * IntelliJ's "Enable ligatures", read from the same folder: the editor's from
    * `options/editor-font.xml` (`AppEditorFontOptions`, component `DefaultFont`), the terminal's
@@ -1880,3 +1885,32 @@ data class Whitespaces(
 /** `XDebugSessionTab3.VIEW_PROPORTION_KEY`. */
 internal const val DEBUG_FRAMES_PROPORTION = "debugger.layout.watches.defaultThreadsProportion"
 internal const val SHOW_LIBRARY_FRAMES = "showLibraryStackFrames"
+
+/**
+ * IntelliJ's "Show Tool Window Names" (`UISettings.showToolWindowsNames`): the width of the left
+ * and the right bar with the names under the icons, in dp with the bar's 1 dp line, e.g. 59; 0: no
+ * names (`toolWindowLeftSideCustomWidth`, `toolWindowRightSideCustomWidth`).
+ */
+data class StripeNames(val left: Int = 0, val right: Int = 0) {
+  val shown
+    get() = left > 0
+
+  companion object {
+    /** `ResizeStripeManager.applyShowNames`: both bars as wide as this at first. */
+    val SHOWN = StripeNames(59, 59)
+
+    /** `ResizeStripeManager.checkMinMax`: what a bar without a saved width gets. */
+    private const val LEAST = 40
+
+    /** From the three options as saved, e.g. `true`, `72`, `59`. */
+    internal fun of(option: (String) -> String?): StripeNames {
+      if (option(SHOW_NAMES) != "true") return StripeNames()
+      fun width(name: String) = option(name)?.toIntOrNull()?.takeIf { it > 0 } ?: LEAST
+      return StripeNames(width(LEFT_NAMES_WIDTH), width(RIGHT_NAMES_WIDTH))
+    }
+  }
+}
+
+internal const val SHOW_NAMES = "SHOW_TOOL_WINDOW_NAMES"
+internal const val LEFT_NAMES_WIDTH = "TOOL_WINDOW_LEFT_SIDE_CUSTOM_WIDTH"
+internal const val RIGHT_NAMES_WIDTH = "TOOL_WINDOW_RIGHT_SIDE_CUSTOM_WIDTH"

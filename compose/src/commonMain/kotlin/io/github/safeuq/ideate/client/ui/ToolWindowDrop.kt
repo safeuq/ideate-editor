@@ -41,9 +41,14 @@ data class ToolWindowDrop(val place: Place, val before: ToolWindow?, val index: 
  * The drop for a dragged button starting at [along], measured from the section's start. A button
  * gives way while the dragged one starts before its middle, as does the separator; an empty group
  * keeps one button's length open. Example, buttons 40 long: `[Project, Commit] | [Structure]`, 30
- * is between Project and Commit, 84 the end of the first group, 90 in front of Structure.
+ * is between Project and Commit, 84 the end of the first group, 90 in front of Structure. [button]
+ * is the dragged one's length, [length] each other's: with names they differ.
  */
-fun BarSection.dropAt(along: Float, button: Float): ToolWindowDrop {
+fun BarSection.dropAt(
+  along: Float,
+  button: Float,
+  length: (ToolWindow) -> Float = { button },
+): ToolWindowDrop {
   fun drop(group: Pair<Place, List<ToolWindow>>, index: Int): ToolWindowDrop {
     val (place, drawn) = group
     // From the foot, the button drawn above the gap is the next one in the order.
@@ -56,9 +61,9 @@ fun BarSection.dropAt(along: Float, button: Float): ToolWindowDrop {
         return drop(groups[number - 1], groups[number - 1].second.size)
       at += STRIPE_SEPARATOR
     }
-    group.second.forEachIndexed { index, _ ->
-      if (along < at + button / 2) return drop(group, index)
-      at += button
+    group.second.forEachIndexed { index, window ->
+      if (along < at + length(window) / 2) return drop(group, index)
+      at += length(window)
     }
     if (group.second.isEmpty()) at += button
   }

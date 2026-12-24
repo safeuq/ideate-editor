@@ -25,6 +25,7 @@ import io.github.safeuq.ideate.client.session.CaretBlinking
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorShown
 import io.github.safeuq.ideate.client.session.Ligatures
+import io.github.safeuq.ideate.client.session.StripeNames
 import io.github.safeuq.ideate.client.session.TerminalOptions
 import io.github.safeuq.ideate.client.ui.UiLineBox
 import kotlin.math.roundToInt
@@ -80,6 +81,18 @@ var lineNumberFontSizeDelta by mutableStateOf(-1)
  * The UI font size, as read for the shown project (`ClientScreen`); macOS's default 13 until then.
  */
 var uiFontSize by mutableStateOf(13f)
+
+/** The names under the tool windows' icons, as read for the shown project (`ClientScreen`). */
+var stripeNames by mutableStateOf(StripeNames())
+
+/** The names as chosen on the bar ([changeStripeNames]); `ClientScreen` keeps them. */
+var chosenStripeNames by mutableStateOf<StripeNames?>(null)
+  private set
+
+fun changeStripeNames(names: StripeNames) {
+  stripeNames = names
+  chosenStripeNames = names
+}
 
 /**
  * The caret's blinking, as read for the shown project (`ClientScreen`); IntelliJ's defaults until

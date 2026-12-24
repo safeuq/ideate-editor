@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -31,8 +30,8 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -228,19 +227,17 @@ internal fun Border(
   val pointers = LocalResizePointers.current
   val press by rememberUpdatedState(onPress)
   val touchDrag by rememberUpdatedState(onTouchDrag)
-  // The border moves with the drag, so pointer positions (relative to it) are added to where it
-  // was laid out when the event came: positions along the split.
-  var placedAt by remember { mutableFloatStateOf(0f) }
+  // The border moves with the drag, so a pointer's place on it is turned into one on the screen.
+  var border by remember { mutableStateOf<LayoutCoordinates?>(null) }
   Box(
-    Modifier.onPlaced { coordinates ->
-        val position = coordinates.positionInParent()
-        placedAt = if (stacked) position.y else position.x
-      }
+    Modifier.onPlaced { border = it }
       .pointerHoverIcon(if (stacked) pointers.stacked else pointers.sideBySide)
       .pointerInput(stacked) {
         awaitEachGesture {
-          fun along(change: PointerInputChange) =
-            placedAt + if (stacked) change.position.y else change.position.x
+          fun along(change: PointerInputChange): Float {
+            val position = border?.localToRoot(change.position) ?: change.position
+            return if (stacked) position.y else position.x
+          }
 
           val down = awaitFirstDown()
           val report = press()

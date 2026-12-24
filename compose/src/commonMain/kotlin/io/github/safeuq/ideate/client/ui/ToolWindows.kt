@@ -52,14 +52,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,7 +74,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -80,12 +87,15 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.SavedLayout
+import io.github.safeuq.ideate.client.session.StripeNames
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.Border
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.IconButtonLook
@@ -94,9 +104,12 @@ import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
 import io.github.safeuq.ideate.client.ui.theme.toolWindowTitle
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** A side of the window, as IntelliJ's `ToolWindowAnchor` (top isn't used by the new UI). */
@@ -537,13 +550,19 @@ fun ToolWindowBar(
   /** The dot on a window's icon by the window's id, e.g. green on Debug while a program runs. */
   badges: Map<String, Color> = emptyMap(),
   drag: ToolWindowDrag = remember { ToolWindowDrag() },
+  /** A side bar's width with the names under the icons ([StripeNames]); 0: no names. */
+  namesWidth: Int = 0,
+  /** The bar's inner edge was dragged: its new width. */
+  onNamesWidth: (Int) -> Unit = {},
 ) {
+  // ResizeStripeManager.createLayout: a bar without buttons keeps its own width.
+  val named = namesWidth > 0 && vertical && buttons.hasButtonsIn(top + foot)
+  val across = if (named) stripeButtonWidth(namesWidth) else Islands.stripeButtonWidth
   @Composable
   fun Separator(color: Color = Islands.toolbarSeparator) {
     // Measured against Gateway (2026-11-17): a 1 dp line as long as the highlight and lined up
     // with it, 5 dp from the buttons on either side.
-    val length =
-      Islands.stripeButtonWidth - Islands.stripeHighlightStart - Islands.stripeHighlightEnd
+    val length = across - Islands.stripeHighlightStart - Islands.stripeHighlightEnd
     val edge = if (mirrored) Islands.stripeHighlightEnd else Islands.stripeHighlightStart
     Box(
       (if (vertical)
@@ -561,8 +580,8 @@ fun ToolWindowBar(
   fun Gap(target: Boolean, empty: Boolean) {
     val fill = Islands.color("ToolWindow.Button.DragAndDrop.buttonDropBackground")
     val border = Islands.color("ToolWindow.Button.DragAndDrop.buttonDropBorderColor")
-    val across = Islands.stripeButtonWidth
-    val along = Islands.stripeButtonLength
+    val along =
+      drag.window?.takeIf { target }?.let { drag.lengthOf(it).dp } ?: Islands.stripeButtonLength
     Box(
       (if (vertical) Modifier.size(across, along) else Modifier.size(along, across)).drawBehind {
         val start = Islands.stripeHighlightStart.toPx()
@@ -637,6 +656,8 @@ fun ToolWindowBar(
             vertical,
             mirrored,
             badge = badges[window.id],
+            across = across,
+            name = window.title.takeIf { named },
           ) {
             onClick(window)
           }
@@ -650,7 +671,7 @@ fun ToolWindowBar(
             drag.moreBounds = it.boundsInRoot().toDp(density).takeUnless { oneBar }
           },
         ) {
-          MoreButton(buttons.more, onClick, vertical, mirrored)
+          MoreButton(buttons.more, onClick, vertical, mirrored, across)
         }
     }
   }
@@ -659,7 +680,7 @@ fun ToolWindowBar(
   if (vertical) {
     BoxWithConstraints(
       modifier
-        .width(Islands.stripeThickness)
+        .width(Islands.stripeThickness + across - Islands.stripeButtonWidth)
         .alpha(if (Islands.isIslands && !windowFocused) Islands.inactiveAlpha else 1f)
         .dragsButtons(drag, vertical, mirrored, top, foot) { scroll.value },
     ) {
@@ -677,6 +698,30 @@ fun ToolWindowBar(
         }
         Column(horizontalAlignment = if (mirrored) Alignment.End else Alignment.Start) {
           Groups(foot, fromTheFoot = true)
+        }
+      }
+      if (named) {
+        // ResizeStripeManager.mySplitter, over the room between the buttons and the islands.
+        val pixels = LocalDensity.current.density
+        Box(
+          Modifier.align(if (mirrored) Alignment.CenterStart else Alignment.CenterEnd)
+            .width(Islands.stripeThickness - Islands.stripeButtonWidth)
+            .fillMaxHeight(),
+          propagateMinConstraints = true,
+        ) {
+          Border(
+            stacked = false,
+            line = Color.Unspecified,
+            lineThickness = 0.dp,
+            onPress = {
+              { delta ->
+                val wider = (if (mirrored) -delta else delta) / pixels
+                onNamesWidth(stripeNamesWidth(namesWidth + wider.roundToInt()))
+              }
+            },
+            pill = false,
+            onTouchDrag = {},
+          )
         }
       }
     }
@@ -703,10 +748,19 @@ private fun MoreButton(
   onClick: (ToolWindow) -> Unit,
   vertical: Boolean,
   mirrored: Boolean,
+  across: Dp,
 ) {
   var shown by remember { mutableStateOf(false) }
   Box {
-    StripeButton(MORE_ICON, "More tool windows", shown, false, vertical, mirrored) {
+    StripeButton(
+      MORE_ICON,
+      "More tool windows",
+      shown,
+      false,
+      vertical,
+      mirrored,
+      across = across,
+    ) {
       shown = true
     }
     if (shown)
@@ -790,10 +844,13 @@ private fun StripeButton(
   vertical: Boolean,
   mirrored: Boolean = false,
   badge: Color? = null,
+  across: Dp = Islands.stripeButtonWidth,
+  /** Drawn under the icon (`SquareStripeButtonLookHorizontalText`); null: only the icon. */
+  name: String? = null,
   onClick: () -> Unit,
 ) {
-  val across = Islands.stripeButtonWidth
-  val along = Islands.stripeButtonLength
+  val label = name?.let { stripeName(it, across, mirrored, focused) }
+  val along = Islands.stripeButtonLength + (label?.height ?: 0.dp)
   val top = Islands.stripeHighlightTop
   val start = Islands.stripeHighlightStart
   val end = Islands.stripeHighlightEnd
@@ -820,6 +877,10 @@ private fun StripeButton(
       (if (vertical) Modifier.size(across, along) else Modifier.size(along, across))
         .focusProperties { canFocus = false }
         .clickable(interaction, indication = null, onClick = onClick)
+        .drawWithContent {
+          drawContent()
+          label?.draw?.invoke(this)
+        }
         .padding(
           if (vertical && mirrored) PaddingValues(start = end, top = top, end = start, bottom = top)
           else if (vertical) PaddingValues(start = start, top = top, end = end, bottom = top)
@@ -841,12 +902,97 @@ private fun StripeButton(
         Image(
           it,
           contentDescription = description,
-          modifier = Modifier.size(Islands.stripeIcon).iconBadge(badge),
+          modifier =
+            Modifier.padding(bottom = label?.height ?: 0.dp)
+              .size(Islands.stripeIcon)
+              .iconBadge(badge),
         )
       }
     }
   }
 }
+
+/**
+ * What a button is wide in a bar of [namesWidth] ([StripeNames]): the bar without its 1 dp line.
+ */
+internal fun stripeButtonWidth(namesWidth: Int): Dp =
+  if (namesWidth > 0) (stripeNamesWidth(namesWidth) - 1).dp else Islands.stripeButtonWidth
+
+/** `ResizeStripeManager.checkMinMax`. */
+internal fun stripeNamesWidth(width: Int): Int =
+  width.coerceIn(if (Islands.density == UiDensity.COMPACT) 33 else 40, 100)
+
+private fun ToolWindowButtons.hasButtonsIn(places: List<Place>) = places.any {
+  byPlace[it].orEmpty().isNotEmpty()
+}
+
+/** A button's name: the room it adds to the button, and its drawing on the whole button. */
+private class StripeName(val height: Dp, val draw: DrawScope.() -> Unit)
+
+/**
+ * `SquareStripeButtonLookHorizontalText`: [name] split at its first space into at most two lines, 3
+ * under the icon, each centred; two words of the same length start at the same place. A line that
+ * doesn't fit fades out over its last 3 dp.
+ *
+ * shortcut: `stripeShortTitleProvider` ("PR", "Docs") is not sent by the backend, so those two show
+ * their whole title; use it if a later protocol has it.
+ */
+@Composable
+private fun stripeName(name: String, across: Dp, mirrored: Boolean, focused: Boolean): StripeName {
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current.density
+  // RelativeFont.TINY: twice smaller by 1.09.
+  val style =
+    LocalClientFonts.current
+      .label()
+      .copy(
+        fontSize = (uiFontSize / 1.09f / 1.09f).sp,
+        color =
+          Islands.color(
+            if (focused) "ToolWindow.Button.selectedForeground" else "ToolWindow.Button.foreground",
+          ),
+      )
+  val lines =
+    name.trim().split(" ", limit = 2).map {
+      measurer.measure(it, style, maxLines = 1, softWrap = false)
+    }
+  // FontMetrics.getHeight rounds the ascent and the descent up, each by itself: 14 at 13.
+  val ascent = lines.first().firstBaseline / density
+  val lineHeight = ceil(ascent) + ceil(lines.first().size.height / density - ascent)
+  val compact = Islands.density == UiDensity.COMPACT
+  val padding = if (compact) 4 else 6
+  // StripeToolbar.Button.leftStripeTextOffset, rightStripeTextOffset: 2 and -2 with Islands.
+  val offset = if (compact || !Islands.isIslands) 0 else if (mirrored) -2 else 2
+  val left = (padding + offset) * density
+  val room = (across.value - padding * 2) * density
+  val top =
+    ((Islands.stripeButtonLength + Islands.stripeIcon).value / 2 + STRIPE_NAME_GAP) * density
+  return StripeName((STRIPE_NAME_GAP + lineHeight * lines.size).dp) {
+    val first = maxOf(0f, (room - lines[0].size.width) / 2)
+    lines.forEachIndexed { index, line ->
+      val sameLength = index > 0 && line.layoutInput.text.length == lines[0].layoutInput.text.length
+      val start = if (sameLength) first else maxOf(0f, (room - line.size.width) / 2)
+      val y = top + (index * lineHeight + (lineHeight - line.size.height / density) / 2) * density
+      clipRect(left, 0f, left + room, size.height) {
+        if (line.size.width <= room) drawText(line, topLeft = Offset(left + start, y))
+        else
+          drawText(
+            line,
+            Brush.horizontalGradient(
+              0f to style.color,
+              1 - 3 * density / room to style.color,
+              1 - 3 * density / room to style.color.copy(alpha = style.color.alpha * .6f),
+              1f to Color.Transparent,
+              endX = room,
+            ),
+            topLeft = Offset(left, y),
+          )
+      }
+    }
+  }
+}
+
+private const val STRIPE_NAME_GAP = 3
 
 /** One state of a stripe button as SquareStripeButtonLook paints it; null: not painted. */
 data class StripeLook(val fill: Color?, val border: Color?, val iconTint: Color?)
@@ -1439,15 +1585,26 @@ fun windowMenu(
 
 /**
  * The menu of a window's button on the bar, `createPopupGroup` in `SquareStripeButton.kt`: Hide,
- * which takes the button off the bar too, and Move To. Its last item, Show Tool Window Names, is
- * left out: Ideate has no names under the icons.
+ * which takes the button off the bar too, Move To and [showNames] (null on the phone's bar, which
+ * has no names).
  */
-fun buttonMenu(place: Place, onHide: () -> Unit, onMove: (Place) -> Unit): List<MenuEntry> =
+fun buttonMenu(
+  place: Place,
+  onHide: () -> Unit,
+  onMove: (Place) -> Unit,
+  showNames: MenuEntry? = null,
+): List<MenuEntry> =
   listOf(
     MenuItem(IdeateBundle.message("toolwindow.button.hide"), onClick = onHide),
     MenuSeparator,
     moveToMenu(place, onMove),
-  )
+  ) + listOfNotNull(MenuSeparator.takeIf { showNames != null }, showNames)
+
+/** `ToolWindowShowNamesAction`. */
+fun showNamesItem(names: StripeNames, onChange: (StripeNames) -> Unit): MenuEntry =
+  MenuItem(IdeateBundle.message("toolwindow.show.names"), checked = names.shown) {
+    onChange(if (names.shown) StripeNames() else StripeNames.SHOWN)
+  }
 
 /** The menu of ⋯, `MoreSquareStripeButton.createPopupGroup`: "Move to Right Side". */
 fun moreButtonMenu(side: Side, onMove: (Side) -> Unit): List<MenuEntry> {

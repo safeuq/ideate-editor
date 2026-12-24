@@ -1168,3 +1168,29 @@ In Ideate:
 Checked live on a Mac with left (split), right and bottom open: 1200 × 800 → 1600 × 1000 → 1000 × 1000 → 720 × 640
 (squeezed: 396 → 307) → 1200 × 800 (396 again); a drag to 296 and then 1500 × 900; Maximize, 1300 wide, Restore
 (296 again); a restart at 1200 × 800. Not checked live: the phone layouts and a turned tablet (tests only).
+
+## Addendum (2026-12-24, 21:46 IST): Show Tool Window Names (issue 557)
+
+Measured in JetBrains Client 263.7307.200 with the names on, compact off, and read in its source:
+
+| | JetBrains Client | Where |
+|---|---|---|
+| Bar | 59 wide, 1 of it the line at its inner edge; both sides get 59 when the names are switched on | `ResizeStripeManager.applyShowNames` |
+| Button | 57 high with one line of text, 71 with two: 40, a gap of 3, 14 per line. ⋯ stays 40 and has no name | measured |
+| Text | the title split at its first space ("Version", "Control"), each line centred; font 13 / 1.09² = 10.94; a line too long fades out over its last 3 | `SquareStripeButtonLookHorizontalText` |
+| Width by dragging | the bar's inner edge, 40 to 100 (compact 33 to 100), each side by itself; a bar without buttons keeps its own width | `ResizeStripeManager.setProportion`, `checkMinMax` |
+| Menu | the last item of a button's menu; the only item in the menu of the bar's empty part. ⋯ hasn't got it | `createPopupGroup`, measured |
+| Drag picture | the button without its icon padding, with the room of the name but not the name | `paintDraggingButton` |
+| Saved | `SHOW_TOOL_WINDOW_NAMES`, `TOOL_WINDOW_LEFT_SIDE_CUSTOM_WIDTH`, `TOOL_WINDOW_RIGHT_SIDE_CUSTOM_WIDTH` in `options/ui.lnf.xml` | `UISettings` |
+
+In Ideate:
+
+- `StripeNames(left, right)` holds the two widths, e.g. `StripeNames(59, 59)`; 0 is no names. A choice made in Ideate
+  is kept in its own folder (D24).
+- The edge is dragged in the room between the buttons and the islands (4 dp with Islands), so that a drag that starts
+  on a button still moves the button.
+- With names the buttons differ in length, so a drop is computed from each button's own length
+  (`BarSection.dropAt`).
+- The phone's one bar at the bottom has no names and no such item: IntelliJ has no bar like it.
+- IntelliJ shortens two titles ("PR" for Pull Requests, "Docs" for Documentation). The backend doesn't send the short
+  ones, so Ideate shows the whole title.

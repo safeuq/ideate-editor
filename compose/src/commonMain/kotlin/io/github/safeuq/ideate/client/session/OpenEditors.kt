@@ -99,6 +99,18 @@ class OpenEditors(
       override fun rememberSizeForEachToolWindow(projectId: String) =
         workspace.rememberSizeForEachToolWindow(projectId)
 
+      override fun stripeNames(projectId: String): StripeNames {
+        val chosen = uiChoices.choices()
+        return if (SHOW_NAMES in chosen) StripeNames.of(chosen::get)
+        else workspace.stripeNames(projectId)
+      }
+
+      override fun saveStripeNames(names: StripeNames) {
+        uiChoices.choose(LEFT_NAMES_WIDTH, names.left.toString())
+        uiChoices.choose(RIGHT_NAMES_WIDTH, names.right.toString())
+        uiChoices.choose(SHOW_NAMES, names.shown.toString())
+      }
+
       override fun ligatures(projectId: String) = workspace.ligatures(projectId)
 
       override fun editorFont(projectId: String) = workspace.editorFont(projectId, chosenFontSize())
@@ -208,6 +220,11 @@ class OpenEditors(
 
     /** IntelliJ's "Remember size for each tool window" for the project's JetBrains folder. */
     fun rememberSizeForEachToolWindow(projectId: String): Boolean
+
+    /** The names under the tool windows' icons ([JetBrainsWorkspace.stripeNames]). */
+    fun stripeNames(projectId: String): StripeNames = StripeNames()
+
+    fun saveStripeNames(names: StripeNames) {}
 
     /**
      * IntelliJ's "Enable ligatures" for the editor and the terminal

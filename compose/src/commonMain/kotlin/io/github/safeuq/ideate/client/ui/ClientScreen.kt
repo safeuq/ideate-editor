@@ -161,13 +161,16 @@ import io.github.safeuq.ideate.client.ui.terminal.terminalGearMenu
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.caretBlinking
+import io.github.safeuq.ideate.client.ui.theme.changeStripeNames
 import io.github.safeuq.ideate.client.ui.theme.chosenEditorFontSize
+import io.github.safeuq.ideate.client.ui.theme.chosenStripeNames
 import io.github.safeuq.ideate.client.ui.theme.consoleFont
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.editorShown
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.lineNumberFontSizeDelta
+import io.github.safeuq.ideate.client.ui.theme.stripeNames
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
 import io.github.safeuq.ideate.client.ui.theme.terminalOptions
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
@@ -391,6 +394,12 @@ fun ClientScreen(
   // A view in the screen has the focus, not the root itself: a click gave it to the terminal, a
   // tool window or a field (row 132).
   var focusInScreen by remember { mutableStateOf(false) }
+  LaunchedEffect(chosenStripeNames) {
+    val chosen = chosenStripeNames ?: return@LaunchedEffect
+    // Written once a drag of the bar's edge rests.
+    delay(300)
+    withContext(Dispatchers.IO) { session.saveStripeNames(chosen) }
+  }
   // IntelliJ's "Enable ligatures" of the project's JetBrains folder, read once per project.
   LaunchedEffect(state.projectId) {
     ligatures = withContext(Dispatchers.IO) { session.ligatures() }
@@ -398,6 +407,7 @@ fun ClientScreen(
     consoleFont = withContext(Dispatchers.IO) { session.consoleFont() }
     lineNumberFontSizeDelta = withContext(Dispatchers.IO) { session.lineNumberFontSizeDelta() }
     uiFontSize = withContext(Dispatchers.IO) { session.uiFontSize() }
+    stripeNames = withContext(Dispatchers.IO) { session.stripeNames() }
     caretBlinking = withContext(Dispatchers.IO) { session.caretBlinking() }
     editorShown = withContext(Dispatchers.IO) { session.editorShown() }
     terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
@@ -950,8 +960,12 @@ fun ClientScreen(
             window.place,
             onHide = { removeFromSidebar(window) },
             onMove = { place -> moveWindow(window, place) },
+            showNames =
+              if (layout == ScreenLayout.PORTRAIT) null
+              else showNamesItem(stripeNames, ::changeStripeNames),
           )
       }
+      drag.barMenuEntries = { listOf(showNamesItem(stripeNames, ::changeStripeNames)) }
     }
 
     // The bar keeps the barClick it got when it last composed, so the windows on screen are read
@@ -1645,6 +1659,8 @@ fun ClientScreen(
               active = activeWindow,
               badges = badges,
               drag = drag,
+              namesWidth = stripeNames.left,
+              onNamesWidth = { changeStripeNames(stripeNames.copy(left = it)) },
             )
             PanelLine(vertical = true)
             // Left pane | editor | right pane, with the bottom area under all three, as IntelliJ's
@@ -1691,6 +1707,8 @@ fun ClientScreen(
               active = activeWindow,
               badges = badges,
               drag = drag,
+              namesWidth = stripeNames.right,
+              onNamesWidth = { changeStripeNames(stripeNames.copy(right = it)) },
             )
           }
         ScreenLayout.COMPACT ->
@@ -1707,6 +1725,8 @@ fun ClientScreen(
               active = activeWindow,
               badges = badges,
               drag = drag,
+              namesWidth = stripeNames.left,
+              onNamesWidth = { changeStripeNames(stripeNames.copy(left = it)) },
             )
             PanelLine(vertical = true)
             val main =

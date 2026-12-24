@@ -7171,6 +7171,17 @@ class ClientSession(
     return savedEditors?.rememberSizeForEachToolWindow(id) ?: false
   }
 
+  /** The names under the tool windows' icons; none while no project is shown. */
+  fun stripeNames(): StripeNames {
+    val id = projectId?.value ?: return StripeNames()
+    return savedEditors?.stripeNames(id) ?: StripeNames()
+  }
+
+  /** Keeps the choice for all projects; [stripeNames] gives it from then on. */
+  fun saveStripeNames(names: StripeNames) {
+    savedEditors?.saveStripeNames(names)
+  }
+
   /**
    * IntelliJ's "Enable ligatures" ([JetBrainsWorkspace.ligatures]); off while no project is shown.
    */
