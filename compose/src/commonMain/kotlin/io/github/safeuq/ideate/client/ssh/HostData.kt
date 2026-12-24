@@ -150,6 +150,9 @@ internal object HostData {
           ide.idePath,
           entry.date ?: return@mapNotNull null,
           running = false,
+          displayName = entry.displayName,
+          customProjectName = entry.customProjectName,
+          color = entry.color,
         )
       }
     }
@@ -180,7 +183,14 @@ internal object HostData {
         .firstOrNull { it != 0 } ?: 0
     }
 
-  private data class IdeEntry(val key: String, val productCode: String?, val date: Long?)
+  private data class IdeEntry(
+    val key: String,
+    val productCode: String?,
+    val date: Long?,
+    val displayName: String?,
+    val customProjectName: String?,
+    val color: ProjectColor?,
+  )
 
   private fun recentProjectEntries(xml: String): List<IdeEntry> {
     val factory = DocumentBuilderFactory.newInstance()
@@ -207,18 +217,36 @@ internal object HostData {
         date =
           options["activationTimestamp"]?.toLongOrNull()
             ?: options["projectOpenTimestamp"]?.toLongOrNull(),
+        displayName =
+          (info.getAttribute("displayName").ifEmpty { options["displayName"] })?.ifEmpty { null },
+        customProjectName = options["customProjectName"]?.ifEmpty { null },
+        color =
+          (info.getElementsByTagName("RecentProjectColorInfo").item(0) as? Element)?.let {
+            ProjectColor(
+              it.getAttribute("associatedIndex").toIntOrNull()?.takeIf { index -> index in 0..8 },
+              it.getAttribute("customColor").ifEmpty { null },
+            )
+          },
       )
     }
   }
 
   /**
    * One row per project path, from the backends' history ([backend]) and the IDEs' ([ide]): a
-   * running backend wins, else the latest date. Newest first.
+   * running backend wins, else the latest date. Newest first. Only the IDEs know a project's name
+   * and colour, so the row keeps them whichever wins.
    */
   fun mergedRecent(backend: List<RecentProject>, ide: List<RecentProject>): List<RecentProject> =
     (backend + ide)
       .groupBy { it.projectPath }
-      .map { (_, same) -> same.firstOrNull { it.running } ?: same.maxBy { it.dateLastOpened } }
+      .map { (_, same) ->
+        val shown = same.firstOrNull { it.running } ?: same.maxBy { it.dateLastOpened }
+        shown.copy(
+          displayName = same.firstNotNullOfOrNull { it.displayName },
+          customProjectName = same.firstNotNullOfOrNull { it.customProjectName },
+          color = same.firstNotNullOfOrNull { it.color },
+        )
+      }
       .sortedByDescending { it.dateLastOpened }
 
   /**

@@ -148,7 +148,10 @@ object DesktopResources {
         (jar.svg(path, theme, isDark)
             ?: otherJars[path.removePrefix("/")]?.svg(path, theme, isDark)
             ?: IconJar.extra(path, theme, isDark))
-          ?.let { svg -> loadSvgPainter(svg.byteInputStream(), density) } ?: IconJar.image(path)
+          // A project's own icon can be broken: the caller then draws something else.
+          ?.let { svg ->
+            runCatching { loadSvgPainter(svg.byteInputStream(), density) }.getOrNull()
+          } ?: IconJar.image(path)
       }
     }
   }

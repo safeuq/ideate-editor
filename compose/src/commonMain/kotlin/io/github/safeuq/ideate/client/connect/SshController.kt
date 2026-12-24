@@ -75,6 +75,8 @@ class SshSetup(
    * `/bin/sh` (docs/local-backends.md). Null where there is none (Windows, Android).
    */
   val localHost: (() -> RemoteHost)? = null,
+  /** A project of [localHost]'s name, branch and icon. Blocking; one call per project at a time. */
+  val projectDetails: (projectPath: String) -> ProjectDetails = ::readProjectDetails,
 )
 
 /** [localEntry]'s id: this computer, reached without SSH. */
@@ -160,6 +162,8 @@ data class SshPageState(
   val hosts: List<SshHostView> = emptyList(),
   /** This computer, for the This device page; null without [SshSetup.localHost]. Not in [hosts]. */
   val local: SshHostView? = null,
+  /** [local]'s projects' names, branches and icons by path; they come after the list. */
+  val localDetails: Map<String, ProjectDetails> = emptyMap(),
   val dialog: SshDialog? = null,
   val progress: SshProgress? = null,
   /** Host key questions, worded like IntelliJ's SshBundle. */
@@ -358,11 +362,29 @@ class SshController(
                 home,
               )
             }
+            if (entry.id == LOCAL_HOST_ID) projects.forEach { readDetails(it.projectPath) }
           },
           onFailure = { failure ->
             setHost(entry) { it.copy(phase = phaseOf(failure), error = failure.message) }
           },
         )
+      }
+    }
+  }
+
+  /** Projects whose files are being read: one on a network folder that hangs is asked only once. */
+  private val detailsBeingRead = mutableSetOf<String>()
+
+  private fun readDetails(projectPath: String) {
+    if (!detailsBeingRead.add(projectPath)) return
+    work.execute {
+      val details = runCatching { setup.projectDetails(projectPath) }
+      main.launch {
+        detailsBeingRead -= projectPath
+        details.onSuccess {
+          if (state.localDetails[projectPath] != it)
+            state = state.copy(localDetails = state.localDetails + (projectPath to it))
+        }
       }
     }
   }

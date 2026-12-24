@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import kotlinx.coroutines.delay
 
 /** Where [HelpTooltip] sits next to its content (`HelpTooltip.Alignment`). */
 enum class TooltipAlignment {
@@ -54,9 +56,20 @@ fun HelpTooltip(
   alignment: TooltipAlignment,
   modifier: Modifier = Modifier,
   shortcut: String? = null,
+  /** How long the mouse has to stay over [content] first; `ide.tooltip.initialDelay` is 1200. */
+  delayMillis: Long = 0,
   content: @Composable () -> Unit,
 ) {
   var hovered by remember { mutableStateOf(false) }
+  var shown by remember { mutableStateOf(delayMillis == 0L) }
+  if (delayMillis > 0)
+    LaunchedEffect(hovered) {
+      shown = false
+      if (hovered) {
+        delay(delayMillis)
+        shown = true
+      }
+    }
   var pressed by remember { mutableStateOf(false) }
   Box(
     modifier.pointerInput(Unit) {
@@ -78,7 +91,7 @@ fun HelpTooltip(
     },
   ) {
     content()
-    if (hovered && !pressed)
+    if (hovered && shown && !pressed)
       AppPopup(TooltipPosition(alignment, LocalDensity.current), focusable = false) {
         TooltipPanel(title, shortcut)
       }

@@ -84,7 +84,7 @@ internal fun SshPage(state: SshPageState, actions: SshActions, styles: ConnectSt
     state.hosts.forEachIndexed { index, host ->
       if (index > 0)
         Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(1.dp).background(Gateway.divider))
-      HostSection(host, host.entry.name, removable = true, search, actions, styles) {
+      HostSection(host, host.entry.name, search, actions, styles) {
         shownError = it
       }
     }
@@ -128,21 +128,55 @@ private fun EmptySshPage(actions: SshActions, styles: ConnectStyles) {
   }
 }
 
-/**
- * One host's group, its state and menu, and its recent projects: a host on the SSH page, or this
- * computer on the desktop's This device page ([removable] false: no Remove Host).
- */
+/** One host's group on the SSH page: its line ([HostHeader]) and its recent projects. */
 @Composable
 internal fun HostSection(
   host: SshHostView,
   title: String,
-  removable: Boolean,
   search: String,
   actions: SshActions,
   styles: ConnectStyles,
   onShowError: (SshHostView) -> Unit,
 ) {
+  HostHeader(host, title, removable = true, actions, styles, onShowError)
   val reachable = host.phase == SshHostView.Phase.READY
+  val projects =
+    host.projects.filter {
+      search.isBlank() || it.projectPath.contains(search.trim(), ignoreCase = true)
+    }
+  if (reachable && host.projects.isEmpty())
+    Notice(IdeateBundle.message("ssh.projects.after.first.connection"), styles)
+  projects.forEach { project ->
+    ProjectRowView(
+      ProjectRow(
+        title = project.projectPath,
+        ide =
+          host.ides
+            .firstOrNull { it.idePath == project.idePath }
+            ?.let { "${it.name} ${it.version}" },
+        running = project.running,
+        lastActive = project.dateLastOpened,
+        onOpen = { actions.openProject(host.entry, project) },
+        onStop = if (project.running) ({ actions.stopProject(host.entry, project) }) else null,
+        onRemove = { actions.removeRecent(host.entry, project) },
+        enabled = reachable,
+        middleEllipsis = true,
+      ),
+      styles,
+    )
+  }
+}
+
+/** A host's line above its projects: its name, its state, Reconnect, Open Project and the menu. */
+@Composable
+internal fun HostHeader(
+  host: SshHostView,
+  title: String,
+  removable: Boolean,
+  actions: SshActions,
+  styles: ConnectStyles,
+  onShowError: (SshHostView) -> Unit,
+) {
   val (status, color) =
     when (host.phase) {
       SshHostView.Phase.CONNECTING ->
@@ -191,34 +225,6 @@ internal fun HostSection(
         else -> null
       },
   )
-  val projects =
-    host.projects.filter {
-      search.isBlank() || it.projectPath.contains(search.trim(), ignoreCase = true)
-    }
-  if (reachable && host.projects.isEmpty())
-    Notice(IdeateBundle.message("ssh.projects.after.first.connection"), styles)
-  projects.forEach { project ->
-    ProjectRowView(
-      ProjectRow(
-        title =
-          host.home
-            ?.takeIf { host.entry.id == LOCAL_HOST_ID }
-            ?.let { locationRelativeToUserHome(project.projectPath, it) } ?: project.projectPath,
-        ide =
-          host.ides
-            .firstOrNull { it.idePath == project.idePath }
-            ?.let { "${it.name} ${it.version}" },
-        running = project.running,
-        lastActive = project.dateLastOpened,
-        onOpen = { actions.openProject(host.entry, project) },
-        onStop = if (project.running) ({ actions.stopProject(host.entry, project) }) else null,
-        onRemove = { actions.removeRecent(host.entry, project) },
-        enabled = reachable,
-        middleEllipsis = true,
-      ),
-      styles,
-    )
-  }
 }
 
 /** The SSH dialogs, the folder browser and the progress popup, above whichever page shows. */

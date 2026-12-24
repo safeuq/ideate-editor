@@ -329,3 +329,12 @@ fits). Ported to `ui/component/TextCut.kt`: `shortenTextWithEllipsis` and `short
 `calcShownText` (binary search on the length). `ProjectRowView` uses it for `middleEllipsis` rows. Live at the default
 window width: `~/Fil...jects/XFlow/xtool`, `~/Fi...ow/bankgateway`, `/priv...tchpad/device-proj`. No tooltip with the
 full path: the only tooltip component is `HelpTooltip`, made for action help. Test: `TextCutTest`.
+
+## Addendum (2026-12-24, 10:45 IST): the page looks like IntelliJ's welcome screen (issue 633)
+
+The This device page on the desktop now has IntelliJ's rows: icon, name, path and branch; see
+[`plans/this-device-projects.md`](plans/this-device-projects.md).
+
+Correction: the text above says that IntelliJ's welcome screen hides a project whose folder is gone. It doesn't
+(263.7307.200): such a project stays, with "(unavailable)" in its tooltip and a button that removes it. Ideate goes
+on leaving it out (D57).

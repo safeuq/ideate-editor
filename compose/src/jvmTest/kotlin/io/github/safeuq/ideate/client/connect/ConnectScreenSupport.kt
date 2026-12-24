@@ -2,6 +2,8 @@ package io.github.safeuq.ideate.client.connect
 
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.ssh.RecentProject
+import io.github.safeuq.ideate.client.ssh.SshHostEntry
 import io.github.safeuq.ideate.client.testing.MemoryText
 import java.nio.file.Files
 
@@ -71,8 +73,11 @@ internal fun testConnectController(
 /** SSH page actions that do nothing. */
 internal val testSshActions = sshActions()
 
-/** SSH page actions that do nothing but [answerQuestion]. */
-internal fun sshActions(answerQuestion: () -> Unit = {}) =
+/** SSH page actions that do nothing but [answerQuestion] and [openProject]. */
+internal fun sshActions(
+  answerQuestion: () -> Unit = {},
+  openProject: (SshHostEntry, RecentProject) -> Unit = { _, _ -> },
+) =
   SshActions(
     poll = {},
     authenticateHost = {},
@@ -87,7 +92,7 @@ internal fun sshActions(answerQuestion: () -> Unit = {}) =
     authenticate = {},
     cancelDialog = {},
     dialogErrorClosed = {},
-    openProject = { _, _ -> },
+    openProject = openProject,
     removeRecent = { _, _ -> },
     stopProject = { _, _ -> },
     removeHost = {},

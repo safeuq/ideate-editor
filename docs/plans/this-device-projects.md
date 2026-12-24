@@ -1,0 +1,85 @@
+# The projects on the This device page, as on IntelliJ's welcome screen (issue 633)
+
+Plan, 2026-12-24, 10:25 IST. The user wants the list on the desktop's **This device** page to look like the recent projects on
+IntelliJ's welcome screen: icon, name, path, branch. Only this page; SSH and Link keep Gateway's look.
+
+## IntelliJ
+
+The welcome tab ("IntelliJ IDEA Home") and the welcome window use the same list,
+`RecentProjectFilteringTree`; its row is `ProjectActionRenderer.RecentProjectComponent`. Measured on a scratch
+IntelliJ IDEA 263.7307.200 with its own settings folders, Islands Dark, compact density, through the
+intellij-inspector. The user's picture (738 × 850 at 2x) has the same sizes: rows of 72, the name 32 right of the
+icon's left edge.
+
+### Layout
+
+x counts from the list's left edge, y from the row's top.
+
+| Part | x | y | Size | Text and colour |
+|---|---|---|---|---|
+| Row with a branch | 8 | | height 72 | |
+| Row without a branch | 8 | | height 52 | |
+| Selection | 8, to 12 before the list's right edge | 0 | full row height, corners 4 | `Table.lightSelectionBackground`, here `#233558` |
+| Icon | 18 | 10 | 20 × 20; an own icon file is 16 × 16 in the middle | |
+| Name | 50 | 8 | height 17, baseline 13 | 13, `List.foreground` `#D1D3D9` |
+| Status, right of the name | 4 after it | 8 | | 12, `Component.infoForeground` `#73767C` |
+| Path | 50 | 29 | height 15 | 12, `Component.infoForeground` |
+| Branch icon and name | 50 | 48 | height 16; icon 16, gap 4 | 12, `Component.infoForeground`, icon in the same colour |
+| Last button | 22 wide, ends 12 before the selection's right edge | middle | 22 × 22, corners 4 | on hover `List.Button.hoverBackground` `#17FFFFFF` |
+| Button before it | gap of 4 | middle | 22 × 22 | |
+| Text's right edge | 4 before the first button | | cut off with … at the end | |
+
+The list has 2 above its first row and no gaps between rows.
+
+### Behaviour
+
+- Hover and selection are one thing: moving the mouse over a row selects it, leaving the list clears the selection
+  (`updateHoverAndSelection`, `mouseExited`). The buttons show on the selected row only.
+- One click anywhere on the row opens it; the pointer is a hand.
+- The search field has the focus. Up and Down in it move the selection (`FilteringTree.installSearchField`), Enter
+  opens. The last opened project is selected at the start.
+- Search looks in the path below the home folder and the name (`RecentProjectItem.searchName`), with the speed
+  search's matcher. **Not** in the branch.
+- Tooltip: the path from the home folder.
+- A project whose folder is gone stays in the list: grey name, grey icon, "(unavailable)" in the tooltip, and a
+  button that removes it.
+- Icon: `.idea/icon_dark.svg`, `icon_dark.png`, `icon.svg`, `icon.png` in this order in a dark theme, the last two
+  in a light one. A plain `icon.svg` isn't recoloured in a dark theme.
+- Avatar colour: `RecentProjectColorInfo` in `recentProjects.xml`, which Ideate reads already. Example:
+  `associatedIndex="4"` is `RecentProject.Color5`, blue; `customColor` is one colour of the user's own.
+- Branch: `GitRecentProjectsBranchesService.loadBranch` reads `HEAD` of the nearest `.git` at or above the project.
+  `ref: refs/heads/feature/x` shows `feature/x`; a commit hash (detached HEAD) shows no third line. A worktree's
+  `.git` is a file with the real folder in it.
+
+## Cost of the refresh
+
+50 made-up projects, half of them with an own icon. The page refreshes every 10 s.
+
+| | Time |
+|---|---|
+| Today's command | 35 ms |
+| Reading icon and branch in the same command | 211 ms more (a new process for each size check and each base64) |
+| Reading them in the app, with `java.nio.file` | 2 to 6 ms more |
+
+So the icon and the branch are read in the app, in the background, after the list shows: one read per project, and
+a project on a network folder that doesn't answer is asked only once and holds nothing up.
+
+## Ideate
+
+Each part is IntelliJ's, with its name:
+
+| IntelliJ | Ideate (`connect/`) | What it does |
+|---|---|---|
+| `RecentProjectFilteringTree` | `RecentProjectFilteringTree.kt` | the list, its search and its one selection |
+| `ProjectActionRenderer.RecentProjectComponent` | `RecentProjectComponent` in the same file | a row |
+| `RecentProjectItem` | `RecentProjectItem`, `recentProjectItems` | a row's data, the name that searches look in |
+| `RecentProjectIconHelper` | `RecentProjectIconHelper.kt` | which icon file |
+| `GitRecentProjectsBranchesService` | `GitRecentProjectsBranchesService.kt` | the branch |
+| `RecentProjectColorInfo` | `ProjectColor` in `ssh/RemoteHost.kt` | the avatar's colour |
+
+- Icon files over 256 KB and PNGs over 1024 on a side are left out. A broken icon gives way to the next one, then
+  to the avatar.
+- **Running** stands in IntelliJ's status slot, Stop and ⋮ in its button slot. The tooltip has two lines more: the
+  IDE, and when the project was last active. See D57 in [`deviations.md`](../deviations.md).
+- This computer's line (state, Reconnect) shows only while connecting or after an error.
+- Not there: the branch of a repository in git's reftable format (`GitReftableReader` reads a binary file).

@@ -81,6 +81,8 @@ object Islands {
    */
   private val INTELLIJ_DEFAULTS: Map<String, () -> Color> =
     mapOf(
+      // ListUiUtil.WithTallRow (Darcula leaves it out)
+      "Table.lightSelectionBackground" to { selectionBackground },
       // ParameterInfoComponent (Darcula leaves these out): BORDER_COLOR is
       // ParameterInfo.borderColor, else HintUtil.INFORMATION_BORDER_COLOR.
       "ParameterInfo.borderColor" to

@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -52,6 +53,7 @@ import io.github.safeuq.ideate.client.session.ExecutorStatus
 import io.github.safeuq.ideate.client.session.ProjectWidgetLook
 import io.github.safeuq.ideate.client.session.RunSelector
 import io.github.safeuq.ideate.client.session.RunToolbarButton
+import io.github.safeuq.ideate.client.ssh.ProjectColor
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -402,9 +404,16 @@ class ToolbarBack(val pointsRight: Boolean, val onClick: () -> Unit)
  * size (16 → 10, 20 → 13). The main toolbar's is 16 dp, a row of the project widget's popup 20 dp.
  */
 @Composable
-internal fun ProjectAvatar(name: String, size: Dp, modifier: Modifier = Modifier) {
+internal fun ProjectAvatar(
+  name: String,
+  size: Dp,
+  modifier: Modifier = Modifier,
+  color: ProjectColor? = null,
+) {
   Box(
-    modifier.size(size).background(projectAvatarBrush(name), RoundedCornerShape(size * 0.2f)),
+    modifier
+      .size(size)
+      .background(projectAvatarBrush(name, color), RoundedCornerShape(size * 0.2f)),
     contentAlignment = Alignment.Center,
   ) {
     BasicText(
@@ -450,13 +459,20 @@ internal fun initials(name: String): String {
 /**
  * The project avatar's gradient (`AvatarUtils.generateColoredAvatar`):
  * `RecentProject.ColorN.Avatar` End at the bottom left to Start at the top right. IntelliJ keeps
- * each project's color index in the project's workspace, which the client can't read, so this picks
- * it as IntelliJ does for a non-local project
+ * each project's color, and [saved] is it where Ideate can read it (the This device page).
+ * Elsewhere this picks it as IntelliJ does for a non-local project
  * (`RecentProjectIconHelper.getGeneratedNonLocalProjectIcon`): `abs(id.hashCode() % 9)`, with the
  * project name as the id. `smoke` → Color4, blue.
  */
-fun projectAvatarBrush(name: String): Brush {
-  val color = "RecentProject.Color${projectColorIndex(name) + 1}"
+fun projectAvatarBrush(name: String, saved: ProjectColor? = null): Brush {
+  saved
+    ?.customColor
+    ?.takeIf { it.length == 6 }
+    ?.toLongOrNull(16)
+    ?.let {
+      return SolidColor(Color(0xFF000000 or it))
+    }
+  val color = "RecentProject.Color${(saved?.associatedIndex ?: projectColorIndex(name)) + 1}"
   val start = Islands.color("$color.Avatar.Start")
   val end = Islands.color("$color.Avatar.End")
   return Brush.linearGradient(

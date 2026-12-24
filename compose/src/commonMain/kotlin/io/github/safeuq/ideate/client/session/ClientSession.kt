@@ -7431,7 +7431,7 @@ class ClientSession(
         is ProjectFileIconModel -> {
           val data = icon.data
           if (data != null && data.isSvg) {
-            val path = "projectIcon/${data.identity}.svg"
+            val path = "${IconJar.PROJECT_ICON_PREFIX}${data.identity}.svg"
             IconJar.remember(path, mapOf(path to data.data))
             listOf(path)
           } else emptyList()

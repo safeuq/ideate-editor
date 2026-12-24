@@ -5,6 +5,8 @@ import io.github.safeuq.ideate.client.ssh.RecentProject
 import io.github.safeuq.ideate.client.ssh.RemoteHost
 import io.github.safeuq.ideate.client.testing.MemorySecrets
 import io.github.safeuq.ideate.client.testing.MemoryText
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +35,52 @@ class ThisDevicePageTest {
    * IntelliJ (recentProjects.xml through the same scripts as an SSH host).
    */
   @Test
-  fun thisComputersProjectsShow() {
+  fun thisComputersProjectsShow() =
+    withController({ ProjectDetails() }) { controller ->
+      controller.refresh()
+      waitUntil { controller.state.local?.phase == SshHostView.Phase.READY }
+      assertEquals(listOf(recent), controller.state.local?.projects)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/633
+   *
+   * A project on a folder that doesn't answer still shows, and the next refresh doesn't ask for it
+   * again. Its branch follows once the folder answers.
+   */
+  @Test
+  fun aSlowFolderDoesNotHoldBackTheList() {
+    val folderAnswers = CountDownLatch(1)
+    val asked = AtomicInteger()
+    withController(
+      {
+        asked.incrementAndGet()
+        folderAnswers.await()
+        ProjectDetails(branch = "main")
+      },
+    ) { controller ->
+      repeat(2) {
+        controller.refresh()
+        waitUntil { controller.state.local?.projects == listOf(recent) }
+      }
+      Thread.sleep(200) // the second refresh ends in the background
+      assertEquals(1, asked.get())
+      assertEquals(emptyMap(), controller.state.localDetails)
+      folderAnswers.countDown()
+      waitUntil { controller.state.localDetails.isNotEmpty() }
+      assertEquals("main", controller.state.localDetails[recent.projectPath]?.branch)
+    }
+  }
+
+  private fun waitUntil(condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + 5_000
+    while (!condition() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+  }
+
+  private fun withController(
+    projectDetails: (String) -> ProjectDetails,
+    check: (SshController) -> Unit,
+  ) {
     Dispatchers.setMain(UnconfinedTestDispatcher())
     val controller =
       SshController(
@@ -46,17 +93,12 @@ class ThisDevicePageTest {
           remoteHostFor = { error("No SSH in this test") },
           deviceName = "desktop",
           localHost = { thisComputer },
+          projectDetails = projectDetails,
         ),
         connect = { _, _, _, _ -> },
       )
     try {
-      controller.refresh()
-      val deadline = System.currentTimeMillis() + 5_000
-      while (
-        controller.state.local?.phase != SshHostView.Phase.READY &&
-          System.currentTimeMillis() < deadline
-      ) Thread.sleep(20)
-      assertEquals(listOf(recent), controller.state.local?.projects)
+      check(controller)
     } finally {
       controller.close()
       Dispatchers.resetMain()

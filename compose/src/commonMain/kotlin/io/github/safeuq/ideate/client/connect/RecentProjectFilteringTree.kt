@@ -1,0 +1,410 @@
+package io.github.safeuq.ideate.client.connect
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.speedSearchMatcher
+import io.github.safeuq.ideate.client.ssh.ProjectColor
+import io.github.safeuq.ideate.client.ui.ContextMenuArea
+import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.ProjectAvatar
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
+import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+
+/** One project of [RecentProjectFilteringTree], IntelliJ's `RecentProjectItem`. */
+internal class RecentProjectItem(
+  val projectPath: String,
+  val name: String,
+  /** What the row shows of the path, e.g. `~/work/payments`. */
+  val location: String,
+  val branch: String?,
+  val lightIcons: List<String>,
+  val darkIcons: List<String>,
+  val color: ProjectColor?,
+  val running: Boolean,
+  /** The path, the IDE and when it was last open, one per line. */
+  val tooltip: String,
+  /** False while this computer can't be asked: the row is grey and does nothing. */
+  val enabled: Boolean,
+  val onOpen: () -> Unit,
+  val onStop: (() -> Unit)?,
+  val onRemove: () -> Unit,
+)
+
+/**
+ * [local]'s projects with their [details] as rows. [search] looks in the name and in the path below
+ * the home folder, as `RecentProjectItem.searchName` does; not in the branch.
+ */
+internal fun recentProjectItems(
+  local: SshHostView,
+  details: Map<String, ProjectDetails>,
+  search: String,
+  actions: SshActions,
+): List<RecentProjectItem> {
+  val names =
+    local.projects.associate { project ->
+      val fileName = project.projectPath.trimEnd('/').substringAfterLast('/')
+      project.projectPath to
+        (project.displayName
+          ?: project.customProjectName
+          ?: details[project.projectPath]?.name
+          ?: fileName.removeSuffix(".ipr"))
+    }
+  // `getDuplicateProjectNames`: projects of the same name show their full path instead.
+  val duplicates = names.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+  val matcher = search.trim().takeIf { it.isNotEmpty() }?.let(::speedSearchMatcher)
+  return local.projects.mapNotNull { project ->
+    val path = project.projectPath
+    val ownName = names.getValue(path)
+    val location = local.home?.let { locationRelativeToUserHome(path, it) } ?: path
+    if (matcher != null && !matcher.matches("${location.removePrefix("~")} $ownName"))
+      return@mapNotNull null
+    val projectDetails = details[path] ?: ProjectDetails()
+    val ide = local.ides.firstOrNull { it.idePath == project.idePath }
+    RecentProjectItem(
+      projectPath = path,
+      name = if (ownName in duplicates) path else ownName,
+      location = location,
+      // `isBranchNameAllowed`: a display name stands for more than one folder.
+      branch = projectDetails.branch.takeIf { project.displayName == null },
+      lightIcons = projectDetails.lightIcons,
+      darkIcons = projectDetails.darkIcons,
+      color = project.color,
+      running = project.running,
+      tooltip =
+        listOfNotNull(
+            location,
+            ide?.let { "${it.name} ${it.version}" },
+            IdeateBundle.message(
+              "connect.last.active",
+              lastActive(project.dateLastOpened, System.currentTimeMillis()),
+            ),
+          )
+          .joinToString("\n"),
+      enabled = local.phase == SshHostView.Phase.READY,
+      onOpen = { actions.openProject(local.entry, project) },
+      onStop = if (project.running) ({ actions.stopProject(local.entry, project) }) else null,
+      onRemove = { actions.removeRecent(local.entry, project) },
+    )
+  }
+}
+
+/**
+ * The list's one highlighted row. As in `RecentProjectFilteringTree` the mouse and the keys move
+ * the same one: over a row it is that row, off the list none, and Up and Down in the search field
+ * go on from it. The first project, the last one opened, has it at the start.
+ */
+internal class RecentProjectSelection {
+  var path by mutableStateOf<String?>(null)
+    private set
+
+  /** Set by the keys only: the list scrolls to a row they reach, never under the mouse. */
+  var scrollTo by mutableStateOf<String?>(null)
+    private set
+
+  /** The mouse moved over the list and the row under it hasn't taken the selection yet. */
+  var mouseMoved = false
+
+  fun takeMouseMoved() = mouseMoved.also { mouseMoved = false }
+
+  private var items = emptyList<RecentProjectItem>()
+
+  /** Null before the first projects are there. */
+  private var shownPaths: List<String>? = null
+
+  /** The rows changed: a selected row that is gone (searched away) gives way to the first one. */
+  fun show(items: List<RecentProjectItem>) {
+    this.items = items
+    val paths = items.map { it.projectPath }
+    if (paths == shownPaths || (shownPaths == null && paths.isEmpty())) return
+    val nothingWasThere = shownPaths.isNullOrEmpty()
+    shownPaths = paths
+    if (nothingWasThere || (path != null && path !in paths)) path = paths.firstOrNull()
+  }
+
+  fun hover(projectPath: String?) {
+    path = projectPath
+    scrollTo = null
+  }
+
+  fun onSearchKey(event: KeyEvent): Boolean {
+    val index = items.indexOfFirst { it.projectPath == path }
+    val target =
+      when (event.key) {
+        Key.DirectionDown -> index + 1
+        Key.DirectionUp -> if (index < 0) items.lastIndex else index - 1
+        Key.Enter,
+        Key.NumPadEnter -> {
+          val item = items.getOrNull(index)?.takeIf { it.enabled } ?: return false
+          if (event.type == KeyEventType.KeyDown) item.onOpen()
+          return true
+        }
+        else -> return false
+      }
+    if (event.type == KeyEventType.KeyDown)
+      items.getOrNull(target)?.let {
+        path = it.projectPath
+        scrollTo = it.projectPath
+      }
+    return true
+  }
+}
+
+/** IntelliJ's `RecentProjectFilteringTree`: the list of recent projects on its welcome screen. */
+@Composable
+internal fun RecentProjectFilteringTree(
+  items: List<RecentProjectItem>,
+  selection: RecentProjectSelection,
+) {
+  Column(
+    Modifier.fillMaxSize()
+      .pointerInput(selection) {
+        awaitPointerEventScope {
+          var last: Offset? = null
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.first()
+            if (change.type != PointerType.Mouse) continue
+            if (event.type == PointerEventType.Exit) {
+              selection.hover(null)
+              last = null
+            } else if (change.position != last) {
+              // Rows scrolled by a key move under a mouse that rests; only a moved mouse selects.
+              last = change.position
+              selection.mouseMoved = true
+            }
+          }
+        }
+      }
+      .verticalScroll(rememberScrollState())
+      .padding(vertical = RecentProjectLook.listInset),
+  ) {
+    items.forEach { item ->
+      androidx.compose.runtime.key(item.projectPath) { RecentProjectComponent(item, selection) }
+    }
+  }
+}
+
+/** `ProjectActionRenderer.RecentProjectComponent`: icon, then name, path and branch. */
+@Composable
+private fun RecentProjectComponent(item: RecentProjectItem, selection: RecentProjectSelection) {
+  val fonts = LocalClientFonts.current
+  val selected = selection.path == item.projectPath
+  var menuOpen by remember { mutableStateOf(false) }
+  val intoView = remember { BringIntoViewRequester() }
+  if (selection.scrollTo == item.projectPath) LaunchedEffect(Unit) { intoView.bringIntoView() }
+  val menu = projectMenu(item.onOpen, item.onStop, item.onRemove)
+  val nameStyle =
+    fonts.uiWrappedText(
+      color = if (item.enabled) Islands.color("List.foreground") else Islands.textDisabled,
+    )
+  val smallStyle =
+    fonts.uiWrappedText(
+      size = uiFontSize - 1,
+      color = Islands.color("Component.infoForeground"),
+    )
+  ContextMenuArea(entries = { menu.takeIf { item.enabled } }) {
+    HelpTooltip(
+      item.tooltip,
+      TooltipAlignment.BOTTOM,
+      delayMillis = RecentProjectLook.TOOLTIP_DELAY_MILLIS,
+    ) {
+      Row(
+        Modifier.fillMaxWidth()
+          .padding(start = RecentProjectLook.selectionStart, end = RecentProjectLook.selectionEnd)
+          .bringIntoViewRequester(intoView)
+          .background(
+            if (selected) Islands.color("Table.lightSelectionBackground") else Color.Transparent,
+            RecentProjectLook.selectionShape,
+          )
+          .semantics { this.selected = selected }
+          .pointerInput(selection, item.projectPath) {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                // The row the mouse leaves hears of the same move.
+                if (event.type != PointerEventType.Exit && selection.takeMouseMoved())
+                  selection.hover(item.projectPath)
+              }
+            }
+          }
+          .pointerHoverIcon(if (item.enabled) PointerIcon.Hand else PointerIcon.Default)
+          // The keys stay in the search field, which moves the selection.
+          .focusProperties { canFocus = false }
+          .clickable(
+            remember { MutableInteractionSource() },
+            indication = null,
+            enabled = item.enabled,
+            onClick = item.onOpen,
+          )
+          .padding(RecentProjectLook.rowInsets),
+        horizontalArrangement = Arrangement.spacedBy(RecentProjectLook.iconGap),
+      ) {
+        ProjectIcon(item)
+        Column(
+          Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),
+        ) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RowText(item.name, nameStyle, Modifier.weight(1f, fill = false))
+            // IntelliJ's `projectStatusLabel`, there for a project that is being opened.
+            if (item.running && item.enabled)
+              RowText(
+                IdeateBundle.message("connect.running"),
+                smallStyle.copy(color = Gateway.running),
+              )
+          }
+          RowText(item.location, smallStyle)
+          item.branch?.let { branch ->
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              LocalIcons.current.painter("expui/general/vcs.svg")?.let {
+                Image(
+                  it,
+                  contentDescription = null,
+                  Modifier.size(RecentProjectLook.smallIcon),
+                  colorFilter = ColorFilter.tint(smallStyle.color),
+                )
+              }
+              RowText(branch, smallStyle)
+            }
+          }
+        }
+        // An open menu keeps its button: the mouse leaves the row to reach the menu.
+        if ((selected || menuOpen) && item.enabled)
+          Row(
+            Modifier.align(Alignment.CenterVertically),
+            horizontalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),
+          ) {
+            item.onStop?.let {
+              IconButton(
+                "expui/run/stop.svg",
+                IdeateBundle.message("connect.stop"),
+                it,
+                focusable = true,
+              )
+            }
+            Box {
+              IconButton(
+                "expui/general/moreVertical.svg",
+                IdeateBundle.message("connect.more"),
+                { menuOpen = true },
+                focusable = true,
+              )
+              if (menuOpen) ProjectMenu(onDismiss = { menuOpen = false }, items = menu)
+            }
+          }
+      }
+    }
+  }
+}
+
+/** The project's own icon, 16 in the middle of the avatar's 20, else its avatar. */
+@Composable
+private fun ProjectIcon(item: RecentProjectItem) {
+  val icons = LocalIcons.current
+  val painter =
+    (if (LafManager.currentTheme.isDark) item.darkIcons else item.lightIcons).firstNotNullOfOrNull(
+      icons::painter,
+    )
+  val place = Modifier.padding(top = RecentProjectLook.iconTop)
+  if (painter == null) ProjectAvatar(item.name, RecentProjectLook.icon, place, item.color)
+  else
+    Box(place.size(RecentProjectLook.icon), contentAlignment = Alignment.Center) {
+      Image(painter, contentDescription = null, Modifier.size(RecentProjectLook.smallIcon))
+    }
+}
+
+@Composable
+private fun RowText(
+  text: String,
+  style: TextStyle,
+  modifier: Modifier = Modifier,
+) =
+  BasicText(
+    text,
+    modifier,
+    style = style,
+    maxLines = 1,
+    softWrap = false,
+    overflow = TextOverflow.Ellipsis,
+  )
+
+/** Measured on IntelliJ IDEA 263.7307.200 (docs/plans/this-device-projects.md, "Layout"). */
+private object RecentProjectLook {
+  val listInset = 2.dp
+  val selectionStart = 8.dp
+  val selectionEnd = 12.dp
+  val selectionShape = RoundedCornerShape(4.dp)
+
+  // From the selection's edges: the icon 10 right, the text 8 down, the last button 12 left.
+  val rowInsets =
+    PaddingValues(
+      start = 10.dp,
+      top = 8.dp,
+      end = 12.dp,
+      bottom = 8.dp,
+    )
+  val icon = 20.dp
+  val smallIcon = 16.dp
+  val iconTop = 2.dp
+  val iconGap = 12.dp
+  val lineGap = 4.dp
+  const val TOOLTIP_DELAY_MILLIS = 1200L
+}

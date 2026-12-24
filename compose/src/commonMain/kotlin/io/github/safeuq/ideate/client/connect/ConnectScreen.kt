@@ -28,7 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -423,7 +426,8 @@ private fun PhonePage(
 ) {
   val local = state.ssh.local
   val ssh = actions.ssh
-  if (state.termux == null && local != null && ssh != null) return LocalPage(local, ssh, styles)
+  if (state.termux == null && local != null && ssh != null)
+    return LocalPage(local, state.ssh.localDetails, ssh, styles)
   var search by remember { mutableStateOf("") }
   // Shown once each time the page opens or the access changes, not on every recomposition.
   var termuxDismissed by remember(state.termux) { mutableStateOf(false) }
@@ -543,11 +547,17 @@ private fun PhonePage(
 }
 
 /**
- * The desktop's This device page: this computer's IDE projects, as the SSH page shows a host's
- * (docs/local-backends.md). Polled like the SSH page, every 10 s.
+ * The desktop's This device page: this computer's IDE projects as IntelliJ's welcome screen shows
+ * them ([RecentProjectFilteringTree], docs/plans/this-device-projects.md). Polled every 10 s. The
+ * host's line shows only while there is something to say: connecting, or an error with Reconnect.
  */
 @Composable
-private fun LocalPage(local: SshHostView, actions: SshActions, styles: ConnectStyles) {
+internal fun LocalPage(
+  local: SshHostView,
+  details: Map<String, ProjectDetails>,
+  actions: SshActions,
+  styles: ConnectStyles,
+) {
   var search by remember { mutableStateOf("") }
   var shownError by remember { mutableStateOf<SshHostView?>(null) }
   LaunchedEffect(Unit) {
@@ -562,12 +572,29 @@ private fun LocalPage(local: SshHostView, actions: SshActions, styles: ConnectSt
       onClick = { actions.newProjectOn(localEntry) },
     )
   }
-  SearchRow(search, { search = it }, styles)
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-    HostSection(local, THIS_DEVICE, removable = false, search, actions, styles) {
-      shownError = it
-    }
-  }
+  val projects =
+    remember(local, details, search) { recentProjectItems(local, details, search, actions) }
+  val selection = remember { RecentProjectSelection() }
+  selection.show(projects)
+  val searchFocus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { searchFocus.requestFocus() }
+  SearchRow(
+    search,
+    { search = it },
+    styles,
+    Modifier.focusRequester(searchFocus).onPreviewKeyEvent(selection::onSearchKey),
+  )
+  if (local.phase != SshHostView.Phase.READY)
+    HostHeader(local, THIS_DEVICE, removable = false, actions, styles) { shownError = it }
+  else if (projects.isEmpty())
+    Notice(
+      IdeateBundle.message(
+        if (local.projects.isEmpty()) "ssh.projects.after.first.connection"
+        else "connect.no.projects",
+      ),
+      styles,
+    )
+  RecentProjectFilteringTree(projects, selection)
   shownError?.let { host ->
     MessageDialogOk(ConnectMessage(host.error.orEmpty(), MessageKind.ERROR, title = THIS_DEVICE)) {
       shownError = null
@@ -664,14 +691,19 @@ internal fun Header(
 private val connectSearches = SearchHistory()
 
 @Composable
-internal fun SearchRow(value: String, onChange: (String) -> Unit, styles: ConnectStyles) {
+internal fun SearchRow(
+  value: String,
+  onChange: (String) -> Unit,
+  styles: ConnectStyles,
+  modifier: Modifier = Modifier,
+) {
   Row(
     Modifier.fillMaxWidth()
       .height(Gateway.searchHeight)
       .padding(start = Gateway.searchIconInset, end = Gateway.contentInset),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    SearchTextField(value, onChange, history = connectSearches, undecorated = true)
+    SearchTextField(value, onChange, modifier, history = connectSearches, undecorated = true)
   }
   Box(Modifier.fillMaxWidth().height(1.dp).background(Gateway.divider))
 }
@@ -812,10 +844,16 @@ internal fun ProjectRowView(row: ProjectRow, styles: ConnectStyles) {
  * Open With, Remove from Recent Projects and Collect Host and Client Logs; collecting logs needs
  * the host's log folders and a zip, so it is shown greyed out.
  */
-private fun projectMenu(row: ProjectRow): List<MenuItem> = buildList {
-  add(MenuItem(IdeateBundle.message("connect.menu.open"), onClick = row.onOpen))
-  row.onStop?.let { add(MenuItem(IdeateBundle.message("connect.stop"), onClick = it)) }
-  row.onRemove?.let {
+private fun projectMenu(row: ProjectRow) = projectMenu(row.onOpen, row.onStop, row.onRemove)
+
+internal fun projectMenu(
+  onOpen: () -> Unit,
+  onStop: (() -> Unit)?,
+  onRemove: (() -> Unit)?,
+): List<MenuItem> = buildList {
+  add(MenuItem(IdeateBundle.message("connect.menu.open"), onClick = onOpen))
+  onStop?.let { add(MenuItem(IdeateBundle.message("connect.stop"), onClick = it)) }
+  onRemove?.let {
     add(MenuItem(IdeateBundle.message("connect.menu.remove.from.recent"), onClick = it))
   }
   add(MenuItem(IdeateBundle.message("connect.menu.collect.logs"), enabled = false))
@@ -827,7 +865,7 @@ private fun projectMenu(row: ProjectRow): List<MenuItem> = buildList {
  * clicked.
  */
 @Composable
-private fun ProjectMenu(onDismiss: () -> Unit, items: List<MenuItem>) {
+internal fun ProjectMenu(onDismiss: () -> Unit, items: List<MenuItem>) {
   Popup(
     alignment = Alignment.TopEnd,
     offset = IntOffset(0, with(LocalDensity.current) { 28.dp.roundToPx() }),

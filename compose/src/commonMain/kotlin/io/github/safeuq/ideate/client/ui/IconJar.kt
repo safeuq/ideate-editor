@@ -14,6 +14,8 @@ import io.github.safeuq.ideate.client.ui.theme.LIGHT_WITH_LIGHT_HEADER
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import java.io.File
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 
@@ -71,7 +73,8 @@ class IconJar(file: File) {
           jar.getInputStream(entry).use { it.readBytes().decodeToString() }
         }
       } ?: files.firstNotNullOfOrNull(SENT_ICONS::get) ?: return null
-    return palette.patch(path, body)
+    // A project's own icon keeps its colours: IntelliJ loads it without the theme's patcher.
+    return if (path.startsWith(PROJECT_ICON_PREFIX)) body else palette.patch(path, body)
   }
 
   companion object {
@@ -121,6 +124,25 @@ class IconJar(file: File) {
       SENT_IMAGES.putIfAbsent(path, png)
       return path
     }
+
+    /** Where a project's own SVG icon (`.idea/icon.svg`) is kept, e.g. `projectIcon/466.svg`. */
+    const val PROJECT_ICON_PREFIX = "projectIcon/"
+
+    /**
+     * Keeps a project's own icon file and gives its path, the same one for the same bytes. Null for
+     * a PNG of more than [LARGEST_ICON_SIDE] on a side: a small file can hold a huge picture.
+     */
+    fun rememberProjectIcon(data: ByteArray, isSvg: Boolean): String? {
+      val identity = ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(data)).long
+      if (isSvg) return "$PROJECT_ICON_PREFIX$identity.svg".also { remember(it, mapOf(it to data)) }
+      // PNG: an 8-byte signature, the header chunk's length and name, then width and height.
+      if (data.size < 24) return null
+      val header = ByteBuffer.wrap(data)
+      val fits = listOf(16, 20).all { header.getInt(it) in 1..LARGEST_ICON_SIDE }
+      return if (fits) rememberImage(identity, data) else null
+    }
+
+    private const val LARGEST_ICON_SIDE = 1024
 
     /** The painter of [rememberImage]'s [path]; null for any other path or a broken picture. */
     fun image(path: String): Painter? =

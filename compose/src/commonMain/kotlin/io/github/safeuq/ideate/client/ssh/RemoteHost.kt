@@ -125,7 +125,20 @@ data class RecentProject(
   val dateLastOpened: Long,
   /** A backend for it runs now (its `active/<pid>` file's pid is alive). */
   val running: Boolean,
+  /**
+   * The name the IDE keeps for it, when it isn't its folder's: `displayName`, `customProjectName`.
+   */
+  val displayName: String? = null,
+  val customProjectName: String? = null,
+  /** Its avatar's colour in the IDE; null for a project only a backend served. */
+  val color: ProjectColor? = null,
 )
+
+/**
+ * IntelliJ's `RecentProjectColorInfo`: [associatedIndex] 0 to 8 is `RecentProject.Color1` to
+ * `Color9`; [customColor], e.g. `3574F0`, is one the user picked and wins.
+ */
+data class ProjectColor(val associatedIndex: Int?, val customColor: String?)
 
 /** What the SSH page shows for a host: its recent projects, newest first, and its IDEs. */
 data class HostProjects(val recent: List<RecentProject>, val ides: List<InstalledIde>)

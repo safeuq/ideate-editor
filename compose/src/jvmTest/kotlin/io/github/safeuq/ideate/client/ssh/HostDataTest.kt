@@ -106,6 +106,46 @@ class HostDataTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/633
+   *
+   * The name and the avatar's colour come from the IDE's file, also when a running backend's entry
+   * is the one that counts. A colour index IntelliJ doesn't have is left out.
+   */
+  @Test
+  fun theIdesNameAndColourStayWithARunningBackend() {
+    fun xml(color: String) =
+      recentProjectsXml("/work/pay", "1")
+        .replace("frameTitle=", "displayName=\"Payments\" frameTitle=")
+        .replace(
+          "</RecentProjectMetaInfo>",
+          """<option name="customProjectName" value="pay-all" />
+          <option name="colorInfo"><RecentProjectColorInfo $color /></option></RecentProjectMetaInfo>""",
+        )
+    fun read(color: String) =
+      HostData.ideRecentProjects(
+        mapOf("IntelliJIdea2026.3" to xml(color)),
+        "/Users/dev",
+        listOf(idea),
+        emptySet(),
+      )
+    val backend = RecentProject("/work/pay", "/ide/backend", 9, running = true)
+    assertEquals(
+      listOf(
+        backend.copy(
+          displayName = "Payments",
+          customProjectName = "pay-all",
+          color = ProjectColor(4, null),
+        ),
+      ),
+      HostData.mergedRecent(listOf(backend), read("""associatedIndex="4"""")),
+    )
+    assertEquals(
+      ProjectColor(null, "3574F0"),
+      read("""associatedIndex="12" customColor="3574F0"""").single().color,
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/146
    *
    * A missing folder is dropped.
