@@ -2565,6 +2565,26 @@ fun EditorView(
       }
     }
 
+  /**
+   * What Escape and Android's Back close first: the hints over the editor, which leave it the
+   * focus. ParameterInfoController closes its hint on Escape after the lookup's own Escape.
+   */
+  val closeHint: (() -> Unit)? =
+    when {
+      hover.changePopup != null -> {
+        { hover.changePopup = null }
+      }
+      usages != null -> {
+        { actions.usagesKey(LookupKey.CANCEL) }
+      }
+      lookup != null -> {
+        { actions.lookupKey(LookupKey.CANCEL) }
+      }
+      parameterInfo != null -> actions.closeParameterInfo
+      else -> null
+    }
+  LocalBackHandler.current(closeHint != null) { closeHint?.invoke() }
+
   fun onKey(event: KeyEvent): Boolean {
     val key = event.key
     // Typing on in a read-only file shows it again.
@@ -2573,9 +2593,8 @@ fun EditorView(
       hover.hintTooltip = null
       inlineValues.quick.closeTip()
     }
-    // The change popup is a hint: Escape in the editor closes it.
-    if (key == Key.Escape && hover.changePopup != null) {
-      hover.changePopup = null
+    if (key == Key.Escape && closeHint != null) {
+      closeHint()
       return true
     }
     if (usages != null) {
@@ -2583,16 +2602,10 @@ fun EditorView(
         Key.DirectionUp -> actions.usagesKey(LookupKey.UP)
         Key.DirectionDown -> actions.usagesKey(LookupKey.DOWN)
         Key.Enter -> actions.usagesKey(LookupKey.ACCEPT)
-        Key.Escape -> actions.usagesKey(LookupKey.CANCEL)
         else -> null
       }?.let {
         return true
       }
-    }
-    // ParameterInfoController closes the hint on Escape, after the lookup's own Escape.
-    if (key == Key.Escape && lookup == null && parameterInfo != null) {
-      actions.closeParameterInfo()
-      return true
     }
     if (lookup != null) {
       when (key) {
@@ -2607,10 +2620,6 @@ fun EditorView(
         Key.Enter,
         Key.Tab -> {
           actions.lookupKey(LookupKey.ACCEPT)
-          return true
-        }
-        Key.Escape -> {
-          actions.lookupKey(LookupKey.CANCEL)
           return true
         }
       }

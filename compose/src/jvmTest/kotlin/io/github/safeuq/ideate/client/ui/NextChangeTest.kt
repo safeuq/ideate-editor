@@ -22,6 +22,7 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NextChangeTest {
@@ -108,6 +109,44 @@ class NextChangeTest {
       assertEquals(1200, run("VcsShowNextChangeMarker"), "no change below")
       assertEquals(520, run("VcsShowPrevChangeMarker"))
       assertPopup(next = true)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/777
+   *
+   * Android's Back closes the popup, as Escape does. It left the session.
+   */
+  @Test
+  fun `back closes the change popup`() {
+    val shownEditor = ShownEditor()
+    var back: (() -> Unit)? = null
+    showUi(
+      400,
+      300,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalBackHandler provides { enabled, onBack -> back = onBack.takeIf { enabled } },
+        ) {
+          EditorView(
+            file,
+            scheme,
+            EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+            Modifier.size(400.dp, 300.dp),
+            shownEditor = shownEditor,
+          )
+        }
+      },
+    ) {
+      assertNull(back, "nothing to close")
+      runOnIdle { checkNotNull(shownEditor.perform)("VcsShowNextChangeMarker") }
+      waitForIdle()
+      onNodeWithContentDescription("Next Change").assertExists()
+      runOnIdle { checkNotNull(back)() }
+      waitForIdle()
+      onNodeWithContentDescription("Next Change").assertDoesNotExist()
+      assertNull(back, "the next Back is the session's")
     }
   }
 }

@@ -715,3 +715,18 @@ JetBrains Client's flow, from the bytecode of `FrontendShowChangeMarkerAction` i
 
 The two menu rows are grey when there is no change in that direction (`On.NEXT_CHANGE`, `On.PREVIOUS_CHANGE`). A click on a
 marker is as before: the caret goes to the range's first line and nothing scrolls.
+
+## Addendum (2026-12-24, 23:40 IST): Android's Back closes the change popup (issue 777)
+
+Seen on the tablet: Back with the popup open left the session. The popup leaves the editor the focus, so no window of its own
+takes the key. Escape and Back now ask the same `closeHint` in EditorView.kt, which closes one hint at a time:
+
+| Order | Hint | Closed by |
+|---|---|---|
+| 1 | change popup | `hover.changePopup = null` |
+| 2 | usages list | `usagesKey(CANCEL)` |
+| 3 | completion list | `lookupKey(CANCEL)` |
+| 4 | Parameter Info | `closeParameterInfo` |
+
+With none of them open, Back is the session's as before. Lists at the caret (Select In…, Quick Documentation, the backend's
+popups) take the focus and have closed on Back already. With the soft keyboard up, Android closes the keyboard first.
