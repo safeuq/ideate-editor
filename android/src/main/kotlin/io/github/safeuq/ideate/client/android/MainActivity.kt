@@ -30,6 +30,7 @@ import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
+import io.github.safeuq.ideate.client.ui.DarkBars
 import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
@@ -59,7 +60,7 @@ class MainActivity : ComponentActivity() {
     registerForActivityResult(ActivityResultContracts.RequestPermission()) { controller.refresh() }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    edgeToEdge()
+    edgeToEdge(DarkBars.ofConnectionsWindow())
     super.onCreate(savedInstanceState)
     // The launcher icon, when the task was started some other way (`adb shell am start -n`): its
     // intent doesn't match the task's first one, so Android stacks a second connections window
@@ -196,12 +197,11 @@ class MainActivity : ComponentActivity() {
       LaunchedEffect(connected) {
         if (connected) EditorActivity.start(this@MainActivity, controller.openedAs())
       }
-      IdeateWindow(fonts, icons) {
+      IdeateWindow(fonts, icons, DarkBars::ofConnectionsWindow) {
         if (!(restored && connected && !editorCovers))
           ConnectApp(controller, fonts, Modifier.windowInsetsPadding(appInsets()))
       }
     }
-    transparentCaptionBar()
   }
 
   // A link sent while this window is on top (or brought forward by an intent flag).

@@ -653,6 +653,21 @@ painted on the window background behind the islands, so it tints the toolbar and
 | Project colour | `RecentProject.ColorN.MainToolbarGradientStart`, same index as the avatar: `#664832`, `#5E4724`, `#45522F`, `#335661` (`smoke`), `#394773`, `#613861`, `#503D70`, `#325959`, `#365439` |
 | Inactive window | IntelliJ fades it; Ideate doesn't yet |
 
+**Addendum 2026-12-24 10:50 IST, light or dark icons (issue 632).** The window buttons were always light, so on a light
+theme they were nearly invisible, and the status bar's icons followed the system's mode, so a dark theme chosen by hand
+on a light system had dark icons on a dark bar. Now both follow the colour that is painted behind them (`DarkBars`,
+`ui/SystemBars.kt`), judged as `ColorUtil.isDark` does:
+
+| Window | Top (status bar, window buttons) | Bottom (navigation bar) |
+|---|---|---|
+| Editor, Islands themes | `MainWindow.background` | `MainWindow.background` |
+| Editor, other themes | `MainToolbar.background` (Light: dark toolbar, so light icons) | `MainWindow.background` |
+| Connections | `ToolWindow.background` | `ToolWindow.background` |
+
+The project's tint isn't counted. Seen on the API 36 tablet emulator, before and after: the connections window with a
+light and a dark theme and switched while open, the editor window with Light, the status bar with a dark theme on a
+light system. Not seen: the editor window with Islands Light on the desktop (test only), DeX.
+
 ## 16. Toolbar dropdowns, toolbar start and selection band, measured (2026-11-17)
 
 From the user's screenshots of Gateway and Ideate (with and without JBR's title bar), 2x pixels:

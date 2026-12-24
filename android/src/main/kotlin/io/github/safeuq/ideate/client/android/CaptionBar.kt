@@ -18,8 +18,8 @@ import io.github.safeuq.ideate.client.ui.TitleBarArea
  * Android desktop windowing (API 35+): the main toolbar goes into the window's caption bar, as
  * IntelliJ's toolbar takes the title bar on macOS. From "Customizable header insets"
  * (developer.android.com/develop/adaptive-apps/guides/support-desktop-windowing):
- * - [transparentCaptionBar] lets the app draw under the caption bar, with light caption buttons for
- *   the dark toolbar;
+ * - [transparentCaptionBar] lets the app draw under the caption bar, with caption buttons that suit
+ *   the toolbar's colour;
  * - `WindowInsets.getBoundingRects(captionBar())` gives the system's own parts of the caption bar
  *   (the window buttons, the app chip), which the toolbar keeps clear of;
  * - the system drags the window from the rest of the caption bar; the toolbar's controls take their
@@ -65,11 +65,14 @@ fun appInsets(): WindowInsets =
     WindowInsets.safeDrawing.exclude(WindowInsets.captionBar)
   else WindowInsets.safeDrawing
 
-/** A see-through caption bar with light buttons (the toolbar under it is dark). */
-fun Activity.transparentCaptionBar() {
+/**
+ * A see-through caption bar, with light buttons over a [dark] toolbar and dark ones over a light.
+ */
+fun Activity.transparentCaptionBar(dark: Boolean) {
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
   window.insetsController?.setSystemBarsAppearance(
-    WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND,
+    WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or
+      if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS,
     WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or
       WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS,
   )

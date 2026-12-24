@@ -29,6 +29,8 @@ import io.github.safeuq.ideate.client.connect.EditorApp
 import io.github.safeuq.ideate.client.connect.OpenedAs
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.ui.DarkBars
+import io.github.safeuq.ideate.client.ui.FollowDarkBars
 import io.github.safeuq.ideate.client.ui.IconProvider
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalDialog
@@ -41,7 +43,6 @@ import io.github.safeuq.ideate.client.ui.component.LocalResizePointers
 import io.github.safeuq.ideate.client.ui.component.ResizePointers
 import io.github.safeuq.ideate.client.ui.lux.setLuxScreen
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
-import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.SyncThemeWithOs
 import kotlinx.coroutines.delay
@@ -93,7 +94,7 @@ class EditorActivity : ComponentActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    edgeToEdge()
+    edgeToEdge(DarkBars.ofEditorWindow())
     super.onCreate(savedInstanceState)
     reportLuxScreen()
     window.isNavigationBarContrastEnforced = false
@@ -118,11 +119,10 @@ class EditorActivity : ComponentActivity() {
       SideEffect { if (session != null) shown = session }
       LaunchedEffect(session == null) { if (session == null) finish() }
       if (session != null)
-        IdeateWindow(fonts, checkNotNull(IdeateProcess.icons)) {
+        IdeateWindow(fonts, checkNotNull(IdeateProcess.icons), DarkBars::ofEditorWindow) {
           EditorApp(controller, session, fonts, Modifier.windowInsetsPadding(appInsets()))
         }
     }
-    transparentCaptionBar()
   }
 
   override fun onStart() {
@@ -173,16 +173,15 @@ class EditorActivity : ComponentActivity() {
 
 /**
  * The app's own backgrounds run behind the status and navigation bars on every Android version
- * (Android 15+ does that anyway), with bar icons in the OS's dark or light mode, as the theme
- * ([SyncThemeWithOs]); the content keeps clear of the bars (appInsets). Also lays out into a camera
- * cutout on the short edges, so a phone held sideways has no black strip. Call before
- * `super.onCreate`, and again when the mode changes: uiMode is in the manifest's configChanges, so
- * the activity isn't recreated.
+ * (Android 15+ does that anyway), with bar icons that suit the colour behind them ([bars]); the
+ * content keeps clear of the bars (appInsets). Also lays out into a camera cutout on the short
+ * edges, so a phone held sideways has no black strip. Call before `super.onCreate`, and again when
+ * the theme changes [bars].
  */
-internal fun ComponentActivity.edgeToEdge() =
+internal fun ComponentActivity.edgeToEdge(bars: DarkBars) =
   enableEdgeToEdge(
-    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
-    navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { bars.top },
+    navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { bars.bottom },
   )
 
 /**
@@ -201,12 +200,15 @@ internal fun ComponentActivity.reportLuxScreen() =
 internal fun IdeateWindow(
   fonts: ClientFonts,
   icons: IconProvider,
+  bars: () -> DarkBars,
   content: @Composable () -> Unit,
 ) {
   SyncThemeWithOs()
   val activity = LocalActivity.current as? ComponentActivity
-  val dark = LafManager.currentTheme.isDark
-  LaunchedEffect(activity, dark) { activity?.edgeToEdge() }
+  FollowDarkBars(bars) { now ->
+    activity?.edgeToEdge(now)
+    activity?.transparentCaptionBar(now.top)
+  }
   CompositionLocalProvider(
     LocalClientFonts provides fonts,
     LocalIcons provides icons,

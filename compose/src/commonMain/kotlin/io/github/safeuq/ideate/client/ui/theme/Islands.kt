@@ -638,11 +638,12 @@ object Islands {
   val isDarkHeader: Boolean
     get() {
       if (isIslands || LafManager.currentTheme.isDark) return false
-      val background = headerBackground
-      // ColorUtil.isDark: brightness (299 r + 587 g + 114 b) / 1000 under 128.
-      return (background.red * 299 + background.green * 587 + background.blue * 114) * 255 / 1000 <
-        128
+      return isDark(headerBackground)
     }
+
+  /** `ColorUtil.isDark`: brightness (299 r + 587 g + 114 b) / 1000 under 128. */
+  fun isDark(color: Color): Boolean =
+    (color.red * 299 + color.green * 587 + color.blue * 114) * 255 / 1000 < 128
 
   /** The main toolbar's text: `MainToolbar.foreground` over a dark header, else [text]. */
   val headerText
