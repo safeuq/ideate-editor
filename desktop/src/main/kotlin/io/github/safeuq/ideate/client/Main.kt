@@ -51,6 +51,7 @@ import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.session.SwitcherPopupState
+import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
@@ -191,6 +192,10 @@ fun main(arguments: Array<String>) {
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))
   TrustedDomains.storage = trustedDomainsText
   TrustedDomains.loadState(trustedDomainsText.read(), workspace::trustedDomains)
+  // Not a FileText: a write that stops halfway must not lose the layouts.
+  val layoutsText = PrivateText(dataFolder.resolve("tool-window-layouts.json"))
+  ToolWindowDefaultLayoutManager.storage = layoutsText
+  ToolWindowDefaultLayoutManager.loadState(layoutsText.read(), workspace::toolWindowLayouts)
   val doNotAskText = FileText(dataFolder.resolve("do-not-ask-notifications.json"))
   DoNotAskNotifications.storage = doNotAskText
   DoNotAskNotifications.loadState(doNotAskText.read())

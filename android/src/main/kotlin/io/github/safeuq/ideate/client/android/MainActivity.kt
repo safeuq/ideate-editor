@@ -35,6 +35,7 @@ import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.session.SwitcherPopupState
+import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.DarkBars
@@ -154,6 +155,11 @@ class MainActivity : ComponentActivity() {
       val settingsDialogText = preferenceText("ideate", "settings-dialog.json")
       SettingsDialogState.storage = settingsDialogText
       SettingsDialogState.loadState(settingsDialogText.read())
+    }
+    if (ToolWindowDefaultLayoutManager.storage == null) {
+      val layoutsText = preferenceText("ideate", "tool-window-layouts.json")
+      ToolWindowDefaultLayoutManager.storage = layoutsText
+      ToolWindowDefaultLayoutManager.loadState(layoutsText.read())
     }
     // JetBrains Client's TrustedDomainsSettings.
     if (TrustedDomains.storage == null) {

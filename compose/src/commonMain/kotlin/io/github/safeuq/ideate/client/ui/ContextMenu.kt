@@ -87,6 +87,8 @@ data class SubMenu(
    * fix, its options are behind the arrow (`ListPopupStep.hasSubstep` with `isFinalChoice`).
    */
   val onClick: (() -> Unit)? = null,
+  /** True: a check mark in the icon column (a group that is `Toggleable`). */
+  val checked: Boolean = false,
 ) : MenuEntry
 
 data object MenuSeparator : MenuEntry

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
@@ -35,6 +36,10 @@ import io.github.safeuq.ideate.client.ui.theme.stringWidth
  * `InputValidator` (docs/deviations.md D44); with [emptyAllowed] it doesn't, e.g. to clear a
  * description. Measured in docs/plans/keymap-editor.md: Swing's 34 high field is 28 drawn and 3 of
  * insets each side.
+ *
+ * [problem] says what is wrong with the text so far, in place of the button; [refused] what is
+ * wrong once the button is pressed, until the text changes (`InputValidator.checkInput` and
+ * `canClose`).
  */
 @Composable
 internal fun InputDialog(
@@ -43,12 +48,21 @@ internal fun InputDialog(
   onCancel: () -> Unit,
   initial: String = "",
   emptyAllowed: Boolean = false,
+  okText: String = IdeateBundle.message("dialog.ok"),
+  problem: (String) -> String? = { null },
+  refused: (String) -> String? = { null },
   onEntered: (String) -> Unit,
 ) {
   var text by remember { mutableStateOf(initial) }
   val focus = remember { FocusRequester() }
   val entered = text.trim()
-  val valid = emptyAllowed || entered.isNotEmpty()
+  val typed = problem(entered)
+  val valid = typed == null && (emptyAllowed || entered.isNotEmpty())
+  var pressed by remember(entered) { mutableStateOf<String?>(null) }
+  fun enter() {
+    pressed = refused(entered)
+    if (pressed == null) onEntered(entered)
+  }
   val messageWidth =
     rememberTextMeasurer()
       .stringWidth(message, LocalClientFonts.current.label(), LocalDensity.current)
@@ -56,9 +70,7 @@ internal fun InputDialog(
   DialogWrapper(
     title,
     listOf(
-      DialogAction(IdeateBundle.message("dialog.ok"), enabled = valid) {
-        onEntered(entered)
-      },
+      DialogAction(okText, enabled = valid, onClick = ::enter),
       DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel),
     ),
     onCancel,
@@ -80,8 +92,15 @@ internal fun InputDialog(
         { text = it },
         Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 3.dp).focusRequester(focus),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { if (valid) onEntered(entered) }),
+        keyboardActions = KeyboardActions(onDone = { if (valid) enter() }),
       )
+      (typed ?: pressed)?.let {
+        BasicText(
+          it,
+          Modifier.padding(horizontal = 18.dp, vertical = 3.dp),
+          style = LocalClientFonts.current.label().copy(color = Islands.textError),
+        )
+      }
     }
   }
 }

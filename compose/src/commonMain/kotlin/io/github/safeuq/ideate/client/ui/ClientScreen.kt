@@ -118,6 +118,7 @@ import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
 import io.github.safeuq.ideate.client.session.IdeateLayout
+import io.github.safeuq.ideate.client.session.LayoutsMenu
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
@@ -131,6 +132,7 @@ import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.StructureViews
+import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
@@ -296,6 +298,7 @@ fun ClientScreen(
   val quickSwitch = remember {
     QuickSwitchScheme { session.openSettingsWindow(SettingsOpen(SettingsTree.KEYMAP)) }
   }
+  val layoutActions = remember { ToolWindowLayoutActions() }
   val selectIn = remember {
     SelectIn(
       { session.state.value },
@@ -364,6 +367,7 @@ fun ClientScreen(
           return true
         return switcher.host.perform(actionId) ||
           quickSwitch.perform(actionId) ||
+          layoutActions.perform(actionId) ||
           selectIn.perform(actionId) ||
           session.debugAction(actionId) ||
           toolWindowKeys.activate(actionId) ||
@@ -670,6 +674,23 @@ fun ClientScreen(
     var windowWeights by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
     val latestButtons = rememberUpdatedState(buttons)
     val latestLayout = rememberUpdatedState(layout)
+    /** Opens and closes the windows as [saved] has them, with its places and sizes. */
+    fun showWindows(saved: SavedLayout) {
+      windowWeights = saved.windowWeights
+      buttonsLayout = saved
+      // Built here with the layout just read, not the previous composition's buttons, so a moved
+      // window opens on its saved side.
+      val buttons = toolWindowButtons(latestToolWindows.value, saved)
+      weights = saved.toPaneWeights(weights, buttons)
+      val known = buttons.byPlace.values.flatten() + buttons.more
+      val knownIds = known.map { it.id }.toSet()
+      neverListed =
+        (saved.visible - knownIds).mapNotNull { id -> saved.places[id]?.let { id to it } }.toMap()
+      windows.restore(
+        known.filter { it.id in saved.visible }.associate { it.place.name to it.id },
+        buttons,
+      )
+    }
     LaunchedEffect(state.projectId) {
       val projectId = state.projectId ?: return@LaunchedEffect
       if (layoutRestoredFor == projectId) return@LaunchedEffect
@@ -679,11 +700,13 @@ fun ClientScreen(
       // Nothing saved: the defaults, or the older connection-keyed panes rememberPaneWeights read.
       // ponytail: parsed off the main thread; the tabs' own read still runs on the session's.
       val saved =
-        if (windowsRestored) null else withContext(Dispatchers.IO) { session.savedLayout() }
+        if (windowsRestored) null
+        else
+          withContext(Dispatchers.IO) { session.savedLayout() }
+            ?: ToolWindowDefaultLayoutManager.layoutForNewProject()
       neverListed = emptyMap()
       rememberSizeForEachWindow =
         withContext(Dispatchers.IO) { session.rememberSizeForEachToolWindow() }
-      windowWeights = saved?.windowWeights.orEmpty()
       buttonsLayout = saved
       if (saved != null) {
         // The backend's windows (Commit, Problems View) come some time after the client's own: wait
@@ -695,18 +718,7 @@ fun ClientScreen(
               ids.isNotEmpty() && ids.containsAll(saved.visible)
             }
         }
-        // Built here with the layout just read, not the previous composition's buttons, so a moved
-        // window opens on its saved side.
-        val buttons = toolWindowButtons(latestToolWindows.value, saved)
-        weights = saved.toPaneWeights(weights, buttons)
-        val known = buttons.byPlace.values.flatten() + buttons.more
-        val knownIds = known.map { it.id }.toSet()
-        neverListed =
-          (saved.visible - knownIds).mapNotNull { id -> saved.places[id]?.let { id to it } }.toMap()
-        windows.restore(
-          known.filter { it.id in saved.visible }.associate { it.place.name to it.id },
-          buttons,
-        )
+        showWindows(saved)
         recent = saved.recent
         val ideate = saved.ideate
         page =
@@ -1069,12 +1081,14 @@ fun ClientScreen(
     // and Go to File and the like: in JetBrains Client they are frontend actions, which the backend
     // never registers.
     val allButtons = buttons.byPlace.values.flatten() + buttons.more
-    LaunchedEffect(allButtons, state.onlyWelcomeProject) {
+    val layoutClientActions = LayoutsMenu.clientActions()
+    LaunchedEffect(allButtons, state.onlyWelcomeProject, layoutClientActions) {
       session.actionSearch.clientActionsShown(
         allButtons.map {
           ClientAction(activateToolWindowActionId(it.id), it.title, it.icon)
         } +
           NAVIGATION_CLIENT_ACTIONS +
+          layoutClientActions +
           FRONTEND_ONLY_CLIENT_ACTIONS.filterNot {
             state.onlyWelcomeProject && it.actionId == ClientSession.CLOSE_PROJECT
           },
@@ -1097,6 +1111,55 @@ fun ClientScreen(
       windows.open.values.toList().forEach(::closeWindow)
       editorFocusRequests++
       return true
+    }
+    // Window | Layouts (ToolWindowManagerImpl.setLayout). On a phone the page in front stays, as
+    // long as something is open on it.
+    fun showActiveLayout() {
+      val hadFocus = activeWindow
+      hiddenLayout = null
+      maximized = null
+      showWindows(ToolWindowDefaultLayoutManager.layoutFor(buttons.all, buttonsLayout))
+      leaveEmptyPage()
+      if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) editorFocusRequests++
+    }
+    val isLayoutRestored = layoutRestoredFor != null && layoutRestoredFor == state.projectId
+    // Asked for while the project's own layout is still on its way, which would replace it.
+    var isLayoutWanted by remember(state.projectId) { mutableStateOf(false) }
+    layoutActions.show = { if (isLayoutRestored) showActiveLayout() else isLayoutWanted = true }
+    LaunchedEffect(isLayoutRestored, isLayoutWanted) {
+      if (!isLayoutRestored || !isLayoutWanted) return@LaunchedEffect
+      isLayoutWanted = false
+      showActiveLayout()
+    }
+    layoutActions.current = {
+      if (!isLayoutRestored) null
+      else {
+        val saved = buttonsLayout
+        val onScreen =
+          savedLayout(
+            windows,
+            weights,
+            buttons,
+            windowWeights = if (rememberSizeForEachWindow) windowWeights else emptyMap(),
+            // A window under ⋯ has no button of its own.
+            hiddenButtons = saved?.hiddenButtons.orEmpty() + buttons.more.map { it.id },
+            grouped = saved?.grouped.orEmpty(),
+            // `order` counts along the whole side, both halves.
+            orders =
+              buttons.byPlace.entries
+                .sortedBy { it.key }
+                .groupBy({ it.key.side }) { it.value }
+                .values
+                .flatMap { it.flatten().withIndex() }
+                .associate { (order, window) -> window.id to order },
+          )
+        // Those the backend doesn't have now stay as they were.
+        onScreen.copy(
+          places = saved?.places.orEmpty() + neverListed + onScreen.places,
+          visible = onScreen.visible + neverListed.keys,
+          orders = saved?.orders.orEmpty() + onScreen.orders,
+        )
+      }
     }
     // The keys of IntelliJ's Window | Active Tool Window, each as its action class. False: disabled
     // now, so the key goes on to the focused view.
@@ -1976,6 +2039,7 @@ fun ClientScreen(
     }
     Box(Modifier.fillMaxSize()) { SwitcherPopup(switcher.host, state.recentFiles) }
     Box(Modifier.fillMaxSize()) { QuickSwitchSchemePopup(quickSwitch) }
+    ToolWindowLayoutDialogs(layoutActions)
     state.findInFiles?.let { opened ->
       FindInFilesPopup(
         opened.query,

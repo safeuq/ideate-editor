@@ -165,7 +165,8 @@ private class MainMenuBar(private val onOpen: () -> Unit) {
   }
 
   private fun menu(entry: SubMenu): JMenu =
-    JMenu(plain(entry.label)).apply {
+    // A JMenu has no check mark of its own; as text it has the menu's colour, dark or light.
+    JMenu((if (entry.checked) "✓ " else "") + plain(entry.label)).apply {
       isEnabled = entry.enabled
       fill(entry.entries)
     }

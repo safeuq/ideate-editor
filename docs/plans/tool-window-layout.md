@@ -1194,3 +1194,41 @@ In Ideate:
 - The phone's one bar at the bottom has no names and no such item: IntelliJ has no bar like it.
 - IntelliJ shortens two titles ("PR" for Pull Requests, "Docs" for Documentation). The backend doesn't send the short
   ones, so Ideate shows the whole title.
+
+## Addendum (2026-12-25, 01:52 IST): named layouts, and a new project's layout (issues 731, 507)
+
+Window ▸ Layouts, as IntelliJ has it (`ToolWindowDefaultLayoutManager`, `CustomLayoutsActionGroup`,
+`StoreNewLayoutAction`, `LayoutNameInputDialog`, `ToolWindowManagerImpl.setLayout`). Example with the layouts "Custom" and
+"Review", of which "Review" is the current one:
+
+| Row | Its submenu |
+|---|---|
+| Default | none; a check mark while no named layout is the current one |
+| Custom | Apply, Rename, Delete… |
+| ✓ Review | Restore, Save Changes, Rename, Delete… (off: the current layout can't be deleted) |
+| Save Current Layout as New… | none; asks for a name |
+
+Restore Current Layout (⇧F12) and Save Changes in Current Layout are only in Find Action, as in IntelliJ. A name isn't
+blank, has at most 50 characters and isn't taken.
+
+**Where they are kept.** `ToolWindowDefaultLayoutManager` reads the user's `options/window.layouts.xml` until something is
+changed in Ideate; then all of them are in Ideate's `tool-window-layouts.json` (D86). The newest product folder that has
+the file is used, once at startup, not the folder of each project's IDE. Android has no such file, so "Custom" is the
+standard layout there. A file that can't be read gives the standard layout, and nothing is written until a change.
+
+**What a layout holds**, for each window: open or not, side and half, order, bar button, Group Tabs and its weight; and a
+weight for each side. Weights are shares of the window (0.25), never dp, so the zoom doesn't matter. How a window floats
+isn't shown in Ideate (D35), but is kept when a layout is saved over.
+
+**Applying one** (`showWindows` in ClientScreen, the same function that restores a project's layout):
+
+- A window the layout doesn't list gets its standard place: Terminal goes to the bottom. One without a standard place,
+  such as Documentation, closes and loses its bar button; it stays under ⋯.
+- A window the backend hasn't listed yet opens when it comes.
+- What Hide All Windows remembered is forgotten.
+- Chosen before the project's own layout is read, it is applied after that.
+- On a phone the page in front stays while a window is open there; else the editor shows. The phone's own pane width stays.
+- JetBrains Client shows the same windows the next time it opens the project, because both use its `workspace/<id>.xml`.
+
+**A project without a saved layout** starts with the current named layout, and Ideate's first save writes that one into the
+project's file. A project that has a layout changes only when a layout is applied.

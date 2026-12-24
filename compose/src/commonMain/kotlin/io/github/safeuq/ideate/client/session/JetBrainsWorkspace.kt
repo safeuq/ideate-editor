@@ -819,8 +819,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * window stays as it is. Empty [SavedLayout.unifiedWeights] and [SavedLayout.windowWeights] (the
    * phone layouts) write no `weight` and no `unified_weights`. [SavedLayout.recent] non-empty
    * replaces `<recentWindows>` (made right after `layoutV2` when missing); [SavedLayout.ideate]
-   * non-null replaces the `IdeateToolWindowLayout` component. A file without a layout gets
-   * [DEFAULT_LAYOUT] first: JetBrains Client uses its own default only while the file has none
+   * non-null replaces the `IdeateToolWindowLayout` component. A file without a layout gets the
+   * current named layout first: JetBrains Client takes that itself only while the file has none
    * (`ToolWindowManagerState.noStateLoaded`), and then shows only what is listed.
    */
   @Synchronized
@@ -842,10 +842,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         ?: if (layout.unifiedWeights.isEmpty()) null
         else layoutElement.append(document.createElement("unified_weights"))
     if (layoutElement.children("window_info").isEmpty()) {
-      for (window in DEFAULT_LAYOUT) {
-        val created = document.createElement("window_info")
-        for ((name, value) in window) created.setAttribute(name, value)
-        layoutElement.insertBefore(created, unified)
+      val default = ToolWindowDefaultLayoutManager.activeLayout
+      for (window in default.v2) layoutElement.insertBefore(document.windowInfo(window), unified)
+      // A phone writes no sizes of its own; a wide screen's replace these below.
+      if (unified == null && default.unifiedWeights.isNotEmpty()) {
+        val weights = layoutElement.append(document.createElement("unified_weights"))
+        for ((side, weight) in default.unifiedWeights) weights.setAttribute(side, "$weight")
       }
     }
     val stored = layoutElement.children("window_info").associateBy { it.getAttribute("id") }
@@ -943,6 +945,41 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     }
     write(workspaceFile, document)
   }
+
+  /**
+   * [window] as `WindowInfoImpl` writes it, defaults left out.
+   *
+   * shortcut: a floating window is written docked, as its bounds are a child element; write both
+   * once Ideate shows floating windows (docs/deviations.md, D35).
+   */
+  private fun Document.windowInfo(window: ToolWindowDescriptor): Element =
+    createElement("window_info").apply {
+      val default = ToolWindowDescriptor(window.id)
+      if (window.anchor != default.anchor) setAttribute("anchor", window.anchor.name.lowercase())
+      if (window.contentUiType != default.contentUiType) setAttribute("content_ui", "combo")
+      setAttribute("id", window.id)
+      setAttribute("order", "${window.order}")
+      if (!window.isShowStripeButton) setAttribute("show_stripe_button", "false")
+      if (window.sideWeight != default.sideWeight)
+        setAttribute("sideWeight", "${window.sideWeight}")
+      if (window.isSplit) setAttribute("side_tool", "true")
+      if (window.isVisible) setAttribute("visible", "true")
+      if (window.weight != default.weight) setAttribute("weight", "${window.weight}")
+    }
+
+  /**
+   * IntelliJ's named tool window layouts as JSON, from the newest `<product folder>/options/
+   * window.layouts.xml`: `<component name="ToolWindowLayout"><![CDATA[{"layouts": {"Custom": {"v2":
+   * [{"id": "Project", "order": 0, …}]}}}]]></component>`. Null when there is none or it can't be
+   * read.
+   */
+  fun toolWindowLayouts(): String? = runCatching {
+    productRoots
+      .map { File(it, "options/window.layouts.xml") }
+      .firstOrNull { it.isFile }
+      ?.let { parse(it).documentElement.component("ToolWindowLayout")?.textContent }
+  }
+    .getOrNull()
 
   /**
    * JetBrains Client's trusted domains, from the newest `<product folder>/options/
@@ -1708,34 +1745,6 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     }
     const val WINDOW_MANAGER = "ToolWindowManager"
 
-    /**
-     * IntelliJ's new UI default layout, each window's `window_info` attributes as `WindowInfoImpl`
-     * writes them (`DefaultToolWindowLayoutBuilderImpl.addPlatformDefaultsV2`).
-     */
-    // shortcut: the user's own default layout (window.layouts.xml) isn't read yet, issue 507.
-    val DEFAULT_LAYOUT: List<Map<String, String>> = run {
-      fun side(anchor: String?, weight: String?, vararg ids: String) = ids.mapIndexed { order, id ->
-        buildMap {
-          anchor?.let { put("anchor", it) }
-          if (id == "Project" || id == "Notifications") put("content_ui", "combo")
-          put("id", id)
-          put("order", "$order")
-          if (id == "Structure") put("side_tool", "true")
-          weight?.let { put("weight", it) }
-        }
-      }
-      side(null, "0.25", "Project", "Commit", "Structure") +
-        side("right", "0.25", "Notifications", "AIAssistant", "Database", "Gradle", "Maven") +
-        side(
-          "bottom",
-          null,
-          "Version Control",
-          "Problems",
-          "Problems View",
-          "Terminal",
-          "Services",
-        )
-    }
     const val LAYOUT = "layoutV2"
     const val RECENT = "recentWindows"
     const val MORE_BUTTON = "moreButton"

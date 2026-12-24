@@ -1882,8 +1882,17 @@ class ClientSession(
    * the menu as it was last published, and nothing asks for a new one then.
    */
   private suspend fun followClientRows() {
-    combine(state, snapshotFlow { IdeScale.percent }) { current, percent ->
-        MainMenuClientItems.ROWS.map { it.on?.test?.invoke(current) } to percent
+    combine(
+        state,
+        snapshotFlow { IdeScale.percent },
+        snapshotFlow { ToolWindowDefaultLayoutManager.state },
+      ) { current, percent, layouts ->
+        listOf(
+          MainMenuClientItems.ROWS.map { it.on?.test?.invoke(current) },
+          percent,
+          layouts,
+          current.shownProject != null,
+        )
       }
       .distinctUntilChanged()
       .collect {
@@ -2642,8 +2651,9 @@ class ClientSession(
 
   /**
    * [menus] with the rows of [MainMenuClientItems]: one Ideate runs goes through
-   * [SessionState.chosenAction], as a row of Find Action does. Close Project is hidden for the
-   * welcome project when it is the only one, as `CloseProjectAction.shouldShow`.
+   * [SessionState.chosenAction], as a row of Find Action does. Window starts with [LayoutsMenu],
+   * whose submenus are the user's, so not in the table. Close Project is hidden for the welcome
+   * project when it is the only one, as `CloseProjectAction.shouldShow`.
    */
   internal fun withClientRows(
     menus: List<SubMenu>,
@@ -2651,22 +2661,38 @@ class ClientSession(
   ): List<SubMenu> {
     val merged =
       MainMenuClientItems.merge(
-        menus,
-        MainMenuClientItems.ROWS.filterNot { it.on?.isHiddenWhenOff == true && !it.on.test(state) },
-      ) { row ->
-        val actionId = row.actionId
-        val on = row.on
-        if (actionId == null || on == null) null
-        else
-          MenuItem(
-            MainMenuClientItems.label(row),
-            ActionMenus.shortcutText(actionId),
-            enabled = on.test(state),
-            id = actionId.takeIf { it == MainMenuClientItems.SWITCH_IDE_SCALE },
-          ) {
-            mutableState.update { it.copy(chosenAction = actionId) }
+          menus,
+          MainMenuClientItems.ROWS.filterNot {
+            it.on?.isHiddenWhenOff == true && !it.on.test(state)
+          },
+        ) { row ->
+          val actionId = row.actionId
+          val on = row.on
+          if (actionId == null || on == null) null
+          else
+            MenuItem(
+              MainMenuClientItems.label(row),
+              ActionMenus.shortcutText(actionId),
+              enabled = on.test(state),
+              id = actionId.takeIf { it == MainMenuClientItems.SWITCH_IDE_SCALE },
+            ) {
+              mutableState.update { it.copy(chosenAction = actionId) }
+            }
+        }
+        .map { menu ->
+          if (menu.label != MainMenuClientItems.WINDOW) menu
+          else {
+            val layouts =
+              LayoutsMenu.menu(enabled = state.shownProject != null) { actionId ->
+                mutableState.update { it.copy(chosenAction = actionId) }
+              }
+            // [menus] may have the submenu and its separator from the last time.
+            val isThere = (menu.entries.firstOrNull() as? SubMenu)?.id == LayoutsMenu.ID
+            menu.copy(
+              entries = listOf(layouts, MenuSeparator) + menu.entries.drop(if (isThere) 2 else 0),
+            )
           }
-      }
+        }
     if (!state.onlyWelcomeProject) return merged
     return merged.map { menu ->
       if (menu.id != FILE_MENU) menu

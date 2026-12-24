@@ -68,6 +68,8 @@ internal object MainMenuClientItems {
   fun isOn(actionId: String, state: SessionState): Boolean =
     live[actionId]?.on?.test?.invoke(state) ?: true
 
+  const val WINDOW = "Window"
+
   /** Its label names the zoom now ([label]). */
   const val SWITCH_IDE_SCALE = "SwitchIdeScaleAction"
 
@@ -774,7 +776,7 @@ internal object MainMenuClientItems {
         "AgentPrompt.OpenGlobalPaletteAutoSelect",
       ),
       Row("Tools", "Qodana", "Log in to Qodana…", Kind.ITEM, "Add Qodana to CI Pipeline"),
-      Row("", "", "Window", Kind.MENU, "VCS"),
+      Row("", "", WINDOW, Kind.MENU, "VCS"),
       Row("Window", "", "Editor Tabs", Kind.MENU, ""),
       Row(
         "Window",

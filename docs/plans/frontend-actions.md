@@ -192,3 +192,8 @@ Switch list has the row Zoom now. See [zoom-ide.md](zoom-ide.md).
 
 `ShowNavBar` works and is off the list; Navigate | Jump to Navigation Bar runs it. See the addendum of the same day in
 [status-bar.md](../status-bar.md).
+
+## Addendum (2026-12-25, 01:52 IST): `RestoreDefaultLayout` is built
+
+⇧F12 restores the current named layout (issue 731); see the last addendum of
+[tool-window-layout.md](tool-window-layout.md).
