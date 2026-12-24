@@ -72,6 +72,8 @@ kotlin {
       // Compose UI tests of internal composables (issue 365): ui-test plus Skia for this machine,
       // as the desktop module's compose.desktop.currentOs.
       implementation(libs.compose.ui.test)
+      // Dispatchers.Main as in the desktop app, for work that comes after a test's resetMain.
+      implementation(libs.kotlinx.coroutines.swing)
       implementation("org.jetbrains.compose.desktop:desktop-jvm-$desktopTarget:1.13.0")
     }
   }
