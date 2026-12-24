@@ -11,6 +11,7 @@ import io.github.safeuq.ideate.client.kernel.DebuggerNavigationApiDescriptor
 import io.github.safeuq.ideate.client.kernel.DebuggerValueModifierApiDescriptor
 import io.github.safeuq.ideate.client.kernel.ExecutionStackApiDescriptor
 import io.github.safeuq.ideate.client.kernel.JavaDebuggerActionsApiDescriptor
+import io.github.safeuq.ideate.client.kernel.JavaDebuggerSessionApiDescriptor
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
 import io.github.safeuq.ideate.client.kernel.ProcessHandlerApiDescriptor
 import io.github.safeuq.ideate.client.kernel.ValueApiDescriptor
@@ -201,6 +202,11 @@ class DebugSessionsTest {
             calls += "java.$method ${args.joinToString(" ")}"
             Unit
           },
+        javaSession =
+          fake(JavaDebuggerSessionApiDescriptor) { method, args ->
+            calls += "java.$method ${args.joinToString(" ")}"
+            Unit
+          },
       ),
       JsonNull,
       scope,
@@ -285,6 +291,9 @@ class DebugSessionsTest {
     )
   }
 
+  /** `XValueDto.descriptor` of the values that are added next. */
+  private var descriptors = emptyList<JsonWithFlows>()
+
   /** `AddChildren`: values by uid and name. */
   private fun addValues(
     container: Int,
@@ -296,7 +305,7 @@ class DebugSessionsTest {
   ) {
     val dtos = values.joinToString { (id, _) ->
       """{"id":{"uid":$id},"name":null,"canBeModified":"modifiable",
-        "canNavigateToSource":$source,"canNavigateToTypeSource":"typeSource"}"""
+        "canNavigateToSource":$source,"canNavigateToTypeSource":"typeSource","descriptor":"java"}"""
     }
     children
       .getValue(container)
@@ -307,6 +316,7 @@ class DebugSessionsTest {
             "topGroups":[],"bottomGroups":[],"topValues":[]}""",
           "modifiable" to flowOf(message("$modifiable")),
           "typeSource" to flowOf(message("$typeSource")),
+          "java" to descriptors.asFlow(),
         ),
       )
   }
@@ -1669,15 +1679,89 @@ class DebugSessionsTest {
     addValues(20, 32 to "point")
     present(20, 32, part("Value", "Point"))
     val value = row("point")
-    val create = { id: Int -> debug.createRenderer(tab().id, id, tree = null) }
-    assertNull(viewAs(value.copy(kind = "PyValue"), create))
-    assertNull(viewAs(null, create))
-    val menu = checkNotNull(viewAs(value.copy(kind = "JavaValue"), create))
+    val renderers = listOf(JavaRenderer(JsonNull, "Object"))
+    assertNull(menuOf(value.copy(kind = "PyValue", renderers = renderers)))
+    assertNull(menuOf(null))
+    val menu = checkNotNull(menuOf(value.copy(kind = "JavaValue", renderers = renderers)))
     assertEquals("View as", menu.label)
-    val item = menu.entries.single() as MenuItem
+    val item = menu.entries.first() as MenuItem
     assertEquals("Create Renderer", item.label)
     item.onClick()
     assertEquals("""java.showCreateRendererDialog {"uid":32}""", calls.last())
+  }
+
+  private fun menuOf(value: DebugValue?) =
+    viewAs(
+      value,
+      onCreate = { debug.createRenderer(tab().id, it, tree = null) },
+      onRenderer = { row, renderer -> debug.setRenderer(tab().id, row, renderer) },
+    )
+
+  /**
+   * "View as" had only "Create Renderer": neither Auto nor the renderers that fit the value, with a
+   * mark at the one in use. What is under the value is asked for again, as the new renderer may
+   * show other children.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/745
+   */
+  @Test
+  fun aJavaValueCanBeShownWithAnotherRenderer() {
+    fun menu() =
+      checkNotNull(menuOf(row("list"))).entries.map {
+        if (it !is MenuItem) "-" else if (it.checked == true) "✓ ${it.label}" else it.label
+      }
+    fun choose(label: String) =
+      menuOf(row("list"))!!
+        .entries
+        .filterIsInstance<MenuItem>()
+        .single { it.label == label }
+        .onClick()
+    val used = Channel<JsonWithFlows>(Channel.UNLIMITED)
+    val fitting = Channel<JsonWithFlows>(Channel.UNLIMITED)
+    descriptors =
+      listOf(
+        message(
+          """{"kind":"JavaValue","rendererFlow":"used","applicableRenderersFlow":"fitting"}""",
+          "used" to used.receiveAsFlow(),
+          "fitting" to fitting.receiveAsFlow(),
+        ),
+      )
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "list")
+    present(20, 32, part("Value", "size = 1"), hasChildren = true)
+    assertFalse(menuOf(row("list"))!!.enabled)
+
+    val collection = """{"id":{"uid":7},"name":"Collection"}"""
+    fitting.trySend(message("[$collection]"))
+    assertEquals(listOf("Create Renderer", "-", "Collection"), menu())
+    fitting.trySend(message("""[$collection,{"id":{"uid":8},"name":"Object"}]"""))
+    used.trySend(message(collection))
+    assertTrue(menuOf(row("list"))!!.enabled)
+    assertEquals(listOf("Create Renderer", "-", "Auto", "-", "✓ Collection", "Object"), menu())
+    calls.clear()
+    choose("Collection")
+    assertEquals(emptyList(), calls.filter { "setRenderer" in it })
+    used.trySend(message("null"))
+    assertEquals(listOf("Create Renderer", "-", "Auto", "-", "Collection", "Object"), menu())
+
+    descriptors = emptyList()
+    debug.toggleValue(tab().id, row("list").id)
+    addValues(32, 33 to "0")
+    present(32, 33, part("Value", "one"))
+    assertEquals(listOf("list = size = 1", "  0 = one"), variables())
+    calls.clear()
+    choose("Object")
+    assertEquals("""java.setRenderer {"uid":8} [{"uid":32}]""", calls.first())
+    present(20, 32, part("Value", "ArrayList"), hasChildren = true)
+    assertEquals(listOf("list = ArrayList", "  Collecting data…"), variables())
+    addValues(32, 34 to "elementData")
+    present(32, 34, part("Value", "Object[1]"))
+    assertEquals(listOf("list = ArrayList", "  elementData = Object[1]"), variables())
+    choose("Auto")
+    assertEquals("""java.setRenderer null [{"uid":32}]""", calls.last { "setRenderer" in it })
   }
 
   private fun List<String>.framesCall() = last { "computeStackFrames" in it }

@@ -88,6 +88,7 @@ import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.DebugView
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FullText
+import io.github.safeuq.ideate.client.session.JavaRenderer
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProjectTree
@@ -387,7 +388,12 @@ private fun VariablesView(
             it.watch?.canBePaused == true && it.watch.place == null
           }
         val paused = pausable?.watch?.paused == true
-        val viewAs = viewAs(shown?.rows?.get(menuRow)) { session.createRenderer(tab.id, it) }
+        val viewAs =
+          viewAs(
+            shown?.rows?.get(menuRow),
+            onCreate = { session.createRenderer(tab.id, it) },
+            onRenderer = { row, renderer -> session.setRenderer(tab.id, row, renderer) },
+          )
         listOfNotNull(
           // XDebugger.Watches.Tree.Popup.
           MenuItem(IdeateBundle.message("debug.watch.new"), enabled = shown != null) {
@@ -1011,18 +1017,36 @@ private fun KeyEvent.isMoveLine(key: Key) =
   this.key == key && isAltPressed && isShiftPressed && !isMetaPressed && !isCtrlPressed
 
 /**
- * `ViewAsGroup`, which only a Java value has. shortcut: without Auto and the renderers to choose
- * from, which need `JavaValueDescriptorState` (issue 745).
+ * `ViewAsGroup`, which only a Java value has. It can't be opened while no renderer fits, as an
+ * IntelliJ group without entries. [onRenderer] with null is Auto.
  */
-internal fun viewAs(value: DebugValue?, onCreate: (row: Int) -> Unit): SubMenu? =
-  value
-    ?.takeIf { it.isJava }
-    ?.let {
-      SubMenu(
-        IdeateBundle.message("debug.view.as"),
-        listOf(MenuItem(IdeateBundle.message("debug.view.as.create")) { onCreate(it.id) }),
-      )
+internal fun viewAs(
+  value: DebugValue?,
+  onCreate: (row: Int) -> Unit,
+  onRenderer: (row: Int, JavaRenderer?) -> Unit,
+): SubMenu? {
+  if (value?.isJava != true) return null
+  val auto =
+    MenuItem(IdeateBundle.message("debug.view.as.auto")) { onRenderer(value.id, null) }
+      .takeIf { value.renderers.size > 1 }
+  val renderers =
+    value.renderers.map {
+      val isUsed = it.id == value.renderer?.id
+      MenuItem(it.name, checked = isUsed) { if (!isUsed) onRenderer(value.id, it) }
     }
+  return SubMenu(
+    IdeateBundle.message("debug.view.as"),
+    if (renderers.isEmpty()) emptyList()
+    else
+      listOfNotNull(
+        MenuItem(IdeateBundle.message("debug.view.as.create")) { onCreate(value.id) },
+        MenuSeparator.takeIf { auto != null },
+        auto,
+        MenuSeparator,
+      ) + renderers,
+    enabled = renderers.isNotEmpty(),
+  )
+}
 
 /** `EditSource`'s keys: F4, and on a Mac also ⌘↓. */
 private fun KeyEvent.isEditSource() =

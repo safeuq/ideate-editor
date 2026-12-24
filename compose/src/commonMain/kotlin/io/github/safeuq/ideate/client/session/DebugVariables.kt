@@ -87,6 +87,12 @@ data class DebugValue(
   val canBeModified: Boolean = false,
   /** `XDescriptor.kind`: the debugger it comes from, e.g. "JavaValue", also for Kotlin. */
   val kind: String? = null,
+  /** `JavaValueDescriptorState.lastRenderer`: the one that made [text]; only of a Java value. */
+  val renderer: JavaRenderer? = null,
+  /** `JavaValueDescriptorState.applicableRenderers`: those that fit the value. */
+  val renderers: List<JavaRenderer> = emptyList(),
+  /** Goes up when the children have to be asked for again. */
+  val renewed: Int = 0,
   /** `XValueDto.canNavigateToSource`: Jump To Source opens where it is declared. */
   val hasSource: Boolean = false,
   /** `XValueDto.canNavigateToTypeSource`: Jump To Type Source opens its class. */
@@ -545,6 +551,22 @@ data class DebugVariables(
     )
   }
 
+  /** `XValueNodeImpl.clearChildren`: what is under the value [container] is asked for again. */
+  fun renewing(container: JsonElement?): DebugVariables {
+    val row = rows.values.firstOrNull { it.container == container } ?: return this
+    val gone = mutableSetOf(row.id)
+    while (gone.addAll(rows.values.filter { it.parent in gone }.map { it.id })) Unit
+    gone -= row.id
+    return copy(
+      rows = rows - gone + (row.id to row.copy(renewed = row.renewed + 1)),
+      expanded = expanded - gone,
+      selected = if (selected in gone) row.id else selected,
+    )
+  }
+
+  /** [DebugValue.renewed] of a row that can be open; null for one without children. */
+  fun childrenToLoad(id: Int): Int? = rows[id]?.takeIf { it.hasChildren }?.renewed
+
   fun selecting(id: Int): DebugVariables {
     val row = rows[id] ?: return this
     return copy(selected = id, memory = memory.copy(selected = path(row)))
@@ -820,6 +842,9 @@ internal constructor(
     more()
   }
 }
+
+/** `NodeRendererDto`: a way to show a Java value, e.g. "toString()"; [id] is a `NodeRendererId`. */
+data class JavaRenderer(val id: JsonElement, val name: String)
 
 /** An `XContainerId`: it is sealed, so the backend reads the type first. */
 internal fun containerId(type: String, id: JsonElement) =

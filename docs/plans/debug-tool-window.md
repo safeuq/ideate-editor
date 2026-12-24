@@ -840,3 +840,20 @@ Left out: values of a second program that is paused in the same file, while its 
   (`GutterUiRunToCursorEditorListener.isEnabled`). A button at the line under the mouse does it instead: issue 756.
 - Checked in the running app on the desktop: the menu, the three keys, the closed window, the Console view, the list of
   recent expressions. Not by touch.
+
+## Addendum 2026-12-24 22:32 IST: "View as" with Auto and the renderers (`#745`)
+
+- **Classes:** `ViewAsGroup`, `RendererAction` and `AutoRendererAction` make the menu, `JavaValueDescriptorState` holds
+  what it shows. Ideate has them as `viewAs` (`DebugToolWindow.kt`) and as `DebugValue.renderer` and `renderers`.
+- **Where the entries come from:** the value's `JavaValueDescriptor` has two streams. `applicableRenderersFlow` sends the
+  renderers that fit, e.g. `[{"id":{"uid":7},"name":"Collection"},{"id":{"uid":8},"name":"Object"}]`; `rendererFlow` sends the
+  one in use, e.g. `{"id":{"uid":7},"name":"Collection"}`. As JetBrains Client does, Ideate reads both for every Java value
+  as soon as its descriptor arrives, for as long as the value is in the tree.
+- **The menu:** Create Renderer, Auto (only with more than one renderer), then one row for each renderer with a mark at the
+  one in use. Without a fitting renderer "View as" is grey, as an IntelliJ group without entries.
+- **A click** is `JavaDebuggerSessionApi.setRenderer({"uid":8}, [value id])`, and `setRenderer(null, …)` for Auto. The new
+  text comes by itself through the stream of the value's parent. What is under the value is asked for again
+  (`XValueNodeImpl.clearChildren`), as another renderer can show other children.
+- Checked in the running app on the desktop with an `ArrayList` of two texts: the menu shows Auto, List (marked), Collection,
+  toString and Object. Object shows the fields `elementData`, `size` and `modCount` in place of the two elements and moves the
+  mark; Auto brings the elements back. The inline values in the editor follow. Not by touch.

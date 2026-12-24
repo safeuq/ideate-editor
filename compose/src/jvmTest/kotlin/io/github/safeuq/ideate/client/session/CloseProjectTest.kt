@@ -587,6 +587,7 @@ class CloseProjectTest {
           modifier = none,
           navigation = none,
           javaActions = none,
+          javaSession = none,
         ),
         JsonNull,
         scope,

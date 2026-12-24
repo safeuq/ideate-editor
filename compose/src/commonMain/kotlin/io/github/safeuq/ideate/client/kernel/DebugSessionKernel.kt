@@ -115,6 +115,8 @@ internal val DebuggerEvaluatorApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi
                 "canBeModified",
                 "descriptor",
                 "canNavigateToTypeSource",
+                "rendererFlow",
+                "applicableRenderersFlow",
               ),
             ),
           ),
@@ -168,7 +170,14 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         RemoteKind.Flow(
           RemoteKind.Data(
             JsonWithFlowsSerializer(
-              setOf("textProvider", "canBeModified", "descriptor", "canNavigateToTypeSource"),
+              setOf(
+                "textProvider",
+                "canBeModified",
+                "descriptor",
+                "canNavigateToTypeSource",
+                "rendererFlow",
+                "applicableRenderersFlow",
+              ),
               signalKeys = setOf("addNextChildren"),
             ),
           ),
@@ -240,6 +249,20 @@ internal val JavaDebuggerActionsApiDescriptor: RemoteApiDescriptor<DebuggerJsonA
     mapOf(signature("showCreateRendererDialog", debuggerUnit, "xValueId" to debuggerJson)),
   )
 
+/** IntelliJ's `JavaDebuggerSessionApi`: only what the "View as" menu needs. */
+internal val JavaDebuggerSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "com.intellij.java.debugger.impl.shared.rpc.JavaDebuggerSessionApi",
+    mapOf(
+      signature(
+        "setRenderer",
+        debuggerUnit,
+        "rendererId" to RemoteKind.Data(JsonElement.serializer().nullable),
+        "xValueIds" to debuggerJson,
+      ),
+    ),
+  )
+
 /** IntelliJ's `XDebugSessionTabApi`: when to show a session's tab, and when it paused. */
 internal val DebugSessionTabApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -279,4 +302,5 @@ internal class DebugApis(
   val modifier: DebuggerJsonApi,
   val navigation: DebuggerJsonApi,
   val javaActions: DebuggerJsonApi,
+  val javaSession: DebuggerJsonApi,
 )

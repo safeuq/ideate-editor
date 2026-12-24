@@ -28,8 +28,11 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -595,14 +598,18 @@ internal class DebugSessions(
     change: ((DebugVariables) -> DebugVariables) -> Unit,
   ) = coroutineScope {
     // A closed row's children stay, as in IntelliJ: opening it again asks for nothing.
-    val asked = mutableSetOf<Int>()
+    val asked = mutableMapOf<Int, Pair<Int, Job>>()
     variables
-      .distinctUntilChangedBy { it?.expanded }
+      .distinctUntilChangedBy { now -> now?.expanded?.associateWith { now.childrenToLoad(it) } }
       .collect { now ->
-        now?.expanded?.filter(asked::add)?.forEach { row ->
-          val container = now.rows[row]?.container ?: return@forEach
-          change { it.loading(row) }
-          launch { loadChildren(row, container, change) }
+        now?.expanded?.forEach { id ->
+          val renewed = now.childrenToLoad(id) ?: return@forEach
+          val container = now.rows[id]?.container ?: return@forEach
+          val before = asked[id]
+          if (before?.first == renewed) return@forEach
+          before?.second?.cancel()
+          change { it.loading(id) }
+          asked[id] = renewed to launch { loadChildren(id, container, change) }
         }
       }
   }
@@ -1179,21 +1186,46 @@ internal class DebugSessions(
     dto: JsonObject,
     change: ((DebugVariables) -> DebugVariables) -> Unit,
   ) = coroutineScope {
-    fun ask(key: String, set: DebugValue.(JsonElement) -> DebugValue) = launch {
+    fun follow(
+      key: String,
+      answers: Flow<JsonWithFlows>?,
+      set: DebugValue.(JsonElement) -> DebugValue,
+    ) = launch {
       try {
-        val answer = message.flow(dto[key])?.firstOrNull() ?: return@launch
-        change { variables -> variables.with(dto.getValue("id")) { it.set(answer.json) } }
+        answers?.collect { answer ->
+          change { variables -> variables.with(dto.getValue("id")) { it.set(answer.json) } }
+        }
       } catch (failure: Exception) {
         if (failure is CancellationException) throw failure
         log("Debug: $key of a value is unknown, ${failure::class.simpleName}")
       }
     }
+    fun ask(key: String, set: DebugValue.(JsonElement) -> DebugValue) =
+      follow(key, message.flow(dto[key])?.take(1), set)
     if (dto["canNavigateToSource"]?.jsonPrimitive?.boolean == true)
       change { variables -> variables.with(dto.getValue("id")) { it.copy(hasSource = true) } }
     ask("canNavigateToTypeSource") { copy(hasTypeSource = it.jsonPrimitive.boolean) }
     ask("canBeModified") { copy(canBeModified = it.jsonPrimitive.boolean) }
-    ask("descriptor") { copy(kind = it.jsonObject.getValue("kind").jsonPrimitive.content) }
+    val descriptor =
+      message.flow(dto["descriptor"])?.take(1)?.onEach { answer ->
+        // `JavaValueDescriptorState`; another debugger's descriptor has neither.
+        val fields = answer.json.jsonObject
+        follow("rendererFlow", answer.flow(fields["rendererFlow"])) {
+          copy(renderer = javaRenderer(it))
+        }
+        follow("applicableRenderersFlow", answer.flow(fields["applicableRenderersFlow"])) {
+          copy(renderers = it.jsonArray.mapNotNull(::javaRenderer))
+        }
+      }
+    follow("descriptor", descriptor) {
+      copy(kind = it.jsonObject.getValue("kind").jsonPrimitive.content)
+    }
   }
+
+  private fun javaRenderer(dto: JsonElement) =
+    (dto as? JsonObject)?.let {
+      JavaRenderer(it.getValue("id"), it.getValue("name").jsonPrimitive.content)
+    }
 
   /**
    * `XJumpToSourceAction`, and `XJumpToTypeSourceAction` with [type]: the backend opens the file.
@@ -1221,6 +1253,20 @@ internal class DebugSessions(
       } catch (failure: Exception) {
         currentCoroutineContext().ensureActive()
         log("Debug: Create Renderer failed, ${failure::class.simpleName}")
+      }
+    }
+  }
+
+  /** `ViewAsGroup.setRendererForNodes`: shows a Java value with [renderer], or null for Auto. */
+  fun setRenderer(id: String, row: Int, renderer: JavaRenderer?) {
+    val value = variablesIn(id, null)?.rows?.get(row) ?: return
+    launch {
+      try {
+        apis.javaSession.call("setRenderer", renderer?.id, JsonArray(listOf(value.valueId)))
+        onVariables(id) { it.renewing(value.container) }
+      } catch (failure: Exception) {
+        currentCoroutineContext().ensureActive()
+        log("Debug: a renderer wasn't set, ${failure::class.simpleName}")
       }
     }
   }

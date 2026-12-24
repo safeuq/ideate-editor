@@ -1423,6 +1423,10 @@ class ClientSession(
     debugSessions?.jumpToSource(id, row, type)
   }
 
+  fun setRenderer(id: String, row: Int, renderer: JavaRenderer?) = onRd {
+    debugSessions?.setRenderer(id, row, renderer)
+  }
+
   fun createRenderer(id: String, row: Int, tree: ValueTree? = null) = onRd {
     debugSessions?.createRenderer(id, row, tree)
   }
