@@ -793,14 +793,19 @@ class EditSession(
     )
   }
 
-  /** Moves the caret, with a selection when [anchor] differs from [offset]. */
-  fun moveCaret(offset: Int, anchor: Int = offset) = perform {
-    val target = offset.coerceIn(0, text.length)
-    val from = minOf(anchor.coerceIn(0, text.length), target)
-    val to = maxOf(anchor.coerceIn(0, text.length), target)
-    val moved = EditorCaret(primary.id, target, from, to)
-    if (moved != primary) sendCaretChange(listOf(moved))
-  }
+  /**
+   * Moves the caret, with a selection when [anchor] differs from [offset]. The other carets go in
+   * the same step: if they went first, the primary would be alone with its selection for a moment,
+   * and the backend would mark that text's other places after the move (`BackgroundHighlighter`).
+   */
+  fun moveCaret(offset: Int, anchor: Int = offset) =
+    perform(atEveryCaret = true) {
+      val target = offset.coerceIn(0, text.length)
+      val from = minOf(anchor.coerceIn(0, text.length), target)
+      val to = maxOf(anchor.coerceIn(0, text.length), target)
+      val moved = listOf(EditorCaret(primary.id, target, from, to))
+      if (moved != carets) sendCaretChange(moved)
+    }
 
   /**
    * Moves each caret to its place in [moved], found by id, as one command; carets that meet become

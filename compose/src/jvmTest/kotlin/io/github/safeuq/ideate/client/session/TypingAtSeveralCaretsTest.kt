@@ -2,10 +2,12 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdApplyPatchRequest
 import com.jetbrains.rd.ide.model.RdCallEditorActionRequest
 import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
+import com.jetbrains.rd.ide.model.RdCaretStateChange
 import com.jetbrains.rd.ide.model.RdCaretStateSnapshot
 import com.jetbrains.rd.ide.model.RdCmdItem
 import com.jetbrains.rd.ide.model.RdDocumentChange
@@ -101,6 +103,42 @@ class TypingAtSeveralCaretsTest {
     patch!!.changes.filterIsInstance<RdDocumentChange>().map {
       Triple(it.offset, it.oldText, it.newText)
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/662
+   *
+   * A click takes the other carets away and moves the last one in one step, so the backend never
+   * sees that one alone with its selection.
+   */
+  @Test
+  fun aClickLeavesOneCaretInOneStep() {
+    open(CURSORS, caret(1, 27, 24, 27), caret(2, 44, 41, 44))
+    session.moveCaret(5)
+    val change =
+      sent
+        .map { assertIs<RdApplyPatchRequest>(it).patch }
+        .flatMap { it.changes }
+        .filterIsInstance<RdCaretStateChange>()
+        .single()
+    val only = change.newState.carets.single()
+    assertEquals(5, only.offset.offset)
+    assertEquals(5, only.selection.start.offset)
+    assertEquals(5, only.selection.end.offset)
+    assertEquals(listOf(caret(2, 5)), session.carets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/662
+   *
+   * A click where the last caret already is still takes the other carets away.
+   */
+  @Test
+  fun aClickAtTheLastCaretTakesTheOthersAway() {
+    open(CURSORS, caret(1, 27), caret(2, 44))
+    session.moveCaret(44)
+    assertEquals(1, sent.size)
+    assertEquals(listOf(caret(2, 44)), session.carets)
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/585 — Backspace with a caret at each line's

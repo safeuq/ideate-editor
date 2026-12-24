@@ -235,3 +235,16 @@ Addendum, 2026-12-24 13:36 IST (issue 660), Delete to Word in column selection m
 - Seen live with a rectangle over lines of 40, 12, 40, 2 ("ab") and 40 characters: Delete to Word keeps
   "ab" and five lines. Tab, which the backend runs, puts its spaces at the end of "ab" instead of at the
   caret's column; Enter breaks each line. Neither deletes other text.
+
+Addendum, 2026-12-24 19:21 IST (issue 662), a click with several carets:
+
+- The click went to the backend as two caret changes: first the last caret alone, still with its
+  selection, then its new place. `BackgroundHighlighter.highlightSelection` started to look for that
+  text at the first one, and doesn't look at the selection again before it adds its marks. So they
+  came about half a second after the click and stayed until the next caret change.
+- Now it is one caret change (`EditSession.moveCaret`). Seen live before and after, with "added"
+  selected at three carets.
+- IntelliJ's own click has the same order (`removeSecondaryCarets`, then `setSelection`), so its editor
+  may show such marks too. Read in the sources, not tried.
+- Actions for one caret only still send the first of the two steps (`keepPrimaryCaret`). There the
+  selection stays, so marks for it are right.
