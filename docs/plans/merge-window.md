@@ -110,3 +110,54 @@ Left out: Show Details, the comparison settings, import changes and AI resolve, 
 - The jar `intellij.platform.util.diff.jar` is in the build. A test runs a merge and the magic wand with the APK's classes (Robolectric); not tried on a device.
 
 Nothing opens it yet; the window is step 2.
+
+## Addendum 2026-12-24 17:34 IST: layout, measured in JetBrains Client
+
+A Git conflict in a scratch repository, Git's "Resolve Manually", client 263.7307.200, Light, window 1000 × 729 with the 29 high title bar. The client gets the window as one painted panel (`LuxFrontendPanel`), so all values are read from the picture's pixels at scale 2, in units from the window's top left. Nothing was accepted or applied.
+
+| Part | Value |
+|---|---|
+| the three texts | equal thirds with 24 between them: 0–317, 341–659, 683–1000. 24 is also `DIVIDER_WIDTH` of `DiffPanes.kt` |
+| Local version (left) | mirrored as the left side of a diff: scroll bar 0–14, text from 18, the gutter's border line at 240, gutter 241–317 (76 wide) |
+| Result (middle) | gutter 341–384 (43 wide), border line at 384, text from 385, scroll bar at the right, thumb 649–656 |
+| Patched version (right) | gutter 683–759 (76 wide), border line at 759, text from 760, thumb 990–997 |
+| toolbar | y 31–71, x 7–993, rounded, 1 wide outline |
+| titles | y 71–100, then a line 1 high that goes through the dividers. Lock at 8.5 and text at 22 in the left text, "Result" at 347, lock at 691.5 in the right one |
+| lines | 22 high |
+| button row | from y 679, 50 high; the first button starts at 15, buttons are 12 apart |
+
+| Order | Value |
+|---|---|
+| icons, left gutter | Ignore, Accept, then the line number |
+| icons, right gutter | line number, Accept, Ignore |
+| buttons | Accept Left and Accept Right at the left; Save and Close and Apply Changes at the right. A merge without Git's data has Cancel instead of Save and Close (`MergeUtil.getResolveActionTitle`) |
+| toolbar | previous, next, two buttons for comparing and folding, "Apply non-conflicting changes:" Left, All, Right, magic wand, reset; at the right "No changes, 1 conflict" and the settings |
+
+| Colour of a conflict, Light | Value |
+|---|---|
+| gutters and divider | `#FFD5CC` |
+| the line in the texts | `#FFEEEB` |
+| the words that differ | `#FFD5CC` |
+
+From the code, not seen:
+
+- The magic wand is in the middle gutter, only for a conflict that can be settled (`createResolveOperation`).
+- After one side of a conflict was taken, the other side's arrow points down (`getArrowDownIcon`).
+- A change that is done keeps only a dotted border in the texts, gutters and dividers (`ResolvablePainter`).
+- The window is 80 % of the screen (`DiffUtil.getDefaultDiffWindowSize`).
+
+### The width for the stacked layout
+
+The gutters take 76, 43 and 76, the scroll bars and gaps about 18 each, the dividers 48. That is about 300 of the width, so three texts of 200 need 900. A line of 200 shows about 25 characters. The plan's 800 leaves about 165 for each. The exact value is still to be decided.
+
+### How long the comparison takes
+
+`MergeModel` plus the line tables and the result's editor on the Mac, not on a device. Each case ran twice.
+
+| Texts of 1.05 to 1.15 million characters | Comparing |
+|---|---|
+| 50 changes | 68 and 88 ms |
+| every line differs | 240 and 365 ms |
+| three texts with nothing in common | 1,431 and 1,514 ms |
+
+A letter typed into the result took about 2 ms without painting.
