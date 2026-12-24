@@ -161,6 +161,7 @@ import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.LineBreakpointTypes
+import io.github.safeuq.ideate.client.session.LineColumns
 import io.github.safeuq.ideate.client.session.LineNumeration
 import io.github.safeuq.ideate.client.session.LinePlace
 import io.github.safeuq.ideate.client.session.Lookup
@@ -170,13 +171,16 @@ import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SoftWraps
 import io.github.safeuq.ideate.client.session.TextAnnotations
 import io.github.safeuq.ideate.client.session.TextEffect
+import io.github.safeuq.ideate.client.session.TextPlace
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.session.Whitespaces
+import io.github.safeuq.ideate.client.session.at
 import io.github.safeuq.ideate.client.session.blockSelection
 import io.github.safeuq.ideate.client.session.copiedRanges
 import io.github.safeuq.ideate.client.session.copiedText
+import io.github.safeuq.ideate.client.session.placeOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
@@ -186,6 +190,7 @@ import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
+import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.MouseStroke
@@ -508,6 +513,10 @@ class EditorActions(
   val selectRanges: ((List<IntRange>) -> Unit)? = null,
   /** The carets of a rectangle (ClientSession.placeCarets); null as [moveCarets]. */
   val placeCarets: ((List<CaretPlace>) -> Unit)? = null,
+  /** Column selection mode on or off (ClientSession.toggleColumnMode); null as [moveCarets]. */
+  val toggleColumnMode: ((LineColumns) -> Unit)? = null,
+  /** More carets above or below in that mode, or fewer (ClientSession.cloneCarets). */
+  val cloneCarets: (above: Boolean, times: Int, repeated: Boolean) -> Unit = { _, _, _ -> },
   /**
    * A click on a hint ([InlineHint]) of this highlighter id at this point in window dp: the action
    * of a node of its tree, or null for the hint's menu.
@@ -1245,6 +1254,7 @@ fun EditorView(
   val carets = remember(file) { file.carets }
   val keptColumns = remember(file.path) { KeptColumns() }
   val sentMoves = remember(file.path) { SentMoves() }
+  val lastAction = remember(file.path) { LastAction() }
   // ParameterInfoController closes the hint when the caret leaves the call's argument range. The
   // backend widens the range as you type inside it; the wait lets that update arrive first.
   LaunchedEffect(caret, parameterInfo?.from, parameterInfo?.to) {
@@ -1654,9 +1664,14 @@ fun EditorView(
               ceil((row.wrap?.indent ?: 0f) / metrics.charWidth).toInt() + row.length + texts
             }
           }
+      // `EditorView.getPreferredSize`: with virtual space also a caret behind a line's end.
+      val withCarets =
+        carets
+          .filter { it.past > 0 }
+          .maxOfOrNull { visual.columnOf(visual.visualRowOf(it.offset), it.offset) + it.past }
       // A wrapped line fits; only what stands after it can reach further.
       val longest = if (isWrapped) 0 else lines.longest(wideColumns)
-      maxOf(longest, withValues ?: 0)
+      maxOf(longest, withValues ?: 0, withCarets ?: 0)
     }
   // In px, what the hints add to the longest line. 0 or less: a longer line without hints
   // decides.
@@ -1683,9 +1698,9 @@ fun EditorView(
   // Once the editor is gone (its last tab closed), nothing is left to scroll: the phone's page
   // swiper, which asks this scroll before it turns a page, must not keep the old line's room.
   DisposableEffect(scroll) { onDispose { scroll.fit(0f, 0f) } }
-  LaunchedEffect(caret, caretHintsPassed, viewport.width, focused) {
+  LaunchedEffect(caret, caretHintsPassed, file.caretPast, viewport.width, focused) {
     if (readOnly || !focused || viewport.width == 0) return@LaunchedEffect
-    val caretX = caretX(caretRow, caretColumn, caretHintsPassed)
+    val caretX = caretX(caretRow, caretColumn + file.caretPast, caretHintsPassed)
     val textWidth = viewport.width - metrics.gutterWidth
     scroll.x =
       when {
@@ -1736,7 +1751,11 @@ fun EditorView(
     keptColumns.settle(currentFile.carets)
     val target = move.offset.coerceIn(0, currentFile.text.length)
     keptColumns.moved(currentFile.primaryCaret.id, target, move)
-    actions.moveCaret(target, anchor ?: target)
+    lastAction.id = null
+    val placeCarets = actions.placeCarets
+    if (move.past > 0 && placeCarets != null)
+      placeCarets(listOf(CaretPlace(target, anchor ?: target, move.past)))
+    else actions.moveCaret(target, anchor ?: target)
   }
 
   fun moveTo(offset: Int, extend: Boolean) =
@@ -1754,10 +1773,17 @@ fun EditorView(
         val target = to.offset.coerceIn(0, now.text.length)
         val anchor = if (extend) caret.anchor else target
         keptColumns.moved(caret.id, target, to)
-        EditorCaret(caret.id, target, minOf(anchor, target), maxOf(anchor, target))
+        EditorCaret(
+          caret.id,
+          target,
+          minOf(anchor, target),
+          maxOf(anchor, target),
+          to.past,
+          if (extend) caret.anchorPast else to.past,
+        )
       }
     sentMoves.sent(moved)
-    if (moveCarets != null && moved.size > 1) moveCarets(moved)
+    if (moveCarets != null && (moved.size > 1 || now.columnMode)) moveCarets(moved)
     else moved.single().let { actions.moveCaret(it.offset, it.anchor) }
   }
 
@@ -1787,6 +1813,7 @@ fun EditorView(
         character != 0xFFFF &&
         Character.getType(character) != Character.PRIVATE_USE.toInt()
     if (!file.editable || event.isMetaPressed || event.isCtrlPressed || !isText) return false
+    lastAction.id = null
     actions.type(character.toChar())
     return true
   }
@@ -1812,7 +1839,9 @@ fun EditorView(
     val now = currentFile
     copy()
     sentMoves.clear()
-    if (now.otherCarets.isNotEmpty()) return actions.cutAtCarets()
+    val primary = now.primaryCaret
+    if (now.otherCarets.isNotEmpty() || primary.past > 0 || primary.anchorPast > 0)
+      return actions.cutAtCarets()
     val range = copiedRanges(now.text, now.carets).values.single()
     if (range.isEmpty()) return
     actions.moveCaret(range.last + 1, range.first)
@@ -2099,9 +2128,85 @@ fun EditorView(
     return true
   }
 
+  /** The columns of a whole document line, without hints and wraps. */
+  val uncachedMeasurer = rememberTextMeasurer(cacheSize = 0)
+  val lineColumns =
+    remember(metrics.charWidth, uncachedMeasurer, textStyle) {
+      MeasuredColumns(metrics.charWidth, uncachedMeasurer, textStyle)
+    }
+
+  fun linePlaceOf(offset: Int, past: Int = 0): LinePlace =
+    currentLines.placeOf(TextPlace(offset, past), lineColumns)
+
+  /** The carets of the rectangle between [start] and [end]. */
+  fun rectangle(start: LinePlace, end: LinePlace): List<CaretPlace> {
+    val lines = currentLines
+    val columnMode = currentFile.columnMode
+    return blockSelection(start, end, columnMode) { lines.at(it, lineColumns, columnMode) }
+  }
+
+  /** Where the selection of [caret] starts that a rectangle from there goes on with. */
+  fun anchorPlace(caret: EditorCaret) = linePlaceOf(caret.anchor, caret.anchorPast)
+
+  /** What an action does only in column selection mode; false: the same as always. */
+  fun columnModeAction(actionId: String, repeatedClone: Boolean): Boolean {
+    val carets = currentFile.carets
+    // MoveCaretUpOrDownWithSelectionHandler, PageUpWithSelectionAction, PageDownWithSelectionAction
+    fun clone(above: Boolean, times: Int = 1) {
+      sentMoves.clear()
+      actions.cloneCarets(above, times, repeatedClone)
+    }
+    // TextStartWithSelectionAction, TextEndWithSelectionAction.
+    fun selectTo(place: LinePlace) {
+      val from = if (carets.first().id == currentFile.caretId) carets.last() else carets.first()
+      sentMoves.clear()
+      actions.placeCarets?.invoke(rectangle(anchorPlace(from), place))
+    }
+    val pageRows = (viewport.height / metrics.lineHeight).toInt()
+    when (actionId) {
+      "EditorUpWithSelection",
+      "EditorCloneCaretAbove" -> clone(above = true)
+      "EditorDownWithSelection",
+      "EditorCloneCaretBelow" -> clone(above = false)
+      "EditorPageUpWithSelection" -> clone(above = true, pageRows)
+      "EditorPageDownWithSelection" -> clone(above = false, pageRows)
+      "EditorTextStartWithSelection" -> selectTo(LinePlace(0, 0))
+      "EditorTextEndWithSelection" -> selectTo(linePlaceOf(currentFile.text.length))
+      else -> return false
+    }
+    return true
+  }
+
+  /** ← and → with virtual space (`CaretImpl.moveCaretRelatively`); null: as always. */
+  // The hints at the line's end come first.
+  fun virtualSideMove(caret: EditorCaret, right: Boolean, extend: Boolean): CaretMove? {
+    val atLineEnd = currentFile.text.getOrElse(caret.offset) { '\n' } == '\n'
+    val row = currentVisual.visualRowOf(caret.offset)
+    val column = currentVisual.columnOf(row, caret.offset)
+    val hints = currentHints[row]?.stopsAt(column) ?: 0
+    val passed = keptColumns.hintsPassed(caret) ?: currentHints[row]?.passedByDefault(column) ?: 0
+    return when {
+      caret.hasSelection && !extend ->
+        if (right) CaretMove(caret.selectionEnd, past = caret.endPast)
+        else CaretMove(caret.selectionStart, past = caret.startPast)
+      right && atLineEnd && (extend || caret.past > 0 || passed == hints) ->
+        CaretMove(caret.offset, past = caret.past + 1)
+      !right && caret.past > 0 ->
+        CaretMove(
+          caret.offset,
+          past = caret.past - 1,
+          hintsPassed = hints.takeIf { caret.past == 1 && !extend && hints > 0 },
+        )
+      else -> null
+    }
+  }
+
   fun performEditorAction(actionId: String): Boolean {
+    val repeatedClone = lastAction.id in CLONE_CARET_ACTIONS
+    lastAction.id = actionId
+    if (currentFile.columnMode && columnModeAction(actionId, repeatedClone)) return true
     if (
-      currentFile.otherCarets.isNotEmpty() &&
+      (currentFile.otherCarets.isNotEmpty() || currentFile.caretPast != currentFile.anchorPast) &&
         actionId in setOf("EditorEscape", "EditorSwapSelectionBoundaries") &&
         caretAction(actionId)
     )
@@ -2140,21 +2245,39 @@ fun EditorView(
     val row = keptColumns.rowOf(currentFile.primaryCaret, visual)
     val geometry =
       RowGeometry(::caretX, { row, x -> columnAtTextX(row, x).roundToInt() }, ::hintsPassedAt)
+    // Column selection mode has virtual space, so every column can be reached on every line and
+    // none has to be kept.
+    fun aimedX(caret: EditorCaret) =
+      if (!currentFile.columnMode) keptColumns.of(caret, visual, geometry)
+      else {
+        val caretRow = keptColumns.rowOf(caret, visual)
+        val column = visual.columnOf(caretRow, caret.offset) + caret.past
+        caretX(caretRow, column, keptColumns.hintsPassed(caret).takeIf { caret.past == 0 })
+      }
+    fun CaretMove.withVirtualSpace(): CaretMove {
+      if (!currentFile.columnMode || keptX == null || beforeWrap) return this
+      val reachedRow = visual.visualRowOf(offset)
+      val reached = visual.row(reachedRow)
+      if (offset != reached.end) return this
+      val column = columnAtTextX(reachedRow, keptX).roundToInt()
+      return copy(past = maxOf(0, column - reached.length))
+    }
     // With a selection the plain arrow starts at the selection's edge and keeps its column,
     // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33).
     fun upOrDown(upward: Boolean, extend: Boolean) =
       moveEach(extend) {
         verticalArrowTarget(
-          visual,
-          file.text.length,
-          it.offset,
-          if (extend) it.offset else it.selectionStart,
-          if (extend) it.offset else it.selectionEnd,
-          keptColumns.of(it, visual, geometry),
-          upward,
-          keptColumns.isBeforeWrap(it),
-          geometry,
-        )
+            visual,
+            file.text.length,
+            it.offset,
+            if (extend) it.offset else it.selectionStart,
+            if (extend) it.offset else it.selectionEnd,
+            aimedX(it),
+            upward,
+            keptColumns.isBeforeWrap(it),
+            geometry,
+          )
+          .withVirtualSpace()
       }
     // Page Up / Page Down (EditorActionUtil.moveCaretPageUp :811-818, moveCaretPageDown
     // :820-829): a page is whole visible rows, the scroll moves one page and the caret keeps its
@@ -2172,7 +2295,7 @@ fun EditorView(
         moveEach(extend) {
           val from = keptColumns.rowOf(it, visual)
           val to = pageMove(from, visual.rowCount, move.firstVisibleRow, pageRows, down).caretRow
-          rowMove(visual, to, keptColumns.of(it, visual, geometry), geometry)
+          rowMove(visual, to, aimedX(it), geometry).withVirtualSpace()
         }
       }
     }
@@ -2257,6 +2380,10 @@ fun EditorView(
     // arrow goes to its edge.
     fun leftOrRight(right: Boolean, extend: Boolean = false) =
       moveEach(extend) {
+        if (currentFile.columnMode)
+          virtualSideMove(it, right, extend)?.let { move ->
+            return@moveEach move
+          }
         val edge =
           if (extend) null
           else leftRightTarget(it.offset, it.selectionStart, it.selectionEnd, right)
@@ -2346,6 +2473,10 @@ fun EditorView(
       "SelectNextOccurrence",
       "UnselectPreviousOccurrence",
       "SelectAllOccurrences" -> return caretAction(actionId)
+      "EditorToggleColumnMode" -> {
+        sentMoves.clear()
+        (actions.toggleColumnMode ?: return false)(lineColumns)
+      }
       "EditorTextStart" -> moveTo(0, false)
       "EditorTextStartWithSelection" -> moveTo(0, true)
       "EditorTextEnd" -> moveTo(file.text.length, false)
@@ -2718,16 +2849,6 @@ fun EditorView(
 
   fun offsetAt(position: Offset): Int = placeAt(position).offset
 
-  /** The columns of a whole document line, without hints and wraps. */
-  fun lineColumns(line: Int): RowColumns =
-    RowColumns.of(currentLines.text(line), metrics.charWidth, measurer, textStyle)
-
-  fun linePlaceOf(offset: Int): LinePlace {
-    val line = currentLines.lineOf(offset)
-    val x = lineColumns(line).x(offset - currentLines.starts[line])
-    return LinePlace(line, (x / metrics.charWidth).roundToInt())
-  }
-
   /**
    * The line and column under [position], also past the line's end (`EditorImpl.getTargetPosition`
    * without `trimToLineWidth`).
@@ -2742,13 +2863,24 @@ fun EditorView(
     return place.copy(column = place.column + maxOf(0, past))
   }
 
-  /** The carets of the rectangle between [start] and [end]. */
-  fun rectangle(start: LinePlace, end: LinePlace): List<CaretPlace> {
-    val lines = currentLines
-    return blockSelection(start, end) { line, column ->
-      val inLine = lineColumns(line).at(column * metrics.charWidth).roundToInt()
-      minOf(lines.starts[line] + inLine, lines.end(line))
-    }
+  /** [placeAt] for a click, which in column selection mode can be behind the line's end. */
+  fun clickedPlaceAt(position: Offset): CaretMove {
+    val place = placeAt(position)
+    if (!currentFile.columnMode) return place
+    return place.copy(past = linePlaceAt(position).column - linePlaceOf(place.offset).column)
+  }
+
+  /**
+   * A click with Shift extends the selection; in column selection mode the rectangle
+   * (`EditorImpl.processMousePressed`, its `oldBlockStart`).
+   */
+  fun extendTo(position: Offset) {
+    val placeCarets = actions.placeCarets
+    if (currentFile.columnMode && placeCarets != null) {
+      sentMoves.clear()
+      lastAction.id = null
+      placeCarets(rectangle(anchorPlace(currentFile.carets.first()), linePlaceAt(position)))
+    } else moveTo(placeAt(position), selectionAnchor())
   }
 
   /**
@@ -2789,7 +2921,7 @@ fun EditorView(
         placeCarets != null
     ) {
       sentMoves.clear()
-      placeCarets(rectangle(linePlaceOf(currentFile.carets.first().anchor), linePlaceAt(position)))
+      placeCarets(rectangle(anchorPlace(currentFile.carets.first()), linePlaceAt(position)))
       focusRequester.requestFocus()
       return true
     }
@@ -2802,8 +2934,9 @@ fun EditorView(
   /**
    * The drags of the keymap that make several carets (`EditorImpl.processMouseDragged`, its
    * multiCaretSelection): a rectangle, one more rectangle beside the carets there are, or one more
-   * caret with its selection. The result is called for each move with the keys held then, which can
-   * change during the drag; false when they are for none of these.
+   * caret with its selection. In column selection mode every drag selects a rectangle, except the
+   * one after a press that added a caret. The result is called for each move with the keys held
+   * then, which can change during the drag; false when they are for none of these.
    */
   fun caretsDrag(down: Offset): (position: Offset, modifiers: Int) -> Boolean {
     val placeCarets = actions.placeCarets
@@ -2814,22 +2947,29 @@ fun EditorView(
     fun idsWith(modifiers: Int) = KeymapShortcuts.mouseActionIds(MouseStroke(button, modifiers, 1))
     fun adds(ids: Collection<String>) =
       "EditorAddOrRemoveCaret" in ids || "EditorAddRectangularSelectionOnMouseDrag" in ids
-    val pressed = linePlaceAt(down)
     val pressedOffset = offsetAt(down)
+    val pressModifiers = checkNotNull(mousePresses.stroke).modifiers
     val before =
-      if (adds(idsWith(checkNotNull(mousePresses.stroke).modifiers)))
-        currentFile.carets.map { CaretPlace(it.offset, it.anchor) }
+      if (adds(idsWith(pressModifiers)))
+        currentFile.carets.map { CaretPlace(it.offset, it.anchor, it.past, it.anchorPast) }
       else emptyList()
-    var last = pressed
+    val columnMode = currentFile.columnMode && button != RIGHT_BUTTON && before.isEmpty()
+    val clicked = linePlaceAt(down)
+    val pressed =
+      if (columnMode && pressModifiers == KeyStrokeText.SHIFT)
+        anchorPlace(currentFile.carets.first())
+      else clicked
+    var last = clicked
     return { position, modifiers ->
       val ids = idsWith(modifiers)
-      val replaces = "EditorCreateRectangularSelectionOnMouseDrag" in ids
+      val replaces = columnMode || "EditorCreateRectangularSelectionOnMouseDrag" in ids
       val target = linePlaceAt(position)
       // A drag after the press on a caret, which takes that one away, is ignored.
       val ignored = !replaces && before.any { it.offset == pressedOffset }
       if ((replaces || adds(ids)) && !ignored && target != last) {
-        if (last == pressed) focusRequester.requestFocus()
+        if (last == clicked) focusRequester.requestFocus()
         sentMoves.clear()
+        lastAction.id = null
         placeCarets(
           before +
             if (replaces || "EditorAddRectangularSelectionOnMouseDrag" in ids)
@@ -2890,6 +3030,15 @@ fun EditorView(
   // IntelliJ's editor context menu (EditorPopupMenu), what Ideate can do enabled, the rest greyed
   // out (docs/intellij-look.md, section 13). Shortcuts are the active keymap's.
   fun keymapShortcut(actionId: String) = ActionMenus.shortcutText(actionId)
+
+  fun columnModeItem() =
+    MenuItem(
+      IdeateBundle.message("editor.menu.column.selection"),
+      keymapShortcut("EditorToggleColumnMode"),
+      checked = currentFile.columnMode,
+    ) {
+      performEditorAction("EditorToggleColumnMode")
+    }
 
   fun menu(): List<MenuEntry> {
     val current = currentFile
@@ -2965,11 +3114,7 @@ fun EditorView(
         iconPath = "expui/general/paste.svg",
         onClick = ::paste,
       ),
-      MenuItem(
-        IdeateBundle.message("editor.menu.column.selection"),
-        keymapShortcut("EditorToggleColumnMode"),
-        enabled = false,
-      ),
+      columnModeItem(),
       MenuSeparator,
       MenuItem(
         IdeateBundle.message("editor.menu.find.usages"),
@@ -3022,12 +3167,24 @@ fun EditorView(
           "\$Paste",
           "EditorPaste" -> entry.copy(enabled = currentFile.editable, onClick = ::paste)
           "EditorPasteSimple" -> entry.copy(enabled = currentFile.editable, onClick = ::pasteSimple)
+          // The main menu's row for it ([MainMenuClientItems]).
+          null -> if (entry.label == columnModeItem().label) columnModeItem() else entry
           else -> entry
         }
       is SubMenu -> entry.copy(entries = withLocalClipboard(entry.entries))
       MenuSeparator,
       is MenuHeading -> entry
     }
+  }
+
+  /**
+   * The backend leaves Column Selection Mode out, as `ToggleColumnModeAction` is a frontend action.
+   * `EditorPopupMenu` has it below Copy / Paste Special.
+   */
+  fun withColumnMode(entries: List<MenuEntry>): List<MenuEntry> {
+    val above = entries.indexOfFirst { it is SubMenu && it.id == "Copy.Paste.Special" }
+    return if (above < 0) entries
+    else entries.take(above + 1) + columnModeItem() + entries.drop(above + 1)
   }
 
   val currentLocalClipboard by rememberUpdatedState(::withLocalClipboard)
@@ -3111,7 +3268,8 @@ fun EditorView(
     Box(Modifier.weight(1f)) {
       ContextMenuArea(
         entries = {
-          if (backendMenu == null) menu() else backendMenu()?.let(::withLocalClipboard)
+          if (backendMenu == null) menu()
+          else backendMenu()?.let(::withLocalClipboard)?.let(::withColumnMode)
         },
         modifier =
           Modifier.fillMaxSize()
@@ -3160,11 +3318,12 @@ fun EditorView(
                 gutterMenuAnchor = position
               }
               GutterIcons.RightClick.EDITOR_MENU -> {
-                val offset = offsetAt(position)
+                val place = clickedPlaceAt(position)
+                val offset = place.offset
                 val current = currentFile
                 val start = minOf(current.selectionStart, current.selectionEnd)
                 val end = maxOf(current.selectionStart, current.selectionEnd)
-                if (start == end || offset !in start..end) moveTo(offset, extend = false)
+                if (start == end || offset !in start..end) moveTo(place, anchor = null)
                 // The backend opens a declarative hint's own menu as a popup.
                 val placed = hintAt(position)?.first
                 if (placed?.hint?.kind == InlineHint.Kind.DECLARATIVE)
@@ -3515,7 +3674,7 @@ fun EditorView(
                     if (clickHint(position)) {
                       // The press moves the caret first (EditorImpl), then the hint gets its click.
                       focusRequester.requestFocus()
-                      moveTo(placeAt(position), anchor = null)
+                      moveTo(clickedPlaceAt(position), anchor = null)
                       return@detectTapGestures
                     }
                     if (runMouseShortcut(position)) return@detectTapGestures
@@ -3604,7 +3763,8 @@ fun EditorView(
                       return@detectTapGestures
                     }
                     // Shift alone extends the selection (EditorImpl.processMousePressed).
-                    moveTo(placeAt(position), if (shiftPress) selectionAnchor() else null)
+                    if (shiftPress) extendTo(position)
+                    else moveTo(clickedPlaceAt(position), anchor = null)
                     textLinkAt(position)?.let { actions.followLink?.invoke(it.id) }
                   },
                 )
@@ -3701,7 +3861,7 @@ fun EditorView(
               remember(carets, visual, lines, row) {
                 carets
                   .filter {
-                    it.selectionStart < it.selectionEnd &&
+                    it.hasSelection &&
                       it.selectionStart <= visualRow.end &&
                       it.selectionEnd >= visualRow.start
                   }
@@ -3859,7 +4019,7 @@ fun EditorView(
               isCaretLine = caretInRows && caretLine in visualRow.firstLine..visualRow.lastLine,
               caretColumns =
                 if (!readOnly && focused && !focusInChild && caretOn)
-                  caretsByRow[row]?.map { visualRow.columnOf(it.offset) }.orEmpty()
+                  caretsByRow[row]?.map { visualRow.columnOf(it.offset) + it.past }.orEmpty()
                 else emptyList(),
               hintsPassed =
                 if (row !in hintsByRow) emptyMap()
@@ -4422,6 +4582,13 @@ private fun HintCloser(
   LaunchedEffect(shownFor) { if (shownFor != first) closeNow() }
 }
 
+/** `EditorLastActionTracker`: the action before, null after typing or a mouse press. */
+private class LastAction {
+  var id: String? = null
+}
+
+private const val RIGHT_BUTTON = 3
+
 /** The edits [EditSession] has only for one caret. */
 private val ONE_CARET_ACTIONS =
   setOf("EditorDuplicate", "EditorDeleteLine", "EditorStartNewLine", "EditorSplitLine")
@@ -4807,7 +4974,9 @@ private fun EditorLine(
         layout.getHorizontalPosition(
           column.coerceIn(0, lineText.length),
           usePrimaryDirection = true,
-        )
+        ) +
+        // A caret or a selection behind the line's end, in column selection mode.
+        (column - lineText.length).coerceAtLeast(0) * metrics.charWidth
     // A range runs from x(first column) to endX(column after its last): the hints at its edges
     // are outside it.
     fun x(column: Int) = plainX(column) + hints.textShift(column)
@@ -4857,14 +5026,14 @@ private fun EditorLine(
           // To the caret's place, so a hint between the caret and the selected text is in it.
           val to =
             if (caret.selectionEnd > rowEnd) size.width + scrollX
-            else caretX(column(caret.selectionEnd))
+            else caretX(column(caret.selectionEnd) + caret.endPast)
           // One that comes over a soft wrap covers the wrapped row's indent too.
           val left =
             if (
               wrapIndent > 0f && caret.selectionStart < lineStart && caret.selectionEnd > lineStart
             )
               metrics.gutterWidth + scrollX
-            else caretX(column(maxOf(caret.selectionStart, lineStart)))
+            else caretX(column(maxOf(caret.selectionStart, lineStart)) + caret.startPast)
           scheme.color("SELECTION_BACKGROUND")?.let {
             drawRect(Color(it), Offset(left, 0f), Size(to - left, size.height))
           }

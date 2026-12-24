@@ -15,13 +15,15 @@ import kotlin.math.roundToInt
  * is too short for it (px, see [RowGeometry]); null for the place the caret then stands at. With
  * [beforeWrap] the caret stands at the end of the row that a soft wrap at [offset] ends, else at
  * the start of the next one. [hintsPassed]: how many of the inline hints at [offset] it stands
- * behind; null for the place its offset alone gives.
+ * behind; null for the place its offset alone gives. In column selection mode it can stand [past]
+ * columns behind the end of the line.
  */
 internal data class CaretMove(
   val offset: Int,
   val keptX: Float? = null,
   val beforeWrap: Boolean = false,
   val hintsPassed: Int? = null,
+  val past: Int = 0,
 )
 
 /**

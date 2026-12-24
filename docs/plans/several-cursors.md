@@ -167,3 +167,45 @@ The keys count at every move (`EditorImpl.processMouseDragged`): ⌥ pressed dur
 **Column Selection Mode, traced for the second part**: every line gets a caret. In a line that ends before the rectangle, JetBrains Client sends the caret as the line's end with the missing columns in `virtualDelta` (line of 2, column 20: offset 97, `virtualDelta` 18) and its selection as empty at the line's end, `virtualDelta` 0. The backend leaves both as they are. The selection behind the line's end is only painted by the client. The status bar shows "Column".
 
 Not done yet: Column Selection Mode, painting behind a line's end, pasting lines over a rectangle, the message above 1000 carets (`#622`).
+
+## Addendum (2026-12-24, 13:21 IST): Column Selection Mode (issue `#610`, second part)
+
+**The rule behind it all**: the mode turns virtual space on (`EditorSettingsState.myIsVirtualSpace`), so a caret can stand behind a line's end. Everything below follows from that.
+
+| Action | In the mode |
+|---|---|
+| Click | the caret goes to the clicked column, also behind the line's end |
+| Drag, ⇧-click | a rectangle, with a caret on every line, also on lines that end before it |
+| → at a line's end, ← behind it | one column on, one column back |
+| ↑ ↓ | keep the column, however short the line |
+| ⇧↑ ⇧↓, ⇧Page Up and Down | one caret more above or below, or one less when the direction changes (`CloneCaretActionHandler`) |
+| A letter, Paste | spaces fill the line up to the caret first |
+| Backspace behind the line's end | only the caret moves |
+| Delete at or behind the line's end | nothing with several carets; the only caret brings the next line to where it stands |
+| Paste of several lines at one caret | one line below the other |
+| Copy | spaces for the part behind the line's end |
+| Turned on, with a selection | the selection becomes a rectangle |
+| Turned off | one caret; everything between the first and the last selection's outer ends is selected |
+
+**Why Ideate doesn't send the keys (D59)**, traced in JetBrains Client with lines of 40, 12, 40, 2 ("ab") and 40 characters and columns 8 to 21 selected. The first Backspace is right on both sides. With the second one the client moves the caret behind "ab" one column left, and the backend deletes the "b". With Delete the client leaves the carets at the lines' ends alone, and the backend joins the lines: five became three. A typed letter: expected to be the same, not traced.
+
+**In Ideate**: `EditorCaret.past` is what goes out as `virtualDelta`. `anchorPast`, the selection's other end, stays here, as the protocol has no place for it that the client uses. So after Undo a line that ends before the rectangle has its caret back, but not the painted selection. The view gives the session the columns as it draws them (`LineColumns`), because ⇧↓ and Paste need them for lines that aren't on the screen.
+
+**The menu item**: the backend leaves it out of `EditorPopupMenu`, since `ToggleColumnModeAction` is a frontend action. Ideate puts it below Copy / Paste Special, and the Edit menu's greyed row works now.
+
+**Checked against the backend**: those five lines, Backspace twice, Delete, `x`: "ab", five spaces, `x`. The saved file was the same as Ideate's text, also after Undo (the letter first, then the deletions together) and Redo. ⇧↓ twice from line 4 to the empty line 6, `yz`; and the mode off: the same. Copy, Cut and Paste are only tested, because trying them would use the Mac's own clipboard.
+
+**Speed (issue `#653`)**, 20 letters at once in the mode:
+
+| Carets | In Ideate, each letter | The backend's last answer |
+|---|---|---|
+| 81 | 80 ms for the first three, then about 15 ms | after 5.9 s |
+| 321 | about 5 ms, the slowest 78 ms; all in the editor after 0.3 s | after 8.2 s |
+
+The answers take about 0.3 s each, but the screen doesn't wait for them.
+
+**Left to the backend in the mode**: Enter, Tab, Delete to Word Start and End, and other actions that change the text. On an empty line IntelliJ fills with the code style's indent, Ideate with spaces. The status bar's "Column" isn't there.
+
+Addendum, 2026-12-24 13:31 IST: with the hints of issue 612 on main, a hint at a line's end is
+a stop of its own in column selection mode too: Right first passes it, then goes on behind the
+text; Left comes back the same way.

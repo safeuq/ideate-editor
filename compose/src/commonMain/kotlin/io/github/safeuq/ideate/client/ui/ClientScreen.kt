@@ -2071,6 +2071,8 @@ private fun EditorIsland(
             cutAtCarets = session::cut,
             selectRanges = session::selectRanges,
             placeCarets = session::placeCarets,
+            toggleColumnMode = session::toggleColumnMode,
+            cloneCarets = session::cloneCarets,
             hintClicked = session::hintClicked,
             codeVisionClicked = session::codeVisionClicked,
             hintTooltip = session::hintTooltip,

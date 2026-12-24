@@ -7,7 +7,7 @@ package io.github.safeuq.ideate.client.session
  */
 internal fun copiedRanges(text: String, carets: List<EditorCaret>): Map<EditorCaret, IntRange> {
   val sorted = carets.sortedBy { it.offset }
-  if (sorted.any { it.selectionStart < it.selectionEnd })
+  if (sorted.any { it.hasSelection })
     return sorted.associateWith { it.selectionStart until it.selectionEnd }
   return sorted
     .associateWith {
@@ -22,13 +22,15 @@ internal fun copiedRanges(text: String, carets: List<EditorCaret>): Map<EditorCa
 
 /**
  * The text Copy and Cut put on the clipboard: the parts with a line break between them; a copied
- * line always ends with one (`EditorCopyPasteHelperImpl.getSelectedTextForClipboard`).
+ * line always ends with one (`EditorCopyPasteHelperImpl.getSelectedTextForClipboard`). A selection
+ * that goes on behind the line's end has spaces there (`CaretImpl.getSelectedText`).
  */
 internal fun copiedText(text: String, carets: List<EditorCaret>): String {
-  val lines = carets.none { it.selectionStart < it.selectionEnd }
-  return copiedRanges(text, carets).values.joinToString("\n") {
-    val part = text.substring(it.first, it.last + 1)
-    if (lines && !part.endsWith("\n")) part + "\n" else part
+  val lines = carets.none { it.hasSelection }
+  return copiedRanges(text, carets).entries.joinToString("\n") { (caret, range) ->
+    val part = text.substring(range.first, range.last + 1)
+    if (lines && !part.endsWith("\n")) part + "\n"
+    else part + " ".repeat(caret.endPast - caret.startPast)
   }
 }
 

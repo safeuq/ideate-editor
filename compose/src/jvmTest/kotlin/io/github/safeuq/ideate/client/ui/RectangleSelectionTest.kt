@@ -21,6 +21,7 @@ import io.github.safeuq.ideate.client.session.CaretPlace
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.LinePlace
+import io.github.safeuq.ideate.client.session.TextPlace
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.blockSelection
 import io.github.safeuq.ideate.client.testing.showUi
@@ -228,14 +229,14 @@ class RectangleSelectionTest {
   @Test
   fun `a rectangle without a width`() {
     val ends = listOf(9, 12, 22)
-    fun offsetAt(line: Int, column: Int) = minOf(ends[line], line * 10 + column)
+    fun at(place: LinePlace) = TextPlace(minOf(ends[place.line], place.line * 10 + place.column))
     assertEquals(
       listOf(CaretPlace(5), CaretPlace(12), CaretPlace(22)),
-      blockSelection(LinePlace(0, 5), LinePlace(2, 5), ::offsetAt),
+      blockSelection(LinePlace(0, 5), LinePlace(2, 5), at = ::at),
     )
     assertEquals(
       listOf(CaretPlace(6, 5)),
-      blockSelection(LinePlace(2, 5), LinePlace(0, 6), ::offsetAt),
+      blockSelection(LinePlace(2, 5), LinePlace(0, 6), at = ::at),
     )
   }
 

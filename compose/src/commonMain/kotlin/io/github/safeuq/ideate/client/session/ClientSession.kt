@@ -1848,7 +1848,9 @@ class ClientSession(
     // While the completion popup is open, identifier letters narrow it down.
     if (completion?.typed(session, character) != true) {
       session.type(character)
-      completionPath()?.let { path -> completion?.afterTyped(path, session, character) }
+      // The backend doesn't know of a letter as typed there, so it has no list for it (D59).
+      if (!session.editsColumns)
+        completionPath()?.let { path -> completion?.afterTyped(path, session, character) }
     }
   }
 
@@ -1948,6 +1950,18 @@ class ClientSession(
   fun placeCarets(places: List<CaretPlace>) = onRd {
     completion?.cancel()
     selectedEditSession()?.placeCarets(places)
+  }
+
+  /** Column selection mode on or off in the selected file ([EditSession.toggleColumnMode]). */
+  fun toggleColumnMode(columns: LineColumns) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.toggleColumnMode(columns)
+  }
+
+  /** More carets above or below, or fewer ([EditSession.cloneCarets]). */
+  fun cloneCarets(above: Boolean, times: Int, repeated: Boolean) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.cloneCarets(above, times, repeated)
   }
 
   /** Cut at several carets ([EditSession.cut]); the copy came before. */
@@ -7094,6 +7108,9 @@ class ClientSession(
         selectionStart = session?.selectionStart ?: 0,
         selectionEnd = session?.selectionEnd ?: 0,
         caretId = session?.primary?.id ?: FIRST_CARET,
+        caretPast = session?.primary?.past ?: 0,
+        anchorPast = session?.primary?.anchorPast ?: 0,
+        columnMode = session?.columnMode == true,
         otherCarets = session?.run { carets - primary }.orEmpty(),
         editable = session != null,
         daemon = daemonStates[documentId] ?: DaemonStatus(),

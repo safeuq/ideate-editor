@@ -326,6 +326,20 @@ class EditSession(
 
   private val caretActions = CaretActions()
 
+  /** Column selection mode (`EditorEx.isColumnMode`), on this side only. */
+  var columnMode = false
+    private set
+
+  /** The columns as this file's editor draws them, from when [columnMode] was turned on. */
+  private var lineColumns: LineColumns? = null
+
+  /**
+   * Whether typing, Backspace, Delete and Paste go to the backend as finished changes (D59). It
+   * knows neither [columnMode] nor carets behind a line's end, and would delete other text.
+   */
+  val editsColumns
+    get() = columnMode && (carets.size > 1 || carets.any { it.past > 0 || it.anchorPast > 0 })
+
   /** The newest caret, which the view follows (`CaretModel.getPrimaryCaret`). */
   private var primaryCaret = FIRST_CARET
 
@@ -473,6 +487,12 @@ class EditSession(
 
   fun type(character: Char) =
     perform(atEveryCaret = true) {
+      if (editsColumns) {
+        val group = identity.fileId?.let(::RdDocGroupId)
+        return@perform editColumns("#", "#Typing", group, group) {
+          replaceInColumns(it, character.toString())
+        }
+      }
       val typed =
         edit(
           "#",
@@ -506,7 +526,13 @@ class EditSession(
   fun paste(text: String, actionId: String = "EditorPaste") =
     perform(atEveryCaret = true) {
       if (text.isEmpty()) return@perform
+      if (columnMode && carets.size == 1) addCaretsToPaste(text)
       val parts = pastedParts(text, carets.size).iterator()
+      if (editsColumns)
+        return@perform editColumns("Paste", "Paste", null, null) { caret ->
+          val part = parts.next()
+          if (part.isEmpty() && !caret.hasSelection) null else replaceInColumns(caret, part)
+        }
       editorAction(actionId, "Paste", "Paste", null) { caret ->
         val part = parts.next()
         if (part.isEmpty() && caret.selectionStart == caret.selectionEnd) null
@@ -524,19 +550,19 @@ class EditSession(
         copiedRanges(text, carets).entries.associate { (caret, range) ->
           caret.id to range.last + 1 - range.first
         }
-      val lines = carets.none { it.selectionStart < it.selectionEnd }
+      val lines = carets.none { it.hasSelection }
       val edited =
         edit(
           "#Cut",
           "#Cut",
           null,
           null,
-          at = { caret ->
-            val start =
-              if (lines) text.lastIndexOf('\n', caret.offset - 1) + 1 else caret.selectionStart
-            val length = ranges[caret.id] ?: 0
-            if (length == 0) null else CaretEdit(start, text.substring(start, start + length), "")
-          },
+          at = at@{ caret ->
+              if (!lines) return@at if (caret.hasSelection) deleteSelection(caret) else null
+              val start = text.lastIndexOf('\n', caret.offset - 1) + 1
+              val length = ranges[caret.id] ?: 0
+              if (length == 0) null else CaretEdit(start, text.substring(start, start + length), "")
+            },
         ) { patch ->
           RdApplyPatchRequest(patch)
         }
@@ -545,11 +571,25 @@ class EditSession(
 
   fun backspace() =
     perform(atEveryCaret = true) {
+      if (editsColumns)
+        return@perform editColumns(
+          "#Backspace",
+          "#Backspace",
+          null,
+          RdDelGroupId(),
+          ::backspaceInColumns,
+        )
       deleteAtCarets("EditorBackSpace", "#Backspace") { caret -> maxOf(0, caret - 1) to caret }
     }
 
   fun delete() =
     perform(atEveryCaret = true) {
+      if (editsColumns) {
+        val several = carets.size > 1
+        return@perform editColumns("#Delete", "#Delete", null, RdDelGroupId()) {
+          deleteInColumns(it, several)
+        }
+      }
       deleteAtCarets("EditorDelete", "#Delete") { caret -> caret to minOf(text.length, caret + 1) }
     }
 
@@ -665,8 +705,8 @@ class EditSession(
     val target = offset.coerceIn(0, text.length)
     val from = minOf(anchor.coerceIn(0, text.length), target)
     val to = maxOf(anchor.coerceIn(0, text.length), target)
-    if (target == caret && from == selectionStart && to == selectionEnd) return@perform
-    sendCaretChange(listOf(EditorCaret(primary.id, target, from, to)))
+    val moved = EditorCaret(primary.id, target, from, to)
+    if (moved != primary) sendCaretChange(listOf(moved))
   }
 
   /**
@@ -712,6 +752,107 @@ class EditSession(
         caretActions.placing(places, carets, newestNumber).map { it.within(text.length) },
       )
     }
+
+  /**
+   * Turns [columnMode] on or off (`ToggleColumnModeAction.setSelected`). On: the oldest caret
+   * stays, and its selection becomes a rectangle. Off: everything from the first caret's selection
+   * to the last one's becomes one selection of the oldest caret.
+   */
+  fun toggleColumnMode(columns: LineColumns) {
+    val on = !columnMode
+    columnMode = on
+    lineColumns = columns
+    perform(atEveryCaret = true) {
+      val oldest = carets.minBy { it.id.number }
+      if (!on) setCarets(listOf(oldest.selectingFrom(carets)))
+      else if (oldest.hasSelection) {
+        val lines = DocumentLines.of(text)
+        val places =
+          blockSelection(
+            lines.placeOf(TextPlace(oldest.anchor), columns),
+            lines.placeOf(TextPlace(oldest.offset), columns),
+            columnMode = true,
+          ) {
+            lines.at(it, columns, virtualSpace = true)
+          }
+        setCarets(caretActions.placing(places, listOf(oldest), newestNumber))
+      } else setCarets(listOf(oldest))
+    }
+    report(emptyList())
+  }
+
+  /** What turning the mode off selects, of [all] carets. */
+  private fun EditorCaret.selectingFrom(all: List<EditorCaret>): EditorCaret {
+    val (from, to) =
+      if (all.first().id == primary.id) all.last() to all.first() else all.first() to all.last()
+    val end = if (to.selectionStart == to.anchor) to.selectionEnd else to.selectionStart
+    return EditorCaret(id, offset, minOf(from.anchor, end), maxOf(from.anchor, end))
+  }
+
+  /** ⇧↑, ⇧↓ and with [times] ⇧Page Up and Down in [columnMode] ([CaretActions.cloning]). */
+  fun cloneCarets(above: Boolean, times: Int, repeated: Boolean) =
+    perform(atEveryCaret = true) {
+      val lines = DocumentLines.of(text)
+      var cloned = carets
+      repeat(times) {
+        cloned =
+          caretActions.cloning(
+            above,
+            repeated || it > 0,
+            cloned,
+            maxOf(newestNumber, cloned.maxOf { caret -> caret.id.number }),
+          ) { caret, id ->
+            clone(caret, id, if (above) -1 else 1, lines)
+          }
+      }
+      setCarets(cloned)
+    }
+
+  /**
+   * [caret] on the line [lineShift] further, at the same columns (`CaretImpl.clone` with virtual
+   * space); null outside the text.
+   */
+  private fun clone(
+    caret: EditorCaret,
+    id: RdCaretId,
+    lineShift: Int,
+    lines: DocumentLines,
+  ): EditorCaret? {
+    val columns = checkNotNull(lineColumns) { "Column selection mode without its columns" }
+    fun shifted(place: TextPlace) =
+      lines
+        .placeOf(place, columns)
+        .let { it.copy(line = it.line + lineShift) }
+        .takeIf { it.line in 0 until lines.count }
+        ?.let { lines.at(it, columns, virtualSpace = true) }
+    val to = shifted(TextPlace(caret.offset, caret.past)) ?: return null
+    val anchor = shifted(TextPlace(caret.anchor, caret.anchorPast)) ?: return null
+    return EditorCaret(
+      id,
+      to.offset,
+      minOf(to.offset, anchor.offset),
+      maxOf(to.offset, anchor.offset),
+      to.past,
+      anchor.past,
+    )
+  }
+
+  /**
+   * One caret and several lines to paste: a caret on the next lines for each
+   * (`EditorCopyPasteHelperImpl.pasteTransferable`), where the caret's selection starts.
+   */
+  private fun addCaretsToPaste(pasted: String) {
+    val count = pasted.removeSuffix("\n").count { it == '\n' } + 1
+    if (count == 1 || count > MAX_CARETS) return
+    val lines = DocumentLines.of(text)
+    val only = carets.single()
+    val start = EditorCaret(only.id, only.selectionStart, past = only.startPast)
+    val added =
+      (1 until count).mapNotNull {
+        clone(start, RdCaretId(true, newestNumber + it), it, lines)
+      }
+    if (added.isNotEmpty()) setCarets(listOf(only) + added)
+  }
 
   private fun setCarets(changed: List<EditorCaret>, newPrimary: EditorCaret? = null) {
     val (after, kept) = mergedCarets(changed, (newPrimary ?: changed.maxBy { it.id.number }).id)
@@ -1072,14 +1213,85 @@ class EditSession(
 
   /**
    * What an action does at one caret: [removed] at [offset] becomes [inserted], and the caret goes
-   * to [caretAfter].
+   * to [caretAfter], [pastAfter] columns behind that line's end. [movesOnly]: the text stays.
    */
   private class CaretEdit(
     val offset: Int,
     val removed: String,
     val inserted: String,
     val caretAfter: Int = offset + inserted.length,
+    val pastAfter: Int = 0,
+    val movesOnly: Boolean = false,
   )
+
+  /**
+   * An edit in column selection mode, worked out here with IntelliJ's rules for it and sent as
+   * [replace] is: finished, with the empty command after it that asks for its check.
+   */
+  private fun editColumns(
+    startName: String,
+    finishName: String,
+    startGroup: RdCmdGroupId?,
+    finishGroup: RdCmdGroupId?,
+    at: (EditorCaret) -> CaretEdit?,
+  ) {
+    if (edit(startName, finishName, startGroup, finishGroup, at = at) { RdApplyPatchRequest(it) })
+      sendTransparentMarker(checksEdit = true)
+  }
+
+  /**
+   * `EditorModificationUtilEx.deleteSelectedText`: the caret goes to the selection's start, which
+   * in column selection mode can be behind the line's end.
+   */
+  private fun deleteSelection(caret: EditorCaret) =
+    CaretEdit(
+      caret.selectionStart,
+      text.substring(caret.selectionStart, caret.selectionEnd),
+      "",
+      pastAfter = caret.startPast,
+      movesOnly = caret.selectionStart == caret.selectionEnd,
+    )
+
+  /**
+   * `EditorModificationUtilEx.insertStringAtCaret` after the selection is gone: spaces fill the
+   * line up to a caret behind its end (`calcStringToFillVirtualSpace`).
+   *
+   * shortcut: on an empty line IntelliJ takes the line's proper indent first, which can be a tab;
+   * needs the code style here.
+   */
+  private fun replaceInColumns(caret: EditorCaret, inserted: String): CaretEdit =
+    if (inserted.isEmpty()) deleteSelection(caret)
+    else replaceSelection(caret, " ".repeat(caret.startPast) + inserted)
+
+  /** `BackspaceAction.doBackSpaceAtCaret`: behind the line's end only the caret moves. */
+  private fun backspaceInColumns(caret: EditorCaret): CaretEdit? {
+    val offset = caret.offset
+    if (caret.hasSelection) return deleteSelection(caret)
+    if (caret.past > 0)
+      return CaretEdit(offset, "", "", pastAfter = caret.past - 1, movesOnly = true)
+    if (offset == 0) return null
+    val start = Character.offsetByCodePoints(text, offset, -1)
+    return CaretEdit(start, text.substring(start, offset), "")
+  }
+
+  /**
+   * `DeleteInColumnModeHandler`: with [several] carets, one at or behind its line's end does
+   * nothing. The only caret takes the next line up to where it stands
+   * (`DeleteAction.deleteCharAtCaret`).
+   */
+  private fun deleteInColumns(caret: EditorCaret, several: Boolean): CaretEdit? {
+    val offset = caret.offset
+    if (caret.hasSelection) return deleteSelection(caret)
+    val atLineEnd = offset == text.length || text[offset] == '\n'
+    if (offset == text.length || several && atLineEnd) return null
+    if (!atLineEnd) {
+      val end = Character.offsetByCodePoints(text, offset, 1)
+      return CaretEdit(offset, text.substring(offset, end), "")
+    }
+    val nextIsEmpty = offset + 1 == text.length || text[offset + 1] == '\n'
+    if (nextIsEmpty) return CaretEdit(offset, "\n", "", pastAfter = caret.past)
+    return CaretEdit(offset, "\n", " ".repeat(caret.past))
+  }
 
   private fun replaceSelection(caret: EditorCaret, inserted: String) =
     CaretEdit(
@@ -1188,6 +1400,10 @@ class EditSession(
     val moved = carets.toMutableList()
     for (index in moved.indices) {
       val change = at(moved[index]) ?: continue
+      if (change.movesOnly) {
+        moved[index] = EditorCaret(moved[index].id, change.caretAfter, past = change.pastAfter)
+        continue
+      }
       if (textEdits.isEmpty() && !isWritable()) {
         refused()
         return false
@@ -1196,9 +1412,13 @@ class EditSession(
       val textEdit = TextEdit(change.offset, change.removed.length, change.inserted.length)
       textEdits += textEdit
       for (other in moved.indices) moved[other] = moved[other].movedBy(textEdit)
-      moved[index] = EditorCaret(moved[index].id, change.caretAfter)
+      moved[index] = EditorCaret(moved[index].id, change.caretAfter, past = change.pastAfter)
     }
-    if (textEdits.isEmpty()) return false
+    if (textEdits.isEmpty()) {
+      val (after, kept) = mergedCarets(moved, primary.id)
+      if (after != carets) sendCaretChange(after, kept)
+      return false
+    }
     val newVersion = documentVersion
     takeCarets(moved)
     editorVersion =
@@ -1502,7 +1722,11 @@ class EditSession(
               else -> null
             }
           if (state != null && state.carets.isNotEmpty()) {
-            carets = state.carets.map(::EditorCaret)
+            // Undo can bring back a caret behind a line's end; only the mode has places there.
+            carets =
+              state.carets.map(::EditorCaret).map {
+                if (columnMode) it else it.copy(past = 0, anchorPast = 0)
+              }
             primaryCaret = state.primaryCaretId
           }
           // One step per caret item, as both sides count (docs/edit-protocol-backend.md 4.2).
@@ -1577,13 +1801,14 @@ class EditSession(
   }
 
   private fun caretState(): RdCaretState {
-    fun position(offset: Int) = DocOffsetAndVirtualModel(offset, 0, false)
+    fun position(offset: Int, past: Int = 0) = DocOffsetAndVirtualModel(offset, past, false)
     return RdCaretState(
       primary.id,
       carets.map {
         RdCaret(
           it.id,
-          position(it.offset),
+          // As JetBrains Client: the caret's columns behind the line's end, not the selection's.
+          position(it.offset, it.past),
           RdSelection(position(it.selectionStart), position(it.selectionEnd)),
         )
       },
@@ -1723,12 +1948,17 @@ internal fun undoPath(identity: EditorIdentity) =
  * [id] is the protocol's: its number grows with every caret an editor gets, on either side, and is
  * never used again, so the smallest one is the oldest caret
  * (`PatchEngineEditorSynchronizer.createNextId`).
+ *
+ * In column selection mode the caret can stand [past] columns behind the line's end that [offset]
+ * is (`CaretImpl.isInVirtualSpace`), and the other end of its selection [anchorPast] columns.
  */
 data class EditorCaret(
   val id: RdCaretId = FIRST_CARET,
   val offset: Int = 0,
   val selectionStart: Int = offset,
   val selectionEnd: Int = offset,
+  val past: Int = 0,
+  val anchorPast: Int = if (selectionStart == selectionEnd) past else 0,
 ) {
   internal constructor(
     caret: RdCaret,
@@ -1737,7 +1967,22 @@ data class EditorCaret(
     caret.offset.offset,
     caret.selection.start.offset,
     caret.selection.end.offset,
+    caret.offset.virtualDelta,
   )
+
+  /** `CaretImpl.hasSelection`: also of columns behind the line's end. */
+  val hasSelection
+    get() = selectionStart < selectionEnd || past != anchorPast
+
+  /** The columns behind the line's end where the selection starts and ends. */
+  internal val startPast
+    get() = if (isAtStart) past else anchorPast
+
+  internal val endPast
+    get() = if (isAtStart) anchorPast else past
+
+  private val isAtStart
+    get() = if (selectionStart == selectionEnd) past <= anchorPast else offset == selectionStart
 
   /** The end of the selection that stays when it is extended; the caret without a selection. */
   val anchor
@@ -1749,6 +1994,8 @@ data class EditorCaret(
       offset.coerceIn(0, length),
       selectionStart.coerceIn(0, length),
       selectionEnd.coerceIn(0, length),
+      past,
+      anchorPast,
     )
 
   /** Where the caret and its selection are after [edit], made at another caret. */
@@ -1758,17 +2005,26 @@ data class EditorCaret(
       edit.shiftedStart(offset, offset),
       edit.shiftedStart(selectionStart, selectionStart),
       edit.shiftedStart(selectionEnd, selectionEnd),
+      past,
+      anchorPast,
     )
+
+  private val hasOnlyVirtualSelection
+    get() = selectionStart == selectionEnd && past != anchorPast
 
   /** `CaretImpl.overlaps`. */
   internal fun overlaps(other: EditorCaret) =
-    offset == other.offset ||
+    (offset == other.offset && past == other.past) ||
+      ((hasOnlyVirtualSelection || other.hasOnlyVirtualSelection) &&
+        (selectionStart == other.selectionStart || selectionEnd == other.selectionEnd)) ||
       (selectionStart < other.selectionStart && selectionEnd > other.selectionStart) ||
       (selectionStart > other.selectionStart && selectionStart < other.selectionEnd) ||
       (selectionStart == other.selectionStart &&
         other.selectionEnd != other.selectionStart &&
         selectionEnd > selectionStart)
 }
+
+internal val CARET_ORDER = compareBy(EditorCaret::offset, EditorCaret::past)
 
 /**
  * [carets] by their place in the text, and carets that meet as one
@@ -1782,7 +2038,7 @@ internal fun mergedCarets(
 ): Pair<List<EditorCaret>, RdCaretId> {
   val merged = mutableListOf<EditorCaret>()
   var keptPrimary = primary
-  for (caret in carets.sortedBy { it.offset }) {
+  for (caret in carets.sortedWith(CARET_ORDER)) {
     var current = caret
     while (merged.isNotEmpty() && current.overlaps(merged.last())) {
       val earlier = merged.removeLast()

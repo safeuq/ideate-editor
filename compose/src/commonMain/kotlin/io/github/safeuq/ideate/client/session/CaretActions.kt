@@ -1,9 +1,10 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.RdCaretId
+import kotlin.math.abs
 
 /** `editor.max.caret.count`. shortcut: over it nothing happens, without the client's message. */
-private const val MAX_CARETS = 1000
+internal const val MAX_CARETS = 1000
 
 /**
  * The actions that add and remove carets, which JetBrains Client runs itself
@@ -62,6 +63,8 @@ internal class CaretActions {
         carets.map {
           it.copy(
             offset = if (it.offset == it.selectionStart) it.selectionEnd else it.selectionStart,
+            past = it.anchorPast,
+            anchorPast = it.past,
           )
         }
       "UnselectPreviousOccurrence" -> {
@@ -135,10 +138,50 @@ internal class CaretActions {
   /** The carets at [places], the last one the primary: `CaretModelImpl.setCaretsAndSelections`. */
   fun placing(places: List<CaretPlace>, carets: List<EditorCaret>, newest: Long) =
     ids(carets, newest).let { ids ->
-      places.take(MAX_CARETS).mapIndexed { index, (offset, anchor) ->
-        EditorCaret(ids(index), offset, minOf(offset, anchor), maxOf(offset, anchor))
+      places.take(MAX_CARETS).mapIndexed { index, (offset, anchor, past, anchorPast) ->
+        EditorCaret(
+          ids(index),
+          offset,
+          minOf(offset, anchor),
+          maxOf(offset, anchor),
+          past,
+          anchorPast,
+        )
       }
     }
+
+  /** How often each caret was cloned from one that was there before: above negative. */
+  private val levels = mutableMapOf<RdCaretId, Int>()
+
+  /**
+   * ⇧↑ and ⇧↓ in column selection mode (`CloneCaretActionHandler.doExecute`): one more caret above
+   * or below the outermost ones, or those taken away again. [repeated]: the action before was one
+   * of its `OUR_ACTIONS`; without it every caret starts anew. [clone] gives the caret on the next
+   * line, null outside the text.
+   */
+  fun cloning(
+    above: Boolean,
+    repeated: Boolean,
+    carets: List<EditorCaret>,
+    newest: Long,
+    clone: (EditorCaret, RdCaretId) -> EditorCaret?,
+  ): List<EditorCaret> {
+    if (!repeated) levels.clear()
+    val level = carets.map { levels[it.id] ?: 0 }.maxBy(::abs)
+    val outermost = carets.filter { abs(levels[it.id] ?: 0) == abs(level) }
+    if (if (above) level > 0 else level < 0) return carets - outermost.toSet()
+    val after = carets.toMutableList()
+    var number = newest
+    for (caret in outermost) {
+      if (after.size >= MAX_CARETS) break
+      val added = clone(caret, RdCaretId(true, number + 1)) ?: continue
+      if (after.any { it.overlaps(added) }) continue
+      after += added
+      levels[added.id] = if (above) level - 1 else level + 1
+      number++
+    }
+    return after
+  }
 
   /** The ids of [carets], oldest first, then new ones. */
   private fun ids(carets: List<EditorCaret>, newest: Long): (index: Int) -> RdCaretId {
@@ -146,13 +189,10 @@ internal class CaretActions {
     return { ids.getOrNull(it) ?: RdCaretId(true, newest + it - ids.size + 1) }
   }
 
-  private val EditorCaret.hasSelection
-    get() = selectionStart < selectionEnd
-
   private val EditorCaret.shift
     get() = offset - selectionStart
 
-  private fun EditorCaret.withoutSelection() = EditorCaret(id, offset)
+  private fun EditorCaret.withoutSelection() = EditorCaret(id, offset, past = past)
 
   private fun EditorCaret.selecting(range: IntRange) =
     copy(selectionStart = range.first, selectionEnd = range.last + 1)

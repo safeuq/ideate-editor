@@ -349,8 +349,13 @@ data class EditorFile(
   val selectionEnd: Int = 0,
   /** The primary caret's id; [caret] and the selection are its own. */
   @Transient val caretId: RdCaretId = FIRST_CARET,
+  /** The primary caret's [EditorCaret.past] and [EditorCaret.anchorPast]. */
+  @Transient val caretPast: Int = 0,
+  @Transient val anchorPast: Int = 0,
   /** The carets beside the primary one. */
   @Transient val otherCarets: List<EditorCaret> = emptyList(),
+  /** Column selection mode (`EditorEx.isColumnMode`). */
+  @Transient val columnMode: Boolean = false,
   /**
    * False until the backend has sent the document's version and the editor's caret, or while
    * catching up with it.
@@ -386,11 +391,11 @@ data class EditorFile(
   @Transient val change: TextChange? = null,
 ) {
   val primaryCaret
-    get() = EditorCaret(caretId, caret, selectionStart, selectionEnd)
+    get() = EditorCaret(caretId, caret, selectionStart, selectionEnd, caretPast, anchorPast)
 
   /** Every caret, by its place in the text. */
   val carets
-    get() = (otherCarets + primaryCaret).sortedBy { it.offset }
+    get() = (otherCarets + primaryCaret).sortedWith(CARET_ORDER)
 
   val name: String
     get() = title ?: path.substringAfterLast('/')
