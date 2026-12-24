@@ -211,3 +211,16 @@ Known limit: a write that takes longer than a second and then fails counts as do
 | `chmod 644`, then Restore in that message | on disk at 19:27:25, the copy gone at 19:27:26 |
 
 The backend removing trailing spaces is only tested, not seen live: it leaves the caret's line alone.
+
+## Addendum (2026-12-24, 19:44 IST): a slow write that fails, and a copy that isn't needed (issue 722)
+
+**A slow write.** While the backend still writes, it answers with the new text. The copy now goes only when a second read, 10 s after the first one that had the text, has it too. This replaces the known limit of the addendum before: only a write that fails after more than about 11 s still counts as done.
+
+**A connection that ends in those 10 s.** The copy stays. The next connection finds the text in the file and deletes the copy after the same two reads, without a word. That was so only when the file was exactly the kept result. With more typed since, `ClientSession.putBack` opened a tab, or said "the file is read-only". It now asks `restoredEdits` first.
+
+| Then | What the user sees |
+|---|---|
+| over SSH or on This device | nothing in the project; until then the connect page's line names the file |
+| over a join link | the message with Restore, as for every kept text there (D68): Ideate can't know that it is the same machine |
+
+**Checked live over SSH:** a read-only file that had the kept text and a change in another line. No message, no balloon; the copy was gone 11 s after the project opened.

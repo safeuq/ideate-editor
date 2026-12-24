@@ -2556,7 +2556,10 @@ class ClientSession(
           readFile(path) { file ->
             val open = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
             when {
-              file?.text == result -> answer(PutBack.Already)
+              // Asked first: no tab, and no message for a read-only file.
+              file != null &&
+                restoredEdits(file.text, base, result, savedHash, mayMerge) == Restored.Already ->
+                answer(PutBack.Already)
               // The backend answers a patch for it with success and doesn't apply it.
               !properties.isWritable -> answer(PutBack.ReadOnly)
               open != null && open.isReady && path !in caretsToRestore -> putInto(open)
@@ -2585,10 +2588,11 @@ class ClientSession(
    *
    * The backend tells of a save before it writes the file in the background
    * (`AsyncableLocalFileSystemImpl`), and loads the old text again when that fails. So only the
-   * file itself counts, read a little later, and again at each further save.
+   * file itself counts, read a little later, and again at each further save. While it still writes
+   * the backend answers with the new text, so that must be there a second time, much later.
    *
-   * shortcut: a write that takes longer than [WRITE_MS] and fails then counts as done, as the
-   * backend answers with the text it is still writing; nothing tells the client of it.
+   * shortcut: a write that fails later than that counts as done, nothing tells the client of it;
+   * worth more only if a disk that slow turns up.
    */
   internal suspend fun awaitSaved(path: String, base: String, result: String): PutBack {
     // Each save with the text it wrote, if that version is known here. The first is no save at all.
@@ -2610,8 +2614,10 @@ class ClientSession(
     }
     try {
       for ((save, textThen) in saves) {
-        repeat(WRITE_CHECKS) {
-          delay(writeMillis)
+        var checksLeft = WRITE_CHECKS
+        var wasThere = false
+        while (checksLeft-- > 0) {
+          delay(if (wasThere) writeMillis * SLOW_WRITE_FACTOR else writeMillis)
           val read = CompletableDeferred<Triple<BackendFile, String?, String?>?>()
           onRd {
             readFile(path, fromDisk = true) { file ->
@@ -2620,8 +2626,13 @@ class ClientSession(
               read.complete(file?.let { Triple(it, saved, editor()?.confirmedText) })
             }
           }
-          val (file, saved, inEditor) = read.await() ?: return@repeat
-          if (file.text == saved || hasEdits(file.text, base, result)) return PutBack.Already
+          val (file, saved, inEditor) = read.await() ?: continue
+          if (file.text == saved || hasEdits(file.text, base, result)) {
+            if (wasThere) return PutBack.Already
+            wasThere = true
+            checksLeft = 1
+            continue
+          }
           // Nothing left to save: the backend has taken the old text again.
           if (file.text == inEditor)
             return if (file.isWritable) PutBack.Refused else PutBack.ReadOnly
@@ -8471,6 +8482,7 @@ class ClientSession(
     /** How long the backend gets to write a file after it told of the save ([awaitSaved]). */
     private const val WRITE_MS = 1_000L
     private const val WRITE_CHECKS = 3
+    private const val SLOW_WRITE_FACTOR = 10
 
     /** `ActionPlaces.EDITOR_GUTTER`, where gutter icon actions run. */
     const val GUTTER_PLACE = "ICON_NAVIGATION"

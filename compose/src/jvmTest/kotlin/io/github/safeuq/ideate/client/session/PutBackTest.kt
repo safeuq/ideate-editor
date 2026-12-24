@@ -34,6 +34,8 @@ class PutBackTest {
   private lateinit var composite: RdFileEditorCompositeId
   @Volatile private var isAskedFor = false
   @Volatile private var onDisk = ""
+  /** What the file has after the next read of it. */
+  @Volatile private var onDiskAfterRead: String? = null
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
@@ -44,7 +46,9 @@ class PutBackTest {
       composite = protocol.answerFileOpen(project, path, 7, 1, saved.length.toLong())
       protocol.vfsModel.getContent.set { _ ->
         isAskedFor = true
-        onDisk.encodeToByteArray()
+        val text = onDisk
+        onDiskAfterRead?.let { onDisk = it }
+        text.encodeToByteArray()
       }
     }
     fakeBackend.settle()
@@ -211,5 +215,41 @@ class PutBackTest {
       withTimeout(10_000) { session.awaitSaved(path, "a", "a b") }
     }
     assertEquals(PutBack.Already, outcome)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * While the backend still writes, it answers with the new text. When that write failed later, the
+   * kept copy was gone already.
+   */
+  @Test
+  fun aSlowWriteThatFailsIsNotASave() {
+    val session = session("a")
+    open("a")
+    onDisk = "a b"
+    onDiskAfterRead = "a"
+    val outcome = runBlocking {
+      withTimeout(10_000) { session.awaitSaved(path, "a", "a b") }
+    }
+    assertEquals(PutBack.Refused, outcome)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/722
+   *
+   * A kept copy whose text is in the file already goes without a word, also when more was typed
+   * since: no tab opens, and a read-only file gives no message.
+   */
+  @Test
+  fun aFileWithTheEditsAndMoreOpensNoTab() {
+    val session = session("a b\n\nc d")
+    val outcome = runBlocking {
+      withTimeout(10_000) {
+        session.putBack(path, "a\n\nc", "a b\n\nc", sha256("a\n\nc"), mayMerge = true)
+      }
+    }
+    assertEquals(PutBack.Already, outcome)
+    assertEquals(emptyList(), session.state.value.editors)
   }
 }
