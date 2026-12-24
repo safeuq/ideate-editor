@@ -4,9 +4,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,12 +16,16 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.intellij.diff.util.Side
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -64,7 +70,10 @@ class MergeWindowTest {
       width,
       760,
       {
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides { Modifier.testTag("soft keyboard") },
+        ) {
           MergeWindow(work, scheme, apply = { applied += it }, close = { closed++ }, keyboardOpen())
         }
       },
@@ -258,6 +267,27 @@ class MergeWindowTest {
       assertEquals("xf\nz", result)
     }
   }
+
+  /** The keyboard would hide two of the texts before the user has seen them. */
+  @Test
+  fun theSoftKeyboardWaitsForATapInTheResult() =
+    showWindow(390) {
+      val line = boundsOfText("Result  Main.java").bottom + 20.dp
+      fun keyboards() = onAllNodesWithTag("soft keyboard").fetchSemanticsNodes().size
+      assertEquals(0, keyboards())
+      // The focus is in the window all the same, not in the file behind it.
+      onNode(isDialog()).performKeyInput { pressKey(Key.Delete) }
+      waitForIdle()
+      assertEquals("\nz", result)
+      onNode(isDialog()).performTouchInput {
+        swipe(Offset(200f, line.toPx() + 60), Offset(200f, line.toPx()))
+      }
+      waitForIdle()
+      assertEquals(0, keyboards())
+      onNode(isDialog()).performTouchInput { click(Offset(200f, line.toPx())) }
+      waitForIdle()
+      assertEquals(1, keyboards())
+    }
 
   @Test
   fun aWindowOf900HasTheTextsNextToEachOther() =

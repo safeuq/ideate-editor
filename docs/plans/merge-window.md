@@ -228,3 +228,23 @@ Deviation D72. `MergePanes` has the same three texts, icons and scrolling in bot
 | while the soft keyboard is open | only Result, in the room above the keyboard |
 
 Seen in the app on the Mac, at 390 by 840, 1000 by 840 and 1400 by 1000: both layouts, an arrow, the status, and the texts next to the same lines after going from one width to the other. Not seen: a phone and the soft keyboard. The check of a connection that drops after Apply Changes is still to come.
+
+## Addendum 2026-12-24 20:02 IST: a connection that drops after Apply Changes
+
+Tried in the app on the Mac with a scratch backend behind a small proxy that delays, holds or cuts the connection. ChangedC.java had been changed on both sides in line 23, and a word was typed in Result before Apply Changes.
+
+| What happened after Apply Changes | Seen |
+|---|---|
+| nothing got through any more, Ideate quit, both started again | the merged text was still kept, not the older one; Restore put it into the file once |
+| the backend couldn't save (file read-only, its file watcher paused so that it didn't notice), then `kill -9`, both started again | "ChangedC.java:23: the file is read-only", the merged text stayed kept; after the restart Restore put it into the file once |
+| the connection was cut before the edit was sent, reconnect in the same Ideate | the edit was sent then: once in the file, nothing kept any more, the window closed |
+| the edit reached the backend, its answer didn't; only Ideate started again | the backend had saved it. Ideate asked all the same, as it does for every join link; Restore changed nothing in the file, and nothing was kept any more |
+| the edit reached the backend, its answer didn't, reconnect in the same Ideate | once in the file, nothing kept any more, the window closed |
+
+Apply Changes asks the backend three times before it sends the edit (the file twice, its text once). A cut in that time is the case "before the edit was sent".
+
+## Addendum 2026-12-24 20:03 IST: the window on a phone
+
+Seen on the Redmi (narrow, debug build of 1e7b35e2): the stacked layout with the soft keyboard closed, the three texts at the same lines and scrolling together, an arrow by touch, and only Result while the keyboard is open.
+
+One fault: the keyboard opened by itself with the window, as Result has the focus then, so only Result was to be seen. Now it waits for a tap in Result. Keys of a hardware keyboard go into Result from the start, as before. This change is tested, but not yet seen on a phone.

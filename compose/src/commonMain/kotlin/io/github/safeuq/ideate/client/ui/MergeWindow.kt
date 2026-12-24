@@ -2,6 +2,9 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -334,6 +338,9 @@ private fun MergePanes(
   }
   val resultFocus = remember { FocusRequester() }
   LaunchedEffect(round) { runCatching { resultFocus.requestFocus() } }
+  // The result has the focus from the start, but a soft keyboard would cover the texts to compare.
+  var resultTapped by remember { mutableStateOf(false) }
+  val softKeyboard = LocalEditorTextInput.current
   LaunchedEffect(round, isStacked) { round.leader = 1 }
 
   @Composable
@@ -399,17 +406,26 @@ private fun MergePanes(
   @Composable
   fun result(modifier: Modifier) =
     pane(1, IdeateBundle.message("merge.result"), path.substringAfterLast('/'), modifier) {
-      ResultPane(
-        round,
-        text,
-        highlights[1],
-        icons[1],
-        listStates[1],
-        scrolls[1],
-        scheme,
-        Modifier.weight(1f).fillMaxHeight().focusRequester(resultFocus),
-        run = { run(it, Side.LEFT) },
-      )
+      CompositionLocalProvider(
+        LocalEditorTextInput provides if (resultTapped) softKeyboard else { _ -> Modifier },
+      ) {
+        ResultPane(
+          round,
+          text,
+          highlights[1],
+          icons[1],
+          listStates[1],
+          scrolls[1],
+          scheme,
+          Modifier.weight(1f).fillMaxHeight().focusRequester(resultFocus).pointerInput(Unit) {
+            awaitEachGesture {
+              awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
+              if (waitForUpOrCancellation(PointerEventPass.Initial) != null) resultTapped = true
+            }
+          },
+          run = { run(it, Side.LEFT) },
+        )
+      }
     }
   val left = IdeateBundle.message("merge.local.version")
   val right = IdeateBundle.message("merge.patched.version")
