@@ -838,3 +838,29 @@ rd keeps what is sent while the connection is down and delivers it after the rec
 | keys | everything, as before: lost text is worse |
 
 JetBrains Client sends it all (`LuxEventSynchronizer.send`), so this is deviation D78. Not tried live.
+
+## Addendum (2026-12-25, 00:16 IST): a finger scrolls the backend's texts (issue 698)
+
+A finger's press on a painted panel is held back until it is clear what it is. This replaces what is said above about sending the press at once and turning a drag into wheel notches.
+
+| The finger | The backend gets |
+|---|---|
+| lifts without moving | the press, the release and the click |
+| stays still for a long press | a right click at that point, so the context menu opens; it doesn't start a selection |
+| moves more than 8 dp from a text | touch wheel events in pixels, up, down and sideways, all at the point it started on |
+| moves from a divider | the press and a mouse drag, at once |
+| moves from anything else, e.g. a scroll bar's thumb | the press and a mouse drag, 200 ms after the touch |
+
+The backend's mouse pointer shape (`LxPanel.cursor`) tells which it is: the text pointer, a custom shape or a resize arrow.
+
+IntelliJ's side is `TouchScroll` (`platform-api`, `ui/scroll`): begin is 2, update 3 and end 4, and an update moves by its rotation in pixels. At the end `FlingManager` lets the text glide by the last update's pixels times 40 (`idea.inertial.touch.fling.multiplier`) if they are 3 or more. A slow drag of 100 pixels therefore went on for about 735. Ideate now sends one more update when the finger lifts: its speed in pixels for a sixtieth of a second, or, below 3, one pixel forth and one back, so nothing glides.
+
+Checked on a tablet, in IntelliJ's merge window about 413 dp wide:
+
+- Slow swipes up and down move the text as far as the finger, and a swipe of 200 pixels in 150 ms moves it 200. The three texts scroll together.
+- A swipe sideways scrolls sideways. The scroll bar's thumb can be dragged. A long press opens the context menu.
+- The keyboard stays closed on swipes and on the thumb, and opens on a tap in the editable text.
+
+Not seen there: the glide after a fast swipe. The swipes were made with `adb`, whose last move came 137 ms before the lift, so the finger counted as standing still; only a test covers it. A divider and a slider weren't tried by finger.
+
+Line numbers and lists show the plain arrow, as a thumb does, so they don't scroll by finger yet (issue 780). The keyboard also opens on a tap on the line numbers (issue 782).

@@ -272,3 +272,12 @@ The backend did send the merge window it opens as a frame; Ideate dropped it (do
 The diff tab with three sides is shown too (docs/plans/diff-viewer.md, issue 696).
 
 The link in the strip over a file with a conflict opens such a frame by IntelliJ's code. It couldn't be tried: Ideate doesn't show the strips over an editor (issue 752).
+
+## Addendum 2026-12-25, 00:16 IST: Ideate's own merge window on a tablet
+
+Looked at in a window about 413 dp wide, by touch (issue 690):
+
+- The three texts are stacked: Local version, Result, Patched version. The buttons take two rows.
+- A tap in Result opens the keyboard and hides the other two; a typed letter lands at the caret. Back closes the keyboard and the three are there again.
+- A swipe scrolls Result and Patched version together, and the keyboard stays closed.
+- Cancel asks first. After Discard Changes and Cancel Merge the text comes back at the next connection, as decided in D71.
