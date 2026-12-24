@@ -2577,6 +2577,12 @@ class ClientSession(
     selectedEditSession()?.paste(normalized, actionId)
   }
 
+  /** Text the soft keyboard hands over in one piece ([EditSession.insert]); no paste. */
+  fun insert(text: String) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.insert(text)
+  }
+
   /** A copy in Ideate, sent to the backend's clipboard as the client's own (`internal`) copy. */
   fun copied(text: String) = onRd {
     val model = clipboard ?: return@onRd

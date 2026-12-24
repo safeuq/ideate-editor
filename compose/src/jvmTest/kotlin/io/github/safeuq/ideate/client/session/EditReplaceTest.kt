@@ -125,6 +125,21 @@ class EditReplaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/808
+   *
+   * Text the soft keyboard hands over at once goes to the backend as a change of the text, not as
+   * its paste action, which reads the clipboard.
+   */
+  @Test
+  fun insertedTextIsAPatchAndNoPaste() {
+    session.moveCaret(3)
+    sent.clear()
+    session.insert("(1")
+    assertEquals("foo(1 bar", session.text)
+    assertTrue(sent.isNotEmpty() && sent.all { it is RdApplyPatchRequest }, "$sent")
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/595
    *
    * No edit changes the text of a read-only file or is sent; the caret still moves.
@@ -140,6 +155,7 @@ class EditReplaceTest {
         { session.type('x') },
         { session.enter() },
         { session.paste("x") },
+        { session.insert("x(") },
         { session.backspace() },
         { session.delete() },
         { session.duplicateLine() },

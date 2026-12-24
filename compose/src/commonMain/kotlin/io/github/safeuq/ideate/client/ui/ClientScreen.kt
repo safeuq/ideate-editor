@@ -2429,6 +2429,7 @@ private fun EditorWindowView(
             session::chooseLookupItem,
             session::paste,
             session::pasteSimple,
+            session::insert,
             session::copied,
             session::editorMenu,
             session::runEditorAction,

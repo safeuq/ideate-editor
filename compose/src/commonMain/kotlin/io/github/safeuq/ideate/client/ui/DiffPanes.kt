@@ -518,6 +518,7 @@ internal fun DiffSideEditor(
       chooseLookupItem = typing.chooseLookupItem,
       paste = typing.paste,
       pasteSimple = typing.pasteSimple,
+      insert = typing.insert,
       copied = typing.copied,
       runAction = typing.runAction,
       deleteToWord = typing.deleteToWord,
@@ -566,6 +567,7 @@ internal fun typingActions(session: ClientSession) =
     session::chooseLookupItem,
     session::paste,
     session::pasteSimple,
+    session::insert,
     session::copied,
     runAction = session::runEditorAction,
     deleteToWord = { actionId, toStart, camelWords ->

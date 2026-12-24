@@ -495,3 +495,20 @@ Measured with the rule on the tablet, keys sent in one call right after a tap be
 | Alt+E A, Alt+C (US layout) | `á`, `ç` |
 
 With the letters not yet written, the held Backspace is covered by the unit test only.
+
+## 14. Android: words from the keyboard are no paste (2026-12-25 03:49 IST, issue 808)
+
+Until now everything longer than one character went through the backend's paste ("Pasting from the Android soft keyboard"). A swiped word or a picked suggestion comes that way too, so it was written into `ClipboardModel.content` first and replaced what the user had copied there; the backend could also reformat it or add imports.
+
+IntelliJ types what an input method commits, character by character (`EditorImpl.replaceInputMethodText`). Ideate now:
+
+| The keyboard hands over | Example | Ideate |
+|---|---|---|
+| letters, digits, `_` and spaces | `hello` | types each character (`RdTypeKeyRequest`); completion opens as after typing |
+| other text of one line | `foo(`, an emoji | one `RdApplyPatchRequest` in the typing's undo group (`EditSession.insert`): typed, `(` would get a second bracket |
+| text with a line break | a clip from the clipboard bar | the backend's paste, as before |
+
+- Undo takes a word back together with the typing around it, as in IntelliJ.
+- A suggestion that corrects the word before the caret (`helo`, then `hello ` with the keyboard's space) is one Backspace per letter that differs, then typed letters. Letters and spaces never meet the bracket and quote rules, so what stands behind the caret stays.
+- A clip of one line from the clipboard bar can't be told from a suggestion, so it is inserted as it is, without the backend's paste processing (imports). Ctrl+V and the keyboard's Paste button still paste.
+- The terminal and dialogs keep their own way; neither used the backend's clipboard.

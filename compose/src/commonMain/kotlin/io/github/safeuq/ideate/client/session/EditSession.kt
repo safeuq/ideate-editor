@@ -771,6 +771,18 @@ class EditSession(
     }
 
   /**
+   * [text], of one line, at every caret, in one piece and joined with the typing for Undo. The
+   * backend's paste isn't asked: it would take the text from the clipboard and work on it.
+   */
+  fun insert(text: String) =
+    perform(atEveryCaret = true) {
+      val group = identity.fileId?.let(::RdDocGroupId)
+      editHere("#", "#Typing", group, group) {
+        if (editsColumns) replaceInColumns(it, text) else replaceSelection(it, text)
+      }
+    }
+
+  /**
    * Cut at several carets, after the copy (`CutAction.Handler`): what [copiedRanges] gives goes,
    * and nothing at a caret without a selection when another has one. Sent as [replace] is.
    */

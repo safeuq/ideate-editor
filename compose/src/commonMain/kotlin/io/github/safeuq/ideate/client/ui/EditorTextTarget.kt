@@ -15,8 +15,11 @@ interface EditorTextTarget {
 
   fun delete()
 
-  /** [text] inserted through the backend's paste, e.g. a clip from the keyboard's clipboard bar. */
+  /** [text] inserted through the backend's paste: a clip from the keyboard's clipboard bar. */
   fun paste(text: String)
+
+  /** A word or other text of one line that the keyboard hands over at once; not a paste. */
+  fun insert(text: String) = paste(text)
 
   /** The system clipboard through the backend's paste: the keyboard's Paste button. */
   fun pasteClipboard()
@@ -47,14 +50,14 @@ interface EditorTextTarget {
  * `finishComposingText`) into the editor's edits, keeping one `type()` per character so the typing
  * protocol stays the same (docs/edit-protocol.md, "Pasting from the Android soft keyboard").
  * - A single committed character is typed; `\n` is Enter.
- * - Longer committed text is pasted: a clip from the keyboard's clipboard bar, or a whole word some
- *   keyboards commit at once.
+ * - Longer committed text of one line is inserted ([EditorTextTarget.insert]): a swiped word, a
+ *   picked suggestion, an emoji. The backend's paste would replace what the user copied by it.
+ * - Text with a line break is a clip from the keyboard's clipboard bar, and pasted.
  * - Composing text (a word the keyboard may still change) is typed as it grows; when the keyboard
- *   changes it, the characters after the common start are deleted with Backspace. One new character
- *   is typed; more than one at once are pasted. Examples: composing `hel` then `help` types `p`;
- *   `help` then `hello` (a picked suggestion) deletes `p` and pastes `lo`. Gboard inserts a clip
- *   from its clipboard bar as `setComposingText(word + clip)`, then `finishComposingText()`, so the
- *   clip is pasted too.
+ *   changes it, the characters after the common start are deleted with Backspace. New characters go
+ *   the ways above. Examples: composing `hel` then `help` types `p`; `help` then `hello` (a picked
+ *   suggestion) deletes `p` and inserts `lo`. Gboard inserts a clip from its clipboard bar as
+ *   `setComposingText(word + clip)`, then `finishComposingText()`.
  * - A keyboard resumes the word before the caret without saying so. Gboard, back in the editor
  *   after `abc` was typed, sends `setComposingText("abcd")` for `d`, treating `abc` as composing
  *   already. So when nothing is composing, the word before the caret counts as composing if the new
@@ -77,11 +80,7 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
       composing = ""
       return
     }
-    when {
-      text.isEmpty() -> Unit
-      text.length == 1 -> typeOne(text[0])
-      else -> target().paste(text)
-    }
+    add(text)
   }
 
   fun setComposing(text: String) {
@@ -97,9 +96,16 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
   private fun replaceComposing(replacement: String) {
     val kept = composing.commonPrefixWith(replacement).length
     repeat(composing.length - kept) { target().backspace() }
-    val added = replacement.substring(kept)
-    if (added.length > 1) target().paste(added) else added.forEach(::typeOne)
+    add(replacement.substring(kept))
   }
+
+  private fun add(text: String) =
+    when {
+      text.isEmpty() -> Unit
+      text.length == 1 -> typeOne(text[0])
+      '\n' in text || '\r' in text -> target().paste(text)
+      else -> target().insert(text)
+    }
 
   /** The letters and digits just before the caret, if [text] continues them; else empty. */
   private fun resumedWord(text: String): String {

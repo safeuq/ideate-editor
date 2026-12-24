@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -17,6 +19,7 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
+import io.github.safeuq.ideate.client.session.OwnTextEditor
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -82,6 +85,121 @@ class EditorLookupTest {
       keys.clear()
       KeyboardText { keyboard }.commit("\n")
       assertEquals(listOf("lookup ACCEPT"), keys)
+    }
+  }
+
+  /**
+   * A swiped word is typed, as IntelliJ types what an input method commits; what typing would
+   * change is inserted in one piece. Neither is a paste, which goes through the clipboard.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/808
+   */
+  @Test
+  fun aWordFromTheSoftKeyboardIsTypedAndNotPasted() {
+    lateinit var keyboard: EditorTextTarget
+    val edits = mutableListOf<String>()
+    val recorded =
+      EditorActions(
+        { edits += "$it" },
+        {},
+        { _, _ -> },
+        {},
+        {},
+        paste = { edits += "paste" },
+        insert = { edits += "insert $it" },
+      )
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides
+            { target ->
+              keyboard = target
+              Modifier
+            },
+        ) {
+          EditorView(file, scheme, recorded, Modifier.size(300.dp, 200.dp))
+        }
+      },
+    ) {
+      KeyboardText { keyboard }.setComposing("ab1")
+      KeyboardText { keyboard }.commit("a(")
+      assertEquals(listOf("a", "b", "1", "insert a("), edits)
+    }
+  }
+
+  /**
+   * A suggestion that corrects the word before the caret, with the space the keyboard adds: only
+   * what differs changes, by the same keys as a user's own typing (so Undo groups it as that), and
+   * the quote and the bracket behind the caret stay.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/808
+   */
+  @Test
+  fun aCorrectedWordIsTypedAndLeavesTheTextAroundItAlone() {
+    val edits = mutableListOf<String>()
+    val editor = OwnTextEditor("f(\"helo\")", {})
+    editor.act { moveCaret(7) }
+    fun shown() =
+      EditorFile(
+        "/Main.java",
+        editor.session.text,
+        emptyList(),
+        emptyList(),
+        editable = true,
+        caret = editor.session.caret,
+      )
+    var shownFile by mutableStateOf(shown())
+    val typing =
+      EditorActions(
+        type = {
+          edits += "$it"
+          editor.act { type(it) }
+        },
+        key = {
+          edits += "$it"
+          editor.act { backspace() }
+        },
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        paste = { edits += "paste" },
+        insert = { edits += "insert" },
+      )
+    lateinit var target: EditorTextTarget
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides
+            {
+              target = it
+              Modifier
+            },
+        ) {
+          EditorView(shownFile, scheme, typing, Modifier.size(300.dp, 200.dp))
+        }
+      },
+    ) {
+      // Gboard takes the word before the caret for its own, then hands the correction over.
+      val keyboard = KeyboardText { target }
+      keyboard.setComposing("helo")
+      assertEquals(emptyList(), edits)
+      keyboard.commit("hello ")
+      assertEquals("f(\"hello \")", editor.session.text)
+      assertEquals(listOf("BACKSPACE", "l", "o", " "), edits)
+      // Another keyboard deletes the word first (deleteSurroundingText).
+      edits.clear()
+      shownFile = shown()
+      waitForIdle()
+      repeat(6) { target.backspace() }
+      KeyboardText { target }.commit("hello ")
+      assertEquals("f(\"hello \")", editor.session.text)
+      assertEquals(List(6) { "BACKSPACE" } + "hello ".map { "$it" }, edits)
     }
   }
 

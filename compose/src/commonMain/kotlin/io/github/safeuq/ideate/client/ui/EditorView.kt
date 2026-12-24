@@ -42,9 +42,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.platform.ViewConfiguration
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -111,6 +108,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -124,6 +123,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -398,6 +398,8 @@ class EditorActions(
   val paste: (String) -> Unit = {},
   /** The same through the backend's Paste as Plain Text (`EditorPasteSimple`). */
   val pasteSimple: (String) -> Unit = {},
+  /** Put this text of one line at the carets as it is; the backend's clipboard stays. */
+  val insert: (String) -> Unit = {},
   /** Text Ideate just copied, for the backend's clipboard. */
   val copied: (String) -> Unit = {},
   /** Ask the backend for the editor's context menu (the caret is already at the click). */
@@ -1818,6 +1820,15 @@ fun EditorView(
 
       override fun paste(text: String) {
         if (latest.file.editable && text.isNotEmpty()) actions.paste(text)
+      }
+
+      // A word is typed letter by letter, as EditorImpl.replaceInputMethodText does. Anything else
+      // stays in one piece: typed, "foo(" would get a second bracket and an emoji is two
+      // characters.
+      override fun insert(text: String) {
+        if (!latest.file.editable) return
+        if (text.all { it.isLetterOrDigit() || it == '_' || it == ' ' }) text.forEach(actions.type)
+        else actions.insert(text)
       }
 
       override fun pasteClipboard() {

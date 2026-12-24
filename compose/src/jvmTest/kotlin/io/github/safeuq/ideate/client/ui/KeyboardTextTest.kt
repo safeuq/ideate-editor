@@ -9,7 +9,10 @@ import kotlin.test.assertEquals
  * Text and pastes from the Android soft keyboard, composed words turned into editor edits.
  */
 class KeyboardTextTest {
-  /** Records the edits as a string: a character typed, `⌫` Backspace, `⏎` Enter, `[…]` a paste. */
+  /**
+   * Records the edits as a string: a character typed, `⌫` Backspace, `⏎` Enter, `[…]` a paste,
+   * `{…}` inserted.
+   */
   private class Recorder : EditorTextTarget {
     val edits = StringBuilder()
     var before = ""
@@ -30,6 +33,10 @@ class KeyboardTextTest {
 
     override fun paste(text: String) {
       edits.append('[').append(text).append(']')
+    }
+
+    override fun insert(text: String) {
+      edits.append('{').append(text).append('}')
     }
 
     override fun pasteClipboard() = error("not sent by KeyboardText")
@@ -57,10 +64,18 @@ class KeyboardTextTest {
     assertEquals("a⏎", recorder.edits.toString())
   }
 
+  /**
+   * A paste goes through the backend's clipboard, so each swiped word replaced what was copied.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/808
+   */
   @Test
-  fun `longer committed text is pasted`() {
-    keyboard.commit("System.out.println()")
-    assertEquals("[System.out.println()]", recorder.edits.toString())
+  fun `a word handed over at once is no paste but a clip of several lines is`() {
+    keyboard.commit("hello")
+    keyboard.setComposing("world")
+    keyboard.finishComposing()
+    keyboard.commit("a();\nb();")
+    assertEquals("{hello}{world}[a();\nb();]", recorder.edits.toString())
   }
 
   @Test
@@ -70,10 +85,10 @@ class KeyboardTextTest {
     keyboard.setComposing("hel")
     keyboard.setComposing("help")
     // The keyboard replaces its guess: only what differs is deleted; more than one new character
-    // (a picked suggestion) is pasted.
+    // (a picked suggestion) is inserted.
     keyboard.commit("hello")
     keyboard.commit(" ")
-    assertEquals("help⌫[lo] ", recorder.edits.toString())
+    assertEquals("help⌫{lo} ", recorder.edits.toString())
   }
 
   @Test
@@ -95,11 +110,11 @@ class KeyboardTextTest {
   }
 
   @Test
-  fun `a clip Gboard adds to the composing word is pasted`() {
+  fun `a clip Gboard adds to the composing word is inserted`() {
     recorder.before = "aa"
     keyboard.setComposing("aaMain.java")
     keyboard.finishComposing()
-    assertEquals("[Main.java]", recorder.edits.toString())
+    assertEquals("{Main.java}", recorder.edits.toString())
   }
 
   @Test
