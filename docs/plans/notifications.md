@@ -50,3 +50,12 @@ What differs on purpose is D63 in [`deviations.md`](../deviations.md).
 
 - Issue 673: the gear ("Don't show again", settings of the group).
 - Issue 687: the Notifications tool window. JetBrains Client builds it itself, the backend doesn't send it. Until then "N more" is only text.
+
+## Addendum (2026-12-24, 16:02 IST): Alt on the close button, and long cuts
+
+Seen live: an Alt-click on Close closed only one balloon. The button read Alt from the window's state, which follows
+the key events the window gets; a click's own modifiers aren't in it. It now reads the click
+(`NotificationBalloonsUiTest.closeWithAltClosesAll`).
+
+A connection cut for 100 s and one that lost a message were both resumed (`WIRE_EXIST = 1`): the balloons stayed and
+none came twice.

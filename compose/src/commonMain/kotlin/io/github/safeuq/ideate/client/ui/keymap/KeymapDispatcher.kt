@@ -48,7 +48,10 @@ object KeymapDispatcher {
   var waitingText: String? by mutableStateOf(null)
     private set
 
-  /** The last key given up without an answer from the backend, for the status bar. */
+  /**
+   * For the status bar: the last key given up without an answer from the backend, or whose action
+   * is one of [MISSING_ACTIONS].
+   */
   internal var givenUp: GivenUp? by mutableStateOf(null)
     private set
 
@@ -172,6 +175,10 @@ object KeymapDispatcher {
     }
     SystemShortcuts.onUserPressedShortcut(ids, stroke)
     return run("Key ${stroke.keyCode}/${stroke.modifiers}", ids, context)
+  }
+
+  private fun giveUp(text: String) {
+    givenUp = GivenUp(text, (givenUp?.number ?: 0) + 1)
   }
 
   /** Whether a first stroke waits for its second. */
@@ -301,7 +308,12 @@ object KeymapDispatcher {
     if (!runningAction) gestureDispatchers.values.forEach { it.resetState() }
     if (ids.any(context::perform)) return true
     val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
-    if (backendIds.isEmpty()) return false
+    if (backendIds.isEmpty()) {
+      ids.firstNotNullOfOrNull(MISSING_ACTIONS::get)?.let {
+        giveUp(IdeateBundle.message("keymap.action.missing", it))
+      }
+      return false
+    }
     val answer = java.util.concurrent.CompletableFuture<Boolean>()
     val asked = java.util.concurrent.atomic.AtomicReference(backendIds.first())
     fun runFrom(index: Int) {
@@ -332,11 +344,7 @@ object KeymapDispatcher {
     if (ran == null) {
       backendSilent = true
       val action = KeymapShortcuts.backendTexts[asked.get()] ?: asked.get()
-      givenUp =
-        GivenUp(
-          IdeateBundle.message("keymap.no.answer.from.backend", action),
-          (givenUp?.number ?: 0) + 1,
-        )
+      giveUp(IdeateBundle.message("keymap.no.answer.from.backend", action))
     }
     val waited = (System.nanoTime() - start) / 1_000_000
     if (waited > SLOW_ANSWER_MS)

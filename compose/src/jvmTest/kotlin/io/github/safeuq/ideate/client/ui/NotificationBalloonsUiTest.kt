@@ -7,17 +7,21 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.LinkAnnotation
@@ -202,5 +206,21 @@ class NotificationBalloonsUiTest {
       assertEquals(1, closed)
       onAllNodesWithTag("notification-balloon").assertCountEquals(0)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/664
+   *
+   * A click on Close with Alt held closes every balloon.
+   */
+  @Test
+  fun closeWithAltClosesAll() = show { session ->
+    onNodeWithTag("editor").requestFocus()
+    repeat(2) { session.balloons.add(balloon("Number $it")) }
+    waitForIdle()
+    onNodeWithTag("editor").performKeyInput { keyDown(Key.AltLeft) }
+    onAllNodesWithContentDescription("Close.", substring = true)[0].performMouseInput { click() }
+    waitForIdle()
+    onAllNodesWithTag("notification-balloon").assertCountEquals(0)
   }
 }

@@ -1,0 +1,39 @@
+# Actions JetBrains Client runs itself, and what Ideate has of them
+
+State of 2026-12-24, 15:56 IST. The keymap "Mac OS X 10.5+" has 182 actions with a shortcut that a backend 263.7307.200 doesn't
+register, because JetBrains Client runs them on the frontend. Ideate's code names 66 of them. These are the other 116,
+so that they can be taken by use. How they were counted: search-everywhere-actions.md, addendum for issue 670.
+
+"Part in Ideate" says whether the thing the action works on exists (a tool window, the diff viewer). Read from the
+code; only ⌘E, ⌘L, ⌘F12 and F1 were pressed live.
+
+| Group | Part in Ideate | Actions with their macOS shortcut | Note |
+|---|---|---|---|
+| Files and places, `#676` | yes | `RecentFiles` ⌘E, `RecentLocations` ⇧⌘E, `Switcher` ⌃Tab or ⌃⇧Tab, `SwitcherIterateItems` ⌘E, `SwitcherRecentEditedChangedToggleCheckBox` ⌘E | The popups are missing; tabs and recent files are there. |
+| Documentation, `#677` | no | `QuickJavaDoc` F1 or ⌃J or mouse | The backend can send it, `startQuickDocSession`. |
+| Editor tabs and splits, `#678` | yes | `NextEditorTab` ⌃⇧→, `PreviousEditorTab` ⌃⇧←, `OpenInRightSplit` ⇧Enter or mouse, `EditSourceInNewWindow` ⇧F4 | The first two switch between the views of one file (Text, Preview), not between files. Splits are there; a separate editor window isn't. |
+| Tool windows, `#678` | yes | `HideActiveWindow` ⇧Esc, `HideAllWindows` ⇧⌘F12, `JumpToLastWindow` F12, `MaximizeToolWindow` ⇧⌘', `ResizeToolWindowLeft` ⌃⌥←, `ResizeToolWindowRight` ⌃⌥→, `ResizeToolWindowUp` ⌃⌥↑, `ResizeToolWindowDown` ⌃⌥↓, `RestoreDefaultLayout` ⇧F12, `FocusEditor` Esc | The buttons and sizes are there, reached by mouse or finger. |
+| Tool windows, work already | yes | `ActivateProjectToolWindow` ⌘1, `ActivateBookmarksToolWindow` ⌘2, `ActivateFindToolWindow` ⌘3, `ActivateRunToolWindow` ⌘4, `ActivateDebugToolWindow` ⌘5, `ActivateProblemsViewToolWindow` ⌘6, `ActivateStructureToolWindow` ⌘7, `ActivateVersionControlToolWindow` ⌘9, `ActivateCommitToolWindow` ⌘0, `ActivateTerminalToolWindow` ⌥F12, `ActivateServicesToolWindow` ⌘8, `ActivateUnitTestsToolWindow` ⌥⌘8, `ActivateNuGetToolWindow` ⌥⌘7 | Found by the prefix `Activate…ToolWindow`; the last three only if the backend offers the window. |
+| Folding, `#678` | yes | `ExpandRegionRecursively` ⌥⌘Num+ or ⌥⌘=, `CollapseRegionRecursively` ⌥⌘Num- or ⌥⌘-, `ExpandToLevel1` ⌘Num* 1 or ⌘Num* Num1, `ExpandToLevel2` ⌘Num* 2 or ⌘Num* Num2, `ExpandToLevel3` ⌘Num* 3 or ⌘Num* Num3, `ExpandToLevel4` ⌘Num* 4 or ⌘Num* Num4, `ExpandToLevel5` ⌘Num* 5 or ⌘Num* Num5, `ExpandAllToLevel1` ⌥⌘Num* 1 or ⌥⌘Num* Num1, `ExpandAllToLevel2` ⌥⌘Num* 2 or ⌥⌘Num* Num2, `ExpandAllToLevel3` ⌥⌘Num* 3 or ⌥⌘Num* Num3, `ExpandAllToLevel4` ⌥⌘Num* 4 or ⌥⌘Num* Num4, `ExpandAllToLevel5` ⌥⌘Num* 5 or ⌥⌘Num* Num5 | Expand and Collapse All work; the levels and the recursive ones are missing. |
+| Editor, `#678` | yes | `EditorAddCaretPerSelectedLine` ⌥⇧G, `EditorToggleInsertState` Insert, `BraceOrQuoteOut` Tab, `EditorShowGutterIconTooltip` ⌥⇧6 T, `NextParameter` Tab, `PrevParameter` ⇧Tab, `$SelectAll` ⌘A | The editor is there, each of these isn't. |
+| Zoom and looks, `#678` | no | `ZoomInIdeAction` ⌃⌥=, `ZoomOutIdeAction` ⌃⌥-, `ResetIdeScaleAction` ⌃⌥0, `EditorIncreaseFontSizeGlobal` ⌃⇧., `EditorDecreaseFontSizeGlobal` ⌃⇧,, `QuickChangeScheme` ⌃` | Neither a zoom for the whole window nor the quick theme switch. |
+| Navigation, `#678` | partly | `ShowNavBar` ⌘↑ or ⌥Home, `SelectIn` ⌥F1, `ShowFilePath` ⌥⌘F12, `SwitchHeaderSource` F10 | The navigation bar is there as breadcrumbs; the Select In and path popups aren't. |
+| Debugger, `#678` | yes | `ForceStepOver` ⌥⇧F8, `QuickEvaluateExpression` ⌥⌘F8 or mouse, `ToggleTemporaryLineBreakpoint` ⌥⇧⌘F8, `XDebugger.JumpToTypeSource` ⇧F4 | Debug window, evaluate and breakpoints are there. |
+| Find bar and Search Everywhere | yes | `ShowSearchHistory` ⌥↓, `ToggleFindInSelection` ⌃⌥E, `SearchEverywhere.NavigateToNextGroup` PgDn or ⌘↓, `SearchEverywhere.NavigateToPrevGroup` PgUp or ⌘↑, `SearchEverywhere.CompleteCommand` Tab, `SearchEverywhere.SelectItem` Enter | The popup's own Enter works without the action; the others weren't pressed. |
+| Trees and lists | yes | `ExpandTreeNode` Num+, `CollapseTreeNode` Num-, `FullyExpandTreeNode` Num*, `List-selectFirstRow` ⌥↑, `List-selectLastRow` ⌥↓, `List-selectFirstRowExtendSelection` ⌥⇧↑, `List-selectLastRowExtendSelection` ⌥⇧↓ | Ideate's trees and lists have their own keys; these weren't pressed. |
+| Background tasks | yes | `StopBackgroundProcesses` ⇧⌘F2 | The list of tasks is there. |
+| Diff viewer | partly | `Diff.FocusOppositePane` ⌃⇧Tab, `Diff.ApplyLeftSide` ⌃⌘→, `Diff.ApplyRightSide` ⌃⌘←, `Diff.ShowSettingsPopup` ⇧⌘D | The viewer is there; no way to apply a side and no settings popup by key. |
+| App and window | partly | `Exit` ⌘Q, `MinimizeCurrentWindow` ⌘M, `ZoomCurrentWindow` ⌃⌘=, `ToggleFullScreen` ⌃⌘F, `NextWindow` ⌘`, `PreviousWindow` ⇧⌘`, `NextProjectWindow` ⌥⌘`, `PreviousProjectWindow` ⌥⇧⌘` | macOS has its own Quit, Minimize and Full Screen; each window shows one project. |
+| Directory diff | no | `DirDiffMenu.SynchronizeDiff` Enter, `DirDiffMenu.SynchronizeDiff.All` ⌘Enter |  |
+| Consoles for code | no | `Console.Open` ⇧⌘F10, `Console.Execute` Enter, `Console.Execute.Multiline` ⌘Enter, `Console.History.Browse` ⌥⌘E |  |
+| Usage groupings and filters | no | `UsageGrouping.Module` ⌃M, `UsageGrouping.Directory` ⌃P, `UsageGrouping.UsageType` ⌃T, `UsageGrouping.FlattenModules` ⌃O, `UsageGrouping.DirectoryStructure` ⌃D, `UsageFiltering.ReadAccess` ⌃R, `UsageFiltering.WriteAccess` ⌃W, `UsageFiltering.Imports` ⌃I | Find Usages shows the backend's grouping. |
+| Services | no | `ServiceView.ShowServices` ⇧⌘T, `ServiceView.GroupByContributor` ⌃T |  |
+| Small helpers and tests | no | `ContextHelp` ⇧⌘F1, `ForceRefresh` ⌥⇧⌘R, `TestGestureAction` (gesture), `UiInspector` mouse, `CloseGotItTooltip` Esc, `ExpandExpandableComponent` ⇧Enter or ⌘Num+ or ⌘=, `CollapseExpandableComponent` ⇧Enter or ⌘Num- or ⌘-, `SaveAs` ⇧⌘S | Not worth a key of their own for now. |
+
+## A shortcut without its action
+
+`KeymapDispatcher` says "Recent Locations isn't in Ideate yet" in the status bar for 5 seconds, in the place where
+it says that the backend gave no answer. A second press renews it. Only the actions of `MissingActions.kt` do this,
+the ones a user would miss: many keys above still do their work without the action (Enter, Tab, ⌘A, Esc), and a
+notice there would be wrong. An action leaves the list in the commit that brings it; `MissingActionsTest` fails when
+one on the list is named elsewhere in the code. The Actions tab doesn't list these actions.

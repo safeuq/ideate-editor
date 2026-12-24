@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -428,13 +429,19 @@ private fun Fadeout(balloon: NotificationBalloon, isPaused: Boolean, onOver: () 
 /** `NotificationBalloonActionProvider`'s close button; with Alt it closes every balloon. */
 @Composable
 private fun CloseButton(onClose: () -> Unit, onCloseAll: () -> Unit, modifier: Modifier) {
-  val window = LocalWindowInfo.current
+  // The click's own Alt: the window learns of keys only while it has the focus.
+  var isAltClick by remember { mutableStateOf(false) }
   val tooltip = IdeateBundle.message("tooltip.close.notification", if (IS_MAC) "⌥" else "Alt+")
   IconButton(
     "expui/general/close.svg",
     tooltip,
-    { if (window.keyboardModifiers.isAltPressed) onCloseAll() else onClose() },
-    modifier,
+    { if (isAltClick) onCloseAll() else onClose() },
+    modifier.pointerInput(Unit) {
+      awaitPointerEventScope {
+        while (true) isAltClick =
+          awaitPointerEvent(PointerEventPass.Initial).keyboardModifiers.isAltPressed
+      }
+    },
     size = BalloonLook.button,
   )
 }
