@@ -19,6 +19,9 @@ internal sealed interface DocBlock {
   /** A list's row: [marker] is "•" or e.g. "2.". */
   data class Item(val marker: String, val blocks: List<DocBlock>) : DocBlock
 
+  /** A picture of the project, [path] in the preview of a file; [text] stands for it until then. */
+  data class Picture(val path: String, val text: String) : DocBlock
+
   data class Quote(val blocks: List<DocBlock>) : DocBlock
 
   /** Each row's cells; [isSections]: `<table class='sections'>`, e.g. "Returns:" and its text. */
@@ -67,8 +70,12 @@ internal data class DocLook(
  * link. Nothing of it is run or loaded: no scripts, no styles, and [imageText] stands for a picture
  * without a text of its own.
  */
-internal fun documentationBlocks(html: String, imageText: String): List<DocBlock> =
-  DocumentationReader(imageText).read(parse(html))
+internal fun documentationBlocks(
+  html: String,
+  imageText: String,
+  /** The file of a picture that may be loaded, by its `src`; null for any other. */
+  picturePath: (String) -> String? = { null },
+): List<DocBlock> = DocumentationReader(imageText, picturePath).read(parse(html))
 
 /** How long the page's text is, which decides the popup's width (`getPreferredContentWidth`). */
 internal fun List<DocBlock>.textLength(): Int = sumOf { block ->
@@ -76,6 +83,7 @@ internal fun List<DocBlock>.textLength(): Int = sumOf { block ->
     is DocBlock.Text -> block.runs.sumOf { it.text.length }
     is DocBlock.Code -> block.text.length
     is DocBlock.Rule -> 0
+    is DocBlock.Picture -> block.text.length
     is DocBlock.Item -> block.blocks.textLength()
     is DocBlock.Quote -> block.blocks.textLength()
     is DocBlock.Table -> block.rows.sumOf { row -> row.sumOf { it.textLength() } }
@@ -158,7 +166,10 @@ private fun parse(html: String): Node {
   return root
 }
 
-private class DocumentationReader(private val imageText: String) {
+private class DocumentationReader(
+  private val imageText: String,
+  private val picturePath: (String) -> String?,
+) {
   fun read(root: Node): List<DocBlock> {
     val body = root.find("body") ?: root
     val parts = body.elements.filterNot { "sections" in it.classes && it.isBlank }
@@ -215,7 +226,15 @@ private class DocumentationReader(private val imageText: String) {
   }
 
   /** Also an inline tag around a block, e.g. `<b><p>…</p></b>`, so that nothing gets lost. */
-  private fun Node.holdsBlocks(): Boolean = tag in BLOCK_TAGS || elements.any { it.holdsBlocks() }
+  private fun Node.holdsBlocks(): Boolean =
+    tag in BLOCK_TAGS || pathOf(this) != null || elements.any { it.holdsBlocks() }
+
+  // shortcut: a picture stands in a row of its own, also one inside a line of text.
+  private fun pathOf(node: Node): String? =
+    if (node.tag == "img") node.attributes["src"]?.let(picturePath) else null
+
+  private fun textOf(picture: Node): String =
+    picture.attributes["alt"]?.takeIf { it.isNotBlank() } ?: imageText
 
   private fun block(node: Node): List<DocBlock> {
     val only =
@@ -240,6 +259,7 @@ private class DocumentationReader(private val imageText: String) {
       "ol" -> items(node)
       "dd" -> listOf(DocBlock.Item("", blocksOf(node)))
       "table" -> listOfNotNull(table(node))
+      "img" -> listOf(DocBlock.Picture(checkNotNull(pathOf(node)), textOf(node)))
       "script",
       "style",
       "head" -> emptyList()
@@ -307,10 +327,11 @@ private class DocumentationReader(private val imageText: String) {
     when (child.tag) {
       "br" -> runs += DocRun("\n", look)
       "icon" -> iconPath(child.attributes["src"].orEmpty())?.let { runs += DocRun("", look, it) }
-      "img" -> {
-        val text = child.attributes["alt"]?.takeIf { it.isNotBlank() } ?: imageText
-        runs += DocRun(text, look.copy(isGrey = true))
-      }
+      "img" -> runs += DocRun(textOf(child), look.copy(isGrey = true))
+      // A Markdown task: `- [x] done`.
+      "input" ->
+        if (child.attributes["type"] == "checkbox")
+          runs += DocRun(if ("checked" in child.attributes) "☑ " else "☐ ", look)
       "script",
       "style" -> {}
       else -> {

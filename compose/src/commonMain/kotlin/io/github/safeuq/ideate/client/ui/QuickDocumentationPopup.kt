@@ -441,6 +441,7 @@ private fun Block(block: DocBlock, look: DocumentationText, side: Dp) {
       }
     }
     is DocBlock.Table -> TableView(block, look, side)
+    is DocBlock.Picture -> BasicText(block.text, style = look.label.copy(color = look.grey))
   }
 }
 

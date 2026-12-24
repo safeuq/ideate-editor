@@ -54,6 +54,8 @@ kotlin {
       implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
       // The HTML parser android.text.Html uses (HtmlText.kt ports its converter).
       implementation("org.ccil.cowan.tagsoup:tagsoup:1.2.1")
+      // The version IntelliJ 263.7307.200 has (lib/MODULE.bazel).
+      implementation("org.jetbrains:markdown:0.7.16")
       implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
       // The coroutines JetBrains' Fleet jars are built against, as the apps use (desktop and
       // android
