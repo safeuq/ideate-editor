@@ -96,6 +96,7 @@ import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
 import com.jetbrains.rd.ide.model.BorderType
 import com.jetbrains.rd.ide.model.ChangeReason
+import com.jetbrains.rd.ide.model.CodeVisionHighlighterModel
 import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.DefaultFileEditorModel
 import com.jetbrains.rd.ide.model.DefaultPopupContent
@@ -120,6 +121,7 @@ import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.GutterMarkRendererModel
 import com.jetbrains.rd.ide.model.HighlighterElement
+import com.jetbrains.rd.ide.model.HighlighterIdList
 import com.jetbrains.rd.ide.model.HighlighterList
 import com.jetbrains.rd.ide.model.HighlighterModel
 import com.jetbrains.rd.ide.model.HintInlayHighlighterModel
@@ -179,6 +181,7 @@ import com.jetbrains.rd.ide.model.RichTextModel
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.StepPopupContent
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
+import com.jetbrains.rd.ide.model.TextCodeVisionEntry
 import com.jetbrains.rd.ide.model.TextControlExtension
 import com.jetbrains.rd.ide.model.TextControlInitialState
 import com.jetbrains.rd.ide.model.TextControlLocation
@@ -853,22 +856,58 @@ private fun IProtocol.addHighlighter(
   highlighter: HighlighterModel,
   update: Boolean = false,
 ) {
+  val sent = HighlighterList(listOf(HighlighterElement(highlighter, emptyList())))
+  val markup = markupOf(documentId)
+  if (update) markup.highlightersUpdated.fire(sent) else markup.highlightersAdded.fire(sent)
+}
+
+/** The backend removes the highlighters [ids] in one message. */
+internal fun IProtocol.removeHighlighters(documentId: RdDocumentId, vararg ids: Long) =
+  markupOf(documentId).highlightersRemoved.fire(HighlighterIdList(ids.toList()))
+
+/** A Code Vision entry, e.g. `1 usage`, over [range] of [text]; see [addGutterIcon]. */
+internal fun IProtocol.addCodeVision(
+  documentId: RdDocumentId,
+  text: String,
+  id: Long,
+  range: IntRange,
+  entry: String,
+  update: Boolean = false,
+) =
+  addHighlighter(
+    documentId,
+    CodeVisionHighlighterModel(
+      TextCodeVisionEntry(entry, "java.references", null, entry, "", emptyList()),
+      0,
+      true,
+      RdDocumentVersion(0, VersionHashes.reset(text)),
+      false,
+      false,
+      false,
+      null,
+      null,
+      id,
+      HighlighterProperties("", "", false, false, false, false),
+      range.first,
+      range.last + 1,
+    ),
+    update,
+  )
+
+private fun IProtocol.markupOf(documentId: RdDocumentId): RdMarkupModel {
   val document =
     requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
-  val markup =
-    requireNotNull(
-      document.textControls.values
-        .single()
-        .extensions
-        .filterIsInstance<MarkupTextControlExtension>()
-        .single()
-        .markup
-        .valueOrNull as? RdMarkupModel,
-    ) {
-      "The client set no markup on $documentId's control yet: settle first"
-    }
-  val sent = HighlighterList(listOf(HighlighterElement(highlighter, emptyList())))
-  if (update) markup.highlightersUpdated.fire(sent) else markup.highlightersAdded.fire(sent)
+  return requireNotNull(
+    document.textControls.values
+      .single()
+      .extensions
+      .filterIsInstance<MarkupTextControlExtension>()
+      .single()
+      .markup
+      .valueOrNull as? RdMarkupModel,
+  ) {
+    "The client set no markup on $documentId's control yet: settle first"
+  }
 }
 
 /** An inline hint, e.g. `e1:`, at [offset] of the document [openDocument] made `withMarkup`. */

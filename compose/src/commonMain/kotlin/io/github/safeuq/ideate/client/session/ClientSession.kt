@@ -7575,8 +7575,20 @@ class ClientSession(
       daemon.message.advise(markupLifetime) { publishDaemon() }
       daemon.heavyProcessType.advise(markupLifetime) { publishDaemon() }
     }
+    // The Code Vision entries of the last removal. Every other letter or so the backend removes
+    // them
+    // all and adds them again with new ids. As JetBrains Client's
+    // `RecyclingHighlighterStorage.recycle`, one that comes back unchanged stays what it was: it
+    // keeps its first id in the published state, so nothing is composed again. The key has the new
+    // id, by which the backend changes and removes it.
+    var removedVisions = emptyList<RawHighlight>()
     markup.highlightersAdded.advise(markupLifetime) { list ->
-      list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw(source) }
+      list.elements.forEach {
+        val added = it.toRaw(source)
+        val same = removedVisions.firstOrNull { old -> old == added.copy(id = old.id) }
+        if (same != null) removedVisions -= same
+        highlights["$source:${it.highlighter.id}"] = same ?: added
+      }
       list.elements.forEach {
         if (it.highlighter is GutterMarkHighlighterModel || InlineHints.isHint(it.highlighter))
           markupsById.put(source, it.highlighter.id, markup)
@@ -7611,11 +7623,16 @@ class ClientSession(
       publishMarkupLater(documentId)
     }
     markup.highlightersUpdated.advise(markupLifetime) { list ->
-      list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw(source) }
+      list.elements.forEach {
+        val key = "$source:${it.highlighter.id}"
+        val changed = it.toRaw(source)
+        highlights[key] = changed.copy(id = highlights[key]?.id ?: changed.id)
+      }
       publishMarkupLater(documentId)
     }
     markup.highlightersRemoved.advise(markupLifetime) { removed ->
-      removed.elements.forEach { highlights.remove("$source:$it") }
+      val gone = removed.elements.mapNotNull { highlights.remove("$source:$it") }
+      removedVisions = gone.filter { it.codeVision != null }
       removed.elements.forEach { markupsById.remove(source, it) }
       publishMarkupLater(documentId)
     }
