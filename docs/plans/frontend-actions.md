@@ -144,3 +144,27 @@ Templates, keep the places measured for them earlier (text at 50 without icons).
 `ShowFilePath` leaves the list of missing actions without a replacement: IntelliJ switches it off in remote development
 on both sides (`ActionRemoteBehaviorSpecification.Disabled`), so JetBrains Client doesn't have it either. The key does
 nothing. `ShowNavBar` stays on the list: the breadcrumbs have no keyboard control yet, issue 746.
+
+## Addendum (2026-12-24, 20:58 IST): Select In
+
+`SelectIn` (⌥F1) opens the numbered list "Select In" at the caret; with the caret out of view it opens a third in from the
+left, halfway down (`SelectInAction`, `PopupFactoryImpl.guessBestPopupLocation`; SelectIn.kt). Without a text file in the
+editor the key does nothing.
+
+| Row | What it does | After |
+|---|---|---|
+| Project View | selects the file in the view that shows (Project, Packages, a scope); a view without a row for it gives way to Project | `ProjectViewSelectInGroupTarget`, `ThinClientProjectViewSelectInTargetOnBeControl` |
+| File Structure | opens the Structure window and gives it the focus | `StructureViewSelectInTarget` |
+
+File Structure selects no row. JetBrains Client 263.7307.200 selects none either: the backend draws that window, and with
+the caret in a method of a nested class the tree stayed as it was.
+
+Left out of JetBrains Client's list of seven: Agent Sessions, Reveal in Finder and Terminal, which were grey there for a
+Java file; Navigation Bar, issue 746; Web Browser; and the list of views behind Project View's three dots, because the
+Project window's own header has that choice. The list opens for the file in the editor only; IntelliJ also takes the file
+selected in the Project window when the focus is there.
+
+Seen live: with the scope Tests chosen, which has no row for the file, the backend shows the scope Project Files, selects
+the file there and answers "found", but the header still says Tests. The protocol can't tell the client the new scope
+(`RdProjectViewBePane.setSubId` only goes to the backend), and JetBrains Client's `ThinClientProjectViewPaneOnBeControl`
+reads nothing else, so its header should stay behind too; not checked there.

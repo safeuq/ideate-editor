@@ -1721,11 +1721,17 @@ class ClientSession(
    * The Project header's Select Opened File: the backend expands its tree down to the selected
    * editor's file and answers that row's id (`expandByPath` with the plain path, as JetBrains
    * Client's `ThinClientProjectViewPaneBinding.select` does for a file it has no id for). The rows
-   * on the way arrive before the answer; Ideate opens them and selects the file's row.
+   * on the way arrive before the answer; Ideate opens them and selects the file's row. In a pane
+   * the backend draws (Packages, Scopes) the backend selects the row itself.
    */
   fun selectOpenedFile() = onRd {
     val path = mutableState.value.selectedEditor ?: return@onRd
-    val current = pane ?: return@onRd
+    if (!projectViews.selectFile(lifetime, path) { selectInProjectPane(path) })
+      selectInProjectPane(path)
+  }
+
+  private fun selectInProjectPane(path: String) {
+    val current = pane ?: return
     current.expandByPath.start(lifetime, path).result.advise(lifetime) { answer ->
       val id =
         runCatching { answer.unwrap() }.getOrNull()

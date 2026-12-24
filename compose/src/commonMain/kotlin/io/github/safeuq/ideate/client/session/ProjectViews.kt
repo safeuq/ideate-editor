@@ -116,6 +116,25 @@ internal class ProjectViewPanes(
     if (projectView.currentPane.value != pane.id) projectView.currentPane.set(pane.id) else update()
   }
 
+  /**
+   * Selects the row of file [path] in the current pane when the backend draws it
+   * (`ThinClientProjectViewSelectInTargetOnBeControl.selectIn`); false in the Project pane. With no
+   * row for it there, the Project pane shows and [inProjectPane] runs, as
+   * `ProjectViewSelectInGroupTarget` goes on to the next pane.
+   */
+  fun selectFile(lifetime: Lifetime, path: String, inProjectPane: () -> Unit): Boolean {
+    val current = model?.currentPane?.value
+    val pane = panes.firstOrNull { it.id == current } as? RdProjectViewBePane ?: return false
+    pane.expandByPath.start(lifetime, path).result.advise(lifetime) { answer ->
+      if (runCatching { answer.unwrap() }.getOrNull() == true) return@advise
+      log("Pane $current has no row for $path")
+      if (panes.none { it.id == PROJECT_PANE_ID }) return@advise
+      model?.currentPane?.set(PROJECT_PANE_ID)
+      inProjectPane()
+    }
+    return true
+  }
+
   fun toggle(nodeId: Int) = rows.toggle(nodeId)
 
   fun select(nodeId: Int) = rows.select(nodeId)

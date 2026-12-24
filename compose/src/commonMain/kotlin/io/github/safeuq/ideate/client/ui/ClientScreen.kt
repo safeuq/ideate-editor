@@ -142,6 +142,7 @@ import io.github.safeuq.ideate.client.ui.lux.PopupOwner
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.topmostDialog
 import io.github.safeuq.ideate.client.ui.popup.BackendPopups
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
@@ -271,6 +272,9 @@ fun ClientScreen(
   val quickSwitch = remember {
     QuickSwitchScheme { session.openSettingsWindow(SettingsOpen(SettingsTree.KEYMAP)) }
   }
+  val selectIn = remember {
+    SelectIn({ session.state.value }, { switcher.openWindow(it) }, session::selectOpenedFile)
+  }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -324,6 +328,7 @@ fun ClientScreen(
         }
         return switcher.host.perform(actionId) ||
           quickSwitch.perform(actionId) ||
+          selectIn.perform(actionId) ||
           session.debugAction(actionId) ||
           toolWindowKeys.activate(actionId)
       }
@@ -1441,6 +1446,7 @@ fun ClientScreen(
         localClipboardEntries,
         editorFocus,
         terminalFocus,
+        selectIn,
       )
 
     val connectionOpen = remember { mutableStateOf(false) }
@@ -2132,6 +2138,7 @@ private fun EditorIsland(
    */
   editorFocus: FocusRequester,
   terminalFocus: TerminalFocus,
+  selectIn: SelectIn,
 ) {
   val fonts = LocalClientFonts.current
   // What the backend copies (ClipboardModel) goes to the system clipboard, as in JetBrains Client.
@@ -2350,6 +2357,16 @@ private fun EditorIsland(
               ?.let { popups ->
                 { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
               }
+              ?: selectIn.list?.let { list ->
+                {
+                  ClientListPopupView(
+                    list,
+                    onChoose = selectIn::choose,
+                    onCancel = selectIn::close,
+                    title = IdeateBundle.message("select.in.title"),
+                  )
+                }
+              }
               ?: state.quickDocumentation
                 ?.takeIf { it.path == selected.path }
                 ?.let { documentation ->
@@ -2365,7 +2382,8 @@ private fun EditorIsland(
           onCaretPopupDismiss = {
             // Not `state`: the editor would run again at every change.
             val popup = session.state.value.backendPopups.lastOrNull { it.atCaret }
-            if (popup != null) session.popupCancel(popup) else session.closeQuickDocumentation()
+            if (popup != null) session.popupCancel(popup)
+            else if (selectIn.list != null) selectIn.close() else session.closeQuickDocumentation()
           },
           breakpoints =
             state.debug.selectedTab.let { tab ->

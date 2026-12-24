@@ -4475,16 +4475,18 @@ fun EditorView(
         }
         // The backend's popups placed in the editor (Alt+Enter's list): under the caret line, at
         // the
-        // caret, as IntelliJ's guessBestPopupLocation.
+        // caret, as IntelliJ's guessBestPopupLocation; with the caret out of view a third in from
+        // the left, halfway down.
         caretPopup?.let { content ->
-          val caretItem =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
+          val caretItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow }
           val x =
             (metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
-            PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
+            if (caretItem == null)
+              PopupPlacement(IntOffset(viewport.width / 3, viewport.height / 2), 0)
+            else PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
             onDismissRequest = onCaretPopupDismiss,
           ) {
             content()
