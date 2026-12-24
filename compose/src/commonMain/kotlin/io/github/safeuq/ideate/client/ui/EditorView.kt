@@ -1382,7 +1382,7 @@ fun EditorView(
   val isBeforeWrap = keptColumns.isBeforeWrap(file.primaryCaret)
   val caretRow = visual.visualRowOf(caret, isBeforeWrap)
   val caretsByRow =
-    remember(carets, visual, keptColumns.beforeWrap.toMap()) {
+    remember(carets, visual, keptColumns.wraps) {
       carets.groupBy { keptColumns.rowOf(it, visual) }
     }
   // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
@@ -1541,6 +1541,7 @@ fun EditorView(
   /** Moves the primary caret; it is the only one left then. */
   fun moveTo(move: CaretMove, anchor: Int?) {
     sentMoves.clear()
+    keptColumns.settle(currentFile.carets)
     val target = move.offset.coerceIn(0, currentFile.text.length)
     keptColumns.moved(currentFile.primaryCaret.id, target, move)
     actions.moveCaret(target, anchor ?: target)
@@ -1554,6 +1555,7 @@ fun EditorView(
     val now = currentFile
     val moveCarets = actions.moveCarets
     val shown = if (moveCarets == null) listOf(now.primaryCaret) else now.carets
+    keptColumns.settle(shown)
     val moved =
       sentMoves.latest(shown, now.text).map { caret ->
         val to = move(caret)
@@ -2483,16 +2485,18 @@ fun EditorView(
   fun runMouseShortcut(position: Offset): Boolean {
     val stroke = mousePresses.stroke ?: return false
     if (position.x < metrics.gutterWidth) return false
+    val place = placeAt(position)
     if (
       "EditorAddOrRemoveCaret" in KeymapShortcuts.mouseActionIds(stroke) &&
-        caretAction("EditorAddOrRemoveCaret", offsetAt(position))
+        caretAction("EditorAddOrRemoveCaret", place.offset)
     ) {
+      keptColumns.adding(place, currentFile.carets)
       focusRequester.requestFocus()
       return true
     }
     if (KeymapDispatcher.mouseActionIds(stroke).isEmpty()) return false
     focusRequester.requestFocus()
-    moveTo(placeAt(position), anchor = null)
+    moveTo(place, anchor = null)
     return KeymapDispatcher.dispatch(stroke, mouseContext)
   }
 

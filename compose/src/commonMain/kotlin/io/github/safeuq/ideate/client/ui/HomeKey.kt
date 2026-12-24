@@ -1,6 +1,9 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.FoldRegion
@@ -21,7 +24,8 @@ internal data class CaretMove(
 
 /**
  * Where the columns of a visual row stand: px from the text area's left edge, with the row's hints
- * and the indent of a row after a soft wrap. Without arguments every column is 1 px wide.
+ * and the indent of a row after a soft wrap (`EditorCoordinateMapper.visualPositionToXY` and
+ * `xyToVisualPosition`). Without arguments every column is 1 px wide.
  */
 internal class RowGeometry(
   val caretX: (row: Int, column: Int) -> Float = { _, column -> column.toFloat() },
@@ -36,9 +40,37 @@ internal class RowGeometry(
 internal class KeptColumns {
   private val xs = mutableMapOf<RdCaretId, Pair<Int, Float>>()
   /** The offset of the wrap each caret stands before. Drawn, so changes are seen. */
-  val beforeWrap = mutableStateMapOf<RdCaretId, Int>()
+  private val beforeWrap = mutableStateMapOf<RdCaretId, Int>()
 
-  fun isBeforeWrap(caret: EditorCaret) = beforeWrap[caret.id] == caret.offset
+  /**
+   * The wrap that a caret was just added before, and the newest caret until then: the session gives
+   * the new one its id, a higher number.
+   */
+  private var added by mutableStateOf<Pair<Int, Long>?>(null)
+
+  /** Changes with every caret that comes to stand before a wrap or leaves it. */
+  val wraps: Any
+    get() = beforeWrap.toMap() to added
+
+  fun isBeforeWrap(caret: EditorCaret) = beforeWrap[caret.id] == caret.offset || isJustAdded(caret)
+
+  private fun isJustAdded(caret: EditorCaret) =
+    added?.let { (offset, newest) -> caret.offset == offset && caret.id.number > newest } == true
+
+  /**
+   * A caret is being added to [carets] where [move] says: `CaretModel.addCaret` takes the visual
+   * position clicked, which tells the two rows apart.
+   */
+  fun adding(move: CaretMove, carets: List<EditorCaret>) {
+    settle(carets)
+    added = if (move.beforeWrap) move.offset to carets.maxOf { it.id.number } else null
+  }
+
+  /** Keeps the place of the caret just added by its id, now that it is one of [carets]. */
+  fun settle(carets: List<EditorCaret>) {
+    carets.find(::isJustAdded)?.let { beforeWrap[it.id] = it.offset }
+    added = null
+  }
 
   fun rowOf(caret: EditorCaret, visual: VisualLines) =
     visual.visualRowOf(caret.offset, isBeforeWrap(caret))

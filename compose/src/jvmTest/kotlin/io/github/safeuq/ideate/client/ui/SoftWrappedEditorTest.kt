@@ -17,8 +17,10 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performMultiModalInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
@@ -73,6 +75,19 @@ class SoftWrappedEditorTest {
         },
         undo = {},
         redo = {},
+        // As CaretActions: the new caret has the next number and is the primary one.
+        caretAction = { _, offset ->
+          val id = RdCaretId(true, file.carets.maxOf { it.id.number } + 1)
+          val at = requireNotNull(offset)
+          file =
+            file.copy(
+              caret = at,
+              selectionStart = at,
+              selectionEnd = at,
+              caretId = id,
+              otherCarets = file.carets,
+            )
+        },
       )
     showUi(
       WIDTH,
@@ -170,6 +185,34 @@ class SoftWrappedEditorTest {
       press(Key.MoveEnd)
       assertEquals(file.text.length, file.caret)
       assertTrue(caretX(3) > start)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/626 — a caret added behind a wrapped row's
+   * end was drawn at the start of the next row.
+   */
+  @Test
+  fun anAddedCaretStaysInTheRowClicked() =
+    showEditor("word ".repeat(60)) {
+      fun addCaret(row: Int) {
+        onNodeWithTag("editor").performMultiModalInput {
+          key { listOf(Key.AltLeft, Key.ShiftLeft).forEach(::keyDown) }
+          mouse {
+            moveTo(Offset((width - 25).dp.toPx(), ((row + 0.5f) * rowHeight).dp.toPx()))
+            press()
+            release()
+          }
+          key { listOf(Key.AltLeft, Key.ShiftLeft).forEach(::keyUp) }
+        }
+        waitForIdle()
+      }
+      clickRow(4, atEnd = false)
+      addCaret(0)
+      assertEquals(2, file.carets.size)
+      assertEquals(listOf(0, 4), rowsWith(Color.Red))
+      // The first one keeps its row when another is added.
+      addCaret(2)
+      assertEquals(listOf(0, 2, 4), rowsWith(Color.Red))
     }
 
   /**

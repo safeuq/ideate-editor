@@ -88,9 +88,10 @@ internal data class PlacedHint(
 )
 
 /**
- * The x of each column of a row's text, px from its start and without hints. [layout] is null for a
- * row whose characters are all [charWidth] wide; Chinese, Japanese and Korean ones, emoji and tabs
- * are not. Behind the text every column is [charWidth] wide.
+ * The x of each column of a row's text, px from its start and without hints, as
+ * `VisualLineFragmentsIterator.Fragment` has them (`visualColumnToX`, `xToVisualColumn`). [layout]
+ * is null for a row whose characters are all [charWidth] wide; Chinese, Japanese and Korean ones,
+ * emoji and tabs are not. Behind the text every column is [charWidth] wide.
  */
 internal class RowColumns(private val charWidth: Float, private val layout: TextLayoutResult?) {
   private val length = layout?.layoutInput?.text?.length ?: 0
