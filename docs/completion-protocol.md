@@ -360,3 +360,15 @@ Checked live on a scratch backend, with the same keys in Ideate and in JetBrains
 | Ideate now | `System.err.println();`, caret inside the parentheses |
 
 The autopopup is SEMI_FOCUSED, so a finish character there only hides the popup, as in IntelliJ. Totals: compose 721 / 717 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0.
+
+## Addendum, 2026-12-25 04:18 IST: a list without suggestions takes no key (issue 813)
+
+A completion session can be open with nothing to show: before the first items come, after typing
+letters that match none of them, and in a Unified diff, where the backend was never seen to send
+`CompletionItemsFinished`. Ideate didn't draw such a list, but gave it Enter, Tab, Escape and the
+arrow keys: Enter typed right after "abc" did nothing.
+
+IntelliJ's `LookupActionHandler.doExecute` asks `LookupImpl.isAvailableToUser`. When the list isn't
+on the screen, it closes the list and runs the editor's own handler for the key. Ideate does the
+same (`Lookup.isShown`): the key closes the session and goes on, and the field of the Evaluate popup
+no longer counts such a list as open.

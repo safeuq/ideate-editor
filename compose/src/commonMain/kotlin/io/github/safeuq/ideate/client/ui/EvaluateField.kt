@@ -111,7 +111,7 @@ internal fun expressionField(
   return BreakpointFieldEditor(
     key,
     document.text,
-    lookupShown = state.lookup?.path == key,
+    lookupShown = state.lookup?.let { it.path == key && it.isShown } == true,
     hasError = hasError(document.highlights),
     lineHeight = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing).lineHeight.dp,
     recentExpressions = recentExpressions,

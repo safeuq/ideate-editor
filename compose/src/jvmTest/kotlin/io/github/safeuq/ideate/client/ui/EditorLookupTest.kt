@@ -11,9 +11,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -239,6 +246,73 @@ class EditorLookupTest {
       runOnIdle { other.requestFocus() }
       waitForIdle()
       assertEquals(listOf("lookup CANCEL"), keys.filter { it.startsWith("lookup") })
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/813
+   *
+   * A list that got empty while typing isn't drawn, but took the next key: Enter typed after "abc"
+   * did nothing. As in IntelliJ, the key closes the list and does what it does without one.
+   */
+  @Test
+  fun aListThatGotEmptyTakesNoKey() {
+    val shownLookup = mutableStateOf<Lookup?>(lookup)
+    lateinit var keyboard: EditorTextTarget
+    val unhandled = mutableListOf<Key>()
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides
+            { target ->
+              keyboard = target
+              Modifier
+            },
+        ) {
+          Box(
+            Modifier.onKeyEvent {
+              if (it.type == KeyEventType.KeyDown) unhandled += it.key
+              false
+            },
+          ) {
+            EditorView(
+              file,
+              scheme,
+              actions,
+              Modifier.size(300.dp, 200.dp).testTag("editor"),
+              lookup = shownLookup.value,
+            )
+          }
+        }
+      },
+    ) {
+      fun press(key: Key): List<String> {
+        keys.clear()
+        unhandled.clear()
+        onNodeWithTag("editor").performKeyInput { pressKey(key) }
+        waitForIdle()
+        return keys.toList()
+      }
+      onNodeWithTag("editor").performClick()
+      waitForIdle()
+      assertEquals(listOf("lookup ACCEPT"), press(Key.Enter), "with a suggestion")
+      assertEquals(listOf("lookup CANCEL"), press(Key.Escape), "with a suggestion")
+      assertEquals(emptyList(), unhandled, "Escape with a suggestion")
+
+      shownLookup.value = lookup.copy(items = emptyList())
+      waitForIdle()
+      assertEquals(listOf("lookup CANCEL", "key ENTER"), press(Key.Enter))
+      assertEquals(listOf("lookup CANCEL"), press(Key.Escape))
+      assertEquals(listOf(Key.Escape), unhandled, "Escape goes on")
+      for (key in listOf(Key.Tab, Key.DirectionUp, Key.DirectionDown)) {
+        assertEquals(listOf("lookup CANCEL"), press(key).filter { it.startsWith("lookup") }, "$key")
+      }
+      keys.clear()
+      KeyboardText { keyboard }.commit("\n")
+      assertEquals(listOf("key ENTER"), keys, "the soft keyboard's Enter")
     }
   }
 }

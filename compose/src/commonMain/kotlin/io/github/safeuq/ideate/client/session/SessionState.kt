@@ -972,7 +972,14 @@ data class Lookup(
   val focused: Boolean,
   /** The tip in the popup's footer ("Press ^. to choose the selected (or first) suggestion…"). */
   val advertisement: String?,
-)
+) {
+  /**
+   * False while there is nothing to suggest, or not yet: the popup isn't drawn then, and takes no
+   * key (`LookupImpl.isAvailableToUser`).
+   */
+  val isShown: Boolean
+    get() = items.isNotEmpty()
+}
 
 /**
  * One row: icon, item text (the typed prefix highlighted), tail in grey ("(String s)"), type text

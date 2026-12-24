@@ -277,6 +277,9 @@ internal class EditorMetrics(
 internal const val GUTTER_ICON_SIZE = 14
 internal const val GUTTER_ICON_GAP = 3
 
+/** The keys the completion popup takes while it's shown. */
+private val LOOKUP_KEYS = setOf(Key.Escape, Key.DirectionUp, Key.DirectionDown, Key.Enter, Key.Tab)
+
 /** The folding column: 11 dp (the 9 dp fold icon + 2) before the gutter's last 6 dp. */
 internal const val FOLDING_AREA_FROM_RIGHT = 17
 private const val FOLDING_AREA_WIDTH = 11
@@ -1806,7 +1809,7 @@ fun EditorView(
 
       // Like a hardware Enter: with the completion popup open it takes the selected item.
       override fun enter() {
-        if (latest.lookup != null) actions.lookupKey(LookupKey.ACCEPT)
+        if (latest.lookup?.isShown == true) actions.lookupKey(LookupKey.ACCEPT)
         else if (latest.file.editable) actions.key(EditorKey.ENTER)
       }
 
@@ -2634,7 +2637,7 @@ fun EditorView(
       usages != null -> {
         { actions.usagesKey(LookupKey.CANCEL) }
       }
-      lookup != null -> {
+      lookup?.isShown == true -> {
         { actions.lookupKey(LookupKey.CANCEL) }
       }
       parameterInfo != null -> actions.closeParameterInfo
@@ -2653,6 +2656,9 @@ fun EditorView(
       hover.closePopup(actions)
       if (key == Key.Escape && isOpen) return true
     }
+    // LookupActionHandler.doExecute: a list that isn't shown closes, and the key does what it does
+    // without one.
+    if (lookup?.isShown == false && key in LOOKUP_KEYS) actions.lookupKey(LookupKey.CANCEL)
     if (key == Key.Escape && closeHint != null) {
       closeHint()
       return true
@@ -2667,7 +2673,7 @@ fun EditorView(
         return true
       }
     }
-    if (lookup != null) {
+    if (lookup?.isShown == true) {
       when (key) {
         Key.DirectionUp -> {
           actions.lookupKey(LookupKey.UP)
@@ -4407,7 +4413,7 @@ fun EditorView(
         // letter
         // of the prefix.
         lookup
-          ?.takeIf { it.items.isNotEmpty() }
+          ?.takeIf { it.isShown }
           ?.let { current ->
             val caretItem =
               listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow }
