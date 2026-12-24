@@ -90,3 +90,25 @@ window 1400 wide and in one 420 wide, where the thin scroll bar shows. With the 
 `Resolve conflicts…` opened the merge window and the note changed to "Resolving merge conflicts is
 in progress" while it was open. A mouse wheel turned up or down, or a drag with the mouse, doesn't
 scroll a strip sideways. Not tried yet: the swipe with a finger on a phone; only a test covers it.
+
+## Addendum, 2026-12-24, 23:38 IST: a strip can stay 3 px short, as the backend asks (issue 775)
+
+Seen on a phone by finger: the strips fit, a swipe scrolls the wide one and clicks nothing, and a tap
+opens `Configure…` and `Resolve conflicts…`. After `Resolve conflicts…` and Cancel the strips of
+`Merge.java` are 3 px shorter than before, and the first note's text loses its lower edge. The same
+on the desktop, with the backend's trace of `LuxComponentAdapter` on:
+
+| Moment | The backend asks for | Ideate gives |
+|---|---|---|
+| `Merge.java` opened | 431 × 84 (39 + 6 + 39) | 820 × 84 |
+| The merge window is open | 644 × 81 | 820 × 81 |
+| After Cancel | 431 × 81, and no other size later | 820 × 81 |
+
+- `BackendFileEditorSynchronizer.updateLuxContainer` copies the height only when a note is added or
+  removed. By the numbers, a note added just then counts 36 instead of 39; the note itself was not
+  traced.
+- JetBrains Client uses the number unchanged, too (`LuxFrontendPanelAdapter` sets it as the panel's
+  `preferredSize`); the table above measured 82 and 81 there for two notes. It was not looked at
+  after a Cancel.
+- So Ideate keeps the backend's number. Rounding up to whole notes would be a guess: the client isn't
+  told how many notes there are, or whether a strip is a note.
