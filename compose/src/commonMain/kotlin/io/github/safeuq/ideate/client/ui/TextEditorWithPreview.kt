@@ -115,6 +115,7 @@ private fun FilePreview(
         },
         file.highlights,
         modifier,
+        places.of(tab.path)::topOffset,
       )
     PreviewKind.SVG ->
       PictureView(PictureFile.Svg(file.text), scheme, places.ofPicture(tab.path), modifier)

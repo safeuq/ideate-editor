@@ -2,7 +2,10 @@ package io.github.safeuq.ideate.client.ui
 
 import java.net.URLDecoder
 import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.findChildOfType
+import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.MarkdownParser
@@ -25,11 +28,62 @@ internal fun markdownBlocks(
   val fences = tree.fences(text)
   // A browser centres a heading that names no side; Quick Documentation's Swing view doesn't.
   val html =
-    HtmlGenerator(text, tree, flavour).generateHtml().replace("<th>", "<th align=\"center\">")
+    HtmlGenerator(text, tree, flavour, includeSrcPositions = true)
+      .generateHtml()
+      .replace(headingWithoutSide, "<th align=\"center\"")
   return documentationBlocks(html, imageText, hasWebArrows = false) {
       projectFile(it, file, project)
     }
     .placed(text, ArrayDeque(fences))
+}
+
+private val headingWithoutSide = Regex("""<th(?=( md-src-pos="[^"]*")?>)""")
+
+/**
+ * Where each heading of a Markdown file starts, by the name a link has for it: "#usage-1" is the
+ * second "Usage" (`HeaderAnchorCache`, `HeaderGeneratingProvider.buildAnchorText`).
+ *
+ * shortcut: an entity in a heading ("&copy;") counts as its letters, and an `id` in HTML as none.
+ */
+internal fun headingAnchors(text: String): Map<String, Int> {
+  val anchors = mutableMapOf<String, Int>()
+  val times = mutableMapOf<String, Int>()
+  fun visit(node: ASTNode) {
+    val content =
+      node.children.firstOrNull {
+        it.type == MarkdownTokenTypes.ATX_CONTENT || it.type == MarkdownTokenTypes.SETEXT_CONTENT
+      }
+    if (content == null) return node.children.forEach(::visit)
+    val name = anchorOf(content, text)
+    val before = times[name] ?: 0
+    times[name] = before + 1
+    anchors.putIfAbsent(if (before == 0) name else "$name-$before", node.startOffset)
+  }
+  visit(MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(text))
+  return anchors
+}
+
+private fun anchorOf(content: ASTNode, text: String): String {
+  val shown =
+    content.children.joinToString("") { part ->
+      when (part.type) {
+        MarkdownTokenTypes.WHITE_SPACE -> " "
+        MarkdownElementTypes.IMAGE -> ""
+        MarkdownElementTypes.INLINE_LINK ->
+          part
+            .findChildOfType(MarkdownElementTypes.LINK_TEXT)
+            ?.getTextInNode(text)
+            ?.removeSurrounding("[", "]") ?: ""
+        else -> part.getTextInNode(text)
+      }
+    }
+  return buildString {
+    shown.trim().lowercase().codePoints().forEach {
+      if (it == ' '.code) append('-')
+      else if (Character.isAlphabetic(it) || (it < 128 && it.toChar() in "0123456789-_"))
+        appendCodePoint(it)
+    }
+  }
 }
 
 /** Where the code of each fence starts, in the order of the text. */

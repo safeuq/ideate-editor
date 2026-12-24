@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -30,6 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -46,9 +53,15 @@ import io.github.safeuq.ideate.client.session.PreviewKind
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.editorFont
+import java.net.URLDecoder
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -64,7 +77,8 @@ internal class PreviewFiles(
  * The preview of the Markdown [text] of [file]: `MarkdownComposePanel` with the sizes of the
  * browser's `default.css`, painted by Quick Documentation's texts and tables.
  *
- * shortcut: a link to a heading ("#usage") does nothing; scroll there with push 4 of 739.
+ * It scrolls along with the editor, not the other way round (`MarkdownPreviewFileEditor
+ * .followEditor`), and a link to a heading shows that one.
  */
 @Composable
 internal fun MarkdownView(
@@ -75,33 +89,52 @@ internal fun MarkdownView(
   /** The editor's, for the colours of the code in fences. */
   highlights: List<Highlight>,
   modifier: Modifier = Modifier,
+  /** The place in the text at the editor's top edge; null as long as there is none. */
+  editorTop: () -> Float? = { null },
 ) {
   val pictureText = IdeateBundle.message("documentation.picture")
   var page by remember(file) { mutableStateOf<MarkdownPage?>(null) }
   LaunchedEffect(text, file) {
     if (page != null) delay(PREVIEW_DELAY_MS)
-    val blocks =
-      withContext(Dispatchers.Default) { markdownBlocks(text, file, files.project, pictureText) }
-    page = MarkdownPage(text, blocks)
+    page =
+      withContext(Dispatchers.Default) {
+        MarkdownPage(
+          text,
+          markdownBlocks(text, file, files.project, pictureText),
+          headingAnchors(text),
+        )
+      }
   }
+  val scroll = remember(file) { ScrollState(0) }
+  val places = remember(file) { BlockPlaces() }
+  val top by rememberUpdatedState(editorTop)
+  if (page != null) LaunchedEffect(file) { follow(scroll, places) { top() } }
+  val scope = rememberCoroutineScope()
   // While the text is ahead of the page, its colours are for other places.
   val colours = remember(file) { arrayOf(emptyList<Highlight>()) }
   if (page?.text == text) colours[0] = highlights
   val browser = LocalUriHandler.current
   val look =
     markdownText(scheme) { address ->
-      if (isWebAddress(address)) runCatching { browser.openUri(address) }
+      if (address.startsWith("#")) {
+        val y = page?.anchors?.get(anchorIn(address))?.let(places::yOf)
+        // `scrollIntoViewIfNeeded`: in the middle, and only when it is out of view.
+        if (y != null && y.toInt() !in scroll.value until scroll.value + scroll.viewportSize)
+          scope.launch { scroll.scrollTo(y.toInt() - scroll.viewportSize / 2) }
+      } else if (isWebAddress(address)) runCatching { browser.openUri(address) }
       else projectFile(address, file, files.project)?.let(files.open)
     }
   Box(modifier.fillMaxSize().background(Color(scheme.background))) {
     SelectionContainer {
       Column(
         Modifier.fillMaxWidth()
-          .verticalScroll(rememberScrollState())
+          .verticalScroll(scroll)
           .padding(horizontal = (look.fontSize * 2).dp)
           .padding(bottom = BLOCK_SPACE),
       ) {
-        MarkdownBlocks(page?.blocks.orEmpty(), look.copy(colours = colours[0]), files)
+        val blocks = page?.blocks.orEmpty()
+        places.show(blocks)
+        MarkdownBlocks(blocks, look.copy(colours = colours[0]), files, places = places)
       }
     }
   }
@@ -111,7 +144,94 @@ internal fun isWebAddress(address: String): Boolean =
   address.startsWith("http://", ignoreCase = true) ||
     address.startsWith("https://", ignoreCase = true)
 
-private class MarkdownPage(val text: String, val blocks: List<DocBlock>)
+private class MarkdownPage(
+  val text: String,
+  val blocks: List<DocBlock>,
+  /** [headingAnchors] */
+  val anchors: Map<String, Int>,
+)
+
+/** "#Getting%20started" as [headingAnchors] has it. */
+private fun anchorIn(address: String): String {
+  val name = address.drop(1).lowercase()
+  return runCatching { URLDecoder.decode(name.replace("+", "%2B"), "UTF-8") }.getOrDefault(name)
+}
+
+/** Where the page's blocks are, in px from its top. */
+internal class BlockPlaces {
+  private var blocks: List<DocBlock> = emptyList()
+  private var places: Array<ClosedFloatingPointRange<Float>?> = emptyArray()
+
+  fun show(blocks: List<DocBlock>) {
+    if (this.blocks === blocks) return
+    this.blocks = blocks
+    places = places.copyOf(blocks.size)
+  }
+
+  fun placed(index: Int, top: Float, height: Int) {
+    if (index < places.size) places[index] = top..top + height
+  }
+
+  /**
+   * `ScrollSync.js`' `sourceOffsetToY`: between the ends of the blocks around it, as far as
+   * [offset] is between them in the text.
+   *
+   * shortcut: only the page's own blocks and list rows count, not the rows of a table or the parts
+   * of a list's row, so a long one of them is passed evenly.
+   */
+  fun yOf(offset: Float): Float {
+    var startOffset = 0f
+    var startY = 0f
+    blocks.forEachIndexed { index, block ->
+      val source = block.source ?: return@forEachIndexed
+      val place = places.getOrNull(index) ?: return@forEachIndexed
+      if (offset < source.first)
+        return between(offset, startOffset, startY, source.first.toFloat(), place.start)
+      if (offset <= source.last)
+        return between(
+          offset,
+          source.first.toFloat(),
+          place.start,
+          source.last.toFloat(),
+          place.endInclusive,
+        )
+      startOffset = source.last.toFloat()
+      startY = place.endInclusive
+    }
+    return startY
+  }
+
+  fun yOf(offset: Int): Float = yOf(offset.toFloat())
+
+  private fun between(offset: Float, from: Float, fromY: Float, to: Float, toY: Float): Float =
+    if (to <= from) fromY else fromY + (offset - from) / (to - from) * maxOf(toY - fromY, 0f)
+}
+
+/**
+ * `ScrollSync.js`' `followFrame`: a share of the way at each frame, until it is there or the user
+ * scrolls the preview.
+ */
+private suspend fun follow(scroll: ScrollState, places: BlockPlaces, editorTop: () -> Float?) {
+  snapshotFlow(editorTop).filterNotNull().collect {
+    var y = scroll.value.toFloat()
+    var applied = scroll.value
+    var lastFrame = withFrameMillis { it }
+    while (true) {
+      val now = withFrameMillis { it }
+      // The newest place: the editor goes on scrolling meanwhile.
+      val target = places.yOf(editorTop() ?: return@collect).coerceIn(0f, scroll.maxValue.toFloat())
+      if (scroll.value != applied) return@collect
+      y += (target - y) * (1 - exp(-(now - lastFrame).coerceIn(0, 100) / FOLLOW_TIME_MS))
+      lastFrame = now
+      val isDone = abs(target - y) < 0.5f
+      scroll.scrollTo((if (isDone) target else y).roundToInt())
+      applied = scroll.value
+      if (isDone) return@collect
+    }
+  }
+}
+
+private const val FOLLOW_TIME_MS = 40f
 
 private data class MarkdownText(
   val fontSize: Float,
@@ -175,10 +295,15 @@ private fun MarkdownBlocks(
   look: MarkdownText,
   files: PreviewFiles,
   depth: Int = 0,
+  /** Gets the place of each block, of the page itself. */
+  places: BlockPlaces? = null,
 ) {
   blocks.forEachIndexed { index, block ->
     val space = spaceAbove(blocks.getOrNull(index - 1), block, look.fontSize)
-    Box(Modifier.padding(top = space)) { MarkdownBlock(block, look, files, depth) }
+    val placed =
+      if (places == null) Modifier
+      else Modifier.onPlaced { places.placed(index, it.positionInParent().y, it.size.height) }
+    Box(Modifier.padding(top = space).then(placed)) { MarkdownBlock(block, look, files, depth) }
   }
 }
 

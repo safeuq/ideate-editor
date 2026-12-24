@@ -91,6 +91,23 @@ internal class EditorPlace(val listState: LazyListState = LazyListState()) {
   /** The caret's row, from [top] on; it can be out of view. Null before the first layout. */
   var caretRow: ClosedFloatingPointRange<Float>? by mutableStateOf(null)
 
+  /**
+   * The place in the text at the view's top edge, also between two lines' starts while a line is
+   * partly out of view (`MarkdownPreviewFileEditor.followEditor`); null before the first layout.
+   */
+  fun topOffset(): Float? {
+    val index = listState.firstVisibleItemIndex
+    val offset = listState.firstVisibleItemScrollOffset
+    val (visual, mapper) = rows?.let { it.visual to it.mapper } ?: return null
+    if (index >= visual.rowCount) return null
+    val y = mapper.scrollY(index, offset)
+    val row = mapper.yToVisualLine(y).coerceIn(0, visual.rowCount - 1)
+    val start = visual.row(row).start
+    val next = if (row + 1 < visual.rowCount) visual.row(row + 1).start else start
+    val hidden = (y - mapper.visualLineToY(row)).toFloat() / mapper.lineHeight
+    return start + hidden.coerceIn(0f, 1f) * (next - start)
+  }
+
   /** For the same file in another window: scrolled the same, and the caret's line in view. */
   fun copy(): EditorPlace {
     val (row, offset) =

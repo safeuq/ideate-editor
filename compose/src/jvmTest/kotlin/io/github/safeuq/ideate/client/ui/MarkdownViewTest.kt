@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -11,12 +12,17 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -39,6 +45,7 @@ class MarkdownViewTest {
     text: String,
     picture: PictureFile = PictureFile.Unreadable,
     highlights: List<Highlight> = emptyList(),
+    editorTop: () -> Float? = { null },
   ) {
     val files =
       PreviewFiles(
@@ -64,7 +71,14 @@ class MarkdownViewTest {
             DecodedPicture(ImageBitmap(40, 20), 40, 20, "PNG")
           },
       ) {
-        MarkdownView(text, "/work/demo/docs/notes.md", SCHEME, files, highlights)
+        MarkdownView(
+          text,
+          "/work/demo/docs/notes.md",
+          SCHEME,
+          files,
+          highlights,
+          editorTop = editorTop,
+        )
       }
     }
   }
@@ -213,7 +227,51 @@ class MarkdownViewTest {
     assertEquals(Color.Black, withContrast(Color.Black, Color.White))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * The preview scrolls along with the editor; once the user scrolls it, it stays there until the
+   * editor scrolls again.
+   */
+  @Test
+  fun thePreviewFollowsTheEditor() = runComposeUiTest {
+    val top = mutableStateOf<Float?>(0f)
+    show(LONG, editorTop = { top.value })
+    fun y(text: String) = shownText(text).getUnclippedBoundsInRoot().top.value
+    val firstY = y("paragraph 0")
+    top.value = LONG.indexOf("paragraph 30").toFloat()
+    waitForIdle()
+    assertEquals(0f, y("paragraph 30"), 2f)
+    onNode(hasScrollAction()).performTouchInput { swipeDown() }
+    waitForIdle()
+    val left = y("paragraph 30")
+    assertTrue(left > 50f, "scrolled by $left")
+    mainClock.advanceTimeBy(1_000)
+    assertEquals(left, y("paragraph 30"))
+    top.value = 0f
+    waitForIdle()
+    assertEquals(firstY, y("paragraph 0"), 1f)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * A link to a heading shows it, and neither the browser nor a file is opened.
+   */
+  @Test
+  fun aLinkShowsItsHeading() = runComposeUiTest {
+    show("[go](#The%20End)\n\n[there](#the-end)\n\n$LONG\n\n# The end\n\n$LONG")
+    shownText("go").performFirstLinkClick()
+    waitForIdle()
+    shownText("The end").assertIsNotDisplayed()
+    shownText("there").performFirstLinkClick()
+    waitForIdle()
+    shownText("The end").assertIsDisplayed()
+    assertEquals(emptyList(), browsed + opened)
+  }
+
   private companion object {
+    val LONG = (0..60).joinToString("\n\n") { "paragraph $it" }
     val SCHEME =
       EditorScheme(
         "Test",

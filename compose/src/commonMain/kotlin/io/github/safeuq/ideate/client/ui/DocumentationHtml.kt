@@ -10,28 +10,63 @@ import org.xml.sax.helpers.DefaultHandler
 
 /** A part of a documentation page, one under the other (docs/plans/quick-documentation.md). */
 internal sealed interface DocBlock {
-  data class Text(val runs: List<DocRun>, val kind: TextKind) : DocBlock
+  /** The part of the Markdown file it is made of; null in a page of the backend. */
+  val source: IntRange?
+    get() = null
+
+  data class Text(
+    val runs: List<DocRun>,
+    val kind: TextKind,
+    override val source: IntRange? = null,
+  ) : DocBlock
 
   /** `<pre><code>` or `<blockquote><pre>`. */
   data class Code(
     val text: String,
-    /** Where it starts in the Markdown file it is from. */
+    /** Where its text starts in the Markdown file it is from. */
     val start: Int? = null,
+    override val source: IntRange? = null,
   ) : DocBlock
 
   data object Rule : DocBlock
 
   /** A list's row: [marker] is "•" or e.g. "2.". */
-  data class Item(val marker: String, val blocks: List<DocBlock>) : DocBlock
+  data class Item(
+    val marker: String,
+    val blocks: List<DocBlock>,
+    override val source: IntRange? = null,
+  ) : DocBlock
 
   /** A picture of the project, [path] in the preview of a file; [text] stands for it until then. */
-  data class Picture(val path: String, val text: String) : DocBlock
+  data class Picture(
+    val path: String,
+    val text: String,
+    override val source: IntRange? = null,
+  ) : DocBlock
 
-  data class Quote(val blocks: List<DocBlock>) : DocBlock
+  data class Quote(val blocks: List<DocBlock>, override val source: IntRange? = null) : DocBlock
 
   /** Each row's cells; [isSections]: `<table class='sections'>`, e.g. "Returns:" and its text. */
-  data class Table(val rows: List<List<DocCell>>, val isSections: Boolean) : DocBlock
+  data class Table(
+    val rows: List<List<DocCell>>,
+    val isSections: Boolean,
+    override val source: IntRange? = null,
+  ) : DocBlock
 }
+
+/** This block, made of [source] unless it knows a smaller part itself. */
+private fun DocBlock.madeOf(source: IntRange?): DocBlock =
+  if (source == null || this.source != null) this
+  else
+    when (this) {
+      is DocBlock.Text -> copy(source = source)
+      is DocBlock.Code -> copy(source = source)
+      is DocBlock.Item -> copy(source = source)
+      is DocBlock.Picture -> copy(source = source)
+      is DocBlock.Quote -> copy(source = source)
+      is DocBlock.Table -> copy(source = source)
+      is DocBlock.Rule -> this
+    }
 
 internal data class DocCell(val blocks: List<DocBlock>, val align: TextAlign = TextAlign.Start)
 
@@ -107,6 +142,13 @@ private class Node(val tag: String, val attributes: Map<String, String> = emptyM
 
   val elements: List<Node>
     get() = children.filterIsInstance<Node>()
+
+  /** The Markdown parser's `md-src-pos="12..40"`. */
+  val source: IntRange?
+    get() {
+      val offsets = attributes["md-src-pos"]?.split("..")?.map { it.toIntOrNull() ?: return null }
+      return if (offsets?.size == 2 && offsets[0] <= offsets[1]) offsets[0]..offsets[1] else null
+    }
 
   fun find(name: String): Node? = elements.firstNotNullOfOrNull {
     if (it.tag == name) it else it.find(name)
@@ -247,6 +289,12 @@ private class DocumentationReader(
     picture.attributes["alt"]?.takeIf { it.isNotBlank() } ?: imageText
 
   private fun block(node: Node): List<DocBlock> {
+    // Of a fence only the `<code>` in the `<pre>` has it.
+    val source = node.source ?: node.elements.singleOrNull()?.source
+    return blocksIn(node).map { it.madeOf(source) }
+  }
+
+  private fun blocksIn(node: Node): List<DocBlock> {
     val only =
       node.elements.singleOrNull().takeIf {
         node.children.all { it is Node || it.toString().isBlank() }
@@ -283,7 +331,7 @@ private class DocumentationReader(
     var number = list.attributes["start"]?.toIntOrNull() ?: 1
     return list.elements.map { item ->
       if (item.tag != "li") return@map DocBlock.Item("", block(item))
-      DocBlock.Item(if (list.tag == "ol") "${number++}." else "•", blocksOf(item))
+      DocBlock.Item(if (list.tag == "ol") "${number++}." else "•", blocksOf(item), item.source)
     }
   }
 

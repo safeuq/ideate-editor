@@ -140,3 +140,20 @@ painted a red square black. While typing, the last good picture stays, and a new
 
 **Seen on the tablet (SM-P619, window 413 dp wide and full width):** both kinds start with the text in the narrow window, the
 split is one above the other there and side by side at full width. The narrow window's choice was still there after a restart.
+
+## Addendum 2026-12-25 02:56 IST: the preview follows the editor, links to headings (issue 739 push 4)
+
+**IntelliJ's flow.** `MarkdownEditorWithPreview.MyVisibleAreaListener` calls `MarkdownPreviewFileEditor.followEditor` when the
+editor scrolls up or down. It sends one place in the text: the start of the top line plus the share of it that is out of view,
+e.g. 45.0 for a line from 40 to 50 that is half out. `ScrollSync.js` finds the blocks around that place and scrolls as far
+between them as the place is in the text (`sourceOffsetToY`), a share of the way at each frame (40 ms). It stops when the user
+scrolls the preview meanwhile. Typing doesn't scroll the preview, and scrolling the preview never scrolls the editor.
+
+**In Ideate.** `EditorPlace.topOffset` is the place, `BlockPlaces.yOf` finds the y, `follow` in `ui/MarkdownView.kt` scrolls.
+The parser writes each block's place into its HTML (`md-src-pos="12..40"`), which `DocBlock.source` keeps. Only the page's own
+blocks and list rows count; a long table is passed evenly. IntelliJ's setting that turns this off isn't in Ideate; it is on by
+default there.
+
+**Headings.** `headingAnchors` names them as `HeaderAnchorCache` does: "Getting started!" is `#getting-started`, a second
+"Usage" is `#usage-1`. A click scrolls the heading to the middle if it is out of view. In `other.md#usage` the file opens at
+its place from before, not at the heading.
