@@ -1084,3 +1084,9 @@ The Find window's preview (`UsagePreviewPanel`) comes as a `BeEditorImpl` in the
 - A file's path can come after its preview: first `document-92651`, then the real one. `publishPreviews` follows it.
 - A tab opened over a preview loads the text that is there already. That counted as an insertion at 0 and moved every mark past the end of the text; the same text moves nothing now.
 - Left: the preview is read-only, in JetBrains Client it can be typed in (issue 609, together with the popup's preview). The look wasn't compared in JetBrains Client: "Open in Find Window" pressed through the inspector does nothing there.
+
+## Addendum (2026-12-24, 20:18 IST): Find in Files: a file directly in the project's folder (issue 730)
+
+- **What the backend sends:** a row's `presentablePath` is `src/Main.java` for a file below the project's folder, but `~/demo/notes.md` for one directly in it or outside the project. Ideate took both as a path below the folder, so the preview said "This file can't be shown" and Enter opened nothing.
+- **Now:** the file comes from the row's `fileId` through `VfsModel.findFile`, as JetBrains Client does it, for the preview, for opening and for Replace (`ClientSession.findResultPath`, `FindResultFileTest`).
+- **Checked live** on the desktop: preview and Enter for `notes.md`. Replace only in the test.
