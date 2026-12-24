@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +33,8 @@ fun Link(
   enabled: Boolean = true,
   style: TextStyle = LocalClientFonts.current.label(),
   overflow: TextOverflow = TextOverflow.Ellipsis,
+  /** In place of `Link.activeForeground`, e.g. a notification's link color. */
+  color: Color = Islands.link,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
@@ -39,7 +42,7 @@ fun Link(
     text,
     style =
       style.copy(
-        color = if (enabled) Islands.link else Islands.textDisabled,
+        color = if (enabled) color else Islands.textDisabled,
         textDecoration = if (enabled && hovered) TextDecoration.Underline else null,
       ),
     maxLines = 1,

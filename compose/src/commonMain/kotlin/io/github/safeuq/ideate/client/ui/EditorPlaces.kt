@@ -1,7 +1,11 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import io.github.safeuq.ideate.client.session.DiffFolding
 import io.github.safeuq.ideate.client.session.VisualLines
@@ -46,6 +50,12 @@ internal class EditorPlace {
 
   /** The caret the view last followed: focus or a new view alone doesn't scroll to it again. */
   var caretFollowed: FollowedCaret? = null
+
+  /** The view's top edge in the window. */
+  var top by mutableFloatStateOf(0f)
+
+  /** The caret's row, from [top] on; it can be out of view. Null before the first layout. */
+  var caretRow: ClosedFloatingPointRange<Float>? by mutableStateOf(null)
 }
 
 internal class ShownRows(val text: String, val visual: VisualLines, val isWrapped: Boolean)

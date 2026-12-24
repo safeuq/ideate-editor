@@ -23,6 +23,7 @@ import com.jetbrains.codeWithMe.model.codeWithMeExternalSystemNotificationModel
 import com.jetbrains.codeWithMe.model.codeWithMeRunConfigurationsModel
 import com.jetbrains.codeWithMe.model.editorTabsModel
 import com.jetbrains.codeWithMe.model.navigationBarModel
+import com.jetbrains.codeWithMe.model.newNotificationsModel
 import com.jetbrains.codeWithMe.model.projectViewModel
 import com.jetbrains.codeWithMe.model.remoteSearchableOptions
 import com.jetbrains.codeWithMe.model.userFocusModel
@@ -124,6 +125,7 @@ import com.jetbrains.rd.ide.model.MarkupDocumentExtension
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
 import com.jetbrains.rd.ide.model.MouseEventModel
 import com.jetbrains.rd.ide.model.NavigatablesArrayTimestampModel
+import com.jetbrains.rd.ide.model.NotificationTimestampModel
 import com.jetbrains.rd.ide.model.OffsetIconModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.OriginKind
@@ -772,6 +774,9 @@ class ClientSession(
         },
       )
   }
+
+  /** The notifications on this project's screen. */
+  val balloons = BalloonLayout()
 
   /** Shows tool window [windowId], the same request the backend's "activate tool window" makes. */
   fun showToolWindow(windowId: String) = mutableState.update {
@@ -2060,6 +2065,21 @@ class ClientSession(
     )
   }
 
+  /** `Notification.fire`: a balloon's action, with its notification in the context. */
+  private fun runNotificationAction(actionId: String, notificationId: Int) {
+    val contexts =
+      listOfNotNull(
+        solution?.projectId?.let(::ProjectTimestampModel),
+        NotificationTimestampModel(notificationId),
+      )
+    actionMenus?.runAction(
+      actionId,
+      NOTIFICATION_PLACE,
+      ActionTimestampSetModel(contexts),
+      disabled = { log("$actionId is disabled") },
+    )
+  }
+
   /**
    * Asks the backend for the whole main menu (`MainMenu`, as IntelliJ's `IdeMenuBarHelper` expands
    * it) in the selected editor's context and publishes it as [SessionState.mainMenu]. The top level
@@ -3039,6 +3059,11 @@ class ClientSession(
       val protocol = luxProtocol ?: return@onRdOr done(null)
       connection.searchableOptions.load(protocol.remoteSearchableOptions, done)
     }
+
+  /** Opens the dialog for a new keyboard shortcut of [actionId]. */
+  fun assignShortcut(actionId: String) {
+    if (allowsKeyboardShortcut(actionId)) mutableState.update { it.copy(assignShortcut = actionId) }
+  }
 
   /** The dialog for [SessionState.assignShortcut] has closed. */
   fun assignShortcutClosed() = mutableState.update { it.copy(assignShortcut = null) }
@@ -4954,6 +4979,17 @@ class ClientSession(
 
   private fun createModels(protocol: IProtocol) {
     luxProtocol = protocol
+    NotificationsHost(
+        connection,
+        balloons,
+        isShownProject = { it == null || it == projectId },
+        iconPath = { icon -> iconPaths(icon).firstOrNull() },
+        registerActions = connection.actionRegistrar::registerActions,
+        runAction = ::runNotificationAction,
+        onRd = ::onRd,
+        log = ::log,
+      )
+      .bind(lifetime, protocol.newNotificationsModel)
     connection.disconnected.advise(lifetime) { disconnected ->
       mutableState.update { it.copy(disconnected = disconnected) }
       disconnectedRequests.connectionChanged(disconnected)
@@ -5492,10 +5528,8 @@ class ClientSession(
                 it.copy(chosenAction = actionId)
               }
 
-              override fun assignShortcut(actionId: String) {
-                if (allowsKeyboardShortcut(actionId))
-                  mutableState.update { it.copy(assignShortcut = actionId) }
-              }
+              override fun assignShortcut(actionId: String) =
+                this@ClientSession.assignShortcut(actionId)
 
               override fun openSettings(pageId: String, filter: String) =
                 openSettingsWindow(SettingsOpen(pageId, filter))

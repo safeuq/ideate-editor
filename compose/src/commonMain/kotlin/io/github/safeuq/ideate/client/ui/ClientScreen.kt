@@ -235,6 +235,8 @@ fun ClientScreen(
   var gradientCenter by remember { mutableFloatStateOf(Float.NaN) }
   // The main toolbar's bottom edge in the window, px: how far the non-Islands header fill reaches.
   var toolbarBottom by remember { mutableFloatStateOf(0f) }
+  // Between the stripes and the status bar, where the balloons are.
+  var balloonArea by remember { mutableStateOf(Rect.Zero) }
   val projectColor = state.projectName?.let(::projectGradientColor)
   // The main menu with the selected editor's own Cut, Copy and Paste (EditorView sets it while it
   // shows a main editor); the backend's items stay as they are without one.
@@ -1461,7 +1463,10 @@ fun ClientScreen(
                 Page.RIGHT -> scrolls(Side.RIGHT, dragX, down)
               }
             },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier =
+              Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
+                balloonArea = it.boundsInRoot()
+              },
             keep = Page.entries,
             // Two islands on a page (the side's halves, or both bottom windows) keep their gap and
             // corners.
@@ -1526,6 +1531,7 @@ fun ClientScreen(
               onLast = { panes.resize(Pane.BOTTOM, it) },
               Modifier.weight(1f)
                 .fillMaxHeight()
+                .onGloballyPositioned { balloonArea = it.boundsInRoot() }
                 .padding(vertical = Islands.islandInset)
                 .then(measurePanes)
                 .onGloballyPositioned { drag.panes = it.boundsInRoot().toDp(density) },
@@ -1579,6 +1585,7 @@ fun ClientScreen(
             val main =
               Modifier.weight(1f)
                 .fillMaxHeight()
+                .onGloballyPositioned { balloonArea = it.boundsInRoot() }
                 .padding(
                   top = Islands.islandInset,
                   end = Islands.islandGap,
@@ -1633,6 +1640,22 @@ fun ClientScreen(
           windowFocused = windowInfo.isWindowFocused,
         )
     }
+    SystemShortcutsNotice(session)
+    val typesOnScreenKeyboard =
+      editorFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    NotificationBalloons(
+      session,
+      balloonArea,
+      isNarrow = phoneWidth,
+      caretRow = {
+        state.selectedEditor
+          ?.takeIf { typesOnScreenKeyboard }
+          ?.let(editorPlaces::of)
+          ?.let { place ->
+            place.caretRow?.let { (place.top + it.start)..(place.top + it.endInclusive) }
+          }
+      },
+    )
     ToolWindowDragOverlay(drag)
     // A backend popup opened from the editor (a status bar widget's list) takes the keys; when the
     // last one closes they go back to the editor, as AWT gives the frame's focus back to the

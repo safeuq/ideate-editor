@@ -204,18 +204,7 @@ internal fun LogpointBox(
     Box(
       Modifier.padding(top = LogpointBoxLayout.labelOverflow.dp)
         .fillMaxWidth()
-        .drawBehind {
-          val inset = LogpointBoxLayout.SHADOW.dp.toPx()
-          val arc = CornerRadius(LogpointBoxLayout.ARC.dp.toPx() / 2)
-          drawNotificationShadow(inset, LogpointBoxLayout.ARC.dp.toPx()) { key ->
-            LafManager.currentTheme.color("Notification.Shadow.$key") ?: SHADOW_DEFAULT_COLOR
-          }
-          val box =
-            Size(size.width - 2 * inset + 2.dp.toPx(), size.height - 2 * inset + 2.dp.toPx())
-          val topLeft = Offset(inset - 1.dp.toPx(), inset - 1.dp.toPx())
-          drawRoundRect(fieldBackground, topLeft, box, arc)
-          drawRoundRect(fieldBorder, topLeft, box, arc, style = Stroke(1.dp.toPx()))
-        }
+        .notificationBody(fieldBackground, fieldBorder)
         .padding(LogpointBoxLayout.SHADOW.dp)
         .padding(
           start =
@@ -411,6 +400,19 @@ internal object LogpointArrows {
 
 /** `ShadowJava2DPainter`'s `DEF_COLOR`, for a theme without the key: `Gray._200.withAlpha(50)`. */
 private val SHADOW_DEFAULT_COLOR = Color(200, 200, 200, 50)
+
+/** A balloon's shadow ([drawNotificationShadow]) and its rounded body in [fill] and [border]. */
+internal fun Modifier.notificationBody(fill: Color, border: Color): Modifier = drawBehind {
+  val inset = LogpointBoxLayout.SHADOW.dp.toPx()
+  val arc = CornerRadius(LogpointBoxLayout.ARC.dp.toPx() / 2)
+  drawNotificationShadow(inset, LogpointBoxLayout.ARC.dp.toPx()) { key ->
+    LafManager.currentTheme.color("Notification.Shadow.$key") ?: SHADOW_DEFAULT_COLOR
+  }
+  val box = Size(size.width - 2 * inset + 2.dp.toPx(), size.height - 2 * inset + 2.dp.toPx())
+  val topLeft = Offset(inset - 1.dp.toPx(), inset - 1.dp.toPx())
+  drawRoundRect(fill, topLeft, box, arc)
+  drawRoundRect(border, topLeft, box, arc, style = Stroke(1.dp.toPx()))
+}
 
 /**
  * `ShadowJava2DPainter.paintShadow` (type `NOTIFICATION`, no hidden sides, no border colour) over

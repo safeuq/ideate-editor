@@ -1552,6 +1552,8 @@ fun EditorView(
       (caretTop / density.density).roundToInt()
     }
       .collect { fromTop ->
+        place.caretRow =
+          fromTop?.let { it * density.density }?.let { it..(it + currentMapper.lineHeight) }
         if (fromTop != null && !readOnly) actions.caretFromTop(file.path, fromTop)
       }
   }
@@ -3303,7 +3305,10 @@ fun EditorView(
         modifier =
           Modifier.fillMaxSize()
             .onSizeChanged { viewport = it }
-            .onGloballyPositioned { editorOrigin = it.positionInWindow() },
+            .onGloballyPositioned {
+              editorOrigin = it.positionInWindow()
+              place.top = editorOrigin.y
+            },
         // In the gutter the menu (an icon's group or IntelliJ's gutter menu) shows at
         // gutterMenuAnchor, at the press point also on touch; the editor's menu shows here.
         opensMenu = { position ->

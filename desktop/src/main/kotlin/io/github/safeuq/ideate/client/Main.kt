@@ -49,6 +49,7 @@ import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcutDialogs
 import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.keymap.SystemShortcuts
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.luxScreenScale
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
@@ -138,6 +139,9 @@ fun main(arguments: Array<String>) {
   KeymapManager.loadUserKeymaps()
   KeymapManager.loadState(keymapText.read())
   MacSystemShortcuts.install()
+  val mutedShortcutsText = FileText(dataFolder.resolve("muted-shortcut-conflicts.json"))
+  SystemShortcuts.storage = mutedShortcutsText
+  SystemShortcuts.loadState(mutedShortcutsText.read())
   // IntelliJ's abbrevs.xml (AbbreviationManager).
   val abbreviationsText = FileText(dataFolder.resolve("abbrevs.xml"))
   AbbreviationManager.storage = abbreviationsText

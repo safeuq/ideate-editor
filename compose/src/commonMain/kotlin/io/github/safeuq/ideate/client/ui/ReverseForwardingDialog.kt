@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.NotificationBalloon
 import io.github.safeuq.ideate.client.session.RefusedPort
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
@@ -26,32 +27,23 @@ internal fun ReverseForwardingQuestions(
 ) {
   val portForwarding = session.connection.portForwarding
   val questions by portForwarding.questions.collectAsState()
-  val refusals by portForwarding.refusals.collectAsState()
   val question = questions.firstOrNull()
-  if (question != null || refusals.isNotEmpty()) LaunchedEffect(question) { onShow() }
-  if (question != null)
+  if (question != null) {
+    LaunchedEffect(question) { onShow() }
     key(question) { ReverseForwardingDialog(hostName, question.port, question.answer) }
-  else if (refusals.isNotEmpty()) RefusedPortsDialog(refusals, portForwarding::closeRefusals)
+  }
 }
 
-/** One dialog for all [refused] ports; it names the first few. */
-@Composable
-internal fun RefusedPortsDialog(refused: List<RefusedPort>, onClose: () -> Unit) {
-  val lines = refused.take(SHOWN_REFUSALS).map(::refusedText)
-  val more = refused.size - lines.size
-  MessageDialog(
-    title = IdeateBundle.message("dialog.port.forwarding.reverse.forwarding.confirmation.title"),
-    message =
-      (if (more > 0) lines + IdeateBundle.message("port.forwarding.reverse.refused.more", more)
-        else lines)
-        .joinToString("\n"),
-    kind = MessageKind.WARNING,
-    actions = listOf(DialogAction(IdeateBundle.message("dialog.ok"), onClick = onClose)),
-    onCancel = onClose,
+/** One balloon for all [refused] ports, each with its reason. It stays until it is closed. */
+internal fun refusedPortsBalloon(refused: List<RefusedPort>, onClose: () -> Unit) =
+  NotificationBalloon(
+    "Port Forwarding",
+    NotificationBalloon.Type.WARNING,
+    IdeateBundle.message("dialog.port.forwarding.reverse.forwarding.confirmation.title"),
+    refused.joinToString("<br>", transform = ::refusedText),
+    fadeoutMillis = null,
+    onClosed = onClose,
   )
-}
-
-private const val SHOWN_REFUSALS = 5
 
 private fun refusedText(refused: RefusedPort) =
   when (refused.reason) {

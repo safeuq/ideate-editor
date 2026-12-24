@@ -13,7 +13,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import com.jetbrains.codeWithMe.model.portForwardingModel
-import io.github.safeuq.ideate.client.session.RefusedPort
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -84,35 +83,6 @@ class ReverseForwardingDialogTest {
       mainClock.advanceTimeByFrame()
       onNode(isFocused()).performKeyInput { pressKey(Key.Enter) }
       assertEquals(listOf(false), answers)
-    }
-  }
-
-  /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/607
-   *
-   * The reasons stay until the user closes them; many ports make one dialog.
-   */
-  @Test
-  fun refusedPortsStayUntilClosed() {
-    var closed = 0
-    val refused = (3000..3006).map { RefusedPort(it, RefusedPort.Reason.DENIED_BEFORE) }
-    showUi(
-      800,
-      600,
-      {
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          RefusedPortsDialog(refused) { closed++ }
-        }
-      },
-    ) {
-      waitForIdle()
-      onNodeWithText("Port 3000 of this device isn't forwarded", substring = true).assertExists()
-      onNodeWithText("And 2 more.", substring = true).assertExists()
-      mainClock.advanceTimeBy(60_000)
-      assertEquals(0, closed)
-      onNodeWithText("OK").performClick()
-      waitForIdle()
-      assertEquals(1, closed)
     }
   }
 

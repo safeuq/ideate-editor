@@ -244,6 +244,28 @@ object Islands {
   val projectTabSelectedForeground
     get() = color("MainWindow.Tab.selectedForeground", 0xFFC9CCD6, 0xFFCED0D6)
 
+  // Notification balloons (NotificationsManagerImpl, NotificationsUtil) and IntelliJ's defaults.
+  val notificationText
+    get() = color("Notification.foreground", 0xFF000000, 0xFFBFBFBF)
+
+  val notificationBackground
+    get() = color("Notification.background", 0xFFF2F2F2, 0xFF4E5052)
+
+  val notificationBorder
+    get() = color("Notification.borderColor", 0xCDB2B2B2, 0xCD565A5C)
+
+  val notificationLink
+    get() = color("Notification.linkForeground") { link }
+
+  val notificationMoreText
+    get() = color("Notification.MoreButton.foreground", 0xFF666666, 0xFF8C8C8C)
+
+  val notificationMoreBackground
+    get() = color("Notification.MoreButton.background", 0xFFE3E3E3, 0xFF3A3C3D)
+
+  val notificationMoreLine
+    get() = color("Notification.MoreButton.innerBorderColor", 0xFFDBDBDB, 0xFF353738)
+
   // Parameter Info (ParameterInfoComponent): IntelliJ's ParameterInfo.* keys; the fallbacks are
   // its defaults (Light / Islands Dark values).
   val parameterInfoBackground

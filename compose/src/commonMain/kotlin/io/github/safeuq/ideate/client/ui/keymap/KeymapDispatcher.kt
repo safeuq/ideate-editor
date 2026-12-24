@@ -147,6 +147,7 @@ object KeymapDispatcher {
       val ids = secondStrokeIds(first, stroke).filter(allowed)
       // IntelliJ eats a second stroke that matches nothing and keeps waiting.
       if (ids.isEmpty()) return true
+      SystemShortcuts.onUserPressedShortcut(ids, first, stroke)
       reset()
       run("Key ${stroke.keyCode}/${stroke.modifiers}", ids, context)
       return true
@@ -169,6 +170,7 @@ object KeymapDispatcher {
       waitingText = if (entries.isEmpty()) WAITING_TEXT else secondStrokeMessage(entries)
       return true
     }
+    SystemShortcuts.onUserPressedShortcut(ids, stroke)
     return run("Key ${stroke.keyCode}/${stroke.modifiers}", ids, context)
   }
 
@@ -187,6 +189,7 @@ object KeymapDispatcher {
     val ids =
       if (first != null) secondStrokeIds(first, stroke) else KeymapShortcuts.actionIdsFor(stroke)
     if (!ids.any(context::perform)) return false
+    SystemShortcuts.onUserPressedShortcut(ids, first ?: stroke, stroke.takeIf { first != null })
     gestureDispatchers.values.forEach { it.resetState() }
     reset()
     return true
