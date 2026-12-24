@@ -1,11 +1,18 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.TextStyle
@@ -63,6 +70,50 @@ class EditorBulbTest {
       onRoot().performClick()
       mainClock.advanceTimeBy(BULB_DELAY_MILLIS * 3)
       assertTrue(asked.isNotEmpty())
+    }
+  }
+
+  /**
+   * On a phone the Project window slides over the editor. The bulb was a popup, so it stayed on top
+   * of that window and took its clicks.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/713
+   */
+  @Test
+  fun aBulbLiesUnderWhatCoversTheEditor() {
+    var covered by mutableStateOf(false)
+    val clicked = mutableListOf<String>()
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        bulbAt = { _, found -> found("bulb.svg") },
+        runAction = { id, _ -> clicked += id },
+      )
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box {
+            EditorView(file, scheme, actions, Modifier.size(300.dp, 200.dp))
+            if (covered) Box(Modifier.size(300.dp, 200.dp).clickable { clicked += "window" })
+          }
+        }
+      },
+    ) {
+      onRoot().performClick()
+      mainClock.advanceTimeBy(BULB_DELAY_MILLIS * 3)
+      val bulb =
+        onNodeWithContentDescription(IdeateBundle.message("editor.menu.show.context.actions"))
+      bulb.performClick()
+      covered = true
+      waitForIdle()
+      bulb.performClick()
+      assertEquals(listOf("ShowIntentionActions", "window"), clicked)
     }
   }
 

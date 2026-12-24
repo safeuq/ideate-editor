@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -1523,7 +1524,11 @@ fun EditorView(
         inlineValues.values
           .filterKeys { it < lines.count }
           .maxOfOrNull { (line, values) ->
-            val vision = visionBounds.widthsBehind[visual.lastRowOfLine(line)] ?: 0
+            val vision =
+              visual
+                .lastRowOfLine(line)
+                .takeIf { it in visionsAfter }
+                ?.let { visionBounds.widthsBehind[it] } ?: 0
             val texts =
               values.sumOf { inlineText(it).length + INLINE_VALUE_GAP } +
                 ceil(vision / metrics.charWidth).toInt()
@@ -4432,23 +4437,20 @@ fun EditorView(
           // A logpoint's box (a block inlay) sits in the item above the line's text.
           val inlay = (rowGaps[caretRow] ?: 0).toFloat()
           val y = bulbTop(item.offset + inlay, metrics.lineHeight, roomLeft, icon, border, inlay)
-          AppPopup(
-            PopupPlacement(
-              IntOffset((metrics.gutterWidth + border).roundToInt(), y.roundToInt()),
-              0,
-            ),
-            focusable = false,
-          ) {
-            LocalIcons.current.painter(path)?.let { painter ->
-              Image(
-                painter,
-                contentDescription = IdeateBundle.message("editor.menu.show.context.actions"),
-                modifier =
-                  Modifier.size(16.dp).clickable {
-                    actions.runAction("ShowIntentionActions") { true }
-                  },
-              )
-            }
+          // Not a popup: on a phone that stayed over the tool window that covers the editor.
+          LocalIcons.current.painter(path)?.let { painter ->
+            Image(
+              painter,
+              contentDescription = IdeateBundle.message("editor.menu.show.context.actions"),
+              modifier =
+                Modifier.offset {
+                    IntOffset((metrics.gutterWidth + border).roundToInt(), y.roundToInt())
+                  }
+                  .size(16.dp)
+                  // The keys stay with the editor.
+                  .focusProperties { canFocus = false }
+                  .clickable { actions.runAction("ShowIntentionActions") { true } },
+            )
           }
         }
         // The usages popup opens under the caret line, at the caret, or where a click asked for it
