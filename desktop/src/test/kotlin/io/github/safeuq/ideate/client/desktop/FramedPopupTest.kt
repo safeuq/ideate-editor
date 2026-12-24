@@ -19,12 +19,15 @@ import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
+import java.awt.AWTEvent
 import java.awt.Cursor
 import java.awt.Dimension
+import java.awt.EventQueue
 import java.awt.GraphicsEnvironment
 import java.awt.Insets
 import java.awt.Point
 import java.awt.Rectangle
+import java.awt.Toolkit
 import java.awt.Window
 import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
@@ -84,6 +87,9 @@ class FramedPopupTest {
   @Test
   fun aPinnedPopupMovesAndStays() {
     if (GraphicsEnvironment.isHeadless()) return
+    val realMouseIgnored = RealMouseIgnored()
+    val eventQueue = Toolkit.getDefaultToolkit().systemEventQueue
+    eventQueue.push(realMouseIgnored)
     lateinit var frame: ComposeWindow
     val open = mutableStateOf(true)
     val pinned = mutableStateOf(false)
@@ -155,7 +161,21 @@ class FramedPopupTest {
       assertTrue(!open.value, "an unpinned popup stayed open without the focus")
     } finally {
       SwingUtilities.invokeAndWait { frame.dispose() }
+      realMouseIgnored.end()
     }
+  }
+
+  /**
+   * The Mac's own pointer over the popup, e.g. because the window opens under it, sends a move
+   * without a button, which ends the test's drag (issue 688). Real mouse events come through the
+   * event queue, the test's own don't.
+   */
+  private class RealMouseIgnored : EventQueue() {
+    override fun dispatchEvent(event: AWTEvent) {
+      if (event !is MouseEvent) super.dispatchEvent(event)
+    }
+
+    fun end() = pop()
   }
 
   /**
@@ -190,6 +210,10 @@ class FramedPopupTest {
     val held = InputEvent.BUTTON1_DOWN_MASK
     send(MouseEvent.MOUSE_MOVED, 0, MouseEvent.NOBUTTON, 0)
     send(MouseEvent.MOUSE_PRESSED, 0, MouseEvent.BUTTON1, held)
+    // The real pointer moves over the popup now: see [RealMouseIgnored].
+    val realMove =
+      MouseEvent(target, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0, 50, 50, 0, false)
+    Toolkit.getDefaultToolkit().systemEventQueue.postEvent(realMove)
     for (step in 1..5) send(MouseEvent.MOUSE_DRAGGED, step, MouseEvent.NOBUTTON, held)
     send(MouseEvent.MOUSE_RELEASED, 5, MouseEvent.BUTTON1, 0)
   }
