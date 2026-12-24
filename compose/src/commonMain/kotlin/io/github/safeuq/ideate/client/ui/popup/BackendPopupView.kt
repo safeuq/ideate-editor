@@ -53,6 +53,8 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.requireLayoutCoordinates
@@ -75,7 +77,6 @@ import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
-import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.PopupItem
 import io.github.safeuq.ideate.client.session.PopupLabel
 import io.github.safeuq.ideate.client.session.PopupList
@@ -94,6 +95,7 @@ import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.lux.LuxPainter
 import io.github.safeuq.ideate.client.ui.lux.LuxScale
+import io.github.safeuq.ideate.client.ui.lux.luxPointer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -127,9 +129,21 @@ fun BackendPopups(
     button,
     modifier,
   ) {
-    if (top != null) PopupColumn(popups, session)
+    popupColumns(popups).forEach { column ->
+      key(column.first().id) { PopupColumn(column, session) }
+    }
   }
 }
+
+/**
+ * The popups that stand together: one the backend placed itself ([BackendPopup.anchor]) goes there,
+ * e.g. the tooltip of a button in a popup; any other later one under the one before it.
+ */
+private fun popupColumns(popups: List<BackendPopup>): List<List<BackendPopup>> =
+  popups.fold(emptyList()) { columns, popup ->
+    if (columns.isEmpty() || popup.anchor != null) columns.plusElement(listOf(popup))
+    else columns.dropLast(1).plusElement(columns.last() + popup)
+  }
 
 @Composable
 private fun PopupColumn(popups: List<BackendPopup>, session: ClientSession) {
@@ -238,7 +252,7 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
     popup.items.forEach { item ->
       when (item) {
         is PopupLabel -> BasicText(item.text, style = LocalClientFonts.current.uiWrappedText())
-        is PopupLux -> LuxScale { LuxSurface(item.surface, session) }
+        is PopupLux -> LuxScale { LuxSurface(item, session) }
         is PopupList ->
           PopupListView(
             item,
@@ -612,7 +626,8 @@ internal fun PopupListView(
 
 /** A Lux panel inside a popup, painted as the backend draws it; display only. */
 @Composable
-private fun LuxSurface(surface: LuxDialog, session: ClientSession) {
+private fun LuxSurface(panel: PopupLux, session: ClientSession) {
+  val surface = panel.surface
   val images = session.luxImages ?: return
   if (surface.width == 0 || surface.height == 0) return
   val density = LocalDensity.current
@@ -632,7 +647,14 @@ private fun LuxSurface(surface: LuxDialog, session: ClientSession) {
     while (true) painter.paint(canvas, density.density, surface.nextBatch() ?: break)
     painted++
   }
-  Canvas(Modifier.size(surface.width.dp, surface.height.dp)) {
+  Canvas(
+    Modifier.size(surface.width.dp, surface.height.dp)
+      .onGloballyPositioned {
+        val place = it.positionInWindow() / density.density
+        session.popupMoved(panel, place.x.roundToInt(), place.y.roundToInt())
+      }
+      .luxPointer(surface, 1f, { session.popupEvent(panel, it) }, focus = null),
+  ) {
     painted // read, so a painted batch redraws
     drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
   }

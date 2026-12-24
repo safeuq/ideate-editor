@@ -3527,6 +3527,14 @@ class ClientSession(
     luxDialogs?.send(dialogId, event)
   }
 
+  /** The pointer in a backend popup's painted [panel]. */
+  internal fun popupEvent(panel: PopupLux, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
+    panel.event(event)
+  }
+
+  /** A backend popup's painted [panel] is at ([x], [y]) in the window, in backend pixels. */
+  internal fun popupMoved(panel: PopupLux, x: Int, y: Int) = onRd { panel.moved(x, y) }
+
   /** The user typed [text] into a backend popup's [field]. */
   fun popupType(field: PopupTextField, text: String) {
     field.text = text // at once, so the text field doesn't lag behind the keyboard

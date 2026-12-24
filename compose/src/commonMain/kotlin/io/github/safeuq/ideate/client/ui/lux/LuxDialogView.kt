@@ -699,9 +699,13 @@ internal fun Modifier.luxPointer(
               mouse(LxMouseEventType.Released, clicks, 0)
               if ((change.position - downAt).getDistance() < 8 * density)
                 mouse(LxMouseEventType.Clicked, clicks, 0)
-              // The finger leaves, so nothing stays hovered.
+              // The finger leaves, so nothing stays hovered. One move before that: a toolbar with
+              // hidden buttons shows them when the pointer moves over its arrow
+              // (`ActionToolbarImpl.showAutoPopup`), and the press above closed them again. In
+              // IntelliJ the press goes to that popup, as it is a window over the arrow.
               if (touch) {
                 inside = false
+                mouse(LxMouseEventType.Moved, 0, 0)
                 mouse(LxMouseEventType.Exited, 0, 0)
               }
             }

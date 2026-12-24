@@ -50,6 +50,7 @@ import com.jetbrains.rd.ide.model.DeferredIconModel
 import com.jetbrains.rd.ide.model.FontStyle
 import com.jetbrains.rd.ide.model.FullProjectAvatarIconPresentationModel
 import com.jetbrains.rd.ide.model.IconModel
+import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.NamedColor
@@ -229,8 +230,23 @@ class PopupRow(
     get() = (line as? BeListPopupLine)?.hasSubstep == true
 }
 
-/** A Lux panel the backend paints, e.g. New ▸ File's "already exists" hint. */
-class PopupLux(val surface: LuxDialog) : PopupItem
+/**
+ * A Lux panel the backend paints, e.g. New ▸ File's "already exists" hint, or the buttons of a
+ * toolbar that is too narrow for them (`ActionToolbarImpl.showAutoPopup`).
+ */
+class PopupLux(val surface: LuxDialog, private val panel: LxPanel? = null) : PopupItem {
+  /** The pointer in it, as `BeneluxViewControl` passes it on. On the rd thread, as [moved]. */
+  internal fun event(event: LxEvent) {
+    if (panel?.isBound == true) panel.events.fire(event)
+  }
+
+  /** Its place in the window, in backend pixels: where its own tooltips and popups count from. */
+  internal fun moved(x: Int, y: Int) {
+    surface.x = x
+    surface.y = y
+    if (panel?.isBound == true) panel.position.set(LxPoint(x.toDouble(), y.toDouble()))
+  }
+}
 
 class PopupTextField(val placeholder: String, internal val box: BeTextBox) : PopupItem {
   var text by mutableStateOf(box.text.value)
@@ -596,7 +612,7 @@ internal class BackendPopups(
             panel.graphicsConfiguration.set(LuxDialogs.CONFIGURATION)
           if (panel.position.valueOrNull == null) panel.position.set(LxPoint(0.0, 0.0))
           panel.visible.set(true)
-          items += PopupLux(surface)
+          items += PopupLux(surface, panel)
         }
       }
       is BeBehaviorControl -> {
