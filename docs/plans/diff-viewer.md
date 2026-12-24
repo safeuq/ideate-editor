@@ -883,3 +883,9 @@ Looked at live on the desktop, scratch project, dark theme:
 Not tried: Local History after typing in a side.
 
 **Issue 797.** The strip between the texts painted a change just above the first visible line into the title row. It is now limited to the texts' height, as in `DiffDividerDrawUtil.getDividerGraphics`.
+
+## Addendum 2026-12-25 03:00 IST: which side opens the soft keyboard (issue 649)
+
+Seen on a tablet: a tap on the old revision opened the keyboard, though nothing can be typed there. The backend's text control has `isReadonly = false` for both sides, and the old revision's document has a file id as well. What tells them apart is the lock before the side's title: `DiffUtil.createTitle` adds it when `DiffUtil.isEditable` says no. So a side with the lock (`DiffSide.isLocked`) opens no keyboard. Letters from a hardware keyboard still go to the backend, which refuses them, as before.
+
+03:15 IST: a tap on the current version's line numbers opened it too. A finger anywhere in the gutter now leaves the focus where it is, as D41 says; before, that held only for the main editor's numbers and icons.

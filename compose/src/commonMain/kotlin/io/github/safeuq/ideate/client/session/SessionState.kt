@@ -517,7 +517,14 @@ data class DiffSide(
   val path: String? = null,
   /** The icon of the tick box over the gutter that includes the whole file; null for none. */
   val tickIcon: String? = null,
-)
+) {
+  /**
+   * The text can't be edited, e.g. an old revision's: its title has `AllIcons.Ide.Readonly`
+   * (`DiffUtil.isEditable`). The text control's `isReadonly` is false for it all the same.
+   */
+  val isLocked
+    get() = titleIcon?.substringAfterLast('/') in setOf("locked.svg", "readonly.svg")
+}
 
 /**
  * A scope the backend marks with a `STICKY_LINE_MARKER` highlighter (`StickyLinesModelImpl`), in

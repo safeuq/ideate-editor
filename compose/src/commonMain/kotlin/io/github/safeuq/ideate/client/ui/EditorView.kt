@@ -3834,7 +3834,7 @@ fun EditorView(
                     // finger's in the gutter doesn't, as the keyboard would cover the code (D41).
                     val onBreakpoint =
                       !press.middlePress && breakpointAreaAt(position) != GutterArea.OTHER
-                    if (!press.fingerPress || !onBreakpoint && gutterIconAt(position) == null) {
+                    if (!press.fingerPress || position.x >= metrics.gutterWidth) {
                       focus.textClicked = true
                       focus.focusRequester.requestFocus()
                     }

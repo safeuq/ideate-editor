@@ -64,7 +64,14 @@ class DiffFocusTest {
     fakeBackend.settle()
     fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
     fakeBackend.settle()
-    for ((finger, editable) in listOf(false to false, true to false, true to true)) {
+    val cases =
+      listOf(
+        Triple(false, false, false),
+        Triple(true, false, false),
+        Triple(true, true, false),
+        Triple(true, true, true),
+      )
+    for ((finger, editable, locked) in cases) {
       var keyboards = 0
       var requests by mutableStateOf(0)
       var shownFile by mutableStateOf("first")
@@ -84,7 +91,11 @@ class DiffFocusTest {
           ) {
             val state = session.state.collectAsState().value
             val file = state.editors.single().copy(editable = editable)
-            val sides = listOf("left", "right").map { DiffSide("The $it side", "$shownFile $it") }
+            val sides =
+              listOf("left", "right").map {
+                val lock = "expui/general/locked.svg".takeIf { locked }
+                DiffSide("The $it side", "$shownFile $it", titleIcon = lock)
+              }
             ClientScreen(
               state.copy(
                 diffs = if (isDiffShown) mapOf(file.path to DiffTab(sides)) else emptyMap(),
@@ -110,6 +121,18 @@ class DiffFocusTest {
         settle()
         assertEquals("right", focusedSide(), "finger = $finger")
         assertEquals(0, keyboards)
+        val rightTitle = boundsOfText("The right side")
+        if (finger)
+          for (beforeTitle in 5..60 step 5) {
+            onRoot().performTouchInput {
+              click(
+                Offset((rightTitle.left - beforeTitle.dp).toPx(), rightTitle.bottom.toPx() + 15),
+              )
+            }
+            settle()
+          }
+        settle()
+        assertEquals(0, keyboards, "a finger on a line number")
         val leftTitle = boundsOfText("The left side")
         onRoot().performMouseInput {
           click(Offset(leftTitle.left.toPx() + 150, leftTitle.bottom.toPx() + 60))
@@ -122,7 +145,7 @@ class DiffFocusTest {
         hasTexts = true
         settle()
         assertEquals("left", focusedSide(), "the next file")
-        assertEquals(editable, keyboards > 0)
+        assertEquals(editable && !locked, keyboards > 0, "locked = $locked")
         assertEquals("second left", session.state.value.focusedEmbedded)
         isDiffShown = false
         settle()
@@ -142,11 +165,13 @@ class DiffFocusTest {
         .filter { it.config.getOrNull(SemanticsProperties.Focused) == true }
         // The root itself holds the focus while no view has it.
         .map { with(density) { it.boundsInRoot.left.toDp() } }
-        .filter { it >= left - 20.dp }
-    return focused.maxOrNull()?.let { if (it >= right - 20.dp) "right" else "left" }
+        .filter { it >= left - TITLE_ICON_ROOM }
+    return focused.maxOrNull()?.let { if (it >= right - TITLE_ICON_ROOM) "right" else "left" }
   }
 
   private companion object {
     const val PATH = "/home/demo/Main.java"
+    /** A side starts this much before its title at most: the lock comes first. */
+    val TITLE_ICON_ROOM = 40.dp
   }
 }

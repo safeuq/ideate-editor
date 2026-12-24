@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -266,61 +267,66 @@ internal fun DiffPanes(
             editorTops[index].floatValue = it.positionInParent().y
           },
         ) {
-          DiffSideEditor(
-            side.key,
-            file.text,
-            highlights[index],
-            scheme,
-            listStates[index],
-            place.scrolls[index],
-            selection,
-            ::select,
-            nextDifference = { forward ->
-              val ranges = changedLines[index]
-              val lines = lineStarts[index]
-              DiffGeometry.nextDifference(
-                  ranges,
-                  lines.lineOf(selection.first),
-                  lines.size,
-                  forward,
-                )
-                ?.let { change ->
-                  leader = index
-                  // Both sides' carets go to the change, as the backend moves them.
-                  showChange.values.forEach { it(change) }
-                } != null
-            },
-            caretToShow = file.caretToShow + differencesShown,
-            // Clipped, so a long line scrolls sideways under its own edge, not the other side.
-            Modifier.weight(1f)
-              .fillMaxHeight()
-              .clipToBounds()
-              .onGloballyPositioned { place.scrolls[index].bounds = it.boundsInRoot() }
-              .then(
-                if (index == focusedSide) Modifier.focusRequester(editorFocus) else Modifier,
-              )
-              .reportsFocus(side.key, typing.focusEmbedded)
-              .onFocusChanged {
-                if (it.hasFocus) {
-                  focusedSide = index
-                  sideFocused(side.key)
-                }
+          val softKeyboard = LocalEditorTextInput.current
+          CompositionLocalProvider(
+            LocalEditorTextInput provides if (side.isLocked) { _ -> Modifier } else softKeyboard,
+          ) {
+            DiffSideEditor(
+              side.key,
+              file.text,
+              highlights[index],
+              scheme,
+              listStates[index],
+              place.scrolls[index],
+              selection,
+              ::select,
+              nextDifference = { forward ->
+                val ranges = changedLines[index]
+                val lines = lineStarts[index]
+                DiffGeometry.nextDifference(
+                    ranges,
+                    lines.lineOf(selection.first),
+                    lines.size,
+                    forward,
+                  )
+                  ?.let { change ->
+                    leader = index
+                    // Both sides' carets go to the change, as the backend moves them.
+                    showChange.values.forEach { it(change) }
+                  } != null
               },
-            diff.unifiedLineNumbers,
-            foldRegions[index],
-            separators,
-            isMirrored,
-            setFoldsExpanded = { place.foldStates += it },
-            // The left side's are in its own gutter ([DiffGutter]).
-            if (isMirrored) emptyList() else icons[index],
-            DiffIconActions(::runIcon, iconActions.hover, iconActions.tooltip),
-            file.takeIf { it.editable },
-            typing,
-            state.lookup?.takeIf { it.path == side.key },
-            closeReadOnlyHint.takeIf {
-              state.readOnlyHint == file.path && state.focusedEmbedded == side.key
-            },
-          )
+              caretToShow = file.caretToShow + differencesShown,
+              // Clipped, so a long line scrolls sideways under its own edge, not the other side.
+              Modifier.weight(1f)
+                .fillMaxHeight()
+                .clipToBounds()
+                .onGloballyPositioned { place.scrolls[index].bounds = it.boundsInRoot() }
+                .then(
+                  if (index == focusedSide) Modifier.focusRequester(editorFocus) else Modifier,
+                )
+                .reportsFocus(side.key, typing.focusEmbedded)
+                .onFocusChanged {
+                  if (it.hasFocus) {
+                    focusedSide = index
+                    sideFocused(side.key)
+                  }
+                },
+              diff.unifiedLineNumbers,
+              foldRegions[index],
+              separators,
+              isMirrored,
+              setFoldsExpanded = { place.foldStates += it },
+              // The left side's are in its own gutter ([DiffGutter]).
+              if (isMirrored) emptyList() else icons[index],
+              DiffIconActions(::runIcon, iconActions.hover, iconActions.tooltip),
+              file.takeIf { it.editable },
+              typing,
+              state.lookup?.takeIf { it.path == side.key },
+              closeReadOnlyHint.takeIf {
+                state.readOnlyHint == file.path && state.focusedEmbedded == side.key
+              },
+            )
+          }
           if (isMirrored)
             DiffGutter(
               listStates[index],
