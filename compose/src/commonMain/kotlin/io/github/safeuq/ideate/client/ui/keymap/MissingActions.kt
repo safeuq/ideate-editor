@@ -11,7 +11,6 @@ internal val MISSING_ACTIONS: Map<String, String> = buildMap {
   put("RecentFiles", "Recent Files")
   put("RecentLocations", "Recent Locations")
   put("Switcher", "Switcher")
-  put("QuickJavaDoc", "Quick Documentation")
   put("NextEditorTab", "Select Next Tab in Multi-Editor File")
   put("PreviousEditorTab", "Select Previous Tab in Multi-Editor File")
   put("OpenInRightSplit", "Open in Right Split")

@@ -1,0 +1,54 @@
+# Quick Documentation (F1), issue 677
+
+IntelliJ's popup with the documentation of the symbol at the caret: `DocumentationPopupUI`, `DocumentationUI`,
+`DocumentationBrowser`, `DocumentationHtmlUtil`. Read in the 263.7307.200 sources and measured in JetBrains Client of
+the same build on 2026-12-24.
+
+## Protocol
+
+| Step | Call |
+|---|---|
+| F1 | `Solution.quickDocHostModel.startQuickDocSession(SessionRequest(editorId, offset, false, "", ""))` gives a `QuickDocSession` with the first page, `initialInfo`, or null without a symbol |
+| A `psi_element://` link | `QuickDocSession.fetchInfoByLink(url)` gives the next page |
+| A page | `QuickDocElementInfo`: `descriptionHtml` (the parts joined are one HTML page), `locationText` (e.g. "< 26 >" or "alpha"), `locationIcon` |
+
+The popup opens with the page, or after 300 ms with "Fetching Documentation…". Back and Forward are the client's own
+(`QuickDocumentation`), with the scroll position of each page.
+
+## Sizes
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| Place | At the caret, under its line | The same (`caretPopup`) |
+| Width | 300 up to 200 characters of text, 500 from 1000, evenly in between; wider for a wide signature, 900 at most; and 14 for the scrollbar. After a link never narrower | The same |
+| Height | 500 at most | The same |
+| `Supplier` | 353 × 377 | 350 × 377 |
+| `String` | 514 × 500 | 514 × 500 |
+| A short page | 314 × 105 (a field) | 314 × 103 (a method) |
+| Text | Inter 13, line 21, 20 from the sides, 10 from the top | The same |
+| Signature | The editor's font at 13, line 18 | The same |
+| Line under the signature | 1, `ToolTip.separatorColor`, from 18 | The same |
+| Code in the text | The editor's font at 96 %, its colour, a box 19 high with round corners in `Code.Inline.backgroundColor` at its opacity | The same, box 18 high |
+| Code block | Editor's background, corners 5, line 20 | The same |
+| Sections | The titles in `ToolTip.grayedForeground`, not wrapped, 5 to the text | The same |
+| Location | Icon 16, gap 6, 16 from the bottom | The same |
+| ⋮ | 22 at the bottom right, over the page | The same |
+
+## The page
+
+`documentationBlocks` turns the HTML into blocks (text, code, line, list row, quote, table) with
+`DocumentationManager.decorate`'s rules. Two shapes need care: `<icon>` has no end tag, and in
+`<table class='sections'><p><tr>` the parser would end the table at the `<p>`.
+
+Nothing of the page is run or loaded: no scripts, no styles, no pictures from the network. A picture is its alternative
+text, or "[picture]" without one. A web link closes the popup and opens in the browser after the usual question; other
+kinds of links do nothing.
+
+## Not built
+
+The Documentation tool window, the page on mouse move and the font size: issue 714, deviation D69. Quick Documentation
+in a completion list or a search result isn't there either.
+
+## Seen while checking
+
+The tip of issue 715 can lie over the popup.

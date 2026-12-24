@@ -138,6 +138,8 @@ import com.jetbrains.rd.ide.model.PopupKindModel
 import com.jetbrains.rd.ide.model.ProjectFileIconModel
 import com.jetbrains.rd.ide.model.ProjectTimestampModel
 import com.jetbrains.rd.ide.model.ProjectViewTimestampModel
+import com.jetbrains.rd.ide.model.QuickDocElementInfo
+import com.jetbrains.rd.ide.model.QuickDocSession
 import com.jetbrains.rd.ide.model.RdActiveToolWindow
 import com.jetbrains.rd.ide.model.RdCaretStateChange
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
@@ -2144,6 +2146,7 @@ class ClientSession(
           .map(::withFindAction)
           .map(::withGoToLine)
           .map(::withFileStructure)
+          .map(::withQuickDocumentation)
       mutableState.update { it.copy(mainMenu = menus) }
     }
   }
@@ -2199,6 +2202,16 @@ class ClientSession(
       enabled = mutableState.value.selectedEditor != null,
     ) {
       mutableState.update { it.copy(chosenAction = FILE_STRUCTURE) }
+    }
+
+  /** View | Quick Documentation, a greyed row of the client's own, made live. */
+  internal fun withQuickDocumentation(menu: SubMenu) =
+    menu.withLive(
+      QUICK_DOCUMENTATION_LABEL,
+      QUICK_DOCUMENTATION,
+      enabled = mutableState.value.selectedEditor != null,
+    ) {
+      mutableState.update { it.copy(chosenAction = QUICK_DOCUMENTATION) }
     }
 
   /** Help | Find Action…, a greyed row of the client's own, made live. */
@@ -3306,6 +3319,87 @@ class ClientSession(
         found(tooltip?.let { HoverFix(it.text, it.actionId) })
       }
   }
+
+  /** The open documentation popup's requests; the next popup or closing it ends them. */
+  private val documentationRequests = SequentialLifetimes(lifetime)
+  private var documentationRequest: Lifetime? = null
+  private var documentationSession: QuickDocSession? = null
+
+  /**
+   * The documentation of the symbol at the caret of the selected file, as JetBrains Client's
+   * `AsyncTarget` asks for it (docs/plans/quick-documentation.md). The popup opens with the page,
+   * or after [DOCUMENTATION_WAIT_MS] without one (`showDocumentationPopup`).
+   */
+  fun openQuickDocumentation() = onRd {
+    val path = mutableState.value.selectedEditor ?: return@onRd
+    val session = selectedEditSession() ?: return@onRd
+    val model = solution?.quickDocHostModel ?: return@onRd
+    val request = documentationRequests.next()
+    documentationRequest = request
+    documentationSession = null
+    mutableState.update { it.copy(quickDocumentation = null) }
+    val showLoading = {
+      if (request.isAlive && mutableState.value.quickDocumentation == null)
+        mutableState.update { it.copy(quickDocumentation = QuickDocumentation(path)) }
+    }
+    markupTimer.schedule({ onRd(showLoading) }, DOCUMENTATION_WAIT_MS, TimeUnit.MILLISECONDS)
+    model.startQuickDocSession
+      .start(request, SessionRequest(session.editorId, session.caret, false, "", ""))
+      .result
+      .advise(request) { result ->
+        val answer = runCatching { result.unwrap() }.getOrNull()
+        documentationSession = answer
+        // Without a symbol there's no session: "No documentation found.", an empty page.
+        val page = answer?.let { documentationPage(it.initialInfo) } ?: DocumentationPage("")
+        mutableState.update {
+          it.copy(quickDocumentation = QuickDocumentation(path).opened(page))
+        }
+      }
+  }
+
+  /**
+   * A click on a link in the popup, as `DocumentationBrowser.handleLinkRequest`: a `psi_element://`
+   * link is the next page, a web address opens in the browser after the usual question.
+   */
+  fun openDocumentationLink(url: String) = onRd {
+    if (QuickDocumentation.isWebLink(url)) {
+      // The popup is a window of its own and would cover the question.
+      closeQuickDocumentation()
+      mutableState.update { it.copy(urlsToOpen = it.urlsToOpen + url) }
+      return@onRd
+    }
+    if (!QuickDocumentation.isBackendLink(url)) return@onRd
+    val from = mutableState.value.quickDocumentation?.page ?: return@onRd
+    val request = documentationRequest ?: return@onRd
+    documentationSession?.fetchInfoByLink?.start(request, url)?.result?.advise(request) { result ->
+      // The backend has no page for the link: the shown one stays, as there.
+      val info = runCatching { result.unwrap() }.getOrNull() ?: return@advise
+      mutableState.update { state ->
+        val shown = state.quickDocumentation
+        if (shown?.page !== from) state
+        else state.copy(quickDocumentation = shown.opened(documentationPage(info)))
+      }
+    }
+  }
+
+  /** Back and Forward in the popup. */
+  fun changeDocumentation(change: (QuickDocumentation) -> QuickDocumentation) =
+    mutableState.update {
+      it.copy(quickDocumentation = it.quickDocumentation?.let(change))
+    }
+
+  fun closeQuickDocumentation() = onRd {
+    documentationRequests.terminateCurrent()
+    documentationSession = null
+    mutableState.update { it.copy(quickDocumentation = null) }
+  }
+
+  private fun documentationPage(info: QuickDocElementInfo) =
+    DocumentationPage(
+      info.descriptionHtml?.parts.orEmpty().joinToString("") { it.text },
+      info.locationText,
+      info.locationIcon?.let(::iconPaths).orEmpty(),
+    )
 
   /**
    * The symbol at [offset] that a ⌘-click (Ctrl-click) would go to, for the underline while the
@@ -5745,6 +5839,7 @@ class ClientSession(
         solutionLifetime.onTermination {
           searchEverywhere = null
           closeFileStructure()
+          closeQuickDocumentation()
           mutableState.update { it.copy(search = null, searchAvailable = false) }
         }
       }
@@ -8088,6 +8183,11 @@ class ClientSession(
     /** File Structure (⌘F12), and its row in the Navigate menu. */
     const val FILE_STRUCTURE = "FileStructurePopup"
     const val FILE_STRUCTURE_LABEL = "File Structure"
+    /** Quick Documentation (F1), and its row in the View menu. */
+    const val QUICK_DOCUMENTATION = "QuickJavaDoc"
+    const val QUICK_DOCUMENTATION_LABEL = "Quick Documentation"
+    /** `DEFAULT_UI_RESPONSE_TIMEOUT`: how long the popup waits for its first page. */
+    private const val DOCUMENTATION_WAIT_MS = 300L
     const val VIEW_BREAKPOINTS_LABEL = "View Breakpoints…"
     const val REPLACE_IN_PATH = "ReplaceInPath"
 

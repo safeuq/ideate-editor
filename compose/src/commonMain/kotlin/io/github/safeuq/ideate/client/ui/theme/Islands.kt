@@ -163,6 +163,16 @@ object Islands {
       "ToolBar.separatorColor" to { separator },
       // JBUI.CurrentTheme.Tooltip.Actions.BACKGROUND
       "ToolTip.Actions.background" to { lightOrDark(0xFFEBEBEB, 0xFF43474A) },
+      // JBUI.CurrentTheme.Tooltip: GRAYED_FOREGROUND and SEPARATOR_COLOR.
+      "ToolTip.grayedForeground" to
+        {
+          val gray = if (LafManager.currentTheme.isDark) "Gray8" else "Gray7"
+          LafManager.currentTheme.color("ColorPalette.$gray") ?: Color(0xFF909090)
+        },
+      "ToolTip.separatorColor" to { lightOrDark(0xFFD1D1D1, 0xFF545658) },
+      // JBHtmlPaneStyleSheetRulesProvider's inlineCodeStyling and blockCodeStyling.
+      "Code.Inline.backgroundColor" to { Color(0xFF5A5D6B) },
+      "Code.Block.borderColor" to { Color(0xFFEBECF0) },
       "ToolTip.shortcutForeground" to { lightOrDark(0xFF787878, 0xFF999999) },
       // DefaultTabs.borderColor(), else Borders.color
       "ToolWindow.Header.borderColor" to { color("DefaultTabs.borderColor") },
@@ -217,7 +227,7 @@ object Islands {
     )
 
   /** [key] in the current theme, or [fallback] when the theme doesn't set it. */
-  private fun color(key: String, fallback: () -> Color): Color =
+  fun color(key: String, fallback: () -> Color): Color =
     LafManager.currentTheme.color(key) ?: fallback()
 
   /** [key], or IntelliJ's default for it: [light] or [dark] by the theme, e.g. `0xFFD3D5DB`. */

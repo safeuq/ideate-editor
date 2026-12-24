@@ -45,3 +45,8 @@ one on the list is named elsewhere in the code. The Actions tab doesn't list the
 - While a background task ran, the status bar showed the task instead. The notice now goes first for its few seconds.
 
 Seen live in a window 480 wide: "Recent Files isn't in Ideate yet" at the left of the status bar.
+
+## Addendum (2026-12-24, 17:40 IST): Quick Documentation is built
+
+F1 (and ⌃J) opens the page at the caret, also from View | Quick Documentation and Search Everywhere:
+`docs/plans/quick-documentation.md`. Its tool window, the page on mouse move and the font size are issue 714.

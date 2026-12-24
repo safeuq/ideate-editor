@@ -71,6 +71,7 @@ docs/           all documentation (below)
 | [`plans/window-bounds.md`](docs/plans/window-bounds.md) | issue 631: position and size of the windows on reopening: IntelliJ's rules, the file, and how the window finds its place before the project is known |
 | [`plans/this-device-projects.md`](docs/plans/this-device-projects.md) | issue 633: the This device page's projects as on IntelliJ's welcome screen: measured sizes, behaviour, what the refresh costs |
 | [`plans/frontend-actions.md`](docs/plans/frontend-actions.md) | the 116 actions with a shortcut that JetBrains Client runs itself and Ideate has no code for, with the part they need, and the notice for a shortcut that does nothing |
+| [`plans/quick-documentation.md`](docs/plans/quick-documentation.md) | the documentation popup of F1: its calls, the sizes measured in JetBrains Client, how the backend's HTML is shown, and what is left out |
 | [`plans/notifications.md`](docs/plans/notifications.md) | issues 587 and 664: the backend's notifications, macOS shortcut conflicts and refused ports as balloons: what the client does, the sizes, what is left |
 | [`plans/soft-wraps.md`](docs/plans/soft-wraps.md) | issue 602: soft wraps: the client alone breaks lines, the break rules, the places that assume one line is one row, the two sides of a wrap, and the steps |
 | [`plans/breakpoints-dialog.md`](docs/plans/breakpoints-dialog.md) | issue 538: the View Breakpoints dialog (⇧⌘F8): what JetBrains Client shows, its data and sizes, and the two parts it is built in |

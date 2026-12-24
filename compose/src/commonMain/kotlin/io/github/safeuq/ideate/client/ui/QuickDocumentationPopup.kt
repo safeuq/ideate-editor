@@ -1,0 +1,627 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.DocumentationPage
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.QuickDocumentation
+import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.Menu
+import io.github.safeuq.ideate.client.ui.component.popupContainer
+import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiFontSize
+import kotlinx.coroutines.launch
+
+/** `DocumentationHtmlUtil` and the measured sizes, docs/plans/quick-documentation.md. */
+internal object DocumentationLook {
+  val minimumWidth = 300.dp
+  val preferredWidth = 500.dp
+  val maximumWidth = 900.dp
+  val maximumHeight = 500.dp
+  /** The scrollbar's room, also without a scrollbar. */
+  val scrollbar = 14.dp
+  val side = 20.dp
+  val ruleSide = 18.dp
+  val radius = 8.dp
+
+  /** `getPreferredContentWidth`: 300 up to 200 characters, 500 from 1000. */
+  fun contentWidth(textLength: Int): Dp =
+    minimumWidth + (preferredWidth - minimumWidth) * ((textLength - 200).coerceIn(0, 800) / 800f)
+}
+
+/**
+ * IntelliJ's Quick Documentation popup (`DocumentationPopupUI`, F1), at the caret as the editor's
+ * other caret popups. [change] is Back and Forward, [openLink] gets a clicked link's address.
+ */
+@Composable
+internal fun QuickDocumentationPopup(
+  documentation: QuickDocumentation,
+  scheme: EditorScheme?,
+  change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  openLink: (String) -> Unit,
+) {
+  val page = documentation.page
+  val focus = remember { FocusRequester() }
+  val scope = rememberCoroutineScope()
+  // Back shows a page where it was left (`DocumentationUI.uiSnapshot`).
+  val scrolls = remember { mutableMapOf<DocumentationPage?, ScrollState>() }
+  val scroll = scrolls.getOrPut(page) { ScrollState(0) }
+  LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+  val line = with(LocalDensity.current) { TEXT_LINE.sp.toPx() }
+  Box(
+    Modifier.popupContainer(DocumentationLook.radius)
+      .onPreviewKeyEvent { event ->
+        event.type == KeyEventType.KeyDown &&
+          onKey(event, change) { scope.launch { scroll.scrollBy(it(scroll, line)) } }
+      }
+      .focusRequester(focus)
+      .focusable(),
+  ) {
+    PageView(page, scheme, scroll, openLink)
+    MoreButton(documentation, change, Modifier.align(Alignment.BottomEnd))
+  }
+}
+
+/** `DocumentationScrollPane.keyboardActions`, Back and Forward, and F1 once more. */
+private fun onKey(
+  event: KeyEvent,
+  change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  scrollBy: ((ScrollState, line: Float) -> Float) -> Unit,
+): Boolean {
+  val stroke = keyStrokeOf(event)
+  fun isKeyOf(actionId: String) =
+    KeymapShortcuts.shortcutsOf(actionId).any {
+      it.secondKeyStroke == null && KeyStrokeText.same(it.firstKeyStroke, stroke)
+    }
+  when {
+    // There it moves the page into the Documentation tool window.
+    isKeyOf(QUICK_DOCUMENTATION_ACTION) ->
+      KeymapDispatcher.sayMissing(IdeateBundle.message("documentation.tool.window"))
+    isKeyOf(BACK_ACTION) -> change { it.back() }
+    isKeyOf(FORWARD_ACTION) -> change { it.forward() }
+    event.key == Key.DirectionUp -> scrollBy { _, line -> -line }
+    event.key == Key.DirectionDown -> scrollBy { _, line -> line }
+    event.key == Key.PageUp -> scrollBy { scroll, _ -> -scroll.viewportSize.toFloat() }
+    event.key == Key.PageDown -> scrollBy { scroll, _ -> scroll.viewportSize.toFloat() }
+    event.key == Key.MoveHome -> scrollBy { scroll, _ -> -scroll.value.toFloat() }
+    event.key == Key.MoveEnd -> scrollBy { scroll, _ -> (scroll.maxValue - scroll.value).toFloat() }
+    else -> return false
+  }
+  return true
+}
+
+@Composable
+private fun PageView(
+  page: DocumentationPage?,
+  scheme: EditorScheme?,
+  scroll: ScrollState,
+  openLink: (String) -> Unit,
+) {
+  val blocks =
+    remember(page) {
+      when {
+        page == null -> message(IdeateBundle.message("documentation.fetching"))
+        else ->
+          documentationBlocks(page.html, IdeateBundle.message("documentation.picture")).ifEmpty {
+            message(IdeateBundle.message("documentation.not.found"))
+          }
+      }
+    }
+  val look = documentationText(scheme, openLink)
+  // A link's page may make the popup wider, never narrower (`DocumentationPopupUI.updatePopup`).
+  val widest = remember {
+    object {
+      var width = 0.dp
+    }
+  }
+  val width = maxOf(widest.width, pageWidth(blocks, look))
+  if (page != null) widest.width = width
+  Column(
+    Modifier.heightIn(max = DocumentationLook.maximumHeight).width(width).verticalScroll(scroll),
+  ) {
+    SelectionContainer {
+      Column(Modifier.fillMaxWidth().padding(top = 10.dp)) { Blocks(blocks, look) }
+    }
+    if (page?.locationText != null) Location(page) else Box(Modifier.height(10.dp))
+  }
+}
+
+private fun message(text: String) = listOf(DocBlock.Text(listOf(DocRun(text)), TextKind.PARAGRAPH))
+
+/** `getPackedSize`: wide enough for the signature and the code blocks, 900 at most. */
+@Composable
+private fun pageWidth(blocks: List<DocBlock>, look: DocumentationText): Dp {
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  return remember(blocks, look, density) {
+    val signature =
+      blocks
+        .filterIsInstance<DocBlock.Text>()
+        .filter { it.kind == TextKind.DEFINITION }
+        .maxOfOrNull { block ->
+          val text = block.runs.joinToString("") { it.text }
+          measurer.measure(text, look.style(block.kind), softWrap = false).size.width
+        } ?: 0
+    val wanted = with(density) { signature.toDp() } + DocumentationLook.side * 2
+    maxOf(DocumentationLook.contentWidth(blocks.textLength()), wanted)
+      .coerceAtMost(DocumentationLook.maximumWidth) + DocumentationLook.scrollbar
+  }
+}
+
+/** The location under the page (`DocumentationUI.locationLabel`), e.g. the module. */
+@Composable
+private fun Location(page: DocumentationPage) {
+  Row(
+    Modifier.padding(start = DocumentationLook.side, top = 6.dp, end = 32.dp, bottom = 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    for (path in page.locationIcons) {
+      LocalIcons.current.painter(path)?.let { Image(it, null, Modifier.size(16.dp)) }
+    }
+    BasicText(
+      page.locationText.orEmpty(),
+      style = LocalClientFonts.current.label(),
+      maxLines = 1,
+      overflow = TextOverflow.MiddleEllipsis,
+    )
+  }
+}
+
+/** `MoreActionGroup` in the corner, with the rows that Ideate has (docs/deviations.md, D69). */
+@Composable
+private fun MoreButton(
+  documentation: QuickDocumentation,
+  change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  modifier: Modifier,
+) {
+  var isMenuOpen by remember { mutableStateOf(false) }
+  Box(
+    modifier
+      .padding(end = 2.dp, bottom = 2.dp)
+      .background(Islands.popupBackground)
+      .padding(start = 2.dp, top = 2.dp, end = 6.dp, bottom = 11.dp)
+      .focusProperties { canFocus = false },
+  ) {
+    IconButton(
+      "expui/general/moreVertical.svg",
+      IdeateBundle.message("documentation.more"),
+      onClick = { isMenuOpen = true },
+      size = 22.dp,
+    )
+    if (isMenuOpen)
+      AppPopup(DropDownPosition(beside = false), onDismissRequest = { isMenuOpen = false }) {
+        Menu(
+          {
+            listOf(
+              MenuItem(
+                IdeateBundle.message("documentation.back"),
+                ActionMenus.shortcutText(BACK_ACTION),
+                documentation.canGoBack,
+                "expui/general/left.svg",
+              ) {
+                change { it.back() }
+              },
+              MenuItem(
+                IdeateBundle.message("documentation.forward"),
+                ActionMenus.shortcutText(FORWARD_ACTION),
+                documentation.canGoForward,
+                "expui/general/right.svg",
+              ) {
+                change { it.forward() }
+              },
+            )
+          },
+          close = { isMenuOpen = false },
+        )
+      }
+  }
+}
+
+/** The page's texts: colours and fonts, read once for all blocks. */
+private data class DocumentationText(
+  val label: TextStyle,
+  val signature: TextStyle,
+  /** In the text and in blocks, in the editor's text colour. */
+  val code: TextStyle,
+  val grey: Color,
+  val link: Color,
+  val inlineCode: Color,
+  val block: Color,
+  val blockBorder: Color,
+  val openLink: (String) -> Unit,
+) {
+  fun style(kind: TextKind): TextStyle =
+    when (kind) {
+      TextKind.DEFINITION -> signature.withLine(CODE_LINE)
+      TextKind.SECTION_TITLE -> label.copy(color = grey).withLine(TEXT_LINE)
+      TextKind.EDGE,
+      TextKind.PARAGRAPH,
+      TextKind.BARE -> label.withLine(TEXT_LINE)
+      // `h1` is 8 larger than the text, … `h6` 1.
+      TextKind.HEADING_1 -> heading(8)
+      TextKind.HEADING_2 -> heading(6)
+      TextKind.HEADING_3 -> heading(4)
+      TextKind.HEADING_4 -> heading(3)
+      TextKind.HEADING_5 -> heading(2)
+      TextKind.HEADING_6 -> heading(1)
+    }
+
+  private fun heading(larger: Int) =
+    label.copy(fontSize = (uiFontSize + larger).sp, fontWeight = FontWeight.Bold)
+}
+
+private fun TextStyle.withLine(height: Int) =
+  copy(
+    lineHeight = height.sp,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+  )
+
+@Composable
+private fun documentationText(
+  scheme: EditorScheme?,
+  openLink: (String) -> Unit,
+): DocumentationText {
+  val fonts = LocalClientFonts.current
+  val label = fonts.label()
+  val popup = Islands.popupBackground
+  fun mixed(color: Color, percent: Int) = color.copy(alpha = percent / 100f).compositeOver(popup)
+  return DocumentationText(
+    label = label,
+    signature = label.copy(fontFamily = fonts.editor),
+    code =
+      label.copy(
+        color = scheme?.let { Color(it.foreground) } ?: label.color,
+        fontFamily = fonts.editor,
+      ),
+    grey = Islands.color("ToolTip.grayedForeground"),
+    link = Islands.link,
+    // `ControlColorStyleBuilder`: the theme's colour at its opacity over the popup's.
+    inlineCode =
+      mixed(
+        Islands.color("Code.Inline.backgroundColor"),
+        Islands.int("Code.Inline.backgroundOpacity", 10),
+      ),
+    block =
+      mixed(
+        Islands.color("Code.Block.backgroundColor") {
+          scheme?.let { Color(it.background) } ?: popup
+        },
+        Islands.int("Code.Block.backgroundOpacity", 100),
+      ),
+    blockBorder = Islands.color("Code.Block.borderColor"),
+    openLink = openLink,
+  )
+}
+
+@Composable
+private fun Blocks(
+  blocks: List<DocBlock>,
+  look: DocumentationText,
+  side: Dp = DocumentationLook.side,
+) {
+  for (block in blocks) Block(block, look, side)
+}
+
+@Composable
+private fun Block(block: DocBlock, look: DocumentationText, side: Dp) {
+  when (block) {
+    is DocBlock.Text ->
+      TextView(block, look, Modifier.padding(horizontal = side).spaceOf(block.kind))
+    is DocBlock.Code ->
+      Box(
+        Modifier.padding(start = side, end = side, top = 5.dp, bottom = 4.dp)
+          .fillMaxWidth()
+          .background(look.block, codeShape)
+          .border(1.dp, look.blockBorder, codeShape)
+          .horizontalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp, vertical = 13.dp),
+      ) {
+        BasicText(block.text, style = look.code.withLine(20), softWrap = false)
+      }
+    is DocBlock.Rule -> {
+      val ruleSide = if (side == 0.dp) 0.dp else DocumentationLook.ruleSide
+      Box(
+        Modifier.padding(horizontal = ruleSide)
+          .padding(top = 5.dp, bottom = 5.dp)
+          .fillMaxWidth()
+          .height(1.dp)
+          .background(Islands.color("ToolTip.separatorColor")),
+      )
+    }
+    is DocBlock.Item ->
+      Row(Modifier.padding(horizontal = side).padding(top = 4.dp, bottom = 2.dp)) {
+        BasicText(
+          block.marker,
+          Modifier.width(18.dp),
+          style = look.style(TextKind.BARE),
+          softWrap = false,
+        )
+        Column(Modifier.weight(1f)) { Blocks(block.blocks, look, side = 0.dp) }
+      }
+    is DocBlock.Quote -> {
+      val grey = look.grey
+      Column(
+        Modifier.padding(horizontal = side, vertical = 4.dp)
+          .drawBehind { drawRect(grey, size = Size(2.dp.toPx(), size.height)) }
+          .padding(start = 12.dp),
+      ) {
+        Blocks(block.blocks, look, side = 0.dp)
+      }
+    }
+    is DocBlock.Table -> TableView(block, look, side)
+  }
+}
+
+private fun Modifier.spaceOf(kind: TextKind) =
+  when (kind) {
+    TextKind.EDGE,
+    TextKind.DEFINITION -> padding(vertical = 4.dp)
+    TextKind.PARAGRAPH -> padding(top = 6.dp, bottom = 4.dp)
+    TextKind.BARE,
+    TextKind.SECTION_TITLE -> this
+    else -> padding(top = 8.dp, bottom = 4.dp)
+  }
+
+/**
+ * The first column of a page's sections is as wide as its widest title; another table's columns
+ * share the width by what they would take on one line.
+ */
+@Composable
+private fun TableView(table: DocBlock.Table, look: DocumentationText, side: Dp) {
+  val columns = table.rows.maxOf { it.size }
+  Layout(
+    {
+      for (row in table.rows) {
+        for (column in 0 until columns) {
+          Column { Blocks(row.getOrNull(column).orEmpty(), look, side = 0.dp) }
+        }
+      }
+    },
+    Modifier.padding(horizontal = side).padding(top = 2.dp, bottom = 3.dp),
+  ) { cells, constraints ->
+    val gap = (if (table.isSections) 5.dp else 8.dp).roundToPx()
+    val room = (constraints.maxWidth - gap * (columns - 1)).coerceAtLeast(columns)
+    val wanted =
+      (0 until columns).map { column ->
+        cells.indices
+          .filter { it % columns == column }
+          .maxOf { cells[it].maxIntrinsicWidth(Constraints.Infinity) }
+          .coerceAtLeast(1)
+      }
+    val widths =
+      when {
+        table.isSections && columns == 2 ->
+          wanted[0].coerceAtMost(room / 2).let { listOf(it, room - it) }
+        wanted.sum() <= room -> wanted
+        else -> wanted.map { (it.toLong() * room / wanted.sum()).toInt().coerceAtLeast(1) }
+      }
+    val placeables = cells.mapIndexed { index, cell ->
+      cell.measure(Constraints(maxWidth = widths[index % columns]))
+    }
+    val rows = placeables.chunked(columns)
+    val top = 6.dp.roundToPx()
+    val bottom = 4.dp.roundToPx()
+    val heights = rows.map { row -> row.maxOf { it.height } + top + bottom }
+    layout(constraints.maxWidth, heights.sum()) {
+      var y = 0
+      rows.forEachIndexed { index, row ->
+        var x = 0
+        row.forEachIndexed { column, cell ->
+          cell.place(x, y + top)
+          x += widths[column] + gap
+        }
+        y += heights[index]
+      }
+    }
+  }
+}
+
+private val codeShape = RoundedCornerShape(5.dp)
+
+@Composable
+private fun TextView(block: DocBlock.Text, look: DocumentationText, modifier: Modifier) {
+  // `inlineCodeParentSelectors`: a box behind code in the text, not in the signature.
+  val hasBoxes = block.kind != TextKind.DEFINITION && block.kind != TextKind.EDGE
+  val text = remember(block, look) { annotated(block, look, hasBoxes) }
+  var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+  val boxes = remember(text) { text.getStringAnnotations(CODE_BOX, 0, text.length) }
+  val icons = LocalIcons.current
+  val content =
+    remember(text) {
+      text.getStringAnnotations(ICON, 0, text.length).associate { icon ->
+        icon.item to
+          InlineTextContent(Placeholder(16.sp, 16.sp, PlaceholderVerticalAlign.Center)) {
+            icons.painter(icon.item)?.let { Image(it, null, Modifier.fillMaxSize()) }
+          }
+      }
+    }
+  BasicText(
+    text,
+    modifier.drawBehind {
+      val shown = layout ?: return@drawBehind
+      if (shown.layoutInput.text != text) return@drawBehind
+      for (box in boxes) {
+        for (line in shown.getLineForOffset(box.start)..shown.getLineForOffset(box.end - 1)) {
+          val first = maxOf(box.start, shown.getLineStart(line))
+          val last = minOf(box.end, shown.getLineEnd(line, visibleEnd = true)) - 1
+          if (last < first) continue
+          val left = shown.getBoundingBox(first).left - CODE_SIDE.dp.toPx()
+          val right = shown.getBoundingBox(last).right
+          val height = CODE_BOX_HEIGHT.sp.toPx()
+          val middle = (shown.getLineTop(line) + shown.getLineBottom(line)) / 2
+          drawRoundRect(
+            look.inlineCode,
+            Offset(left, middle - height / 2),
+            Size(right - left, height),
+            CornerRadius(5.dp.toPx()),
+          )
+        }
+      }
+    },
+    style =
+      look.style(block.kind).let { style ->
+        val startsWithBox = boxes.any { it.start == 0 }
+        if (startsWithBox) style.copy(textIndent = TextIndent(firstLine = CODE_SIDE.sp)) else style
+      },
+    onTextLayout = { layout = it },
+    inlineContent = content,
+  )
+}
+
+private fun annotated(
+  block: DocBlock.Text,
+  look: DocumentationText,
+  hasBoxes: Boolean,
+): AnnotatedString = buildAnnotatedString {
+  val runs = block.runs
+  for ((index, run) in runs.withIndex()) {
+    val isBox = hasBoxes && run.look.isCode && run.iconPath == null && run.text.isNotBlank()
+    val nextIsBox =
+      hasBoxes && !run.look.isCode && runs.getOrNull(index + 1)?.let { it.look.isCode } == true
+    val style = spanStyle(run.look, look, isSmaller = hasBoxes)
+    val url = run.look.link
+    val append = {
+      withStyle(style) {
+        val path = run.iconPath
+        if (path != null) {
+          val start = length
+          appendInlineContent(path, ICON_TEXT)
+          addStringAnnotation(ICON, path, start, length)
+        } else {
+          val start = length
+          append(run.text)
+          // Room for the box's sides (`padding: 1px 4px`), without a character of its own that a
+          // copy would take along.
+          if (length > start && (isBox || nextIsBox))
+            addStyle(SpanStyle(letterSpacing = CODE_SIDE.sp), length - 1, length)
+          if (isBox) addStringAnnotation(CODE_BOX, "", start, length)
+        }
+      }
+    }
+    if (url == null) append()
+    else withLink(LinkAnnotation.Clickable(url) { look.openLink(url) }) { append() }
+  }
+}
+
+private fun spanStyle(run: DocLook, look: DocumentationText, isSmaller: Boolean): SpanStyle =
+  SpanStyle(
+    color =
+      when {
+        run.link != null -> look.link
+        run.isGrey -> look.grey
+        run.isCode && isSmaller -> look.code.color
+        else -> Color.Unspecified
+      },
+    fontWeight = if (run.isBold) FontWeight.Bold else null,
+    fontStyle = if (run.isItalic) FontStyle.Italic else null,
+    fontFamily = if (run.isCode) look.code.fontFamily else null,
+    // `getMonospaceFontSizeCorrection`: 96 % in the text, 100 % in the signature.
+    fontSize = if (run.isCode && isSmaller) look.code.fontSize * CODE_SCALE else look.code.fontSize,
+    baselineShift =
+      when (run.shift) {
+        1 -> BaselineShift.Superscript
+        -1 -> BaselineShift.Subscript
+        else -> null
+      },
+    textDecoration =
+      TextDecoration.combine(
+        listOfNotNull(
+          TextDecoration.Underline.takeIf { run.isUnderlined },
+          TextDecoration.LineThrough.takeIf { run.isStruck },
+        ),
+      ),
+  )
+
+private const val QUICK_DOCUMENTATION_ACTION = "QuickJavaDoc"
+private const val BACK_ACTION = "Back"
+private const val FORWARD_ACTION = "Forward"
+private const val TEXT_LINE = 21
+private const val CODE_LINE = 18
+private const val CODE_SCALE = 0.96f
+private const val CODE_SIDE = 4
+private const val CODE_BOX_HEIGHT = 18
+private const val CODE_BOX = "codeBox"
+private const val ICON = "icon"
+/** What a copy has in an icon's place. */
+private const val ICON_TEXT = " "

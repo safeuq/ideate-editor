@@ -181,6 +181,10 @@ object KeymapDispatcher {
     givenUp = GivenUp(text, (givenUp?.number ?: 0) + 1)
   }
 
+  /** The status bar's notice about something Ideate doesn't have, e.g. "Recent Files". */
+  internal fun sayMissing(name: String) =
+    giveUp(IdeateBundle.message("keymap.action.missing", name))
+
   /** Whether a first stroke waits for its second. */
   fun isWaiting(): Boolean = waitingFirstStroke(System.currentTimeMillis()) != null
 
@@ -310,7 +314,7 @@ object KeymapDispatcher {
     val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
     fun sayWhatIsMissing() =
       ids.firstNotNullOfOrNull(MISSING_ACTIONS::get)?.let {
-        giveUp(IdeateBundle.message("keymap.action.missing", it))
+        sayMissing(it)
       }
     if (backendIds.isEmpty()) {
       sayWhatIsMissing()

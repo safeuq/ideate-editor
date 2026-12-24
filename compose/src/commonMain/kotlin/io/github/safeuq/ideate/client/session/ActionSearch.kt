@@ -524,7 +524,8 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
     .filter {
       it.label != IdeateBundle.message("action.find.action") &&
         it.label != ClientSession.GOTO_LINE_LABEL &&
-        it.label != ClientSession.FILE_STRUCTURE_LABEL
+        it.label != ClientSession.FILE_STRUCTURE_LABEL &&
+        it.label != ClientSession.QUICK_DOCUMENTATION_LABEL
     }
     // "Search In Selection" sits in two submenus; one row, as one action.
     .distinctBy { it.label }
@@ -601,6 +602,12 @@ val NAVIGATION_CLIENT_ACTIONS =
       ClientSession.FILE_STRUCTURE_LABEL,
       null,
       IdeateBundle.message("action.group.navigate"),
+    ),
+    ClientAction(
+      ClientSession.QUICK_DOCUMENTATION,
+      ClientSession.QUICK_DOCUMENTATION_LABEL,
+      null,
+      IdeateBundle.message("action.group.view"),
     ),
   )
 

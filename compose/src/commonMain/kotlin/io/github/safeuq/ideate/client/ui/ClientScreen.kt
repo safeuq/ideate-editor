@@ -300,6 +300,10 @@ fun ClientScreen(
           session.openFileStructure()
           return true
         }
+        if (actionId == ClientSession.QUICK_DOCUMENTATION) {
+          session.openQuickDocumentation()
+          return true
+        }
         if (actionId == ClientSession.CLOSE_PROJECT) {
           session.runFoundAction(actionId)
           return true
@@ -2221,9 +2225,23 @@ private fun EditorIsland(
               .takeIf { it.isNotEmpty() }
               ?.let { popups ->
                 { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
-              },
+              }
+              ?: state.quickDocumentation
+                ?.takeIf { it.path == selected.path }
+                ?.let { documentation ->
+                  {
+                    QuickDocumentationPopup(
+                      documentation,
+                      state.scheme,
+                      session::changeDocumentation,
+                      session::openDocumentationLink,
+                    )
+                  }
+                },
           onCaretPopupDismiss = {
-            state.backendPopups.lastOrNull { it.atCaret }?.let(session::popupCancel)
+            // Not `state`: the editor would run again at every change.
+            val popup = session.state.value.backendPopups.lastOrNull { it.atCaret }
+            if (popup != null) session.popupCancel(popup) else session.closeQuickDocumentation()
           },
           breakpoints =
             state.debug.selectedTab.let { tab ->

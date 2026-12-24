@@ -649,6 +649,8 @@ data class SessionState(
   val usages: UsagesPopup? = null,
   /** The open File Structure popup (⌘F12); null while it's closed. */
   val fileStructure: FileStructureState? = null,
+  /** The open Quick Documentation popup (F1); null while it's closed. */
+  val quickDocumentation: QuickDocumentation? = null,
   /** The open Search Everywhere popup. */
   val search: SearchPopup? = null,
   /** The open Find in Files (⇧⌘F) or Replace in Files (⇧⌘R) popup. */
