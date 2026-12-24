@@ -27,6 +27,7 @@ import fleet.rpc.RemoteApiDescriptor
 import fleet.rpc.RemoteKind
 import fleet.rpc.RpcSignature
 import fleet.rpc.client.RpcInterceptor
+import fleet.rpc.client.proxy.ServiceProxy
 import fleet.rpc.client.proxy.serviceProxy
 import fleet.rpc.client.rpcClient
 import fleet.rpc.core.InstanceId
@@ -42,6 +43,7 @@ import io.github.safeuq.ideate.client.session.TextScopes
 import io.github.safeuq.ideate.client.session.queueUnlessStopped
 import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlinksDocument
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -919,6 +921,49 @@ private constructor(
     }
   }
 
+  private fun connected(context: CoroutineContext, proxy: ServiceProxy): Connected {
+    fun <A : RemoteApi<*>> api(descriptor: RemoteApiDescriptor<A>): A =
+      proxy.proxy(descriptor, BACKEND_ROUTE, InstanceId(descriptor.getApiFqn()))
+    return Connected(
+      context,
+      api(SearchApiDescriptor),
+      api(BuildTreeApiDescriptor),
+      api(ChangeListsApiDescriptor),
+      api(ChangesViewApiDescriptor),
+      api(ChangesViewDiffApiDescriptor),
+      api(ChangesViewInclusionModelApiDescriptor),
+      api(PartialChangesApiDescriptor),
+      api(LanguageCustomizationApiDescriptor),
+      api(FindInFilesApiDescriptor),
+      api(ModuleStateApiDescriptor),
+      api(ScopeModelApiDescriptor),
+      api(XDebuggerManagerApiDescriptor),
+      api(XBreakpointTypeApiDescriptor),
+      api(XBreakpointApiDescriptor),
+      api(DependentBreakpointsApiDescriptor),
+      api(StructureTreeApiDescriptor),
+      api(FileSwitcherApiDescriptor),
+      api(RemoteTopicApiDescriptor),
+      api(TerminalHyperlinksApiDescriptor),
+      api(TerminalHyperlinksSessionApiDescriptor),
+      api(IjentDeployRemoteApiDescriptor),
+      api(TerminalProjectOptionsApiDescriptor),
+      api(TerminalExecOptionsCustomizationApiDescriptor),
+      api(TerminalTabsStorageApiDescriptor),
+      DebugApis(
+        api(DebugSessionsApiDescriptor),
+        api(DebugSessionApiDescriptor),
+        api(ExecutionStackApiDescriptor),
+        api(ValueApiDescriptor),
+        api(DebugSessionTabApiDescriptor),
+        api(ProcessHandlerApiDescriptor),
+        api(DebuggerEvaluatorApiDescriptor),
+        api(DebuggerValueModifierApiDescriptor),
+        api(DebuggerNavigationApiDescriptor),
+      ),
+    )
+  }
+
   private fun connect(model: FleetRpcModel, lifetime: Lifetime, scheduler: IScheduler) {
     lifetime.onTermination { scope.cancel() }
     val origin = UID.random()
@@ -967,174 +1012,7 @@ private constructor(
               ) {
                 change { register(SearchSessionEntity) }
                 log("Search Everywhere: database connected")
-                ready.complete(
-                  Connected(
-                    currentCoroutineContext().minusKey(Job),
-                    proxy.proxy(SearchApiDescriptor, BACKEND_ROUTE, InstanceId(SEARCH_API)),
-                    proxy.proxy(
-                      BuildTreeApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(BuildTreeApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      ChangeListsApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(ChangeListsApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      ChangesViewApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(ChangesViewApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      ChangesViewDiffApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(ChangesViewDiffApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      ChangesViewInclusionModelApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(ChangesViewInclusionModelApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      PartialChangesApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(PartialChangesApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      LanguageCustomizationApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(LanguageCustomizationApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      FindInFilesApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(FindInFilesApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      ModuleStateApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(ModuleStateApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      ScopeModelApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(ScopeModelApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      XDebuggerManagerApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(XDebuggerManagerApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      XBreakpointTypeApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(XBreakpointTypeApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      XBreakpointApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(XBreakpointApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      DependentBreakpointsApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(DependentBreakpointsApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      StructureTreeApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(StructureTreeApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      FileSwitcherApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(FileSwitcherApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      RemoteTopicApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(RemoteTopicApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      TerminalHyperlinksApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(TerminalHyperlinksApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      TerminalHyperlinksSessionApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(TerminalHyperlinksSessionApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      IjentDeployRemoteApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(IjentDeployRemoteApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      TerminalProjectOptionsApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(TerminalProjectOptionsApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      TerminalExecOptionsCustomizationApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(TerminalExecOptionsCustomizationApiDescriptor.getApiFqn()),
-                    ),
-                    proxy.proxy(
-                      TerminalTabsStorageApiDescriptor,
-                      BACKEND_ROUTE,
-                      InstanceId(TerminalTabsStorageApiDescriptor.getApiFqn()),
-                    ),
-                    DebugApis(
-                      proxy.proxy(
-                        DebugSessionsApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(DebugSessionsApiDescriptor.getApiFqn()),
-                      ),
-                      proxy.proxy(
-                        DebugSessionApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(DebugSessionApiDescriptor.getApiFqn()),
-                      ),
-                      proxy.proxy(
-                        ExecutionStackApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(ExecutionStackApiDescriptor.getApiFqn()),
-                      ),
-                      proxy.proxy(
-                        ValueApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(ValueApiDescriptor.getApiFqn()),
-                      ),
-                      proxy.proxy(
-                        DebugSessionTabApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(DebugSessionTabApiDescriptor.getApiFqn()),
-                      ),
-                      proxy.proxy(
-                        ProcessHandlerApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(ProcessHandlerApiDescriptor.getApiFqn()),
-                      ),
-                      proxy.proxy(
-                        DebuggerEvaluatorApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(DebuggerEvaluatorApiDescriptor.getApiFqn()),
-                      ),
-                      proxy.proxy(
-                        DebuggerValueModifierApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(DebuggerValueModifierApiDescriptor.getApiFqn()),
-                      ),
-                      proxy.proxy(
-                        DebuggerNavigationApiDescriptor,
-                        BACKEND_ROUTE,
-                        InstanceId(DebuggerNavigationApiDescriptor.getApiFqn()),
-                      ),
-                    ),
-                  ),
-                )
+                ready.complete(connected(currentCoroutineContext().minusKey(Job), proxy))
                 awaitCancellation()
               }
             }
@@ -1164,6 +1042,16 @@ private constructor(
     ): SearchKernel =
       SearchKernel(kernelProjectId, dataContext, log).also {
         it.connect(model, lifetime, scheduler)
+      }
+
+    /** For tests: [proxy] answers the calls. There is no database, so no search either. */
+    internal fun answeredBy(
+      proxy: ServiceProxy,
+      kernelProjectId: String,
+      log: (String) -> Unit,
+    ): SearchKernel =
+      SearchKernel(kernelProjectId, "", log).also {
+        it.ready.complete(it.connected(EmptyCoroutineContext, proxy))
       }
   }
 }

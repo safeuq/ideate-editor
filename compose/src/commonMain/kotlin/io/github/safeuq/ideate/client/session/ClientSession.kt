@@ -96,6 +96,7 @@ import com.jetbrains.rd.ide.model.FailedRequestComposite
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorManagerEventModel
+import com.jetbrains.rd.ide.model.FleetRpcModel
 import com.jetbrains.rd.ide.model.FoldRegionStateChangeEvent
 import com.jetbrains.rd.ide.model.FoldingHighlighterModel
 import com.jetbrains.rd.ide.model.GatewayCustomizationModel
@@ -363,6 +364,10 @@ class ClientSession(
   private val sharedConnection: BackendConnection? = null,
   /** The exit answers kept by "Don't ask again" ([ExitChoices]); null keeps none. */
   private val exitChoices: StoredText? = null,
+  /** [SearchKernel.start]; a test starts one that it answers itself. */
+  private val startKernel:
+    (FleetRpcModel, Lifetime, IScheduler, String, String, (String) -> Unit) -> SearchKernel =
+    SearchKernel::start,
   private val onAccepted: (ClientCertificate) -> Unit = {},
 ) {
   /** The connection; one per session until every open project shares one (shared-connection.md). */
@@ -5965,7 +5970,7 @@ class ClientSession(
           .start()
         // Search Everywhere: JetBrains' Fleet RPC client and Rhizome database next to FleetRpc.
         val kernel =
-          SearchKernel.start(
+          startKernel(
             protocol.fleetRpcModel,
             solutionLifetime,
             rdScheduler,

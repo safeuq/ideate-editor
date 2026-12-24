@@ -9,8 +9,10 @@ import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.lifetime.LifetimeStatus
 import com.jetbrains.rd.util.reactive.IScheduler
 import com.jetbrains.rd.util.threading.SingleThreadScheduler
+import fleet.rpc.client.proxy.ServiceProxy
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connection.JoinLink
+import io.github.safeuq.ideate.client.kernel.SearchKernel
 import io.github.safeuq.ideate.client.session.BackendConnection
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.OpenEditors
@@ -87,13 +89,15 @@ internal class FakeBackend : AutoCloseable {
   /**
    * A session for [project] (null: the welcome project) on this connection, started: its connect
    * thread has handed `createModels` to the rd thread when this returns. [initialFile] and
-   * [savedEditors] are a reconnect's: the file to open and the tabs saved last time.
+   * [savedEditors] are a reconnect's: the file to open and the tabs saved last time. [services]
+   * answers the calls of the session's [SearchKernel], e.g. the debugger's; null: nobody does.
    */
   fun session(
     project: String?,
     initialFile: String? = null,
     savedEditors: OpenEditors.Slot? = null,
     exitChoices: StoredText? = null,
+    services: ServiceProxy? = null,
     onProjectSwitch: (String) -> Unit = {},
   ): ClientSession {
     val session =
@@ -105,6 +109,12 @@ internal class FakeBackend : AutoCloseable {
         onProjectSwitch = onProjectSwitch,
         sharedConnection = connection,
         exitChoices = exitChoices,
+        startKernel =
+          if (services == null) SearchKernel::start
+          else
+            { _, _, _, kernelProjectId, _, log ->
+              SearchKernel.answeredBy(services, kernelProjectId, log)
+            },
       )
     sessions += session
     session.start()
