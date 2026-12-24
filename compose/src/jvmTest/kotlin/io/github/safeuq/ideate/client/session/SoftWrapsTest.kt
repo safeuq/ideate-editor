@@ -259,4 +259,24 @@ class SoftWrapsTest {
     assertEquals(listOf(0, 1, last), (0..2).map(visual::rowOfLine))
     assertEquals(listOf(0, last - 1, last), (0..2).map(visual::lastRowOfLine))
   }
+
+  /**
+   * Finding the longest line reads only the lines that could be it, not the whole file at every key
+   * press.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun onlyLinesThatCouldBeTheLongestAreRead() {
+    val lines = listOf("short", "a line of letters", "中文字符比拉丁字母宽", "中文字", "")
+    val read = mutableListOf<Int>()
+    val longest =
+      longestInColumns(lines.size, 2f, { lines[it].length }) { line ->
+        read += line
+        lines[line].length + lines[line].count(::isWide)
+      }
+    assertEquals(20, longest)
+    assertEquals(listOf(1, 2), read)
+    assertEquals(0, longestInColumns(0, 2f, { 0 }) { 0 })
+  }
 }

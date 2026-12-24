@@ -165,6 +165,7 @@ import io.github.safeuq.ideate.client.session.Whitespaces
 import io.github.safeuq.ideate.client.session.copiedRanges
 import io.github.safeuq.ideate.client.session.copiedText
 import io.github.safeuq.ideate.client.session.isWide
+import io.github.safeuq.ideate.client.session.longestInColumns
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
@@ -1445,11 +1446,11 @@ fun EditorView(
   // In columns; a Chinese, Japanese or Korean character is wider than one.
   val longestWithValues =
     remember(metrics.charWidth, wideWidth, inlineValues, lines, if (isWrapped) visual else null) {
+      val wideColumns = wideWidth.value / metrics.charWidth
+      fun lengthOfLine(line: Int) = lines.end(line) - lines.starts[line]
       fun columnsOfLine(line: Int): Int {
         val wide = (lines.starts[line] until lines.end(line)).count { isWide(file.text[it]) }
-        val length = lines.end(line) - lines.starts[line]
-        return if (wide == 0) length
-        else length + ceil(wide * (wideWidth.value / metrics.charWidth - 1f)).toInt()
+        return lengthOfLine(line) + ceil(wide * (wideColumns - 1f)).toInt()
       }
       val withValues =
         inlineValues
@@ -1463,7 +1464,9 @@ fun EditorView(
             }
           }
       // A wrapped line fits; only what stands after it can reach further.
-      val longest = if (isWrapped) 0 else (0 until lines.count).maxOfOrNull(::columnsOfLine) ?: 0
+      val longest =
+        if (isWrapped) 0
+        else longestInColumns(lines.count, wideColumns, ::lengthOfLine, ::columnsOfLine)
       maxOf(longest, withValues ?: 0)
     }
   // In px, what the hints add to the longest line. 0 or less: a longer line without hints

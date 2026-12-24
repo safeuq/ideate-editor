@@ -419,3 +419,22 @@ private const val WIDE_EMOJI =
   "\u231a\u231b\u23e9\u23ea\u23eb\u23ec\u23f0\u23f3\u2614\u2615\u26a1\u26bd\u26be\u26c4\u26c5" +
     "\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753\u2754" +
     "\u2755\u2757\u2795\u2796\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55"
+
+/**
+ * The longest of [count] lines in columns, where a wide character takes [wideColumns]. [columnsOf]
+ * reads a line's text, so only lines that could be the longest are asked: this runs at every key
+ * press.
+ */
+internal fun longestInColumns(
+  count: Int,
+  wideColumns: Float,
+  lengthOf: (Int) -> Int,
+  columnsOf: (Int) -> Int,
+): Int {
+  var longest = 0
+  for (line in 0 until count) longest = maxOf(longest, lengthOf(line))
+  for (line in 0 until count) {
+    if (lengthOf(line) * wideColumns > longest) longest = maxOf(longest, columnsOf(line))
+  }
+  return longest
+}

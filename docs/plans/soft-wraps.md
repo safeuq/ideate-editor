@@ -231,3 +231,17 @@ The edit's place is not passed in, as the addendum before this one proposed: und
 Checked live on the desktop: a console with the button on, and in the next run; the preview of Find in Files, not wrapped by default; a JSON file with one line of 207,792 characters, opened, scrolled and typed in; Chinese, Japanese and Korean text and emoji. When only the width changes, the top line stays. When the window changes between the phone and the desktop layout, the editor jumps to its caret (issue 627, older than the wraps).
 
 Not checked: a preview with its setting switched on (only in a test), and everything on a phone: "Soft-Wrap" by touch, the signs in Android's fonts, typing with the keyboard open, a breakpoint by a tap in a second row, and the time of a key press in the app.
+
+## Addendum 2026-12-24 11:16 IST: checked on a phone, and the longest line
+
+Checked on the Redmi (23076RN4BI, Android 15, the narrow layout), with 6fe5416d:
+
+- Wrapped rows fit the width, also with emoji, Chinese, Japanese and Korean text, and both signs show in Android's font.
+- Typing with the on-screen keyboard open works in a wrapped row.
+- A tap in a wrapped row of Chinese text or emoji puts the caret where the tap was (issue 625).
+- "Soft-Wrap" by touch: a long press on the gutter, and View | Active Editor. There it is greyed out while the Project tree has the focus, because the action needs an editor.
+- A tap on the gutter beside any row of a wrapped line switches that line's one breakpoint.
+
+**The longest line.** Since issue 625 the room to scroll sideways counts wide characters, which read the whole file at every key press in an editor that isn't wrapped: about 10 ms for 20,000 lines on the Redmi, beside 3 ms for the rows. `longestInColumns` now reads only the lines that could be the longest: a line whose length times a wide character's width is not over the longest length can't be. In a file whose lines are all about as long, that is still every line.
+
+Not measured: a key press inside the running app. The times come from `app_process`, as described above.

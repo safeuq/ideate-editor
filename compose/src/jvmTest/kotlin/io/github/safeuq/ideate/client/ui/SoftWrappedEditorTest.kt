@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
@@ -186,6 +187,41 @@ class SoftWrappedEditorTest {
       assertEquals(file.text.length, file.caret)
       assertTrue(caretX(3) > start)
     }
+
+  /**
+   * When the longest line gets shorter or is deleted, the room to scroll sideways shrinks with it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/602
+   */
+  @Test
+  fun theLongestLineDecidesTheScrollRoom() {
+    val letters = "x".repeat(150)
+    /** The column at the left edge in the last line, scrolled as far right as possible. */
+    fun ComposeUiTest.farthestColumn(): Int {
+      val row = file.text.count { it == '\n' }
+      onNodeWithTag("editor").performMouseInput {
+        moveTo(center)
+        scroll(1_000f, ScrollWheel.Horizontal)
+      }
+      waitForIdle()
+      onNodeWithTag("editor").performMouseInput {
+        click(Offset(60.dp.toPx(), ((row + 0.5f) * rowHeight).dp.toPx()))
+      }
+      waitForIdle()
+      return file.caret - file.text.lastIndexOf('\n') - 1
+    }
+    var alone = 0
+    showEditor("a\n$letters", "/A.java") { alone = farthestColumn() }
+    assertTrue(alone in 1 until letters.length, "column $alone")
+    for (shorter in listOf("a\n$letters", "中中中\n$letters")) {
+      showEditor("中".repeat(150) + "\n$letters", "/A.java") {
+        assertEquals(letters.length, farthestColumn())
+        file = file.copy(text = shorter, caret = 0, selectionStart = 0, selectionEnd = 0)
+        waitForIdle()
+        assertEquals(alone, farthestColumn())
+      }
+    }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/626 — a caret added behind a wrapped row's
