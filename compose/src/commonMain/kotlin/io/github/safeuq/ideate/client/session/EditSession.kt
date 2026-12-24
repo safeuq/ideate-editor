@@ -108,8 +108,11 @@ class EditorIdentity(
    */
   fileEditorId: RdFileEditorId?,
   val projectId: RdProjectId,
-  /** `RdFileIdNew(backendId = 17)` for Main.java; `RdFileIdInMem(descriptor = "…")` for the box. */
-  val fileId: RdFileId =
+  /**
+   * `RdFileIdNew(backendId = 17)` for Main.java; `RdFileIdInMem(descriptor = "…")` for the box.
+   * Null for a document without a file (`RdAbstractDocumentId`): the diff's Unified viewer.
+   */
+  val fileId: RdFileId? =
     requireNotNull(fileEditorId) { "fileEditorId or fileId needed" }.compositeId.fileId,
   /**
    * False while [fileEditorId] is only guessed from the composite: the backend's id comes with the
@@ -155,10 +158,11 @@ class EditorIdentity(
       knownComposite: RdFileEditorCompositeId?,
     ): EditorIdentity? {
       val control = editorId as? KernelAwareTextControlId ?: return null
-      val fileId = (control.documentId as? RdDocumentIdWithFileId)?.fileId ?: return null
+      val fileId = (control.documentId as? RdDocumentIdWithFileId)?.fileId
       val projectId = control.projectId ?: return null
       if (control.kind != TextControlLocation.EditorTab)
         return EditorIdentity(documentId, editorId, null, projectId, fileId)
+      if (fileId == null) return null
       val composite =
         knownComposite
           ?: RdFileEditorCompositeId(fileId, control.clientId, control.tabIndex, projectId)
@@ -454,8 +458,8 @@ class EditSession(
         edit(
           "#",
           "#Typing",
-          RdDocGroupId(identity.fileId),
-          RdDocGroupId(identity.fileId),
+          identity.fileId?.let(::RdDocGroupId),
+          identity.fileId?.let(::RdDocGroupId),
           at = { replaceSelection(it, character.toString()) },
         ) { patch ->
           RdTypeKeyRequest(character, identity.editorId, patch)
@@ -752,7 +756,7 @@ class EditSession(
     val request =
       RdUndoRedoRequest(
         RdFileEditorIdStrict(identity.fileEditorId, false),
-        listOf(identity.fileId),
+        listOfNotNull(identity.fileId),
         expectedUndo,
         expectedRedo,
         isUndo,
@@ -1623,9 +1627,10 @@ class EditSession(
         ),
         *listOfNotNull(identity.fileEditorId?.let(::FileEditorTimestampModel)).toTypedArray(),
         ProjectTimestampModel(identity.projectId),
-        VirtualFileTimestampModel(identity.fileId),
+        *listOfNotNull(identity.fileId?.let(::VirtualFileTimestampModel)).toTypedArray(),
         ControlTimestampModel(EditorComponentId(identity.editorId)),
-        VirtualFileArrayTimestampModel(listOf(identity.fileId)),
+        *listOfNotNull(identity.fileId?.let { VirtualFileArrayTimestampModel(listOf(it)) })
+          .toTypedArray(),
       ),
     )
   }

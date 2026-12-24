@@ -10,14 +10,20 @@ import com.jetbrains.rd.ide.model.BeDiffContentPanel
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.DiffExtensionData
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.RdAbstractDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
+import com.jetbrains.rd.ide.model.RdDocumentVersion
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdFileIdOld
+import com.jetbrains.rd.ide.model.RdPatch
+import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
+import com.jetbrains.rd.ide.model.requestResponseModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addDiffMark
 import io.github.safeuq.ideate.client.testing.addLuxPanel
@@ -316,5 +322,62 @@ class DiffTabTest {
     session.open(path)
     fakeBackend.settle()
     assertEquals(path, sideFile())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/648
+   *
+   * The Unified viewer's document has no file, and its text can come before its control: the side
+   * then asks the backend for its state, and follows the edits after that.
+   */
+  @Test
+  fun theUnifiedViewerAsksForATextItMissed() {
+    val project = RdProjectId("p-demo")
+    val documentId = RdAbstractDocumentId("unified")
+    val unified =
+      KernelAwareTextControlId("unified", documentId, 24, TextControlLocation.Diff, "c", project)
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      protocol.documentsOperationModel.requestResponseModel.getEditorStates.set { _ ->
+        val version = RdDocumentVersion(0, VersionHashes.reset("class Main {}"))
+        RdPatch(
+          listOf(
+            RdResetDocumentChange(
+              "class Main {}",
+              documentId,
+              version,
+              RdDocumentVersion(-1, 0),
+              "",
+            ),
+          ),
+          emptyList(),
+          emptyList(),
+          listOf(RdPatchDocumentVersion(version, "", documentId)),
+        )
+      }
+      protocol.openDocument(
+        project,
+        "",
+        text = null,
+        kind = TextControlLocation.Diff,
+        controlName = "unified",
+        documentId = documentId,
+      )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.showDiffTab(
+        RdFileEditorCompositeId(RdFileIdOld("diff", "d"), "c", 5, project),
+        diffGrid(unifiedViewer(unified)),
+      )
+    }
+    fakeBackend.settle()
+    fun text() = session.state.value.embeddedEditors[embeddedEditorKey(unified)]?.text
+    assertEquals("class Main {}", text())
+    fakeBackend.backend { it.resetDocument(documentId, "class Other {}") }
+    fakeBackend.settle()
+    assertEquals("class Other {}", text(), "after an edit")
   }
 }

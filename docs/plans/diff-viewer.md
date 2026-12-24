@@ -694,3 +694,16 @@ A document has one edit session. The current version of a file can be on screen 
 - 646: going straight from one diff tab to another left the toolbar empty. Its panel had the same place and size as the one before, so the backend never heard a size for it. `LuxPaneView` sends the size for every new panel.
 
 Only the side with the session follows the backend's caret, so the toolbar's next difference scrolls nothing in the second of two diffs of one file.
+
+## Addendum 2026-12-24 12:18 IST: issue 648, the Unified viewer's text
+
+The Unified viewer's one pane shows a document the backend builds from both sides. It has no file.
+
+| Pane | `documentId` | Edit session before |
+|---|---|---|
+| a side of the side-by-side viewer | `RdDocumentIdWithFileId(fileId = …)` | yes |
+| the Unified viewer's pane | `RdAbstractDocumentId` | none: "unknown editor id type" |
+
+Without a session Ideate never asked for a text that had come before the pane (⌘D showed an empty diff), and got no later edits. `EditorIdentity.fileId` is now null for such a document, and what goes to the backend with a file id (`RdDocGroupId`, the file's timestamps) is left out.
+
+The limit noted under 637 (next difference in the second of two diffs of one file) is issue 651.

@@ -237,8 +237,8 @@ internal fun IProtocol.openDocument(
   withCaret: Boolean = false,
   controlName: String = "editor",
   withMarkup: Boolean = false,
+  documentId: RdDocumentId = RdDocumentIdWithFileId(fileId),
 ): RdDocumentId {
-  val documentId = RdDocumentIdWithFileId(fileId)
   val document =
     PatchEngineDocumentModel(emptyList(), CreationSide.Backend, false, documentId.toString())
   val control =
