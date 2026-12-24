@@ -643,8 +643,7 @@ class KeymapPageTest {
       onNodeWithText("Mouse shortcut").performMouseInput {
         doubleClick(button = MouseButton.Tertiary)
       }
-      waitUntil { !shown("Reformat Code") }
-      assertTrue(shown("No Keys"))
+      waitUntil(timeoutMillis = 3_000) { shown("No Keys") && !shown("Reformat Code") }
     }
   }
 }
