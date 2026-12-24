@@ -161,3 +161,30 @@ The gutters take 76, 43 and 76, the scroll bars and gaps about 18 each, the divi
 | three texts with nothing in common | 1,431 and 1,514 ms |
 
 A letter typed into the result took about 2 ms without painting.
+
+## Addendum 2026-12-24 18:43 IST: step 2, the window in the wide layout
+
+`ui/MergeWindow.kt` shows the three texts, `ui/MergeWork.kt` holds the merge and its rounds, `session/OwnTextEditor.kt` is an editor over a text the backend doesn't know. `ConnectController.showConflict` opens the window for issue 689. Deviation D71.
+
+**The width for the stacked layout is 900 dp** (intellij-head, 2026-12-24): a window narrower than that gets the three texts stacked. That is step 4; until then a narrow window has the wide layout.
+
+| What the user does | What happens to the kept text |
+|---|---|
+| Accept Left, or the file's side at every place and Apply Changes | deleted at once, as the file has all the user wants. Nothing is sent |
+| any other Apply Changes | the result is kept in its place, and deleted when the file on disk has it (`ClientSession.awaitSaved`, issue 722) |
+| the connection drops or the backend ends before that | the result goes back at the next connection, as every kept edit does (D68). Example: the file has `a c`, typed was `a b`, applied `a b c`: `a b c` comes back, `a b` doesn't |
+| the file changed before Apply Changes | nothing is overwritten; a new round has the file's new text on the left and the result on the right |
+| Cancel, Escape, a lost connection | stays; the next connection opens the window again |
+
+Found while building:
+
+| Finding | Now |
+|---|---|
+| On a Mac a Ctrl-click is a right click for Compose, so an arrow's Ctrl-click didn't arrive | the gutter runs the icon for it too |
+| the caret went to the end of a text that was taken and scrolled Result sideways | the caret moves only with the text around it (`CaretImpl.updateCaretPosition`) |
+| the right text moved 16 to the left when the last arrow went | the icons' column of a diff's side gets wider, never narrower (`EditorGutterComponentImpl.calcLineMarkerAreaWidth`) |
+| over a join link the message "Changes Lost" stayed open under the window | an edit that is being merged isn't asked about |
+
+Checked live on the desktop with a scratch backend and a real conflict: accept, Ctrl-click, the question about changes that are left, a file changed on disk before Apply Changes, the new round, Apply Changes, and Cancel. A connection that drops after Apply Changes, and a backend that ends before it saved, are only tested (`PutEditsBackTest`), not tried live. Nothing was tried on a device.
+
+Not built: the dotted border of a done change in the texts (issue 720) and syntax colours (issue 721).

@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.connect
 
+import com.intellij.diff.util.Side
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.session.PutBack
@@ -66,7 +67,8 @@ class PutEditsBackTest {
     KeptEdits(folder).write(edits.toList())
   }
 
-  private fun stored() = KeptEdits(folder).read()
+  /** Read where they are written: a file that is being replaced can't be read. */
+  private fun stored() = runBlocking(Dispatchers.Main) { KeptEdits(folder).read() }
 
   private fun controller() =
     testConnectController(storedKeptEdits = KeptEdits(folder)).also { controller ->
@@ -187,6 +189,19 @@ class PutEditsBackTest {
     controller.close()
   }
 
+  private fun ConnectController.connectOverSsh() {
+    onMain {
+      connectSsh(
+        "tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50",
+        "/work/demo",
+        "me@mac.local",
+        tunnel = null,
+      )
+    }
+    waitUntil("loaded") { isAccepted && session?.state?.value?.loaded == true }
+    onMain { putEditsBack() }
+  }
+
   /** [outcome] at each connection: OK closes the message and nothing else, Discard deletes. */
   private fun okKeepsTheCopy(outcome: PutBack) {
     val kept = edit("ssh:me@mac.local")
@@ -194,18 +209,7 @@ class PutEditsBackTest {
     answer = { outcome }
     val controller = controller()
     for (connection in 1..2) {
-      onMain {
-        controller.connectSsh(
-          "tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50",
-          "/work/demo",
-          "me@mac.local",
-          tunnel = null,
-        )
-      }
-      waitUntil("loaded") {
-        controller.isAccepted && controller.session?.state?.value?.loaded == true
-      }
-      onMain { controller.putEditsBack() }
+      controller.connectOverSsh()
       waitUntil("answered") { controller.editsToDecide == mapOf(kept to outcome) }
       assertEquals(emptyList(), controller.waitingEdits)
       onMain { controller.lostEditsRead() }
@@ -229,9 +233,6 @@ class PutEditsBackTest {
    *
    * OK deleted the kept copy, also text the message never showed.
    */
-  @Test fun okKeepsWhatIsInConflict() = okKeepsTheCopy(PutBack.Conflict("x"))
-
-  /** Bug: https://github.com/safeuq/ideate-editor/issues/689 */
   @Test fun okKeepsWhatHasNoFile() = okKeepsTheCopy(PutBack.Missing)
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/689 */
@@ -331,6 +332,212 @@ class PutEditsBackTest {
     onMain { controller.leave() }
     waitUntil("asked again") { controller.editsToDecide.size == 1 }
     assertEquals(1, stored().size)
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/690
+   *
+   * Edits in the same places open the merge window. Its result goes into the file only while that
+   * still has the text it was merged with; else the merge goes on with the new one.
+   */
+  @Test
+  fun aConflictIsMergedAndTheResultGoesIntoTheFile() {
+    keep(edit("ssh:me@mac.local"))
+    val controller = controller()
+    val sent = CopyOnWriteArrayList<List<Any?>>()
+    controller.putBack = { _, edit, mayMerge ->
+      sent += listOf(edit.base, edit.result, edit.savedHash, mayMerge)
+      answer()
+    }
+    answer = { PutBack.Conflict("a c") }
+    controller.connectOverSsh()
+    waitUntil("in conflict") { controller.merges.size == 1 }
+    val work = controller.merges.single().second
+    assertEquals(emptyMap(), controller.editsToDecide)
+    runBlocking { work.compare() }
+    onMain { work.round!!.act { accept(0, Side.LEFT) } }
+    onMain { work.round!!.act { accept(0, Side.RIGHT) } }
+    // While the user merges, the same edit isn't tried again.
+    onMain { controller.putEditsBack() }
+    onMain {}
+    assertEquals(1, sent.size)
+
+    answer = { PutBack.Conflict("a d") }
+    onMain { controller.applyMerge(work, work.round!!.editor.session.text) }
+    waitUntil("in a new round") { work.isNewRound && !work.isApplying }
+    // The result is kept from here on, not the text from before the merge.
+    assertEquals("a c" to "a c\na b", stored().single().let { it.base to it.result })
+    assertEquals(listOf<Any?>("a c", "a c\na b", null, false), sent.last())
+    assertEquals("a d", work.round!!.left.text)
+    assertEquals("a c\na b", work.round!!.right.text)
+    assertEquals(1, stored().size)
+
+    answer = { PutBack.ReadOnly }
+    onMain { controller.applyMerge(work, "a d e") }
+    waitUntil("refused") { work.failure != null && !work.isApplying }
+    assertEquals(1, stored().size)
+
+    // The backend has it, but not on disk yet: the window is gone, the result still kept, once.
+    saved = CompletableDeferred()
+    answer = { PutBack.Done(0) }
+    onMain { controller.applyMerge(work, "a d e") }
+    waitUntil("applied") { controller.merges.isEmpty() }
+    onMain { controller.putEditsBack() }
+    onMain {}
+    assertEquals(4, sent.size)
+    assertEquals(emptyMap(), controller.editsToDecide)
+    assertEquals("a d" to "a d e", stored().single().let { it.base to it.result })
+    saved.complete(Unit)
+    waitUntil("saved") { stored().isEmpty() }
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/690
+   *
+   * Over a join link Restore counts once, so the edit was to decide about again as soon as it was
+   * in the merge: the message stayed open under the window.
+   */
+  @Test
+  fun theMessageIsGoneWhileARestoredEditIsMerged() {
+    keep(edit("link:127.0.0.1:1"))
+    val controller = controller()
+    answer = { PutBack.Conflict("a c") }
+    controller.connect()
+    onMain { controller.restoreEdits() }
+    waitUntil("in conflict") { controller.merges.size == 1 }
+    // What runs after the conflict was found.
+    onMain {}
+    assertEquals(emptyMap(), controller.editsToDecide)
+    val work = controller.merges.single().second
+    onMain { controller.closeMerge(work) }
+    assertEquals(emptyMap(), controller.editsToDecide)
+    assertEquals(1, stored().size)
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/690
+   *
+   * Closed without Apply, the edit stays kept and nobody is asked again over this connection. The
+   * next one opens the window again, and a merge that is open when it ends goes on.
+   */
+  @Test
+  fun aMergeThatIsClosedKeepsTheEdit() {
+    keep(edit("ssh:me@mac.local"))
+    val controller = controller()
+    answer = { PutBack.Conflict("a c") }
+    controller.connectOverSsh()
+    waitUntil("in conflict") { controller.merges.size == 1 }
+    val work = controller.merges.single().second
+    onMain { controller.closeMerge(work) }
+    onMain { controller.putEditsBack() }
+    onMain {}
+    assertEquals(emptyList(), controller.merges)
+    assertEquals(emptyMap(), controller.editsToDecide)
+    assertEquals(1, asked.size)
+    assertEquals(1, stored().size)
+
+    onMain { controller.leave() }
+    controller.connectOverSsh()
+    waitUntil("in conflict again") { controller.merges.size == 1 }
+    val open = controller.merges.single().second
+    runBlocking { open.compare() }
+    onMain { open.round!!.act { acceptAll(Side.RIGHT) } }
+    onMain { controller.leave() }
+    controller.connectOverSsh()
+    onMain {}
+    assertEquals(2, asked.size)
+    assertEquals("a b", controller.merges.single().second.round!!.editor.session.text)
+    onMain { controller.discardEdits() }
+    assertEquals(emptyList(), controller.merges)
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/690
+   *
+   * The connection drops after Apply and before the backend confirmed it: the result goes back at
+   * the next one, once, and the text from before the merge is gone.
+   */
+  @Test
+  fun aResultThatWasAppliedButNotConfirmedComesBack() {
+    keep(edit("ssh:me@mac.local"))
+    val controller = controller()
+    val sent = CopyOnWriteArrayList<Pair<String, String>>()
+    controller.putBack = { _, edit, _ ->
+      sent += edit.base to edit.result
+      answer()
+    }
+    answer = { PutBack.Conflict("a c") }
+    controller.connectOverSsh()
+    waitUntil("in conflict") { controller.merges.size == 1 }
+    val work = controller.merges.single().second
+    runBlocking { work.compare() }
+    answer = { CompletableDeferred<PutBack>().await() }
+    onMain { controller.applyMerge(work, "a b c") }
+    waitUntil("sent") { sent.size == 2 }
+    // Also what the next start finds.
+    assertEquals("a c" to "a b c", stored().single().let { it.base to it.result })
+    assertEquals(listOf("b "), stored().single().edits.map { it.text })
+
+    answer = { PutBack.Done(0) }
+    onMain { controller.leave() }
+    assertEquals(emptyList(), controller.merges)
+    controller.connectOverSsh()
+    waitUntil("put back") { stored().isEmpty() }
+    assertEquals(listOf("a" to "a b", "a c" to "a b c", "a c" to "a b c"), sent.toList())
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/690
+   *
+   * The backend confirmed the result and was killed before it saved: the result goes back.
+   */
+  @Test
+  fun aResultThatWasConfirmedButNotSavedComesBack() {
+    keep(edit("ssh:me@mac.local"))
+    val controller = controller()
+    answer = { PutBack.Conflict("a c") }
+    controller.connectOverSsh()
+    waitUntil("in conflict") { controller.merges.size == 1 }
+    val work = controller.merges.single().second
+    runBlocking { work.compare() }
+    saved = CompletableDeferred()
+    answer = { PutBack.Done(0) }
+    onMain { controller.applyMerge(work, "a b c") }
+    waitUntil("confirmed") { controller.merges.isEmpty() }
+    onMain { controller.leave() }
+    assertEquals("a c" to "a b c", stored().single().let { it.base to it.result })
+
+    saved = CompletableDeferred(Unit)
+    controller.connectOverSsh()
+    waitUntil("put back") { stored().isEmpty() }
+    assertEquals(3, asked.size)
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/690
+   *
+   * Accept Left takes the file as it is: that is the user's choice to drop what was typed, and
+   * there is nothing to send.
+   */
+  @Test
+  fun takingTheFilesSideDropsTheKeptText() {
+    keep(edit("ssh:me@mac.local"))
+    val controller = controller()
+    answer = { PutBack.Conflict("a c") }
+    controller.connectOverSsh()
+    waitUntil("in conflict") { controller.merges.size == 1 }
+    val work = controller.merges.single().second
+    runBlocking { work.compare() }
+    onMain { controller.applyMerge(work, "a c") }
+    assertEquals(emptyList(), controller.merges)
+    assertEquals(emptyList(), stored())
+    assertEquals(1, asked.size)
     controller.close()
   }
 }

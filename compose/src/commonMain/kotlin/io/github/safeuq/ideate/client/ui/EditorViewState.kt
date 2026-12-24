@@ -245,6 +245,23 @@ internal class EditorFocus {
 internal class EditorLatest {
   // By identity: comparing two contents goes through all highlights.
   var file by LatestState<EditorFile>(referentialEqualityPolicy())
+
+  private var mostIcons: Pair<String, Int>? = null
+
+  /**
+   * The most icons a line of the file at [path] has had, now [icons]: the icons' column gets wider,
+   * never narrower, so a diff's text doesn't move when its last arrow goes
+   * (`EditorGutterComponentImpl.calcLineMarkerAreaWidth` with `canShrink` false).
+   *
+   * shortcut: only for a diff's side, a tab's column still gets narrower; when that is reported,
+   * drop the check of the kind.
+   */
+  fun mostIcons(path: String, icons: Int): Int {
+    val most = maxOf(icons, mostIcons?.takeIf { it.first == path }?.second ?: 0)
+    mostIcons = path to most
+    return most
+  }
+
   var lines by LatestState<DocumentLines>()
   var visual by LatestState<VisualLines>()
   var mapper by LatestState<EditorCoordinateMapper>()

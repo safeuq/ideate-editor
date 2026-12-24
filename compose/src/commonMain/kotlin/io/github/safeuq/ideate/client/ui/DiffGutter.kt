@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -216,6 +218,17 @@ internal fun DiffGutter(
           StripeMarksTooltip(listOf(htmlText(tooltip.orEmpty())))
         }
       }
+    fun Density.clickIconAt(position: Offset): Boolean {
+      val icon = iconAt(position)?.first ?: return false
+      tooltip = null
+      currentClickIcon(
+        icon,
+        ((origin + position) / density.density).let {
+          IntOffset(it.x.roundToInt(), it.y.roundToInt())
+        },
+      )
+      return true
+    }
     Canvas(
       Modifier.width(with(density) { gutter.width.toDp() })
         .fillMaxHeight()
@@ -230,6 +243,15 @@ internal fun DiffGutter(
             while (true) {
               val event = awaitPointerEvent()
               isHovered = event.type != PointerEventType.Exit
+              // Ctrl-click on a Mac: a right click for Compose, but EditorGutterComponentImpl's
+              // mouseReleased runs the icon's action.
+              if (
+                IS_MAC &&
+                  event.type == PointerEventType.Press &&
+                  event.buttons.isSecondaryPressed &&
+                  event.keyboardModifiers.isCtrlPressed
+              )
+                clickIconAt(event.changes.first().position)
               // A finger's press is no hover: it would leave a tooltip behind.
               val pointer = event.changes.first()
               hoveredIcon =
@@ -243,17 +265,9 @@ internal fun DiffGutter(
         }
         .pointerInput(Unit) {
           detectTapGestures { position ->
-            val icon = iconAt(position)?.first
             val separator = separatorAt(position.y)
-            if (icon != null) {
-              tooltip = null
-              currentClickIcon(
-                icon,
-                ((origin + position) / density.density).let {
-                  IntOffset(it.x.roundToInt(), it.y.roundToInt())
-                },
-              )
-            } else if (separator != null) {
+            if (clickIconAt(position)) return@detectTapGestures
+            if (separator != null) {
               currentSeparators.hover(null)
               currentSeparators.expand(separator.id)
             } else if (position.x < FOLDING_AREA_FROM_RIGHT.dp.toPx())

@@ -148,20 +148,18 @@ internal class MergeModel(left: String, base: String, right: String) {
   }
 
   /**
-   * An edit of the result: [removedLength] characters at [offset] became [inserted]
+   * The edits of one action in the result, each in the text the one before left
    * (`processDocumentChange`). Letters typed one behind the other are one step for [undo].
    */
-  fun edit(offset: Int, removedLength: Int, inserted: String) {
+  fun edit(edits: List<OwnEdit>) {
     val before = state.value
-    require(offset >= 0 && removedLength >= 0 && offset + removedLength <= before.text.length) {
-      "The edit at $offset, -$removedLength, is outside the text of ${before.text.length}"
-    }
-    if (removedLength == 0 && inserted.isEmpty()) return
-    val typed = removedLength == 0 && inserted.length == 1 && inserted != "\n"
-    val continues = typed && typedUntil == offset
-    val after = before.edited(offset, removedLength, inserted)
-    if (continues) mutableState.value = after else step { after }
-    typedUntil = if (typed) offset + 1 else null
+    val after = edits.fold(before) { state, edit -> state.edited(edit) }
+    val typed =
+      edits.singleOrNull()?.takeIf {
+        it.removedLength == 0 && it.inserted.length == 1 && it.inserted != "\n"
+      }
+    if (typed != null && typedUntil == typed.offset) mutableState.value = after else step { after }
+    typedUntil = typed?.let { it.offset + 1 }
   }
 
   fun undo() = move(undoStates, redoStates)
@@ -267,7 +265,11 @@ internal class MergeModel(left: String, base: String, right: String) {
   }
 
   // shortcut: every key press splits the whole text; use DocumentLines when large files are slow.
-  private fun MergeState.edited(offset: Int, removedLength: Int, inserted: String): MergeState {
+  private fun MergeState.edited(edit: OwnEdit): MergeState {
+    val (offset, removedLength, inserted) = edit
+    require(offset >= 0 && removedLength >= 0 && offset + removedLength <= text.length) {
+      "The edit at $offset, -$removedLength, is outside the text of ${text.length}"
+    }
     val removed = text.substring(offset, offset + removedLength)
     val first = text.lineBreaks(0, offset)
     val last = first + removed.lineBreaks(0, removedLength) + 1

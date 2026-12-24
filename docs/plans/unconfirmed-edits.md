@@ -182,3 +182,7 @@ What the backend confirms is only in its memory until it saves, and its window i
 | text typed while the backend was frozen, both killed, the project opened again | back in the file, one notification, the colours right; the copy was there until the file on disk had the text |
 | the same line changed on disk meanwhile | nothing goes in, the message says why, the copy stays after OK |
 | the backend restarted on another port with Ideate open (issue 540) | the project opens again by itself, 12 s after the kill |
+
+## Addendum 2026-12-24 18:43 IST: a conflict opens the merge window
+
+A conflict no longer ends in the message: the merge window of issue 690 opens (D71, `docs/plans/merge-window.md`, "step 2"). The message names a conflict only after the user closed that window. The kept text goes when the file on disk has the result (`ClientSession.awaitSaved`), or when the user takes the file's side.

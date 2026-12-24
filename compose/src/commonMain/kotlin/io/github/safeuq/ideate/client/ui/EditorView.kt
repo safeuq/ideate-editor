@@ -724,7 +724,9 @@ fun EditorView(
           unwrapped.value.visualRowOf(it)
         }
         .values
-        .maxOfOrNull { icons -> icons.count { it.alignment != GutterIcons.LINE_NUMBERS } } ?: 0
+        .maxOfOrNull { icons -> icons.count { it.alignment != GutterIcons.LINE_NUMBERS } }
+        .let { it ?: 0 }
+        .let { if (kind == EditorKind.DIFF_SIDE) latest.mostIcons(file.path, it) else it }
     }
   val metrics =
     remember(

@@ -23,6 +23,9 @@ class MergeModelTest {
   private val MergeModel.text
     get() = state.value.text
 
+  private fun MergeModel.edit(offset: Int, removedLength: Int, inserted: String) =
+    edit(listOf(OwnEdit(offset, removedLength, inserted)))
+
   private fun MergeModel.ranges() = state.value.changes.map { it.start to it.end }
 
   /** b changed left, d changed right, f changed on both sides. */

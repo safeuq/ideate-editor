@@ -77,7 +77,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.drop
 
-private val DIVIDER_WIDTH = 24.dp
+internal val DIVIDER_WIDTH = 24.dp
 
 /**
  * A diff tab's two sides next to each other, half the width each, read-only, with their titles
@@ -432,7 +432,7 @@ internal fun shownSides(diff: DiffTab, state: SessionState): List<String> =
  * gutter's icons work: a change's tick box, and the arrow that copies it to the other side.
  */
 @Composable
-private fun DiffSideEditor(
+internal fun DiffSideEditor(
   key: String,
   text: String,
   highlights: List<Highlight>,
@@ -501,7 +501,7 @@ private fun DiffSideEditor(
  * as far as its own lines reach.
  */
 @Composable
-private fun SyncScroll(
+internal fun SyncScroll(
   listStates: List<LazyListState>,
   scrolls: List<SidewaysScroll>,
   visuals: List<VisualLines>,
@@ -544,7 +544,7 @@ private fun SyncScroll(
  * change that isn't included has the gutters' paler fill and lines (`ExcludablePainter`).
  */
 @Composable
-private fun DiffDivider(
+internal fun DiffDivider(
   listStates: List<LazyListState>,
   visuals: List<VisualLines>,
   editorTops: List<Float>,
@@ -554,6 +554,8 @@ private fun DiffDivider(
   separators: List<DiffFolds.Joined>,
   hoveredFold: Long?,
   scheme: EditorScheme,
+  /** The scheme's key of a change's colour. */
+  colorKey: (DiffChange) -> String = { DiffMarks.key(DiffGeometry.type(it)) },
 ) {
   Canvas(
     Modifier.width(DIVIDER_WIDTH)
@@ -581,7 +583,7 @@ private fun DiffDivider(
       val border = block?.gutterBorder
       val color =
         block?.gutterBackground.takeIf { border != null }
-          ?: scheme.style(listOf(listOf(DiffMarks.key(DiffGeometry.type(change))))).background
+          ?: scheme.style(listOf(listOf(colorKey(change)))).background
           ?: continue
       val shape =
         DiffGeometry.curveTrapezium(size.width, leftTop, leftBottom, rightTop, rightBottom)
