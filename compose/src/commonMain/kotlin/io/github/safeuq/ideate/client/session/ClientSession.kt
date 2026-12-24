@@ -657,8 +657,11 @@ class ClientSession(
   private fun textEditorIdOf(compositeId: RdFileEditorCompositeId) =
     textEditorIds[compositeId] ?: EditorIdentity.textEditorId(compositeId)
 
-  /** Each diff tab's toolbar panel (its `BeneluxView`), by the tab's path; rd thread only. */
-  private val diffToolbars = mutableMapOf<String, LuxPanelHost>()
+  /**
+   * Each diff tab's painted panels (its `BeneluxView`s) by Lux id, by the tab's path; rd thread
+   * only.
+   */
+  private val diffPanels = mutableMapOf<String, MutableMap<Int, LuxPanelHost>>()
   /** The untabbed documents with an edit session, by [embeddedEditorKey] of their text control. */
   private val embeddedKeys = mutableMapOf<RdDocumentId, String>()
   /**
@@ -4265,15 +4268,15 @@ class ClientSession(
     page.host?.event(event)
   }
 
-  /** The diff tab [path]'s toolbar strip: its place and size; see [LuxPanelHost.resize]. */
-  fun resizeDiffToolbar(path: String, x: Int, y: Int, width: Int, height: Int) = onRd {
-    diffToolbars[path]?.resize(x, y, width, height)
+  /** The place and size of the diff tab [path]'s painted panel [id]; see [LuxPanelHost.resize]. */
+  fun resizeDiffPanel(path: String, id: Int, x: Int, y: Int, width: Int, height: Int) = onRd {
+    diffPanels[path]?.get(id)?.resize(x, y, width, height)
   }
 
-  fun repaintDiffToolbar(path: String) = onRd { diffToolbars[path]?.repaint() }
+  fun repaintDiffPanel(path: String, id: Int) = onRd { diffPanels[path]?.get(id)?.repaint() }
 
-  fun diffToolbarEvent(path: String, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
-    diffToolbars[path]?.event(event)
+  fun diffPanelEvent(path: String, id: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
+    diffPanels[path]?.get(id)?.event(event)
   }
 
   fun luxEvent(dialogId: Int, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
@@ -7690,15 +7693,17 @@ class ClientSession(
     // Reads the viewer again whenever a dynamic container in the tree gets its controls.
     fun refresh() {
       val diff = DiffViewerTree.read(model.content, { iconPaths(it).firstOrNull() }, ::logOnce)
-      DiffViewerTree.luxView(model.content)?.let { view ->
-        if (diffToolbars[path]?.surface?.id == view.luxId) return@let
+      val panels = diffPanels.getOrPut(path) { mutableMapOf() }
+      val views = DiffViewerTree.luxViews(model.content)
+      views.forEach { view ->
+        if (view.luxId in panels) return@forEach
         val panel = luxProtocol?.luxModel?.components?.get(view.luxId) as? LxPanel
-        if (panel == null) return@let logOnce("no Lux panel ${view.luxId}")
+        if (panel == null) return@forEach logOnce("no Lux panel ${view.luxId}")
         logOnce(
-          "toolbar Lux panel ${view.luxId}: layoutSource ${panel.layoutSource}, preferred " +
+          "Lux panel ${view.luxId}: layoutSource ${panel.layoutSource}, preferred " +
             "${panel.preferredSize.valueOrNull}",
         )
-        diffToolbars[path] = LuxPanelHost(panel, compositeLifetime, view.luxId, ::log)
+        panels[view.luxId] = LuxPanelHost(panel, compositeLifetime, view.luxId, ::log)
       }
       logOnce("panes ${diff.sides.map { it.title to it.key }}")
       diffPairing.viewerGone(sideKeys)
@@ -7710,8 +7715,10 @@ class ClientSession(
           diff.sides.map { side ->
             side.copy(filePath = shown.sides.firstOrNull { it.key == side.key }?.filePath)
           }
-        val toolbar = diffToolbars[path]?.surface
-        state.copy(diffs = state.diffs + (path to diff.copy(sides = sides, toolbar = toolbar)))
+        val toolbar = views.firstOrNull()?.let { panels[it.luxId]?.surface }
+        val painted = views.getOrNull(1)?.let { panels[it.luxId]?.surface }
+        val now = diff.copy(sides = sides, toolbar = toolbar, paintedViewer = painted)
+        state.copy(diffs = state.diffs + (path to now))
       }
       diffPairing.viewerArrived(sideKeys)
     }
@@ -7792,7 +7799,7 @@ class ClientSession(
       diffPairing.viewerGone(sideKeys)
       compositeIds.remove(path)
       diffEditorIds.remove(path)
-      diffToolbars.remove(path)
+      diffPanels.remove(path)
       if (selectedEditorId?.compositeId == compositeId) selectedEditorId = null
       mutableState.update { state ->
         val editors = state.editors.filterNot { it.path == path }

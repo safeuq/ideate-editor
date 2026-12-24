@@ -108,6 +108,7 @@ import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
 import io.github.safeuq.ideate.client.session.IdeateLayout
+import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -2184,39 +2185,38 @@ private fun EditorIsland(
       // The diff toolbar the backend paints (previous/next difference, viewer settings). Its panel
       // is sized by the frontend at the 42 dp it asks for (preferred 296 × 42): at 30 the paint was
       // cut at the bottom of the viewer buttons' box (row 69 live check).
-      diff.toolbar?.let { toolbar ->
-        val path = selected.path
-        LuxPaneView(
-          toolbar,
-          state,
-          onResize = { x, y, width, height ->
-            session.resizeDiffToolbar(path, x, y, width, height)
-          },
-          onRepaint = { session.repaintDiffToolbar(path) },
-          send = { event -> session.diffToolbarEvent(path, event) },
-          session = session,
-          modifier = Modifier.fillMaxWidth().height((42 * luxFactor).dp),
-        )
+      diff.toolbar?.let {
+        DiffPanel(it, selected.path, state, session, Modifier.height((42 * luxFactor).dp))
       }
-      DiffPanes(
-        state,
-        diff,
-        scheme,
-        session::diffFoldLabel,
-        session::moveDiffCaret,
-        session::diffSideFocused,
-        remember(session) {
-          DiffIconActions(
-            session::diffGutterAction,
-            session::gutterHover,
-            session::gutterTooltip,
-            session::clickDiffTick,
-          )
-        },
-        editorFocus,
-        editorPlaces.ofDiff(selected.path, diff.sides.map { it.key }),
-        Modifier.fillMaxWidth().weight(1f),
-      )
+      val painted = diff.paintedViewer
+      if (painted != null)
+        DiffPanel(
+          painted,
+          selected.path,
+          state,
+          session,
+          Modifier.weight(1f).focusRequester(editorFocus),
+        )
+      else
+        DiffPanes(
+          state,
+          diff,
+          scheme,
+          session::diffFoldLabel,
+          session::moveDiffCaret,
+          session::diffSideFocused,
+          remember(session) {
+            DiffIconActions(
+              session::diffGutterAction,
+              session::gutterHover,
+              session::gutterTooltip,
+              session::clickDiffTick,
+            )
+          },
+          editorFocus,
+          editorPlaces.ofDiff(selected.path, diff.sides.map { it.key }),
+          Modifier.fillMaxWidth().weight(1f),
+        )
     } else if (selected != null && scheme != null) {
       val actions =
         remember(session) {
@@ -3130,3 +3130,24 @@ private fun inlineValues(
     InlineValuePopup(state, value, WatchPlace(path, line), session, position, close)
   }
 }
+
+/** A panel the backend paints in the diff tab [path], e.g. its toolbar. */
+@Composable
+private fun DiffPanel(
+  panel: LuxDialog,
+  path: String,
+  state: SessionState,
+  session: ClientSession,
+  modifier: Modifier,
+) =
+  LuxPaneView(
+    panel,
+    state,
+    onResize = { x, y, width, height ->
+      session.resizeDiffPanel(path, panel.id, x, y, width, height)
+    },
+    onRepaint = { session.repaintDiffPanel(path, panel.id) },
+    send = { event -> session.diffPanelEvent(path, panel.id, event) },
+    session = session,
+    modifier = modifier.fillMaxWidth(),
+  )

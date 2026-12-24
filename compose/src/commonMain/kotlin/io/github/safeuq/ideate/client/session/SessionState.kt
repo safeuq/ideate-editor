@@ -421,6 +421,8 @@ data class DiffTab(
   val changes: List<DiffChange> = emptyList(),
   /** The diff toolbar the backend paints (a `BeneluxView`), drawn above the panes. */
   val toolbar: LuxDialog? = null,
+  /** A viewer the backend paints, drawn instead of panes: the three sides of a merge conflict. */
+  val paintedViewer: LuxDialog? = null,
   /** A Unified viewer's two number columns (row 96); null for other viewers. */
   val unifiedLineNumbers: UnifiedLineNumbers? = null,
   /** How the unchanged parts are folded; null until the viewer says it. */

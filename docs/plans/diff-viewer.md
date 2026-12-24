@@ -815,3 +815,17 @@ Approved by intellij-head, 2026-12-24. Each step is its own push, with a test an
 3. Typing in Find's preview.
 
 Unified stays read-only for now; IntelliJ allows typing there on the local side. That gets an issue and an entry in `docs/deviations.md` with step 2. Also left out: Ctrl for "append", ticking single lines of a change, moving a change to another changelist.
+
+## Addendum 2026-12-24 21:27 IST: issue 696, the three sides of a conflict
+
+A double click on a file with a conflict in the Commit window opens a diff tab with three sides. The protocol has no model for three sides (`DiffComponentConverter` knows the one-side, two-side and unified viewers), so the backend paints the viewer: the tab's content holds two `BeneluxView`s, first the toolbar, then the viewer. Until the viewer is there, a `BeScrollablePanel` stands in its place. Ideate took only the first view and left the rest empty.
+
+| Part | In Ideate |
+|---|---|
+| `luxViews` in `DiffViewerTree.kt` | all painted views of the content, in order |
+| `DiffTab.paintedViewer` | the second one; null for the viewers Ideate draws itself |
+| `DiffPanel` in `ClientScreen.kt` | shows it below the toolbar, with the same view as other painted panels |
+
+Looked at live on the desktop, scratch project, side by side, dark theme: all three texts with the conflict line marked, a click opens a fold and sets the caret, Up moves it, the wheel scrolls all three, a smaller and a larger window, and Jump to Source from line 19 of the middle text, which opened the file at the same field.
+
+Not tried: typing, by touch, a phone's width, a light theme.

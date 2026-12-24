@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlWithConstraints
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridBagLayoutPanel
@@ -124,6 +125,37 @@ class DiffTabTest {
     val session = fakeBackend.session("/home/demo")
     fakeBackend.settle()
     assertEquals(4, session.state.value.diffs.values.single().toolbar?.id, "toolbar Lux id")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/696
+   *
+   * A viewer with three sides (a file with a merge conflict) has no model, the backend paints it: a
+   * second `BeneluxView` under the toolbar's. It goes when the next file has a viewer of its own.
+   */
+  @Test
+  fun aViewerTheBackendPaintsIsShown() {
+    lateinit var grid: BeGrid
+    lateinit var viewer: BeControl
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      val project = solution.projectId
+      protocol.addLuxPanel(4)
+      protocol.addLuxPanel(5)
+      viewer = sideBySideViewer(control("left", 0, project), control("right", 1, project))
+      grid = diffGrid(BeneluxView(4), BeneluxView(5))
+      val fileId = RdFileIdOld("diff", "Main.java")
+      protocol.showDiffTab(RdFileEditorCompositeId(fileId, "c", 5, project), grid)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun diff() = session.state.value.diffs.values.single()
+    assertEquals(listOf(4, 5), listOf(diff().toolbar?.id, diff().paintedViewer?.id))
+    fakeBackend.backend { grid.items.set(diffGridItems(BeneluxView(4), viewer)) }
+    fakeBackend.settle()
+    assertEquals(listOf(4, null), listOf(diff().toolbar?.id, diff().paintedViewer?.id))
+    assertEquals(2, diff().sides.size)
   }
 
   /**

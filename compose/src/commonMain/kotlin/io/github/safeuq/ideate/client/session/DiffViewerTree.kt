@@ -158,11 +158,12 @@ object DiffViewerTree {
     walk(content).filterIsInstance<BeUnifiedDiffViewer>().toList()
 
   /**
-   * The backend-painted panel in [content], e.g. the diff toolbar (Lux id 4 in a Show Diff tab,
-   * docs/plans/diff-viewer.md, step 5); null when there is none yet.
+   * The backend-painted panels in [content]: the diff toolbar (Lux id 4 in a Show Diff tab,
+   * docs/plans/diff-viewer.md, step 5), then a viewer `DiffComponentConverter` has no model for,
+   * e.g. the three sides of a file with a merge conflict. Empty when there are none yet.
    */
-  fun luxView(content: BeControl): BeneluxView? =
-    walk(content).filterIsInstance<BeneluxView>().firstOrNull()
+  fun luxViews(content: BeControl): List<BeneluxView> =
+    walk(content).filterIsInstance<BeneluxView>().toList()
 
   /**
    * [html] as plain text: tags removed and the common entities decoded, e.g.
