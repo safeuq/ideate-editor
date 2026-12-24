@@ -168,6 +168,29 @@ class BreakpointMovesTest {
     assertEquals(2, line(0, before.length, "x;\n$before", wholeText = true), "read again")
   }
 
+  /**
+   * The execution line is at its line's first character, not at its end: Enter in the line leaves
+   * it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/741
+   */
+  @Test
+  fun theExecutionLineIsAtItsLinesStart() {
+    val before = "a;\n  bb;\nc;\n" + "d;\n".repeat(20)
+    fun line(line: Int, offset: Int, removed: Int, inserted: String) =
+      Breakpoints.movedLineStart(
+        line,
+        before,
+        before.replaceRange(offset, offset + removed, inserted),
+        listOf(EditSession.TextEdit(offset, removed, inserted.length)),
+      )
+    assertEquals(2, line(1, 0, 0, "\n"), "Enter above")
+    assertEquals(2, line(1, 3, 0, "\n"), "Enter before the indent")
+    assertEquals(1, line(1, 6, 0, "\n"), "Enter in the line")
+    assertEquals(null, line(1, 3, 6, ""), "the line deleted")
+    assertEquals(-1, line(-1, 0, 0, "\n"), "gone before")
+  }
+
   private val sent = mutableListOf<Pair<BreakpointMoves.Move, (Boolean?) -> Unit>>()
   private var requestId = 0L
   private val moves = BreakpointMoves({ ++requestId }) { _, move, answer -> sent += move to answer }

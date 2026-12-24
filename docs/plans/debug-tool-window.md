@@ -805,3 +805,18 @@ Colours: `JsonSyntaxHighlighterFactory`'s and `XmlHighlighterColors`' keys, foun
 - Checked in the running app on the desktop: both ways of adding, the field, Escape, a click elsewhere, the place links.
   By test only: a folded or scrolled line, an emptied field, the program's end while editing. Not looked at on a phone.
 - Left over: dragging a value or text into the watches, and New Watch… while the program runs (issue 748).
+
+## Addendum 2026-12-24 20:39 IST: the execution line and the values move with an edit (`#741`)
+
+The paused line and the values behind the lines had fixed line numbers: Enter above them left both one line too high
+until the next pause. IntelliJ keeps both as marks in the text, so nothing is sent by the backend. Ideate moves them in
+`ClientSession.moveExecutionPoint`:
+
+| What | Where its mark is | IntelliJ | Enter in the middle of the line |
+|---|---|---|---|
+| Execution line | the line's first character that is no space | `MarkupModelImpl.addLineHighlighter` | it stays |
+| Values, inline watches | the line's end | `XDebuggerInlayUtil`, `addAfterLineEndElement` | they go down |
+
+A deleted line takes its band and values away; Undo of that doesn't bring them back, the next pause does.
+Checked in the running app on the desktop: Enter above, then Undo. By test only: the deleted line and Enter in the line.
+Left out: values of a second program that is paused in the same file, while its tab isn't the selected one.

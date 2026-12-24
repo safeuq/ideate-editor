@@ -4891,6 +4891,20 @@ class ClientSession(
       }
     }
 
+  /** Takes the paused program's line and the values behind the lines along with [edits]. */
+  private fun moveExecutionPoint(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+    val point =
+      mutableState.value.executionPoint?.takeIf { it.path == pathOf(documentId) } ?: return
+    val oldText = documentTexts[documentId] ?: return
+    val newText = editSessions[documentId]?.text ?: return
+    debugSessions?.moveInlineValues { Breakpoints.movedLineEnd(it, oldText, newText, edits) }
+    val moved =
+      point.copy(line = Breakpoints.movedLineStart(point.line, oldText, newText, edits) ?: -1)
+    mutableState.update {
+      if (it.executionPoint == point) it.copy(executionPoint = moved) else it
+    }
+  }
+
   /** `XDebuggerWatchesManagerImpl.MyDocumentListener`. */
   private fun moveInlineWatches(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
     val path = pathOf(documentId)
@@ -7869,6 +7883,8 @@ class ClientSession(
           if (!replayingEarlyPatches && edits.isNotEmpty() && !sameText) {
             shiftHighlights(documentId, edits)
             moveBreakpoints(documentId, edits)
+            // Before the watches: they find their values in the new line then.
+            moveExecutionPoint(documentId, edits)
             moveInlineWatches(documentId, edits)
             // The backend can't be the one who edits then.
             disconnectedRequests.edited(pathOf(documentId))

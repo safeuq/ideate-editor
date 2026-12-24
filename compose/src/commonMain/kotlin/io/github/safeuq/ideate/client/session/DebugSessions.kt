@@ -802,6 +802,12 @@ internal class DebugSessions(
     saveInlineWatches(now)
   }
 
+  /** The text of the shown frame's file has changed (`XDebuggerInlayUtil`'s inlays go with it). */
+  // shortcut: values of another session paused in this file stay; when users pause two in one file.
+  fun moveInlineValues(lineOf: (Int) -> Int?) {
+    state.value.selectedTab?.let { tab -> onVariables(tab.id) { it.withInlineMoved(lineOf) } }
+  }
+
   fun hasInlineWatches(path: String) = inlineWatches.value.any { it.place?.path == path }
 
   /**

@@ -1055,7 +1055,7 @@ fun EditorView(
   // The current line's text colour (white in the light scheme); its band is drawn with the row.
   val executionText =
     executionPoint
-      ?.takeIf { executionStyle?.foreground != null && it.line < lines.count }
+      ?.takeIf { executionStyle?.foreground != null && it.line in 0 until lines.count }
       ?.let {
         val style = executionStyle!!.copy(background = null)
         Highlight(-2, lines.starts[it.line], lines.end(it.line), EXECUTION_LINE_LAYER, style)

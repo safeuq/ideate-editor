@@ -731,9 +731,28 @@ object Breakpoints {
     oldText: String,
     newText: String,
     edits: List<EditSession.TextEdit>,
+  ): Int? = movedPoint(line, oldText, newText, edits) { (_, end) -> end }
+
+  /**
+   * As [movedLineEnd], for the execution line: a point at the line's first character that is no
+   * space (`MarkupModelImpl.addLineHighlighter`).
+   */
+  fun movedLineStart(
+    line: Int,
+    oldText: String,
+    newText: String,
+    edits: List<EditSession.TextEdit>,
+  ): Int? = movedPoint(line, oldText, newText, edits) { (start, _) -> start }
+
+  private fun movedPoint(
+    line: Int,
+    oldText: String,
+    newText: String,
+    edits: List<EditSession.TextEdit>,
+    pointIn: (Pair<Int, Int>) -> Int,
   ): Int? {
     // The text isn't there yet: nothing has moved.
-    var offset = LineStarts(oldText).code(line, oldText)?.second ?: return line
+    var offset = LineStarts(oldText).code(line, oldText)?.let(pointIn) ?: return line
     for (edit in edits) {
       val editEnd = edit.offset + edit.removedLength
       if (replacesMost(edit, edit.offset < offset && offset < editEnd, newText))

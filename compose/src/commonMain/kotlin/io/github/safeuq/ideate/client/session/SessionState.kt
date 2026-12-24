@@ -133,7 +133,10 @@ data class UsageRow(
   val matchEnd: Int,
 )
 
-/** The line of a paused program's current frame; [isTopFrame] false for a caller's. */
+/**
+ * The line of a paused program's current frame, -1 once its text is deleted; [isTopFrame] false for
+ * a caller's.
+ */
 data class ExecutionPoint(val path: String, val line: Int, val isTopFrame: Boolean)
 
 /** A highlighted range. [style] is already resolved against the current scheme. */

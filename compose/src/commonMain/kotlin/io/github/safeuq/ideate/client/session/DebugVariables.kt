@@ -213,6 +213,27 @@ data class DebugVariables(
         ),
     )
 
+  /**
+   * The text moved: [lineOf] tells where the values behind a line are now; null takes them away.
+   */
+  fun withInlineMoved(lineOf: (Int) -> Int?): DebugVariables {
+    fun DebugPosition.moved() = lineOf(line)?.let { copy(line = it) }
+    return copy(
+      rows =
+        rows.mapValues { (_, row) ->
+          if (row.inlineAt.isEmpty()) row
+          else row.copy(inlineAt = row.inlineAt.mapNotNull { it.moved() })
+        },
+      memory =
+        memory.copy(
+          inline =
+            memory.inline.entries
+              .mapNotNull { (at, text) -> lineOf(at.second)?.let { (at.first to it) to text } }
+              .toMap(),
+        ),
+    )
+  }
+
   /** `InlineWatchNodeImpl`: with [watch]'s value behind its line of the file [fileId]. */
   fun showingInline(watch: DebugWatch, fileId: JsonElement): DebugVariables {
     val place = watch.place ?: return this

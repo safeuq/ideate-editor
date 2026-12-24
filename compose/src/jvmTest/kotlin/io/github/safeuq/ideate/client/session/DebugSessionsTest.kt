@@ -1221,6 +1221,34 @@ class DebugSessionsTest {
   }
 
   /**
+   * The values behind the lines go with the text, an inline watch's with its watch, and are gone
+   * with their line. Seen when Enter above the paused line left them all one line too high.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/741
+   */
+  @Test
+  fun theValuesFollowTheirLines() {
+    places[31] = placeAt(2, 4)
+    pausedWithTotal()
+    debug.showInline(true)
+    inlineWatch("a", 2)
+    answers[0].complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    val before = inline()
+    assertEquals(listOf("a: 6", "total: 3"), before[2])
+    fun move(lineOf: (Int) -> Int?) {
+      debug.moveInlineValues(lineOf)
+      debug.moveInlineWatches("/Main.java", lineOf)
+    }
+    move { it + 1 }
+    assertEquals(before.mapKeys { it.key + 1 }, inline())
+    move { it - 1 }
+    assertEquals(before, inline(), "after Undo")
+    move { if (it == 2) null else it }
+    assertEquals(before - 2, inline())
+  }
+
+  /**
    * Edit in an inline watch's row keeps its place; an empty field removes it.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/582
