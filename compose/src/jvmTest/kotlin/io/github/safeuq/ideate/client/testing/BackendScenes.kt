@@ -330,6 +330,46 @@ internal fun IProtocol.resetDocument(documentId: RdDocumentId, text: String) {
   )
 }
 
+/**
+ * The backend makes a second editor of [documentId], with the composite index [tabIndex], as for a
+ * file open in two parts of the window: the document stays, only the editor's caret is sent. [text]
+ * is the document's text, not changed since [openDocument]. Returns the function that closes it.
+ */
+internal fun IProtocol.openSecondEditor(
+  projectId: RdProjectId,
+  documentId: RdDocumentId,
+  text: String,
+  tabIndex: Int,
+): () -> Unit {
+  val control =
+    KernelAwareTextControlId(
+      "editor$tabIndex",
+      documentId,
+      tabIndex,
+      TextControlLocation.EditorTab,
+      "c",
+      projectId,
+    )
+  val document =
+    requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
+  document.textControls[control] = textControlModel(arrayOf(MarkupTextControlExtension()))
+  val version = RdDocumentVersion(0, VersionHashes.reset(text))
+  documentsOperationModel.requestResponseModel.backendPatches.fire(
+    RdPatchWithMetadata(
+      RdPatch(
+        listOf(caretAtStart(version, control)),
+        emptyList(),
+        emptyList(),
+        listOf(RdPatchDocumentVersion(version, "", documentId)),
+      ),
+      ChangeReason.INIT,
+      "",
+      0,
+    ),
+  )
+  return { document.textControls.remove(control) }
+}
+
 /** The caret snapshot of [control]'s editor: the caret at 0 of [version], no selection. */
 private fun caretAtStart(version: RdDocumentVersion, control: KernelAwareTextControlId) =
   DocOffsetAndVirtualModel(0, 0, false).let { start ->
@@ -894,12 +934,13 @@ internal fun IProtocol.addCodeVision(
     update,
   )
 
+/** The markup of [documentId]'s newest text control. */
 private fun IProtocol.markupOf(documentId: RdDocumentId): RdMarkupModel {
   val document =
     requireNotNull(documentsOperationModel.documents[documentId]) { "No document $documentId" }
   return requireNotNull(
     document.textControls.values
-      .single()
+      .last()
       .extensions
       .filterIsInstance<MarkupTextControlExtension>()
       .single()

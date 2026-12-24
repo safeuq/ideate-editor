@@ -318,8 +318,9 @@ class EditSession(
   private val identity
     get() = caretModel.identity
 
-  private fun caretModelOf(editorId: RdPatchItemId) =
-    caretModels.firstOrNull { it.identity.editorId == editorId }
+  private fun caretModelOf(editorId: RdPatchItemId) = caretModels.firstOrNull {
+    it.identity.editorId == editorId
+  }
 
   /**
    * Another editor of this document, e.g. Main.java opened in a second part of the window. The
@@ -971,7 +972,8 @@ class EditSession(
     lineShift: Int,
     lines: DocumentLines,
   ): EditorCaret? {
-    val columns = checkNotNull(caretModel.lineColumns) { "Column selection mode without its columns" }
+    val columns =
+      checkNotNull(caretModel.lineColumns) { "Column selection mode without its columns" }
     fun shifted(place: TextPlace) =
       lines
         .placeOf(place, columns)
@@ -2027,8 +2029,7 @@ class EditSession(
   private fun takeVersions(versions: List<RdPatchItemVersion>) {
     for (version in versions) {
       when {
-        version is RdPatchEditorVersion ->
-          caretModelOf(version.id)?.version = version.version
+        version is RdPatchEditorVersion -> caretModelOf(version.id)?.version = version.version
         version is RdPatchDocumentVersion && version.id == identity.documentId ->
           documentVersion = version.version
       }

@@ -32,6 +32,28 @@ class TwoCompositesTest {
     RdFileEditorCompositeId(documentId.fileId, "c", index, projectId)
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A file open in two parts of the window: when the newest editor closes, the file still has the
+   * other one's composite. The file had none, so its tab counted as closed.
+   */
+  @Test
+  fun theOtherCompositeStaysWhenTheNewestEnds() {
+    val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()
+    val live = mutableSetOf<RdFileEditorCompositeId>()
+    val lifetimes = (1..3).associateWith { LifetimeDefinition() }
+    lifetimes.forEach { (index, lifetime) ->
+      compositeIds.recordComposite(path, composite(index), lifetime, live)
+    }
+    lifetimes.getValue(2).terminate()
+    assertEquals(composite(3), compositeIds[path])
+    lifetimes.getValue(3).terminate()
+    assertEquals(composite(1), compositeIds[path])
+    lifetimes.getValue(1).terminate()
+    assertEquals(null, compositeIds[path])
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/223
    *
    * The newest composite is used and actions are not held.
@@ -41,8 +63,9 @@ class TwoCompositesTest {
     val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()
     val first = LifetimeDefinition()
     val second = LifetimeDefinition()
-    compositeIds.recordComposite(path, composite(24), first)
-    compositeIds.recordComposite(path, composite(29), second)
+    val live = mutableSetOf<RdFileEditorCompositeId>()
+    compositeIds.recordComposite(path, composite(24), first, live)
+    compositeIds.recordComposite(path, composite(29), second, live)
     assertEquals(composite(29), compositeIds[path])
 
     val control =

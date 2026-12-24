@@ -176,7 +176,12 @@ class EditSessionTwoEditorsTest {
   }
 
   private fun RdPatch.copyVersions(version: RdPatchEditorVersion) =
-    RdPatch(listOf(snapshot(version.id as KernelAwareTextControlId)), features, emptyList(), listOf(version))
+    RdPatch(
+      listOf(snapshot(version.id as KernelAwareTextControlId)),
+      features,
+      emptyList(),
+      listOf(version),
+    )
 
   private fun caretIn(editor: KernelAwareTextControlId): Int {
     val selected = session.editorId

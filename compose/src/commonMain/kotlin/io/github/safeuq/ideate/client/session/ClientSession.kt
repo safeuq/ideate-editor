@@ -580,6 +580,8 @@ class ClientSession(
    * guess from its text control named another, so every action was held).
    */
   private val newestComposites = mutableMapOf<RdFileId, RdFileEditorCompositeId>()
+  /** The composites that haven't ended. */
+  private val liveComposites = mutableSetOf<RdFileEditorCompositeId>()
   /** Editors the backend opened itself, by `RdFileIdNew.backendId`, until their path is known. */
   private val unnamedComposites = mutableMapOf<Int, RdFileEditorCompositeId>()
   /**
@@ -2234,7 +2236,10 @@ class ClientSession(
       (compositeId.fileId as? RdFileIdNew)?.let { recentFiles?.closed(it) }
       // The next selection must not name the closed editor as the old one.
       if (selectedEditorId?.compositeId == compositeId) selectedEditorId = null
-      solution?.fileEditorsModel?.backendDeferredComposites?.remove(compositeId)
+      // Every composite of the file: one tab shows them all.
+      solution?.fileEditorsModel?.backendDeferredComposites?.let { composites ->
+        composites.keys.filter { it.fileId == compositeId.fileId }.forEach(composites::remove)
+      }
     }
     if (next == null) recentFiles?.nothingShown()
     if (next != null && next != before.selectedEditor) showEditor(next)
@@ -3990,8 +3995,8 @@ class ClientSession(
       }
   }
 
-  /** Each file tab's text control, for its `altEnterModel`. */
-  private val tabControls = mutableMapOf<RdDocumentId, TextControlModel>()
+  /** The text controls of the editors in tabs, e.g. for their `altEnterModel`. */
+  private val tabControls = mutableMapOf<ShownEditor, TextControlModel>()
   /** The last bulb request; a new one ends it, as each caret stop asks again. */
   private val bulbRequests = SequentialLifetimes(lifetime)
 
@@ -4004,7 +4009,7 @@ class ClientSession(
   fun bulbAt(offset: Int, found: (String?) -> Unit) = onRd {
     val session = selectedEditSession() ?: return@onRd found(null)
     val control =
-      tabControls[session.documentId]
+      tabControls[shownEditor(session.documentId)]
         ?: return@onRd found(null).also { log("Bulb at $offset: no tab control") }
     val request = bulbRequests.next()
     control.altEnterModel.altEnterPopup
@@ -5528,12 +5533,40 @@ class ClientSession(
   }
 
   /** Each document's `CodeFoldingEventsModel`, from the markup its fold regions came in. */
-  private val foldEvents = mutableMapOf<RdDocumentId, CodeFoldingEventsModel>()
+  private val foldEvents = mutableMapOf<ShownEditor, CodeFoldingEventsModel>()
+
+  /**
+   * One editor of a document. A file open in two parts of the window has two, with the composites'
+   * indexes; each has its own markup, folds and soft wrap. [tabIndex] is null outside the tabs,
+   * e.g. for the commit message or a console.
+   */
+  private data class ShownEditor(val documentId: RdDocumentId, val tabIndex: Int?) {
+    constructor(
+      documentId: RdDocumentId,
+      controlId: TextControlId?,
+    ) : this(
+      documentId,
+      (controlId as? KernelAwareTextControlId)
+        ?.takeIf { it.kind == TextControlLocation.EditorTab }
+        ?.tabIndex,
+    )
+
+    /** What [attachMarkup] calls this editor's markup. */
+    val source = if (tabIndex == null) EDITOR_SOURCE else "$EDITOR_SOURCE#$tabIndex"
+  }
+
+  /**
+   * The editor of [documentId] the user works in; the tab's while only a diff side has a session.
+   */
+  private fun shownEditor(documentId: RdDocumentId) =
+    ShownEditor(documentId, editSessions[documentId]?.editorId).takeIf { it.tabIndex != null }
+      ?: tabControls.keys.firstOrNull { it.documentId == documentId }
+      ?: ShownEditor(documentId, null as Int?)
 
   /** "Soft-Wrap" of an editor, once the user has changed it there. */
-  private val softWrapChoices = mutableMapOf<RdDocumentId, Boolean>()
-  /** Fold regions the user expanded or collapsed here, by document and highlighter id. */
-  private val foldStates = mutableMapOf<RdDocumentId, MutableMap<Long, Boolean>>()
+  private val softWrapChoices = mutableMapOf<ShownEditor, Boolean>()
+  /** Fold regions the user expanded or collapsed here, by editor and highlighter id. */
+  private val foldStates = mutableMapOf<ShownEditor, MutableMap<Long, Boolean>>()
   private val loggedFolds = mutableMapOf<RdDocumentId, MutableSet<Long>>()
   private val loggedHintsNotDrawn = mutableSetOf<String>()
 
@@ -5547,10 +5580,10 @@ class ClientSession(
     if (changes.isEmpty()) return@onRd
     val session = selectedEditSession() ?: return@onRd
     val documentId = editSessions.entries.firstOrNull { it.value === session }?.key ?: return@onRd
-    foldStates.getOrPut(documentId) { mutableMapOf() }.putAll(changes)
+    val editor = shownEditor(documentId)
+    foldStates.getOrPut(editor) { mutableMapOf() }.putAll(changes)
     publishDocument(documentId)
-    val events =
-      foldEvents[documentId] ?: return@onRd log("No folding model for ${pathOf(documentId)}")
+    val events = foldEvents[editor] ?: return@onRd log("No folding model for ${pathOf(documentId)}")
     if (events.foldInitializationInProgress.valueOrNull == true) {
       return@onRd log("Folding still initializing; $changes not sent")
     }
@@ -5670,7 +5703,9 @@ class ClientSession(
       return@onRd openSettingsWindow(SettingsOpen("inlay.hints"))
     val path = mutableState.value.selectedEditor
     val (documentId, control) =
-      tabControls.entries.firstOrNull { pathOf(it.key) == path }?.toPair()
+      editSessions.keys
+        .firstOrNull { pathOf(it) == path }
+        ?.let { id -> tabControls[shownEditor(id)]?.let { id to it } }
         ?: return@onRd log("Code Vision: no editor for the click")
     val provider = codeVisionSettings?.providers?.get(entry.providerId)
     if (provider == null) return@onRd log("Code Vision: no provider ${entry.providerId}")
@@ -6170,6 +6205,7 @@ class ClientSession(
           return@view
         }
         log("Text control for document $documentId: kind ${controlId.kind}")
+        val editor = ShownEditor(documentId, controlId)
         when (controlId.kind) {
           TextControlLocation.Console -> registerConsole(documentId, controlId)
           // JetBrains Client opens an editor tab only for an EditorTab control (a file, e.g.
@@ -6269,15 +6305,15 @@ class ClientSession(
         }
         if (controlId.kind == TextControlLocation.EditorTab) {
           parameterInfo.attach(controlLifetime, pathOf(documentId), control)
-          tabControls[documentId] = control
-          controlLifetime.onTermination { tabControls.remove(documentId, control) }
+          tabControls[editor] = control
+          controlLifetime.onTermination { tabControls.remove(editor, control) }
           attachTextAnnotations(controlLifetime, documentId, control)
         }
         if (controlId.kind == TextControlLocation.EditorTab || documentId in consoles) {
           // Only a change is sent, not the value from the file masks (docs/plans/soft-wraps.md).
           control.editorSettings.properties.view(controlLifetime) { _, name, value ->
             if (name == "myUseSoftWraps") {
-              softWrapChoices[documentId] = value.toBoolean()
+              softWrapChoices[editor] = value.toBoolean()
               publishDocument(documentId)
             }
           }
@@ -6289,7 +6325,7 @@ class ClientSession(
         // highlighters.
         val markup = MarkupExtensions.editorMarkup()
         markupExtension.markup.set(markup)
-        attachMarkup(controlLifetime, documentId, markup, "editor")
+        attachMarkup(controlLifetime, documentId, markup, editor.source, editor)
         consoles.kernelEditorId(documentId)?.let { id ->
           consoleLinks[id] = markup.extensions.filterIsInstance<HyperlinkNavigateModel>().single()
         }
@@ -6306,10 +6342,10 @@ class ClientSession(
       }
       documentLifetime.onTermination {
         editSessions.remove(documentId)
-        foldEvents.remove(documentId)
-        foldStates.remove(documentId)
+        foldEvents.keys.removeAll { it.documentId == documentId }
+        foldStates.keys.removeAll { it.documentId == documentId }
         typedAt.remove(documentId)
-        softWrapChoices.remove(documentId)
+        softWrapChoices.keys.removeAll { it.documentId == documentId }
         loggedFolds.remove(documentId)
         loggedVcsMarkers.remove(documentId)
         foreignDocuments.remove(documentId)
@@ -6564,12 +6600,17 @@ class ClientSession(
         // composite 24 at connect, then 29 when the file was opened again after a diff). Its text
         // control comes before the composite's model, so record the newest composite now: the edit
         // session built for that control must name it, or its file editor id is refused.
-        newestComposites.recordComposite(compositeId.fileId, compositeId, compositeLifetime)
+        newestComposites.recordComposite(
+          compositeId.fileId,
+          compositeId,
+          compositeLifetime,
+          liveComposites,
+        )
         editorStrips.follow(compositeId, compositeLifetime)
         (compositeId.fileId as? RdFileIdNew)
           ?.let { documentPaths[it.backendId] }
           ?.let { path ->
-            compositeIds.recordComposite(path, compositeId, compositeLifetime)
+            compositeIds.recordComposite(path, compositeId, compositeLifetime, liveComposites)
           }
         deferred.model.advise(compositeLifetime) { composite ->
           log(
@@ -6592,7 +6633,7 @@ class ClientSession(
           (composite.fileId as? RdFileIdNew)?.let { fileId ->
             val known = documentPaths[fileId.backendId]
             if (known != null) {
-              compositeIds.recordComposite(known, compositeId, compositeLifetime)
+              compositeIds.recordComposite(known, compositeId, compositeLifetime, liveComposites)
               fetchTabIcon(compositeLifetime, fileId, known)
             } else {
               unnamedComposites[fileId.backendId] = compositeId
@@ -8047,7 +8088,8 @@ class ClientSession(
 
   /** Gives a preview or diff side of [documentId] its own edit session, if the file has no tab. */
   private fun claimForSide(documentId: RdDocumentId) {
-    if (documentId !in tabControls) sideClaims[documentId]?.values?.firstOrNull()?.claim?.invoke()
+    if (shownEditor(documentId) !in tabControls)
+      sideClaims[documentId]?.values?.firstOrNull()?.claim?.invoke()
   }
 
   /** The path may come after the preview: `document-92651` first, then `/p/src/Three.java`. */
@@ -8221,7 +8263,8 @@ class ClientSession(
     session: EditSession,
     controlId: TextControlId,
   ) {
-    if (session.removeEditor(controlId)) return
+    // The other editor's own markup and folds are shown now.
+    if (session.removeEditor(controlId)) return publishDocument(documentId)
     if (editSessions[documentId] === session) editSessions.remove(documentId)
   }
 
@@ -8256,8 +8299,9 @@ class ClientSession(
     model.dropAllRequests.start(lifetime, Unit).result.advise(lifetime) {
       retryTimestamp = RdRetryTimestamp(0, retryTimestamp.generation + 1)
       val sessions = editSessions.values.toList()
-      model.getEditorStates.start(lifetime, sessions.flatMap { it.editorIds }).result.advise(lifetime) {
-        result ->
+      model.getEditorStates.start(lifetime, sessions.flatMap { it.editorIds }).result.advise(
+        lifetime,
+      ) { result ->
         val state = runCatching {
           result.unwrap()
         }
@@ -8411,6 +8455,7 @@ class ClientSession(
     documentId: RdDocumentId,
     markup: RdMarkupModel,
     source: String,
+    editor: ShownEditor = ShownEditor(documentId, null as Int?),
   ) {
     val highlights = documentHighlights.getOrPut(documentId) { mutableMapOf() }
     // The analysis state is read from the document's markup, as FrontendDaemonHost.documentBound.
@@ -8458,7 +8503,7 @@ class ClientSession(
         if (fold != null) {
           markup.extensions.filterIsInstance<CodeFoldingEventsModel>().firstOrNull()?.let { events
             ->
-            foldEvents[documentId] = events
+            foldEvents[editor] = events
           }
           if (loggedFolds.getOrPut(documentId) { mutableSetOf() }.add(fold.id)) {
             log(
@@ -8537,9 +8582,14 @@ class ClientSession(
     val text = session?.text ?: documentTexts[documentId] ?: return
     documentTexts[documentId] = text
     val scheme = mutableState.value.scheme
+    val shown = shownEditor(documentId)
     val entries =
-      documentHighlights[documentId].orEmpty().filterValues {
-        it.start in 0..it.end && it.end <= text.length
+      documentHighlights[documentId].orEmpty().filter { (key, highlight) ->
+        val source = key.substringBeforeLast(':')
+        highlight.start in 0..highlight.end &&
+          highlight.end <= text.length &&
+          // Not the markup of the file's other editors.
+          (source == shown.source || !source.startsWith("$EDITOR_SOURCE#"))
       }
     val sideKey = embeddedKeys[documentId]
     val raw =
@@ -8611,7 +8661,7 @@ class ClientSession(
         foldRegions =
           raw.mapNotNull { highlight ->
             highlight.fold?.let {
-              val userState = foldStates[documentId]?.get(highlight.id)
+              val userState = foldStates[shown]?.get(highlight.id)
               it.copy(
                 start = highlight.start,
                 end = highlight.end,
@@ -8619,7 +8669,7 @@ class ClientSession(
               )
             }
           },
-        softWrap = softWrapChoices[documentId],
+        softWrap = softWrapChoices[shown],
         caret = session?.caret ?: 0,
         selectionStart = session?.selectionStart ?: 0,
         selectionEnd = session?.selectionEnd ?: 0,
@@ -8729,7 +8779,7 @@ class ClientSession(
           .filter { it.start in 0..it.end && it.end <= text.length }
           .map { it.toHighlight(scheme) }
           .sortedWith(compareBy({ it.layer }, { it.start }))
-    val console = ConsoleText(text, highlights, softWrapChoices[documentId])
+    val console = ConsoleText(text, highlights, softWrapChoices[shownEditor(documentId)])
     mutableState.update { it.copy(consoles = it.consoles + (id to console)) }
   }
 
@@ -8831,10 +8881,7 @@ class ClientSession(
     val changeType: Byte? = null,
     /** A fold region (id, range, expanded = !collapsedByDefault); null for other highlighters. */
     val fold: FoldRegion? = null,
-    /**
-     * From the editor's own markup ([attachMarkup]'s "editor" source); see
-     * [Highlight.editorMarkup].
-     */
+    /** From the editor's own markup ([ShownEditor.source]); see [Highlight.editorMarkup]. */
     val editorMarkup: Boolean = false,
     /** See [Highlight.link]. */
     val link: Boolean = false,
@@ -9135,7 +9182,7 @@ class ClientSession(
         raw.copy(
           gutterIcon = raw.gutterIcon?.copy(markupKey = "$source:${highlighter.id}"),
           hint = raw.hint?.copy(markupKey = "$source:${highlighter.id}"),
-          editorMarkup = source == "editor",
+          editorMarkup = source.substringBefore('#') == EDITOR_SOURCE,
         )
       }
 
@@ -9590,16 +9637,24 @@ internal fun bulbIcon(kinds: List<RdPopupMenuItemKind>): String? =
 
 /**
  * Records [compositeId] as [path]'s composite. The backend's newest composite for a file wins (row
- * 112: it made composite 29 for Main.java while 24 was still recorded); when a composite ends, its
- * entry goes only if no newer one replaced it.
+ * 112: it made composite 29 for Main.java while 24 was still recorded); when it ends, the newest of
+ * the file's others in [live] takes its place.
  */
 internal fun <K> MutableMap<K, RdFileEditorCompositeId>.recordComposite(
   path: K,
   compositeId: RdFileEditorCompositeId,
   compositeLifetime: Lifetime,
+  live: MutableSet<RdFileEditorCompositeId>,
 ) {
+  live += compositeId
   this[path] = compositeId
-  compositeLifetime.onTermination { if (this[path] == compositeId) remove(path) }
+  compositeLifetime.onTermination {
+    live -= compositeId
+    if (this[path] != compositeId) return@onTermination
+    // A file open in two parts of the window: the other part's composite still shows it.
+    val other = live.lastOrNull { it.fileId == compositeId.fileId }
+    if (other == null) remove(path) else this[path] = other
+  }
 }
 
 /**
@@ -9653,6 +9708,9 @@ internal fun projectAfterShownClosed(
 ): String? = if (sessionAlive) openPaths.firstOrNull { it != closedPath } else null
 
 /** The Evaluate field's history (`XWatchesViewImpl`). */
+/** What the highlights of an editor's own markup are kept under, see `ShownEditor.source`. */
+private const val EDITOR_SOURCE = "editor"
+
 internal const val RUN_TO_CURSOR = "RunToCursor"
 internal const val FORCE_RUN_TO_CURSOR = "ForceRunToCursor"
 internal const val EVALUATE_EXPRESSION = "EvaluateExpression"
