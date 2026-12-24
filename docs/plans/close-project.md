@@ -259,3 +259,17 @@ Ideate now runs the backend's `CloseProject` action for that project instead (`C
 - Quitting Ideate is unchanged (issue 490). It doesn't close projects, so no program is asked about; after Keep Running the backend and what runs in it go on.
 
 Tests: `CloseProjectTest` (the action is run and not the signal; `cancelInTheBackendsQuestionKeepsTheProject`).
+
+## Addendum 2026-12-24, 19:10 IST: Ideate ends without a goodbye (issue 658)
+
+On an ordinary end Ideate sends `FORCE_TERMINATE_WIRE` (`SplitWire.terminate`). Without it the backend takes the end for a lost connection, keeps the client's session and waits for the client. What belongs to the session stays too: a port forwarded to the backend (#607) goes on listening on the backend's `127.0.0.1`, e.g. 18201, and a program that connects there is accepted and then hangs.
+
+| How Ideate ends | Goodbye | The backend's listener |
+|---|---|---|
+| Close Project, Close and Keep Running | yes | gone after about 3 s (measured) |
+| Quit (Cmd+Q, the Dock's Quit, macOS logout) | yes, after the exit question if a project is open | as above; logout is read from the code, not tried |
+| `kill` (SIGTERM), `kill -9`, a crash, Android ending the process | no | there until an Ideate connects again, or for 7 days at most |
+
+- **7 days, not without a limit.** `rdct.connection.rd.reconnection.timeout.seconds` is -1 by default, and `WireStorage` takes 7 days then (read from the bytecode, not waited for).
+- **It stays like this.** A handler for SIGTERM would help neither after a crash nor on Android. A new connection to the backend ends the old session, and its listener with it. From the code JetBrains Client does the same; not checked live.
+- **macOS logout is an ordinary quit.** macOS asks the app through `applicationShouldTerminate:`; JetBrains Runtime passes that on (`ApplicationDelegate.m`, `NOTIFY_QUIT`), and Ideate's quit handler (`Main.kt`) runs `ConnectController.quit`. The handler answers macOS with `cancelQuit()` and ends the app itself, as IntelliJ's does (`MacOSApplicationProvider`). So macOS may say that Ideate interrupted the logout, and an exit question that nobody answers keeps Ideate open.
