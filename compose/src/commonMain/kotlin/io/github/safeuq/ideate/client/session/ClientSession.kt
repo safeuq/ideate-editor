@@ -654,6 +654,8 @@ class ClientSession(
   private val diffPairing = DiffPairing()
   /** Each diff tab's editor id (its `DiffBeFileEditorModel`), by the tab's path. */
   private val diffEditorIds = mutableMapOf<String, RdFileEditorId>()
+  /** The same for the pictures' tabs. */
+  private val pictureEditorIds = mutableMapOf<String, RdFileEditorId>()
 
   /**
    * Each composite's text editor id as the backend gives it in `FileEditorCompositeModel.editors`
@@ -2684,22 +2686,32 @@ class ClientSession(
     path: String,
     fromDisk: Boolean = false,
     onRead: (BackendFile?) -> Unit,
+  ) =
+    readBytes(path, fromDisk) { found, bytes ->
+      val properties = found?.properties
+      if (properties == null || bytes == null) onRead(null)
+      // shortcut: always UTF-8; ask for the file's encoding if other ones matter.
+      else onRead(BackendFile(found.id, documentText(bytes), properties.isWritable))
+    }
+
+  /** [readFile]'s file and bytes: no file when it is gone, no bytes when they can't be read. */
+  private fun readBytes(
+    path: String,
+    fromDisk: Boolean = false,
+    onRead: (found: RdFileSnapshot?, bytes: ByteArray?) -> Unit,
   ) {
-    val files = vfs ?: return onRead(null)
+    val files = vfs ?: return onRead(null, null)
     // A breakpoint in a jar has the file's URL as its path.
     val url = tabUrls[path] ?: path.takeIf { "://" in it }
     files.findFile.start(lifetime, findFileParams(path, url, fromDisk)).result.advise(lifetime) {
       val found = runCatching { it.unwrap() }.getOrNull()
-      val properties = found?.properties
-      val length = properties?.length
-      if (length == null || length > MAX_PREVIEW_BYTES) onRead(null)
+      val length = found?.properties?.length
+      if (length == null || length > MAX_PREVIEW_BYTES) onRead(found, null)
       else
         files.getContent.start(lifetime, found.id).result.advise(lifetime) { content ->
           val bytes = runCatching { content.unwrap() }.getOrNull()
           // The backend only logs a file it can't read, and answers no bytes.
-          if (bytes == null || (bytes.isEmpty() && length > 0)) onRead(null)
-          // shortcut: always UTF-8; ask for the file's encoding if other ones matter.
-          else onRead(BackendFile(found.id, documentText(bytes), properties.isWritable))
+          onRead(found, bytes?.takeUnless { it.isEmpty() && length > 0 })
         }
     }
   }
@@ -6640,6 +6652,7 @@ class ClientSession(
             if (known != null) {
               compositeIds.recordComposite(known, compositeId, compositeLifetime, liveComposites)
               fetchTabIcon(compositeLifetime, fileId, known)
+              openPicture(compositeLifetime, composite, known)
             } else {
               unnamedComposites[fileId.backendId] = compositeId
               val unnamed = "document-${fileId.backendId}"
@@ -6655,6 +6668,7 @@ class ClientSession(
                     vfsUrl(properties.protocol, path)?.let { tabUrls[path] = it }
                     nameDocument(fileId.backendId, path)
                     fetchTabIcon(compositeLifetime, fileId, path)
+                    openPicture(compositeLifetime, composite, path)
                   }
                 }
             }
@@ -7739,7 +7753,7 @@ class ClientSession(
     }
     val fileEditors = solution?.fileEditorsModel ?: return
     val compositeId = compositeIds[path] ?: return
-    val editorId = diffEditorIds[path] ?: textEditorIdOf(compositeId)
+    val editorId = diffEditorIds[path] ?: pictureEditorIds[path] ?: textEditorIdOf(compositeId)
     if (editorId == selectedEditorId) return
     fileEditors.selectionChanged.fire(
       FileEditorManagerEventModel(OriginKind.Frontend, selectedEditorId, editorId),
@@ -7847,6 +7861,51 @@ class ClientSession(
   fun fetchFileIcon(path: String) = onRd {
     if (path !in mutableState.value.tabIcons)
       fetchTabIcon(lifetime, RdFileIdOld("file", path), path, flags = 0)
+  }
+
+  /**
+   * The tab of a picture (`ImageFileEditorProvider`): the backend sends an editor without content
+   * and no text control, so the client reads the file and paints it itself. An SVG has a text
+   * control and opens as text.
+   *
+   * shortcut: a picture that changes on disk shows its new content when its tab opens again; follow
+   * the VFS's changes if that matters.
+   */
+  private fun openPicture(
+    compositeLifetime: Lifetime,
+    composite: FileEditorCompositeModel,
+    path: String,
+  ) {
+    val editor = composite.editors.singleOrNull { it.id.providerId == "images" } ?: return
+    if (path.endsWith(".svg", ignoreCase = true)) return
+    val compositeId = editor.id.compositeId
+    pictureEditorIds[path] = editor.id
+    val shown = mutableState.updateAndGet { it.withPicture(path, ::tabIndex) }.selectedEditor
+    if (selectedEditorId?.compositeId == compositeId) {
+      // [showEditor] came first and named a text editor, which this file doesn't have.
+      selectedEditorId = null
+      if (shown == path) showEditor(path)
+    }
+    compositeLifetime.onTermination {
+      // The backend may have made a newer composite for the same file.
+      if (pictureEditorIds[path] != editor.id) return@onTermination
+      pictureEditorIds.remove(path)
+      if (selectedEditorId == editor.id) selectedEditorId = null
+      mutableState.update { it.withoutEditor(path).copy(pictures = it.pictures - path) }
+    }
+    readBytes(path) { found, bytes ->
+      val length = found?.properties?.length ?: 0
+      val picture =
+        when {
+          bytes != null -> PictureFile.Loaded(bytes)
+          length > MAX_PREVIEW_BYTES -> PictureFile.TooLarge(length)
+          else -> PictureFile.Unreadable
+        }
+      mutableState.update {
+        if (path in it.pictures) it.copy(pictures = it.pictures + (path to picture)) else it
+      }
+    }
+    pendingBackendSelection?.let(::followBackendSelection)
   }
 
   /**
@@ -9466,8 +9525,18 @@ internal fun documentText(content: ByteArray): String =
   content.decodeToString().removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
 
 /** `idea.max.intellisense.filesize`: larger files have no colours in IntelliJ either. */
-private const val MAX_PREVIEW_BYTES = 2_500_000L
+internal const val MAX_PREVIEW_BYTES = 2_500_000L
 private const val PREVIEW_MS = 10_000L
+
+/** With a tab for the picture at [path], still loading, at its place among the tabs. */
+internal fun SessionState.withPicture(path: String, tabIndex: (String) -> Int): SessionState {
+  val tab = EditorFile(path, "", emptyList(), emptyList())
+  return copy(
+    editors = (editors.filterNot { it.path == path } + tab).sortedBy { tabIndex(it.path) },
+    pictures = pictures + (path to PictureFile.Loading),
+    selectedEditor = selectedEditor ?: path,
+  )
+}
 
 /**
  * This state without [path]'s editor tab; when it was the selected one, the tab chosen by

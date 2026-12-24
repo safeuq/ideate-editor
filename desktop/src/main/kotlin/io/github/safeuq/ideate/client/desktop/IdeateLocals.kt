@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalDensity
 import io.github.safeuq.ideate.client.ui.LocalBeep
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalMainMenuBar
+import io.github.safeuq.ideate.client.ui.LocalPictureDecoder
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.LocalResizePointers
@@ -40,6 +41,7 @@ fun IdeateLocals(
     LocalPopupHost provides popups,
     LocalClientFonts provides fonts,
     LocalIcons provides icons,
+    LocalPictureDecoder provides DesktopPictureDecoder,
     LocalBeep provides { java.awt.Toolkit.getDefaultToolkit().beep() },
     LocalTitleBarArea provides titleBar,
     // The main menu in the system menu bar on macOS; elsewhere the toolbar's button shows it.

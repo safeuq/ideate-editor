@@ -410,6 +410,21 @@ data class EditorFile(
 }
 
 /**
+ * What the tab of a picture shows (IntelliJ's `ImageFileEditorImpl`). Its tab is an [EditorFile]
+ * without text whose path is the key of [SessionState.pictures].
+ */
+sealed interface PictureFile {
+  data object Loading : PictureFile
+
+  class Loaded(val data: ByteArray) : PictureFile
+
+  /** Over the limit for one file; [length] in bytes. */
+  data class TooLarge(val length: Long) : PictureFile
+
+  data object Unreadable : PictureFile
+}
+
+/**
  * A diff tab's two panes (docs/plans/diff-viewer.md, step 1), left then right, read-only. Its tab
  * is an [EditorFile] whose path is the key of [SessionState.diffs].
  */
@@ -603,6 +618,8 @@ data class SessionState(
   val inlineWatchField: InlineWatchField? = null,
   /** Diff tabs by their [EditorFile.path] in [editors], e.g. `diff:2:RdFileIdInMem(…)`. */
   val diffs: Map<String, DiffTab> = emptyMap(),
+  /** The pictures open in tabs, by path. */
+  val pictures: Map<String, PictureFile> = emptyMap(),
   /**
    * What the backend shows over and under the text of a file, by [EditorFile.path], e.g. "Project
    * JDK is not defined" with "Setup SDK".

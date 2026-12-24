@@ -42,6 +42,7 @@ import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
+import io.github.safeuq.ideate.client.ui.LocalPictureDecoder
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
 import io.github.safeuq.ideate.client.ui.PaneWeights
 import io.github.safeuq.ideate.client.ui.component.LocalResizePointers
@@ -218,6 +219,7 @@ internal fun IdeateWindow(
   CompositionLocalProvider(
     LocalClientFonts provides fonts,
     LocalIcons provides icons,
+    LocalPictureDecoder provides AndroidPictureDecoder,
     LocalEditorTextInput provides ::editorTextInput,
     LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
     LocalDialog provides

@@ -132,12 +132,18 @@ fun handOver(
   // The text arrives before the highlighting: an editor that had colors waits for them too.
   fun ready(old: EditorFile) =
     currentEditors[old.path]?.takeIf {
-      it.editable && (old.highlights.isEmpty() || it.highlights.isNotEmpty())
+      if (it.path in current.pictures) current.pictures[it.path] != PictureFile.Loading
+      else it.editable && (old.highlights.isEmpty() || it.highlights.isNotEmpty())
     }
   val carried = kept.map { old -> ready(old) ?: old.copy(editable = false) }
   val carriedPaths = previous.editors.map { it.path }.toSet()
   val editorsDone = kept.all { ready(it) != null }
-  shown = shown.copy(editors = carried + current.editors.filter { it.path !in carriedPaths })
+  val loaded = current.pictures.filterValues { it != PictureFile.Loading }
+  shown =
+    shown.copy(
+      editors = carried + current.editors.filter { it.path !in carriedPaths },
+      pictures = current.pictures + previous.pictures + loaded,
+    )
   val done = editorsDone && nowSwitched.size == panelFields.size
   return HandOverResult(shown, nowSwitched, done)
 }

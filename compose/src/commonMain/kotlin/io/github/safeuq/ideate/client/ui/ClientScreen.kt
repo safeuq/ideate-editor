@@ -2209,6 +2209,7 @@ private fun EditorIsland(
       EditorBorder(Islands.underTabsBorder)
     val scheme = state.scheme
     val diff = selected?.let { state.diffs[it.path] }
+    val picture = selected?.let { state.pictures[it.path] }
     val terminalId = selected?.let { terminalIdOf(it.path) }
     if (terminalId != null) {
       state.terminals
@@ -2259,6 +2260,15 @@ private fun EditorIsland(
           editorPlaces.ofDiff(selected.path, diff.sides.map { it.key }),
           Modifier.fillMaxWidth().weight(1f),
         )
+    } else if (picture != null && scheme != null) {
+      PictureView(
+        picture,
+        scheme,
+        editorPlaces.ofPicture(selected.path),
+        Modifier.weight(1f).focusRequester(editorFocus).onFocusChanged {
+          if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
+        },
+      )
     } else if (selected != null && scheme != null) {
       val actions =
         remember(session) {

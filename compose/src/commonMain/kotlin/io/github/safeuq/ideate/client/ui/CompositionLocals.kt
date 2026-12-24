@@ -25,6 +25,9 @@ fun interface IconProvider {
 
 val LocalIcons = staticCompositionLocalOf { IconProvider { null } }
 
+/** Reads a picture file; the platform supplies it. Null for a broken one. */
+val LocalPictureDecoder = staticCompositionLocalOf { PictureDecoder { null } }
+
 /**
  * Added to the editor so the platform's text input can reach it: given the editor's
  * [EditorTextTarget], a modifier (Android: opens the soft keyboard and connects it to the target).

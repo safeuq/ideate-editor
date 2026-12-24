@@ -29,6 +29,10 @@ class EditorPlaces {
     it.contains(down) && it.canScroll(dragX)
   }
 
+  private val pictures = mutableMapOf<String, PicturePlace>()
+
+  internal fun ofPicture(path: String): PicturePlace = pictures.getOrPut(path) { PicturePlace() }
+
   internal fun of(path: String): EditorPlace = byPath.getOrPut(path) { EditorPlace() }
 
   /** The diff tab at [path] while it shows the sides [sideKeys]; another file starts anew. */
@@ -45,6 +49,7 @@ class EditorPlaces {
   fun keep(open: Set<String>) {
     byPath.keys.retainAll(open)
     diffs.keys.retainAll(open)
+    pictures.keys.retainAll(open)
   }
 }
 

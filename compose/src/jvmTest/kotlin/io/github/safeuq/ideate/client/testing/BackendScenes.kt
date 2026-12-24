@@ -458,14 +458,19 @@ internal fun IProtocol.addComposite(
  * backend names it (`text-editor` with the composite's index). The client's edit session takes this
  * id and no longer holds the user's actions.
  */
-internal fun IProtocol.setCompositeEditor(compositeId: RdFileEditorCompositeId, index: Int) {
+internal fun IProtocol.setCompositeEditor(
+  compositeId: RdFileEditorCompositeId,
+  index: Int,
+  /** "images" for a picture. */
+  provider: String = EditorIdentity.TEXT_EDITOR_PROVIDER,
+) {
   val deferred =
     requireNotNull(
       solutionFor(compositeId.projectId).fileEditorsModel.backendDeferredComposites[compositeId],
     ) {
       "No deferred composite $compositeId: call addComposite first"
     }
-  val editorId = RdFileEditorId(compositeId, EditorIdentity.TEXT_EDITOR_PROVIDER, index)
+  val editorId = RdFileEditorId(compositeId, provider, index)
   deferred.model.set(
     FileEditorCompositeModel(
       compositeId.fileId,
@@ -474,7 +479,7 @@ internal fun IProtocol.setCompositeEditor(compositeId: RdFileEditorCompositeId, 
           editorId,
           DefaultFileEditorModel(
             BeLabel(false),
-            FileEditorProviderModel("text-editor", FileEditorPolicyKind.NONE),
+            FileEditorProviderModel(provider, FileEditorPolicyKind.NONE),
           ),
         ),
       ),
