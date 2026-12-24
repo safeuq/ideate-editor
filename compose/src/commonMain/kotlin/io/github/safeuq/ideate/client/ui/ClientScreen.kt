@@ -2200,6 +2200,8 @@ private fun EditorIsland(
             false
           },
       ) {
+        // Not `state` in the callback: the editor would run again at every change.
+        val contextMenu = state.contextMenu
         EditorView(
           selected,
           scheme,
@@ -2216,7 +2218,7 @@ private fun EditorIsland(
             session::closeReadOnlyHint.takeIf { state.readOnlyHint == selected.path },
           closeNotFoundHint =
             session::closeNotFoundHint.takeIf { state.notFoundHint == selected.path },
-          backendMenu = { state.contextMenu?.entries },
+          backendMenu = { contextMenu?.entries },
           onStickyShown = { stickyShown = it },
           localClipboardEntries = localClipboardEntries,
           caretPopup =
