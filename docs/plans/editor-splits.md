@@ -295,3 +295,47 @@ Main.java in both windows has two composites, so two editors: going from the lef
 each composite's own showing on the screen, so both of them are visible.
 
 One difference, there before the splits: when the last tab closes, the client sends `new = null` and Ideate sends nothing.
+
+## Addendum (2026-12-25, 00:34 IST): push 2, what was built
+
+| Part | Where |
+|---|---|
+| The windows and their rules | `EditorsSplitters`, kept in step with the open files by `SessionState.settled()` |
+| What a window's view keeps (scroll places, tab row, focus) | `EditorWindowState`, `EditorWindowStates.settle` |
+| The view of one window, with one place for a tab's editor | `EditorWindowView` in `ClientScreen.kt` |
+| The actions, when they are on and when they are hidden | `SplitActions`, `ClientSession.runSplitAction` |
+
+- **Scroll place.** `Main.java` at line 40, then Split Right: both halves start at line 40, and each scrolls alone from
+  there. With Split and Move the place goes along. The caret's line is brought into view in a new half.
+- **Focus.** Every split action gives the focus to the editor of the current window
+  (`EditorWindow.setAsCurrentWindow(requestFocus = true)`), also when it was in Project before. After a finger's tap it
+  doesn't, since the focus would open the soft keyboard.
+- **A file closed by the backend.** `[One.java | Two.java]` and Two.java is deleted: the right window stays and shows
+  One.java, as IntelliJ does. A window goes only when the user closes its last tab. This replaces the last sentence on
+  that in section 10.
+- **A diff alone in its half.** A file opened from it goes to the half beside it, so the diff stays in sight
+  (`FileEditorManagerImpl.getOrCreateCurrentWindow`).
+- **A workspace file with a split.** Reading takes the first `<leaf>`. Saving rewrites only that one, and a file that
+  only another `<leaf>` has isn't written into it as well.
+- **Menus.** Window > Editor Tabs has the eight split rows. Those of `SplitAction` are hidden when they are off, those
+  of `SplitterAction` are greyed. The tab's menu shows only those that are on. The group's other rows have an issue of
+  their own.
+- **Clicks on a tab (issue 778).** The middle button and Shift+click close it, Alt+Shift+click closes the others
+  (`EditorTabbedContainer.TabMouseListener`).
+
+## Addendum (2026-12-25, 00:45 IST): push 2, the live check
+
+Desktop, `Main.java` in two windows on a scratch backend. Two faults showed only there, both fixed
+with a test that failed before:
+
+- The strip "Module JDK is not defined" was one panel for both windows: the right one had a gap,
+  and after moving the divider a piece of the left one's. The backend paints one panel for each
+  composite, so `SessionState.windowStrips` holds them by window and `stripsIn` picks one.
+- Going back to a window (⌥Tab or a press) put the keyboard in the file's "Log:" box, so Backspace
+  did nothing in the text. `addedLogpointBox` was null while a window wasn't current, so the old
+  box looked new afterwards. It is always given now, with `isCurrentWindow`.
+
+Seen working: Split Right from the tab menu, typing in both halves, ⌥Tab, Backspace, Enter, undo,
+the divider, another tab in one half, the split tab's menu, Unsplit with the keyboard in the text.
+Found on the way: ⌘W does nothing in the editor, though the tab menu shows it (issue 785).
+Still to see on the tablet: the soft keyboard, and a window narrower than 600 dp.

@@ -473,6 +473,64 @@ class LogpointGapTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Going back to an editor window left the keyboard in the file's "Log:" box: the box looked new.
+   * One that opens while the other window is current takes no focus here, then or later.
+   */
+  @Test
+  fun anOldBoxTakesNoFocusWhenItsWindowBecomesCurrent() {
+    val key = logpoint.id.toString()
+    var added by mutableStateOf(AddedLogpointBox(key, 1))
+    var current by mutableStateOf(true)
+    val focused = mutableListOf<String?>()
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        openExpressionEditor = { _, _, onShown -> onShown("kernel:7") },
+        focusEmbedded = { focused += it },
+      )
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp),
+            breakpoints = listOf(logpoint),
+            logpointBoxes = setOf(key),
+            addedLogpointBox = added,
+            isCurrentWindow = current,
+            embeddedEditors = mapOf("kernel:7" to file.copy(path = "kernel:7", caret = 0)),
+          )
+        }
+      },
+    ) {
+      waitForIdle()
+      current = false
+      waitForIdle()
+      current = true
+      waitForIdle()
+      current = false
+      added = AddedLogpointBox(key, 2)
+      waitForIdle()
+      current = true
+      waitForIdle()
+      assertEquals(emptyList(), focused.filterNotNull())
+      added = AddedLogpointBox(key, 3)
+      waitForIdle()
+      assertEquals("kernel:7", focused.lastOrNull())
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/444
    *
    * The field's completion popup belongs to the field: Enter takes its selected item.

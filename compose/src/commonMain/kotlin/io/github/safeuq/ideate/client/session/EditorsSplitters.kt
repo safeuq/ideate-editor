@@ -213,6 +213,13 @@ fun SessionState.editorIn(window: Int, path: String?): EditorFile? = path?.let {
   windowEditors[EditorTab(window, it)] ?: editors.firstOrNull { file -> file.path == it }
 }
 
+/**
+ * The strips over and under the text of [path] in [window]; none while its editor is on the way.
+ */
+fun SessionState.stripsIn(window: Int, path: String): List<EditorStrip> =
+  if (windowStrips.keys.any { it.path == path }) windowStrips[EditorTab(window, path)].orEmpty()
+  else editorStrips[path].orEmpty()
+
 /** `SplitAction.forbidSplitFor`: a terminal and a diff are one component, not for two windows. */
 fun SessionState.canSplit(path: String): Boolean = terminalIdOf(path) == null && path !in diffs
 

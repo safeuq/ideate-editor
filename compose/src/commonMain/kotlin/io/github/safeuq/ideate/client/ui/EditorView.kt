@@ -624,6 +624,8 @@ fun EditorView(
   logpointBoxes: Set<String> = emptySet(),
   /** The last logpoint box that opened; it takes focus when its breakpoint is here. */
   addedLogpointBox: AddedLogpointBox? = null,
+  /** False in an editor window beside the current one: [addedLogpointBox] takes no focus there. */
+  isCurrentWindow: Boolean = true,
   /** The paths of the open tabs, when this view shows them in turn: find bars of others go. */
   openPaths: Set<String>? = null,
   /** The untabbed documents' editors by embedded editor key (the Log boxes' documents). */
@@ -1180,6 +1182,7 @@ fun EditorView(
   LaunchedEffect(addedLogpointBox) {
     if (addedLogpointBox == memory.shownAdded) return@LaunchedEffect
     memory.shownAdded = addedLogpointBox
+    if (!isCurrentWindow) return@LaunchedEffect
     val line = breakpoints.firstOrNull { it.id.toString() == addedLogpointBox?.key }?.line
     if (line != null) focus.logpointFocus = LogpointArrows.IntoBox(line, 0)
   }

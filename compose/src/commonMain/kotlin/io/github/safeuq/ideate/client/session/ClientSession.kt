@@ -701,7 +701,11 @@ class ClientSession(
         }
         .filter { (_, strips) -> strips.isNotEmpty() }
         .toMap()
-    mutableState.update { if (it.editorStrips == byPath) it else it.copy(editorStrips = byPath) }
+    val byWindow = windowComposites.mapValues { (_, compositeId) -> editorStrips.of(compositeId) }
+    mutableState.update {
+      if (it.editorStrips == byPath && it.windowStrips == byWindow) it
+      else it.copy(editorStrips = byPath, windowStrips = byWindow)
+    }
   }
 
   /** The untabbed documents with an edit session, by [embeddedEditorKey] of their text control. */
@@ -8010,6 +8014,7 @@ class ClientSession(
     mutableState.update { state ->
       state.copy(windowEditors = state.windowEditors.filterKeys { it in windowComposites })
     }
+    publishEditorStrips()
     val path = after.selectedEditor
     if (path != null) showEditor(path)
     showComposites()

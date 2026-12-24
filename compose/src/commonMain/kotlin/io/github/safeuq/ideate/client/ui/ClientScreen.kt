@@ -131,6 +131,7 @@ import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.searchTabOf
+import io.github.safeuq.ideate.client.session.stripsIn
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -2462,7 +2463,7 @@ private fun EditorWindowView(
       if (selected.path in state.editedWhileDisconnected)
         EditorNotificationPanel(IdeateBundle.message("editor.waiting.for.network"))
       EditorStrips(
-        state.editorStrips[selected.path].orEmpty().filter { it.top },
+        state.stripsIn(window.id, selected.path).filter { it.top },
         state,
         session,
         stripsScroll,
@@ -2573,7 +2574,8 @@ private fun EditorWindowView(
           codeVision = state.codeVision,
           breakpointEditor = state.breakpointEditor.takeIf { isCurrent },
           logpointBoxes = state.logpointBoxes,
-          addedLogpointBox = state.addedLogpointBox.takeIf { isCurrent },
+          addedLogpointBox = state.addedLogpointBox,
+          isCurrentWindow = isCurrent,
           embeddedEditors = state.embeddedEditors,
           embeddedLookup = state.lookup?.takeIf { isCurrent && it.path in state.embeddedEditors },
           openPaths = remember(window.paths) { window.paths.toSet() },
@@ -2601,7 +2603,7 @@ private fun EditorWindowView(
         )
       }
       EditorStrips(
-        state.editorStrips[selected.path].orEmpty().filterNot { it.top },
+        state.stripsIn(window.id, selected.path).filterNot { it.top },
         state,
         session,
         stripsScroll,

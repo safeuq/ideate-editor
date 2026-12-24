@@ -1,15 +1,20 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
+import com.jetbrains.rd.ide.model.TopBottomComponentUpdate
+import com.jetbrains.rd.ide.model.TopBottomComponentUpdateType
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addGutterIcon
+import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
@@ -255,6 +260,53 @@ class EditorSplitsSessionTest {
     session.type('z')
     fakeBackend.settle()
     assertEquals("z$text", textIn(first))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * "Module JDK is not defined" was one panel for both windows: the second one showed a gap, or a
+   * piece of the first one's. Each editor has a panel of its own.
+   */
+  @Test
+  fun eachWindowShowsItsOwnStrip() {
+    openFile()
+    val first = session.state.value.splitters.currentId
+    addStrip(composite, 21)
+    assertEquals(listOf(21), stripsIn(first))
+    splitRight(arrives = false)
+    val second = session.state.value.splitters.currentId
+    assertEquals(listOf(21), stripsIn(first))
+    assertEquals(emptyList(), stripsIn(second))
+    openSecond()
+    fakeBackend.backend { it.setCompositeEditor(composite.copyWithIndex(25), 25) }
+    addStrip(composite.copyWithIndex(25), 22)
+    assertEquals(listOf(21) to listOf(22), stripsIn(first) to stripsIn(second))
+    session.closeEditor(path, second)
+    fakeBackend.settle()
+    assertEquals(listOf(21), stripsIn(first))
+  }
+
+  private fun stripsIn(window: Int) = session.state.value.stripsIn(window, path).map { it.panel.id }
+
+  private fun addStrip(compositeId: RdFileEditorCompositeId, luxId: Int) {
+    fakeBackend.backend { protocol ->
+      protocol.addLuxPanel(luxId).preferredSize.set(LxSize(716, 39))
+      val editor =
+        protocol
+          .solutionFor(project)
+          .fileEditorsModel
+          .backendDeferredComposites[compositeId]!!
+          .model
+          .valueOrNull!!
+          .editors
+          .single()
+      val added = TopBottomComponentUpdateType.ADD
+      editor.model.topBottomComponentsUpdates.set(
+        arrayOf(TopBottomComponentUpdate(added, "strip", BeneluxView(luxId), true)),
+      )
+    }
+    fakeBackend.settle()
   }
 
   private fun visible(): Map<Int, Boolean?> {

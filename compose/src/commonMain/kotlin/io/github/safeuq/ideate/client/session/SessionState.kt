@@ -633,6 +633,8 @@ data class SessionState(
    * JDK is not defined" with "Setup SDK".
    */
   val editorStrips: Map<String, List<EditorStrip>> = emptyMap(),
+  /** The same for a file open in several windows: each editor has panels of its own. */
+  val windowStrips: Map<EditorTab, List<EditorStrip>> = emptyMap(),
   /**
    * Change marks of a diff side whose file has a tab, by side key: the pane draws them over the
    * tab's own highlights.
