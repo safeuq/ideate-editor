@@ -41,6 +41,7 @@ import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import io.github.safeuq.ideate.client.ui.component.RoomLimit
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import java.awt.AWTEvent
 import java.awt.Component
@@ -261,7 +262,10 @@ class WindowPopupHost(
       val anchorInWindow = anchor ?: return@LaunchedEffect
       val size = contentSize ?: return@LaunchedEffect
       if (framed?.staysInPlace() == true) return@LaunchedEffect
-      dialog.bounds = popupBounds(owner, anchorInWindow, size, currentPosition)
+      val bounds = popupBounds(owner, anchorInWindow, size, currentPosition)
+      if (bounds.height * owner.graphicsConfiguration.defaultTransform.scaleX < size.height - 1)
+        framed?.openWith(bounds.size)
+      dialog.bounds = bounds
     }
   }
 }
@@ -298,18 +302,22 @@ internal fun popupBounds(
     (owner as? RootPaneContainer)?.contentPane?.locationOnScreen ?: owner.locationOnScreen
   val shiftX = ((origin.x - area.x) * scale).roundToInt()
   val shiftY = ((origin.y - area.y) * scale).roundToInt()
+  val anchor = anchorInWindow.translate(shiftX, shiftY)
+  val screen = IntSize((area.width * scale).roundToInt(), (area.height * scale).roundToInt())
+  val mostHeight = (position as? RoomLimit)?.mostHeight(anchor, screen) ?: size.height
+  val height = minOf(size.height, mostHeight)
   val placed =
     position.calculatePosition(
-      anchorInWindow.translate(shiftX, shiftY),
-      IntSize((area.width * scale).roundToInt(), (area.height * scale).roundToInt()),
+      anchor,
+      screen,
       LayoutDirection.Ltr,
-      size,
+      IntSize(size.width, height),
     )
   return Rectangle(
     area.x + (placed.x / scale).roundToInt(),
     area.y + (placed.y / scale).roundToInt(),
     ceil(size.width / scale).toInt(),
-    ceil(size.height / scale).toInt(),
+    ceil(height / scale).toInt(),
   )
 }
 

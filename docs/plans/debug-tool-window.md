@@ -768,3 +768,19 @@ Moving a watch up or down leaves the group out: the first watch below it can't g
 
 Ideate keeps stored inline watches as they are (`JetBrainsWorkspace.saveWatches`) and doesn't show them. Steps:
 read and save them, the group and its values, the values behind the lines, then the field in the editor and the links.
+
+## Addendum 2026-12-24 20:10 IST: tabs and size of the value popup (issue 570)
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| Tabs | `VisualizedTextPopupUtil.collectVisualizedTabs`: HTML, XML, JSON, JWT, URL (decoded), Raw. No tab row when only Raw is there | the same (`visualizedTexts`), worked out off the UI thread; Raw shows until then |
+| JSON | Jackson's `DefaultPrettyPrinter`: `"a" : [ 1, 2 ]` | the same text, but a number stays as it was written: `1.50`, not `1.5` |
+| XML | `javax.xml` with indent 4; entities and outside files aren't read | the same |
+| HTML | a Swing `JEditorPane` | the view of Quick Documentation, nothing is loaded (D73) |
+| Chosen tab | kept per set of tabs (`DEBUGGER_VISUALIZED_TEXT_SELECTED_TAB#…`) | the same, in `full-value-popup.json` |
+| Size | `XDebugger.FullValuePopup`: half the frame until changed | the same on the desktop; on Android it can't be changed yet (D73) |
+| Moves | by the tab row (`WindowMoveListener` on the `JBTabbedPane`) | the same; without tabs it doesn't move |
+| Too little room | `ScreenUtil.fitToScreenVertical`: lower, on the side with more room | the same; the stored size stays |
+| Longest text | 20 MB (`FileSizeLimit`); colours up to 100,000 characters | the same |
+
+Colours: `JsonSyntaxHighlighterFactory`'s and `XmlHighlighterColors`' keys, found by a small scanner in `MarkupColours.kt`. Escapes and entities have no colour of their own, and formatted JSON and XML can't be folded.

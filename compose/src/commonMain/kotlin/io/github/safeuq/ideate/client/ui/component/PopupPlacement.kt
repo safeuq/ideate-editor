@@ -63,6 +63,11 @@ class PopupFrame(
   val onResized: (DpSize) -> Unit,
 )
 
+/** A place that leaves only [mostHeight] px for a popup, which gets lower when it is higher. */
+interface RoomLimit {
+  fun mostHeight(anchorBounds: IntRect, windowSize: IntSize): Int
+}
+
 /** Compose's own popup, drawn inside the window. */
 object WindowLayerPopupHost : PopupHost {
   @Composable

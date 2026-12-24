@@ -67,6 +67,11 @@ internal class FramedPopup(
     return IntSize((shown.width * scale).roundToInt(), (shown.height * scale).roundToInt())
   }
 
+  /** The popup opens with less than its size: there is no more room. The stored size stays. */
+  fun openWith(size: Dimension) {
+    draggedSize = size
+  }
+
   /** The popup is placed when it opens and when it is unpinned; a new size leaves it there. */
   fun staysInPlace(): Boolean {
     val before = wasPinned

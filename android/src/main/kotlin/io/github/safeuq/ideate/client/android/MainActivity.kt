@@ -27,6 +27,7 @@ import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
+import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
@@ -129,6 +130,11 @@ class MainActivity : ComponentActivity() {
       val fileStructureText = preferenceText("ideate", "file-structure-popup.json")
       FileStructurePopupState.storage = fileStructureText
       FileStructurePopupState.loadState(fileStructureText.read())
+    }
+    if (FullValuePopupState.storage == null) {
+      val fullValueText = preferenceText("ideate", "full-value-popup.json")
+      FullValuePopupState.storage = fullValueText
+      FullValuePopupState.loadState(fullValueText.read())
     }
     if (SwitcherPopupState.storage == null) {
       val switcherText = preferenceText("ideate", "switcher-popup.json")

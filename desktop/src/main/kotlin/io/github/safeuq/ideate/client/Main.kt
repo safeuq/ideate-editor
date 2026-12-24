@@ -42,6 +42,7 @@ import io.github.safeuq.ideate.client.desktop.screens
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.ConnectionPopupState
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
+import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
@@ -170,6 +171,9 @@ fun main(arguments: Array<String>) {
   val fileStructureText = FileText(dataFolder.resolve("file-structure-popup.json"))
   FileStructurePopupState.storage = fileStructureText
   FileStructurePopupState.loadState(fileStructureText.read())
+  val fullValueText = FileText(dataFolder.resolve("full-value-popup.json"))
+  FullValuePopupState.storage = fullValueText
+  FullValuePopupState.loadState(fullValueText.read())
   val switcherText = FileText(dataFolder.resolve("switcher-popup.json"))
   SwitcherPopupState.storage = switcherText
   SwitcherPopupState.loadState(switcherText.read())

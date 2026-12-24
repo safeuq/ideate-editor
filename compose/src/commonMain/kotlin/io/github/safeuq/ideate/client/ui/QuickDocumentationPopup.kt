@@ -206,6 +206,17 @@ private fun PageView(
   }
 }
 
+/** [html] of a debugged program in the page's look: nothing is loaded or run (D73). */
+@Composable
+internal fun HtmlPage(html: String, scheme: EditorScheme?) {
+  val blocks =
+    remember(html) { documentationBlocks(html, IdeateBundle.message("documentation.picture")) }
+  val look = documentationText(scheme) {}
+  SelectionContainer {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { Blocks(blocks, look) }
+  }
+}
+
 private fun message(text: String) = listOf(DocBlock.Text(listOf(DocRun(text)), TextKind.PARAGRAPH))
 
 /** `getPackedSize`: wide enough for the signature and the code blocks, 900 at most. */
