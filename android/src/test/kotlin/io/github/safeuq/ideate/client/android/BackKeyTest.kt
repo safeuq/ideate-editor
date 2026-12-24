@@ -14,8 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -50,8 +52,7 @@ class BackKeyTest {
       }
       LaunchedEffect(Unit) { requester.requestFocus() }
     }
-    shadowOf(Looper.getMainLooper()).idle()
-    assertTrue(focused)
+    idleUntil { focused }
     for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
       activity.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK))
       shadowOf(Looper.getMainLooper()).idle()
@@ -59,4 +60,15 @@ class BackKeyTest {
     assertEquals(1, backs)
     assertTrue(focused)
   }
+}
+
+/** One `idle()` isn't always enough for Compose to hand out the focus. */
+internal fun idleUntil(condition: () -> Boolean) {
+  val looper = shadowOf(Looper.getMainLooper())
+  repeat(200) {
+    looper.idleFor(16, TimeUnit.MILLISECONDS)
+    if (condition()) return
+    Thread.sleep(5)
+  }
+  fail("not true after a while")
 }

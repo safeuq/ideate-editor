@@ -246,7 +246,8 @@ internal fun IdeateWindow(
 
 /**
  * The Back key goes to the activity's back handlers. Compose uses it to leave a focused text field
- * (`getFocusDirection`): the user then pressed Back once more for nothing visible.
+ * (`getFocusDirection`): the user then pressed Back once more for nothing visible. An Escape no
+ * view took ends here for the same reason: the editor keeps the focus, as in IntelliJ.
  */
 @Composable
 internal fun Modifier.backKeyToActivity(): Modifier {
@@ -254,7 +255,8 @@ internal fun Modifier.backKeyToActivity(): Modifier {
   val view = LocalView.current
   // As `Activity.dispatchKeyEvent` does for a key no view took.
   return onKeyEvent {
-    it.key == Key.Back && it.nativeKeyEvent.dispatch(activity, view.keyDispatcherState, activity)
+    it.key == Key.Escape ||
+      it.key == Key.Back && it.nativeKeyEvent.dispatch(activity, view.keyDispatcherState, activity)
   }
 }
 

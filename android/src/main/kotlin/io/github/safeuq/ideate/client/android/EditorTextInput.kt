@@ -1,15 +1,20 @@
 package io.github.safeuq.ideate.client.android
 
 import android.text.InputType
+import android.view.KeyEvent as AndroidKeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.SoftKeyboardInterceptionModifierNode
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -26,6 +31,8 @@ import androidx.compose.ui.unit.IntSize
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
 import io.github.safeuq.ideate.client.ui.KeyboardText
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -37,6 +44,8 @@ import kotlinx.coroutines.launch
  */
 fun editorTextInput(target: EditorTextTarget): Modifier =
   Modifier.then(EditorTextInputElement(target))
+
+private const val MOVED_WAIT_MS = 200L
 
 private class EditorTextInputElement(private val target: EditorTextTarget) :
   ModifierNodeElement<EditorTextInputNode>() {
@@ -57,9 +66,20 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
   FocusEventModifierNode,
   PlatformTextInputModifierNode,
   PointerInputModifierNode,
+  SoftKeyboardInterceptionModifierNode,
   CompositionLocalConsumerModifierNode {
   private var session: Job? = null
   private var pressedAt: Offset? = null
+  private var connection: EditorInputConnection? = null
+
+  /** The caret left the word the keyboard still composes (a tap, a key, Undo): it starts anew. */
+  private suspend fun restartWhenMoved() {
+    snapshotFlow { target.textBeforeCaret(KeyboardText.RESUME_LOOK_BACK) }
+      .collectLatest {
+        delay(MOVED_WAIT_MS) // a typed letter shows in the text a moment after the keyboard's call
+        connection?.takeIf { it.isMoved }?.restartInput()
+      }
+  }
 
   override fun onFocusEvent(focusState: FocusState) {
     if (focusState.isFocused == (session != null)) return
@@ -92,12 +112,28 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
     }
   }
 
+  override fun onPreInterceptKeyBeforeSoftKeyboard(event: KeyEvent) = false
+
+  /**
+   * A hardware shortcut goes to the window's views without the keyboard app, which gets every key
+   * first and may keep it: Gboard takes Ctrl+Z for its own undo and writes its older idea of the
+   * text into the file (issue 783). Asked on the way up, after the gesture keys saw it.
+   */
+  override fun onInterceptKeyBeforeSoftKeyboard(event: KeyEvent): Boolean {
+    val key = event.nativeKeyEvent
+    if (!isShortcut(key.keyCode, key.metaState, key.unicodeChar)) return false
+    // The whole window, so that a key no view takes still reaches the activity.
+    currentValueOf(LocalView).rootView.dispatchKeyEvent(key)
+    return true
+  }
+
   override fun onCancelPointerInput() {
     pressedAt = null
   }
 
   private fun startSession() {
     session = coroutineScope.launch {
+      launch { restartWhenMoved() }
       establishTextInputSession {
         val inputView = view
         startInputMethod(
@@ -109,7 +145,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
                   InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
               outAttributes.imeOptions =
                 EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-              return EditorInputConnection(inputView) { target }
+              return EditorInputConnection(inputView) { target }.also { connection = it }
             }
           },
         )
@@ -119,19 +155,64 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
 }
 
 /**
+ * True for a key with Ctrl, Alt or Meta that types nothing. The keyboard app keeps getting AltGr
+ * and dead keys ([character] is what the key types, 0 for nothing), the modifiers themselves, and
+ * Space, with which keyboards change their language (Ctrl+Space in Gboard).
+ */
+internal fun isShortcut(keyCode: Int, metaState: Int, character: Int): Boolean =
+  when {
+    AndroidKeyEvent.isModifierKey(keyCode) || keyCode == AndroidKeyEvent.KEYCODE_SPACE -> false
+    metaState and AndroidKeyEvent.META_ALT_RIGHT_ON != 0 -> false
+    metaState and (AndroidKeyEvent.META_CTRL_ON or AndroidKeyEvent.META_META_ON) != 0 -> true
+    else -> metaState and AndroidKeyEvent.META_ALT_ON != 0 && character == 0
+  }
+
+/**
  * The keyboard's calls, mapped onto the editor. `fullEditor = false`: the base class keeps no copy
  * of the text; the text around the caret comes from the editor's document.
+ *
+ * The keyboard isn't told where the caret is, so a place it names ([setSelection],
+ * [setComposingRegion]) is one from its own, maybe old, copy of the text. From then on this
+ * connection writes nothing, and [restartInput] gives the keyboard a new one with the text as it is
+ * now.
  */
-private class EditorInputConnection(view: View, private val target: () -> EditorTextTarget) :
-  BaseInputConnection(view, false) {
+internal class EditorInputConnection(
+  private val view: View,
+  private val target: () -> EditorTextTarget,
+) : BaseInputConnection(view, false) {
   private val keyboardText = KeyboardText(target)
+  private var isOld = false
+
+  val isMoved
+    get() = keyboardText.isMoved
+
+  fun restartInput() {
+    if (isOld) return
+    isOld = true
+    // Posted: not from inside one of the keyboard's calls.
+    view.post {
+      view.context.getSystemService(InputMethodManager::class.java)?.restartInput(view)
+    }
+  }
+
+  override fun setSelection(start: Int, end: Int): Boolean {
+    restartInput()
+    return true
+  }
+
+  override fun setComposingRegion(start: Int, end: Int): Boolean {
+    restartInput()
+    return true
+  }
 
   override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+    if (isOld) return false
     keyboardText.commit(text.toString())
     return true
   }
 
   override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+    if (isOld) return false
     keyboardText.setComposing(text.toString())
     return true
   }
@@ -142,6 +223,7 @@ private class EditorInputConnection(view: View, private val target: () -> Editor
   }
 
   override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+    if (isOld) return false
     repeat(beforeLength) { target().backspace() }
     repeat(afterLength) { target().delete() }
     return true

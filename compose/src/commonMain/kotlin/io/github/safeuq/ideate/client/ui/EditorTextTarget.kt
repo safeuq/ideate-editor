@@ -63,6 +63,14 @@ interface EditorTextTarget {
 class KeyboardText(private val target: () -> EditorTextTarget) {
   private var composing = ""
 
+  /** The text before the caret isn't the word being composed any more; a shell's is never known. */
+  val isMoved: Boolean
+    get() {
+      if (composing.isEmpty()) return false
+      val before = target().textBeforeCaret(RESUME_LOOK_BACK)
+      return before.isNotEmpty() && !before.endsWith(composing.takeLast(RESUME_LOOK_BACK))
+    }
+
   fun commit(text: String) {
     if (composing.isNotEmpty()) {
       replaceComposing(text)
@@ -100,7 +108,7 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
     return if (word.isNotEmpty() && text.startsWith(word)) word else ""
   }
 
-  private companion object {
+  companion object {
     /** Longer words aren't resumed; the keyboard's own look back is shorter. */
     const val RESUME_LOOK_BACK = 64
   }

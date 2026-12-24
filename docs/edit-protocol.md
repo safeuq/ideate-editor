@@ -436,3 +436,37 @@ Not done:
 
 Tests: `EditRetryTest`. A small model of the backend builds answers with the backend's version rules (a caret snapshot before and after each change, one editor step per caret item).
 
+## 13. Android: shortcuts and the keyboard app (2026-12-25 00:53 IST, issue 783)
+
+Android gives every key of a hardware keyboard to the keyboard app first. Seen on a Samsung tablet with Gboard,
+from a log of the `InputConnection` calls (names, places and lengths only):
+
+| Key | What Gboard did |
+|---|---|
+| Ctrl+Z after typing `na` | kept the key. `setSelection(249, 249)`, `setSelection(247, 249)`, `commitText("")` |
+| Ctrl+Z again | kept the key. `setSelection(247, 247)`, `commitText` of two letters from an older caret place: Ideate wrote them at the caret, and the file was damaged |
+| Ctrl+Space | kept the key: changes the keyboard's language |
+| Ctrl+Shift+Z, Ctrl+P, Ctrl+A, Ctrl+C, Ctrl+B, Ctrl+Home, Alt+Enter | gave the key back, the editor got it |
+| AltGr+E | composed the character and wrote it |
+
+Two rules in `EditorTextInput.kt`:
+- A key with Ctrl, Alt or Meta that types nothing goes to the window's views before the keyboard app
+  (`onInterceptKeyBeforeSoftKeyboard`, Android's `View.onKeyPreIme`). AltGr, dead keys, the modifiers themselves
+  and Space stay with the keyboard app.
+- Ideate doesn't tell the keyboard where the caret is, so a `setSelection` or `setComposingRegion` names a place in
+  the keyboard's own copy of the text. After one, that connection writes nothing more, and `restartInput` makes the
+  keyboard ask for the text again. The same restart follows when the caret has left the word being composed (Undo,
+  an edit of the backend, another place in the file).
+
+With the fix, on the same tablet: Ctrl+Z undid `na`, the second one changed nothing in the wrong place, and
+Ctrl+Shift+Z brought `na` back. The second rule is covered by tests only: Gboard sent no `setSelection` once it no
+longer got Ctrl+Z.
+
+Not a fault, but it looks like one: `adb shell input keycombination` releases Ctrl with Ctrl still in the key's
+state, and Gboard then sends its own Delete as Ctrl+Delete, which removes a word. Builds before the fix do the same.
+One `input keyevent 113` clears it.
+
+An Escape no view took made Compose leave the editor, and its shortcuts were "disabled here" until a tap (issue
+784). It now ends at the window's root, beside the Back key's rule (`backKeyToActivity`).
+
+Tests: `ShortcutsBeforeKeyboardTest`.
