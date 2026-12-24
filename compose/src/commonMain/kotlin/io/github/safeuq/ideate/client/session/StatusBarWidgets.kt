@@ -5,6 +5,7 @@ import com.jetbrains.ide.model.uiautomation.BeControlContainer
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeTextPanel
+import com.jetbrains.ide.model.uiautomation.ControlVisibility
 import com.jetbrains.rd.ide.model.ComponentRect
 import com.jetbrains.rd.ide.model.CustomWidgetModel
 import com.jetbrains.rd.ide.model.IconModel
@@ -119,6 +120,9 @@ internal class StatusBarWidgets(
       val texts = mutableListOf<String>()
       var icon: String? = null
       fun walk(control: BeControl) {
+        // `EditorBasedStatusBarPopup` hides a widget without clearing its text.
+        if ((control.visible.valueOrNull ?: ControlVisibility.Visible) != ControlVisibility.Visible)
+          return
         when (control) {
           is BeTextPanel -> {
             control.text.value?.takeIf { it.isNotBlank() }?.let(texts::add)
@@ -137,6 +141,7 @@ internal class StatusBarWidgets(
       }
     }
     fun watch(control: BeControl) {
+      control.visible.advise(lifetime) { read() }
       when (control) {
         is BeTextPanel -> {
           control.text.advise(lifetime) { read() }
