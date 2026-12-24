@@ -281,6 +281,20 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  // For daily use: the debug build, but not debuggable. Android compiles it better, so a typed
+  // letter takes 25 to 47 % less time (issue 710). It installs over the debug build and keeps its
+  // data.
+  // `run-as`, method samples, heap dumps and the emulator tests need the debug build.
+  buildTypes {
+    create("daily") {
+      initWith(getByName("debug"))
+      isDebuggable = false
+      matchingFallbacks += "debug"
+    }
+  }
+  // The debug build has no lint check either.
+  lint.checkReleaseBuilds = false
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
