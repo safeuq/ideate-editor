@@ -2609,7 +2609,12 @@ class ClientSession(
    * shortcut: a write that fails later than that counts as done, nothing tells the client of it;
    * worth more only if a disk that slow turns up.
    */
-  internal suspend fun awaitSaved(path: String, base: String, result: String): PutBack {
+  internal suspend fun awaitSaved(
+    path: String,
+    base: String,
+    result: String,
+    savedHash: String?,
+  ): PutBack {
     // Each save with the text it wrote, if that version is known here. The first is no save at all.
     val saves = Channel<Pair<DocumentSaved?, String?>>(Channel.UNLIMITED)
     saves.trySend(null to null)
@@ -2642,7 +2647,7 @@ class ClientSession(
             }
           }
           val (file, saved, inEditor) = read.await() ?: continue
-          if (file.text == saved || hasEdits(file.text, base, result)) {
+          if (file.text == saved || hasEdits(file.text, base, result, savedHash)) {
             if (wasThere) return PutBack.Already
             wasThere = true
             checksLeft = 1

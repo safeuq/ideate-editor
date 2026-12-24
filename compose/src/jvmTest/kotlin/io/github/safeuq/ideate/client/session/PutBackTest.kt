@@ -142,8 +142,12 @@ class PutBackTest {
    * Only this file is saved, and the wait ends once the edits are on disk, whatever the user typed
    * since. The backend's word that it saved is not enough: it comes before the write.
    */
-  @Test
-  fun waitsUntilTheTextIsOnDisk() {
+  @Test fun waitsUntilTheTextIsOnDisk() = waitsUntilTheTextIsOnDisk(sha256("a"))
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/744 */
+  @Test fun waitsForATextThatWasNeverSavedToo() = waitsUntilTheTextIsOnDisk(null)
+
+  private fun waitsUntilTheTextIsOnDisk(savedHash: String?) {
     val session = session("a")
     val calls = CopyOnWriteArrayList<RdCallActionRequest>()
     val others = CopyOnWriteArrayList<Any>()
@@ -158,7 +162,7 @@ class PutBackTest {
     open("a b")
     session.type('c')
     runBlocking {
-      val waiting = async(Dispatchers.Default) { session.awaitSaved(path, "a", "a b") }
+      val waiting = async(Dispatchers.Default) { session.awaitSaved(path, "a", "a b", savedHash) }
       val deadline = System.nanoTime() + 10_000_000_000
       while (calls.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
       assertEquals(listOf("SaveDocument"), calls.map { it.actionId })
@@ -182,7 +186,7 @@ class PutBackTest {
     val session = session("a")
     open("x")
     runBlocking {
-      val waiting = async(Dispatchers.Default) { session.awaitSaved(path, "a", "a b") }
+      val waiting = async(Dispatchers.Default) { session.awaitSaved(path, "a", "a b", sha256("a")) }
       Thread.sleep(300)
       assertTrue(waiting.isActive)
       onDisk = "x"
@@ -202,7 +206,7 @@ class PutBackTest {
     val session = session("a")
     open("a")
     fun awaitSaved() = runBlocking {
-      withTimeout(10_000) { session.awaitSaved(path, "a", "a b") }
+      withTimeout(10_000) { session.awaitSaved(path, "a", "a b", sha256("a")) }
     }
     assertEquals(PutBack.Refused, awaitSaved())
   }
@@ -212,7 +216,7 @@ class PutBackTest {
   fun aSavedFileIsNotWaitedFor() {
     val session = session("a b")
     val outcome = runBlocking {
-      withTimeout(10_000) { session.awaitSaved(path, "a", "a b") }
+      withTimeout(10_000) { session.awaitSaved(path, "a", "a b", sha256("a")) }
     }
     assertEquals(PutBack.Already, outcome)
   }
@@ -230,7 +234,7 @@ class PutBackTest {
     onDisk = "a b"
     onDiskAfterRead = "a"
     val outcome = runBlocking {
-      withTimeout(10_000) { session.awaitSaved(path, "a", "a b") }
+      withTimeout(10_000) { session.awaitSaved(path, "a", "a b", sha256("a")) }
     }
     assertEquals(PutBack.Refused, outcome)
   }
@@ -251,5 +255,28 @@ class PutBackTest {
     }
     assertEquals(PutBack.Already, outcome)
     assertEquals(emptyList(), session.state.value.editors)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/744
+   *
+   * `X` was confirmed but never on disk, so its absence there is no deletion: the kept copy went
+   * although nothing had been written.
+   */
+  @Test
+  fun aConfirmedLineThatWasNeverSavedIsWaitedFor() {
+    val session = session("1")
+    open("X\n1")
+    runBlocking {
+      val waiting =
+        async(Dispatchers.Default) {
+          session.awaitSaved(path, "X\n1\nfoo", "X\n1", sha256("1"))
+        }
+      Thread.sleep(1_000)
+      assertTrue(waiting.isActive)
+      onDisk = "X\n1"
+      session.saved("X\n1")
+      assertEquals(PutBack.Already, withTimeout(10_000) { waiting.await() })
+    }
   }
 }

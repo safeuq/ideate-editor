@@ -224,3 +224,19 @@ The backend removing trailing spaces is only tested, not seen live: it leaves th
 | over a join link | the message with Restore, as for every kept text there (D68): Ideate can't know that it is the same machine |
 
 **Checked live over SSH:** a read-only file that had the kept text and a change in another line. No message, no balloon; the copy was gone 11 s after the project opened.
+
+## Addendum (2026-12-24, 20:10 IST): a confirmed line that was never saved (issue 744)
+
+`awaitSaved` compared the file on disk with the kept edits by merging them, also when the text they
+were typed on was never on disk itself. A confirmed line that was never saved then looked like
+someone's deletion, and the kept copy went while nothing had been written:
+
+| | Text |
+|---|---|
+| On disk | `1` |
+| Confirmed, never saved | `X`, `1`, `foo` |
+| Kept (`foo` deleted, not confirmed) | `X`, `1` |
+
+It now has `putBack`'s condition (`restoredEdits`): it merges only when that text was on disk. Else
+the whole text counts, or the text of a save the backend told of. Found by reading and shown with a
+test, not seen in the running app.

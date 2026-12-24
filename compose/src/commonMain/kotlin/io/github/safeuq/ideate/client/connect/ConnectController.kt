@@ -768,7 +768,7 @@ class ConnectController(
 
   /** [ClientSession.awaitSaved]; a test passes its own. */
   internal var awaitSaved: suspend (ClientSession, KeptEdit) -> PutBack = { shownSession, edit ->
-    shownSession.awaitSaved(edit.path, edit.base, edit.result)
+    shownSession.awaitSaved(edit.path, edit.base, edit.result, edit.savedHash)
   }
 
   /** Asks about [edit] again if the backend couldn't save it and dropped it from its document. */

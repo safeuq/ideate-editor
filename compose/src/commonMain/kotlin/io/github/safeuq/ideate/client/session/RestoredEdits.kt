@@ -81,9 +81,9 @@ private fun isSaved(now: String, text: String): Boolean {
     }
 }
 
-/** Whether [now] has the edits that made [result] of [base], whatever else changed. */
-internal fun hasEdits(now: String, base: String, result: String): Boolean =
-  isSaved(now, result) || mergedEdits(now, base, result) == Restored.Already
+/** Whether [now], read from the disk, has the edits ([restoredEdits]), whatever else changed. */
+internal fun hasEdits(now: String, base: String, result: String, savedHash: String?): Boolean =
+  isSaved(now, result) || restoredEdits(now, base, result, savedHash) == Restored.Already
 
 /** What of [result]'s changes to [base] is missing in [now], by whole lines (`ByLineRt.merge`). */
 internal fun mergedEdits(now: String, base: String, result: String): Restored {
