@@ -74,6 +74,12 @@ val LocalDialog =
  */
 val LocalWindowBounds = staticCompositionLocalOf<WindowBoundsStore?> { null }
 
+/**
+ * Whether the soft keyboard is open, where the platform knows: a floating one may take no room from
+ * the window. Null: it is open when it takes room.
+ */
+val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
+
 val LocalEditorTextInput = staticCompositionLocalOf<(EditorTextTarget) -> Modifier> { { Modifier } }
 
 /**

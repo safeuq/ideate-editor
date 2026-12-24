@@ -459,9 +459,10 @@ internal class SoftKeyboard(
   private val insets: WindowInsets,
   private val density: Density,
   private val controller: SoftwareKeyboardController?,
+  private val platformIsOpen: (() -> Boolean)?,
 ) {
   val isOpen
-    get() = insets.getBottom(density) > 0
+    get() = platformIsOpen?.invoke() ?: (insets.getBottom(density) > 0)
 
   /**
    * Asks for the focus. A view that takes text opens the keyboard with it: one that [wasOpen] false
@@ -481,7 +482,10 @@ internal fun rememberSoftKeyboard(): SoftKeyboard {
   val insets = WindowInsets.ime
   val density = LocalDensity.current
   val controller = LocalSoftwareKeyboardController.current
-  return remember(insets, density, controller) { SoftKeyboard(insets, density, controller) }
+  val platformIsOpen = LocalSoftKeyboardOpen.current
+  return remember(insets, density, controller, platformIsOpen) {
+    SoftKeyboard(insets, density, controller, platformIsOpen)
+  }
 }
 
 /**

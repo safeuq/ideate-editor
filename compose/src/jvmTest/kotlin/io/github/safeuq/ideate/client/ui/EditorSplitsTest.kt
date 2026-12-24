@@ -104,6 +104,8 @@ class EditorSplitsTest {
 
   /** How often the soft keyboard was told to close. */
   private var keyboardHides = 0
+  /** The soft keyboard floats: it is open and takes no room. */
+  private var floatingKeyboard = false
   private val softwareKeyboard =
     object : SoftwareKeyboardController {
       override fun show() = Unit
@@ -144,6 +146,7 @@ class EditorSplitsTest {
           LocalClientFonts provides testFonts,
           LocalPlatformWindowInsets provides insets,
           LocalSoftwareKeyboardController provides softwareKeyboard,
+          LocalSoftKeyboardOpen provides { floatingKeyboard || keyboard > 0 },
         ) {
           val state =
             session.state
@@ -592,5 +595,26 @@ class EditorSplitsTest {
     assertEquals(1, keyboardHides, "it was closed")
     type(Key.X)
     assertTrue('x' in textOf(two), "a real keyboard types on")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/815
+   *
+   * A floating keyboard over a free window takes no room from it: it counted as closed and was told
+   * to close.
+   */
+  @Test
+  fun aFloatingKeyboardStaysOpenInAnotherLayout() = screen {
+    clickEditor(0.8f)
+    floatingKeyboard = true
+    resize(upright)
+    session.selectEditor(one)
+    settle()
+    assertEquals(0, keyboardHides, "it was open")
+    type(Key.X)
+    assertTrue('x' in textOf(one))
+    floatingKeyboard = false
+    resize(DpSize(1200.dp, 700.dp))
+    assertEquals(1, keyboardHides, "it was closed")
   }
 }

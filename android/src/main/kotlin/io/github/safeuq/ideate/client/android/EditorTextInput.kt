@@ -47,6 +47,10 @@ import kotlinx.coroutines.launch
 fun editorTextInput(target: EditorTextTarget): Modifier =
   Modifier.then(EditorTextInputElement(target))
 
+/** Also true for a floating keyboard that takes no room from the window. */
+internal fun View.isSoftKeyboardOpen() =
+  rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+
 private const val MOVED_WAIT_MS = 200L
 
 /** Longer than Gboard needs for a letter on a tablet (up to 0.3 s, issue 795). */
@@ -112,9 +116,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
         pressedAt = null
         val tapped =
           (change.position - start).getDistance() < currentValueOf(LocalViewConfiguration).touchSlop
-        val keyboardShown =
-          currentValueOf(LocalView).rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
-        if (tapped && !keyboardShown) {
+        if (tapped && !currentValueOf(LocalView).isSoftKeyboardOpen()) {
           session?.cancel()
           startSession()
         }

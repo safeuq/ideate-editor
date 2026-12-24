@@ -43,6 +43,7 @@ import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.LocalPictureDecoder
+import io.github.safeuq.ideate.client.ui.LocalSoftKeyboardOpen
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
 import io.github.safeuq.ideate.client.ui.PaneWeights
 import io.github.safeuq.ideate.client.ui.component.LocalResizePointers
@@ -250,12 +251,14 @@ internal fun IdeateWindow(
     activity?.transparentCaptionBar(now.top)
   }
   val zoom = IdeScale.factor
+  val view = LocalView.current
   ZoomedWindow {
     CompositionLocalProvider(
       LocalClientFonts provides fonts,
       LocalIcons provides remember(icons, zoom) { icons.zoomed(zoom) },
       LocalPictureDecoder provides AndroidPictureDecoder,
       LocalEditorTextInput provides ::editorTextInput,
+      LocalSoftKeyboardOpen provides remember(view) { { view.isSoftKeyboardOpen() } },
       LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
       LocalDialog provides
         { onDismiss, properties, content ->
