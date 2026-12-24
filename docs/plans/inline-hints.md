@@ -115,3 +115,24 @@ Still open in issue 612:
 - Left out: the "more" entry (off by default in IntelliJ, `editor.codeVision.more.inlay`), selecting the provider's row on the settings page, the mouse position in `provider.clicked` (`ClickPosition`, sent as null).
 
 Still open in issue 612: icons in hints, the arrow keys stepping over a hint, hints shown only while Ctrl is held.
+
+## Addendum 2026-12-24 13:20 IST: the caret beside a hint, and where a click's list opens (issue 612, step 3)
+
+In IntelliJ every inline hint is one visual column, so an offset with one hint has two places for the caret. IntelliJ's code: `CaretImpl.moveCaretRelatively` (Left, Right), `EditorCoordinateMapper.xyToVisualPosition` (click, Up, Down), `EditorUtil.inlayAwareOffsetToVisualPosition` (a caret set by its offset). In Ideate: `CaretMove.hintsPassed` is how many of the hints at its offset the caret stands behind, `KeptColumns` keeps it per caret, `RowHints` knows the places.
+
+| In `of(e1: 1)`, `e1:` being the hint | The caret |
+|---|---|
+| Right from behind `of` | `of(`, before the hint |
+| Right again | behind the hint; the offset, 10:23, stays |
+| Left from behind `1` | behind the hint, then before it |
+| Shift+Right, Shift+Left | one character, the hint with it |
+| click, Up, Down | the hint's left half: before it, its right half: behind it |
+| End | behind the last hint of the row, e.g. behind `Stream<List<...>>` |
+
+- Every caret moves by this rule. Hints behind the line's end (`atLineEnd`) have no place of their own.
+- A step over a hint starts the caret's blink anew, though the offset stays.
+- Not yet: text typed before a hint should push it to the right, and text typed behind it should leave it (`InlayModelImpl.beforeDocumentChange`). Until then only the hint's own side counts.
+
+The list of "2 usages" opens at the click, not at the caret. The click sends `ClickPosition(x, y, text control)`, in dp of the editor's content; the backend sends the same point back in `RdShowUsagesSession.popupWindowContext` (`RdEditorScreenPositionPopupWindowContext`), and `FrontendShowUsagesManager.getPopupLocation` opens the list there. Without a point it opens at the caret, as for Cmd+B. This replaces "sent as null" in the addendum above. The keys stay with the editor after a click, so Up, Down, Enter and Escape work in the list. The author entry opens no popup: it turns "Annotate with Git Blame" on.
+
+Still open in issue 612: icons in hints, typing beside a hint, hints shown only while Ctrl is held.

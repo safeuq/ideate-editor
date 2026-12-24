@@ -32,6 +32,7 @@ import com.jetbrains.ide.model.highlighterRegistration.HighlightSeverityModel
 import com.jetbrains.ide.model.popups.RdPopupMenuItemKind
 import com.jetbrains.ide.model.popups.RdPopupMenuModelBase
 import com.jetbrains.ide.model.popups.RdPopupMenuSessionParameters
+import com.jetbrains.ide.model.popups.RdScreenPositionPopupWindowContext
 import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BePoint
@@ -53,6 +54,7 @@ import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BorderType
 import com.jetbrains.rd.ide.model.BrowseMode
 import com.jetbrains.rd.ide.model.ClickInfo
+import com.jetbrains.rd.ide.model.ClickPosition
 import com.jetbrains.rd.ide.model.ClipboardContent
 import com.jetbrains.rd.ide.model.ClipboardModel
 import com.jetbrains.rd.ide.model.CodeFoldingEventsModel
@@ -4586,7 +4588,12 @@ class ClientSession(
         provider.extraActionClicked.fire(
           CodeVisionExtraActionClickedArguments(documentId, range, actionId),
         )
-      else -> provider.clicked.fire(CodeVisionProviderClickedArguments(documentId, range, null))
+      else -> {
+        // Comes back as the place of the popup the click opens, e.g. RdShowUsagesSession's.
+        val position =
+          editSessions[documentId]?.let { ClickPosition(point.x, point.y, it.editorId) }
+        provider.clicked.fire(CodeVisionProviderClickedArguments(documentId, range, position))
+      }
     }
   }
 
@@ -5732,6 +5739,9 @@ class ClientSession(
                 rows.toList(),
                 complete,
                 it.usages?.selected ?: 0,
+                (session.popupWindowContext as? RdScreenPositionPopupWindowContext)?.let { at ->
+                  IntOffset(at.x, at.y)
+                },
               ),
           )
         }

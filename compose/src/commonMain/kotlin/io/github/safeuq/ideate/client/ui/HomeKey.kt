@@ -14,28 +14,35 @@ import kotlin.math.roundToInt
  * Where a move takes one caret. [keptX] is the x the next Up or Down aims at when the row reached
  * is too short for it (px, see [RowGeometry]); null for the place the caret then stands at. With
  * [beforeWrap] the caret stands at the end of the row that a soft wrap at [offset] ends, else at
- * the start of the next one.
+ * the start of the next one. [hintsPassed]: how many of the inline hints at [offset] it stands
+ * behind; null for the place its offset alone gives.
  */
 internal data class CaretMove(
   val offset: Int,
   val keptX: Float? = null,
   val beforeWrap: Boolean = false,
+  val hintsPassed: Int? = null,
 )
 
 /**
  * Where the columns of a visual row stand: px from the text area's left edge, with the row's hints
  * and the indent of a row after a soft wrap (`EditorCoordinateMapper.visualPositionToXY` and
- * `xyToVisualPosition`). Without arguments every column is 1 px wide.
+ * `xyToVisualPosition`). Without arguments every column is 1 px wide and there are no hints.
  */
 internal class RowGeometry(
-  val caretX: (row: Int, column: Int) -> Float = { _, column -> column.toFloat() },
+  val caretX: (row: Int, column: Int, hintsPassed: Int?) -> Float = { _, column, _ ->
+    column.toFloat()
+  },
   val columnAt: (row: Int, x: Float) -> Int = { _, x -> x.roundToInt() },
+  /** [CaretMove.hintsPassed] of a caret put at an x of a row, in its column. */
+  val hintsPassed: (row: Int, column: Int, x: Float) -> Int? = { _, _, _ -> null },
 )
 
 /**
- * The x each caret keeps while it goes up and down (`CaretImpl.myDesiredX`), and which carets stand
- * before a soft wrap. Both hold only as long as the caret stands where that move left it: typing, a
- * click or the backend sets `myDesiredX` back to -1.
+ * The x each caret keeps while it goes up and down (`CaretImpl.myDesiredX`), which carets stand
+ * before a soft wrap, and on which side of the inline hints at its offset each one stands
+ * (`CaretImpl.myVisualColumnAdjustment`). All hold only as long as the caret stands where that move
+ * left it: typing, a click or the backend sets `myDesiredX` back to -1.
  */
 internal class KeptColumns {
   private val xs = mutableMapOf<RdCaretId, Pair<Int, Float>>()
@@ -43,32 +50,45 @@ internal class KeptColumns {
   private val beforeWrap = mutableStateMapOf<RdCaretId, Int>()
 
   /**
-   * The wrap that a caret was just added before, and the newest caret until then: the session gives
-   * the new one its id, a higher number.
+   * [CaretMove.hintsPassed] by offset, for the place of each caret and the one before it: that is
+   * drawn until the session has the new one.
    */
-  private var added by mutableStateOf<Pair<Int, Long>?>(null)
+  private val hintsPassed = mutableStateMapOf<RdCaretId, Map<Int, Int>>()
 
-  /** Changes with every caret that comes to stand before a wrap or leaves it. */
-  val wraps: Any
-    get() = beforeWrap.toMap() to added
+  /**
+   * Where a caret was just added, and the newest caret until then: the session gives the new one
+   * its id, a higher number.
+   */
+  private var added by mutableStateOf<Pair<CaretMove, Long>?>(null)
 
-  fun isBeforeWrap(caret: EditorCaret) = beforeWrap[caret.id] == caret.offset || isJustAdded(caret)
+  /** Changes with every caret that changes its side of a wrap or a hint. */
+  val sides: Any
+    get() = Triple(beforeWrap.toMap(), hintsPassed.toMap(), added)
 
-  private fun isJustAdded(caret: EditorCaret) =
-    added?.let { (offset, newest) -> caret.offset == offset && caret.id.number > newest } == true
+  fun isBeforeWrap(caret: EditorCaret) =
+    beforeWrap[caret.id] == caret.offset || justAdded(caret)?.beforeWrap == true
+
+  /** [CaretMove.hintsPassed] of [caret]. */
+  fun hintsPassed(caret: EditorCaret): Int? =
+    hintsPassed[caret.id]?.get(caret.offset) ?: justAdded(caret)?.hintsPassed
+
+  /** The place [caret] was just added at; null for every other caret. */
+  private fun justAdded(caret: EditorCaret) = added?.let { (move, newest) ->
+    move.takeIf { caret.offset == it.offset && caret.id.number > newest }
+  }
 
   /**
    * A caret is being added to [carets] where [move] says: `CaretModel.addCaret` takes the visual
-   * position clicked, which tells the two rows apart.
+   * position clicked, which tells the sides apart.
    */
   fun adding(move: CaretMove, carets: List<EditorCaret>) {
     settle(carets)
-    added = if (move.beforeWrap) move.offset to carets.maxOf { it.id.number } else null
+    added = move to carets.maxOf { it.id.number }
   }
 
   /** Keeps the place of the caret just added by its id, now that it is one of [carets]. */
   fun settle(carets: List<EditorCaret>) {
-    carets.find(::isJustAdded)?.let { beforeWrap[it.id] = it.offset }
+    for (caret in carets) justAdded(caret)?.let { moved(caret.id, caret.offset, it) }
     added = null
   }
 
@@ -78,7 +98,9 @@ internal class KeptColumns {
   /** The x [caret] aims at. */
   fun of(caret: EditorCaret, visual: VisualLines, geometry: RowGeometry): Float =
     xs[caret.id]?.takeIf { it.first == caret.offset }?.second
-      ?: rowOf(caret, visual).let { geometry.caretX(it, visual.columnOf(it, caret.offset)) }
+      ?: rowOf(caret, visual).let {
+        geometry.caretX(it, visual.columnOf(it, caret.offset), hintsPassed(caret))
+      }
 
   /** The caret [id] goes to [offset], as [move] says. */
   fun moved(id: RdCaretId, offset: Int, move: CaretMove) {
@@ -86,6 +108,9 @@ internal class KeptColumns {
     // A caret that leaves the wrap keeps its entry: the old place is drawn until the session has
     // the new one.
     if (move.beforeWrap) beforeWrap[id] = offset else if (beforeWrap[id] == offset) beforeWrap -= id
+    val last = hintsPassed[id].orEmpty().entries.lastOrNull { it.key != offset }?.toPair()
+    val places = listOfNotNull(last, move.hintsPassed?.let { offset to it }).toMap()
+    if (places.isEmpty()) hintsPassed -= id else hintsPassed[id] = places
   }
 }
 
@@ -242,22 +267,50 @@ internal fun lineEndMove(
 
 /**
  * One step to the side (`CaretImpl.moveCaretRelatively`). At a soft wrap the caret first changes
- * its side, at the same offset: the end of a row and the start of the next are two places.
+ * its side, at the same offset: the end of a row and the start of the next are two places. Each
+ * inline hint is a column of its own, so there is a place before and behind each of the [hintsAt]
+ * an offset; the caret stands behind [passed] of them.
  */
 internal fun sideMove(
   visual: VisualLines,
   caret: Int,
   beforeWrap: Boolean,
   right: Boolean,
+  passed: Int = 0,
+  hintsAt: (offset: Int) -> Int = { 0 },
 ): CaretMove {
   fun isWrap(offset: Int) =
     offset > 0 && visual.isBeforeWrap(visual.visualRowOf(offset, true), offset)
+  fun behind(offset: Int, passed: Int) = passed.takeIf { hintsAt(offset) > 0 }
   return when {
-    right && beforeWrap && isWrap(caret) -> CaretMove(caret)
-    right -> CaretMove(caret + 1, beforeWrap = isWrap(caret + 1))
+    right && beforeWrap && isWrap(caret) -> CaretMove(caret, hintsPassed = behind(caret, 0))
+    right && passed < hintsAt(caret) -> CaretMove(caret, hintsPassed = passed + 1)
+    right ->
+      CaretMove(caret + 1, beforeWrap = isWrap(caret + 1), hintsPassed = behind(caret + 1, 0))
+    !beforeWrap && passed > 0 -> CaretMove(caret, hintsPassed = passed - 1)
     !beforeWrap && isWrap(caret) -> CaretMove(caret, beforeWrap = true)
-    else -> CaretMove(caret - 1)
+    else -> CaretMove(caret - 1, hintsPassed = behind(caret - 1, hintsAt(caret - 1)))
   }
+}
+
+/**
+ * [sideMove] with Shift: it goes past hints and one character at once, and the hints at the new
+ * place are outside the selection (`CaretImpl.moveCaretRelatively` with `withSelection`).
+ */
+internal fun sideMoveSelecting(
+  visual: VisualLines,
+  caret: EditorCaret,
+  beforeWrap: Boolean,
+  right: Boolean,
+  hintsAt: (offset: Int) -> Int,
+): CaretMove {
+  val here = hintsAt(caret.offset)
+  val move = sideMove(visual, caret.offset, beforeWrap, right, if (right) here else 0, hintsAt)
+  if (hintsAt(move.offset) == 0) return move
+  // The selection's end stands before the hints at its offset, its start behind them.
+  val hasSelection = caret.selectionStart < caret.selectionEnd
+  val isEnd = if (hasSelection) caret.offset == caret.selectionEnd else right
+  return move.copy(hintsPassed = if (isEnd) 0 else hintsAt(move.offset))
 }
 
 /**
@@ -317,12 +370,12 @@ internal fun verticalArrowTarget(
   val row = visual.visualRowOf(origin, beforeWrap && origin == caret)
   val x =
     if (selectionStart == selectionEnd) preferredX
-    else geometry.caretX(row, visual.columnOf(row, origin))
+    else geometry.caretX(row, visual.columnOf(row, origin), null)
   val target = if (upward) row - 1 else row + 1
   if (target in 0 until visual.rowCount) return rowMove(visual, target, x, geometry)
   val end = if (upward) 0 else textLength
   val last = visual.visualRowOf(end)
-  return CaretMove(end, geometry.caretX(last, visual.columnOf(last, end)))
+  return CaretMove(end, geometry.caretX(last, visual.columnOf(last, end), null))
 }
 
 /** To [x] of [row]. */
@@ -333,7 +386,8 @@ internal fun rowMove(
   geometry: RowGeometry,
 ): CaretMove {
   val offset = visual.offsetAt(row, maxOf(0, geometry.columnAt(row, x)))
-  return CaretMove(offset, x, visual.isBeforeWrap(row, offset))
+  val passed = geometry.hintsPassed(row, visual.columnOf(row, offset), x)
+  return CaretMove(offset, x, visual.isBeforeWrap(row, offset), passed)
 }
 
 /**

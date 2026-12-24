@@ -170,9 +170,38 @@ internal data class RowHints(val hints: List<PlacedHint>) {
   /** To the right edge of the character before [column]: every hint there is after it. */
   fun endShift(column: Int): Float = widthWhile { it.column < column }
 
-  /** To a caret at [column] (`EditorUtil.inlayAwareOffsetToVisualPosition`). */
-  fun caretShift(column: Int): Float = widthWhile {
-    it.column < column || it.column == column && !it.hint.relatesToPrecedingText
+  /**
+   * To a caret at [column] behind [passed] of the hints there; null for the place a caret gets by
+   * its offset alone (`EditorUtil.inlayAwareOffsetToVisualPosition`).
+   */
+  fun caretShift(column: Int, passed: Int? = null): Float {
+    if (passed == null)
+      return widthWhile {
+        it.column < column || it.column == column && !it.hint.relatesToPrecedingText
+      }
+    var left = passed
+    return widthWhile { it.column < column || it.column == column && left-- > 0 }
+  }
+
+  /** How many hints a caret at [column] can stand before or behind: none after the line's end. */
+  fun stopsAt(column: Int): Int = hints.count { it.column == column && !it.hint.atLineEnd }
+
+  /** How many of the hints at [column] a caret by its offset alone stands behind. */
+  fun passedByDefault(column: Int): Int =
+    hints
+      .filter { it.column == column && !it.hint.atLineEnd }
+      .takeWhile { !it.hint.relatesToPrecedingText }
+      .size
+
+  /** How many of the hints at [column] have their middle left of [x] px; null without hints. */
+  fun passedAt(column: Int, x: Float, columns: RowColumns): Int? {
+    if (stopsAt(column) == 0) return null
+    var left = columns.x(column) + endShift(column)
+    return hints.count {
+      if (it.column != column || it.hint.atLineEnd) return@count false
+      left += it.width
+      x >= left - it.width / 2
+    }
   }
 
   /** The column at [x] px from the row's start, with its fraction; a hint is all one column. */
@@ -239,6 +268,7 @@ internal data class RowHints(val hints: List<PlacedHint>) {
               .sortedWith(
                 compareBy(
                   { it.column },
+                  { it.hint.atLineEnd },
                   { !it.hint.relatesToPrecedingText },
                   { -it.hint.priority },
                 ),

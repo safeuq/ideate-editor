@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.TextControlId
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -106,7 +107,8 @@ data class ProjectTree(
 /**
  * The Show Usages popup for the editor of [path]: [title] is the target ("Method twice(int) of
  * demo.Caller"), [scope] the search scope ("Project and Libraries"); rows come in while the backend
- * searches, until [complete].
+ * searches, until [complete]. [place] is where in the editor's content it opens, dp; null: at the
+ * caret.
  */
 data class UsagesPopup(
   val path: String,
@@ -115,6 +117,7 @@ data class UsagesPopup(
   val rows: List<UsageRow>,
   val complete: Boolean,
   val selected: Int = 0,
+  val place: IntOffset? = null,
 )
 
 /**

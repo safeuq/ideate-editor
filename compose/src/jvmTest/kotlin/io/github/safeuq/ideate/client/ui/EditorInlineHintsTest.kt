@@ -21,28 +21,36 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performMultiModalInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.CodeVisionEntry
+import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HintTree
 import io.github.safeuq.ideate.client.session.InlineHint
+import io.github.safeuq.ideate.client.session.LookupKey
 import io.github.safeuq.ideate.client.session.SoftWraps
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.editorFont
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -50,6 +58,9 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class EditorInlineHintsTest {
   private val red = 0xFFFF0000
+
+  private val rowHeight =
+    EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing, false).lineHeight
 
   private fun highlight(offset: Int, hint: InlineHint) =
     Highlight(offset.toLong(), offset, offset, 0, TextStyle(red, red), hint = hint)
@@ -148,7 +159,7 @@ class EditorInlineHintsTest {
     EditorScheme(
       "Test",
       listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFFFFFFF, background = 0xFF000000))),
-      listOf(emptyMap()),
+      listOf(mapOf("CARET_COLOR" to 0xFFFF0000)),
       emptyMap(),
     )
   private val carets = mutableListOf<Int>()
@@ -380,7 +391,8 @@ class EditorInlineHintsTest {
   /**
    * "2 usages" stands in a row of its own above the method. A click runs it and moves no caret, a
    * right click opens its menu instead of the editor's, and a click on the method's line still
-   * finds that line.
+   * finds that line. The click says where it was, and the usages it asks for open there and not at
+   * the caret.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/612
    */
@@ -392,6 +404,9 @@ class EditorInlineHintsTest {
     val method =
       Highlight(7, text.indexOf("void"), text.indexOf("()"), 0, TextStyle(), codeVision = entry)
     val clicks = mutableListOf<Pair<Long, String?>>()
+    var place: IntOffset? = null
+    val usagesKeys = mutableListOf<LookupKey>()
+    var usages by mutableStateOf<UsagesPopup?>(null)
     val carets = mutableListOf<Int>()
     var editorMenus = 0
     val actions =
@@ -402,10 +417,14 @@ class EditorInlineHintsTest {
         {},
         {},
         openMenu = { editorMenus++ },
-        codeVisionClicked = { highlight, _, action -> clicks += highlight.id to action },
+        usagesKey = { usagesKeys += it },
+        codeVisionClicked = { highlight, point, action ->
+          clicks += highlight.id to action
+          place = point
+        },
       )
     showUi(
-      400,
+      1000,
       200,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
@@ -413,16 +432,33 @@ class EditorInlineHintsTest {
             EditorFile("/A.java", text, listOf(method), emptyList(), editable = true),
             scheme,
             actions,
-            Modifier.size(400.dp, 200.dp).testTag("editor"),
+            Modifier.size(1000.dp, 200.dp).testTag("editor"),
+            usages = usages,
           )
         }
       },
     ) {
       val bounds = onNodeWithText("2 usages").fetchSemanticsNode().boundsInRoot
-      onNodeWithText("2 usages").performMouseInput { click() }
+      onNodeWithText("2 usages").performMouseInput { click(Offset(20 * density, 5 * density)) }
       waitForIdle()
       assertEquals(listOf<Pair<Long, String?>>(7L to null), clicks)
       assertEquals(emptyList(), carets)
+      // The entry's row is the second one.
+      assertEquals(rowHeight + 5f, place!!.y.toFloat(), 1.5f)
+      usages = UsagesPopup("/A.java", "Method m()", "Project", emptyList(), true, place = place)
+      waitForIdle()
+      val list = onNodeWithText("Method m()").fetchSemanticsNode().boundsInRoot
+      val pressed = Offset(bounds.left + 20 * density.density, bounds.top + 5 * density.density)
+      assertTrue(
+        list.left - pressed.x in 0f..20 * density.density &&
+          list.top - pressed.y in 0f..20 * density.density,
+        "the list at ${list.topLeft}, the click at $pressed",
+      )
+      onNodeWithTag("editor").performKeyInput { pressKey(Key.Escape) }
+      waitForIdle()
+      assertEquals(listOf(LookupKey.CANCEL), usagesKeys)
+      usages = null
+      waitForIdle()
       onNodeWithText("2 usages").performMouseInput { rightClick() }
       waitForIdle()
       assertEquals(0, editorMenus)
@@ -435,6 +471,132 @@ class EditorInlineHintsTest {
       }
       waitForIdle()
       assertEquals(text.indexOf("void"), carets.last())
+    }
+  }
+
+  /**
+   * Right and Left stop before and behind the hint `e1:`, every caret in its line; Up and Down and
+   * a click choose the side that is nearer.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612
+   */
+  @Test
+  fun everyCaretStopsBeforeAndBehindAHint() {
+    val text = "of(1)\nof(1)\nlonger line"
+    val second = EditorCaret(RdCaretId(true, 7), 8)
+    val shown =
+      EditorFile(
+          "/A.java",
+          text,
+          listOf(highlight(3, plain("e1:")), highlight(9, plain("e1:")).copy(id = 2)),
+          emptyList(),
+          editable = true,
+        )
+        .copy(caret = 2, selectionStart = 2, selectionEnd = 2, otherCarets = listOf(second))
+    var file by mutableStateOf(shown)
+    val actions =
+      EditorActions(
+        {},
+        {},
+        { offset, anchor ->
+          file =
+            file.copy(
+              caret = offset,
+              selectionStart = minOf(offset, anchor),
+              selectionEnd = maxOf(offset, anchor),
+              otherCarets = emptyList(),
+            )
+        },
+        {},
+        {},
+        moveCarets = { carets ->
+          val primary = carets.first { it.id == file.caretId }
+          file =
+            file.copy(
+              caret = primary.offset,
+              selectionStart = primary.offset,
+              selectionEnd = primary.offset,
+              otherCarets = carets - primary,
+            )
+        },
+      )
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+          )
+        }
+      },
+    ) {
+      val editor = onNodeWithTag("editor")
+      /** The left edges of the carets drawn, one per line that has one, in px. */
+      fun drawn(): List<Int> {
+        val pixels = editor.captureToImage().toPixelMap()
+        val height = (rowHeight * density.density).toInt()
+        return (0 until 3).mapNotNull { row ->
+          (0 until pixels.width).firstOrNull { x ->
+            // Near the row's top: the hint's own text, lower down, is red too.
+            pixels[x, row * height + 3] == Color.Red
+          }
+        }
+      }
+      fun press(key: Key): List<Int> {
+        editor.performKeyInput { pressKey(key) }
+        waitForIdle()
+        return file.carets.map { it.offset }.sorted()
+      }
+      // For the keyboard focus; it leaves one caret.
+      editor.performMouseInput { click(Offset(60f, 5f)) }
+      waitForIdle()
+      file = shown
+      waitForIdle()
+      assertEquals(listOf(3, 9), press(Key.DirectionRight))
+      val before = drawn()
+      assertEquals(2, before.size)
+      assertEquals(before[0], before[1])
+      assertEquals(listOf(3, 9), press(Key.DirectionRight))
+      val behind = drawn()
+      assertEquals(behind[0], behind[1])
+      assertTrue(
+        behind[0] > before[0] + 10,
+        "$behind behind the hint, $before before it",
+      )
+      assertEquals(listOf(4, 10), press(Key.DirectionRight))
+      assertEquals(listOf(3, 9), press(Key.DirectionLeft))
+      assertEquals(behind, drawn())
+      assertEquals(listOf(3, 9), press(Key.DirectionLeft))
+      assertEquals(before, drawn())
+      // A step over a hint shows the caret at once, whatever half of its blink it was in.
+      mainClock.autoAdvance = false
+      mainClock.advanceTimeUntil { drawn().isEmpty() }
+      editor.performKeyInput { pressKey(Key.DirectionRight) }
+      repeat(3) { mainClock.advanceTimeByFrame() }
+      assertEquals(behind, drawn())
+      mainClock.autoAdvance = true
+      press(Key.DirectionLeft)
+      // Down keeps the x, so the second line's caret stands on the same side.
+      press(Key.DirectionDown)
+      assertEquals(before[0], drawn().first())
+      for ((x, expected) in listOf(before[0] + 4 to before[0], behind[0] - 4 to behind[0])) {
+        editor.performMouseInput { click(Offset(x.toFloat(), 5f)) }
+        waitForIdle()
+        assertEquals(3, file.caret)
+        assertEquals(listOf(expected), drawn())
+      }
+      // End goes behind a hint that belongs to the text before it, too.
+      file = file.copy(highlights = listOf(highlight(5, plain(": int", preceding = true))))
+      waitForIdle()
+      press(Key.MoveEnd)
+      val end = drawn().single()
+      press(Key.DirectionLeft)
+      assertEquals(5, file.caret)
+      assertTrue(drawn().single() < end - 10, "${drawn()} before the hint, $end behind it")
     }
   }
 }

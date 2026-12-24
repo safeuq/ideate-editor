@@ -1207,9 +1207,16 @@ fun EditorView(
       measurer,
       textStyle,
     )
-  /** The x (px, from the text's left edge) of a caret at [column] of [row]. */
-  fun caretX(row: Int, column: Int): Float =
-    wrapIndent(row) + columnsOf(row).x(column) + (currentHints[row]?.caretShift(column) ?: 0f)
+  /**
+   * The x (px, from the text's left edge) of a caret at [column] of [row], [CaretMove.hintsPassed].
+   */
+  fun caretX(row: Int, column: Int, hintsPassed: Int? = null): Float =
+    wrapIndent(row) +
+      columnsOf(row).x(column) +
+      (currentHints[row]?.caretShift(column, hintsPassed) ?: 0f)
+  /** [CaretMove.hintsPassed] of a caret put at [x] px from the text's left edge. */
+  fun hintsPassedAt(row: Int, column: Int, x: Float): Int? =
+    currentHints[row]?.passedAt(column, x - wrapIndent(row), columnsOf(row))
   /** The column of [row] at [x] px from the text's left edge, with its fraction. */
   fun columnAtTextX(row: Int, x: Float): Float =
     (currentHints[row] ?: RowHints.NONE).columnAt(x - wrapIndent(row), columnsOf(row))
@@ -1392,9 +1399,11 @@ fun EditorView(
         style,
         codeVision.names,
         visionBounds,
-        { entry, action ->
+        { entry, place, action ->
           val y = currentMapper.visualLineToY(row) - if (above) height else 0
-          val point = Offset(left, y.toFloat()) / density.density
+          val point = Offset(left + place.x, y + place.y) / density.density
+          // Up, Down, Enter and Escape for the list a click may open.
+          focusRequester.requestFocus()
           actions.codeVisionClicked(
             entry,
             IntOffset(point.x.roundToInt(), point.y.roundToInt()),
@@ -1424,7 +1433,8 @@ fun EditorView(
   // doesn't take focus, so choosing an item still works.
   LaunchedEffect(focused) { if (!focused && lookup != null) actions.lookupKey(LookupKey.CANCEL) }
 
-  LaunchedEffect(carets, focused, caretBlinking) {
+  // A step over a hint or a wrap moves the caret too, but not its offset.
+  LaunchedEffect(carets, keptColumns.sides, focused, caretBlinking) {
     caretOn = true
     // Caret blinking off (IS_CARET_BLINKING): the caret stays on, no loop
     // (EditorSettingsExternalizable.java:80).
@@ -1536,12 +1546,13 @@ fun EditorView(
   val isBeforeWrap = keptColumns.isBeforeWrap(file.primaryCaret)
   val caretRow = visual.visualRowOf(caret, isBeforeWrap)
   val caretsByRow =
-    remember(carets, visual, keptColumns.wraps) {
+    remember(carets, visual, keptColumns.sides) {
       carets.groupBy { keptColumns.rowOf(it, visual) }
     }
   // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
   // offset in the line.
   val caretColumn = visual.columnOf(caretRow, caret)
+  val caretHintsPassed = keptColumns.hintsPassed(file.primaryCaret)
   // IntelliJ expands a collapsed region the caret moves into (FoldingModelImpl's caret listener).
   LaunchedEffect(carets, folds) {
     if (!readOnly)
@@ -1672,9 +1683,9 @@ fun EditorView(
   // Once the editor is gone (its last tab closed), nothing is left to scroll: the phone's page
   // swiper, which asks this scroll before it turns a page, must not keep the old line's room.
   DisposableEffect(scroll) { onDispose { scroll.fit(0f, 0f) } }
-  LaunchedEffect(caret, viewport.width, focused) {
+  LaunchedEffect(caret, caretHintsPassed, viewport.width, focused) {
     if (readOnly || !focused || viewport.width == 0) return@LaunchedEffect
-    val caretX = caretX(caretRow, caretColumn)
+    val caretX = caretX(caretRow, caretColumn, caretHintsPassed)
     val textWidth = viewport.width - metrics.gutterWidth
     scroll.x =
       when {
@@ -2127,7 +2138,8 @@ fun EditorView(
     val line = lines.lineOf(caret)
     // Up and down go by visual rows: a collapsed region is one row.
     val row = keptColumns.rowOf(currentFile.primaryCaret, visual)
-    val geometry = RowGeometry(::caretX) { row, x -> columnAtTextX(row, x).roundToInt() }
+    val geometry =
+      RowGeometry(::caretX, { row, x -> columnAtTextX(row, x).roundToInt() }, ::hintsPassedAt)
     // With a selection the plain arrow starts at the selection's edge and keeps its column,
     // IntelliJ's moveToOffset reset (MoveCaretUpOrDownHandler.java:25-33).
     fun upOrDown(upward: Boolean, extend: Boolean) =
@@ -2234,7 +2246,12 @@ fun EditorView(
     fun lineEnd(extend: Boolean) =
       moveEach(extend) {
         val lineStartOf = { offset: Int -> lines.starts[lines.lineOf(offset)] }
-        lineEndMove(visual, file.text, lineStartOf, keptColumns.rowOf(it, visual), it.offset)
+        val move =
+          lineEndMove(visual, file.text, lineStartOf, keptColumns.rowOf(it, visual), it.offset)
+        // Behind the hints there: the last column of the row.
+        val endRow = visual.visualRowOf(move.offset, move.beforeWrap)
+        val stops = currentHints[endRow]?.stopsAt(visual.columnOf(endRow, move.offset)) ?: 0
+        if (stops > 0) move.copy(hintsPassed = stops) else move
       }
     // IntelliJ's Left/Right (MoveCaretLeftOrRightHandler): with the caret inside the selection, the
     // arrow goes to its edge.
@@ -2243,7 +2260,24 @@ fun EditorView(
         val edge =
           if (extend) null
           else leftRightTarget(it.offset, it.selectionStart, it.selectionEnd, right)
-        edge?.let(::CaretMove) ?: sideMove(visual, it.offset, keptColumns.isBeforeWrap(it), right)
+        val beforeWrap = keptColumns.isBeforeWrap(it)
+        fun hintsAt(offset: Int): Int {
+          val hintsRow = visual.visualRowOf(offset)
+          return currentHints[hintsRow]?.stopsAt(visual.columnOf(hintsRow, offset)) ?: 0
+        }
+        when {
+          edge == it.offset -> CaretMove(edge, hintsPassed = keptColumns.hintsPassed(it))
+          edge != null -> CaretMove(edge)
+          extend -> sideMoveSelecting(visual, it, beforeWrap, right, ::hintsAt)
+          else -> {
+            val hintsRow = visual.visualRowOf(it.offset)
+            val passed =
+              keptColumns.hintsPassed(it)
+                ?: currentHints[hintsRow]?.passedByDefault(visual.columnOf(hintsRow, it.offset))
+                ?: 0
+            sideMove(visual, it.offset, beforeWrap, right, passed, ::hintsAt)
+          }
+        }
       }
     // Next/Previous Word run here as in JetBrains Client (NextPrevWordHandler.java:42-47).
     // Word moves jump over collapsed folds as EditorActionUtil.moveToNextCaretStop does
@@ -2674,7 +2708,12 @@ fun EditorView(
       println(
         "[edit] pointer $position -> line ${line + 1} column $column offset $offset (first visible item offset ${visible.firstOrNull()?.offset})",
       )
-    return CaretMove(offset, beforeWrap = currentVisual.isBeforeWrap(line, offset))
+    val textX = position.x - metrics.gutterWidth + scroll.x
+    return CaretMove(
+      offset,
+      beforeWrap = currentVisual.isBeforeWrap(line, offset),
+      hintsPassed = hintsPassedAt(line, currentVisual.columnOf(line, offset), textX),
+    )
   }
 
   fun offsetAt(position: Offset): Int = placeAt(position).offset
@@ -3822,6 +3861,15 @@ fun EditorView(
                 if (!readOnly && focused && !focusInChild && caretOn)
                   caretsByRow[row]?.map { visualRow.columnOf(it.offset) }.orEmpty()
                 else emptyList(),
+              hintsPassed =
+                if (row !in hintsByRow) emptyMap()
+                else
+                  caretsByRow[row]
+                    .orEmpty()
+                    .mapNotNull { caret ->
+                      keptColumns.hintsPassed(caret)?.let { visualRow.columnOf(caret.offset) to it }
+                    }
+                    .toMap(),
               showGutter = showGutter,
               showLineNumbers = showLineNumbers,
               selections = selections,
@@ -4023,7 +4071,7 @@ fun EditorView(
           val item =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return
           val x =
-            (metrics.gutterWidth + caretX(caretRow, caretColumn) - scroll.x)
+            (metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           val y = if (above) item.offset else item.offset + item.size
@@ -4270,7 +4318,7 @@ fun EditorView(
           val caretItem =
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
           val x =
-            (metrics.gutterWidth + caretX(caretRow, caretColumn) - scroll.x)
+            (metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
@@ -4313,19 +4361,31 @@ fun EditorView(
             }
           }
         }
-        // The usages popup opens under the caret line, at the caret, like IntelliJ's.
+        // The usages popup opens under the caret line, at the caret, or where a click asked for it
+        // (`FrontendShowUsagesManager.getPopupLocation`).
         usages?.let { current ->
-          val caretItem =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow } ?: return@let
-          val x =
-            (metrics.gutterWidth + caretX(caretRow, caretColumn) - scroll.x)
-              .roundToInt()
-              .coerceAtLeast(0)
-          AppPopup(
-            PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
-            onDismissRequest = actions.closeUsages,
-            focusable = false,
-          ) {
+          val place = current.place
+          val placement =
+            if (place != null) {
+              val scrolled =
+                mapper.scrollY(
+                  listState.firstVisibleItemIndex,
+                  listState.firstVisibleItemScrollOffset,
+                )
+              val x = metrics.gutterWidth + place.x * density.density - scroll.x
+              val y = place.y * density.density - scrolled
+              PopupPlacement(IntOffset(x.roundToInt(), y.roundToInt()), 0)
+            } else {
+              val caretItem =
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow }
+                  ?: return@let
+              val x =
+                (metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x)
+                  .roundToInt()
+                  .coerceAtLeast(0)
+              PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size)
+            }
+          AppPopup(placement, onDismissRequest = actions.closeUsages, focusable = false) {
             UsagesPopupView(current, actions.chooseUsage)
           }
         }
@@ -4544,6 +4604,8 @@ private fun EditorLine(
   isCaretLine: Boolean,
   /** The columns of the carets drawn in this row, of every caret the editor has. */
   caretColumns: List<Int>,
+  /** [CaretMove.hintsPassed] of the carets in this row that have one, by column. */
+  hintsPassed: Map<Int, Int> = emptyMap(),
   /**
    * False in an embedded box (the commit message): no caret-row band and no brighter line number,
    * as `EditorTextField` sets `setCaretRowShown(false)`.
@@ -4750,7 +4812,7 @@ private fun EditorLine(
     // are outside it.
     fun x(column: Int) = plainX(column) + hints.textShift(column)
     fun endX(column: Int) = plainX(column) + hints.endShift(column)
-    fun caretX(column: Int) = plainX(column) + hints.caretShift(column)
+    fun caretX(column: Int) = plainX(column) + hints.caretShift(column, hintsPassed[column])
     // The text in parts: each moved right by the hints before it.
     fun drawRowText(color: Color = Color.Unspecified) {
       val top = textTop(metrics.baseline, layout.firstBaseline)

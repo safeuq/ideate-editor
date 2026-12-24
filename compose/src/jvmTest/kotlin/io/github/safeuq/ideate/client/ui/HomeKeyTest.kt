@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.SoftWrap
 import io.github.safeuq.ideate.client.session.VisualLines
@@ -229,7 +230,7 @@ class HomeKeyTest {
         upward,
         before,
         RowGeometry(
-          caretX = { row, column -> column + if (row == 0) 0f else 2f },
+          caretX = { row, column, _ -> column + if (row == 0) 0f else 2f },
           columnAt = { row, x -> x.roundToInt() - if (row == 0) 0 else 2 },
         ),
       )
@@ -675,5 +676,50 @@ class HomeKeyTest {
       EditorCoordinateMapper(20, visibleLineCount = 100, blockInlaysAbove = mapOf(10 to 60))
     assertEquals(10, mapper.yToVisualLine(220))
     assertEquals(9, pageBottomRow(scrollY = 0, viewportHeight = 240, mapper = mapper))
+  }
+
+  /**
+   * Left and Right stop before and behind each hint at an offset, in a wrapped line too; with Shift
+   * they go past the hints with the next character.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612
+   */
+  @Test
+  fun leftAndRightStopAtBothSidesOfAHint() {
+    // Two hints before `b`, and one before the first character of the second row.
+    val visual = VisualLines(intArrayOf(0), 8, emptyList()) { listOf(SoftWrap(4, 2f)) }
+    val hints = mapOf(1 to 2, 4 to 1)
+    val hintsAt = { offset: Int -> hints[offset] ?: 0 }
+    fun walk(from: CaretMove, right: Boolean) =
+      generateSequence(from) {
+          sideMove(visual, it.offset, it.beforeWrap, right, it.hintsPassed ?: 0, hintsAt)
+        }
+        .take(9)
+        .toList()
+    val places =
+      listOf(
+        CaretMove(0),
+        CaretMove(1, hintsPassed = 0),
+        CaretMove(1, hintsPassed = 1),
+        CaretMove(1, hintsPassed = 2),
+        CaretMove(2),
+        CaretMove(3),
+        CaretMove(4, beforeWrap = true, hintsPassed = 0),
+        CaretMove(4, hintsPassed = 0),
+        CaretMove(4, hintsPassed = 1),
+      )
+    fun List<CaretMove>.shown() = map { Triple(it.offset, it.beforeWrap, it.hintsPassed ?: 0) }
+    assertEquals(places.shown(), walk(CaretMove(0), right = true).shown())
+    assertEquals(places.reversed().shown(), walk(places.last(), right = false).shown())
+
+    fun selecting(caret: Int, start: Int, end: Int, right: Boolean) =
+      EditorCaret(offset = caret, selectionStart = start, selectionEnd = end).let {
+        sideMoveSelecting(visual, it, beforeWrap = false, right, hintsAt)
+      }
+    assertEquals(CaretMove(2), selecting(1, 1, 1, right = true), "past both hints")
+    assertEquals(CaretMove(1, hintsPassed = 0), selecting(0, 0, 0, right = true))
+    assertEquals(CaretMove(1, hintsPassed = 2), selecting(2, 2, 2, right = false))
+    assertEquals(CaretMove(1, hintsPassed = 0), selecting(2, 0, 2, right = false), "a smaller end")
+    assertEquals(CaretMove(1, hintsPassed = 2), selecting(0, 0, 2, right = true), "and start")
   }
 }

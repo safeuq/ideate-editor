@@ -19,15 +19,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
@@ -70,7 +75,8 @@ internal class CodeVisionStyle(
 /**
  * The entries of one line side by side: IntelliJ's `CodeVisionListPainter`, and for the pointer
  * `CodeVisionInlayRendererBase`. A click runs an entry ([clicked] with null), a right click or a
- * long press opens its menu (`CodeVisionContextPopup`), whose rows give [clicked] their action.
+ * long press opens its menu (`CodeVisionContextPopup`), whose rows give [clicked] their action. The
+ * place it gets is where the press was, from the row's top left.
  */
 @Composable
 internal fun CodeVisionRow(
@@ -78,24 +84,46 @@ internal fun CodeVisionRow(
   style: CodeVisionStyle,
   names: Map<String, String>,
   bounds: CodeVisionBounds,
-  clicked: (Highlight, actionId: String?) -> Unit,
+  clicked: (Highlight, place: Offset, actionId: String?) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Row(modifier, Arrangement.spacedBy(style.fontSize.dp)) {
     for (highlight in entries) {
       val entry = highlight.codeVision ?: continue
+      val press = remember(highlight.id) { Press() }
       ContextMenuArea(
         entries = {
-          menuOf(entry, names[entry.providerId].orEmpty()) { clicked(highlight, it) }
+          menuOf(entry, names[entry.providerId].orEmpty()) { clicked(highlight, press.place, it) }
         },
         opensMenu = { !entry.zombie },
-        modifier = Modifier.onGloballyPositioned { bounds.set(highlight.id, it) },
+        modifier =
+          Modifier.onGloballyPositioned {
+              bounds.set(highlight.id, it)
+              press.entry = it.positionInParent()
+            }
+            .pointerInput(press) {
+              awaitPointerEventScope {
+                while (true) {
+                  val event = awaitPointerEvent(PointerEventPass.Initial)
+                  if (event.type == PointerEventType.Press)
+                    press.inEntry = event.changes.first().position
+                }
+              }
+            },
       ) {
-        CodeVisionText(entry, style) { clicked(highlight, null) }
+        CodeVisionText(entry, style) { clicked(highlight, press.place, null) }
       }
       DisposableEffect(highlight.id) { onDispose { bounds.set(highlight.id, null) } }
     }
   }
+}
+
+/** Where an entry was last pressed: `codeVisionEntryMouseEventKey`. */
+private class Press {
+  var entry = Offset.Zero
+  var inEntry = Offset.Zero
+  val place
+    get() = entry + inEntry
 }
 
 @Composable
@@ -117,6 +145,8 @@ private fun CodeVisionText(entry: CodeVisionEntry, style: CodeVisionStyle, onCli
       Modifier.onGloballyPositioned { size = IntRect(IntOffset.Zero, it.size) }
         .hoverable(interaction)
         .pointerHoverIcon(PointerIcon.Hand)
+        // The keys stay with the editor.
+        .focusProperties { canFocus = false }
         .clickable(interaction, indication = null, onClick = onClick),
     Arrangement.spacedBy(ICON_GAP),
     Alignment.CenterVertically,
