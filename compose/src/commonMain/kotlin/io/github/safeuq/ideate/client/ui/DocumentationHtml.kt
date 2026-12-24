@@ -311,13 +311,12 @@ private class DocumentationReader(
     if (block is DocBlock.Text && block.kind == TextKind.PARAGRAPH) block.copy(kind = TextKind.BARE)
     else block
 
-  /** A browser centres a heading that names no side. */
   private fun alignOf(cell: Node): TextAlign =
     when (cell.attributes["align"]) {
       "left" -> TextAlign.Start
       "center" -> TextAlign.Center
       "right" -> TextAlign.End
-      else -> if (cell.tag == "th") TextAlign.Center else TextAlign.Start
+      else -> TextAlign.Start
     }
 
   private fun inBold(block: DocBlock): DocBlock =

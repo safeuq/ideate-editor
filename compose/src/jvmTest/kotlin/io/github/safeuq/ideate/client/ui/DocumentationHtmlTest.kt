@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.ui.text.style.TextAlign
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -67,6 +68,20 @@ extends Collection</pre></div>""" +
     )
     val code = (table.rows[1][1].blocks.single() as DocBlock.Text).runs.first()
     assertEquals(DocRun("<T>", DocLook(isCode = true)), code)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * IntelliJ's popup starts a table's headings at the left; only the Markdown view centres them.
+   */
+  @Test
+  fun aTablesHeadingsAreAtTheLeft() {
+    val table = blocks("<table><tr><th>Name</th><td>b</td></tr></table>").single()
+    assertEquals(
+      listOf(TextAlign.Start, TextAlign.Start),
+      (table as DocBlock.Table).rows.single().map { it.align },
+    )
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/677 */

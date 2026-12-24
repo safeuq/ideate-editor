@@ -20,7 +20,9 @@ internal fun markdownBlocks(
 ): List<DocBlock> {
   val flavour = GFMFlavourDescriptor()
   val tree = MarkdownParser(flavour).buildMarkdownTreeFromString(text)
-  val html = HtmlGenerator(text, tree, flavour).generateHtml()
+  // A browser centres a heading that names no side; Quick Documentation's Swing view doesn't.
+  val html =
+    HtmlGenerator(text, tree, flavour).generateHtml().replace("<th>", "<th align=\"center\">")
   return documentationBlocks(html, imageText, hasWebArrows = false) {
     projectFile(it, file, project)
   }
