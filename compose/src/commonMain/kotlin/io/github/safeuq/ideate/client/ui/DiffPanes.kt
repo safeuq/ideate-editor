@@ -23,6 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -35,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.TextControlId
 import io.github.safeuq.ideate.client.session.DiffChange
 import io.github.safeuq.ideate.client.session.DiffMarks
+import io.github.safeuq.ideate.client.session.DiffSide
 import io.github.safeuq.ideate.client.session.DiffTab
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
@@ -64,6 +68,8 @@ fun DiffPanes(
   scheme: EditorScheme,
   /** What a fold over a side's lines first to last ends in ([ClientSession.diffFoldLabel]). */
   foldLabel: suspend (editorId: TextControlId, first: Int, last: Int) -> String?,
+  /** Where the editor's focus goes: the side that had it last. */
+  editorFocus: FocusRequester,
   modifier: Modifier,
 ) {
   val fonts = LocalClientFonts.current
@@ -82,10 +88,10 @@ fun DiffPanes(
   val editorTops = remember(sideKeys) { sideKeys.map { mutableFloatStateOf(0f) } }
   // The side the user last touched or scrolled leads; the other follows it.
   var leader by remember(sideKeys) { mutableIntStateOf(0) }
-  val files =
-    diff.sides.map { side ->
-      state.embeddedEditors[side.key] ?: state.editors.firstOrNull { it.path == side.filePath }
-    }
+  // FocusTrackerSupport.Twoside: the right side at first, then the one that had the focus last; it
+  // stays when another file is shown.
+  var focusedSide by remember(sideKeys.size) { mutableIntStateOf(sideKeys.lastIndex) }
+  val files = diff.sides.map { fileOf(it, state) }
   val texts = files.map { it?.text.orEmpty() }
   val lineStarts = remember(texts) { texts.map(::lineStartsOf) }
   val blocks =
@@ -181,9 +187,13 @@ fun DiffPanes(
             file.caret,
             file.caretToShow,
             // Clipped, so a long line scrolls sideways under its own edge, not the other side.
-            Modifier.fillMaxSize().clipToBounds().onPlaced {
-              editorTops[index].floatValue = it.positionInParent().y
-            },
+            Modifier.fillMaxSize()
+              .clipToBounds()
+              .onPlaced { editorTops[index].floatValue = it.positionInParent().y }
+              .then(
+                if (index == focusedSide) Modifier.focusRequester(editorFocus) else Modifier,
+              )
+              .onFocusChanged { if (it.hasFocus) focusedSide = index },
             diff.unifiedLineNumbers,
             foldRegions[index],
             separators,
@@ -193,6 +203,16 @@ fun DiffPanes(
     }
   }
 }
+
+private fun fileOf(side: DiffSide, state: SessionState): EditorFile? =
+  state.embeddedEditors[side.key] ?: state.editors.firstOrNull { it.path == side.filePath }
+
+/**
+ * The sides of [diff] that show an editor. Their texts come after the tab, so the focus can only go
+ * in once this has them.
+ */
+internal fun shownSides(diff: DiffTab, state: SessionState): List<String> =
+  diff.sides.filter { fileOf(it, state) != null }.map { it.key }
 
 /**
  * One read-only side: the main editor's gutter and line numbers, no typing; the caret and selection

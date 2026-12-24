@@ -1037,9 +1037,10 @@ fun ClientScreen(
     var editorFocused by remember { mutableStateOf(false) }
     SideEffect { if (focusInScreen) editorHadFocusLast = editorFocused }
     // A file opened anew has no editor for a moment, and the focus goes with the old one's: the new
-    // editor takes it, unless another view has it by then.
+    // editor takes it, unless another view has it by then. The same for a diff's sides.
     val shownEditor = state.editors.firstOrNull { it.path == state.selectedEditor }?.path
-    LaunchedEffect(shownEditor) {
+    val shownSides = state.diffs[shownEditor]?.let { shownSides(it, state) }
+    LaunchedEffect(shownEditor, shownSides) {
       if (shownEditor != null && editorHadFocusLast && !focusInScreen) editorFocusRequests++
     }
     val terminalSplits = remember { TerminalSplits() }
@@ -2012,6 +2013,7 @@ private fun EditorIsland(
         diff,
         scheme,
         session::diffFoldLabel,
+        editorFocus,
         Modifier.fillMaxWidth().weight(1f),
       )
     } else if (selected != null && scheme != null) {

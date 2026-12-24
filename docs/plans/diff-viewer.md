@@ -669,3 +669,11 @@ JetBrains Client (263.7307.200) makes a diff's folds itself; the backend's marku
 Scrolling in step and the divider count rows now, not lines (`DiffFolds.rowOfLine`, `lineOfRow`).
 
 Not done: `FoldingModelSupport` keeps the folds' states by their lines when an edit adds or removes a change; here they start again from the toolbar's setting.
+
+## Addendum 2026-12-24 11:54 IST: issue 638, the focus goes into the diff
+
+A double click, Enter or Show Diff in the changes list opens the preview with the focus in it (`openPreview(requestFocus = true)`); the backend sends `OpenWithFocusRequest(requestFocus = true)`. Ideate followed the request, but no diff pane had the screen's `editorFocus` (the log said "FocusRequester is not initialized"), so the keys stayed outside.
+
+- The side with the focus is the right one at first, then the one that had it last, also for the next file (`FocusTrackerSupport.Twoside`, `PREFERRED_FOCUS_SIDE`).
+- The sides' texts come after the tab. `ClientScreen` asks again once they show (`shownSides`), as it does for a file opened anew.
+- A finger's tap still moves no focus, as in every editor of Ideate.
