@@ -512,6 +512,8 @@ internal const val FRONTEND_ONLY_ID_PREFIX = "ideate.frontendOnly:"
  */
 internal val FRONTEND_ONLY_CLIENT_ACTIONS =
   MainMenuClientItems.ROWS.filter { it.kind == MainMenuClientItems.Kind.ITEM }
+    // Ideate opens Search Everywhere for it (NAVIGATION_CLIENT_ACTIONS).
+    .filter { it.label != IdeateBundle.message("action.find.action") }
     // "Search In Selection" sits in two submenus; one row, as one action.
     .distinctBy { it.label }
     .map {
@@ -526,7 +528,7 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
 
 /**
  * The Go to actions Ideate opens Search Everywhere for (`rootKeys`), with IntelliJ's texts
- * (ActionsBundle) in Navigate. They are frontend actions in JetBrains Client, so the backend
+ * (ActionsBundle) in their menu. They are frontend actions in JetBrains Client, so the backend
  * doesn't register them.
  */
 val NAVIGATION_CLIENT_ACTIONS =
@@ -552,6 +554,18 @@ val NAVIGATION_CLIENT_ACTIONS =
     ClientAction(
       "GotoSymbol",
       IdeateBundle.message("action.goto.symbol"),
+      null,
+      IdeateBundle.message("action.group.navigate"),
+    ),
+    ClientAction(
+      "GotoAction",
+      IdeateBundle.message("action.find.action"),
+      null,
+      IdeateBundle.message("action.group.help"),
+    ),
+    ClientAction(
+      "TextSearchAction",
+      IdeateBundle.message("action.text.search"),
       null,
       IdeateBundle.message("action.group.navigate"),
     ),

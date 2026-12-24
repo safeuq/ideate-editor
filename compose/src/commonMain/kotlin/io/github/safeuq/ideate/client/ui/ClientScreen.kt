@@ -120,6 +120,7 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.hasTabLabels
+import io.github.safeuq.ideate.client.session.searchTabOf
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -261,14 +262,7 @@ fun ClientScreen(
       override val editableText = false
 
       override fun perform(actionId: String): Boolean {
-        val searchTab =
-          when (actionId) {
-            "GotoClass" -> SearchTab.CLASSES
-            "GotoFile",
-            "SearchEverywhere" -> SearchTab.FILES
-            "GotoSymbol" -> SearchTab.SYMBOLS
-            else -> null
-          }
+        val searchTab = searchTabOf(actionId)
         if (searchTab != null) {
           // Taken even when Search Everywhere can't open now, so the backend's own Go to popup
           // never starts from a view below.
@@ -1367,7 +1361,7 @@ fun ClientScreen(
             ),
         onSearch =
           if (state.searchAvailable) {
-            { session.searchEverywhere?.open(SearchTab.FILES) }
+            { session.searchEverywhere?.open(SearchTab.ALL) }
           } else null,
         onProjectIconCenter = { gradientCenter = it },
         islandsStart =

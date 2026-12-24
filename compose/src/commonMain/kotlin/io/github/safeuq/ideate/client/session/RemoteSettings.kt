@@ -291,6 +291,24 @@ object SettingsTree {
     }
   }
 
+  /**
+   * The page [step] rows below (1) or above (-1) [current] in the tree as shown; the first one when
+   * [current] isn't shown, null at the end. [expanded]: the open nodes; null: all are.
+   */
+  fun neighbor(
+    roots: List<SettingsNode>,
+    expanded: Set<String>?,
+    current: String?,
+    step: Int,
+  ): String? {
+    fun rows(nodes: List<SettingsNode>): List<String> = nodes.flatMap {
+      listOf(it.id) + if (expanded == null || it.id in expanded) rows(it.children) else emptyList()
+    }
+    val shown = rows(roots)
+    val index = shown.indexOf(current)
+    return if (index < 0) shown.firstOrNull() else shown.getOrNull(index + step)
+  }
+
   private fun SettingsNode.isNamed(text: String) = displayName.contains(text, ignoreCase = true)
 
   /**

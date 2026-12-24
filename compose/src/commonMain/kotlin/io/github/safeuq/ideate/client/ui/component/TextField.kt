@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextRange
@@ -70,6 +71,8 @@ fun TextField(
   selectAllAtStart: Boolean = false,
   /** A red border, as `SearchReplaceComponent.setNotFoundBackground` (a bad pattern). */
   error: Boolean = false,
+  /** In place of the field's own background, e.g. [Islands.searchNotFound]. */
+  background: Color? = null,
   /** Replaces [secret]'s dots, e.g. the join link's token only (`JoinLinkMask`). */
   visualTransformation: VisualTransformation? = null,
 ) {
@@ -109,7 +112,9 @@ fun TextField(
       modifier
         .fillMaxWidth()
         .heightIn(min = height, max = if (singleLine) height else maxHeight)
-        .then(if (undecorated) Modifier else Modifier.fieldFrame(focused, enabled, error)),
+        .then(
+          if (undecorated) Modifier else Modifier.fieldFrame(focused, enabled, error, background),
+        ),
     decorationBox = { inner ->
       Row(
         Modifier.padding(
@@ -139,6 +144,7 @@ internal fun Modifier.fieldFrame(
   focused: Boolean,
   enabled: Boolean = true,
   error: Boolean = false,
+  background: Color? = null,
 ): Modifier {
   val shape = RoundedCornerShape(FieldLook.radius)
   return drawBehind {
@@ -153,7 +159,7 @@ internal fun Modifier.fieldFrame(
         style = Stroke(ring),
       )
     }
-    .background(FieldLook.background, shape)
+    .background(background ?: FieldLook.background, shape)
     .border(
       1.dp,
       when {

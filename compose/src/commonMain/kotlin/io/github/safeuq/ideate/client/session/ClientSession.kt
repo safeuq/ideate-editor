@@ -2082,6 +2082,7 @@ class ClientSession(
         MainMenuClientItems.merge(entries.filterIsInstance<SubMenu>().map(::withOwnItems))
           .map(::withCloseProject)
           .map(::withViewBreakpoints)
+          .map(::withFindAction)
       mutableState.update { it.copy(mainMenu = menus) }
     }
   }
@@ -2126,6 +2127,21 @@ class ClientSession(
               shortcut = ActionMenus.shortcutText(VIEW_BREAKPOINTS),
               enabled = true,
               onClick = { viewBreakpoints() },
+            )
+        },
+    )
+
+  /** Help | Find Action…, a greyed row of the client's own, made live. */
+  internal fun withFindAction(menu: SubMenu) =
+    menu.copy(
+      entries =
+        menu.entries.map { entry ->
+          if (entry !is MenuItem || entry.label != IdeateBundle.message("action.find.action")) entry
+          else
+            entry.copy(
+              shortcut = ActionMenus.shortcutText("GotoAction"),
+              enabled = mutableState.value.searchAvailable,
+              onClick = { searchEverywhere?.open(SearchTab.ACTIONS) },
             )
         },
     )

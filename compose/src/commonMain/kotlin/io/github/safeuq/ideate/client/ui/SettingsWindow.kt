@@ -45,6 +45,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -320,18 +325,23 @@ fun SettingsWindow(
         tree = {
           Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(SettingsLook.searchPadding)) {
-              SearchTextField(
+              SettingsSearchField(
                 query,
                 {
                   query = it
                   queryTyped = true
                 },
-                Modifier.fillMaxWidth(),
-                error = !optionsLoading && nothingFound,
-                trailing =
-                  if (optionsLoading) {
-                    { SpinningProgress(16.dp, Modifier.testTag("settings-options-loading")) }
-                  } else null,
+                isLoading = optionsLoading,
+                nothingFound = nothingFound,
+                onMove = { step ->
+                  SettingsTree.neighbor(
+                      SettingsTree.filter(roots.orEmpty(), query, pagesWithOptions),
+                      expanded.takeIf { query.isBlank() },
+                      selectedId,
+                      step,
+                    )
+                    ?.let(::select)
+                },
               )
             }
             SettingsTreeView(
@@ -399,6 +409,39 @@ fun SettingsWindow(
       BackendOverlays(state, session, Modifier.overWindow())
   }
 }
+
+/**
+ * The search field over the tree (`SettingsSearch`). Escape clears its text first, and closes the
+ * window only when it is empty; Up and Down move the tree's selection by [onMove] (-1, 1) while the
+ * focus stays here (`preprocessEventForTextField`).
+ */
+@Composable
+internal fun SettingsSearchField(
+  query: String,
+  onQuery: (String) -> Unit,
+  /** The options on the pages are still on their way. */
+  isLoading: Boolean,
+  nothingFound: Boolean,
+  onMove: (Int) -> Unit,
+) =
+  SearchTextField(
+    query,
+    onQuery,
+    Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+      val down = event.type == KeyEventType.KeyDown
+      when (event.key) {
+        Key.Escape -> query.isNotEmpty().also { if (it && down) onQuery("") }
+        Key.DirectionUp -> true.also { if (down) onMove(-1) }
+        Key.DirectionDown -> true.also { if (down) onMove(1) }
+        else -> false
+      }
+    },
+    background = if (nothingFound && !isLoading) Islands.searchNotFound else null,
+    trailing =
+      if (isLoading) {
+        { SpinningProgress(16.dp, Modifier.testTag("settings-options-loading")) }
+      } else null,
+  )
 
 /**
  * The window's frame: the title, [content] and the buttons, no higher than the room the dialog has.

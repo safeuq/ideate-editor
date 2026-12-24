@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
@@ -9,6 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -182,4 +187,45 @@ class SettingsPanesTest {
       checkNotNull(back) { "Back returns to the tree" }()
       waitUntil { shown("Page 1") }
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/671
+   *
+   * Escape clears the search field's text; only an empty field leaves it to the window, which
+   * closes. Up and Down move the tree's selection.
+   */
+  @Test
+  fun escapeClearsTheSearchFieldFirst() {
+    var query by mutableStateOf("wrap")
+    var closed = 0
+    val moves = mutableListOf<Int>()
+    showUi(
+      300,
+      100,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(
+            Modifier.onKeyEvent {
+              (it.key == Key.Escape && it.type == KeyEventType.KeyDown).also { if (it) closed++ }
+            },
+          ) {
+            SettingsSearchField(query, { query = it }, false, nothingFound = false, moves::add)
+          }
+        }
+      },
+    ) {
+      onNodeWithText("wrap").performClick()
+      onRoot().performKeyInput {
+        pressKey(Key.DirectionDown)
+        pressKey(Key.DirectionUp)
+        pressKey(Key.Escape)
+      }
+      waitForIdle()
+      assertEquals("", query)
+      assertEquals(0, closed)
+      onRoot().performKeyInput { pressKey(Key.Escape) }
+      assertEquals(1, closed)
+      assertEquals(listOf(1, -1), moves)
+    }
+  }
 }

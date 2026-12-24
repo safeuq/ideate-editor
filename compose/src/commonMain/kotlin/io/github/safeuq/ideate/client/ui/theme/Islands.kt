@@ -418,6 +418,10 @@ object Islands {
   val textError
     get() = color("Label.errorForeground") // Label.errorForeground = text-error
 
+  /** `LightColors.RED`: a search field whose text finds nothing. */
+  val searchNotFound
+    get() = color("SearchField.errorBackground", 0xFFFFCCCC, 0xFF743A3A)
+
   val textSuccess
     get() = color("Label.successForeground") // text-success = green-100 (a running backend)
 

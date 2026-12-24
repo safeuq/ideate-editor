@@ -71,6 +71,22 @@ class SettingsWindowRulesTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/671
+   *
+   * Up and Down go from row to row as the tree shows them: into open nodes only.
+   */
+  @Test
+  fun theNextRowFollowsTheShownTree() {
+    fun next(current: String?, step: Int, expanded: Set<String>?) =
+      SettingsTree.neighbor(tree, expanded, current, step)
+    assertEquals("editor", next("appearance", 1, emptySet()))
+    assertEquals("preferences.general", next("appearance", 1, setOf("appearance")))
+    assertEquals("editor.preferences.import", next("preferences.pluginManager", -1, null))
+    assertEquals("appearance", next("not shown", 1, null))
+    assertEquals(null, next("appearance", -1, null))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/323
    *
    * A blank filter keeps everything and a name match keeps the row.

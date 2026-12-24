@@ -619,3 +619,24 @@ How it works:
 - The deliberate differences are D61 in `docs/deviations.md`.
 
 Not built: the switches for boolean options (`processTopHits`), and showing the found option on its page (the spotlight, choosing the right tab of a page such as Java's code style, the filter of the Advanced Settings page).
+
+## Addendum (2026-12-24, 14:24 IST): Find Action, and the other keys the backend leaves to the client (`#670`, `#671`)
+
+IntelliJ's own Search Everywhere actions are now all in one place, `searchTabOf` (session/SearchEverywhere.kt):
+
+| Action | macOS key | Tab |
+|---|---|---|
+| `SearchEverywhere` | double ⇧ | All (was Files; the toolbar's magnifier too) |
+| `GotoClass` | ⌘O | Classes |
+| `GotoFile` | ⇧⌘O | Files |
+| `GotoSymbol` | ⌥⌘O | Symbols |
+| `GotoAction` | ⇧⌘A | Actions (new) |
+| `TextSearchAction` | ⌥⇧⌘E | Text (new) |
+
+Find Action… and Text… are rows of the Actions tab, and Help | Find Action… is enabled.
+
+**The other keys.** The keymap "Mac OS X 10.5+" has 182 actions with a shortcut that a backend 263.7307.200 doesn't register, because JetBrains Client runs them itself. 62 have a name in Ideate's code. Of the other 120, the tool windows' `Activate…ToolWindow` work by their prefix, and many belong to parts Ideate doesn't have (directory diff, consoles, usage groupings). What a user meets is in `#676` (Recent Files, Recent Locations, Switcher), `#677` (Go to Line, File Structure, Quick Documentation) and `#678` (editor tabs, tool windows, zoom, folding levels). ⌘E, ⌘L, ⌘F12 and F1 were pressed live and do nothing; the rest is read from the code.
+
+**The Settings search field** (`SettingsSearch.preprocessEventForTextField`): Escape clears the text first and closes the window only when the field is empty; Up and Down move the tree's selection while the focus stays in the field. This replaces what the addendum above says about the red border: when nothing is found the field gets IntelliJ's background, `SearchField.errorBackground` (`LightColors.RED`), and keeps its normal border.
+
+Checked live on macOS: ⇧⌘A, ⌥⇧⌘E, Down, the background for "zzqqx", and Escape twice. Not checked on a device, nor the Help menu's item and double ⇧.

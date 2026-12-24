@@ -105,6 +105,22 @@ enum class SearchTab(val providerIds: List<String>) {
 }
 
 /**
+ * The tab a keymap action opens Search Everywhere on, or null for another action: the client's own
+ * `SearchEverywhereAction`, `GotoActionAction`, `TextSearchAction` and the Go to actions, which the
+ * backend doesn't register.
+ */
+internal fun searchTabOf(actionId: String): SearchTab? =
+  when (actionId) {
+    "SearchEverywhere" -> SearchTab.ALL
+    "GotoClass" -> SearchTab.CLASSES
+    "GotoFile" -> SearchTab.FILES
+    "GotoSymbol" -> SearchTab.SYMBOLS
+    "GotoAction" -> SearchTab.ACTIONS
+    "TextSearchAction" -> SearchTab.TEXT
+    else -> null
+  }
+
+/**
  * `SeTargetsFilter` of a Files, Classes or Symbols tab: the chosen scope, `isAutoTogglePossible`,
  * and the type names unticked in the type filter (`HIDDEN_TYPES.default`), e.g. `["Java"]`.
  */

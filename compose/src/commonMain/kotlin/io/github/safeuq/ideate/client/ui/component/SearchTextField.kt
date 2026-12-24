@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -68,6 +69,7 @@ fun SearchTextField(
   trailing: (@Composable () -> Unit)? = null,
   selectAllAtStart: Boolean = false,
   error: Boolean = false,
+  background: Color? = null,
 ) {
   val icons = LocalIcons.current
   val currentValue by rememberUpdatedState(value)
@@ -86,6 +88,7 @@ fun SearchTextField(
       undecorated = undecorated,
       selectAllAtStart = selectAllAtStart,
       error = error,
+      background = background,
       leadingIcon = {
         // AllIcons.Actions.Search / SearchWithHistory, New UI paths from PlatformIconMappings.json.
         val path =

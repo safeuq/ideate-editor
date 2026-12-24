@@ -10,7 +10,10 @@ import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
 import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
+import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -572,5 +575,31 @@ class ActionSearchTest {
     assertEquals(listOf("Inlay Hints", "Show inlay <Run> popup"), rows.map { it.text })
     assertEquals(listOf("Settings", "Settings > Advanced"), rows.map { it.location })
     assertEquals(listOf("inlay.hints", "advanced"), rows.map { settingsPageOf(it.actionId) })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/670
+   *
+   * IntelliJ's keys for its Search Everywhere actions open the popup on their tab, and Find Action
+   * is a row Ideate can run, once.
+   */
+  @Test
+  fun findActionIsIdeatesOwn() {
+    val keymap =
+      KeymapShortcuts.tableFor(
+        KeymapManager.loadBundledKeymap(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP),
+        emptyMap(),
+      )
+    fun tabsOf(key: String) =
+      KeymapShortcuts.actionIdsFor(keymap, checkNotNull(KeyStrokeText.parse(key)), null)
+        .mapNotNull(::searchTabOf)
+    assertEquals(listOf(SearchTab.ACTIONS), tabsOf("shift meta A"))
+    assertEquals(listOf(SearchTab.TEXT), tabsOf("shift meta alt E"))
+    assertEquals(SearchTab.ALL, searchTabOf("SearchEverywhere"))
+    val rows =
+      (NAVIGATION_CLIENT_ACTIONS + FRONTEND_ONLY_CLIENT_ACTIONS).filter {
+        it.text == "Find Action…"
+      }
+    assertEquals(listOf("GotoAction" to true), rows.map { it.actionId to it.enabled })
   }
 }
