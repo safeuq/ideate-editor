@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
@@ -42,7 +43,9 @@ import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.InlinePiece
 import io.github.safeuq.ideate.client.session.InlineValue
+import io.github.safeuq.ideate.client.session.QuickValue
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.ValueStyle
 import io.github.safeuq.ideate.client.session.ValueStyle.PLAIN
 import io.github.safeuq.ideate.client.session.ValueText
 import io.github.safeuq.ideate.client.session.ValueTree
@@ -56,6 +59,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 
 @OptIn(ExperimentalTestApi::class)
 class InlineValuesTest {
@@ -326,6 +330,94 @@ class InlineValuesTest {
       waitForIdle()
       assertEquals(true, caret > 0, "the click didn't move the caret")
       onNodeWithText("popup 7 at $caret").assertExists()
+    }
+  }
+
+  /**
+   * The mouse over an expression, or Quick Evaluate Expression at the caret, didn't show its value.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/743
+   */
+  @Test
+  fun theValueUnderTheMouseShows() {
+    val asked = mutableListOf<Pair<Int, Boolean>>()
+    val file = EditorFile("/A.java", "total;\nb;\n", emptyList(), emptyList(), editable = true)
+    lateinit var links: InlineValueLinks
+    fun value(hasChildren: Boolean): QuickValue {
+      val row =
+        DebugValue(
+          0,
+          null,
+          DebugValue.Place.VALUE,
+          "total",
+          listOf(ValueText("total", ValueStyle.NAME), ValueText(" = ", ValueStyle.PLAIN)) +
+            ValueText("42", ValueStyle.NUMBER),
+          container = JsonPrimitive("value"),
+          hasChildren = hasChildren,
+        )
+      val tree = ValueTree(DebugVariables.ofValue(JsonNull, row)) { _, _ -> }
+      return QuickValue(0..4, tree, flowOf(row))
+    }
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          links =
+            rememberInlineValueLinks(
+              file.path,
+              emptyMap(),
+              askQuick = { offset, sideEffects, onAnswer ->
+                asked += offset to sideEffects
+                onAnswer(if (offset < 6) value(hasChildren = asked.size > 1) else null)
+              },
+              quickPopup = { value, _, close ->
+                BasicText("popup ${value.range}", Modifier.clickable { close() })
+              },
+            ) { _, _, _, _ ->
+            }
+          EditorView(
+            file,
+            scheme,
+            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+            inlineValues = links,
+          )
+        }
+      },
+    ) {
+      val editor = onNodeWithTag("editor")
+      val left =
+        (0 until 400).first { x ->
+          editor.performMouseInput { moveTo(Offset(x.toFloat(), 10f)) }
+          mainClock.advanceTimeBy(VALUE_TIP_DELAY_MS + 100)
+          waitForIdle()
+          asked.isNotEmpty()
+        }
+      assertEquals(listOf(0 to false), asked)
+      onNodeWithText("42").assertExists()
+      // Away from the expression it goes.
+      editor.performMouseInput { moveTo(Offset(left + 1f, 100f)) }
+      mainClock.advanceTimeBy(HOVER_HIDE_DELAY_MS + 100)
+      waitForIdle()
+      onNodeWithText("42").assertDoesNotExist()
+
+      // A value with children: a click on the tip opens them.
+      editor.performMouseInput { moveTo(Offset(left + 1f, 10f)) }
+      mainClock.advanceTimeBy(VALUE_TIP_DELAY_MS + 100)
+      waitForIdle()
+      onNodeWithText("popup 0..4").assertDoesNotExist()
+      onNodeWithTag("quickValue").performClick()
+      waitForIdle()
+      onNodeWithText("popup 0..4").performClick()
+      waitForIdle()
+      onNodeWithText("popup 0..4").assertDoesNotExist()
+
+      // At the caret they are open at once.
+      runOnIdle { links.quick.showAtCaret(3) }
+      waitForIdle()
+      assertEquals(3 to true, asked.last())
+      onNodeWithText("popup 0..4").assertExists()
     }
   }
 

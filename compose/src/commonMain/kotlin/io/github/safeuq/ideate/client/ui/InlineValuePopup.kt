@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugValue
 import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -96,6 +97,35 @@ internal fun InlineValuePopup(
     LaunchedEffect(Unit) { close() }
     return
   }
+  ValuePopup(
+    tab,
+    tree,
+    state,
+    session,
+    position,
+    close,
+    isInlineWatch = opened.watch?.place != null,
+    inlineWatch = { row ->
+      val watch = opened.watch?.takeIf { it.place != null }
+      if (watch != null) session.editInlineWatch(tab.id, watch)
+      else session.addAsInlineWatch(tab.id, row ?: opened, opened, place)
+      close()
+    },
+  )
+}
+
+/** The popup of [tree]'s value in the current frame of [tab]. */
+@Composable
+internal fun ValuePopup(
+  tab: DebugTab,
+  tree: ValueTree,
+  state: SessionState,
+  session: ClientSession,
+  position: PopupPositionProvider,
+  close: () -> Unit,
+  isInlineWatch: Boolean = false,
+  inlineWatch: ((row: DebugValue?) -> Unit)? = null,
+) {
   val shown by tree.variables.collectAsState()
   val root = shown.rows.getValue(DebugVariables.ROOT)
   val text =
@@ -117,13 +147,8 @@ internal fun InlineValuePopup(
           session.createRenderer(tab.id, it, tree)
           close()
         },
-        isInlineWatch = opened.watch?.place != null,
-        inlineWatch = { row ->
-          val watch = opened.watch?.takeIf { it.place != null }
-          if (watch != null) session.editInlineWatch(tab.id, watch)
-          else session.addAsInlineWatch(tab.id, row ?: opened, opened, place)
-          close()
-        },
+        isInlineWatch,
+        inlineWatch,
       ) { row, at, width, onClosed ->
         RowField(row, at, tab, state, session, width, tree, onClosed)
       }
@@ -139,8 +164,8 @@ internal class ValueChanges(
   val setText: (String) -> Unit = {},
   val createRenderer: (row: Int) -> Unit = {},
   private val isInlineWatch: Boolean = false,
-  /** Gets the tree's selected row, if any. */
-  private val inlineWatch: (row: DebugValue?) -> Unit = {},
+  /** Gets the tree's selected row, if any; null for a popup without the link. */
+  private val inlineWatch: ((row: DebugValue?) -> Unit)? = {},
   /** The field in a row, at a place of the tree, which is so wide. */
   val field:
     @Composable
@@ -149,7 +174,8 @@ internal class ValueChanges(
     },
 ) {
   /** `XDebuggerTreeInlayPopup.AddInlineWatch` and `EditInlineWatch`. */
-  fun watchLink(row: DebugValue?): BarLink {
+  fun watchLink(row: DebugValue?): BarLink? {
+    if (inlineWatch == null) return null
     val text =
       if (isInlineWatch) IdeateBundle.message("debug.inline.watch.edit")
       else IdeateBundle.message("debug.inline.watch.add.as")

@@ -19,7 +19,9 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
@@ -127,6 +129,35 @@ class EditorMouseShortcutTest {
       click(listOf(Key.CtrlLeft), button = MouseButton.Tertiary)
       assertEquals(listOf("GotoDeclaration", "QuickJavaDoc"), ran)
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/743
+   *
+   * Alt+click for Quick Evaluate Expression went to the backend; only its key ran Ideate's own.
+   */
+  @Test
+  fun `a click runs the window's own action`() {
+    val performed = mutableListOf<String>()
+    KeymapDispatcher.windowActions =
+      object : KeyContext {
+        override val editableText = false
+
+        override fun perform(actionId: String) =
+          (actionId == "QuickEvaluateExpression").also { if (it) performed += actionId }
+
+        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+      }
+    try {
+      showEditor("QuickEvaluateExpression" to "alt button1") {
+        click(listOf(Key.AltLeft))
+        assertEquals(listOf("QuickEvaluateExpression"), performed)
+        assertEquals(emptyList(), ran)
+        assertEquals(1, carets.size)
+      }
+    } finally {
+      KeymapDispatcher.windowActions = null
+    }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/579

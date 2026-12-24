@@ -857,3 +857,31 @@ Left out: values of a second program that is paused in the same file, while its 
 - Checked in the running app on the desktop with an `ArrayList` of two texts: the menu shows Auto, List (marked), Collection,
   toString and Object. Object shows the fields `elementData`, `size` and `modCount` in place of the two elements and moves the
   mark; Auto brings the elements back. The inline values in the editor follow. Not by touch.
+
+## Addendum 2026-12-24 22:12 IST: the value of an expression in the text (`#743`)
+
+- **Three ways**, as in `ValueLookupManager` and `QuickEvaluateAction`:
+
+| How | Asks after | Runs methods | Shows |
+|---|---|---|---|
+| mouse over the text | 700 ms without a move | no | a tip; with children an arrow in it, a click opens the tree |
+| Alt held over the text, then a click | at once | yes | the tree or text at once, a tip for a plain value |
+| Quick Evaluate Expression (⌥⌘F8) | at once | yes | the same, under the caret |
+
+- **What is evaluated:** the backend says what is at the place, `expressionInfoAtOffset(frame, document, offset,
+  sideEffectsAllowed)`. Example: over `names` in `names.get(0)` it answers `names`, over `get` nothing for the mouse and
+  `names.get(0)` for a click. With a selection around the place, the selected text is taken instead (not for the mouse).
+- **How:** `evaluateXExpression` with the origin `EDITOR` and the expression's own place. "Evaluating…" shows after 200 ms.
+  An error shows only for a click or the key; the mouse then shows nothing.
+- **Shape:** `QuickValue` (range, tree) comes from `DebugSessions.quickValue`; `QuickValueTips` holds the tip; the popup
+  is the one of the inline values, without its watch link. The expression is marked with `EVALUATED_EXPRESSION_ATTRIBUTES`,
+  on the paused line with `EVALUATED_EXPRESSION_EXECUTION_LINE_ATTRIBUTES`.
+- **The tip closes** with a key, scrolling, another text, another frame, and when the mouse has left the expression and the
+  tip for 300 ms.
+- **Left out:** `evaluateInDocument`, for debuggers that evaluate by place and not by text; Java's isn't one.
+- **A click with a shortcut asks the window's own actions first**, as a key does: `KeymapDispatcher.windowActions`, set by
+  `ClientScreen`. Before, Alt+click sent Quick Evaluate Expression to the backend, which showed nothing; the same held for
+  Go to Line, Resume and the others when the keymap gives them a click.
+- Checked in the running app on the desktop (22:33 IST): the tip, its tree, a tip on the paused line, no tip over a method,
+  the underline and click with Alt, the key at the caret and with a selection, Escape. Not checked: closing by scrolling, an
+  expression with an error, by touch (only the key's action is there, the mouse's ways are not).

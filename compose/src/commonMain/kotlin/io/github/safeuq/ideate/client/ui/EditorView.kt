@@ -1060,11 +1060,31 @@ fun EditorView(
         val style = executionStyle!!.copy(background = null)
         Highlight(-2, lines.starts[it.line], lines.end(it.line), EXECUTION_LINE_LAYER, style)
       }
+  // AbstractValueHint.showHint: the expression whose value shows.
+  val evaluated = inlineValues.quick.evaluated?.takeIf { it.last < file.text.length }
+  val evaluatedKey =
+    if (evaluated != null && executionPoint?.line == lines.lineOf(evaluated.first))
+      "EVALUATED_EXPRESSION_EXECUTION_LINE_ATTRIBUTES"
+    else "EVALUATED_EXPRESSION_ATTRIBUTES"
   val shownHighlights =
-    remember(Same(highlights), link, linkStyle, searchHighlights, executionText) {
-      val withSearch = highlights + listOfNotNull(executionText) + searchHighlights
-      link?.let { withSearch + Highlight(-1, it.first, it.last + 1, Int.MAX_VALUE, linkStyle) }
-        ?: withSearch
+    remember(
+      Same(highlights),
+      link ?: inlineValues.quick.link,
+      evaluated,
+      evaluatedKey,
+      linkStyle,
+      searchHighlights,
+      executionText,
+    ) {
+      fun over(range: IntRange?, style: io.github.safeuq.ideate.client.session.TextStyle) =
+        listOfNotNull(
+          range?.let { Highlight(-1, it.first, it.last + 1, Int.MAX_VALUE, style) },
+        )
+      highlights +
+        listOfNotNull(executionText) +
+        searchHighlights +
+        over(evaluated, scheme.style(listOf(listOf(evaluatedKey)))) +
+        over(link ?: inlineValues.quick.link, linkStyle)
     }
   // Keyed on the lists, not the file: a caret move must not rebuild them (every line would redraw).
   // A line keeps its previous list when its highlights didn't change, so only lines whose
@@ -2551,6 +2571,7 @@ fun EditorView(
     if (key !in MODIFIER_KEYS) {
       closeReadOnlyHint?.invoke()
       hover.hintTooltip = null
+      inlineValues.quick.closeTip()
     }
     // The change popup is a hint: Escape in the editor closes it.
     if (key == Key.Escape && hover.changePopup != null) {
@@ -3419,12 +3440,17 @@ fun EditorView(
                   link = null
                   hover.hintLink = null
                 }
+                if (
+                  event.type == KeyEventType.KeyUp && modifiersOf(event) and KeyStrokeText.ALT == 0
+                )
+                  inlineValues.quick.dropLink()
                 event.type == KeyEventType.KeyDown && onKey(event)
               }
               .pointerHoverIcon(
                 editorPointerIcon(
                   hand =
                     link != null ||
+                      inlineValues.quick.link != null ||
                       hover.hintLink != null ||
                       press.overTextLink ||
                       inlineValues.hovered != null ||
@@ -3448,7 +3474,9 @@ fun EditorView(
                     press.overGutter = change.position.x < metrics.gutterWidth
                     press.overTextLink =
                       event.type != PointerEventType.Exit && textLinkAt(change.position) != null
-                    inlineValues.hover(event, listState, scroll, metrics)
+                    inlineValues.hover(event, listState, scroll, metrics) {
+                      if (it.x >= metrics.gutterWidth && overText(it)) offsetAt(it) else null
+                    }
                     hover.hoveredChange =
                       if (event.type == PointerEventType.Exit) null
                       else changeAt(change.position)?.marker?.id
@@ -4259,7 +4287,9 @@ fun EditorView(
           }
         }
         // Problems' texts under the line the pointer rests on — all of them, most severe first.
-        hover.hoverShown?.let { (highlights, position) ->
+        // The value under the pointer comes instead of them (ValueLookupManager.doShowHint).
+        val problems = hover.hoverShown?.takeIf { inlineValues.quick.evaluated == null }
+        problems?.let { (highlights, position) ->
           val item =
             listState.layoutInfo.visibleItemsInfo.firstOrNull {
               position.y >= it.offset && position.y < it.offset + it.size
@@ -4293,6 +4323,18 @@ fun EditorView(
               onPointerOver = { hover.overHoverPopup = it },
             )
           }
+        }
+        inlineValues.quick.Tips(listState, scroll, file.text, scheme) {
+          listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == caretRow }
+            ?.let {
+              val x =
+                metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x
+              PopupPlacement(
+                IntOffset(x.roundToInt(), it.offset + it.size),
+                metrics.lineHeight.roundToInt(),
+              )
+            }
         }
         // InlineWatchInplaceEditor.getEditorBounds: from the caret to the right edge.
         inlineValues.Popup(
@@ -4605,7 +4647,7 @@ private val PointerKeyboardModifiers.runsHintAction
 
 /** Calls [close] when the editor scrolls or [shownFor] changes. */
 @Composable
-private fun HintCloser(
+internal fun HintCloser(
   listState: LazyListState,
   scroll: SidewaysScroll,
   shownFor: Any,

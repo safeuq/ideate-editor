@@ -130,12 +130,16 @@ object KeymapDispatcher {
   internal fun mouseActionIds(stroke: MouseStroke): List<String> =
     KeymapShortcuts.mouseActionIds(stroke) - EDITOR_MOUSE_ACTIONS
 
+  /** The window's own actions, which a click gets as a key does through [performOwn]. */
+  var windowActions: KeyContext? = null
+
   /**
    * `IdeMouseEventDispatcher.processEvent`: runs the first enabled action of [stroke]. False when
    * there is none, and the click does what it does without a shortcut.
    */
   fun dispatch(stroke: MouseStroke, context: KeyContext): Boolean {
     val ids = mouseActionIds(stroke)
+    if (ids.any { windowActions?.perform(it) == true }) return true
     return ids.isNotEmpty() && run(stroke.toText(), ids, context)
   }
 

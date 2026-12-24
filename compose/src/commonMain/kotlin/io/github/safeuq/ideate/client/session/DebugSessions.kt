@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -769,17 +771,76 @@ internal class DebugSessions(
   ) {
     val frame = pauseOf(id)?.frame ?: return
     launch {
-      val info =
-        try {
-          apis.evaluator.call("expressionInfoAtOffset", frame, document, offset, true)
-        } catch (failure: Exception) {
-          currentCoroutineContext().ensureActive()
-          log("Debug: no expression at the caret, ${failure::class.simpleName}")
-          null
-        }
-      onAnswer((info as? JsonObject)?.let { expressionText(it, text) }?.ifBlank { null })
+      val info = expressionInfo(frame, document, offset, sideEffects = true)
+      onAnswer(info?.let { expressionText(it, text) }?.ifBlank { null })
     }
   }
+
+  /**
+   * `XQuickEvaluateHandler.createValueHintAsync`: [onAnswer] gets the value of [selection], or
+   * without one of the expression at [offset] of [document] (a `DocumentId`), whose text is [text];
+   * null for none. Without [sideEffects] an expression that could change something, e.g. a call, is
+   * none. [positionAt] gives an offset's place.
+   *
+   * shortcut: a debugger that evaluates by place and not by text (`evaluateInDocument`) isn't asked
+   * that way, Java's isn't one; do it when such a debugger's tips are wrong.
+   */
+  fun quickValue(
+    id: String,
+    document: JsonElement,
+    text: String,
+    offset: Int,
+    selection: IntRange?,
+    sideEffects: Boolean,
+    positionAt: (offset: Int) -> DebugPosition,
+    onAnswer: (QuickValue?) -> Unit,
+  ) {
+    val frame = pauseOf(id)?.frame ?: return onAnswer(null)
+    launch {
+      val info =
+        if (selection != null) null
+        else expressionInfo(frame, document, offset, sideEffects) ?: return@launch onAnswer(null)
+      val range = selection ?: info?.let(::expressionRange)?.takeIf { it.last < text.length }
+      val expression = if (info != null) expressionText(info, text) else range?.let(text::substring)
+      if (range == null || expression.isNullOrBlank()) return@launch onAnswer(null)
+      val start = DebugVariables(frame).evaluating(expression)
+      val rows = channelFlow {
+        rebuilds
+          .onSubscription { emit(Unit) }
+          .collectLatest {
+            val variables = MutableStateFlow(start)
+            launch { variables.collect { send(it.rows.getValue(DebugVariables.ROOT)) } }
+            evaluateInto(
+              frame,
+              null,
+              expressionJson(expression),
+              sourcePositionJson(positionAt(range.first)),
+              "EDITOR",
+              {},
+              { change -> variables.update(change) },
+            )
+          }
+      }
+      // Open as soon as it has children (`XDebuggerTreeCreator.createTree`).
+      val opened = start.copy(expanded = setOf(DebugVariables.ROOT))
+      onAnswer(QuickValue(range, ValueTree(opened, loadOpened = ::loadOpened), rows))
+    }
+  }
+
+  private suspend fun expressionInfo(
+    frame: JsonElement,
+    document: JsonElement,
+    offset: Int,
+    sideEffects: Boolean,
+  ): JsonObject? =
+    try {
+      apis.evaluator.call("expressionInfoAtOffset", frame, document, offset, sideEffects)
+        as? JsonObject
+    } catch (failure: Exception) {
+      currentCoroutineContext().ensureActive()
+      log("Debug: no expression at the caret, ${failure::class.simpleName}")
+      null
+    }
 
   /** The expression of [value], else the one of [root], whose popup it is in; null for none. */
   fun expressionIn(value: DebugValue, root: DebugValue, onAnswer: (RecentExpression?) -> Unit) {
@@ -1061,27 +1122,43 @@ internal class DebugSessions(
     watch: DebugWatch?,
     expression: JsonObject,
     onEvaluated: () -> Unit,
-  ) = coroutineScope {
+  ) {
     val stoppedAt = pauseOf(id)?.position
-    fun change(change: (DebugVariables) -> DebugVariables) =
+    val origin =
+      when {
+        watch == null -> "INLINE"
+        watch.place != null -> "INLINE_WATCH"
+        else -> "WATCH"
+      }
+    val position = stoppedAt?.let(::sourcePositionJson) ?: JsonNull
+    evaluateInto(frame, watch, expression, position, origin, onEvaluated) { change ->
       changeVariables(id, pause, frame) {
         val changed = change(it)
         if (watch == null || stoppedAt == null) changed
         else changed.showingInline(watch, stoppedAt.fileId)
       }
-    val position = stoppedAt?.let(::sourcePositionJson) ?: JsonNull
+    }
+  }
+
+  /** [origin] is an `XEvaluationOrigin`; [change] changes the variables with the row. */
+  private suspend fun evaluateInto(
+    frame: JsonElement,
+    watch: DebugWatch?,
+    expression: JsonObject,
+    position: JsonElement,
+    origin: String,
+    onEvaluated: () -> Unit,
+    change: ((DebugVariables) -> DebugVariables) -> Unit,
+  ) = coroutineScope {
     val answer =
       try {
-        val origin =
-          JsonPrimitive(
-            when {
-              watch == null -> "INLINE"
-              watch.place != null -> "INLINE_WATCH"
-              else -> "WATCH"
-            },
-          )
-        (apis.evaluator.call("evaluateXExpression", frame, expression, position, origin)
-            as Deferred<*>)
+        (apis.evaluator.call(
+            "evaluateXExpression",
+            frame,
+            expression,
+            position,
+            JsonPrimitive(origin),
+          ) as Deferred<*>)
           .await() as JsonWithFlows
       } catch (failure: Exception) {
         ensureActive()
@@ -1099,12 +1176,18 @@ internal class DebugSessions(
         val shown = value.getValue("presentationData").jsonObject
         change { it.evaluated(watch, valueId) }
         onEvaluated()
-        launch { askMore(answer, dto, ::change) }
+        launch { askMore(answer, dto, change) }
         launch {
           answer.flow(shown["fullValueEvaluator"])?.collect { full ->
             change { it.withFullValue(valueId, full.json) }
           }
         }
+        if (watch == null)
+          launch {
+            answer.flow(dto["textProvider"])?.collect { text ->
+              change { it.resultText(text.json) }
+            }
+          }
         answer.flow(shown["presentation"])?.collect { presentation ->
           change { it.presented(valueId, presentation.json) }
         }
@@ -1533,6 +1616,13 @@ internal fun expressionText(info: JsonObject, text: String): String? {
   val end = range.getValue("second").jsonPrimitive.int
   // The backend's text may be a few keys behind.
   return if (start in 0..end && end <= text.length) text.substring(start, end) else null
+}
+
+/** What an `ExpressionInfo` covers of the text; null for nothing. */
+private fun expressionRange(info: JsonObject): IntRange? {
+  val range = info.getValue("textRange").jsonObject
+  fun end(name: String) = range.getValue(name).jsonPrimitive.int
+  return (end("first") until end("second")).takeIf { !it.isEmpty() && it.first >= 0 }
 }
 
 internal fun typeOf(message: JsonObject) =

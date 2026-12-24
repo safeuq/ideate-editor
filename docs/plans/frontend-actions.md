@@ -177,3 +177,8 @@ default of 13. It doesn't keep the number 13. The row is in the View menu and in
 
 Find Action lists the editor's own actions now (issue 735), and the main menu runs them: see the addendum of main-menu.md
 with the same date.
+
+## Addendum (2026-12-24, 22:12 IST): Quick Evaluate Expression
+
+`QuickEvaluateExpression` shows the value at the caret while a program is paused, and is off the list. See the addendum of
+the same day in [debug-tool-window.md](debug-tool-window.md).

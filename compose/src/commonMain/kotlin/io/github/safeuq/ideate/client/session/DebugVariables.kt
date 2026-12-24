@@ -206,6 +206,12 @@ data class DebugVariables(
     return copy(rows = rows + (id to row.copy(plainText = shown)))
   }
 
+  /** With the text of the evaluated expression's value, an `XValueTextProviderDto`. */
+  fun resultText(text: JsonElement): DebugVariables {
+    val row = rows.values.firstOrNull { it.place == DebugValue.Place.RESULT } ?: return this
+    return withPlainText(row.id, text.jsonObject)
+  }
+
   private fun rememberingInline(row: DebugValue) =
     copy(
       memory =
@@ -297,8 +303,7 @@ data class DebugVariables(
       )
 
   /** `WatchesRootNode.addResultNode`: the row for a new result, in place of the older one. */
-  fun evaluating(): DebugVariables {
-    val name = IdeateBundle.message("debug.result")
+  fun evaluating(name: String = IdeateBundle.message("debug.result")): DebugVariables {
     val before = without(null, DebugValue.Place.RESULT)
     val row =
       DebugValue(
@@ -845,6 +850,20 @@ internal constructor(
 
 /** `NodeRendererDto`: a way to show a Java value, e.g. "toString()"; [id] is a `NodeRendererId`. */
 data class JavaRenderer(val id: JsonElement, val name: String)
+
+/**
+ * The value of an expression in an editor's text (`XValueHint`): what [range] of the text covers.
+ * Nothing is evaluated before [evaluate], which goes on until it is cancelled: the value is asked
+ * for again when a variable was changed.
+ */
+class QuickValue
+internal constructor(
+  val range: IntRange,
+  val tree: ValueTree,
+  private val rows: Flow<DebugValue>,
+) {
+  suspend fun evaluate() = rows.collect { row -> tree.change { it.withRoot(row) } }
+}
 
 /** An `XContainerId`: it is sealed, so the backend reads the type first. */
 internal fun containerId(type: String, id: JsonElement) =

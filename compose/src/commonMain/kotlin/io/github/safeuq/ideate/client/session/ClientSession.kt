@@ -302,6 +302,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -1226,6 +1228,55 @@ class ClientSession(
     else expressionIn(file, id) { showInEvaluateField(id, it) }
   }
 
+  private val mutableQuickEvaluations =
+    MutableSharedFlow<Pair<String, Int>>(extraBufferCapacity = 1)
+  /** A path and its caret whose value is wanted (Quick Evaluate Expression). */
+  val quickEvaluations: Flow<Pair<String, Int>> = mutableQuickEvaluations
+
+  private fun quickEvaluate() = onRd {
+    val current = mutableState.value
+    val file = current.editors.firstOrNull { it.path == current.selectedEditor }
+    if (focusedEmbedded == null && file != null)
+      mutableQuickEvaluations.tryEmit(file.path to file.caret)
+  }
+
+  /**
+   * The value of the expression at [offset] of the file at [path] for session [id]; with
+   * [sideEffects] that of the selected text when [offset] is in it, else null when it isn't sure
+   * that asking changes nothing (`XQuickEvaluateHandler`).
+   */
+  internal fun quickValue(
+    id: String,
+    path: String,
+    offset: Int,
+    sideEffects: Boolean,
+    onAnswer: (QuickValue?) -> Unit,
+  ) = onRd {
+    val file = mutableState.value.editors.firstOrNull { it.path == path }
+    val fileId = compositeIds[path]?.fileId as? RdFileIdNew
+    val documentId = editSessions.keys.firstOrNull { pathOf(it) == path }
+    val protocol = luxProtocol
+    if (file == null || fileId == null || documentId == null || protocol == null) {
+      log("No edit session of the file; no quick evaluation")
+      return@onRd onAnswer(null)
+    }
+    val at = onIdentifier(file.text, offset)
+    debugSessions?.quickValue(
+      id,
+      documentIdJson(protocol, documentId),
+      file.text,
+      at,
+      (file.selectionStart until file.selectionEnd).takeIf { sideEffects && at in it },
+      sideEffects,
+      { start ->
+        val line = file.text.substring(0, start).count { it == '\n' }
+        DebugPosition(virtualFileIdJson(fileId), line, start)
+      },
+    ) {
+      onRd { onAnswer(it) }
+    }
+  }
+
   /** A null [text] leaves what the field has. The text it had is among the recent expressions. */
   private fun showInEvaluateField(id: String, text: String?) {
     keepEvaluatedText()
@@ -1546,6 +1597,7 @@ class ClientSession(
       FORCE_RUN_TO_CURSOR ->
         if (tab.canRunToCursor) runToCursor(tab.id, actionId == FORCE_RUN_TO_CURSOR)
       EVALUATE_EXPRESSION -> evaluateFromEditor(tab.id)
+      "QuickEvaluateExpression" -> quickEvaluate()
       else -> return false
     }
     return true
@@ -9573,6 +9625,12 @@ internal fun projectAfterShownClosed(
 internal const val RUN_TO_CURSOR = "RunToCursor"
 internal const val FORCE_RUN_TO_CURSOR = "ForceRunToCursor"
 internal const val EVALUATE_EXPRESSION = "EvaluateExpression"
+
+/** `TargetElementUtilBase.adjustOffset`: right behind a name still means the name. */
+internal fun onIdentifier(text: String, offset: Int): Int {
+  fun isIdentifier(at: Int) = text.getOrNull(at)?.let { it.isLetterOrDigit() || it in "_$" } == true
+  return if (!isIdentifier(offset) && isIdentifier(offset - 1)) offset - 1 else offset
+}
 
 private const val EVALUATE_HISTORY = "evaluateExpression"
 

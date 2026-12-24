@@ -20,6 +20,7 @@ import io.github.safeuq.ideate.client.ui.asTree
 import io.github.safeuq.ideate.client.ui.viewAs
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -1344,6 +1345,81 @@ class DebugSessionsTest {
     assertEquals(null, at(null))
     // The backend's text was longer than ours.
     assertEquals(null, at("""{"textRange":{"first":4,"second":90}}"""))
+  }
+
+  /**
+   * The value of what is under the mouse or at the caret could not be asked for. Only a hover must
+   * not run a method, and the value follows a change of a variable.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/743
+   */
+  @Test
+  fun theValueOfAnExpressionInTheText() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 31 to "total", modifiable = true)
+    present(20, 31, part("NumericValue", "3"))
+    fun ask(info: String?, selection: IntRange? = null): QuickValue? {
+      expressionInfo = info?.let(Json::parseToJsonElement)
+      var found: QuickValue? = null
+      debug.quickValue(
+        tab().id,
+        JsonPrimitive("document"),
+        "int total = 1;",
+        5,
+        selection,
+        sideEffects = selection != null,
+        { DebugPosition(JsonPrimitive("file"), 0, it) },
+      ) {
+        found = it
+      }
+      return found
+    }
+    assertNull(ask(null))
+    assertEquals("""evaluator.expressionInfoAtOffset {"uid":20} "document" 5 false""", calls.last())
+    // The backend's text was longer than ours.
+    assertNull(ask("""{"textRange":{"first":4,"second":90}}"""))
+    assertEquals(4..12, ask(null, 4..12)?.range)
+
+    val value = checkNotNull(ask("""{"textRange":{"first":4,"second":9}}"""))
+    assertEquals(4..8, value.range)
+    assertEquals(0, answers.size, "evaluated before it is shown")
+    val shown = scope.launch { value.evaluate() }
+    val call = calls.last()
+    assertContains(call, "evaluateXExpression")
+    assertContains(call, "\"total\"")
+    assertContains(call, "\"EDITOR\"")
+    answers.single().complete(evaluated(40))
+    presentResult(part("NumericValue", "3"))
+    fun text() = value.tree.variables.value.rows.getValue(DebugVariables.ROOT).text
+    assertEquals("total = 3", text().joinToString("") { it.text })
+
+    val total = row("total").id
+    debug.editValue(tab().id, total)
+    debug.finishValue(tab().id, total, expressionJson("7"))
+    valueAnswers
+      .single()
+      .complete(Json.parseToJsonElement("""{"type":"$RPC.SetValueResult.Success"}"""))
+    assertEquals("total = 3", text().joinToString("") { it.text }, "the old value went too early")
+    answers.last().complete(evaluated(41))
+    presentResult(part("NumericValue", "7"))
+    assertEquals("total = 7", text().joinToString("") { it.text })
+    shown.cancel()
+  }
+
+  /**
+   * `TargetElementUtilBase.adjustOffset`: the caret right behind a name is at the name.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/743
+   */
+  @Test
+  fun theCaretBehindANameIsAtTheName() {
+    assertEquals(8, onIdentifier("int total = 1;", 9))
+    assertEquals(4, onIdentifier("int total = 1;", 4))
+    assertEquals(10, onIdentifier("int total = 1;", 10))
+    assertEquals(4, onIdentifier("total", 5))
   }
 
   /**

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.session.InlineValue
+import io.github.safeuq.ideate.client.session.QuickValue
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import kotlin.math.roundToInt
 
@@ -38,6 +39,8 @@ class InlineValueLinks(
   private val remove: (value: Int) -> Unit = {},
   /** The field of [fieldLine], this wide. */
   private val field: @Composable (width: Dp) -> Unit = {},
+  /** The value of an expression in the text; here, as it needs no variable of [EditorView]. */
+  val quick: QuickValueTips = QuickValueTips(),
   /** The popup for a click on a value, given its [InlineValue.row] and its line of the file. */
   private val popup:
     @Composable
@@ -66,8 +69,20 @@ class InlineValueLinks(
     listState: LazyListState,
     scroll: SidewaysScroll,
     metrics: EditorMetrics,
+    offsetAt: (Offset) -> Int?,
   ) {
     val change = event.changes.first()
+    val offset = if (quick.ask == null) null else offsetAt(change.position)
+    quick.hover(event, offset) {
+      val item =
+        listState.layoutInfo.visibleItemsInfo.first {
+          change.position.y >= it.offset && change.position.y < it.offset + it.size
+        }
+      PopupPlacement(
+        IntOffset(change.position.x.roundToInt(), item.offset + item.size),
+        metrics.lineHeight.roundToInt(),
+      )
+    }
     val isOver = change.type == PointerType.Mouse && event.type != PointerEventType.Exit
     hovered =
       if (!isOver) null
@@ -154,6 +169,14 @@ internal fun rememberInlineValueLinks(
   remove: (value: Int) -> Unit = {},
   fieldLine: Int? = null,
   field: @Composable (width: Dp) -> Unit = {},
+  /** Null without a paused program, whose [frame] it is. */
+  askQuick: AskQuickValue? = null,
+  frame: Any? = null,
+  quickPopup:
+    @Composable
+    (value: QuickValue, position: PopupPositionProvider, close: () -> Unit) -> Unit =
+    { _, _, _ ->
+    },
   popup:
     @Composable
     (value: Int, line: Int, position: PopupPositionProvider, close: () -> Unit) -> Unit,
@@ -161,17 +184,22 @@ internal fun rememberInlineValueLinks(
   val latestPopup by rememberUpdatedState(popup)
   val latestField by rememberUpdatedState(field)
   val latestRemove by rememberUpdatedState(remove)
+  val latestQuickPopup by rememberUpdatedState(quickPopup)
   val links =
     remember(path) {
       InlineValueLinks(
         remove = { latestRemove(it) },
         field = { latestField(it) },
+        quick =
+          QuickValueTips { value, position, close -> latestQuickPopup(value, position, close) },
       ) { value, line, position, close ->
         latestPopup(value, line, position, close)
       }
     }
   links.values = values
   links.fieldLine = fieldLine
+  links.quick.ask = askQuick
+  links.quick.frame = frame
   return links
 }
 

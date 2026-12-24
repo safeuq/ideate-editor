@@ -342,6 +342,10 @@ fun ClientScreen(
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
         session.runWindowAction(actionId, answered)
     }
+  DisposableEffect(rootKeys) {
+    KeymapDispatcher.windowActions = rootKeys
+    onDispose { KeymapDispatcher.windowActions = null }
+  }
   // An action chosen in the main menu or in Search Everywhere's Actions tab, run once the popup has
   // closed (so Go to File can open it again): Ideate's own handler first, as KeymapDispatcher.run,
   // then the editor's, which has no focus now, else the backend.
@@ -3163,30 +3167,47 @@ private fun inlineValues(
   val tab = state.debug.selectedTab
   val field =
     state.inlineWatchField?.takeIf { it.place.path == path && it.id == tab?.id && tab.paused }
-  return rememberInlineValueLinks(
-    path,
-    values,
-    remove = { value -> tab?.let { session.removeWatch(it.id, value) } },
-    fieldLine = field?.place?.line,
-    field = { width ->
-      if (field != null) {
-        val finish = { isLeft: Boolean -> session.finishInlineWatch(field, isLeft) }
-        InlineWatchFieldEditor(
-          field,
-          state,
-          remember(session, field) { expressionActions(session) { finish(false) } },
-          session::recentInlineWatches,
-          session::replaceExpression,
-          onShown = { session.showInlineWatchField(field) },
-          onFinish = finish,
-          onClose = { session.closeInlineWatchField(field) },
-          width,
-        )
-      }
-    },
-  ) { value, line, position, close ->
-    InlineValuePopup(state, value, WatchPlace(path, line), session, position, close)
+  val links =
+    rememberInlineValueLinks(
+      path,
+      values,
+      remove = { value -> tab?.let { session.removeWatch(it.id, value) } },
+      fieldLine = field?.place?.line,
+      field = { width ->
+        if (field != null) {
+          val finish = { isLeft: Boolean -> session.finishInlineWatch(field, isLeft) }
+          InlineWatchFieldEditor(
+            field,
+            state,
+            remember(session, field) { expressionActions(session) { finish(false) } },
+            session::recentInlineWatches,
+            session::replaceExpression,
+            onShown = { session.showInlineWatchField(field) },
+            onFinish = finish,
+            onClose = { session.closeInlineWatchField(field) },
+            width,
+          )
+        }
+      },
+      askQuick =
+        if (tab?.paused != true) null
+        else
+          { offset, sideEffects, onAnswer ->
+            session.quickValue(tab.id, path, offset, sideEffects, onAnswer)
+          },
+      frame = tab?.pause?.frame,
+      quickPopup = { value, position, close ->
+        if (tab != null) ValuePopup(tab, value.tree, state, session, position, close)
+      },
+    ) { value, line, position, close ->
+      InlineValuePopup(state, value, WatchPlace(path, line), session, position, close)
+    }
+  LaunchedEffect(links, session) {
+    session.quickEvaluations.collect { (at, caret) ->
+      if (at == path) links.quick.showAtCaret(caret)
+    }
   }
+  return links
 }
 
 /** A panel the backend paints in the diff tab [path], e.g. its toolbar. */
