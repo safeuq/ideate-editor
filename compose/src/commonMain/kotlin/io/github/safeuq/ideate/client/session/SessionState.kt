@@ -553,6 +553,11 @@ data class SessionState(
    * tab's own highlights.
    */
   val diffMarks: Map<String, List<Highlight>> = emptyMap(),
+  /**
+   * The files of the usage previews (`UsagePreviewPanel` in the Find window), by the
+   * [embeddedEditorKey] of their text control: a file with a tab has no entry in [embeddedEditors].
+   */
+  val previewFiles: Map<String, String> = emptyMap(),
   /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
   val buildTrees: Map<Int, ProjectTree> = emptyMap(),
   /** The Commit window's changes list, while it shows. */

@@ -251,6 +251,6 @@ private fun path(points: List<Offset>, close: Boolean) =
  * A side over a file tab: the tab's highlights plus the side's own change marks, in layer order (a
  * side without a tab has its marks in its own highlights already).
  */
-private fun highlightsWithMarks(highlights: List<Highlight>, marks: List<Highlight>?) =
+internal fun highlightsWithMarks(highlights: List<Highlight>, marks: List<Highlight>?) =
   if (marks.isNullOrEmpty()) highlights
   else (highlights + marks).sortedWith(compareBy({ it.layer }, { it.start }))

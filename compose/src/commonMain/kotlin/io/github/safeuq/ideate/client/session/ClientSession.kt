@@ -4899,6 +4899,9 @@ class ClientSession(
               if (focusedEmbedded == key) focusedEmbedded = null
               mutableState.update { it.copy(embeddedEditors = it.embeddedEditors - key) }
             }
+            // The Find window may still preview the file when its tab closes. Registered before the
+            // tab's edit session, so it runs after that one is gone.
+            controlLifetime.onTermination { claimForPreview(documentId) }
             createEditSession(controlLifetime, documentId, controlId)
             // The backend sends a document's full text once, when the document opens. If the diff
             // opened it first and that text came before Ideate kept it, the tab's session has no
@@ -4908,6 +4911,10 @@ class ClientSession(
               log("Editor tab for $documentId after a diff: taking its state from the backend")
               takeStateIfMissed(controlLifetime, documentId)
             }
+          }
+          TextControlLocation.Preview -> {
+            previewArrived(controlLifetime, documentId, controlId, control)
+            return@view
           }
           else -> {
             // A file with an editor tab (e.g. Main.java under Compare with Same Repository
@@ -6390,6 +6397,59 @@ class ClientSession(
     takeStateIfMissed(controlLifetime, documentId)
   }
 
+  /** The usage previews of each file by key, with what gives them an edit session of their own. */
+  private val previewClaims = mutableMapOf<RdDocumentId, MutableMap<String, () -> Unit>>()
+
+  /** Gives a usage preview of [documentId] its own edit session, if the file has no tab. */
+  private fun claimForPreview(documentId: RdDocumentId) {
+    if (documentId !in tabControls) previewClaims[documentId]?.values?.firstOrNull()?.invoke()
+  }
+
+  /** The path may come after the preview: `document-92651` first, then `/p/src/Three.java`. */
+  private fun publishPreviews(documentId: RdDocumentId) {
+    val files = previewClaims[documentId]?.keys.orEmpty().associateWith { pathOf(documentId) }
+    if (files.isEmpty()) return
+    mutableState.update { it.copy(previewFiles = it.previewFiles + files) }
+  }
+
+  /**
+   * The Find window's preview (`UsagePreviewPanel`): a second editor of a file, like a diff side.
+   * With a tab it shows the tab's text, else it gets its own edit session; the marked usage comes
+   * with its own markup.
+   */
+  private fun previewArrived(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    controlId: TextControlId,
+    control: TextControlModel,
+  ) {
+    val key = embeddedEditorKey(controlId)
+    previewClaims.getOrPut(documentId) { mutableMapOf() }[key] = {
+      untabbedDocuments += documentId
+      claimDiffControl(controlLifetime, documentId, controlId)
+    }
+    diffSideDocuments += documentId
+    controlLifetime.onTermination {
+      val left = previewClaims.getValue(documentId).also { it.remove(key) }
+      if (left.isEmpty()) {
+        previewClaims.remove(documentId)
+        diffSideDocuments -= documentId
+      }
+      val hadSession = embeddedKeys.remove(documentId, key)
+      mutableState.update {
+        it.copy(
+          previewFiles = it.previewFiles - key,
+          embeddedEditors = it.embeddedEditors - key,
+        )
+      }
+      // Another Find tab previews the same file.
+      if (hadSession) claimForPreview(documentId)
+    }
+    attachDiffMarkup(controlLifetime, documentId, control, key)
+    publishPreviews(documentId)
+    if (editSessions[documentId] == null) claimForPreview(documentId)
+  }
+
   /**
    * The backend sends a document's full text once, when the document opens. If that came before
    * Ideate kept it, [documentId]'s new session has no text and version: ask the backend for this
@@ -6449,7 +6509,9 @@ class ClientSession(
         commands,
         ::sendRequest,
         changed = { edits ->
-          if (!replayingEarlyPatches && edits.isNotEmpty()) {
+          // A tab opened over a preview takes the text the highlights refer to already.
+          val sameText = editSessions[documentId]?.text == documentTexts[documentId]
+          if (!replayingEarlyPatches && edits.isNotEmpty() && !sameText) {
             shiftHighlights(documentId, edits)
             // The backend can't be the one who edits then.
             disconnectedRequests.edited(pathOf(documentId))
@@ -6696,6 +6758,7 @@ class ClientSession(
 
   private fun publishDocument(documentId: RdDocumentId) {
     if (documentId in consoles) return publishConsole(documentId)
+    publishPreviews(documentId)
     if (documentId in untabbedDocuments && documentId !in embeddedKeys) return
     val session = editSessions[documentId]?.takeIf { it.isReady }
     val text = session?.text ?: documentTexts[documentId] ?: return
@@ -6724,7 +6787,10 @@ class ClientSession(
       if (loggedDiffPublishes.add(line)) log(line)
     }
     // A diff side over a file tab: the pane adds its own change marks to the tab's highlights.
-    if (scheme != null && documentId !in diffSideDocuments)
+    if (
+      scheme != null &&
+        (sideKey == null || documentId !in diffSideDocuments || documentId in previewClaims)
+    )
       publishDiffMarks(documentId, entries, scheme)
     // Comment tokens from the backend's syntax highlighting: comment lines neither open nor close
     // blocks, like blank lines (IndentGuideCalculator).
@@ -6889,6 +6955,7 @@ class ClientSession(
    */
   private fun nameDocument(backendId: Int, path: String) {
     documentPaths[backendId] = path
+    previewClaims.keys.forEach(::publishPreviews)
     unnamedComposites.remove(backendId)?.let { compositeIds[path] = it }
     // Replace the placeholder at its index so the tab keeps its position.
     val unnamed = "document-$backendId"

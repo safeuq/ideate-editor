@@ -171,6 +171,20 @@ class DiffMarksTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/608
+   *
+   * The Find window's preview adds its marked usage to the file's tab, not its syntax colours.
+   */
+  @Test
+  fun aPreviewsMarkedUsageIsAMark() {
+    val usage = raw(1, 0, 5, null).copy(keyChains = listOf(listOf("SEARCH_RESULT_ATTRIBUTES")))
+    val syntax = raw(2, 0, 5, null).copy(keyChains = listOf(listOf("JAVA_KEYWORD")))
+    val source = DiffMarks.source("kernel:preview")
+    val entries = mapOf("editor:2" to syntax, "$source:1" to usage, "$source:2" to syntax)
+    assertEquals(mapOf("kernel:preview" to listOf(usage)), DiffMarks.marksBySide(entries))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/207
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/277

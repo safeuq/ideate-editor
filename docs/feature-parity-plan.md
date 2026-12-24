@@ -1068,3 +1068,19 @@ checked live: a double-click, a window too low for the preview, a phone, a scope
 opens a window under ⋯.
 
 Left: issue 609 (the rest of the popup) and issue 608 (the Find window's own preview shows no text).
+
+### Addendum 2026-12-24 10:45 IST: the Find window's preview (issue 608)
+
+The Find window's preview (`UsagePreviewPanel`) comes as a `BeEditorImpl` in the window's Lux panel, with a text control of kind `Preview`. Its bounds cover the whole editor; the backend's own drawing below has the line numbers, but never the text.
+
+| The file | Before | Now |
+|---|---|---|
+| has a tab | The control was left alone: the backend's line numbers, no text | The tab's text, with the preview's own marked usages |
+| has no tab | Drawn as the commit message box: text, no line numbers, no caret line | Its own edit session, drawn like the preview in the Find in Files popup |
+| gets a tab while it is previewed | | Changes to the tab's text; the mark stays |
+| loses its tab while it is previewed | | Gets its own edit session back |
+
+- The marked usages are the highlighters with `SEARCH_RESULT_ATTRIBUTES` in the control's own markup, kept apart as for a diff side (`DiffMarks.source`). As in `UsagePreviewPanel.highlight`, all are marked and the caret goes to the end of the first, with its line in the middle.
+- A file's path can come after its preview: first `document-92651`, then the real one. `publishPreviews` follows it.
+- A tab opened over a preview loads the text that is there already. That counted as an insertion at 0 and moved every mark past the end of the text; the same text moves nothing now.
+- Left: the preview is read-only, in JetBrains Client it can be typed in (issue 609, together with the popup's preview). The look wasn't compared in JetBrains Client: "Open in Find Window" pressed through the inspector does nothing there.

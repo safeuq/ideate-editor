@@ -6,10 +6,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.documentText
+import io.github.safeuq.ideate.client.ui.lux.usagePreview
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.serialization.json.JsonPrimitive
 
 class FindInFilesPreviewTest {
@@ -47,6 +51,35 @@ class FindInFilesPreviewTest {
     val shorter = preview("a on")
     assertEquals(emptyList(), shorter.highlights)
     assertEquals(0, shorter.caret)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/608
+   *
+   * The Find window previews a file that has a tab (its text comes from there) and one that has
+   * none, with every selected usage marked and the caret at the end of the first.
+   */
+  @Test
+  fun theFindWindowPreviewsAFileWithAndWithoutATab() {
+    fun mark(start: Int) = Highlight(start.toLong(), start, start + 3, 1, TextStyle())
+    val file = EditorFile("/p/src/A", "a one one", emptyList(), emptyList(), caret = 9)
+    val previewing =
+      SessionState(
+        previewFiles = mapOf("kernel:a" to file.path),
+        diffMarks = mapOf("kernel:a" to listOf(mark(6), mark(2))),
+      )
+    assertNull(usagePreview("kernel:a", previewing))
+    val withTab = requireNotNull(usagePreview("kernel:a", previewing.copy(editors = listOf(file))))
+    assertEquals("a one one", withTab.text)
+    assertEquals(listOf(2, 6), withTab.highlights.map { it.start })
+    assertEquals(5, withTab.caret)
+    val marked = file.copy(highlights = listOf(mark(2), mark(6)))
+    val withoutTab =
+      requireNotNull(
+        usagePreview("kernel:a", previewing.copy(embeddedEditors = mapOf("kernel:a" to marked))),
+      )
+    assertEquals(marked.highlights, withoutTab.highlights)
+    assertEquals(5, withoutTab.caret)
   }
 
   /**

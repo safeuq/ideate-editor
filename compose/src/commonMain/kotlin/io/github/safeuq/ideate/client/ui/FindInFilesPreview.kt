@@ -27,7 +27,6 @@ import io.github.safeuq.ideate.client.ui.theme.label
  * `FindPopupPanel`'s `UsagePreviewPanel`: the file's name and folder, then the file with [row]'s
  * match marked and its line in the middle. [file] is null until its text is here.
  */
-// shortcut: read-only; JetBrains Client's preview can be typed in.
 @Composable
 internal fun FindInFilesPreview(
   file: EditorFile?,
@@ -58,16 +57,22 @@ internal fun FindInFilesPreview(
     val previewed = previewOf(file, row, scheme)
     // A file of its own: the last one's scroll position must not stay.
     key(previewed.path) {
-      EditorView(
-        previewed,
-        scheme,
-        EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
-        Modifier.weight(1f).fillMaxWidth(),
-        kind = EditorKind.PREVIEW,
-      )
+      PreviewEditor(previewed, scheme, Modifier.weight(1f).fillMaxWidth())
     }
   }
 }
+
+/** `UsagePreviewPanel`'s editor, in the Find in Files popup and the Find window. */
+// shortcut: read-only; JetBrains Client's preview can be typed in.
+@Composable
+internal fun PreviewEditor(file: EditorFile, scheme: EditorScheme, modifier: Modifier) =
+  EditorView(
+    file,
+    scheme,
+    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+    modifier,
+    kind = EditorKind.PREVIEW,
+  )
 
 /** [file] with [row]'s match marked (`UsagePreviewPanel.highlight`) and the caret at its end. */
 internal fun previewOf(file: EditorFile, row: FindInFilesRow, scheme: EditorScheme): EditorFile {
@@ -83,9 +88,14 @@ internal fun previewOf(file: EditorFile, row: FindInFilesRow, scheme: EditorSche
       Int.MAX_VALUE - 1,
       scheme.style(listOf(listOf("SEARCH_RESULT_ATTRIBUTES"))),
     )
-  return file.copy(
-    path = "find-preview:${file.path}",
-    highlights = if (marked) file.highlights + match else file.highlights,
+  return file.previewAt(if (marked) file.highlights + match else file.highlights, caret)
+}
+
+/** This file in a preview, with the line of [caret] in the middle. */
+internal fun EditorFile.previewAt(highlights: List<Highlight>, caret: Int) =
+  copy(
+    path = "find-preview:$path",
+    highlights = highlights,
     caret = caret,
     selectionStart = caret,
     selectionEnd = caret,
@@ -93,6 +103,5 @@ internal fun previewOf(file: EditorFile, row: FindInFilesRow, scheme: EditorSche
     caretToShow = caret + 1,
     caretFromTop = null,
   )
-}
 
 private val TITLE_HEIGHT = 37.dp

@@ -18,6 +18,7 @@ import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.TextControlId
+import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.util.lifetime.Lifetime
 
 /**
@@ -38,9 +39,14 @@ data class PanelBuildTree(val modelUid: Int, override val bounds: LxRect) : Pane
 
 /**
  * An editor the panel shows without a tab (`BeEditorImpl`), e.g. the Commit window's message box;
- * [key] is its [embeddedEditorKey] in `SessionState.embeddedEditors`.
+ * [key] is its [embeddedEditorKey] in `SessionState.embeddedEditors`. [preview]: the Find window's
+ * `UsagePreviewPanel`, whose file may have a tab (`SessionState.previewFiles`).
  */
-data class PanelEditor(val key: String, override val bounds: LxRect) : PanelLocal
+data class PanelEditor(
+  val key: String,
+  override val bounds: LxRect,
+  val preview: Boolean = false,
+) : PanelLocal
 
 /**
  * A stable key for an embedded editor's text control: `"kernel:pecp68j6afdfimptnf61"` for a
@@ -143,7 +149,8 @@ internal class LuxPanelHost(
       }
       is BeEditorImpl -> {
         val key = embeddedEditorKey(control.editorId)
-        listOf { bounds -> PanelEditor(key, bounds) }
+        val preview = control.editorId.kind == TextControlLocation.Preview
+        listOf { bounds -> PanelEditor(key, bounds, preview) }
       }
       // ponytail: empty unless a port is forwarded; lift with port forwarding.
       is BePortForwardingPanel -> emptyList()

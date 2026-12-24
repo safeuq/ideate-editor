@@ -27,6 +27,8 @@ object DiffMarks {
   /** `TextDiffTypeFactory.MIDDLE_COLOR_FACTOR`: 40 % of the colour, 60 % of the background. */
   private const val MIDDLE_COLOR_FACTOR = 0.6
 
+  private const val USAGE_KEY = "SEARCH_RESULT_ATTRIBUTES"
+
   fun key(type: DiffMarkerType): String = "DIFF_${type.name}"
 
   /**
@@ -136,13 +138,15 @@ object DiffMarks {
 
   /**
    * The diff marks of each diff side in [entries], by side key: what a pane adds over its file
-   * tab's own highlights.
+   * tab's own highlights. For a usage preview, its marked usages (`UsagePreviewPanel.highlight`).
    */
   internal fun marksBySide(
     entries: Map<String, ClientSession.RawHighlight>,
   ): Map<String, List<ClientSession.RawHighlight>> =
     entries.entries
-      .filter { it.value.diffMark != null }
+      .filter { (_, highlight) ->
+        highlight.diffMark != null || highlight.keyChains.any { USAGE_KEY in it }
+      }
       .groupBy({ sideKeyOf(it.key) }, { it.value })
       .filterKeys { it != null }
       .mapKeys { it.key!! }

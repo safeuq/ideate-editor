@@ -84,6 +84,7 @@ import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.PanelBuildTree
@@ -100,6 +101,7 @@ import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
+import io.github.safeuq.ideate.client.ui.PreviewEditor
 import io.github.safeuq.ideate.client.ui.ProjectTreeView
 import io.github.safeuq.ideate.client.ui.SidewaysScroll
 import io.github.safeuq.ideate.client.ui.ToolWindowToolbar
@@ -110,7 +112,9 @@ import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
 import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
 import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
+import io.github.safeuq.ideate.client.ui.highlightsWithMarks
 import io.github.safeuq.ideate.client.ui.popup.PopupLayer
+import io.github.safeuq.ideate.client.ui.previewAt
 import io.github.safeuq.ideate.client.ui.reportsFocus
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
@@ -1210,8 +1214,13 @@ private fun PanelLocalView(
     is PanelBuildTree -> BuildTreeView(local.modelUid, state, session, modifier)
     is PanelChangesView -> ChangesListView(state, session, modifier)
     is PanelEditor -> {
-      val file = state.embeddedEditors[local.key]
       val scheme = state.scheme
+      if (local.preview) {
+        val file = usagePreview(local.key, state)
+        if (file != null && scheme != null) key(local.key) { PreviewEditor(file, scheme, modifier) }
+        return
+      }
+      val file = state.embeddedEditors[local.key]
       // Hiding the window drops the box without a focus change; its document stays alive.
       DisposableEffect(local.key) { onDispose { session.embeddedEditorLeft(local.key) } }
       // ponytail: blank until the edit session has the text and the scheme is here.
@@ -1238,6 +1247,27 @@ private fun PanelLocalView(
         )
     }
   }
+}
+
+/**
+ * What the Find window's preview [key] shows: the file with its marked usages, the caret at the end
+ * of the first one and its line in the middle (`UsagePreviewPanel.highlight`). Null until the text
+ * is here.
+ */
+internal fun usagePreview(key: String, state: SessionState): EditorFile? {
+  // The file's tab, or another Find tab's preview of the same file.
+  val file =
+    state.embeddedEditors[key]
+      ?: (state.editors + state.embeddedEditors.values).firstOrNull {
+        it.path == state.previewFiles[key]
+      }
+      ?: return null
+  val usages = state.diffMarks[key].orEmpty()
+  // In a file without a tab they are among its own highlights already.
+  val highlights =
+    if (key in state.embeddedEditors) file.highlights
+    else highlightsWithMarks(file.highlights, usages)
+  return file.previewAt(highlights, usages.minByOrNull { it.start }?.end ?: 0)
 }
 
 /** The grey text of the empty commit message box, as JetBrains Client shows it. */
