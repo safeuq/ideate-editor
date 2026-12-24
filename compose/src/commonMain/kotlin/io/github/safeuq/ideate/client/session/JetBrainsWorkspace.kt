@@ -168,7 +168,12 @@ class DebugWatch(
   /** Shown without its value, as JetBrains Client's Pause Watch leaves it. */
   val paused: Boolean = false,
   val canBePaused: Boolean = true,
+  /** Set for an inline watch (`InlineWatch`): its value shows behind this line too. */
+  val place: WatchPlace? = null,
 )
+
+/** Where an inline watch is, e.g. `/home/me/app/src/Main.java` and 9 for line 10. */
+data class WatchPlace(val path: String, val line: Int)
 
 /**
  * The editor tabs in JetBrains Client's own files, so Ideate and an installed JetBrains Client
@@ -424,6 +429,34 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       .associate { it.getAttribute("name") to it.children(WATCH).mapNotNull(::readWatch) }
   }
 
+  /**
+   * The project's inline watches, which belong to no configuration (`InlineWatchState`):
+   * `<watches-manager><inline-watch fileUrl="cwm:///home/me/app/src/Main.java" line="9"><watch
+   * expression="total" language="JAVA" /></inline-watch></watches-manager>`. JetBrains Client reads
+   * no `paused` there.
+   */
+  fun readInlineWatches(projectId: String): List<DebugWatch> {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return emptyList())
+    if (!workspaceFile.isFile) return emptyList()
+    return parse(workspaceFile)
+      .documentElement
+      .component(DEBUGGER_MANAGER)
+      ?.children(WATCHES)
+      ?.firstOrNull()
+      ?.children(INLINE_WATCH)
+      .orEmpty()
+      .mapNotNull { inline ->
+        // Another kind of URL isn't one a JetBrains Client has written.
+        val url = inline.getAttribute("fileUrl")
+        val line = inline.getAttribute("line").toIntOrNull()?.takeIf { it >= 0 }
+        val watch = inline.children(WATCH).firstOrNull()?.let(::readWatch)
+        if (line == null || watch == null || !url.startsWith(URL_PREFIX)) null
+        else DebugWatch(watch.expression, place = WatchPlace(url.removePrefix(URL_PREFIX), line))
+      }
+  }
+
   private fun readWatch(watch: Element): DebugWatch? {
     fun attribute(name: String) = watch.getAttributeNode(name)?.value
     return DebugWatch(
@@ -444,6 +477,39 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    */
   @Synchronized
   fun saveWatches(projectId: String, configuration: String, watches: List<DebugWatch>) {
+    changeWatchesManager(projectId) { manager ->
+      val old =
+        manager.children(CONFIGURATION).firstOrNull {
+          it.getAttribute("name") == configuration
+        }
+      val kept = watches.filter(::canBeKept)
+      if (kept.isEmpty()) old?.let(manager::removeChild)
+      else {
+        val element = manager.ownerDocument.createElement(CONFIGURATION)
+        element.setAttribute("name", configuration)
+        if (old != null) manager.replaceChild(element, old)
+        else manager.insertBefore(element, manager.children(INLINE_WATCH).firstOrNull())
+        kept.forEach { element.appendWatch(it) }
+      }
+    }
+  }
+
+  /** Saves the project's inline watches in place of the ones before; the rest stays. */
+  @Synchronized
+  fun saveInlineWatches(projectId: String, watches: List<DebugWatch>) {
+    changeWatchesManager(projectId) { manager ->
+      manager.children(INLINE_WATCH).forEach(manager::removeChild)
+      watches.filter(::canBeKept).forEach { watch ->
+        val place = checkNotNull(watch.place) { "Not an inline watch" }
+        val element = manager.append(manager.ownerDocument.createElement(INLINE_WATCH))
+        element.setAttribute("fileUrl", URL_PREFIX + place.path)
+        element.setAttribute("line", place.line.toString())
+        element.appendWatch(DebugWatch(watch.expression))
+      }
+    }
+  }
+
+  private fun changeWatchesManager(projectId: String, change: (Element) -> Unit) {
     val root = rootFor(projectId)
     val workspaceFile =
       workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
@@ -453,33 +519,25 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         ?: document.documentElement.append(document.createElement("component")).apply {
           setAttribute("name", DEBUGGER_MANAGER)
         }
-    val manager =
-      component.children(WATCHES).firstOrNull() ?: component.append(document.createElement(WATCHES))
-    val old =
-      manager.children(CONFIGURATION).firstOrNull {
-        it.getAttribute("name") == configuration
-      }
-    val kept = watches.filter {
-      it.expression.text.length <= MAX_EXPRESSION_LENGTH &&
-        !NOT_IN_XML.containsMatchIn(it.expression.text)
-    }
-    if (kept.isEmpty()) old?.let(manager::removeChild)
-    else {
-      val element = document.createElement(CONFIGURATION)
-      element.setAttribute("name", configuration)
-      if (old != null) manager.replaceChild(element, old)
-      else manager.insertBefore(element, manager.children(INLINE_WATCH).firstOrNull())
-      kept.forEach { watch ->
-        val saved = element.append(document.createElement(WATCH))
-        if (!watch.canBePaused) saved.setAttribute("canBePaused", "false")
-        if (watch.paused) saved.setAttribute("paused", "true")
-        saved.setAttribute(EXPRESSION, watch.expression.text)
-        watch.expression.languageId?.let { saved.setAttribute("language", it) }
-        watch.expression.customInfo?.let { saved.setAttribute("custom", it) }
-        if (watch.expression.mode != "EXPRESSION") saved.setAttribute("mode", watch.expression.mode)
-      }
-    }
+    change(
+      component.children(WATCHES).firstOrNull()
+        ?: component.append(document.createElement(WATCHES)),
+    )
     write(workspaceFile, document)
+  }
+
+  private fun canBeKept(watch: DebugWatch) =
+    watch.expression.text.length <= MAX_EXPRESSION_LENGTH &&
+      !NOT_IN_XML.containsMatchIn(watch.expression.text)
+
+  private fun Element.appendWatch(watch: DebugWatch) {
+    val saved = append(ownerDocument.createElement(WATCH))
+    if (!watch.canBePaused) saved.setAttribute("canBePaused", "false")
+    if (watch.paused) saved.setAttribute("paused", "true")
+    saved.setAttribute(EXPRESSION, watch.expression.text)
+    watch.expression.languageId?.let { saved.setAttribute("language", it) }
+    watch.expression.customInfo?.let { saved.setAttribute("custom", it) }
+    if (watch.expression.mode != "EXPRESSION") saved.setAttribute("mode", watch.expression.mode)
   }
 
   private fun Element.recentExpression(): RecentExpression? {

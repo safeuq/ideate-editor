@@ -946,6 +946,9 @@ class ClientSession(
           savedEditors?.showLibraryFrames(projectId) == true,
           savedEditors?.readWatches(projectId).orEmpty(),
           { name, watches -> savedEditors?.saveWatches(projectId, name, watches) },
+          savedEditors?.readInlineWatches(projectId).orEmpty(),
+          { savedEditors?.saveInlineWatches(projectId, it) },
+          ::pathOf,
         )
       debugSessions = sessions
       connection.debugSessions[projectId] = sessions
@@ -1014,6 +1017,16 @@ class ClientSession(
     withFilePath(fileId) { path ->
       if (path != null && executionPosition === position) show(path)
     }
+  }
+
+  private suspend fun pathOf(position: DebugPosition): String? {
+    val fileId = fileIdOf(position.fileId) ?: return null
+    val path = CompletableDeferred<String?>()
+    onRdOr({ path.complete(null) }) {
+      // Without the backend's files there would be no answer.
+      if (vfs == null) path.complete(null) else withFilePath(fileId, path::complete)
+    }
+    return path.await()
   }
 
   /** By [DebugTab.consoleId]; rd thread only. */
@@ -4796,6 +4809,15 @@ class ClientSession(
       }
     }
 
+  /** `XDebuggerWatchesManagerImpl.MyDocumentListener`. */
+  private fun moveInlineWatches(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+    val path = pathOf(documentId)
+    val sessions = debugSessions?.takeIf { it.hasInlineWatches(path) } ?: return
+    val oldText = documentTexts[documentId] ?: return
+    val newText = editSessions[documentId]?.text ?: return
+    sessions.moveInlineWatches(path) { Breakpoints.movedLineEnd(it, oldText, newText, edits) }
+  }
+
   /**
    * Takes the breakpoints of [documentId] along with [edits] that were just made, whoever made them
    * (FrontendXLineBreakpointVisualizationManager.MyDocumentListener).
@@ -7765,6 +7787,7 @@ class ClientSession(
           if (!replayingEarlyPatches && edits.isNotEmpty() && !sameText) {
             shiftHighlights(documentId, edits)
             moveBreakpoints(documentId, edits)
+            moveInlineWatches(documentId, edits)
             // The backend can't be the one who edits then.
             disconnectedRequests.edited(pathOf(documentId))
             filePathOf(documentId)?.let(savedTexts::edited)

@@ -382,7 +382,10 @@ private fun VariablesView(
       menuEntries = {
         val watches = shown?.rows?.values?.any { it.watch != null } == true
         val onWatch = shown?.rows?.get(menuRow)?.watch != null
-        val pausable = shown?.rows?.get(menuRow)?.takeIf { it.watch?.canBePaused == true }
+        val pausable =
+          shown?.rows?.get(menuRow)?.takeIf {
+            it.watch?.canBePaused == true && it.watch.place == null
+          }
         val paused = pausable?.watch?.paused == true
         val viewAs = viewAs(shown?.rows?.get(menuRow)) { session.createRenderer(tab.id, it) }
         listOfNotNull(
@@ -447,7 +450,9 @@ private fun VariablesView(
       },
       onTrailingLink = { node, place ->
         val row = shown?.rows?.get(node.id)
-        if (row?.canEvaluateOnce == true) session.evaluatePausedWatch(tab.id, row.id)
+        val watchPlace = row?.watch?.place
+        if (watchPlace != null) session.open(watchPlace.path, watchPlace.line, 0)
+        else if (row?.canEvaluateOnce == true) session.evaluatePausedWatch(tab.id, row.id)
         else
           row?.fullValue?.let { value ->
             if (value.popup) reading = session.fullDebugValue(value) to place.center - origin
@@ -605,8 +610,10 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
         path = null,
         sortKey = order.getValue(id),
         trailingLink =
-          if (row.canEvaluateOnce) IdeateBundle.message("debug.watch.evaluate.once")
-          else row.fullValue?.link,
+          // InlineWatchNodeImpl.getLink: it is always this one.
+          row.watch?.place?.let { "${it.path.substringAfterLast('/')}:${it.line + 1}" }
+            ?: if (row.canEvaluateOnce) IdeateBundle.message("debug.watch.evaluate.once")
+            else row.fullValue?.link,
       )
     },
     expanded,

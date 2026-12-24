@@ -19,6 +19,9 @@ internal const val INLINE_VALUE_INSET = 1.5f
 /** What a value takes besides its text, in characters: the space before and the arrow's place. */
 internal const val INLINE_VALUE_GAP = 5
 
+/** What an inline watch's icon takes before its text, in characters: 16 dp and half a one. */
+internal const val INLINE_ICON_GAP = 3
+
 /** `total: 3`, as [InlineValue] shows it. */
 internal fun inlineText(value: InlineValue): String =
   nameOf(value) + value.pieces.joinToString("") { it.text }
@@ -51,8 +54,17 @@ private fun hoverColor(scheme: EditorScheme, isExecutionLine: Boolean) =
   color(scheme, if (isExecutionLine) "EXECUTIONPOINT_ATTRIBUTES" else "CTRL_CLICKABLE")
     ?: Color(scheme.foreground)
 
-/** Where a value was drawn: its text's edges, px in the row's unscrolled content. */
-internal class PlacedInlineValue(val value: InlineValue, val left: Float, val right: Float)
+/**
+ * Where a value was drawn, px in the row's unscrolled content: from [left] to [right] it is a link,
+ * the arrow or cross behind [textEnd] too. An inline watch's icon is at [start], before the link.
+ */
+internal class PlacedInlineValue(
+  val value: InlineValue,
+  val start: Float,
+  val left: Float,
+  val textEnd: Float,
+  val right: Float,
+)
 
 /** The colour and the font of an unchanged value. */
 internal fun inlineStyle(scheme: EditorScheme, isExecutionLine: Boolean): SpanStyle {

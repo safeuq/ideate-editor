@@ -175,6 +175,11 @@ class OpenEditors(
         watches: List<DebugWatch>,
       ) = workspace.saveWatches(projectId, configuration, watches)
 
+      override fun readInlineWatches(projectId: String) = workspace.readInlineWatches(projectId)
+
+      override fun saveInlineWatches(projectId: String, watches: List<DebugWatch>) =
+        workspace.saveInlineWatches(projectId, watches)
+
       override fun readProjectProperty(projectId: String, key: String) =
         workspace.readProjectProperty(projectId, key)
 
@@ -279,6 +284,10 @@ class OpenEditors(
     fun readWatches(projectId: String): Map<String, List<DebugWatch>> = emptyMap()
 
     fun saveWatches(projectId: String, configuration: String, watches: List<DebugWatch>) {}
+
+    fun readInlineWatches(projectId: String): List<DebugWatch> = emptyList()
+
+    fun saveInlineWatches(projectId: String, watches: List<DebugWatch>) {}
 
     /** A `PropertiesComponent` value ([JetBrainsWorkspace.readProjectProperty]). */
     fun readProjectProperty(projectId: String, key: String): String? = null

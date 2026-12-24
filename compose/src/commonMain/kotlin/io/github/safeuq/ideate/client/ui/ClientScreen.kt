@@ -3070,7 +3070,12 @@ private fun inlineValues(
   }
   val values =
     remember(variables, isShown) { variables?.takeIf { isShown }?.inlineValues().orEmpty() }
-  return rememberInlineValueLinks(path, values) { value, position, close ->
+  val tab = state.debug.selectedTab?.id
+  return rememberInlineValueLinks(
+    path,
+    values,
+    remove = { value -> tab?.let { session.removeWatch(it, value) } },
+  ) { value, position, close ->
     InlineValuePopup(state, value, session, position, close)
   }
 }

@@ -203,10 +203,16 @@ internal class DebugSessions(
   /** By [DebugTab.configurationName] (`XDebuggerWatchesManagerImpl.watches`). */
   watches: Map<String, List<DebugWatch>> = emptyMap(),
   private val saveWatches: (configurationName: String, List<DebugWatch>) -> Unit = { _, _ -> },
+  /** The project's (`XDebuggerWatchesManagerImpl.inlineWatches`), each with its place. */
+  inlineWatches: List<DebugWatch> = emptyList(),
+  private val saveInlineWatches: (List<DebugWatch>) -> Unit = {},
+  /** The path of a position's file; null when the backend has none. */
+  private val pathOf: suspend (DebugPosition) -> String? = { null },
 ) {
   val state = MutableStateFlow(DebugState(libraryFrames = libraryFrames))
 
   private val watches = MutableStateFlow(watches)
+  private val inlineWatches = MutableStateFlow(inlineWatches)
 
   private class Handles(
     val sessionId: JsonElement,
@@ -671,7 +677,11 @@ internal class DebugSessions(
       val evaluating = mutableMapOf<DebugWatch, Job>()
       fun evaluate(watch: DebugWatch) {
         evaluating[watch] = launch {
-          evaluate(id, pause, frame, watch, expressionJson(watch.expression)) {}
+          val position = pauseOf(id)?.position
+          // XInlineWatchValue.sessionIsInOtherFileThanNode.
+          if (watch.place != null && position != null && pathOf(position) != watch.place.path)
+            changeVariables(id, pause, frame) { it.elsewhere(watch) }
+          else evaluate(id, pause, frame, watch, expressionJson(watch.expression)) {}
         }
       }
       launch(start = CoroutineStart.UNDISPATCHED) {
@@ -681,8 +691,9 @@ internal class DebugSessions(
           evaluate(watch)
         }
       }
-      watches
-        .map { it[configurationNameOf(id)].orEmpty() }
+      combine(watches, inlineWatches) { byName, inline ->
+          inline + byName[configurationNameOf(id)].orEmpty()
+        }
         .distinctUntilChanged()
         .collect { shown ->
           changeVariables(id, pause, frame) { it.watching(shown) }
@@ -701,8 +712,56 @@ internal class DebugSessions(
     val now = change(watches.value[name].orEmpty())
     watches.update { it + (name to now) }
     saveWatches(name, now)
-    onVariables(id) { it.watching(now) }
+    onVariables(id) { it.watching(inlineWatches.value + now) }
   }
+
+  private fun changeInlineWatches(id: String, change: (List<DebugWatch>) -> List<DebugWatch>) {
+    val name = configurationNameOf(id) ?: return
+    val now = change(inlineWatches.value)
+    inlineWatches.value = now
+    saveInlineWatches(now)
+    onVariables(id) { it.watching(now + watches.value[name].orEmpty()) }
+  }
+
+  /** Changes the list [watch] is in. */
+  private fun changeWatchesWith(
+    watch: DebugWatch,
+    id: String,
+    change: (List<DebugWatch>) -> List<DebugWatch>,
+  ) = if (watch.place == null) changeWatches(id, change) else changeInlineWatches(id, change)
+
+  /** `XDebuggerWatchesManagerImpl.addInlineWatchExpression`; the new watch is selected. */
+  fun addInlineWatch(id: String, expression: RecentExpression, place: WatchPlace) {
+    val watch = DebugWatch(expression, place = place)
+    changeInlineWatches(id) { it + watch }
+    onVariables(id) { it.selecting(watch) }
+  }
+
+  /**
+   * `XDebuggerWatchesManagerImpl.updateInlines`: the text of [path] has changed. [lineOf] tells
+   * where a line is now; null removes the watch.
+   */
+  fun moveInlineWatches(path: String, lineOf: (Int) -> Int?) {
+    val before = inlineWatches.value
+    val now = before.mapNotNull { watch ->
+      val place = checkNotNull(watch.place)
+      val line = if (place.path == path) lineOf(place.line) else place.line
+      when (line) {
+        null -> null
+        place.line -> watch
+        else ->
+          DebugWatch(watch.expression, watch.paused, place = place.copy(line = line)).also { moved
+            ->
+            state.value.tabs.forEach { tab -> onVariables(tab.id) { it.moved(watch, moved) } }
+          }
+      }
+    }
+    if (now == before) return
+    inlineWatches.value = now
+    saveInlineWatches(now)
+  }
+
+  fun hasInlineWatches(path: String) = inlineWatches.value.any { it.place?.path == path }
 
   /**
    * `XWatchesViewImpl.addWatchExpression`: below [above], else below the other watches, and
@@ -727,10 +786,10 @@ internal class DebugSessions(
   fun pauseWatch(id: String, row: Int) {
     val value = watchRow(id, row)?.takeIf { !it.waiting } ?: return
     val watch = checkNotNull(value.watch).takeIf { it.canBePaused } ?: return
-    val changed = DebugWatch(watch.expression, paused = !watch.paused)
+    val changed = DebugWatch(watch.expression, paused = !watch.paused, place = watch.place)
     // The row of a paused watch stays: known before the list changes, no new one comes for it.
     if (changed.paused) onVariables(id) { it.pausing(row, changed) }
-    changeWatches(id) { before -> before.map { if (it === watch) changed else it } }
+    changeWatchesWith(watch, id) { before -> before.map { if (it === watch) changed else it } }
     if (!changed.paused) onVariables(id) { it.selecting(changed) }
   }
 
@@ -741,12 +800,13 @@ internal class DebugSessions(
   }
 
   /**
-   * `XMoveWatchUp` ([by] -1) and `XMoveWatchDown` (1): the watch swaps places with the next one.
+   * `XMoveWatchUp` ([by] -1) and `XMoveWatchDown` (1): the watch swaps places with the next one; an
+   * inline watch stays.
    */
   fun moveWatch(id: String, row: Int, by: Int) {
     val watch = watchRow(id, row)?.watch ?: return
     val before = watches.value[configurationNameOf(id) ?: return].orEmpty()
-    val index = before.indexOf(watch)
+    val index = before.indexOf(watch).takeIf { it >= 0 } ?: return
     val other = before.getOrNull(index + by) ?: return
     changeWatches(id) {
       it.toMutableList().apply {
@@ -798,7 +858,7 @@ internal class DebugSessions(
   fun removeWatch(id: String, row: Int) {
     val watch = pauseOf(id)?.variables?.rows?.get(row)?.watch ?: return
     var next: DebugWatch? = null
-    changeWatches(id) { before ->
+    changeWatchesWith(watch, id) { before ->
       (before - watch).also { next = it.getOrNull(before.indexOf(watch)) ?: it.lastOrNull() }
     }
     onVariables(id) { it.selecting(next) }
@@ -821,11 +881,15 @@ internal class DebugSessions(
   fun finishWatch(id: String, row: Int, expression: RecentExpression?) {
     val variables = pauseOf(id)?.variables?.takeIf { it.editing == row } ?: return
     val edited = variables.rows.getValue(row)
-    val index = variables.rows.values.count { it.watch != null && it.order < edited.order }
-    val watch = expression?.let(::DebugWatch)
+    val place = edited.watch?.place
+    val index =
+      variables.rows.values.count {
+        it.watch != null && it.parent == edited.parent && it.order < edited.order
+      }
+    val watch = expression?.let { DebugWatch(it, place = place) }
     cancelWatch(id)
     if (watch == null && edited.watch == null) return
-    changeWatches(id) { before ->
+    changeWatchesWith(watch ?: checkNotNull(edited.watch), id) { before ->
       val others = before - listOfNotNull(edited.watch).toSet()
       others.take(index) + listOfNotNull(watch) + others.drop(index)
     }
@@ -921,7 +985,10 @@ internal class DebugSessions(
 
   fun closeValueError() = state.update { it.copy(valueError = null) }
 
-  fun removeAllWatches(id: String) = changeWatches(id) { emptyList() }
+  fun removeAllWatches(id: String) {
+    changeInlineWatches(id) { emptyList() }
+    changeWatches(id) { emptyList() }
+  }
 
   /** Evaluates [expression] (`XExpressionDto`) in the current frame (`addExpressionResultNode`). */
   fun evaluate(id: String, expression: JsonObject) {
@@ -940,12 +1007,24 @@ internal class DebugSessions(
     expression: JsonObject,
     onEvaluated: () -> Unit,
   ) = coroutineScope {
+    val stoppedAt = pauseOf(id)?.position
     fun change(change: (DebugVariables) -> DebugVariables) =
-      changeVariables(id, pause, frame, change)
-    val position = pauseOf(id)?.position?.let(::sourcePositionJson) ?: JsonNull
+      changeVariables(id, pause, frame) {
+        val changed = change(it)
+        if (watch == null || stoppedAt == null) changed
+        else changed.showingInline(watch, stoppedAt.fileId)
+      }
+    val position = stoppedAt?.let(::sourcePositionJson) ?: JsonNull
     val answer =
       try {
-        val origin = JsonPrimitive(if (watch == null) "INLINE" else "WATCH")
+        val origin =
+          JsonPrimitive(
+            when {
+              watch == null -> "INLINE"
+              watch.place != null -> "INLINE_WATCH"
+              else -> "WATCH"
+            },
+          )
         (apis.evaluator.call("evaluateXExpression", frame, expression, position, origin)
             as Deferred<*>)
           .await() as JsonWithFlows
@@ -978,7 +1057,8 @@ internal class DebugSessions(
       "EvaluationError" -> change { it.evaluationFailed(watch, error("errorMessage")) }
       "InvalidExpression" ->
         change {
-          if (watch == null) it.evaluationFailed(null, error("error"))
+          // An inline watch has XEvaluationCallbackBase's answer for it, which is an error's.
+          if (watch == null || watch.place != null) it.evaluationFailed(watch, error("error"))
           else it.invalidWatch(watch, error("error"))
         }
       else -> {

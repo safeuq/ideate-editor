@@ -178,6 +178,7 @@ import io.github.safeuq.ideate.client.session.TextPlace
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.session.VisualLines
+import io.github.safeuq.ideate.client.session.WATCH_ICON
 import io.github.safeuq.ideate.client.session.Whitespaces
 import io.github.safeuq.ideate.client.session.at
 import io.github.safeuq.ideate.client.session.blockSelection
@@ -1532,8 +1533,9 @@ fun EditorView(
                 .takeIf { it in visionsAfter }
                 ?.let { visionBounds.widthsBehind[it] } ?: 0
             val texts =
-              values.sumOf { inlineText(it).length + INLINE_VALUE_GAP } +
-                ceil(vision / metrics.charWidth).toInt()
+              values.sumOf {
+                inlineText(it).length + INLINE_VALUE_GAP + if (it.isWatch) INLINE_ICON_GAP else 0
+              } + ceil(vision / metrics.charWidth).toInt()
             if (!isWrapped) lines.columns(line, wideColumns) + texts
             else {
               val row = visual.row(visual.lastRowOfLine(line))
@@ -4924,9 +4926,14 @@ private fun EditorLine(
     }
   val height = with(density) { metrics.lineHeight.toDp() }
   val icons = LocalIcons.current
-  // AllIcons.General.LinkDropTriangle.
+  // AllIcons.General.LinkDropTriangle; AllIcons.Actions.Close behind an inline watch's.
   val inlineArrow =
-    if (hoveredInlineValue == null) null else icons.painter("expui/general/chevronDown.svg")
+    when (inlineValues.firstOrNull { it.row == hoveredInlineValue }?.isWatch) {
+      null -> null
+      false -> icons.painter("expui/general/chevronDown.svg")
+      true -> icons.painter("expui/general/close.svg")
+    }
+  val watchPainter = if (inlineValues.any { it.isWatch }) icons.painter(WATCH_ICON) else null
   val gutterIconPainters = gutterIcons.map { icons.painter(it.iconPaths.first()) }
   val breakpointPainter =
     breakpoint?.takeIf { logpointGap == 0 }?.let { icons.painter(Breakpoints.iconPath(it)) }
@@ -5117,19 +5124,24 @@ private fun EditorLine(
             (1 + INLINE_VALUE_INSET) * metrics.charWidth +
             (visionWidth()?.let { it + 2 * VISION_MARGIN * density.density } ?: 0f)
         val arrowSize = INLINE_ARROW_WIDTH.dp.toPx()
+        fun drawIcon(painter: Painter, left: Float) =
+          translate(left, (size.height - arrowSize) / 2) {
+            with(painter) { draw(Size(arrowSize, arrowSize)) }
+          }
         val placed = inlineLayouts.mapIndexed { index, value ->
+          val start = valueX
+          if (inlineValues[index].isWatch) {
+            watchPainter?.let { drawIcon(it, valueX) }
+            valueX += arrowSize + metrics.charWidth / 2
+          }
           drawText(
             value,
             topLeft = Offset(valueX, textTop(metrics.baseline, value.firstBaseline)),
           )
           val right = valueX + value.size.width
           if (inlineValues[index].row == hoveredInlineValue)
-            inlineArrow?.let {
-              translate(right, (size.height - arrowSize) / 2) {
-                with(it) { draw(Size(arrowSize, arrowSize)) }
-              }
-            }
-          PlacedInlineValue(inlineValues[index], valueX, right + arrowSize).also {
+            inlineArrow?.let { drawIcon(it, right) }
+          PlacedInlineValue(inlineValues[index], start, valueX, right, right + arrowSize).also {
             valueX = right + 2 * metrics.charWidth + arrowSize
           }
         }

@@ -142,6 +142,32 @@ class BreakpointMovesTest {
     )
   }
 
+  /**
+   * An inline watch is at the end of its line: Enter there leaves it, one before it takes it along.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun anInlineWatchIsAtItsLinesEnd() {
+    val before = "a;\nbb;\nc;\nd;\ne;"
+    fun line(offset: Int, removed: Int, inserted: String, wholeText: Boolean = false) =
+      Breakpoints.movedLineEnd(
+        1,
+        before,
+        before.replaceRange(offset, offset + removed, inserted),
+        listOf(
+          EditSession.TextEdit(offset, removed, inserted.length, wholeText = wholeText),
+        ),
+      )
+    assertEquals(1, line(6, 0, "\n"), "Enter at its end")
+    assertEquals(2, line(4, 0, "\n"), "Enter in the line")
+    assertEquals(2, line(0, 0, "\n"), "Enter above")
+    assertEquals(0, line(2, 1, ""), "joined with the line above")
+    assertEquals(1, line(3, 3, "d"), "the line's text replaced")
+    assertEquals(null, line(3, 4, ""), "the line deleted")
+    assertEquals(2, line(0, before.length, "x;\n$before", wholeText = true), "read again")
+  }
+
   private val sent = mutableListOf<Pair<BreakpointMoves.Move, (Boolean?) -> Unit>>()
   private var requestId = 0L
   private val moves = BreakpointMoves({ ++requestId }) { _, move, answer -> sent += move to answer }

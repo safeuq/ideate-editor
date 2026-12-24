@@ -721,6 +721,38 @@ object Breakpoints {
     return lines
   }
 
+  /**
+   * The new line of an inline watch at [line] after [edits] made [newText] of [oldText]: a point at
+   * the line's end (`InlineWatch.setMarker`), so a line break typed there leaves it where it is.
+   * null: it was deleted.
+   */
+  fun movedLineEnd(
+    line: Int,
+    oldText: String,
+    newText: String,
+    edits: List<EditSession.TextEdit>,
+  ): Int? {
+    // The text isn't there yet: nothing has moved.
+    var offset = LineStarts(oldText).code(line, oldText)?.second ?: return line
+    for (edit in edits) {
+      val editEnd = edit.offset + edit.removedLength
+      if (replacesMost(edit, edit.offset < offset && offset < editEnd, newText))
+        linesThroughDiff(oldText, newText)?.let {
+          return it(line)
+        }
+      // RangeMarkerImpl.processIfOnePoint.
+      if (edit.offset < offset && offset < editEnd) return null
+      if (offset > editEnd || (offset == editEnd && edit.removedLength > 0))
+        offset += edit.insertedLength - edit.removedLength
+    }
+    return newText.substring(0, offset.coerceAtMost(newText.length)).count { it == '\n' }
+  }
+
+  /** `PersistentRangeMarkerUtil.shouldTranslateViaDiff`, for a range [edit] [touches] or not. */
+  private fun replacesMost(edit: EditSession.TextEdit, touches: Boolean, newText: String) =
+    edit.wholeText ||
+      (touches && maxOf(edit.insertedLength, edit.removedLength) * 5L >= newText.length * 4L)
+
   /** `DocumentPatchVersion` JSON. */
   fun patchVersion(version: RdDocumentVersion): JsonObject = buildJsonObject {
     put("version", version.value)
@@ -763,8 +795,7 @@ object Breakpoints {
     for (edit in edits) {
       val editEnd = edit.offset + edit.removedLength
       val touches = edit.offset < end && editEnd > start
-      val most = maxOf(edit.insertedLength, edit.removedLength) * 5L >= newText.length * 4L
-      if (edit.wholeText || (touches && most))
+      if (replacesMost(edit, touches, newText))
         throughDiff(line)?.let {
           return it
         }

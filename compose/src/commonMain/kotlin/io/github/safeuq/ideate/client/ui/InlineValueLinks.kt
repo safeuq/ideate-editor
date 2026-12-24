@@ -25,6 +25,8 @@ import kotlin.math.roundToInt
  */
 class InlineValueLinks(
   values: Map<Int, List<InlineValue>> = emptyMap(),
+  /** A click on the cross of an inline watch's value, given its [InlineValue.row]. */
+  private val remove: (value: Int) -> Unit = {},
   /** The popup for a click on a value, given its [InlineValue.row]. */
   private val popup:
     @Composable
@@ -61,7 +63,10 @@ class InlineValueLinks(
         }
   }
 
-  /** `InlineDebugRenderer.onClick`: the value's popup, at its left edge and below its line. */
+  /**
+   * `InlineDebugRenderer.onClick`: the value's popup, at its left edge and below its line, or the
+   * cross behind an inline watch's.
+   */
   internal fun click(
     position: Offset,
     listState: LazyListState,
@@ -69,7 +74,11 @@ class InlineValueLinks(
     metrics: EditorMetrics,
   ): Boolean {
     val (item, placed) = valueAt(position, listState, scroll, metrics) ?: return false
-    val left = placed.left - INLINE_VALUE_INSET * metrics.charWidth - scroll.x
+    if (placed.value.isWatch && position.x + scroll.x >= placed.textEnd) {
+      remove(placed.value.row)
+      return true
+    }
+    val left = placed.start - INLINE_VALUE_INSET * metrics.charWidth - scroll.x
     opened =
       placed.value.row to
         PopupPlacement(
@@ -111,12 +120,16 @@ class InlineValueLinks(
 internal fun rememberInlineValueLinks(
   path: String,
   values: Map<Int, List<InlineValue>>,
+  remove: (value: Int) -> Unit = {},
   popup: @Composable (value: Int, position: PopupPositionProvider, close: () -> Unit) -> Unit,
 ): InlineValueLinks {
   val latestPopup by rememberUpdatedState(popup)
+  val latestRemove by rememberUpdatedState(remove)
   val links =
     remember(path) {
-      InlineValueLinks { value, position, close -> latestPopup(value, position, close) }
+      InlineValueLinks(remove = { latestRemove(it) }) { value, position, close ->
+        latestPopup(value, position, close)
+      }
     }
   links.values = values
   return links

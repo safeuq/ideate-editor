@@ -7,7 +7,13 @@ import io.github.safeuq.ideate.client.IdeateBundle
  * [pieces] only the name shows, for a value that could not be read (`isErrorMessage`). [row] is its
  * [DebugValue.id].
  */
-data class InlineValue(val name: String, val pieces: List<InlinePiece>, val row: Int)
+data class InlineValue(
+  val name: String,
+  val pieces: List<InlinePiece>,
+  val row: Int,
+  /** An inline watch's: with its icon, and a cross that removes it (`isCustomNode`). */
+  val isWatch: Boolean = false,
+)
 
 /** Part of a value; one that is not as it was before has another colour. */
 data class InlinePiece(val text: String, val changed: Boolean)

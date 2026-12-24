@@ -1585,6 +1585,48 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Inline watches were lost with the program's end. JetBrains Client's own are read and written;
+   * one without a line or of another kind of file is left out.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun inlineWatchesAreKeptWithTheirPlaces() {
+    val root = rootWithSample()
+    val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(emptyList(), workspace.readInlineWatches(projectId))
+    fun inline(attributes: String) =
+      """<inline-watch $attributes><watch expression="i" language="JAVA" /></inline-watch>"""
+    file.writeText(
+      file
+        .readText()
+        .replace(
+          "</project>",
+          """<component name="XDebuggerManager"><watches-manager><configuration name="JUnit"><watch
+            expression="a" language="JAVA" /></configuration>
+            ${inline("line=\"3\" fileUrl=\"cwm:///p/Main.java\"")}
+            ${inline("fileUrl=\"cwm:///p/Main.java\"")}
+            ${inline("line=\"3\" fileUrl=\"file:///p/Main.java\"")}
+            </watches-manager></component></project>""",
+        ),
+    )
+    val watch = workspace.readInlineWatches(projectId).single()
+    assertEquals(WatchPlace("/p/Main.java", 3), watch.place)
+    assertEquals(RecentExpression("i", "JAVA"), watch.expression)
+
+    val added = DebugWatch(RecentExpression("j", "JAVA"), place = WatchPlace("/p/A.java", 0))
+    workspace.saveInlineWatches(projectId, listOf(watch, added))
+    assertEquals(
+      listOf("i" to WatchPlace("/p/Main.java", 3), "j" to WatchPlace("/p/A.java", 0)),
+      workspace.readInlineWatches(projectId).map { it.expression.text to it.place },
+    )
+    assertEquals("a", workspace.readWatches(projectId).getValue("JUnit").single().expression.text)
+    workspace.saveInlineWatches(projectId, emptyList())
+    assertTrue("inline-watch" !in file.readText())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/508
    *
    * Watches are kept in IntelliJ's `XDebuggerManager`, whose breakpoints, inline watches and other

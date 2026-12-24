@@ -130,6 +130,8 @@ data class DebugValue(
 
   /** The order among the rows of one parent (`XValueContainerNode.getChildren`). */
   enum class Place {
+    /** "Inline Watches", with those watches as its children (`InlineWatchesRootNode`). */
+    INLINE_WATCHES,
     /** What the Evaluate field's expression gave. */
     RESULT,
     WATCH,
@@ -211,6 +213,14 @@ data class DebugVariables(
         ),
     )
 
+  /** `InlineWatchNodeImpl`: with [watch]'s value behind its line of the file [fileId]. */
+  fun showingInline(watch: DebugWatch, fileId: JsonElement): DebugVariables {
+    val place = watch.place ?: return this
+    val row = rows.values.firstOrNull { it.watch === watch && !it.waiting } ?: return this
+    // It is the leftmost value there (`XDebuggerInlayUtil`).
+    return shownAt(row.id, DebugPosition(fileId, place.line, -1))
+  }
+
   /** The values behind the lines of the frame's file, from the left (`XDebuggerInlayUtil`). */
   fun inlineValues(): Map<Int, List<InlineValue>> =
     rows.values
@@ -220,7 +230,7 @@ data class DebugVariables(
         val text = memory.inline.getValue(row.name to position.line)
         // XDebuggerUIConstants.ERROR_MESSAGE_ICON, by its old or its new path.
         val isError = row.iconPath?.endsWith("/error.svg") == true
-        InlineValue(row.name, if (isError) emptyList() else text.pieces(), row.id)
+        InlineValue(row.name, if (isError) emptyList() else text.pieces(), row.id, row.isWatch)
       }
 
   /** The names from the top down to [row]. */
@@ -275,6 +285,26 @@ data class DebugVariables(
     return before.copy(rows = before.rows + (row.id to row), nextId = row.id + 1).selecting(row.id)
   }
 
+  private val inlineWatches: DebugValue?
+    get() = rows.values.firstOrNull { it.place == DebugValue.Place.INLINE_WATCHES }
+
+  /** With the row "Inline Watches" while there are any. */
+  private fun withInlineWatches(any: Boolean): DebugVariables {
+    if (!any) return without(null, DebugValue.Place.INLINE_WATCHES)
+    if (inlineWatches != null) return this
+    val name = IdeateBundle.message("debug.inline.watches")
+    val row =
+      DebugValue(
+        nextId,
+        null,
+        DebugValue.Place.INLINE_WATCHES,
+        name,
+        listOf(ValueText(name, ValueStyle.PLAIN)),
+        hasChildren = true,
+      )
+    return adding(listOf(row)).restoring(row)
+  }
+
   /** The rows of [watches]: a new one is added, one that is gone goes, the others stay. */
   fun watching(watches: List<DebugWatch>): DebugVariables {
     fun orderOf(watch: DebugWatch) = 2 * watches.indexOf(watch)
@@ -283,32 +313,45 @@ data class DebugVariables(
         .filterValues { it.watch == null || it.watch in watches }
         .mapValues { (_, row) -> row.watch?.let { row.copy(order = orderOf(it)) } ?: row }
     val known = left.values.mapNotNull { it.watch }.toSet()
-    return copy(rows = left)
-      .adding(
-        (watches - known).map { watch ->
-          val name = watch.expression.text
-          val text =
-            if (watch.paused)
-              nameText(name, false) +
-                ValueText(
-                  " ${IdeateBundle.message("debug.watch.paused")}",
-                  ValueStyle.COMMENT,
-                )
-            else collecting(name)
-          DebugValue(
-            0,
-            null,
-            DebugValue.Place.WATCH,
-            name,
-            text,
-            iconPath = if (watch.paused) PAUSED_ICON else WATCH_ICON,
-            waiting = !watch.paused,
-            watch = watch,
-            order = orderOf(watch),
-          )
-        },
-      )
+    val grouped = copy(rows = left).withInlineWatches(watches.any { it.place != null })
+    val group = grouped.inlineWatches?.id
+    return grouped.adding(
+      (watches - known).map { watch ->
+        val name = watch.expression.text
+        val text =
+          if (watch.paused)
+            nameText(name, false) +
+              ValueText(
+                " ${IdeateBundle.message("debug.watch.paused")}",
+                ValueStyle.COMMENT,
+              )
+          else collecting(name)
+        DebugValue(
+          0,
+          group.takeIf { watch.place != null },
+          DebugValue.Place.WATCH,
+          name,
+          text,
+          iconPath = if (watch.paused) PAUSED_ICON else WATCH_ICON,
+          waiting = !watch.paused,
+          watch = watch,
+          order = orderOf(watch),
+        )
+      },
+    )
   }
+
+  /** [watch] now is at another line: its row keeps the value until it is evaluated again. */
+  fun moved(watch: DebugWatch, to: DebugWatch): DebugVariables {
+    val place = checkNotNull(to.place) { "Not an inline watch" }
+    val row = rows.values.firstOrNull { it.watch === watch } ?: return this
+    val at = row.inlineAt.map { it.copy(line = place.line) }
+    return with(row.copy(watch = to, inlineAt = at)).rememberingInline(row.copy(inlineAt = at))
+  }
+
+  /** `XInlineWatchValue.EMPTY_PRESENTATION`: the program stands in another file than [watch]. */
+  fun elsewhere(watch: DebugWatch) =
+    changing(watch) { it.copy(text = nameText(it.name, false), waiting = false) }
 
   /** `XPauseWatchAction.perform`: only the icon changes, the value [row] shows stays. */
   fun pausing(row: Int, watch: DebugWatch) =
@@ -324,8 +367,9 @@ data class DebugVariables(
    */
   fun addingWatch(): DebugVariables {
     val now = notEditing()
-    val above = now.selected?.let(now.rows::get)?.takeIf { it.watch != null }
-    val last = now.rows.values.filter { it.watch != null }.maxOfOrNull { it.order } ?: 0
+    val watches = now.rows.values.filter { it.watch != null && it.watch.place == null }
+    val above = watches.firstOrNull { it.id == now.selected }
+    val last = watches.maxOfOrNull { it.order } ?: 0
     val row =
       DebugValue(
         now.nextId,
@@ -378,9 +422,14 @@ data class DebugVariables(
     )
   }
 
-  fun selecting(watch: DebugWatch?) =
-    rows.values.firstOrNull { watch != null && it.watch === watch }?.let { selecting(it.id) }
-      ?: copy(selected = null)
+  /** [watch]'s row is selected, in an open "Inline Watches" when it is one of them. */
+  fun selecting(watch: DebugWatch?): DebugVariables {
+    val row =
+      rows.values.firstOrNull { watch != null && it.watch === watch }
+        ?: return copy(selected = null)
+    val opened = if (row.parent == null || row.parent in expanded) this else toggled(row.parent)
+    return opened.selecting(row.id)
+  }
 
   /**
    * The result, or [watch]'s value, is the value [id] (`XValueId`); its text comes with
@@ -757,7 +806,7 @@ internal fun containerId(type: String, id: JsonElement) =
 
 /** `AllIcons.Debugger.Db_watch`. */
 private const val PAUSED_ICON = "expui/run/pause.svg"
-private const val WATCH_ICON = "expui/debugger/watch.svg"
+internal const val WATCH_ICON = "expui/debugger/watch.svg"
 
 /** `XValueNodeImpl.MAX_NAME_LENGTH`. */
 private const val MAX_NAME_LENGTH = 100

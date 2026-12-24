@@ -192,6 +192,57 @@ class InlineValuesTest {
   }
 
   /**
+   * An inline watch's value has the watch icon before it, which is no link, and behind it a cross
+   * that removes it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun anInlineWatchHasACross() {
+    val opened = mutableListOf<Int>()
+    val removed = mutableListOf<Int>()
+    val file = EditorFile("/A.java", "int a;\nb;\n", emptyList(), emptyList(), editable = true)
+    val value = InlineValue("a", listOf(InlinePiece("MMMM", false)), 7, isWatch = true)
+    val links =
+      InlineValueLinks(mapOf(0 to listOf(value)), remove = { removed += it }) { row, _, close ->
+        LaunchedEffect(row) {
+          opened += row
+          close()
+        }
+      }
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+            inlineValues = links,
+          )
+        }
+      },
+    ) {
+      val editor = onNodeWithTag("editor")
+      waitForIdle()
+      val placed = links.placed.getValue(0).single()
+      assertEquals(true, placed.left - placed.start > 16f, "no room for the icon")
+      fun click(x: Float) {
+        editor.performMouseInput { click(Offset(x, 10f)) }
+        waitForIdle()
+      }
+      click(placed.start + 4f)
+      assertEquals(emptyList<Int>() to emptyList<Int>(), opened to removed)
+      click(placed.left + 4f)
+      assertEquals(listOf(7) to emptyList<Int>(), opened to removed)
+      click(placed.textEnd + 4f)
+      assertEquals(listOf(7) to listOf(7), opened to removed)
+    }
+  }
+
+  /**
    * A value was drawn over "1 usage" behind the same line. It comes after the entries, as in
    * JetBrains Client, and is clicked there.
    *

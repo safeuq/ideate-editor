@@ -42,6 +42,11 @@ class DebugSessionsTest {
   private val calls = mutableListOf<String>()
   private val log = mutableListOf<String>()
   private var shown = 0
+  private var savedInline = emptyList<Pair<String, WatchPlace?>>()
+
+  /** The path of the file the program stops in. */
+  private var stoppedIn = "/Main.java"
+
   /** The watches as they were saved, each time. */
   private val saved = mutableListOf<Pair<String, List<String>>>()
   private val managerEvents = Channel<JsonWithFlows>(Channel.UNLIMITED)
@@ -163,6 +168,10 @@ class DebugSessionsTest {
       { shown++ },
       log::add,
       saveWatches = { name, watches -> saved += name to watches.map { it.expression.text } },
+      saveInlineWatches = {
+        savedInline = it.map { watch -> watch.expression.text to watch.place }
+      },
+      pathOf = { stoppedIn },
     )
 
   private fun state(paused: Boolean = false, stopped: Boolean = false) =
@@ -1084,6 +1093,120 @@ class DebugSessionsTest {
     debug.removeAllWatches(tab().id)
     assertEquals("Application" to emptyList(), saved.last())
     assertEquals(listOf("Collecting data…"), variables())
+  }
+
+  private fun inlineWatch(text: String, line: Int, path: String = "/Main.java") =
+    debug.addInlineWatch(tab().id, RecentExpression(text, "JAVA"), WatchPlace(path, line))
+
+  /**
+   * There were no watches at a line of the editor. They are in "Inline Watches", the first row
+   * while there are any, and their values show behind their lines as the leftmost ones.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun inlineWatchesShowInTheirGroupAndBehindTheirLines() {
+    places[31] = placeAt(2)
+    pausedWithTotal()
+    debug.showInline(true)
+    watch("ordinary")
+    inlineWatch("total * 2", 2)
+    assertEquals(
+      listOf(
+        "Inline Watches",
+        "  total * 2 = Collecting data…",
+        "ordinary = Collecting data…",
+        "total = 3",
+      ),
+      variables(),
+    )
+    assertEquals(row("total * 2").id, pause().variables?.selected)
+    assertEquals(listOf("total: 3"), inline()[2], "shown before there was a value")
+    assertTrue("INLINE_WATCH" in calls.last { it.startsWith("evaluator.") }, "$calls")
+    answers[1].complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    assertEquals(listOf("total * 2: 6", "total: 3"), inline()[2])
+    assertEquals(listOf(true, false), pause().variables!!.inlineValues()[2]?.map { it.isWatch })
+    assertEquals(listOf("total * 2" to WatchPlace("/Main.java", 2)), savedInline)
+    assertEquals(listOf("ordinary"), saved.last().second)
+
+    debug.moveWatch(tab().id, row("total * 2").id, 1)
+    assertEquals("  total * 2 = 6", variables()[1])
+    debug.duplicateWatch(tab().id, row("total * 2").id)
+    assertEquals(listOf("ordinary", "total * 2"), saved.last().second)
+    assertEquals(1, savedInline.size)
+
+    debug.removeAllWatches(tab().id)
+    assertEquals(listOf("total = 3"), variables())
+    assertEquals(listOf("total: 3"), inline()[2])
+    assertEquals(emptyList(), savedInline)
+    assertTrue(log.isEmpty(), "$log")
+  }
+
+  /**
+   * An inline watch is evaluated only while the program stands in its file; elsewhere it is a name.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun anInlineWatchIsForItsFile() {
+    pausedWithTotal()
+    debug.showInline(true)
+    inlineWatch("a", 2, "/Other.java")
+    assertEquals(listOf("Inline Watches", "  a", "total = 3"), variables())
+    assertTrue(answers.isEmpty())
+    assertEquals(emptyMap(), inline())
+    stoppedIn = "/Other.java"
+    pauseAt(9, 19)
+    assertEquals(1, answers.size)
+  }
+
+  /**
+   * An inline watch goes with the text of its file, and away with it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun anInlineWatchFollowsItsLine() {
+    pausedWithTotal()
+    debug.showInline(true)
+    inlineWatch("a", 2)
+    inlineWatch("b", 4)
+    inlineWatch("c", 2, "/Other.java")
+    answers[0].complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    debug.moveInlineWatches("/Main.java") { if (it == 4) null else it + 3 }
+    assertEquals(
+      listOf("a" to WatchPlace("/Main.java", 5), "c" to WatchPlace("/Other.java", 2)),
+      savedInline,
+    )
+    assertEquals(listOf("a: 6"), inline()[5])
+    assertEquals(setOf(5), inline().keys)
+    assertEquals(2, variables().count { it.startsWith("  ") })
+  }
+
+  /**
+   * Edit in an inline watch's row keeps its place; an empty field removes it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   */
+  @Test
+  fun anEditedInlineWatchKeepsItsPlace() {
+    pausedWithTotal()
+    watch("ordinary")
+    inlineWatch("a", 2)
+    inlineWatch("b", 2)
+    fun edit(name: String, to: String?) {
+      val row = row(name).id
+      debug.editWatch(tab().id, row)
+      debug.finishWatch(tab().id, row, to?.let { RecentExpression(it, "JAVA") })
+    }
+    edit("a", "c")
+    assertEquals(listOf("c", "b"), savedInline.map { it.first })
+    assertEquals(WatchPlace("/Main.java", 2), savedInline.first().second)
+    edit("c", null)
+    assertEquals(listOf("b"), savedInline.map { it.first })
+    assertEquals(listOf("ordinary"), saved.last().second)
   }
 
   /**
