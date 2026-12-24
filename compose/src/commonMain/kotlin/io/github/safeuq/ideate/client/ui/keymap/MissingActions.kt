@@ -22,7 +22,5 @@ internal val MISSING_ACTIONS: Map<String, String> = buildMap {
   put("ShowNavBar", "Jump to Navigation Bar")
   put("SelectIn", "Select In")
   put("ShowFilePath", "File Path")
-  put("ForceStepOver", "Force Step Over")
   put("QuickEvaluateExpression", "Quick Evaluate Expression")
-  put("ToggleTemporaryLineBreakpoint", "Toggle Temporary Line Breakpoint")
 }

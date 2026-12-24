@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
@@ -13,11 +14,16 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.withKeysDown
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.BreakpointClick
+import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -28,6 +34,9 @@ import io.github.safeuq.ideate.client.session.LineBreakpointTypes
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
@@ -165,6 +174,64 @@ class BreakpointHoverTest {
       assertTrue(line > 3, "the swipe did not scroll: line $line")
       assertEquals(emptyList(), moves)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/678
+   *
+   * Temporary Line Breakpoint: one on each line with a caret, once; a line that has one loses it.
+   */
+  @Test
+  fun theKeySetsATemporaryBreakpointOnEachCaretsLine() {
+    KeymapManager.loadState("""<active_keymap name="${Keymap.DEFAULT_IDEA_KEYMAP}" />""")
+    val clicks = mutableListOf<BreakpointClick>()
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _ -> },
+        undo = {},
+        redo = {},
+        breakpointClick = { clicks += it },
+      )
+    // Lines of 7 characters: carets on lines 1, 1 and 3.
+    val shown =
+      EditorFile(
+        "/Main.java",
+        "int a;\n".repeat(9),
+        emptyList(),
+        emptyList(),
+        editable = true,
+        caret = 8,
+        otherCarets =
+          listOf(10, 22).mapIndexed { index, offset ->
+            EditorCaret(RdCaretId(false, index + 2L), offset, offset, offset)
+          },
+      )
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(shown, scheme, actions, Modifier.size(300.dp, 200.dp).testTag("editor"))
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performMouseInput { click() }
+      onNodeWithTag("editor").performKeyInput {
+        withKeysDown(listOf(Key.CtrlLeft, Key.ShiftLeft, Key.AltLeft)) { pressKey(Key.F8) }
+      }
+      waitForIdle()
+      assertEquals(
+        listOf<Any>(
+          BreakpointClick.Install(1, temporary = true),
+          BreakpointClick.Install(3, temporary = true),
+        ),
+        clicks.toList<Any>(),
+      )
+    }
+    KeymapDispatcher.reset()
+    KeymapManager.loadState(null)
   }
 
   /**

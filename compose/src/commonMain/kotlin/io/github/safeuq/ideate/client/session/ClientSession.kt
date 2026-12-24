@@ -1336,6 +1336,7 @@ class ClientSession(
       "Resume" -> debugResume(tab.id)
       "StepInto" -> debugStepInto(tab.id)
       "StepOver" -> if (tab.canStepOver) debugStepOver(tab.id)
+      "ForceStepOver" -> debugSessions?.stepOver(tab.id, ignoreBreakpoints = true)
       "StepOut" -> if (tab.canStepOut) debugStepOut(tab.id)
       else -> return false
     }
@@ -5024,6 +5025,7 @@ class ClientSession(
               fileJson,
               interLine,
               click.logExpression,
+              click.temporary,
             )
           log("Toggle breakpoint: $request")
           kernel.toggleLineBreakpoint(request) { response ->

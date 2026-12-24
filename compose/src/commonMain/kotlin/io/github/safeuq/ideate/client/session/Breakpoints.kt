@@ -177,6 +177,8 @@ sealed interface BreakpointClick {
      * The log expression's text, Add Logpoint's selected text (`logExpression ?: selectedText`).
      */
     val logExpression: String? = null,
+    /** Removed once it was hit: an Alt-click, or Temporary Line Breakpoint. */
+    val temporary: Boolean = false,
   ) : BreakpointClick
 
   /** Remove this breakpoint (`removeBreakpoint`), as a click on a breakpoint does. */
@@ -292,6 +294,14 @@ object Breakpoints {
       )
 
   /**
+   * The breakpoint on [line] itself, not the logpoint above it (`findBreakpointAtLine(ON_LINE)`).
+   */
+  fun onLineAt(line: Int, breakpoints: Collection<LineBreakpoint>): LineBreakpoint? =
+    breakpoints.firstOrNull {
+      it.line == line && it.placement != "INTER_LINE"
+    }
+
+  /**
    * The inter-line breakpoint above [line], Edit Logpoint's target
    * (XDebuggerEditLogpointActionHandler: `findSelectedBreakpoint(…, INTER_LINE)`).
    */
@@ -380,12 +390,12 @@ object Breakpoints {
     when {
       area == GutterArea.OTHER || line < 0 -> BreakpointClick.None
       // XToggleLineBreakpointActionHandler: between the lines, a logging breakpoint and no popup.
-      betweenLines -> BreakpointClick.Install(line, interLine = true)
+      betweenLines -> BreakpointClick.Install(line, interLine = true, temporary = alt)
       // Shift-click: never removes (`canRemove`).
       existing != null -> if (shift) BreakpointClick.None else BreakpointClick.Remove(existing)
       // Shift without Alt: a logging breakpoint with its editor (explicitLoggingRequested).
       shift && !alt -> BreakpointClick.Install(line, BreakpointAdd.LOGGING)
-      else -> BreakpointClick.Install(line)
+      else -> BreakpointClick.Install(line, temporary = alt)
     }
 
   /**
@@ -843,7 +853,7 @@ object Breakpoints {
    * `XLineBreakpointInstallationRequest` JSON for a plain click on [line], as
    * `XLineBreakpointInstallationInfo.toRequest`: the line's [types] from `getBreakpointsInfo`, the
    * position at the line's start ([lineStart], as `XSourcePositionImpl.create(file, line)`), on the
-   * line, not temporary, not logging. Example:
+   * line, not logging. Example:
    * `{"types":[{"id":"java-line"}],"position":{"line":4,"offset":78,"fileId":{"serializedValue":"…"},"textRangeDto":null},"placement":"ON_LINE",…}`
    */
   fun installationRequest(
@@ -853,6 +863,7 @@ object Breakpoints {
     fileId: JsonElement,
     interLine: Boolean = false,
     logExpression: String? = null,
+    temporary: Boolean = false,
   ): JsonObject = buildJsonObject {
     put("types", types)
     put(
@@ -865,7 +876,7 @@ object Breakpoints {
       },
     )
     put("placement", if (interLine) "INTER_LINE" else "ON_LINE")
-    put("isTemporary", false)
+    put("isTemporary", temporary)
     put("isLogging", interLine)
     put("logExpression", logExpression?.let { expressionDto(it, null) } ?: JsonNull)
     put("hasBreakpoints", false)

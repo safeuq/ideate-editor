@@ -41,7 +41,7 @@ class BreakpointsTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/462
    *
    * XToggleLineBreakpointActionHandler: between the lines a logging breakpoint above the line;
-   * Shift-click adds a logging one and never removes; Shift+Alt is a plain one.
+   * Shift-click adds a logging one and never removes; Shift+Alt is a temporary one.
    */
   @Test
   fun betweenLinesAndShiftClicksAddLoggingBreakpoints() {
@@ -54,7 +54,7 @@ class BreakpointsTest {
       Breakpoints.click(GutterArea.LINE_NUMBERS, 4, null, shift = true),
     )
     assertEquals(
-      BreakpointClick.Install(4),
+      BreakpointClick.Install(4, temporary = true),
       Breakpoints.click(GutterArea.LINE_NUMBERS, 4, null, shift = true, alt = true),
     )
     assertEquals(
@@ -121,10 +121,26 @@ class BreakpointsTest {
     )
     assertEquals(above, Breakpoints.logpointAt(4, listOf(onLine, above)))
     assertNull(Breakpoints.logpointAt(4, listOf(onLine)))
+    // A click on the line, or its key, means the one on it, also with a logpoint above.
+    assertEquals(onLine, Breakpoints.onLineAt(4, listOf(onLine, above)))
+    assertNull(Breakpoints.onLineAt(4, listOf(above)))
     val types = buildJsonArray { add(buildJsonObject { put("id", "java-line") }) }
     val request =
       Breakpoints.installationRequest(types, 4, 78, JsonPrimitive("f"), true, logExpression = "i")
     assertEquals("\"i\"", request["logExpression"]!!.jsonObject["expression"].toString())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/678 (an Alt-click set a lasting one) */
+  @Test
+  fun anAltClickSetsATemporaryBreakpoint() {
+    assertEquals(
+      BreakpointClick.Install(4, temporary = true),
+      Breakpoints.click(GutterArea.LINE_NUMBERS, 4, null, alt = true),
+    )
+    val types = buildJsonArray { add(buildJsonObject { put("id", "java-line") }) }
+    val request =
+      Breakpoints.installationRequest(types, 4, 78, JsonPrimitive("f"), temporary = true)
+    assertEquals("true", request["isTemporary"].toString())
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/462 (getBreakpointHoverType) */

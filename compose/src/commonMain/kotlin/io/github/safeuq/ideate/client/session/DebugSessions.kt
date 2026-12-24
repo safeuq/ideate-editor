@@ -1233,7 +1233,8 @@ internal class DebugSessions(
     onSession(id) { apis.stack.call("dropFrame", it.sessionId, frameId) }
   }
 
-  fun stepOver(id: String) = onSession(id) { apis.session.call("stepOver", it.sessionId, false) }
+  fun stepOver(id: String, ignoreBreakpoints: Boolean = false) =
+    onSession(id) { apis.session.call("stepOver", it.sessionId, ignoreBreakpoints) }
 
   fun stepInto(id: String) = onSession(id) { apis.session.call("stepInto", it.sessionId) }
 

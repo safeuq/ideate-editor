@@ -107,3 +107,13 @@ Correction to "Splits are there" above: only the terminal has splits. These stay
 | `OpenInRightSplit` | a second editor area | 737 |
 | `EditSourceInNewWindow` | a second window with editors for one project | 738 |
 | `NextEditorTab`, `PreviousEditorTab` | files with several views, such as Text and Preview | 739 |
+
+## Addendum (2026-12-24, 20:16 IST): Force Step Over and Temporary Line Breakpoint
+
+| Action | What it does | After |
+|---|---|---|
+| `ForceStepOver` | steps over the line and doesn't stop at breakpoints in the methods it calls; needs a paused program | `XDebugSession.stepOver(ignoreBreakpoints = true)` |
+| `ToggleTemporaryLineBreakpoint` | on each line with a caret: sets a breakpoint that goes away once it was hit, or removes the one there | `XToggleLineBreakpointActionHandler(true)` |
+
+An Alt-click on a line number now sets a temporary breakpoint too; it set a lasting one. `QuickEvaluateExpression` stays on
+the list: Ideate has no tip with a value in the editor yet, issue 743.

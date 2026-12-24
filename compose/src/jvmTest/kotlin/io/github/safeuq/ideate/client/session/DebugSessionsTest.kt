@@ -376,6 +376,17 @@ class DebugSessionsTest {
     assertTrue(restart.tryReceive().isSuccess)
   }
 
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/678 (`stepOver(ignoreBreakpoints)`) */
+  @Test
+  fun forceStepOverPassesOverBreakpoints() {
+    follow()
+    start(9)
+    debug.stepOver(tab().id)
+    assertEquals("session.stepOver false", calls.last())
+    debug.stepOver(tab().id, ignoreBreakpoints = true)
+    assertEquals("session.stepOver true", calls.last())
+  }
+
   /**
    * A paused program showed no line and no frames.
    *

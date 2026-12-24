@@ -2116,6 +2116,19 @@ fun EditorView(
       )
       return true
     }
+    // ToggleTemporaryLineBreakpointAction: once per line with a caret.
+    if (kind == EditorKind.MAIN_EDITOR && actionId == "ToggleTemporaryLineBreakpoint") {
+      latest.file.carets
+        .map { lines.lineOf(it.offset) }
+        .distinct()
+        .forEach { line ->
+          val existing = Breakpoints.onLineAt(line, latest.breakpointList)
+          actions.breakpointClick(
+            Breakpoints.click(GutterArea.LINE_NUMBERS, line, existing, alt = true),
+          )
+        }
+      return true
+    }
     if (kind == EditorKind.MAIN_EDITOR && actionId == "EditLogpoint") {
       // isEnabled: only with a logpoint above the caret's line.
       val logpoint = Breakpoints.logpointAt(lines.lineOf(caret), latest.breakpointList)
@@ -2927,7 +2940,11 @@ fun EditorView(
         Breakpoints.click(
           area,
           spot?.line ?: line,
-          if (spot?.betweenLines == true) null else latest.breakpoints[spot?.line ?: line],
+          when {
+            spot == null -> existing
+            spot.betweenLines -> null
+            else -> Breakpoints.onLineAt(spot.line, latest.breakpointList)
+          },
           betweenLines = spot?.betweenLines == true,
           shift = modifiers?.isShiftPressed == true,
           alt = modifiers?.isAltPressed == true,
