@@ -66,3 +66,29 @@ Not in this step (issue 612):
 - `RowHints`: the three x's and `columnAt` around a hint of each kind, and the widening's numbers above;
 - the editor: with a hint, a click behind it puts the caret at the right offset.
 - the editor: with two hints in a line the text is drawn once, moved apart (it stood there three times, because clipping with infinite edges clips nothing).
+
+## Addendum 2026-12-24 11:41 IST: tooltip, clicks and the hint's menu (issue 612, step 1)
+
+The first part of "Not in this step" is built. IntelliJ's classes: `DeclarativeInlayHintsMouseMotionListener` (hover), `DeclarativeInlayEditorMouseListener` and `DefaultInlayInteractionHandler` (clicks), `InlayPresentationList` (parts, opened lists), `PresentationEntryBuilder` (tree to parts); in JetBrains Client `FrontendDeclarativeInlayInteractionHandler` sends the events.
+
+| The user does | On `List<Map<...>>` (declarative) | On `e1:` (plain) |
+|---|---|---|
+| rests the mouse on it | the tooltip in the hint's `data`, e.g. `@NotNull` for `!`; none for a Java type | `getTooltip(highlighter id)` of the provider `HINT_INLAY_HIGHLIGHTER_TOOLTIP_PROVIDER_MODEL_KEY`; nothing when blank |
+| holds Cmd (Ctrl) over it | hand cursor, and the parts with that action (`List`) in the colour of `REFERENCE_HYPERLINK_COLOR` | nothing |
+| Cmd-clicks (Ctrl-clicks) | `DeclarativeHintActionInvokedEvent(node index, mouse event, highlighter id, hint index)`: opens `List.class` | nothing |
+| clicks | on `<...>`: opens the list, `List<Map<Integer, String>>`; nothing is sent | nothing |
+| right-clicks, or presses long with a finger | `DeclarativeHintOpenMenuEvent(mouse event, highlighter id, hint index)` | the editor's menu |
+
+- Every click also moves the caret, as in IntelliJ. "Go to Declaration" doesn't run: `EditorUtil.isPointOverText` is false over a hint.
+- A node with an action has payload type 1 (with text) or 2 (a scope, tag 10, around several texts); the action itself isn't sent, only its node's index goes back.
+- An opened list stays open when the backend sends the hint again (`InlayPresentationList.updateStateTree`). Ideate keeps the opened lists per highlighter id, so they close when the file is opened again.
+- The menu is a list popup of the backend, e.g. "Disable 'Lambda parameter types' Inlay Hints". The backend places it by the editor (`BePopupPositionEditorContext`), so it stands at the caret, as `BestEditorPointShowPopupHandler` shows it in JetBrains Client. IntelliJ without a backend shows it at the click.
+- The menu has no entry for the hint's action, so a finger can't run it, as in JetBrains Client.
+- The tooltip stands over the line at the pointer (`PresentationFactory.showTooltip`), and goes with any key, a text change or scrolling.
+
+Still open in issue 612:
+
+- hints above a line. Author and usages are Code Vision, with a model and a click event of their own (`CodeVisionHighlighterModel`, `CodeVisionModel.clicked`); there a plain click runs the entry;
+- icons in hints;
+- the arrow keys stepping over a hint;
+- hints shown only while Ctrl is held.

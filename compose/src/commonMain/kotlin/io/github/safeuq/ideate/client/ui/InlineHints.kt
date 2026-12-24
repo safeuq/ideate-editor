@@ -2,14 +2,19 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.HintPart
 import io.github.safeuq.ideate.client.session.InlineHint
 import io.github.safeuq.ideate.client.session.VisualLines
 import kotlin.math.ceil
@@ -85,7 +90,36 @@ internal data class PlacedHint(
   val size: HintSize,
   val text: TextLayoutResult,
   val background: Long?,
-)
+  /** The hint's highlighter ([Highlight.id]). */
+  val id: Long = 0,
+) {
+  /**
+   * The part [x] px from the hint's left edge; null in its margin and padding (`findEntryAtPoint`).
+   */
+  fun partAt(x: Float, density: Float): HintPart? {
+    val inText = x - size.textLeft * density
+    if (inText < 0f || inText >= text.size.width) return null
+    var end = 0
+    return hint.parts.firstOrNull {
+      end += it.text.length
+      inText < text.getHorizontalPosition(end, usePrimaryDirection = true)
+    }
+  }
+
+  /** The parts of [action], px from the text's left edge. */
+  fun rangesOf(action: Int): List<ClosedFloatingPointRange<Float>> {
+    var end = 0
+    return hint.parts.mapNotNull {
+      val start = end
+      end += it.text.length
+      if (it.action != action) null
+      else text.getHorizontalPosition(start, true)..text.getHorizontalPosition(end, true)
+    }
+  }
+}
+
+/** The action under a pointer with ⌘ (Ctrl) held (`isHoveredWithCtrl`). */
+internal data class HoveredHint(val id: Long, val action: Int)
 
 /**
  * The x of each column of a row's text, px from its start and without hints, as
@@ -153,6 +187,18 @@ internal data class RowHints(val hints: List<PlacedHint>) {
     return columns.at(x - before)
   }
 
+  /** The hint at [x] px from the row's start, and the px from the hint's left edge to there. */
+  fun hintAt(x: Float, columns: RowColumns): Pair<PlacedHint, Float>? {
+    var before = 0f
+    for (hint in hints) {
+      val left = columns.x(hint.column) + before
+      if (x < left) return null
+      if (x < left + hint.width) return hint to x - left
+      before += hint.width
+    }
+    return null
+  }
+
   // Loops, not sumOf over a filtered list: drawing asks for many x's per row.
   private inline fun widthWhile(isBefore: (PlacedHint) -> Boolean): Float {
     var width = 0f
@@ -202,8 +248,13 @@ internal data class RowHints(val hints: List<PlacedHint>) {
   }
 }
 
-/** Draws [placed] with its left edge at [left] px. */
-internal fun DrawScope.drawHint(placed: PlacedHint, left: Float) {
+/** Draws [placed] with its left edge at [left] px; the parts of [link] in [linkColor]. */
+internal fun DrawScope.drawHint(
+  placed: PlacedHint,
+  left: Float,
+  link: Int? = null,
+  linkColor: Color = Color.Unspecified,
+) {
   val size = placed.size
   placed.background?.let {
     drawRoundRect(
@@ -215,14 +266,22 @@ internal fun DrawScope.drawHint(placed: PlacedHint, left: Float) {
       alpha = HINT_BACKGROUND_ALPHA,
     )
   }
-  drawText(
-    placed.text,
-    topLeft =
-      Offset(
-        left + size.textLeft * density,
-        (size.baseline * density - placed.text.firstBaseline).roundToInt().toFloat(),
-      ),
-  )
+  val topLeft =
+    Offset(
+      left + size.textLeft * density,
+      (size.baseline * density - placed.text.firstBaseline).roundToInt().toFloat(),
+    )
+  val links = link?.let(placed::rangesOf).orEmpty()
+  if (links.isEmpty()) return drawText(placed.text, topLeft = topLeft)
+  val places =
+    Path().apply {
+      for (range in links) {
+        val from = topLeft.x + range.start
+        addRect(Rect(from, 0f, topLeft.x + range.endInclusive, this@drawHint.size.height))
+      }
+    }
+  clipPath(places, ClipOp.Difference) { drawText(placed.text, topLeft = topLeft) }
+  clipPath(places) { drawText(placed.text, color = linkColor, topLeft = topLeft) }
 }
 
 /** `HintRenderer.BACKGROUND_ALPHA`. */

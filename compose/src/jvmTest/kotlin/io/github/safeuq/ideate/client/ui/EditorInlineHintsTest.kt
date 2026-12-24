@@ -3,16 +3,23 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performMultiModalInput
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
@@ -22,6 +29,7 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.HintTree
 import io.github.safeuq.ideate.client.session.InlineHint
 import io.github.safeuq.ideate.client.session.SoftWraps
 import io.github.safeuq.ideate.client.session.TextStyle
@@ -212,5 +220,100 @@ class EditorInlineHintsTest {
     // A letter's soft edge may fall on another pixel.
     assertEquals(without.size.toFloat(), with.size.toFloat(), 4f, "not drawn exactly once")
     assertTrue(with.last() > without.last() + 40, "$without $with")
+  }
+
+  /**
+   * A click on a hint did nothing. With ⌘ or Ctrl it runs the action of the part it hits; a plain
+   * one opens the shortened list there, which stays open when the backend sends the hint again; a
+   * right click asks for the hint's own menu instead of the editor's.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612
+   */
+  @Test
+  fun aClickOnAHintReachesItsPart() {
+    // List<…>: "List" has an action, "…" opens to "Integer".
+    val tree =
+      HintTree(
+        firstChild = listOf(1, -1, 3, 4, -1, 6, 7, -1),
+        nextChild = listOf(-1, 2, -1, 5, -1, -1, -1, -1),
+        tags = listOf(0, 1, 9, 4, 1, 5, 3, 1),
+        texts = listOf(null, "List", null, null, "Integer", null, null, "<...>"),
+        actions = setOf(1),
+      )
+    val parts = tree.parts()
+    val hint =
+      InlineHint(
+        parts.joinToString("") { it.text },
+        InlineHint.Kind.DECLARATIVE,
+        parts = parts,
+        tree = tree,
+        tooltip = "a tip",
+      )
+    val clicks = mutableListOf<Int?>()
+    var editorMenus = 0
+    var shortcuts = 0
+    var hints by mutableStateOf(listOf(highlight(3, hint)))
+    val actions =
+      EditorActions(
+        {},
+        {},
+        { _, _ -> },
+        {},
+        {},
+        openMenu = { editorMenus++ },
+        runAction = { _, _ -> shortcuts++ },
+        hintClicked = { _, id, action, _ ->
+          assertEquals(3L, id)
+          clicks += action
+        },
+      )
+    showUi(
+      300,
+      100,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            EditorFile("/A.java", "of(M);\n", hints, emptyList(), editable = true),
+            scheme,
+            actions,
+            Modifier.size(300.dp, 100.dp).testTag("editor"),
+          )
+        }
+      },
+    ) {
+      val box = columns("editor", isBox)
+      fun click(x: Float, button: MouseButton = MouseButton.Primary, control: Boolean = false) {
+        onNodeWithTag("editor").performMultiModalInput {
+          if (control) key { keyDown(Key.CtrlLeft) }
+          mouse {
+            moveTo(Offset(x, 10 * density))
+            press(button)
+            release(button)
+            advanceEventTime(1000)
+          }
+          if (control) key { keyUp(Key.CtrlLeft) }
+        }
+        waitForIdle()
+      }
+      val onList = box.first() + 12f * density.density
+      val onButton = box.last() - 12f * density.density
+      click(onList, control = true)
+      assertEquals(listOf<Int?>(1), clicks)
+      assertEquals(0, shortcuts, "the click also ran a shortcut's action")
+      onNodeWithText("a tip").assertExists()
+      // Without Ctrl "List" does nothing, "<...>" opens.
+      click(onList)
+      assertEquals(box.last(), columns("editor", isBox).last())
+      click(onButton)
+      val opened = columns("editor", isBox).last()
+      assertTrue(opened > box.last(), "${box.last()} $opened")
+      hints = listOf(highlight(3, hint.copy(priority = 1)))
+      waitForIdle()
+      assertEquals(opened, columns("editor", isBox).last())
+      assertEquals(listOf<Int?>(1), clicks)
+      click(onList, MouseButton.Secondary)
+      assertEquals(listOf(1, null), clicks)
+      assertEquals(0, editorMenus)
+    }
   }
 }

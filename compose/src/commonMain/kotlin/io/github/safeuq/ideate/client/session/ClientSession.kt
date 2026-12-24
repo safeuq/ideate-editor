@@ -62,6 +62,9 @@ import com.jetbrains.rd.ide.model.CustomDataSerialized
 import com.jetbrains.rd.ide.model.CustomDataTimestampModel
 import com.jetbrains.rd.ide.model.CustomImageIconModel
 import com.jetbrains.rd.ide.model.CustomStyleHighlighterModel
+import com.jetbrains.rd.ide.model.DeclarativeHintActionInvokedEvent
+import com.jetbrains.rd.ide.model.DeclarativeHintOpenMenuEvent
+import com.jetbrains.rd.ide.model.DeclarativeInlayHintEventsModel
 import com.jetbrains.rd.ide.model.DefaultHighlighterModel
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DeferredIconModel
@@ -95,7 +98,6 @@ import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.IconWithOverlayModel
 import com.jetbrains.rd.ide.model.ImageIconModel
 import com.jetbrains.rd.ide.model.IndicatorIconModel
-import com.jetbrains.rd.ide.model.InputEventModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.LineAnnotationStateModel
 import com.jetbrains.rd.ide.model.LxPanel
@@ -104,6 +106,7 @@ import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.MarkupDocumentExtension
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
+import com.jetbrains.rd.ide.model.MouseEventModel
 import com.jetbrains.rd.ide.model.NavigatablesArrayTimestampModel
 import com.jetbrains.rd.ide.model.OffsetIconModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
@@ -2604,7 +2607,7 @@ class ClientSession(
    * A left click in the middle of [bounds] (the button's place in the window, dp), as JetBrains
    * Client sends for a button that opens a popup: the backend puts the popup at that point.
    */
-  private fun clickAt(bounds: IntRect): InputEventModel {
+  private fun clickAt(bounds: IntRect, button: Int = 1): MouseEventModel {
     val place = bounds.toBackendPixels()
     return ScreenPointMouseEvent(
       MOUSE_CLICKED,
@@ -2612,7 +2615,7 @@ class ClientSession(
       place.center.x,
       place.center.y,
       1,
-      1,
+      button,
       ComponentRect(place.left, place.top, place.width, place.height),
       ComponentRect(-1, -1, -1, -1),
       null,
@@ -4436,8 +4439,11 @@ class ClientSession(
     log("Fold states sent for ${pathOf(documentId)}: $changes")
   }
 
-  /** The markup model each gutter mark's highlighter came in, by [GutterIcon.markupKey]. */
-  private val gutterMarkups = GutterMarkups<RdMarkupModel>()
+  /**
+   * The markup model the highlighter of each gutter mark and inline hint came in, by
+   * [GutterIcon.markupKey] and [InlineHint.markupKey].
+   */
+  private val markupsById = GutterMarkups<RdMarkupModel>()
 
   /**
    * Where the pointer is in the window, in dp: where a popup the backend places "at the mouse" goes
@@ -4455,7 +4461,7 @@ class ClientSession(
   fun gutterHover(icon: GutterIcon, start: Boolean) = onRd {
     val id = icon.id
     val hover =
-      gutterMarkups[icon.markupKey]
+      markupsById[icon.markupKey]
         ?.extensions
         ?.filterIsInstance<GutterMarkHoverModel>()
         ?.firstOrNull() ?: return@onRd
@@ -4471,14 +4477,52 @@ class ClientSession(
    * none.
    */
   fun gutterTooltip(icon: GutterIcon, found: (String?) -> Unit) = onRd {
-    val id = icon.id
-    val provider =
-      gutterMarkups[icon.markupKey]
+    requestTooltip(icon.markupKey, "GUTTER_MARK_TOOLTIPS_KEY", icon.id, found)
+  }
+
+  /**
+   * The tooltip of the plain hint of highlighter [id], as
+   * `FrontendInlayModelAdapter.createRenderer`'s `onHover`; [found] as for [gutterTooltip].
+   */
+  fun hintTooltip(hint: InlineHint, id: Long, found: (String?) -> Unit) = onRd {
+    requestTooltip(
+      hint.markupKey,
+      "HINT_INLAY_HIGHLIGHTER_TOOLTIP_PROVIDER_MODEL_KEY",
+      id,
+      found,
+    )
+  }
+
+  /**
+   * A click at [point] (window dp) on the declarative hint of highlighter [id], as
+   * `FrontendDeclarativeInlayInteractionHandler`: runs the action of its tree's node [action], or
+   * with null asks for the hint's menu, which the backend opens as a popup.
+   */
+  fun hintClicked(hint: InlineHint, id: Long, action: Int?, point: IntOffset) = onRd {
+    val events =
+      markupsById[hint.markupKey]
         ?.extensions
-        ?.filterIsInstance<TooltipProviderModel>()
-        ?.firstOrNull {
-          it.key == "GUTTER_MARK_TOOLTIPS_KEY"
-        } ?: return@onRd found(null)
+        ?.filterIsInstance<DeclarativeInlayHintEventsModel>()
+        ?.firstOrNull() ?: return@onRd log("Hint $id is gone; its click not sent")
+    log("Hint $id: ${if (action == null) "menu" else "action"} asked for")
+    val place = IntRect(point.x, point.y, point.x + 1, point.y + 1)
+    // One hint per highlighter, so always its first (InlineHints.of).
+    events.sendEvent.fire(
+      if (action == null) DeclarativeHintOpenMenuEvent(clickAt(place, button = 3), id, 0)
+      else DeclarativeHintActionInvokedEvent(action.toByte(), clickAt(place), id, 0),
+    )
+  }
+
+  private fun requestTooltip(
+    markupKey: String,
+    providerKey: String,
+    id: Long,
+    found: (String?) -> Unit,
+  ) {
+    val provider =
+      markupsById[markupKey]?.extensions?.filterIsInstance<TooltipProviderModel>()?.firstOrNull {
+        it.key == providerKey
+      } ?: return found(null)
     // One lifetime per call, ended once answered: the session's lifetime kept every hover's
     // handler.
     adviseOnce(lifetime, { call -> provider.getTooltip.start(call, id).result }) { result ->
@@ -6686,8 +6730,8 @@ class ClientSession(
     markup.highlightersAdded.advise(markupLifetime) { list ->
       list.elements.forEach { highlights["$source:${it.highlighter.id}"] = it.toRaw(source) }
       list.elements.forEach {
-        if (it.highlighter is GutterMarkHighlighterModel)
-          gutterMarkups.put(source, it.highlighter.id, markup)
+        if (it.highlighter is GutterMarkHighlighterModel || InlineHints.isHint(it.highlighter))
+          markupsById.put(source, it.highlighter.id, markup)
         // Row 155 group C: every field the VCS change marker carries, once per highlighter.
         val vcs = it.highlighter as? VcsGutterMarkHighlighterModel
         if (vcs != null && loggedVcsMarkers.getOrPut(documentId) { mutableSetOf() }.add(vcs.id)) {
@@ -6724,17 +6768,17 @@ class ClientSession(
     }
     markup.highlightersRemoved.advise(markupLifetime) { removed ->
       removed.elements.forEach { highlights.remove("$source:$it") }
-      removed.elements.forEach { gutterMarkups.remove(source, it) }
+      removed.elements.forEach { markupsById.remove(source, it) }
       publishMarkupLater(documentId)
     }
     markup.highlightersCleared.advise(markupLifetime) {
       highlights.keys.removeAll { it.startsWith("$source:") }
-      gutterMarkups.removeSource(source)
+      markupsById.removeSource(source)
       publishMarkupLater(documentId)
     }
     markupLifetime.onTermination {
       highlights.keys.removeAll { it.startsWith("$source:") }
-      gutterMarkups.removeSource(source)
+      markupsById.removeSource(source)
     }
   }
 
@@ -7299,6 +7343,7 @@ class ClientSession(
       toRaw().let { raw ->
         raw.copy(
           gutterIcon = raw.gutterIcon?.copy(markupKey = "$source:${highlighter.id}"),
+          hint = raw.hint?.copy(markupKey = "$source:${highlighter.id}"),
           editorMarkup = source == "editor",
         )
       }

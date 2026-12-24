@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -45,6 +46,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -509,6 +511,13 @@ class EditorActions(
    * A caret for each range, with it selected (ClientSession.selectRanges); null as [moveCarets].
    */
   val selectRanges: ((List<IntRange>) -> Unit)? = null,
+  /**
+   * A click on a hint ([InlineHint]) of this highlighter id at this point in window dp: the action
+   * of a node of its tree, or null for the hint's menu.
+   */
+  val hintClicked: (InlineHint, Long, action: Int?, IntOffset) -> Unit = { _, _, _, _ -> },
+  /** The tooltip text of a hint that came without one; null for none. */
+  val hintTooltip: (InlineHint, Long, (String?) -> Unit) -> Unit = { _, _, found -> found(null) },
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -782,13 +791,25 @@ fun EditorView(
   // lists.
   val hintTexts =
     remember(textStyle, fonts, scheme, measurer) {
-      HashMap<Pair<InlineHint, Long?>, TextLayoutResult>()
+      HashMap<Triple<String, Boolean, Long?>, TextLayoutResult>()
     }
-  val sentHints = remember(file.highlights) { file.highlights.filter { it.hint != null } }
+  // The lists a click opened or closed, by highlighter: they stay so when the backend sends the
+  // hint
+  // again (InlayPresentationList.updateStateTree).
+  val switchedLists = remember(file.path) { mutableStateMapOf<Long, Set<Int>>() }
+  val sentHints =
+    remember(file.highlights, switchedLists.toMap()) {
+      file.highlights
+        .filter { it.hint != null }
+        .map { highlight ->
+          val switched = switchedLists[highlight.id] ?: return@map highlight
+          highlight.copy(hint = highlight.hint?.switched(switched))
+        }
+    }
   fun placedHint(column: Int, highlight: Highlight, hint: InlineHint): PlacedHint {
     val fontSize = if (hint.small) maxOf(1f, font.size - 1f) else font.size.toFloat()
     val text =
-      hintTexts.getOrPut(hint to highlight.style.foreground) {
+      hintTexts.getOrPut(Triple(hint.text, hint.small, highlight.style.foreground)) {
         measurer.measure(
           hint.text,
           TextStyle(
@@ -817,6 +838,7 @@ fun EditorView(
       size,
       text,
       highlight.style.background,
+      highlight.id,
     )
   }
 
@@ -948,6 +970,7 @@ fun EditorView(
   var middlePress by remember { mutableStateOf(false) }
   var fingerPress by remember { mutableStateOf(false) }
   var shiftPress by remember { mutableStateOf(false) }
+  var controlPress by remember { mutableStateOf(false) }
   val mousePresses = remember { MousePresses() }
   // A click on this icon ran its action or opened its menu: no tooltip until the pointer leaves it.
   var tooltipHiddenFor by remember(file.path) { mutableStateOf<Long?>(null) }
@@ -990,6 +1013,21 @@ fun EditorView(
     } finally {
       actions.gutterHover(icon, false)
     }
+  }
+  // The hint under the mouse pointer (InlayMouseMotionListener.inlayUnderCursor), the pointer's
+  // place when it came there, its tooltip, and its action while ⌘ (Ctrl) is held.
+  var hoveredHint by remember(file.path) { mutableStateOf<Pair<PlacedHint, Offset>?>(null) }
+  var hintTooltip by remember(file.path) { mutableStateOf<Pair<Offset, String>?>(null) }
+  var hintLink by remember(file.path) { mutableStateOf<HoveredHint?>(null) }
+  LaunchedEffect(hoveredHint?.first?.id) {
+    hintTooltip = null
+    val (placed, position) = hoveredHint ?: return@LaunchedEffect
+    if (placed.hint.kind == InlineHint.Kind.DECLARATIVE)
+      hintTooltip = placed.hint.tooltip?.takeIf { it.isNotBlank() }?.let { position to it }
+    else
+      actions.hintTooltip(placed.hint, placed.id) { text ->
+        if (text != null && hoveredHint?.first?.id == placed.id) hintTooltip = position to text
+      }
   }
   // The text annotation under the pointer and its tooltip's place; the tooltip after
   // TOOLTIP_DELAY_MS, in the gutter icon's tooltip.
@@ -2262,7 +2300,10 @@ fun EditorView(
   fun onKey(event: KeyEvent): Boolean {
     val key = event.key
     // Typing on in a read-only file shows it again.
-    if (key !in MODIFIER_KEYS) closeReadOnlyHint?.invoke()
+    if (key !in MODIFIER_KEYS) {
+      closeReadOnlyHint?.invoke()
+      hintTooltip = null
+    }
     // The change popup is a hint: Escape in the editor closes it.
     if (key == Key.Escape && changePopup != null) {
       changePopup = null
@@ -2310,12 +2351,27 @@ fun EditorView(
   // The mouse handlers outlive a composition.
   val mouseContext by rememberUpdatedState(keyContext)
 
+  /** The hint under [position] and the px from its left edge; null at once in a row without. */
+  fun hintAt(position: Offset): Pair<PlacedHint, Float>? {
+    if (position.x < metrics.gutterWidth) return null
+    val item =
+      listState.layoutInfo.visibleItemsInfo.firstOrNull {
+        // The line is at the bottom of its item, under a logpoint's gap.
+        position.y >= it.offset + it.size - metrics.lineHeight && position.y < it.offset + it.size
+      } ?: return null
+    val hints = currentHints[item.index] ?: return null
+    val x = position.x - metrics.gutterWidth + scroll.x - wrapIndent(item.index)
+    return hints.hintAt(x, columnsOf(item.index))
+  }
+
   /** Whether [position] is on a line's characters, not in the empty space after or below them. */
   fun overText(position: Offset): Boolean {
     val item =
       listState.layoutInfo.visibleItemsInfo.firstOrNull {
         position.y >= it.offset && position.y < it.offset + it.size
       } ?: return false
+    // EditorUtil.isPointOverText.
+    if (hintAt(position) != null) return false
     val column = columnAt(item.index, position.x)
     return column >= 0 && column < currentVisual.text(item.index, currentFile.text).length
   }
@@ -2515,6 +2571,22 @@ fun EditorView(
   }
 
   fun offsetAt(position: Offset): Int = placeAt(position).offset
+
+  /**
+   * A left click on a hint (`DefaultInlayInteractionHandler.handleLeftClick`): opens or closes the
+   * list there, or with ⌘ (Ctrl) runs the action. True when it ran one.
+   */
+  fun clickHint(position: Offset): Boolean {
+    val (placed, x) = hintAt(position) ?: return false
+    val part = placed.partAt(x, density.density) ?: return false
+    part.list?.let { list ->
+      val switched = switchedLists[placed.id].orEmpty()
+      switchedLists[placed.id] = if (list in switched) switched - list else switched + list
+    }
+    if (part.action == null || !controlPress) return false
+    actions.hintClicked(placed.hint, placed.id, part.action, windowPoint(position))
+    return true
+  }
 
   /**
    * `IdeMouseEventDispatcher`: moves the caret to [position] and runs the active keymap's action
@@ -2815,7 +2887,10 @@ fun EditorView(
             .onGloballyPositioned { editorOrigin = it.positionInWindow() },
         // In the gutter the menu (an icon's group or IntelliJ's gutter menu) shows at
         // gutterMenuAnchor, at the press point also on touch; the editor's menu shows here.
-        opensMenu = { position -> rightClickAt(position) == GutterIcons.RightClick.EDITOR_MENU },
+        opensMenu = { position ->
+          rightClickAt(position) == GutterIcons.RightClick.EDITOR_MENU &&
+            hintAt(position)?.first?.hint?.kind != InlineHint.Kind.DECLARATIVE
+        },
         // Like IntelliJ: a right click outside the selection moves the caret there first.
         onOpen = onOpen@{ position ->
             val icon = gutterIconAt(position)
@@ -2855,7 +2930,11 @@ fun EditorView(
                 val start = minOf(current.selectionStart, current.selectionEnd)
                 val end = maxOf(current.selectionStart, current.selectionEnd)
                 if (start == end || offset !in start..end) moveTo(offset, extend = false)
-                actions.openMenu()
+                // The backend opens a declarative hint's own menu as a popup.
+                val placed = hintAt(position)?.first
+                if (placed?.hint?.kind == InlineHint.Kind.DECLARATIVE)
+                  actions.hintClicked(placed.hint, placed.id, null, windowPoint(position))
+                else actions.openMenu()
               }
             }
             if (icon != null) {
@@ -2961,6 +3040,7 @@ fun EditorView(
                 // Letting go of ⌘ (Ctrl) drops the underline, as in IntelliJ.
                 if (event.type == KeyEventType.KeyUp && !showsLink(modifiersOf(event))) {
                   link = null
+                  hintLink = null
                 }
                 event.type == KeyEventType.KeyDown && onKey(event)
               }
@@ -2968,6 +3048,7 @@ fun EditorView(
                 editorPointerIcon(
                   hand =
                     link != null ||
+                      hintLink != null ||
                       overTextLink ||
                       overGutterIcon ||
                       hoveredChange != null ||
@@ -3034,6 +3115,7 @@ fun EditorView(
                       }
                       fingerPress = change.type == PointerType.Touch
                       shiftPress = event.keyboardModifiers.isOnlyShift
+                      controlPress = event.keyboardModifiers.runsHintAction
                       middlePress =
                         event.buttons.isTertiaryPressed ||
                           (event.buttons.isPrimaryPressed && event.keyboardModifiers.isAltPressed)
@@ -3133,7 +3215,21 @@ fun EditorView(
                         ProblemsView.problemsAt(currentFile.highlights, offsetAt(change.position))
                           .takeIf { it.isNotEmpty() }
                           ?.let { it to change.position }
-                    val held = showsLink(modifiersOf(modifiers))
+                    val hint =
+                      if (change.type != PointerType.Mouse || event.type == PointerEventType.Exit)
+                        null
+                      else hintAt(change.position)
+                    if (hint?.first?.id != hoveredHint?.first?.id)
+                      hoveredHint = hint?.let { it.first to change.position }
+                    hintLink =
+                      hint
+                        ?.takeIf { modifiers.runsHintAction }
+                        ?.let { (placed, x) ->
+                          placed.partAt(x, density.density)?.action?.let {
+                            HoveredHint(placed.id, it)
+                          }
+                        }
+                    val held = hint == null && showsLink(modifiersOf(modifiers))
                     if (
                       !held ||
                         change.type != PointerType.Mouse ||
@@ -3165,6 +3261,12 @@ fun EditorView(
                     // A click on a change marker shows its popup under the clicked line
                     // (LineStatusMarkerPopupService.showPopupAt); any other click closes it.
                     changePopup = null
+                    if (clickHint(position)) {
+                      // The press moves the caret first (EditorImpl), then the hint gets its click.
+                      focusRequester.requestFocus()
+                      moveTo(placeAt(position), anchor = null)
+                      return@detectTapGestures
+                    }
                     if (runMouseShortcut(position)) return@detectTapGestures
                     // A text annotation: the provider's action (Git blame: the commit), as
                     // EditorGutterComponentImpl's click on the ANNOTATIONS_AREA (doAction).
@@ -3477,6 +3579,11 @@ fun EditorView(
               foldAnchor = foldAnchors[line]?.takeIf { visual.visualRowOf(it.start) == row },
               foldAnchorShown = foldIconsShown(overGutter, editorShown.foldingOutlineOnlyOnHover),
               hints = hintsByRow[row] ?: RowHints.NONE,
+              hintLink =
+                hintLink?.takeIf { link ->
+                  hintsByRow[row]?.hints.orEmpty().any { it.id == link.id }
+                },
+              linkColor = Color(linkStyle.foreground ?: scheme.foreground),
               inlineValues =
                 if (visualRow.endsWithWrap) emptyList()
                 else inlineValues[visualRow.lastLine].orEmpty(),
@@ -3664,7 +3771,7 @@ fun EditorView(
               .coerceAtLeast(0)
           val y = if (above) item.offset else item.offset + item.size
           AppPopup(PopupPlacement(IntOffset(x, y), item.size, above), focusable = false) {
-            InformationHint(text)
+            InformationHint(AnnotatedString(text))
           }
         }
         if (closeReadOnlyHint != null)
@@ -3674,6 +3781,24 @@ fun EditorView(
             IdeateBundle.message("select.next.occurence.not.found.message"),
             above = false,
           )
+        // PresentationFactory.showTooltip: over the hint's line, at the pointer.
+        hintTooltip?.let { (position, text) ->
+          val item =
+            listState.layoutInfo.visibleItemsInfo.firstOrNull {
+              position.y >= it.offset && position.y < it.offset + it.size
+            } ?: return@let
+          HintCloser(listState, scroll, file.text) { hintTooltip = null }
+          AppPopup(
+            PopupPlacement(
+              IntOffset(position.x.roundToInt(), item.offset),
+              item.size,
+              above = true,
+            ),
+            focusable = false,
+          ) {
+            InformationHint(htmlText(text), PaddingValues(6.dp, 6.dp, 6.dp, 5.dp))
+          }
+        }
         // Problems' texts under the line the pointer rests on — all of them, most severe first.
         hoverShown?.let { (highlights, position) ->
           val item =
@@ -3956,6 +4081,10 @@ fun EditorView(
   }
 }
 
+/** `DeclarativeInlayEditorMouseListener.isControlDown`: Ctrl, on a Mac ⌘ too. */
+private val PointerKeyboardModifiers.runsHintAction
+  get() = isCtrlPressed || IS_MAC && isMetaPressed
+
 /** Calls [close] when the editor scrolls or [shownFor] changes. */
 @Composable
 private fun HintCloser(
@@ -4177,6 +4306,9 @@ private fun EditorLine(
   annotationStyle: TextStyle = lineNumberStyle,
   /** The boxes inside the row's text: parameter names, inferred types. */
   hints: RowHints = RowHints.NONE,
+  /** The action of one of [hints] under the pointer, drawn in [linkColor]. */
+  hintLink: HoveredHint? = null,
+  linkColor: Color = Color.Unspecified,
   /** Drawn behind the row's end while the program is paused. */
   inlineValues: List<InlineValue> = emptyList(),
   /** The debugger's current line is the last of this row: [inlineValues] have another colour. */
@@ -4452,7 +4584,8 @@ private fun EditorLine(
         for (highlight in highlights) drawEffect(highlight, ::column, ::x, ::endX, metrics, font)
         var hintX = 0f
         for (hint in hints.hints) {
-          drawHint(hint, plainX(hint.column) + hintX)
+          val link = hintLink?.takeIf { it.id == hint.id }?.action
+          drawHint(hint, plainX(hint.column) + hintX, link, linkColor)
           hintX += hint.width
         }
         // The signs of the soft wraps, on the caret's line only (isAllSoftWrapsShown is off).
@@ -5080,11 +5213,13 @@ private class LeftOfStripe(private val right: Int, private val centreY: Int) :
 
 /** `HintUtil.createInformationLabel`: `HintHint.Status.Info`'s colours and insets, bold text. */
 @Composable
-private fun InformationHint(text: String) {
+private fun InformationHint(
+  text: AnnotatedString,
+  insets: PaddingValues = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 14.dp),
+) {
   BasicText(
     text,
-    Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
-      .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 14.dp),
+    Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground).padding(insets),
     style = LocalClientFonts.current.uiWrappedText(weight = FontWeight.Bold),
   )
 }

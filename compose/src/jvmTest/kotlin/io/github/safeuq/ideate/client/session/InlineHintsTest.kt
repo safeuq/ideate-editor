@@ -10,7 +10,12 @@ import kotlin.test.assertNull
 
 /** The bytes of a declarative hint, written here as `RdInlayDataExternalizer.save` writes them. */
 class InlineHintsTest {
-  private class Node(val tag: Int, val text: String? = null, vararg val children: Node)
+  private class Node(
+    val tag: Int,
+    val text: String? = null,
+    vararg val children: Node,
+    val hasAction: Boolean = false,
+  )
 
   private fun DataOutputStream.number(value: Int) {
     if (value < 192) return writeByte(value)
@@ -73,8 +78,8 @@ class InlineHintsTest {
       nextChild.forEach { writeByte(it) }
       nodes.forEach { writeByte(it.tag) }
       nodes.forEach { node ->
-        number(0)
-        writeBoolean(node.text != null)
+        number(if (!node.hasAction) 0 else if (node.text != null) 1 else 2)
+        if (!node.hasAction) writeBoolean(node.text != null)
         node.text?.let { text(it) }
       }
       text("java.implicit.types")
@@ -97,7 +102,13 @@ class InlineHintsTest {
       )
     assertEquals(
       InlineHints.Sent(
-        InlineHint("Listeé", InlineHint.Kind.DECLARATIVE, small = false, priority = 7),
+        InlineHint(
+          "Listeé",
+          InlineHint.Kind.DECLARATIVE,
+          small = false,
+          priority = 7,
+          tooltip = "tip",
+        ),
         listOf("INLAY_DEFAULT"),
       ),
       sent,
@@ -149,6 +160,41 @@ class InlineHintsTest {
       )
     assertEquals("Map<String, Integer>", InlineHints.read(map(7))?.hint?.text)
     assertEquals("Map<…>", InlineHints.read(map(9))?.hint?.text)
+  }
+
+  /**
+   * A click must find the part it hits: the node whose action runs, and the list a click opens. A
+   * list that was opened keeps its other parts.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/612
+   */
+  @Test
+  fun thePartsKnowTheirActionAndTheirList() {
+    val list =
+      Node(
+        9,
+        null,
+        Node(4, null, Node(1, "String", hasAction = true)),
+        Node(5, null, Node(3, null, Node(1, "…"))),
+      )
+    // Nodes in order: 0 root, 1 Map, 2 "<", 3 list, 4 open branch, 5 String, 6 closed branch,
+    // 7 button, 8 "…", 9 scope, 10 ">", 11 "!".
+    val root =
+      Node(
+        0,
+        null,
+        Node(1, "Map", hasAction = true),
+        Node(1, "<"),
+        list,
+        Node(10, null, Node(1, ">"), Node(1, "!"), hasAction = true),
+      )
+    val hint = requireNotNull(InlineHints.read(bytes(listOf(0, 1, 0), root))).hint
+    val end = listOf(HintPart(">", action = 9), HintPart("!", action = 9))
+    val start = listOf(HintPart("Map", action = 1), HintPart("<"))
+    assertEquals(start + HintPart("…", list = 3) + end, hint.parts)
+    val opened = hint.switched(setOf(3))
+    assertEquals("Map<String>!", opened.text)
+    assertEquals(start + HintPart("String", action = 5) + end, opened.parts)
   }
 
   /**

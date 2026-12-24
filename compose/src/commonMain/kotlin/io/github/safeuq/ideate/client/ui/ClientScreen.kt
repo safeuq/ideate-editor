@@ -2056,6 +2056,8 @@ private fun EditorIsland(
             caretAction = session::caretAction,
             cutAtCarets = session::cut,
             selectRanges = session::selectRanges,
+            hintClicked = session::hintClicked,
+            hintTooltip = session::hintTooltip,
             lineTakesBreakpoint = session::lineTakesBreakpoint,
             editBreakpoint = session::editBreakpoint,
             breakpointEnabled = session::setBreakpointEnabled,

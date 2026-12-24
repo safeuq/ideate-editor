@@ -28,12 +28,86 @@ data class InlineHint(
   val priority: Int = 0,
   /** After the line's end instead of at its offset (`InlayPlacement.AFTER_LINE_END`). */
   val atLineEnd: Boolean = false,
+  /** What a click can hit; empty when no part of the hint does anything. */
+  val parts: List<HintPart> = emptyList(),
+  /** Sent with a [Kind.DECLARATIVE] hint; that of a [Kind.PLAIN] one is asked for. */
+  val tooltip: String? = null,
+  /** Null for a hint without a list to open or close. */
+  val tree: HintTree? = null,
+  /** Where the session finds the hint's markup, as [GutterIcon.markupKey]. */
+  val markupKey: String = "",
 ) {
+  /** With the lists of [switched] nodes open instead of closed, or the other way round. */
+  fun switched(switched: Set<Int>): InlineHint {
+    if (tree == null || switched.isEmpty()) return this
+    val parts = tree.parts(switched)
+    return copy(text = parts.joinToString("") { it.text }, parts = parts)
+  }
+
   enum class Kind {
     /** `HintInlayHighlighterModel`, drawn by `FrontendInlayModelAdapter.createRenderer`. */
     PLAIN,
     /** `MultipleDeclarativeHintsInlayModel`, drawn by `InlayPresentationList`. */
     DECLARATIVE,
+  }
+}
+
+/**
+ * One text of a declarative hint (`InlayPresentationEntry`): [action] is the node whose action a
+ * ⌘-click (Ctrl-click) runs, [list] the one a click opens or closes (`parentIndexToSwitch`).
+ */
+@Serializable data class HintPart(val text: String, val action: Int? = null, val list: Int? = null)
+
+/** A declarative hint's `TinyTree`: per node its first child, next sibling, tag and text. */
+@Serializable
+data class HintTree(
+  private val firstChild: List<Int>,
+  private val nextChild: List<Int>,
+  private val tags: List<Int>,
+  private val texts: List<String?>,
+  /** Nodes with an action. The action itself is not sent. */
+  private val actions: Set<Int>,
+) {
+  val hasLists
+    get() = tags.any { it in EXPLICITLY_EXPANDED..IMPLICITLY_COLLAPSED }
+
+  /** `PresentationEntryBuilder`: the texts that show, in order. */
+  fun parts(switched: Set<Int> = emptySet()): List<HintPart> = buildList {
+    fun children(node: Int) =
+      generateSequence(firstChild[node]) { nextChild[it] }.takeWhile { it >= 0 }
+    fun add(node: Int, action: Int?, list: Int?, toSwitch: Int?) {
+      val tag = tags[node]
+      if (tag == TEXT) {
+        val text = texts[node].orEmpty()
+        add(HintPart(text, action ?: node.takeIf { it in actions }, toSwitch))
+        return
+      }
+      val isList = tag in EXPLICITLY_EXPANDED..IMPLICITLY_COLLAPSED
+      val isOpen = (tag <= IMPLICITLY_EXPANDED) != (node in switched)
+      val hidden = if (!isList) null else if (isOpen) COLLAPSED_BRANCH else EXPANDED_BRANCH
+      for (child in children(node)) {
+        if (tags[child] == hidden) continue
+        add(
+          child,
+          action = if (tag == CLICK_HANDLER_SCOPE) node else action,
+          list = if (isList) node else list,
+          toSwitch = if (tag == COLLAPSE_BUTTON) list else toSwitch,
+        )
+      }
+    }
+    children(0).forEach { add(it, action = null, list = null, toSwitch = null) }
+  }
+
+  private companion object {
+    // InlayTags.
+    const val TEXT = 1
+    const val COLLAPSE_BUTTON = 3
+    const val EXPANDED_BRANCH = 4
+    const val COLLAPSED_BRANCH = 5
+    const val EXPLICITLY_EXPANDED = 6
+    const val IMPLICITLY_EXPANDED = 7
+    const val IMPLICITLY_COLLAPSED = 9
+    const val CLICK_HANDLER_SCOPE = 10
   }
 }
 
@@ -90,11 +164,13 @@ internal object InlineHints {
       else -> return null
     }
     val priority = input.readCompressedInt()
-    if (input.readBoolean()) input.readText()
+    val tooltip = if (input.readBoolean()) input.readText() else null
     val colour = input.readText()
     val size = input.readText()
     val padding = input.readText()
-    val text = readTree(input)
+    val tree = readTree(input)
+    val parts = tree.parts()
+    val text = parts.joinToString("") { it.text }
     if (text.isBlank()) return null
     return Sent(
       InlineHint(
@@ -105,6 +181,9 @@ internal object InlineHints {
         relatesToPrecedingText = preceding,
         priority = priority,
         atLineEnd = position == END_OF_LINE,
+        parts = parts.takeIf { all -> all.any { it.action != null || it.list != null } }.orEmpty(),
+        tooltip = tooltip,
+        tree = tree.takeIf { it.hasLists },
       ),
       listOf(
         when (colour) {
@@ -116,41 +195,25 @@ internal object InlineHints {
     )
   }
 
-  /** `TinyTree.Externalizer.read` and `PresentationEntryBuilder`: the texts that show, in order. */
-  private fun readTree(input: DataInput): String {
+  /** `TinyTree.Externalizer.read`. */
+  private fun readTree(input: DataInput): HintTree {
     val size = input.readCompressedInt()
     require(size in 1..Byte.MAX_VALUE + 1) { "A hint's tree has $size nodes" }
-    val firstChild = ByteArray(size).also(input::readFully)
-    val nextChild = ByteArray(size).also(input::readFully)
-    val tags = ByteArray(size).also(input::readFully)
+    fun readBytes() = ByteArray(size).also(input::readFully).map { it.toInt() }
+    val firstChild = readBytes()
+    val nextChild = readBytes()
+    val tags = readBytes()
+    val actions = mutableSetOf<Int>()
     val texts =
-      List(size) {
+      List(size) { node ->
         when (val type = input.readCompressedInt()) {
           0 -> if (input.readBoolean()) input.readText() else null
-          // The action itself is not sent.
-          1 -> input.readText()
+          1 -> input.readText().also { actions += node }
           2 -> null
           else -> error("Unknown payload type $type in a hint's tree")
         }
       }
-    fun children(node: Int) =
-      generateSequence(firstChild[node].toInt()) { nextChild[it].toInt() }.takeWhile { it >= 0 }
-    fun append(node: Int, into: StringBuilder) {
-      val hiddenBranch =
-        when (tags[node].toInt()) {
-          TEXT -> {
-            into.append(texts[node].orEmpty())
-            return
-          }
-          EXPLICITLY_EXPANDED,
-          IMPLICITLY_EXPANDED -> COLLAPSED_BRANCH
-          EXPLICITLY_COLLAPSED,
-          IMPLICITLY_COLLAPSED -> EXPANDED_BRANCH
-          else -> null
-        }
-      children(node).filter { tags[it].toInt() != hiddenBranch }.forEach { append(it, into) }
-    }
-    return buildString { children(0).forEach { append(it, this) } }
+    return HintTree(firstChild, nextChild, tags, texts, actions)
   }
 
   /** `DataInputOutputUtilRt.readINT`. */
@@ -177,13 +240,4 @@ internal object InlineHints {
   // InlayDataExternalizer.writePosition.
   private const val INLINE = 0
   private const val END_OF_LINE = 1
-
-  // InlayTags.
-  private const val TEXT = 1
-  private const val EXPANDED_BRANCH = 4
-  private const val COLLAPSED_BRANCH = 5
-  private const val EXPLICITLY_EXPANDED = 6
-  private const val IMPLICITLY_EXPANDED = 7
-  private const val EXPLICITLY_COLLAPSED = 8
-  private const val IMPLICITLY_COLLAPSED = 9
 }
