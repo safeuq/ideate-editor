@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -60,6 +62,16 @@ data class EditorsSplitters(
   fun windowToOpen(path: String): EditorWindow =
     if (path in currentWindow.paths) currentWindow
     else windowsWith(path).firstOrNull() ?: currentWindow
+
+  /**
+   * `FileEditorManagerImpl.getOrCreateCurrentWindow`: a diff alone in its window ([isSingleton])
+   * stays in sight, and a new file opens in the window beside it.
+   */
+  private fun windowForNew(isSingleton: (path: String) -> Boolean): Int {
+    val only = currentWindow.paths.singleOrNull()
+    if (only == null || !isSingleton(only)) return currentId
+    return root.parentOf(currentId)?.parts()?.firstOrNull { it != currentId } ?: currentId
+  }
 
   /** Opens [path] in window [id]; with [select] it is the one to look at. */
   fun open(
@@ -171,12 +183,16 @@ data class EditorsSplitters(
    * These windows with exactly the [open] files: one that is gone leaves every window, a new one
    * goes to the current window. [selected] is what the current window shows, once it is open.
    */
-  fun settled(open: List<String>, selected: String?): EditorsSplitters {
+  fun settled(
+    open: List<String>,
+    selected: String?,
+    isSingleton: (path: String) -> Boolean = { false },
+  ): EditorsSplitters {
     val shown = windows.values.flatMap { it.paths }.toSet()
     var splitters = (shown - open.toSet()).fold(this, EditorsSplitters::closeFile)
     splitters =
       (open - shown).fold(splitters) { current, path ->
-        current.open(path, current.currentId, select = false)
+        current.open(path, current.windowForNew(isSingleton), select = false)
       }
     if (selected in open && selected != null && selected != splitters.currentWindow.selected)
       splitters = splitters.open(selected)
@@ -188,13 +204,47 @@ data class EditorsSplitters(
 
 /** This state with [SessionState.splitters] in step with its open files and the selected one. */
 internal fun SessionState.settled(): SessionState {
-  val settled = splitters.settled(editors.map { it.path }, selectedEditor)
+  val settled = splitters.settled(editors.map { it.path }, selectedEditor) { it in diffs }
   return if (settled == splitters) this else copy(splitters = settled)
 }
 
 /** What the tab of [path] in [window] shows. */
-fun SessionState.editorIn(window: Int, path: String?): EditorFile? =
-  path?.let { windowEditors[EditorTab(window, it)] ?: editors.firstOrNull { file -> file.path == it } }
+fun SessionState.editorIn(window: Int, path: String?): EditorFile? = path?.let {
+  windowEditors[EditorTab(window, it)] ?: editors.firstOrNull { file -> file.path == it }
+}
+
+/** `SplitAction.forbidSplitFor`: a terminal and a diff are one component, not for two windows. */
+fun SessionState.canSplit(path: String): Boolean = terminalIdOf(path) == null && path !in diffs
+
+/** IntelliJ's `SplitAction`s and `SplitterAction`s, with their texts of `ActionsBundle`. */
+enum class SplitActions(val id: String, val label: String) {
+  SPLIT_RIGHT("SplitVertically", IdeateBundle.message("editor.tabs.split.right")),
+  MOVE_RIGHT("MoveTabRight", IdeateBundle.message("editor.tabs.split.move.right")),
+  SPLIT_DOWN("SplitHorizontally", IdeateBundle.message("editor.tabs.split.down")),
+  MOVE_DOWN("MoveTabDown", IdeateBundle.message("editor.tabs.split.move.down")),
+  UNSPLIT("Unsplit", IdeateBundle.message("editor.tabs.unsplit")),
+  UNSPLIT_ALL("UnsplitAll", IdeateBundle.message("editor.tabs.unsplit.all")),
+  NEXT("NextSplitter", IdeateBundle.message("editor.tabs.next.splitter")),
+  PREVIOUS("PrevSplitter", IdeateBundle.message("editor.tabs.previous.splitter"));
+
+  /** The action's `update` for [path] in [window]. */
+  fun isOn(state: SessionState, window: EditorWindow, path: String?): Boolean =
+    when (this) {
+      SPLIT_RIGHT,
+      SPLIT_DOWN -> path != null && state.canSplit(path)
+      MOVE_RIGHT,
+      MOVE_DOWN -> path != null && window.paths.size > 1
+      else -> state.splitters.inSplitter()
+    }
+
+  /** [isOn] for the selected file of the current window. */
+  fun isOnNow(state: SessionState): Boolean =
+    state.splitters.currentWindow.let { isOn(state, it, it.selected) }
+
+  /** The tab's menu has Unsplit All only when it differs from Unsplit. */
+  fun isShownInTabMenu(state: SessionState, window: EditorWindow, path: String): Boolean =
+    isOn(state, window, path) && (this != UNSPLIT_ALL || state.splitters.windows.size > 2)
+}
 
 /** This state after the user changed the windows: a file in none of them is closed. */
 internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionState =

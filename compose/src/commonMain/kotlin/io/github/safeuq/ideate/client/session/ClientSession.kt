@@ -2218,7 +2218,11 @@ class ClientSession(
     current.navigate.start(lifetime, RdProjectViewNavigation(listOf(nodeId), true, false))
   }
 
-  fun selectEditor(path: String) = onRd { showEditor(path) }
+  /** Shows [path]'s tab: the one in editor window [window], or in the current one. */
+  fun selectEditor(path: String, window: Int? = null) = onRd {
+    if (window == null) showEditor(path)
+    else if (window in mutableState.value.splitters.windows) changeWindows { it.open(path, window) }
+  }
 
   /**
    * Closes [path]'s tab the way JetBrains Client does (`FrontendFileEditorHost.removeComposite`):
@@ -2557,7 +2561,10 @@ class ClientSession(
     state: SessionState = mutableState.value,
   ): List<SubMenu> {
     val merged =
-      MainMenuClientItems.merge(menus) { row ->
+      MainMenuClientItems.merge(
+        menus,
+        MainMenuClientItems.ROWS.filterNot { it.on?.isHiddenWhenOff == true && !it.on.test(state) },
+      ) { row ->
         val actionId = row.actionId
         val on = row.on
         if (actionId == null || on == null) null
@@ -3949,8 +3956,8 @@ class ClientSession(
    * `calcHoverTooltip` with `SessionRequest(editor, offset, forInlineDocumentation = false, "",
    * "")`; [found] gets null when the backend has none.
    */
-  fun hoverFix(offset: Int, found: (HoverFix?) -> Unit) = onRd {
-    val session = selectedEditSession() ?: return@onRd found(null)
+  fun hoverFix(path: String, offset: Int, found: (HoverFix?) -> Unit) = onRd {
+    val session = sessionOf(path) ?: return@onRd found(null)
     val model = solution?.quickDocHostModel ?: return@onRd found(null)
     model.calcHoverTooltip
       .start(lifetime, SessionRequest(session.editorId, offset, false, "", ""))
@@ -4048,8 +4055,8 @@ class ClientSession(
    * pointer is over it, as JetBrains Client's `FrontendCtrlClickHost` asks; [found] gets null for
    * none or while the backend is indexing.
    */
-  fun linkAt(offset: Int, found: (IntRange?) -> Unit) = onRd {
-    val session = selectedEditSession() ?: return@onRd found(null)
+  fun linkAt(path: String, offset: Int, found: (IntRange?) -> Unit) = onRd {
+    val session = sessionOf(path) ?: return@onRd found(null)
     val model = solution?.hyperlinkHighlightingModel ?: return@onRd found(null)
     model.getElementRange
       .start(lifetime, HyperlinkHighlightingArgs(session.editorId, offset, BrowseMode.Declaration))
@@ -5292,12 +5299,16 @@ class ClientSession(
    * (`toggleLineBreakpoint`), as XBreakpointUIUtil.toggleLineBreakpoint.
    */
   /**
-   * [line]'s breakpoint types of the selected editor, for the hover ghost: the backend's
+   * [line]'s breakpoint types in [path]'s editor, for the hover ghost: the backend's
    * `getBreakpointsInfo`, as XDebuggerLineChangeHandler asks it. A failed call never answers.
    */
-  fun lineTakesBreakpoint(line: Int, answer: (LineBreakpointTypes) -> Unit) = onRd {
+  fun lineTakesBreakpoint(
+    path: String,
+    line: Int,
+    answer: (LineBreakpointTypes) -> Unit,
+  ) = onRd {
     val kernel = findKernel
-    val fileId = mutableState.value.selectedEditor?.let { compositeIds[it]?.fileId as? RdFileIdNew }
+    val fileId = compositeIds[path]?.fileId as? RdFileIdNew
     if (kernel == null || fileId == null) return@onRd answer(LineBreakpointTypes(false, false))
     kernel.breakpointsInfo(virtualFileIdJson(fileId), line, line) { info ->
       answer(Breakpoints.lineTypes(info, interLineTypes))
@@ -5648,14 +5659,14 @@ class ClientSession(
   private val loggedHintsNotDrawn = mutableSetOf<String>()
 
   /**
-   * The user folded or unfolded regions of the selected editor (highlighter id to expanded). Kept
-   * here, and told to the backend as JetBrains Client's `FrontendCodeFoldingModelSupport`
+   * The user folded or unfolded regions of [path]'s editor (highlighter id to expanded). Kept here,
+   * and told to the backend as JetBrains Client's `FrontendCodeFoldingModelSupport`
    * `MyFoldingListener`: one `foldRegionsStatesChanged` with every change, not while the backend's
    * `foldInitializationInProgress` is true.
    */
-  fun setFoldsExpanded(changes: Map<Long, Boolean>) = onRd {
+  fun setFoldsExpanded(path: String, changes: Map<Long, Boolean>) = onRd {
     if (changes.isEmpty()) return@onRd
-    val session = selectedEditSession() ?: return@onRd
+    val session = sessionOf(path) ?: return@onRd
     val documentId = editSessions.entries.firstOrNull { it.value === session }?.key ?: return@onRd
     val editor = shownEditor(documentId)
     foldStates.getOrPut(editor) { mutableMapOf() }.putAll(changes)
@@ -7909,12 +7920,14 @@ class ClientSession(
    * waits.
    */
   fun splitEditor(window: Int, path: String, stacked: Boolean) = onRd {
-    if (!canSplit(path) || path in splitRequests) return@onRd
+    if (!mutableState.value.canSplit(path) || path in splitRequests) return@onRd
     if (path !in mutableState.value.splitters.windows[window]?.paths.orEmpty()) return@onRd
     val compositeId = compositeIds[path] ?: return@onRd log("Can't split $path: no composite")
     val fileEditors = solution?.fileEditorsModel ?: return@onRd
     // The new editor starts at the caret of the one that is split.
-    if (window != mutableState.value.splitters.currentId || path != mutableState.value.selectedEditor)
+    if (
+      window != mutableState.value.splitters.currentId || path != mutableState.value.selectedEditor
+    )
       changeWindows { it.open(path, window) }
     windowComposites.getOrPut(EditorTab(window, path)) { compositeIds[path] ?: compositeId }
     changeWindows { it.split(window, path, stacked) }
@@ -7939,8 +7952,30 @@ class ClientSession(
       }
   }
 
-  /** A terminal and a diff are one component, which can't be in two windows. */
-  private fun canSplit(path: String) = terminalIdOf(path) == null && path !in mutableState.value.diffs
+  /**
+   * One of [SplitActions] for [path] in editor window [window], the current one's selected file
+   * when not given. False for any other action, and for one that is off.
+   */
+  fun runSplitAction(actionId: String, window: Int? = null, path: String? = null): Boolean {
+    val action = SplitActions.entries.firstOrNull { it.id == actionId } ?: return false
+    val state = mutableState.value
+    val from = state.splitters.windows[window ?: state.splitters.currentId] ?: return false
+    val file = path ?: from.selected
+    if (!action.isOn(state, from, file)) return false
+    when (action) {
+      SplitActions.SPLIT_RIGHT -> splitEditor(from.id, checkNotNull(file), stacked = false)
+      SplitActions.SPLIT_DOWN -> splitEditor(from.id, checkNotNull(file), stacked = true)
+      SplitActions.MOVE_RIGHT -> splitAndMove(from.id, checkNotNull(file), stacked = false)
+      SplitActions.MOVE_DOWN -> splitAndMove(from.id, checkNotNull(file), stacked = true)
+      SplitActions.UNSPLIT -> unsplit(from.id)
+      SplitActions.UNSPLIT_ALL -> unsplitAll(from.id)
+      SplitActions.NEXT -> moveToSplitter(forward = true)
+      SplitActions.PREVIOUS -> moveToSplitter(forward = false)
+    }
+    // `EditorWindow.setAsCurrentWindow(requestFocus = true)`, also from a menu.
+    focusEditor()
+    return true
+  }
 
   /** Changes the windows, and gives the composites and the edit session to the ones left. */
   private fun changeWindows(change: (EditorsSplitters) -> EditorsSplitters) {
@@ -7989,9 +8024,8 @@ class ClientSession(
     sessionOf(path)?.select(compositeId)
   }
 
-  private fun sessionOf(path: String) = editSessions.entries
-    .firstOrNull { pathOf(it.key) == path }
-    ?.value
+  private fun sessionOf(path: String) =
+    editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
 
   private fun publishFile(path: String) {
     editSessions.keys.firstOrNull { pathOf(it) == path }?.let(::publishDocument)
@@ -8904,7 +8938,9 @@ class ClientSession(
         (source == editor.source || !source.startsWith("$EDITOR_SOURCE#"))
     }
 
-  /** What belongs to the editor [session] is in now: carets, folds, soft wrap, what it scrolls to. */
+  /**
+   * What belongs to the editor [session] is in now: carets, folds, soft wrap, what it scrolls to.
+   */
   private fun EditorFile.inEditor(
     documentId: RdDocumentId,
     session: EditSession?,
@@ -9001,28 +9037,28 @@ class ClientSession(
         .sortedBy { it.start }
     val file =
       EditorFile(
-        pathOf(documentId),
-        text,
-        highlights,
-        guides,
-        comments,
-        tokens(STRING_KEYS),
-        gutterIcons,
-        stickyRanges,
-        changeMarkers =
-          raw.mapNotNull { highlight ->
-            highlight.changeType?.let {
-              ChangeMarker(highlight.id, highlight.start, highlight.end, it)
-            }
-          },
-        editable = session != null,
-        daemon = daemonStates[documentId] ?: DaemonStatus(),
-        canUndo = session?.canUndo == true,
-        canRedo = session?.canRedo == true,
-        annotations = resolveAnnotations(documentId, text, scheme),
-        typedAt = typedAt[documentId].orEmpty(),
-        change = session?.change,
-      )
+          pathOf(documentId),
+          text,
+          highlights,
+          guides,
+          comments,
+          tokens(STRING_KEYS),
+          gutterIcons,
+          stickyRanges,
+          changeMarkers =
+            raw.mapNotNull { highlight ->
+              highlight.changeType?.let {
+                ChangeMarker(highlight.id, highlight.start, highlight.end, it)
+              }
+            },
+          editable = session != null,
+          daemon = daemonStates[documentId] ?: DaemonStatus(),
+          canUndo = session?.canUndo == true,
+          canRedo = session?.canRedo == true,
+          annotations = resolveAnnotations(documentId, text, scheme),
+          typedAt = typedAt[documentId].orEmpty(),
+          change = session?.change,
+        )
         .inEditor(documentId, session, raw)
     // Debug aid: CLIENT_HIGHLIGHT_DUMP=<file> writes every highlight with its keys and covered
     // text.

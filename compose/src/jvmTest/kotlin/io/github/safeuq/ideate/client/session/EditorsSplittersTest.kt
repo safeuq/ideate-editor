@@ -141,6 +141,20 @@ class EditorsSplittersTest {
     assertEquals(0.7f, (root.second as SplitTree.Split).proportion)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A diff alone in its half stays in sight: a file opened from it goes to the other half.
+   */
+  @Test
+  fun aFileOpenedFromADiffKeepsTheDiffInSight() {
+    val split = EditorsSplitters().open("one").open("diff").splitAndMove(0, "diff", stacked = true)
+    val after = split.settled(listOf("one", "diff", "two"), "two") { it == "diff" }
+    assertEquals("[(one *two) / *diff]", after.shown())
+    val beside = split.settled(listOf("one", "diff", "two"), "two")
+    assertEquals("[*one / (diff *two)]", beside.shown())
+  }
+
   private fun file(path: String) = EditorFile(path, "", emptyList(), emptyList())
 
   /**

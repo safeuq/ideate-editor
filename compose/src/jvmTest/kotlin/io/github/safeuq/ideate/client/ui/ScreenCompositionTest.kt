@@ -14,6 +14,7 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.StatusWidget
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.settled
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.showUi
@@ -129,11 +130,13 @@ class ScreenCompositionTest {
       )
     var state by
       mutableStateOf(
-        session.state.value.copy(
-          scheme = scheme,
-          editors = listOf(file),
-          selectedEditor = file.path,
-        ),
+        session.state.value
+          .copy(
+            scheme = scheme,
+            editors = listOf(file),
+            selectedEditor = file.path,
+          )
+          .settled(),
       )
     showUi(
       1000,

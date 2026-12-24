@@ -159,7 +159,9 @@ class MainMenuClientItemsTest {
   fun `the whole Window menu goes after VCS`() {
     val merged = MainMenuClientItems.merge(menus)
     assertEquals(listOf("Edit", "VCS", "Window", "Help"), merged.map { it.label })
-    assertFalse(merged[2].enabled)
-    assertEquals(emptyList(), merged[2].entries)
+    val tabs = merged[2].entries.single() as SubMenu
+    assertEquals("Editor Tabs", tabs.label)
+    assertTrue(merged[2].enabled && tabs.enabled)
+    assertEquals(SplitActions.entries.map { it.label }, tabs.entries.map { (it as MenuItem).label })
   }
 }

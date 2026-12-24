@@ -1,0 +1,60 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import io.github.safeuq.ideate.client.session.EditorsSplitters
+
+/** What the view of one `EditorWindow` keeps: where its tabs are scrolled to, and its focus. */
+internal class EditorWindowState {
+  val scroll = SidewaysScroll()
+  val places = EditorPlaces()
+  val tabRow = TabRowScroll()
+
+  /** Set by the window's editor. */
+  val shownEditor = ShownEditor()
+
+  /**
+   * The editor's text area alone, not the tabs before it: where a hidden tool window's focus goes.
+   */
+  val focus = FocusRequester()
+
+  /** The focus is somewhere in the window. */
+  var hasFocus = false
+
+  /** The window's view; it goes along to another place in the split tree. */
+  val view = movableContentOf<@Composable () -> Unit> { it() }
+
+  /** Whether a sideways drag from [down] scrolls this window (the phone's page swiper asks). */
+  fun scrollsAt(down: Offset, dragX: Float): Boolean =
+    if (tabRow.contains(down)) tabRow.canScroll(dragX)
+    else
+      places.stripScrollsAt(down, dragX) ||
+        scroll.scrollsAt(down, dragX) ||
+        places.diffScrollsAt(down, dragX)
+}
+
+/** The [EditorWindowState]s of the windows in the session's [EditorsSplitters]. */
+internal class EditorWindowStates {
+  private val states = mutableMapOf<Int, EditorWindowState>()
+
+  /** The one window seen while a phone's keyboard leaves no room for the others. */
+  var only: Int? = null
+
+  fun of(window: Int): EditorWindowState = states.getOrPut(window) { EditorWindowState() }
+
+  fun scrollsAt(down: Offset, dragX: Float): Boolean = states.any { (id, state) ->
+    (only ?: id) == id && state.scrollsAt(down, dragX)
+  }
+
+  /** Follows the user's splits: a tab takes its place along, a tab in two windows has two. */
+  fun settle(splitters: EditorsSplitters) {
+    val before = states.toMap()
+    for ((id, window) in splitters.windows) for (path in window.paths) for ((other, state) in
+      before) if (other != id)
+      of(id).places.takeFrom(state.places, path, path in splitters.windows[other]?.paths.orEmpty())
+    states.keys.retainAll(splitters.windows.keys)
+    for ((id, state) in states) state.places.keep(splitters.window(id).paths.toSet())
+  }
+}

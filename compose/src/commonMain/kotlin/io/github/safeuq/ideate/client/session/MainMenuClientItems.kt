@@ -6,14 +6,14 @@ import io.github.safeuq.ideate.client.ui.SubMenu
 
 /**
  * The main menu items JetBrains Client adds from its own actions, which the backend's `MainMenu`
- * doesn't send (docs/plans/main-menu-client-items.tsv, 129 rows, read from client 263.7307.200).
+ * doesn't send (docs/plans/main-menu-client-items.tsv, 138 rows, read from client 263.7307.200).
  * Ideate shows them where the client has them: those it can run ([Row.on]) work, the others are
  * greyed. The main menu, Find Action and the Keymap page all read this one table.
  */
 internal object MainMenuClientItems {
   enum class Kind {
     ITEM,
-    /** A greyed submenu row with no entries. */
+    /** A submenu, greyed as long as no row is in it. */
     MENU,
   }
 
@@ -35,7 +35,7 @@ internal object MainMenuClientItems {
   )
 
   /** When IntelliJ enables an action, as its `update` says. */
-  enum class On(val test: (SessionState) -> Boolean) {
+  enum class On(val test: (SessionState) -> Boolean, val isHiddenWhenOff: Boolean = false) {
     PROJECT({ it.shownProject != null }),
     /** Search Everywhere can open. */
     SEARCH({ it.searchAvailable }),
@@ -52,6 +52,10 @@ internal object MainMenuClientItems {
     STEP_OVER({ it.pausedTab?.canStepOver == true }),
     STEP_OUT({ it.pausedTab?.canStepOut == true }),
     RUN_TO_CURSOR({ it.pausedTab?.canRunToCursor == true }),
+    /** `SplitAction.update`: enabled and visible at once. */
+    SPLIT({ SplitActions.SPLIT_RIGHT.isOnNow(it) }, isHiddenWhenOff = true),
+    SPLIT_AND_MOVE({ SplitActions.MOVE_RIGHT.isOnNow(it) }, isHiddenWhenOff = true),
+    IN_SPLITTER({ it.splitters.inSplitter() }),
   }
 
   /** The rows Ideate runs, by their ids. */
@@ -750,6 +754,79 @@ internal object MainMenuClientItems {
       ),
       Row("Tools", "Qodana", "Log in to Qodana…", Kind.ITEM, "Add Qodana to CI Pipeline"),
       Row("", "", "Window", Kind.MENU, "VCS"),
+      Row("Window", "", "Editor Tabs", Kind.MENU, ""),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Split Right",
+        Kind.ITEM,
+        "",
+        "SplitVertically",
+        On.SPLIT,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Split and Move Right",
+        Kind.ITEM,
+        "Split Right",
+        "MoveTabRight",
+        On.SPLIT_AND_MOVE,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Split Down",
+        Kind.ITEM,
+        "Split and Move Right",
+        "SplitHorizontally",
+        On.SPLIT,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Split and Move Down",
+        Kind.ITEM,
+        "Split Down",
+        "MoveTabDown",
+        On.SPLIT_AND_MOVE,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Unsplit",
+        Kind.ITEM,
+        "Split and Move Down",
+        "Unsplit",
+        On.IN_SPLITTER,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Unsplit All",
+        Kind.ITEM,
+        "Unsplit",
+        "UnsplitAll",
+        On.IN_SPLITTER,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Go to Next Splitter",
+        Kind.ITEM,
+        "Unsplit All",
+        "NextSplitter",
+        On.IN_SPLITTER,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Go to Previous Splitter",
+        Kind.ITEM,
+        "Go to Next Splitter",
+        "PrevSplitter",
+        On.IN_SPLITTER,
+      ),
       Row("Help", "", "Find Action…", Kind.ITEM, "", "GotoAction", On.SEARCH),
       Row("Help", "", "Help", Kind.ITEM, "Find Action…", "HelpTopics"),
       Row(
@@ -848,13 +925,13 @@ internal object MainMenuClientItems {
           result.map { menu ->
             when {
               menu.label != row.menu -> menu
-              row.parent.isEmpty() -> menu.copy(entries = insert(menu.entries, row, previousLabel))
+              row.parent.isEmpty() -> menu.filled(insert(menu.entries, row, previousLabel))
               else ->
                 menu.copy(
                   entries =
                     menu.entries.map { entry ->
                       if (entry is SubMenu && entry.label == row.parent)
-                        entry.copy(entries = insert(entry.entries, row, previousLabel))
+                        entry.filled(insert(entry.entries, row, previousLabel))
                       else entry
                     },
                 )
@@ -888,6 +965,10 @@ internal object MainMenuClientItems {
       else indexAfter(row.after) ?: indexAfter(previousLabel) ?: entries.size
     return entries.take(at) + entry + entries.drop(at)
   }
+
+  /** With [entries]; one of our own had none before and was greyed. */
+  private fun SubMenu.filled(entries: List<MenuEntry>) =
+    copy(entries = entries, enabled = enabled || this.entries.isEmpty())
 
   private fun labelOf(entry: MenuEntry): String? =
     when (entry) {

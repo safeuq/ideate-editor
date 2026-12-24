@@ -261,7 +261,10 @@ class EditorSplitsSessionTest {
     lateinit var visible: Map<Int, Boolean?>
     fakeBackend.backend { protocol ->
       visible =
-        protocol.solutionFor(project).fileEditorsModel.backendDeferredComposites
+        protocol
+          .solutionFor(project)
+          .fileEditorsModel
+          .backendDeferredComposites
           .map { (id, deferred) -> id.index to deferred.model.valueOrNull?.visible?.valueOrNull }
           .toMap()
     }

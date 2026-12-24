@@ -193,6 +193,8 @@ data class InlineWatchField(
  * `.idea/workspace.xml` names the project (`<component name="ProjectId" id="3M6vsZ6t…">`), and the
  * tabs are the `FileEditorManager` component of `<root>/workspace/<that id>.xml`. Only the first
  * `<leaf>` of that component is read and rewritten; every other component and leaf stays as it is.
+ * A file that only another leaf has, JetBrains Client's other half of a split, isn't written into
+ * the first one too.
  *
  * The root is the first of [productRoots] (e.g. `~/Library/Application Support/JetBrains/
  * IntelliJIdea2026.3`, newest first) that has the project's folder, else the first that has any
@@ -232,7 +234,14 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     // One <file> per path: appending a stored element twice crashes Android's DOM.
     val once =
       tabs.groupBy { it.path }.values.map { same -> same.firstOrNull { it.current } ?: same[0] }
-    for (tab in once) leaf.append(
+    val elsewhere =
+      component.getElementsByTagName("entry").let { entries ->
+        List(entries.length) { (entries.item(it) as Element).getAttribute("file") }.toSet()
+      }
+    val ours = once.filter { tab ->
+      (URL_PREFIX + tab.path).let { it in stored || it !in elsewhere }
+    }
+    for (tab in ours.ifEmpty { once }) leaf.append(
       tab.terminal?.let { terminalFile(document, locationHash, tab, it) }
         ?: updated(document, stored[URL_PREFIX + tab.path], tab),
     )

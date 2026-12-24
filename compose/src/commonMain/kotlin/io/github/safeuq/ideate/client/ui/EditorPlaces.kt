@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import io.github.safeuq.ideate.client.session.DiffFolding
 import io.github.safeuq.ideate.client.session.FoldRegion
@@ -45,6 +46,21 @@ class EditorPlaces {
   internal fun diffScrollsAt(down: Offset, dragX: Float): Boolean =
     diffs.values.any { diff -> diff.scrolls.any { it.scrollsAt(down, dragX) } }
 
+  /**
+   * [path] is in this window now and was in [other]'s: with [isCopy] in both, each with its own
+   * place from now on (`EditorWindow.split`). A diff, a picture and a terminal only move.
+   */
+  internal fun takeFrom(other: EditorPlaces, path: String, isCopy: Boolean) {
+    if (path in byPath || path in diffs || path in pictures) return
+    if (isCopy) {
+      other.byPath[path]?.let { byPath[path] = it.copy() }
+      return
+    }
+    other.byPath.remove(path)?.let { byPath[path] = it }
+    other.diffs.remove(path)?.let { diffs[path] = it }
+    other.pictures.remove(path)?.let { pictures[path] = it }
+  }
+
   /** Forgets the files that aren't [open] any more. */
   fun keep(open: Set<String>) {
     byPath.keys.retainAll(open)
@@ -53,9 +69,7 @@ class EditorPlaces {
   }
 }
 
-internal class EditorPlace {
-  val listState = LazyListState()
-
+internal class EditorPlace(val listState: LazyListState = LazyListState()) {
   /** The rows [listState] counts in; null before the first layout. */
   var rows: ShownRows? = null
 
@@ -73,6 +87,20 @@ internal class EditorPlace {
 
   /** The caret's row, from [top] on; it can be out of view. Null before the first layout. */
   var caretRow: ClosedFloatingPointRange<Float>? by mutableStateOf(null)
+
+  /** For the same file in another window: scrolled the same, and the caret's line in view. */
+  fun copy(): EditorPlace {
+    val (row, offset) =
+      Snapshot.withoutReadObservation {
+        listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+      }
+    return EditorPlace(LazyListState(row, offset)).also {
+      it.rows = rows
+      it.caretShown = caretShown
+      // No caret is there, so the first one is followed like one that moved.
+      it.caretFollowed = FollowedCaret(row = -1, offset = -1, isBeforeWrap = false)
+    }
+  }
 }
 
 /** What the rows were made of when they were last shown. */

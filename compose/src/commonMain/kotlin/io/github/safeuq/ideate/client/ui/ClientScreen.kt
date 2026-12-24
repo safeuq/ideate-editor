@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -76,6 +77,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isOutOfBounds
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
@@ -102,6 +108,7 @@ import io.github.safeuq.ideate.client.session.Breakpoints
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
+import io.github.safeuq.ideate.client.session.EditorWindow
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
@@ -118,8 +125,10 @@ import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
+import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.WatchPlace
+import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.searchTabOf
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
@@ -250,7 +259,12 @@ fun ClientScreen(
   val projectColor = state.projectName?.let(::projectGradientColor)
   // The main menu with the selected editor's own Cut, Copy and Paste (EditorView sets it while it
   // shows a main editor); the backend's items stay as they are without one.
-  val editorOnScreen = remember { ShownEditor() }
+  // One per editor window, each with its own scroll places and focus; most below asks the current
+  // window's.
+  val editorWindows = remember { EditorWindowStates() }
+  remember(state.splitters) { editorWindows.settle(state.splitters) }
+  val currentEditor = editorWindows.of(state.splitters.currentId)
+  val editorOnScreen = currentEditor.shownEditor
   // Worked out where a menu is built, not here: the editor changes its part at each composition,
   // and
   // that would compose the whole screen a second time.
@@ -333,6 +347,9 @@ fun ClientScreen(
           openMainMenu(true)
           return true
         }
+        // The terminal splits its own tab with these keys.
+        if (session.activeToolWindow != ToolWindow.TERMINAL.id && session.runSplitAction(actionId))
+          return true
         return switcher.host.perform(actionId) ||
           quickSwitch.perform(actionId) ||
           selectIn.perform(actionId) ||
@@ -354,6 +371,7 @@ fun ClientScreen(
     val actionId = state.chosenAction ?: return@LaunchedEffect
     session.foundActionTaken()
     switcher.host.noKeys()
+    if (session.runSplitAction(actionId)) return@LaunchedEffect
     if (!rootKeys.perform(actionId) && editorOnScreen.perform?.invoke(actionId) != true)
       session.runFoundAction(actionId)
   }
@@ -604,13 +622,6 @@ fun ClientScreen(
     val measurePanes = Modifier.onSizeChanged {
       with(paneDensity) { paneRoom = DpSize(it.width.toDp() + paneGap, it.height.toDp() + paneGap) }
     }
-    // One per screen, shared by the layouts: the pager asks it whether a sideways swipe scrolls the
-    // editor or switches to a tool window.
-    val editorScroll = remember { SidewaysScroll() }
-    val editorPlaces = remember { EditorPlaces() }
-    val openEditors = state.editors.map { it.path }.toSet()
-    LaunchedEffect(openEditors) { editorPlaces.keep(openEditors) }
-    val tabRow = remember { TabRowScroll() }
     // One per tool window, so each keeps its position; the pager asks the ones on screen.
     val windowScrolls = remember { mutableMapOf<ToolWindow, SidewaysScroll>() }
     fun scrollOf(window: ToolWindow) = windowScrolls.getOrPut(window) { SidewaysScroll() }
@@ -1027,7 +1038,7 @@ fun ClientScreen(
         ?.requestFocus()
       focusRequest = null
     }
-    val editorFocus = remember { FocusRequester() }
+    val editorFocus = currentEditor.focus
     var editorHadFocusLast by remember { mutableStateOf(false) }
     LaunchedEffect(editorFocusRequests) {
       if (editorFocusRequests == 0) return@LaunchedEffect
@@ -1201,8 +1212,12 @@ fun ClientScreen(
     // editor takes it, unless another view has it by then. The same for a diff's sides.
     val shownEditor = state.editors.firstOrNull { it.path == state.selectedEditor }?.path
     val shownSides = state.diffs[shownEditor]?.let { shownSides(it, state) }
-    LaunchedEffect(shownEditor, shownSides) {
-      if (shownEditor != null && editorHadFocusLast && !focusInScreen) editorFocusRequests++
+    // And when another editor window becomes the current one, e.g. after a split, or the current
+    // one's view moves to another place in the tree, which takes the focus from it.
+    LaunchedEffect(shownEditor, shownSides, state.splitters.currentId, state.splitters.root) {
+      val isInOtherWindow = editorFocused && !currentEditor.hasFocus
+      if (shownEditor != null && editorHadFocusLast && (!focusInScreen || isInOtherWindow))
+        editorFocusRequests++
     }
     val terminalSplits = remember { TerminalSplits() }
 
@@ -1475,9 +1490,8 @@ fun ClientScreen(
       EditorIsland(
         state,
         session,
-        editorScroll,
-        editorPlaces,
-        tabRow,
+        editorWindows,
+        isPhoneWidth = phoneWidth,
         breadcrumbsFooter = layout == ScreenLayout.PORTRAIT,
         stripsScroll = phoneWidth || layout == ScreenLayout.COMPACT,
         onToggleProblems = {
@@ -1485,8 +1499,6 @@ fun ClientScreen(
           barClick(ToolWindow.PROBLEMS)
         },
         modifier.onFocusChanged { editorFocused = it.hasFocus },
-        editorOnScreen,
-        editorFocus,
         terminalFocus,
         selectIn,
       )
@@ -1623,9 +1635,7 @@ fun ClientScreen(
                 Page.MIDDLE ->
                   when {
                     bottomShown -> scrolls(Side.BOTTOM, dragX, down)
-                    tabRow.contains(down) -> tabRow.canScroll(dragX)
-                    editorPlaces.stripScrollsAt(down, dragX) -> true
-                    else -> editorScroll.canScroll(dragX) || editorPlaces.diffScrollsAt(down, dragX)
+                    else -> editorWindows.scrollsAt(down, dragX)
                   }
                 Page.RIGHT -> scrolls(Side.RIGHT, dragX, down)
               }
@@ -1819,7 +1829,7 @@ fun ClientScreen(
       caretRow = {
         state.selectedEditor
           ?.takeIf { typesOnScreenKeyboard }
-          ?.let(editorPlaces::of)
+          ?.let(currentEditor.places::of)
           ?.let { place ->
             place.caretRow?.let { (place.top + it.start)..(place.top + it.endInclusive) }
           }
@@ -2168,13 +2178,14 @@ private fun SystemMainMenu(
   session: ClientSession,
 ) = bar(menus(), session::refreshMainMenu, session::showSettings)
 
+/** `EditorsSplitters`: the editor area's windows on one island, a line between them. */
 @Composable
 private fun EditorIsland(
   state: SessionState,
   session: ClientSession,
-  editorScroll: SidewaysScroll,
-  editorPlaces: EditorPlaces,
-  tabRow: TabRowScroll,
+  editorWindows: EditorWindowStates,
+  /** No room for two editors side by side: they are drawn one above the other. */
+  isPhoneWidth: Boolean,
   /** A phone held upright: the breadcrumbs under the editor, not in the status bar. */
   breadcrumbsFooter: Boolean,
   /** The phone's layout, upright or sideways: a too wide strip scrolls ([EditorStrips]). */
@@ -2182,26 +2193,114 @@ private fun EditorIsland(
   /** A click on the problem counter at the editor's corner. */
   onToggleProblems: () -> Unit,
   modifier: Modifier,
-  /** Set by the editor. */
-  editorOnScreen: ShownEditor,
-  /**
-   * The editor's text area alone, not the tabs before it: where a hidden tool window's focus goes.
-   */
-  editorFocus: FocusRequester,
   terminalFocus: TerminalFocus,
   selectIn: SelectIn,
 ) {
-  val fonts = LocalClientFonts.current
   // What the backend copies (ClipboardModel) goes to the system clipboard, as in JetBrains Client.
   val systemClipboard = LocalClipboardManager.current
   LaunchedEffect(state.backendClipboard) {
     state.backendClipboard?.let { systemClipboard.setText(AnnotatedString(it.text)) }
   }
+  // A phone with the soft keyboard open has no room for two: only the current window is seen.
+  val density = LocalDensity.current
+  val ime = WindowInsets.ime
+  val keyboardOpen by remember(density, ime) { derivedStateOf { ime.getBottom(density) > 0 } }
+  var height by remember { mutableStateOf(0.dp) }
+  val only =
+    state.splitters.currentId.takeIf {
+      isPhoneWidth && keyboardOpen && height < TWO_EDITORS_HEIGHT
+    }
+  SideEffect { editorWindows.only = only }
+  SplitTreeView(
+    state.splitters.root,
+    session::moveSplitDivider,
+    gap = 1.dp,
+    modifier
+      .onSizeChanged { height = with(density) { it.height.toDp() } }
+      .island(LocalIslandRadius.current),
+    gapColor = Islands.color("EditorPane.splitBorder"),
+    isStacked = isPhoneWidth,
+    only = only,
+  ) { id, partModifier ->
+    val windowState = editorWindows.of(id)
+    windowState.view {
+      EditorWindowView(
+        state.splitters.window(id),
+        windowState,
+        state,
+        session,
+        breadcrumbsFooter,
+        stripsScroll,
+        onToggleProblems,
+        partModifier,
+        terminalFocus,
+        selectIn,
+      )
+    }
+  }
+}
+
+/** The least height of the editor area in which a phone shows two windows above the keyboard. */
+private val TWO_EDITORS_HEIGHT = 300.dp
+
+/**
+ * Calls [onPress] for a press below [top], or for a finger's tap or long press there, before the
+ * view under it gets it. Consumes nothing: a finger that scrolls a window doesn't make it current.
+ */
+private fun Modifier.onPressBelow(top: Dp, onPress: () -> Unit) =
+  pointerInput(top, onPress) {
+    awaitEachGesture {
+      val down = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
+      if (down.position.y < top.toPx()) return@awaitEachGesture
+      if (down.type != PointerType.Touch) return@awaitEachGesture onPress()
+      // A little before the long press, which already works with the current window.
+      val isScroll =
+        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis - 50) {
+          var finger = down
+          while (
+            finger.pressed &&
+              (finger.position - down.position).getDistance() <= viewConfiguration.touchSlop
+          ) finger =
+            awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+              ?: break
+          finger.pressed
+        }
+      if (isScroll != true) onPress()
+    }
+  }
+
+/** `EditorWindow`: one row of tabs and the selected one's editor. */
+@Composable
+private fun EditorWindowView(
+  window: EditorWindow,
+  windowState: EditorWindowState,
+  state: SessionState,
+  session: ClientSession,
+  breadcrumbsFooter: Boolean,
+  stripsScroll: Boolean,
+  onToggleProblems: () -> Unit,
+  modifier: Modifier,
+  terminalFocus: TerminalFocus,
+  selectIn: SelectIn,
+) {
+  // Popups, hints and what belongs to the caret are only in the window the user works in.
+  val isCurrent = window.id == state.splitters.currentId
+  val selected = state.editorIn(window.id, window.selected)
+  val editorPlaces = windowState.places
+  val editorFocus = windowState.focus
   // EditorTabbedContainer.isActiveTabs: the focus is somewhere in this editor window.
   var focused by remember { mutableStateOf(false) }
-  Column(modifier.onFocusChanged { focused = it.hasFocus }.island(LocalIslandRadius.current)) {
-    val selected = state.editors.firstOrNull { it.path == state.selectedEditor }
-    EditorTabs(state, session, tabRow, focused, selectIn)
+  val select = remember(session, window.id) { { session.selectWindow(window.id) } }
+  Column(
+    modifier
+      .onFocusChanged {
+        if (it.hasFocus && !focused) select()
+        focused = it.hasFocus
+        windowState.hasFocus = it.hasFocus
+      }
+      .onPressBelow(if (window.paths.isEmpty()) 0.dp else Islands.tabRowHeight, select),
+  ) {
+    EditorTabs(window, state, session, windowState.tabRow, focused, selectIn)
     // JBEditorTabsBorder in the new UI: a line under the tab row in
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
@@ -2213,7 +2312,7 @@ private fun EditorIsland(
     }
     var editorOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var editorEscapes by remember { mutableIntStateOf(0) }
-    if (underTabsBorderShown(state.editors.isNotEmpty(), stickyShown))
+    if (underTabsBorderShown(window.paths.isNotEmpty(), stickyShown))
       EditorBorder(Islands.underTabsBorder)
     val scheme = state.scheme
     val diff = selected?.let { state.diffs[it.path] }
@@ -2229,7 +2328,7 @@ private fun EditorIsland(
             session,
             terminalFocus,
             Modifier.weight(1f).focusRequester(editorFocus),
-            closeTab = { session.closeEditor(selected.path) },
+            closeTab = { session.closeEditor(selected.path, window.id) },
           )
         }
     } else if (diff != null && scheme != null) {
@@ -2279,7 +2378,8 @@ private fun EditorIsland(
       )
     } else if (selected != null && scheme != null) {
       val actions =
-        remember(session) {
+        remember(session, selected.path) {
+          val path = selected.path
           EditorActions(
             session::type,
             session::key,
@@ -2294,13 +2394,13 @@ private fun EditorIsland(
             session::copied,
             session::editorMenu,
             session::runEditorAction,
-            session::linkAt,
+            { offset, found -> session.linkAt(path, offset, found) },
             session::usagesKey,
             session::chooseUsage,
             session::closeUsages,
             session::caretFromTop,
             session::closeParameterInfo,
-            session::hoverFix,
+            { offset, found -> session.hoverFix(path, offset, found) },
             session::bulbAt,
             session::gutterAction,
             session::gutterMenu,
@@ -2310,7 +2410,7 @@ private fun EditorIsland(
             session::changeMarkerOldContent,
             session::changeMarkerActionsEnabled,
             session::changeMarkerAction,
-            { changes -> session.setFoldsExpanded(changes) },
+            { changes -> session.setFoldsExpanded(path, changes) },
             { providerId, line -> session.annotationAction(providerId, line) },
             { point -> session.annotationMenu(point) },
             session::breakpointClick,
@@ -2333,7 +2433,9 @@ private fun EditorIsland(
             hintMenu = session::hintMenu,
             codeVisionClicked = session::codeVisionClicked,
             hintTooltip = session::hintTooltip,
-            lineTakesBreakpoint = session::lineTakesBreakpoint,
+            lineTakesBreakpoint = { line, answer ->
+              session.lineTakesBreakpoint(path, line, answer)
+            },
             editBreakpoint = session::editBreakpoint,
             breakpointEnabled = session::setBreakpointEnabled,
             closeBreakpointEditor = session::closeBreakpointEditor,
@@ -2401,15 +2503,15 @@ private fun EditorIsland(
           Modifier.fillMaxSize().focusRequester(editorFocus).onFocusChanged {
             if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
           },
-          state.lookup?.takeIf { it.path == selected.path },
-          state.usages?.takeIf { it.path == selected.path },
-          editorScroll,
+          state.lookup?.takeIf { isCurrent && it.path == selected.path },
+          state.usages?.takeIf { isCurrent && it.path == selected.path },
+          windowState.scroll,
           places = editorPlaces,
-          parameterInfo = state.parameterInfo?.takeIf { it.path == selected.path },
+          parameterInfo = state.parameterInfo?.takeIf { isCurrent && it.path == selected.path },
           closeReadOnlyHint =
-            session::closeReadOnlyHint.takeIf { state.readOnlyHint == selected.path },
+            session::closeReadOnlyHint.takeIf { isCurrent && state.readOnlyHint == selected.path },
           closeNotFoundHint =
-            session::closeNotFoundHint.takeIf { state.notFoundHint == selected.path },
+            session::closeNotFoundHint.takeIf { isCurrent && state.notFoundHint == selected.path },
           backendMenu = {
             val debugged = session.state.value.debug.selectedTab?.takeIf { it.paused }
             if (debugged == null) contextMenu?.entries
@@ -2420,36 +2522,38 @@ private fun EditorIsland(
               }
           },
           onStickyShown = { stickyShown = it },
-          shownEditor = editorOnScreen,
+          shownEditor = windowState.shownEditor,
           caretPopup =
-            state.backendPopups
-              .filter { it.atCaret }
-              .takeIf { it.isNotEmpty() }
-              ?.let { popups ->
-                { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
-              }
-              ?: selectIn.list?.let { list ->
-                {
-                  ClientListPopupView(
-                    list,
-                    onChoose = selectIn::choose,
-                    onCancel = selectIn::close,
-                    title = IdeateBundle.message("select.in.title"),
-                  )
+            if (!isCurrent) null
+            else
+              state.backendPopups
+                .filter { it.atCaret }
+                .takeIf { it.isNotEmpty() }
+                ?.let { popups ->
+                  { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
                 }
-              }
-              ?: state.quickDocumentation
-                ?.takeIf { it.path == selected.path }
-                ?.let { documentation ->
+                ?: selectIn.list?.let { list ->
                   {
-                    QuickDocumentationPopup(
-                      documentation,
-                      state.scheme,
-                      session::changeDocumentation,
-                      session::openDocumentationLink,
+                    ClientListPopupView(
+                      list,
+                      onChoose = selectIn::choose,
+                      onCancel = selectIn::close,
+                      title = IdeateBundle.message("select.in.title"),
                     )
                   }
-                },
+                }
+                ?: state.quickDocumentation
+                  ?.takeIf { it.path == selected.path }
+                  ?.let { documentation ->
+                    {
+                      QuickDocumentationPopup(
+                        documentation,
+                        state.scheme,
+                        session::changeDocumentation,
+                        session::openDocumentationLink,
+                      )
+                    }
+                  },
           onCaretPopupDismiss = {
             // Not `state`: the editor would run again at every change.
             val popup = session.state.value.backendPopups.lastOrNull { it.atCaret }
@@ -2467,12 +2571,12 @@ private fun EditorIsland(
           executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
           inlineValues = inlineValues(state, selected.path, session),
           codeVision = state.codeVision,
-          breakpointEditor = state.breakpointEditor,
+          breakpointEditor = state.breakpointEditor.takeIf { isCurrent },
           logpointBoxes = state.logpointBoxes,
-          addedLogpointBox = state.addedLogpointBox,
+          addedLogpointBox = state.addedLogpointBox.takeIf { isCurrent },
           embeddedEditors = state.embeddedEditors,
-          embeddedLookup = state.lookup?.takeIf { it.path in state.embeddedEditors },
-          openPaths = remember(state.editors) { state.editors.map { it.path }.toSet() },
+          embeddedLookup = state.lookup?.takeIf { isCurrent && it.path in state.embeddedEditors },
+          openPaths = remember(window.paths) { window.paths.toSet() },
           topEndOverlay = {
             InspectionsWidget(
               selected.path,
@@ -2486,7 +2590,7 @@ private fun EditorIsland(
               Modifier.padding(end = ErrorStripe.THICKNESS.dp),
             )
             EditorFloatingToolbars(
-              state.floatingToolbars.filter { it.path == selected.path },
+              state.floatingToolbars.filter { isCurrent && it.path == selected.path },
               editorPointerMoves,
               editorEscapes,
               // EditorFloatingToolbar: 20 from the pane's layout plus FlowLayout's 20 gap.
@@ -2503,7 +2607,7 @@ private fun EditorIsland(
         stripsScroll,
         editorPlaces,
       )
-      if (breadcrumbsFooter)
+      if (breadcrumbsFooter && isCurrent)
         EditorBreadcrumbs(
           state,
           session,
@@ -2523,7 +2627,7 @@ private fun EditorIsland(
           BasicText(
             if (state.tree.nodes.isEmpty()) IdeateBundle.message("editor.connecting")
             else IdeateBundle.message("editor.empty.hint"),
-            style = fonts.uiWrappedText(color = Islands.textSecondary),
+            style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary),
             modifier = Modifier.padding(16.dp),
           )
         }
@@ -2548,6 +2652,7 @@ internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boole
  */
 @Composable
 private fun EditorTabs(
+  window: EditorWindow,
   state: SessionState,
   session: ClientSession,
   tabRow: TabRowScroll,
@@ -2555,7 +2660,8 @@ private fun EditorTabs(
   focused: Boolean,
   selectIn: SelectIn,
 ) {
-  if (state.editors.isEmpty()) return
+  val editors = window.paths.mapNotNull { state.editorIn(window.id, it) }
+  if (editors.isEmpty()) return
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
   val clipboard = LocalClipboardManager.current
@@ -2565,16 +2671,16 @@ private fun EditorTabs(
 
   // IntelliJ's tab context menu (EditorTabPopupMenu); what Ideate can't do yet is greyed out.
   fun tabMenu(path: String, name: String): List<MenuEntry> {
-    val paths = state.editors.map { it.path }
+    val paths = window.paths
     val index = paths.indexOf(path)
-    fun close(targets: List<String>) = session.closeEditors(targets)
+    fun close(targets: List<String>) = session.closeEditors(targets, window.id)
     val closeGroup =
       listOf(
         MenuItem(IdeateBundle.message("editor.tabs.close"), shortcut("⌘W", "Ctrl+F4")) {
-          session.closeEditor(path)
+          session.closeEditor(path, window.id)
         },
         MenuItem(IdeateBundle.message("editor.tabs.close.others"), enabled = paths.size > 1) {
-          session.selectEditor(path)
+          session.selectEditor(path, window.id)
           close(paths - path)
         },
         MenuItem(IdeateBundle.message("editor.tabs.close.all")) { close(paths) },
@@ -2588,34 +2694,31 @@ private fun EditorTabs(
           close(paths.drop(index + 1))
         },
       )
+    // Those that are off are hidden here (`SplitAction.update`, `SplitterAction.update`).
+    fun split(action: SplitActions, icon: String? = null) =
+      MenuItem(action.label, iconPath = icon) {
+          session.runSplitAction(action.id, window.id, path)
+        }
+        .takeIf { action.isShownInTabMenu(state, window, path) }
+    val splitGroup =
+      listOfNotNull(
+        split(SplitActions.SPLIT_RIGHT, "expui/general/splitVertically.svg"),
+        split(SplitActions.MOVE_RIGHT),
+        split(SplitActions.SPLIT_DOWN, "expui/general/splitHorizontally.svg"),
+        split(SplitActions.MOVE_DOWN),
+        split(SplitActions.UNSPLIT),
+        split(SplitActions.UNSPLIT_ALL),
+      )
     terminalIdOf(path)?.let { id ->
       return terminalEditorTabMenu(
         closeGroup,
+        splitGroup,
         rename = { renaming = id }.takeIf { session.canRenameTerminal(id) },
         returnToToolWindow = { session.moveTerminalToToolWindow(id) },
       )
     }
     return closeGroup +
       listOf(
-        MenuSeparator,
-        MenuItem(
-          IdeateBundle.message("editor.tabs.pin"),
-          enabled = false,
-          iconPath = "expui/general/pin.svg",
-        ),
-        MenuSeparator,
-        MenuItem(
-          IdeateBundle.message("editor.tabs.split.right"),
-          enabled = false,
-          iconPath = "expui/general/splitVertically.svg",
-        ),
-        MenuItem(
-          IdeateBundle.message("editor.tabs.split.down"),
-          enabled = false,
-          iconPath = "expui/general/splitHorizontally.svg",
-        ),
-        MenuItem(IdeateBundle.message("editor.tabs.split.move.right"), enabled = false),
-        MenuItem(IdeateBundle.message("editor.tabs.split.move.down"), enabled = false),
         MenuSeparator,
         MenuItem(
           IdeateBundle.message("editor.copy.absolute.path"),
@@ -2636,6 +2739,15 @@ private fun EditorTabs(
         },
         SubMenu(IdeateBundle.message("editor.open.in"), emptyList(), enabled = false),
         MenuSeparator,
+      ) +
+      splitGroup +
+      listOf(
+        MenuSeparator,
+        MenuItem(
+          IdeateBundle.message("editor.tabs.pin"),
+          enabled = false,
+          iconPath = "expui/general/pin.svg",
+        ),
         MenuItem(IdeateBundle.message("editor.tabs.configure"), enabled = false),
       )
   }
@@ -2659,8 +2771,8 @@ private fun EditorTabs(
     return left >= scroll.value && left + width <= scroll.value + viewport
   }
   // The selected tab scrolls into view, as JBTabsImpl does on selection.
-  LaunchedEffect(state.selectedEditor, placed[state.selectedEditor], viewport) {
-    val (left, width) = placed[state.selectedEditor] ?: return@LaunchedEffect
+  LaunchedEffect(window.selected, placed[window.selected], viewport) {
+    val (left, width) = placed[window.selected] ?: return@LaunchedEffect
     when {
       left < scroll.value -> scroll.animateScrollTo(left)
       left + width > scroll.value + viewport -> scroll.animateScrollTo(left + width - viewport)
@@ -2685,8 +2797,8 @@ private fun EditorTabs(
         .padding(start = 4.dp, end = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      for (editor in state.editors) {
-        val selected = editor.path == state.selectedEditor
+      for (editor in editors) {
+        val selected = editor.path == window.selected
         val iconPath = fileIconPath(state, editor.path)
         val pill = RoundedCornerShape(Islands.tabRadius)
         val interaction = remember { MutableInteractionSource() }
@@ -2757,7 +2869,11 @@ private fun EditorTabs(
                   },
                 )
                 .hoverable(interaction)
-                .clickable { session.selectEditor(editor.path) }
+                .onCloseClick { others ->
+                  val paths = if (others) window.paths - editor.path else listOf(editor.path)
+                  session.closeEditors(paths, window.id)
+                }
+                .clickable { session.selectEditor(editor.path, window.id) }
                 // Measured on JetBrains Client (row 189): icon box 8 (compact 4) in from the shape,
                 // close box 4 (compact 2) from its right edge; TabCloseButton's box is 2 wider on
                 // each side than its icon. Compact end is 0: with 1 the tab measured 199 px wide
@@ -2802,7 +2918,7 @@ private fun EditorTabs(
                 )
                 Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
                 if (editorTabShowsClose(selected, hovered))
-                  TabCloseButton(editor.name) { session.closeEditor(editor.path) }
+                  TabCloseButton(editor.name) { session.closeEditor(editor.path, window.id) }
                 else Spacer(Modifier.size(20.dp))
               }
             }
@@ -2810,7 +2926,7 @@ private fun EditorTabs(
         }
       }
     }
-    val hidden = state.editors.filterNot { shown(it.path) }
+    val hidden = editors.filterNot { shown(it.path) }
     if (scroll.maxValue > 0 && hidden.isNotEmpty()) {
       var open by remember { mutableStateOf(false) }
       Box {
@@ -2831,7 +2947,7 @@ private fun EditorTabs(
               listOfNotNull(
                 MenuSeparator.takeIf { index == firstOnRight && index > 0 },
                 MenuItem(editor.name, iconPath = fileIconPath(state, editor.path)) {
-                  session.selectEditor(editor.path)
+                  session.selectEditor(editor.path, window.id)
                 },
               )
             },
@@ -2840,6 +2956,32 @@ private fun EditorTabs(
             open = false
           }
         }
+      }
+    }
+  }
+}
+
+/**
+ * `EditorTabbedContainer.TabMouseListener`: [close] on the release of the middle button or of
+ * Shift+click over the tab; with Alt+Shift+click, `others`: the tab stays and the others close.
+ */
+private fun Modifier.onCloseClick(close: (others: Boolean) -> Unit): Modifier = composed {
+  val latest by rememberUpdatedState(close)
+  pointerInput(Unit) {
+    awaitEachGesture {
+      val press = awaitPointerEvent(PointerEventPass.Initial)
+      val keys = press.keyboardModifiers
+      val isShiftClick = press.buttons.isPrimaryPressed && keys.isShiftPressed
+      if (press.type != PointerEventType.Press) return@awaitEachGesture
+      if (!press.buttons.isTertiaryPressed && !isShiftClick) return@awaitEachGesture
+      press.changes.forEach { it.consume() }
+      while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        event.changes.forEach { it.consume() }
+        if (event.changes.any { it.pressed }) continue
+        if (event.changes.none { it.isOutOfBounds(size, extendedTouchPadding) })
+          latest(isShiftClick && keys.isAltPressed)
+        break
       }
     }
   }

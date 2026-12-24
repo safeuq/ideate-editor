@@ -192,7 +192,14 @@ class TerminalTabMenuTest {
   @Test
   fun theEditorTabsMenuStartsWithTheTerminalsItems() {
     var returned = 0
-    val entries = terminalEditorTabMenu(listOf(MenuItem("Close") {}), rename = null) { returned++ }
+    val entries =
+      terminalEditorTabMenu(
+        listOf(MenuItem("Close") {}),
+        listOf(MenuItem("Split and Move Right") {}),
+        rename = null,
+      ) {
+        returned++
+      }
     assertEquals(
       listOf(
         "Rename Session (off)",
@@ -200,8 +207,7 @@ class TerminalTabMenuTest {
         "-",
         "Close",
         "-",
-        "Split and Move Right (off)",
-        "Split and Move Down (off)",
+        "Split and Move Right",
         "-",
         "Pin Tab (off)",
         "Configure Editor Tabs… (off)",

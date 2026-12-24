@@ -585,11 +585,12 @@ internal fun terminalTabMenu(
 /**
  * The menu of a terminal's editor tab (`EditorTabPopupMenu` for a `ToolWindowEditorTabFile`):
  * Rename Session (null [rename] greys it out, a classic tab) and Return to Tool Window, then the
- * editor tabs' [closeGroup]. The items for a file (its paths, Select In, Open In) aren't there, and
- * neither are Split Right and Down (`FORBID_TAB_SPLIT`).
+ * editor tabs' [closeGroup] and [splitGroup]. The items for a file (its paths, Select In, Open In)
+ * aren't there.
  */
 internal fun terminalEditorTabMenu(
   closeGroup: List<MenuEntry>,
+  splitGroup: List<MenuEntry>,
   rename: (() -> Unit)?,
   returnToToolWindow: () -> Unit,
 ): List<MenuEntry> {
@@ -608,10 +609,8 @@ internal fun terminalEditorTabMenu(
     MenuSeparator,
   ) +
     closeGroup +
+    (if (splitGroup.isEmpty()) splitGroup else listOf(MenuSeparator) + splitGroup) +
     listOf(
-      MenuSeparator,
-      later(IdeateBundle.message("editor.tabs.split.move.right")),
-      later(IdeateBundle.message("editor.tabs.split.move.down")),
       MenuSeparator,
       later(IdeateBundle.message("editor.tabs.pin")),
       later(IdeateBundle.message("editor.tabs.configure")),

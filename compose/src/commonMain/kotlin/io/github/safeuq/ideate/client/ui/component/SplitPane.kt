@@ -79,6 +79,8 @@ fun SplitPane(
    * `HONOR_THE_FIRST_MIN_SIZE` keeps the first component's minimum (Settings' tree).
    */
   firstLeast: Dp = SplitLook.leastPane,
+  /** Only this pane is seen, over the whole room. The other one stays composed. */
+  only: SplitSide? = null,
   first: @Composable () -> Unit,
   second: @Composable () -> Unit,
 ) {
@@ -123,6 +125,11 @@ fun SplitPane(
   ) { (firstPane, secondPane, border), constraints ->
     val width = constraints.maxWidth
     val height = constraints.maxHeight
+    if (only != null) {
+      val pane = (if (only == SplitSide.FIRST) firstPane else secondPane)
+      val shown = pane.measure(Constraints.fixed(width, height))
+      return@Layout layout(width, height) { shown.place(0, 0) }
+    }
     val length = if (stacked) height else width
     val room = length.toDp() - gap
     val firstSize =
@@ -146,6 +153,12 @@ fun SplitPane(
       for ((pane, start) in panes) if (stacked) pane.place(0, start) else pane.place(start, 0)
     }
   }
+}
+
+/** One of a [SplitPane]'s two panes. */
+enum class SplitSide {
+  FIRST,
+  SECOND,
 }
 
 /** The room between two panes: the island gap; without Islands a 1 dp line (`OnePixelDivider`). */

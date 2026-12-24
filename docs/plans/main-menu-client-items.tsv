@@ -113,6 +113,15 @@ Tools		Ask Agent with Context	item	Show Plugin Loading State
 Tools		Ask Agent Depending on Context	item	Ask Agent with Context
 Tools	Qodana	Log in to Qodana…	item	Add Qodana to CI Pipeline
 		Window	menu	VCS
+Window		Editor Tabs	menu	
+Window	Editor Tabs	Split Right	item	
+Window	Editor Tabs	Split and Move Right	item	Split Right
+Window	Editor Tabs	Split Down	item	Split and Move Right
+Window	Editor Tabs	Split and Move Down	item	Split Down
+Window	Editor Tabs	Unsplit	item	Split and Move Down
+Window	Editor Tabs	Unsplit All	item	Unsplit
+Window	Editor Tabs	Go to Next Splitter	item	Unsplit All
+Window	Editor Tabs	Go to Previous Splitter	item	Go to Next Splitter
 Help		Find Action…	item	
 Help		Help	item	Find Action…
 Help		What's New in IntelliJ IDEA	item	Learn IDE Features

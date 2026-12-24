@@ -1,0 +1,302 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.withKeysDown
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
+import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
+import com.jetbrains.rd.ide.model.fileEditorsModel
+import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.SplitActions
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addComposite
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.assertScreenshot
+import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.openSecondEditor
+import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.solutionFor
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** The editor area's windows on screen (docs/plans/editor-splits.md), macOS keymap. */
+@OptIn(ExperimentalTestApi::class)
+class EditorSplitsTest {
+  private val fakeBackend = FakeBackend()
+  private lateinit var session: ClientSession
+  private val windows = ToolWindowState()
+  private val one = "/home/demo/One.java"
+  private val two = "/home/demo/Two.java"
+
+  @AfterTest
+  fun reset() {
+    fakeBackend.close()
+    KeymapDispatcher.reset()
+    KeymapManager.loadState(null)
+  }
+
+  /** One.java and Two.java open in one window, Two.java selected. */
+  private fun screen(width: Int = 1200, height: Int = 700, check: ComposeUiTest.() -> Unit) {
+    KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
+    lateinit var project: RdProjectId
+    fakeBackend.backend { protocol ->
+      protocol.expectEditorSchemes()
+      project = protocol.addSolution(1, "/home/demo").projectId
+    }
+    fakeBackend.settle()
+    session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+    fakeBackend.settle()
+    openFile(project, one, 6)
+    openFile(project, two, 7)
+    showUi(
+      width,
+      height,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ClientScreen(session.state.collectAsState().value, session, windows = windows)
+        }
+      },
+      check,
+    )
+  }
+
+  private fun openFile(project: RdProjectId, path: String, id: Int) {
+    lateinit var composite: RdFileEditorCompositeId
+    fakeBackend.backend { composite = it.answerFileOpen(project, path, id, 24) }
+    session.open(path)
+    fakeBackend.settle()
+    val lines = (1..60).joinToString("\n") { "// line $it" }
+    val text = "class ${path.substringAfterLast('/').substringBefore('.')} {}\n$lines\n"
+    fakeBackend.backend { protocol ->
+      val fileId = RdFileIdNew(id, id, 0)
+      val documentId = protocol.openDocument(project, path, text, fileId = fileId, withCaret = true)
+      protocol.setCompositeEditor(composite, 24)
+      // The backend's answer when the file is asked for once more, for another window.
+      protocol.solutionFor(project).fileEditorsModel.requestComposite.set { _ ->
+        val second = RdFileEditorCompositeId(fileId, "c", 25, project)
+        protocol.addComposite(fileId, second)
+        protocol.openSecondEditor(project, documentId, text, 25)
+        protocol.setCompositeEditor(second, 25)
+        SuccessfulRequestComposite(second)
+      }
+    }
+    fakeBackend.settle()
+  }
+
+  private fun splitters() = session.state.value.splitters
+
+  /** The windows' tabs, the selected ones with a star, the current window in brackets. */
+  private fun shown() =
+    splitters().orderedWindows.joinToString(" | ") { window ->
+      window.paths
+        .joinToString(" ") {
+          (if (it == window.selected) "*" else "") + it.substringAfterLast('/').dropLast(5)
+        }
+        .let { if (window.id == splitters().currentId) "($it)" else it }
+    }
+
+  private fun ComposeUiTest.settle() {
+    waitForIdle()
+    fakeBackend.settle()
+    waitForIdle()
+  }
+
+  private fun ComposeUiTest.run(action: SplitActions) {
+    assertTrue(session.runSplitAction(action.id), "$action is off")
+    settle()
+  }
+
+  private fun ComposeUiTest.press(key: Key, modifiers: List<Key> = emptyList()) {
+    onAllNodes(isRoot()).onLast().performKeyInput { withKeysDown(modifiers) { pressKey(key) } }
+    settle()
+  }
+
+  /** At a share of the screen's width; Project takes the first third. */
+  private fun ComposeUiTest.clickEditor(share: Float) {
+    onAllNodes(isRoot()).onLast().performMouseInput {
+      click(Offset(width * share, height * 0.5f))
+    }
+    settle()
+  }
+
+  private fun ComposeUiTest.type(letter: Key) = press(letter)
+
+  private fun textOf(path: String) = session.state.value.editors.first { it.path == path }.text
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Split and Move Right puts the file in a window beside the first one, with the keyboard in it. A
+   * press in the other window makes that one current, and the keyboard goes there.
+   */
+  @Test
+  fun aPressInAWindowMakesItCurrent() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.MOVE_RIGHT)
+    assertEquals("*One | (*Two)", shown())
+    type(Key.X)
+    assertTrue('x' in textOf(two), "the new window has the keyboard")
+    clickEditor(0.5f)
+    assertEquals("(*One) | *Two", shown())
+    type(Key.Y)
+    assertTrue('y' in textOf(one))
+    assertFalse('y' in textOf(two))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * ⌥Tab goes to the next window and round to the first, ⌥⇧Tab back; the keyboard goes along.
+   */
+  @Test
+  fun altTabGoesToTheNextWindow() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.MOVE_RIGHT)
+    press(Key.Tab, listOf(Key.AltLeft))
+    assertEquals("(*One) | *Two", shown())
+    type(Key.X)
+    assertTrue('x' in textOf(one))
+    press(Key.Tab, listOf(Key.AltLeft, Key.ShiftLeft))
+    assertEquals("*One | (*Two)", shown())
+    type(Key.Y)
+    assertTrue('y' in textOf(two))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Split Right shows the file twice; typing in one half shows in both, and Unsplit leaves one.
+   */
+  @Test
+  fun splitRightShowsTheFileTwice() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.SPLIT_RIGHT)
+    assertEquals("One *Two | (*Two)", shown())
+    type(Key.X)
+    assertEquals(1, textOf(two).count { it == 'x' })
+    run(SplitActions.UNSPLIT)
+    assertEquals("(One *Two)", shown().replace("*Two One", "One *Two"))
+    type(Key.Y)
+    assertTrue('y' in textOf(two), "the keyboard stays in the editor")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/778
+   *
+   * The middle button and Shift+click close a tab, also one that isn't selected; Alt+Shift+click
+   * closes the others (`EditorTabbedContainer.TabMouseListener`).
+   */
+  @Test
+  fun aMiddleClickClosesATab() = screen {
+    onAllNodesWithText("One.java").onLast().performMouseInput {
+      click(center, MouseButton.Tertiary)
+    }
+    settle()
+    assertEquals("(*Two)", shown())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/778 */
+  @Test
+  fun aShiftClickClosesATab() = screen {
+    clickTab("One.java", listOf(Key.ShiftLeft))
+    assertEquals("(*Two)", shown())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/778 */
+  @Test
+  fun anAltShiftClickClosesTheOtherTabs() = screen {
+    clickTab("One.java", listOf(Key.AltLeft, Key.ShiftLeft))
+    assertEquals("(*One)", shown())
+  }
+
+  private fun ComposeUiTest.clickTab(name: String, keys: List<Key>) {
+    val root = onAllNodes(isRoot()).onLast()
+    root.performKeyInput { keys.forEach { keyDown(it) } }
+    onAllNodesWithText(name).onLast().performMouseInput { click() }
+    root.performKeyInput { keys.forEach { keyUp(it) } }
+    settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The tab's menu has the split items where IntelliJ has them, and only those that are on.
+   */
+  @Test
+  fun theTabsMenuHasTheItemsThatAreOn() = screen {
+    fun texts(vararg names: String) = names.filter {
+      onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty()
+    }
+    val all = SplitActions.entries.map { it.label }.toTypedArray()
+    onAllNodesWithText("One.java").onLast().performMouseInput { rightClick() }
+    settle()
+    assertEquals(
+      listOf("Split Right", "Split and Move Right", "Split Down", "Split and Move Down"),
+      texts(*all),
+    )
+    onAllNodesWithText("Split and Move Down").onLast().performMouseInput { click() }
+    settle()
+    assertEquals("*Two | (*One)", shown())
+    type(Key.X)
+    assertTrue('x' in textOf(one), "the new window has the keyboard")
+    onAllNodesWithText("One.java").onLast().performMouseInput { rightClick() }
+    settle()
+    assertEquals(listOf("Split Right", "Split Down", "Unsplit"), texts(*all))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * One island with a 1 dp line between the windows, each with its own tabs.
+   */
+  @Test
+  fun threeWindowsOnOneIsland() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.MOVE_RIGHT)
+    run(SplitActions.SPLIT_DOWN)
+    assertEquals("*One | *Two | (*Two)", shown())
+    // The status bar's last line begins with the time.
+    assertScreenshot("editor-splits-three", maxDifferent = 0.003)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A phone held upright has no room side by side: the right window is drawn below the left one.
+   */
+  @Test
+  fun aPhoneDrawsTheWindowsOneAboveTheOther() =
+    screen(411, 800) {
+      run(SplitActions.MOVE_RIGHT)
+      assertScreenshot("editor-splits-phone")
+    }
+}

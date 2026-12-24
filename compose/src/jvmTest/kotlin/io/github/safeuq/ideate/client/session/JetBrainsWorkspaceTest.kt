@@ -64,6 +64,36 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A split JetBrains Client saved: Ideate reads and writes its first half. The other half stays,
+   * and a file open there isn't written into the first half as well.
+   */
+  @Test
+  fun aSplitJetBrainsClientSavedKeepsItsOtherHalf() {
+    val root = rootWithSample()
+    val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    val sample = file.readText()
+    val leaf = sample.substring(sample.indexOf("<leaf"), sample.indexOf("</leaf>") + 7)
+    val other =
+      """<leaf><file current-in-tab="true"><entry file="cwm:///p/Other.java"><provider editor-type-id="text-editor" selected="true" /></entry></file></leaf>"""
+    file.writeText(
+      sample.replace(
+        leaf,
+        """<splitter split-orientation="horizontal" split-proportion="0.5"><split-first>$leaf</split-first><split-second>$other</split-second></splitter>""",
+      ),
+    )
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val tabs = checkNotNull(workspace.read(projectId))
+    assertEquals(5, tabs.size)
+    workspace.save(projectId, tabs.take(2) + WorkspaceTab("/p/Other.java", current = true))
+    val leaves = xml(file).all("leaf")
+    assertEquals(listOf(2, 1), leaves.map { it.all("file").size })
+    assertEquals("cwm:///p/Other.java", leaves[1].all("entry").single().getAttribute("file"))
+    assertEquals(1, xml(file).all("splitter").size)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/364
    *
    * A file open in two tabs is saved once, as the current tab when either is. Before, its stored

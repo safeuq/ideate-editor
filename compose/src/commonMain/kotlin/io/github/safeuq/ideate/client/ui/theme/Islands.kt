@@ -110,6 +110,8 @@ object Islands {
       "UnattendedHostStatus.dangerForeground" to { lightOrDark(0xB3FFFFFF, 0xB3FFFFFF) },
       // JBColor.border()
       "Borders.color" to { lightOrDark(0xFFC0C0C0, 0xFF323232) },
+      // EditorsSplitters.createSplitter: the line between two editor windows
+      "EditorPane.splitBorder" to { color("Borders.color") },
       // JBUI.CurrentTheme.EditorTabs.inactiveUnderlinedTabBackground(): none
       "EditorTabs.inactiveUnderlinedTabBackground" to { Color.Transparent },
       // UIManager.getColor("EditorTabs.underlinedTabBackground"): none
