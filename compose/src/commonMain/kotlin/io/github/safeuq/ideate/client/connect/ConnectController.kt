@@ -2100,7 +2100,7 @@ fun EditorApp(
   awaitWindowPlace: suspend (projectId: String) -> Unit = {},
 ) {
   BoxWithConstraints(Modifier.fillMaxSize().background(Islands.windowBackground)) {
-    val phone = screenLayout(maxWidth.value, maxHeight.value) != ScreenLayout.WIDE
+    val phone = screenLayout() != ScreenLayout.WIDE
     // collectAsState alone keeps the old session's last value for a frame after [session] changes,
     // which looked like "the new session has sent everything"; so read the value itself. Reading
     // the collected value is what makes this recompose on a change.

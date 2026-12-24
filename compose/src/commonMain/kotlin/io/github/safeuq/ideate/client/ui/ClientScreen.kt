@@ -49,9 +49,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -195,6 +197,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -590,7 +594,7 @@ fun ClientScreen(
     state.settings?.let { open ->
       key(open) { SettingsWindow(state, session, open, onClose = session::settingsWindowClosed) }
     }
-    val layout = screenLayout(maxWidth.value, maxHeight.value)
+    val layout = screenLayout()
     val screenWidth = maxWidth.value
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
     val phoneWidth = maxWidth.value < 600f
@@ -1046,9 +1050,11 @@ fun ClientScreen(
     var focusRequest by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(focusRequest) {
       val id = focusRequest ?: return@LaunchedEffect
-      // A window that just opened is composed only when the panes are laid out, after this started.
-      withTimeoutOrNull(FOCUS_WAIT_MS) { snapshotFlow { windowFocus[id] }.filterNotNull().first() }
-        ?.requestFocus()
+      // A window that just opened is composed only when the panes are laid out, after this started,
+      // and Git's content, which the backend paints, comes later still.
+      withTimeoutOrNull(FOCUS_WAIT_MS) {
+        while (windowFocus[id]?.requestFocus() != true) withFrameNanos {}
+      }
       focusRequest = null
     }
     val editorFocus = currentEditor.focus
@@ -1117,6 +1123,44 @@ fun ClientScreen(
       }
       return true
     }
+    // `CloseAction` with the `CloseTarget` of what has the focus: the selected tab of the editor
+    // window (`EditorTabbedContainer`) or of the tool window, which hides when that tab can't be
+    // closed (`ToolWindowContentUi.computeCloseTarget`). The terminal closes its own tab.
+    val focusScope = rememberCoroutineScope()
+    fun closeContent(): Boolean {
+      val window = buttons.all.firstOrNull { it.id == activeWindow }
+      if (window == null) {
+        val current = state.splitters.currentWindow
+        session.closeEditor(current.selected ?: return false, current.id)
+        editorFocusRequests++
+        return true
+      }
+      if (window == ToolWindow.TERMINAL) return false
+      val debugTab = state.debug.selected.takeIf { window.id == DEBUG_WINDOW }
+      val view = state.backendViews[window.id]
+      fun tabCount(now: SessionState) =
+        if (debugTab != null) now.debug.tabs.size
+        else now.backendViews[window.id]?.closeable.orEmpty().size
+      when {
+        debugTab != null -> session.closeDebugTab(debugTab)
+        view?.closeable?.getOrNull(view.selectedTab) == true ->
+          session.closeBackendTab(window.id, view.selectedTab)
+        else -> {
+          closeWindow(window)
+          return true
+        }
+      }
+      // The focus goes away with the tab: to the next one, or to the editor after the last.
+      val before = tabCount(state)
+      focusScope.launch {
+        val left =
+          withTimeoutOrNull(FOCUS_WAIT_MS) {
+            session.state.map(::tabCount).first { it < before }
+          }
+        if (left == 0) editorFocusRequests++ else if (left != null) focusRequest = window.id
+      }
+      return true
+    }
     // EditorsSplitters' ACTIVATE_EDITOR_ON_ESCAPE_HANDLER: Escape no view took.
     toolWindowKeys.focusEditor = {
       val takesFocus = activeWindow != null || session.state.value.crumbBar != null
@@ -1127,6 +1171,7 @@ fun ClientScreen(
     // the focus hides and the focus goes back to the editor (hideToolWindow, moveFocus = true); any
     // other window opens, shows and takes the focus (activateToolWindow, autoFocusContents).
     toolWindowKeys.activate = activate@{ actionId ->
+      if (actionId == "CloseContent") return@activate closeContent()
       val toolWindowAction = ToolWindowAction.of(actionId)
       if (toolWindowAction != null) return@activate runToolWindowAction(toolWindowAction)
       val window =

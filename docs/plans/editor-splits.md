@@ -339,3 +339,19 @@ Seen working: Split Right from the tab menu, typing in both halves, ⌥Tab, Back
 the divider, another tab in one half, the split tab's menu, Unsplit with the keyboard in the text.
 Found on the way: ⌘W does nothing in the editor, though the tab menu shows it (issue 785).
 Still to see on the tablet: the soft keyboard, and a window narrower than 600 dp.
+
+## Addendum (2026-12-25, 01:06 IST): ⌘W, and the current half over the soft keyboard (786, 790)
+
+- ⌘W (`CloseContent`; Ctrl+F4 in the default keymap) had no handler in Ideate: the key went to the backend, which has
+  no editor window of ours to close. `closeContent` in `ClientScreen` does what `CloseAction` does with the
+  `CloseTarget` of what has the focus: the selected tab of the current editor window; in a tool window its selected
+  tab, or the window hides when that tab can't be closed. The terminal keeps its own `Terminal.CloseTab`.
+- `aPhoneShowsOnlyTheCurrentWindowOverTheKeyboard` holds the 300 dp rule: which half shows, that it keeps the
+  keyboard, and that the other half comes back scrolled as it was. Writing it showed 790 (docs/mobile-layout.md).
+- The picture `editor-splits-three` had the time of a log line in it and failed now and then; its status bar now has a
+  fixed text.
+- After a closed tab the focus goes to the window's next tab, or to the editor after the last one. Without that it was
+  nowhere, and the next ⌘W closed a tab in the editor. Seen live in Git: Console closes, then Git hides, then the
+  editor's tab closes.
+- A window opened by its key takes the focus as soon as it has something to focus, for up to a second. Git, whose
+  content the backend paints, had nothing yet the first time, and the focus stayed in the editor.

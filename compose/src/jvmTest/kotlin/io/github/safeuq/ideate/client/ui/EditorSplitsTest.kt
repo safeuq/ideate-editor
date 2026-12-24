@@ -1,21 +1,37 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalPlatformWindowInsets
+import androidx.compose.ui.platform.PlatformInsets
+import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
@@ -28,6 +44,7 @@ import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.assertScreenshot
+import io.github.safeuq.ideate.client.testing.differentPixels
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.openSecondEditor
@@ -40,6 +57,7 @@ import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.awt.image.BufferedImage
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,7 +65,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The editor area's windows on screen (docs/plans/editor-splits.md), macOS keymap. */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class EditorSplitsTest {
   private val fakeBackend = FakeBackend()
   private lateinit var session: ClientSession
@@ -61,6 +79,9 @@ class EditorSplitsTest {
     KeymapDispatcher.reset()
     KeymapManager.loadState(null)
   }
+
+  /** The soft keyboard's height in dp; 0: closed. */
+  private var keyboard by mutableStateOf(0)
 
   /** The status bar's text instead of the last log line, which has a time in it. */
   private var statusText: String? = null
@@ -84,9 +105,19 @@ class EditorSplitsTest {
       width,
       height,
       {
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+        val insets =
+          object : PlatformWindowInsets {
+            override val ime = PlatformInsets(bottom = keyboard)
+          }
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalPlatformWindowInsets provides insets,
+        ) {
           val state = session.state.collectAsState().value.copy(failure = statusText)
-          ClientScreen(state, session, windows = windows)
+          // The activity's own padding (EditorActivity).
+          Box(Modifier.padding(bottom = keyboard.dp)) {
+            ClientScreen(state, session, windows = windows)
+          }
         }
       },
       check,
@@ -242,6 +273,31 @@ class EditorSplitsTest {
     assertEquals("(*One)", shown())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/786
+   *
+   * ⌘W closes the tab of the window with the keyboard. A half goes away with its last tab, and the
+   * keyboard goes to the other one (`EditorTabbedContainer.close`, `CloseContent`).
+   */
+  @Test
+  fun commandWClosesTheTab() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.SPLIT_RIGHT)
+    assertEquals("One *Two | (*Two)", shown())
+    press(Key.W, listOf(Key.MetaLeft))
+    assertEquals("(One *Two)", shown())
+    type(Key.X)
+    assertTrue('x' in textOf(two), "the other half has the keyboard")
+    press(Key.W, listOf(Key.MetaLeft))
+    assertEquals("(*One)", shown())
+    type(Key.Y)
+    assertTrue('y' in textOf(one), "the next tab has the keyboard")
+    press(Key.W, listOf(Key.MetaLeft))
+    assertEquals("()", shown())
+    press(Key.W, listOf(Key.MetaLeft))
+    assertEquals("()", shown())
+  }
+
   private fun ComposeUiTest.clickTab(name: String, keys: List<Key>) {
     val root = onAllNodes(isRoot()).onLast()
     root.performKeyInput { keys.forEach { keyDown(it) } }
@@ -303,4 +359,72 @@ class EditorSplitsTest {
       run(SplitActions.MOVE_RIGHT)
       assertScreenshot("editor-splits-phone")
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * On a phone whose soft keyboard leaves less than 300 dp, only the window being typed in shows.
+   * It keeps the keyboard, and the other one comes back scrolled as it was.
+   */
+  @Test
+  fun aPhoneShowsOnlyTheCurrentWindowOverTheKeyboard() =
+    screen(411, 800) {
+      fun seen() =
+        listOf("One.java", "Two.java").filter { onAllNodesWithText(it).onFirst().isDisplayed() }
+      run(SplitActions.MOVE_RIGHT)
+      onRoot().performMouseInput {
+        moveTo(Offset(200f, 250f))
+        scroll(5f)
+      }
+      onRoot().performMouseInput { click(Offset(200f, 600f)) }
+      settle()
+      val before = onRoot().captureToImage().toAwtImage()
+      keyboard = 250
+      settle()
+      assertEquals(listOf("One.java", "Two.java"), seen(), "room for two")
+      keyboard = 450
+      settle()
+      assertEquals(listOf("Two.java"), seen())
+      type(Key.X)
+      assertTrue('x' in textOf(two), "the window keeps the keyboard")
+      press(Key.Backspace)
+      keyboard = 0
+      settle()
+      assertEquals(listOf("One.java", "Two.java"), seen())
+      type(Key.Y)
+      assertTrue('y' in textOf(two), "the window still has the keyboard")
+      press(Key.Backspace)
+      val after = onRoot().captureToImage().toAwtImage()
+      // One.java's half; the caret blinks in the other one.
+      val top = { image: BufferedImage -> image.getSubimage(0, 64, 411, 320) }
+      assertEquals(0, differentPixels(top(before), top(after), tolerance = 8))
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/790
+   *
+   * The keyboard makes the app less tall than wide, or less than 600 dp tall. The layout changed
+   * with it and the editor lost the focus.
+   */
+  @Test fun aPhoneTypesOverATallKeyboard() = screen(360, 800) { typesOver(keyboardHeight = 450) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/790
+   *
+   * A tablet held sideways went to the phone's layout, too.
+   */
+  @Test fun aTabletTypesOverTheKeyboard() = screen(1200, 750) { typesOver(keyboardHeight = 350) }
+
+  private fun ComposeUiTest.typesOver(keyboardHeight: Int) {
+    clickEditor(0.8f)
+    settle()
+    keyboard = keyboardHeight
+    settle()
+    type(Key.X)
+    assertTrue('x' in textOf(two), "with the keyboard")
+    keyboard = 0
+    settle()
+    type(Key.Y)
+    assertTrue('y' in textOf(two), "after it")
+  }
 }

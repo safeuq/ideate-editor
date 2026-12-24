@@ -354,3 +354,15 @@ navigation, and it followed the caret when it got the focus. In IntelliJ the pla
 - The caret is followed when it moves, and when the view gets shorter and covers it (the soft keyboard). Focus alone
   doesn't scroll any more, and neither does a shorter view when the caret was out of view before.
 - A selected tab also goes back to its own place. Before, it was centred on the caret again after any navigation in it.
+
+## Addendum (2026-12-25, 01:06 IST): the soft keyboard doesn't change the layout (790)
+
+The layout was chosen from the room the app gets, which the soft keyboard makes less tall. A phone of 360 × 800 dp with a
+450 dp keyboard had 360 × 350 left and got the layout of a phone held sideways; a tablet held sideways, 1200 × 750 with a
+350 dp keyboard, had 1200 × 400 left and got it too. The change of layout took the focus from the editor, so nothing
+could be typed (seen in tests, not on a device).
+
+`screenLayout()` (`ToolWindows.kt`) now takes the window's own size (`LocalWindowInfo.containerSize`), which has the
+keyboard and the system bars in it, as Android's `sw600dp` has. Adding the keyboard's height to the room left was tried
+first and isn't enough: when the keyboard closes, the inset is 0 one frame before the room has grown, and that one frame
+of the other layout loses the focus.

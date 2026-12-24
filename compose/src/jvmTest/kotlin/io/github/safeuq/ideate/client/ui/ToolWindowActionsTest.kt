@@ -15,9 +15,17 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeysDown
+import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeTab
+import com.jetbrains.ide.model.uiautomation.BeToolWindow
+import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.Solution
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.addToolWindow
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
@@ -49,9 +57,14 @@ class ToolWindowActionsTest {
   }
 
   /** The screen with Project open at the left and Structure under it. */
-  private fun screen(width: Int = 1200, height: Int = 900, check: ComposeUiTest.() -> Unit) {
+  private fun screen(
+    width: Int = 1200,
+    height: Int = 900,
+    scene: IProtocol.(Solution) -> Unit = {},
+    check: ComposeUiTest.() -> Unit,
+  ) {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
-    fakeBackend.backend { protocol -> protocol.addSolution(1, "/home/demo") }
+    fakeBackend.backend { protocol -> protocol.scene(protocol.addSolution(1, "/home/demo")) }
     fakeBackend.settle()
     session = fakeBackend.session("/home/demo")
     fakeBackend.settle()
@@ -100,6 +113,87 @@ class ToolWindowActionsTest {
     assertEquals(setOf("Project", "Structure"), open())
     assertEquals("Project", session.activeToolWindow)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/786
+   *
+   * ⌘W in a window without a tab to close hides it (`ToolWindowContentUi.computeCloseTarget`).
+   */
+  @Test
+  fun commandWHidesTheFocusedWindow() = screen {
+    press(Key.One, listOf(Key.MetaLeft))
+    press(Key.W, listOf(Key.MetaLeft))
+    assertEquals(setOf("Structure"), open())
+    assertNull(session.activeToolWindow)
+    press(Key.W, listOf(Key.MetaLeft))
+    assertEquals(setOf("Structure"), open())
+  }
+
+  private lateinit var git: BeToolWindow
+
+  /** Git with [names] as its tabs, each painted by the backend and closeable but the first. */
+  private fun IProtocol.addGitTabs(vararg names: String) = names.forEachIndexed { index, name ->
+    addLuxPanel(5 + index)
+    val label = BeLabel(false).also { it.text.value = name }
+    git.content.tabs.add(BeTab(label, BeneluxView(5 + index), index > 0))
+  }
+
+  /** Lets both sides answer each other, and the screen draw it. */
+  private fun ComposeUiTest.settle() =
+    repeat(3) {
+      fakeBackend.settle()
+      waitForIdle()
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/786
+   *
+   * The focus went away with the closed tab, and the next ⌘W closed the editor's tab.
+   */
+  @Test
+  fun commandWInATabKeepsTheFocusInTheWindow() =
+    screen(
+      scene = { solution ->
+        git = addToolWindow(solution, "Version Control")
+        addGitTabs("Log", "Console")
+      },
+    ) {
+      press(Key.Nine, listOf(Key.MetaLeft))
+      settle()
+      session.selectBackendTab("Version Control", 1)
+      settle()
+      press(Key.Nine, listOf(Key.MetaLeft))
+      if ("Version Control" !in open()) press(Key.Nine, listOf(Key.MetaLeft))
+      settle()
+      assertEquals("Version Control", session.activeToolWindow)
+      press(Key.W, listOf(Key.MetaLeft))
+      settle()
+      assertEquals(1, session.state.value.backendViews["Version Control"]?.closeable?.size)
+      assertEquals("Version Control", session.activeToolWindow)
+      press(Key.W, listOf(Key.MetaLeft))
+      assertEquals(setOf("Structure"), open())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/786
+   *
+   * Git opened by ⌘9 for the first time had no content yet, and the focus stayed in the editor.
+   */
+  @Test
+  fun aWindowWhoseContentComesLaterTakesTheFocus() =
+    screen(scene = { solution -> git = addToolWindow(solution, "Version Control") }) {
+      mainClock.autoAdvance = false
+      press(Key.Nine, listOf(Key.MetaLeft))
+      mainClock.advanceTimeBy(200)
+      assertNull(session.activeToolWindow)
+      fakeBackend.backend { protocol -> protocol.addGitTabs("Log") }
+      repeat(3) {
+        fakeBackend.settle()
+        mainClock.advanceTimeBy(100)
+        waitForIdle()
+      }
+      assertEquals("Version Control", session.activeToolWindow)
+    }
 
   @Test
   fun hideAllAndTheSameKeyAgain() = screen {

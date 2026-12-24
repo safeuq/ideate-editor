@@ -426,6 +426,18 @@ fun screenLayout(widthDp: Float, heightDp: Float) =
   }
 
 /**
+ * The window's layout. Not from the room the app gets: the soft keyboard makes that less tall, and
+ * another layout would take the focus from the editor being typed in.
+ */
+@Composable
+fun screenLayout(): ScreenLayout {
+  val size = LocalWindowInfo.current.containerSize
+  return with(LocalDensity.current) {
+    screenLayout(size.width.toDp().value, size.height.toDp().value)
+  }
+}
+
+/**
  * The open tool window of each [Place], at most one, as on IntelliJ's stripes. Opening another
  * window of the same place replaces it. The layout adds its own rule:
  * - [ScreenLayout.WIDE]: no more; both side panes and the bottom area can be open together, each
