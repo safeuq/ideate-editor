@@ -960,6 +960,7 @@ private constructor(
         api(DebuggerEvaluatorApiDescriptor),
         api(DebuggerValueModifierApiDescriptor),
         api(DebuggerNavigationApiDescriptor),
+        api(JavaDebuggerActionsApiDescriptor),
       ),
     )
   }

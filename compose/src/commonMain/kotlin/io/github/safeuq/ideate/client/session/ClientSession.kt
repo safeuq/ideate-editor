@@ -1252,6 +1252,10 @@ class ClientSession(
     debugSessions?.jumpToSource(id, row, type)
   }
 
+  fun createRenderer(id: String, row: Int, tree: ValueTree) = onRd {
+    debugSessions?.createRenderer(id, row, tree)
+  }
+
   fun setDebugText(id: String, tree: ValueTree, text: String) = onRd {
     debugSessions?.setText(id, tree, text)
   }
@@ -2488,7 +2492,9 @@ class ClientSession(
       val documents = luxProtocol?.documentsOperationModel?.documents
       if (file == null || documents == null) return@readFile onRead(file)
       val documentId = RdDocumentIdWithFileId(file.id)
-      val shown = { text: String? -> onRead(BackendFile(file.id, text ?: file.text, file.isWritable)) }
+      val shown = { text: String? ->
+        onRead(BackendFile(file.id, text ?: file.text, file.isWritable))
+      }
       val waiting = previewTexts[documentId]
       if (waiting != null) {
         previewTexts[documentId] = { text ->

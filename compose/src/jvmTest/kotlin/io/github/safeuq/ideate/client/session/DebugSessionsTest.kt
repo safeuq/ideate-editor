@@ -146,6 +146,11 @@ class DebugSessionsTest {
             calls += "navigation.$method ${args.joinToString(" ")}"
             CompletableDeferred(true)
           },
+        javaActions =
+          DebuggerJsonApi { method, args ->
+            calls += "java.$method ${args.joinToString(" ")}"
+            Unit
+          },
       ),
       JsonNull,
       scope,
@@ -1218,6 +1223,8 @@ class DebugSessionsTest {
         row.fragments.joinToString("") { it.text }
       }
     fun x() = tree.variables.value.rows.values.single { it.name == "x" }.id
+    debug.createRenderer(tab().id, x(), tree)
+    assertEquals("""java.showCreateRendererDialog {"uid":33}""", calls.last())
     debug.editValue(tab().id, x(), tree)
     assertEquals(x(), tree.variables.value.editing)
     assertNull(pause().variables?.editing, "the Debug window has a field too")

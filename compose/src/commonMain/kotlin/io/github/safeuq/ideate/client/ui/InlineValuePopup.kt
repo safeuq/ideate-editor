@@ -110,6 +110,10 @@ internal fun InlineValuePopup(
         finish = { session.finishWatch(tab.id, it, tree) },
         cancel = { session.cancelWatch(tab.id, tree) },
         setText = { session.setDebugText(tab.id, tree, it) },
+        createRenderer = {
+          session.createRenderer(tab.id, it, tree)
+          close()
+        },
       ) { row, at, width, onClosed ->
         RowField(row, at, tab, state, session, width, tree, onClosed)
       }
@@ -123,6 +127,7 @@ internal class ValueChanges(
   val finish: (row: Int) -> Unit = {},
   val cancel: () -> Unit = {},
   val setText: (String) -> Unit = {},
+  val createRenderer: (row: Int) -> Unit = {},
   /** The field in a row, at a place of the tree, which is so wide. */
   val field:
     @Composable
@@ -306,8 +311,7 @@ private fun barWidth(links: List<BarLink>): Dp {
 
 /**
  * `XDebuggerTreePopup`; the sizes are its `updateDebugPopupBounds`': it grows with the rows and
- * doesn't get smaller. Not in its bar yet: Create Renderer (issue 701) and Add as Inline Watch
- * (582).
+ * doesn't get smaller. Not in its bar yet: Add as Inline Watch (issue 582).
  */
 @Composable
 private fun ValueTreeView(
@@ -350,7 +354,16 @@ private fun ValueTreeView(
           BarLink(IdeateBundle.message("debug.set.value.link"), "F2") { changes.edit(selected.id) },
         )
       else -> emptyList()
-    }
+    } +
+      listOfNotNull(
+        selected
+          ?.takeIf { it.isJava }
+          ?.let {
+            BarLink(IdeateBundle.message("debug.create.renderer"), null) {
+              changes.createRenderer(it.id)
+            }
+          },
+      )
   val density = LocalDensity.current
   val width =
     largestOf(maxOf(contentWidth, barWidth(bar)) + 30.dp).coerceAtMost(mostWidthIn(window))

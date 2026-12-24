@@ -99,13 +99,15 @@ data class DebugValue(
   val valueId: JsonObject
     get() = JsonObject(checkNotNull(container) { "The row has no value" }.jsonObject - "type")
 
+  val isJava
+    get() = kind == "JavaValue"
+
   /**
    * The expression that gives this text the value [text]; null when it is no text, or its debugger
    * has no `XValueTextModificationPreparator`, which only Java's has.
    */
   fun textExpression(text: String): String? =
-    if (plainText == null || !canBeModified || kind != "JavaValue") null
-    else javaStringLiteral(text)
+    if (plainText == null || !canBeModified || !isJava) null else javaStringLiteral(text)
 
   /** The start of [text] that stays while the value is being changed, e.g. `total = `. */
   val nameAndSeparator: List<ValueText>

@@ -213,6 +213,13 @@ internal val DebuggerNavigationApiDescriptor: RemoteApiDescriptor<DebuggerJsonAp
     },
   )
 
+/** IntelliJ's `JavaDebuggerLuxActionsApi`: dialogs the backend opens and draws itself. */
+internal val JavaDebuggerActionsApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "com.intellij.java.debugger.impl.shared.rpc.JavaDebuggerLuxActionsApi",
+    mapOf(signature("showCreateRendererDialog", debuggerUnit, "xValueId" to debuggerJson)),
+  )
+
 /** IntelliJ's `XDebugSessionTabApi`: when to show a session's tab, and when it paused. */
 internal val DebugSessionTabApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
@@ -251,4 +258,5 @@ internal class DebugApis(
   val evaluator: DebuggerJsonApi,
   val modifier: DebuggerJsonApi,
   val navigation: DebuggerJsonApi,
+  val javaActions: DebuggerJsonApi,
 )

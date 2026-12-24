@@ -562,6 +562,7 @@ class CloseProjectTest {
           evaluator = none,
           modifier = none,
           navigation = none,
+          javaActions = none,
         ),
         JsonNull,
         scope,

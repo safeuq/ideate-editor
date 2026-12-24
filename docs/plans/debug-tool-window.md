@@ -722,3 +722,10 @@ A line's values and its "1 usage" are both after-line-end inlays in IntelliJ and
 `{  1 usage  Author  value: 0`. Ideate drew both from the line's end. `EditorLine` now adds the entries' width
 (`CodeVisionBounds.widthsBehind`) and their margins (5 on each side, `InlineCodeVisionInlayRenderer`) to where the
 values start, so clicks and the width to scroll follow.
+
+## Addendum 2026-12-24 19:41 IST: Create Renderer in the popup's tree (issue 701)
+
+- **Link:** "Create renderer" in the bar of a value's tree popup, for a Java value (`XDescriptor.kind` is "JavaValue"), behind "Set value", without a shortcut. The popup closes.
+- **Call:** `showCreateRendererDialog(xValueId)` of `com.intellij.java.debugger.impl.shared.rpc.JavaDebuggerLuxActionsApi`. The backend opens "Java Type Renderers" with a new entry for the value's type as a Lux dialog.
+- **Checked live** with IntelliJ 263.7307.200: the dialog opens for an `int`.
+- **Not there yet:** "Create Renderer" in the Variables view's menu (View as), and "Add as Inline Watch" (issue 582).

@@ -314,6 +314,8 @@ class InlineValuesTest {
    * it; a tree says which row is to be changed.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/532
+   *
+   * Its tree had no Create Renderer either: https://github.com/safeuq/ideate-editor/issues/701
    */
   @Test
   fun aPopupSetsItsValue() {
@@ -330,7 +332,12 @@ class InlineValuesTest {
       )
     val tree = ValueTree(DebugVariables.ofValue(JsonNull, value)) { _, _ -> }
     val asked = mutableListOf<String>()
-    val changes = ValueChanges(edit = { asked += "row $it" }, setText = { asked += it })
+    val changes =
+      ValueChanges(
+        edit = { asked += "row $it" },
+        setText = { asked += it },
+        createRenderer = { asked += "renderer $it" },
+      )
     showUi(
       800,
       600,
@@ -363,10 +370,12 @@ class InlineValuesTest {
       onNodeWithText("Set").performClick()
       waitForIdle()
       onNodeWithText("ac").assertExists()
+      onNodeWithText("Create renderer").assertDoesNotExist()
       onNodeWithText("Show as object").performClick()
       waitForIdle()
       onNodeWithText("Set value").performClick()
-      assertEquals(listOf("ac", "row 0"), asked)
+      onNodeWithText("Create renderer").performClick()
+      assertEquals(listOf("ac", "row 0", "renderer 0"), asked)
     }
   }
 

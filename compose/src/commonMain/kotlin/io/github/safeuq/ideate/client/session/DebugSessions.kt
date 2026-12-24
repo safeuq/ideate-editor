@@ -986,6 +986,19 @@ internal class DebugSessions(
     }
   }
 
+  /** `CreateRendererAction`: the backend opens its Java Type Renderers dialog. */
+  fun createRenderer(id: String, row: Int, tree: ValueTree) {
+    val value = variablesIn(id, tree)?.rows?.get(row) ?: return
+    launch {
+      try {
+        apis.javaActions.call("showCreateRendererDialog", value.valueId)
+      } catch (failure: Exception) {
+        currentCoroutineContext().ensureActive()
+        log("Debug: Create Renderer failed, ${failure::class.simpleName}")
+      }
+    }
+  }
+
   private fun onVariables(id: String, change: (DebugVariables) -> DebugVariables) {
     val pause = pauseOf(id) ?: return
     changeVariables(id, pause, pause.frame ?: return, change)
