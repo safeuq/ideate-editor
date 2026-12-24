@@ -5096,6 +5096,17 @@ private fun DrawScope.drawRowBackgrounds(
   // edge of the line before it (bucketByLine, DiffDrawUtil.getGutterMarkerPaintRange).
   for (highlight in highlights) {
     if (!highlight.wholeLines) continue
+    if (highlight.dottedBorder) {
+      val isFirstRow = row == null || highlight.start >= row.start
+      val isLastRow = row == null || highlight.end <= row.end
+      if (!highlight.emptyBlock)
+        drawDottedBlock(highlight, left, top, height, isFirstRow, isLastRow)
+      else {
+        val edge = if (highlight.start == 0) top + 1.dp.toPx() else top + height
+        drawDottedBlock(highlight, left, edge, height = 0f)
+      }
+      continue
+    }
     val background = Color(highlight.style.background ?: continue)
     if (!highlight.emptyBlock) {
       // DiffLineMarkerRenderer.paint: up to the gutter's border line in the gutter's own colours.

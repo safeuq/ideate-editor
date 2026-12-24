@@ -187,7 +187,7 @@ Found while building:
 
 Checked live on the desktop with a scratch backend and a real conflict: accept, Ctrl-click, the question about changes that are left, a file changed on disk before Apply Changes, the new round, Apply Changes, and Cancel. A connection that drops after Apply Changes, and a backend that ends before it saved, are only tested (`PutEditsBackTest`), not tried live. Nothing was tried on a device.
 
-Not built: the dotted border of a done change in the texts (issue 720) and syntax colours (issue 721).
+Not built then: the dotted border of a done change in the texts (issue 720) and syntax colours (issue 721); both are in the addendum of 2026-12-25.
 
 ## Addendum 2026-12-24 19:20 IST: step 3, the toolbar
 
@@ -281,3 +281,10 @@ Looked at in a window about 413 dp wide, by touch (issue 690):
 - A tap in Result opens the keyboard and hides the other two; a typed letter lands at the caret. Back closes the keyboard and the three are there again.
 - A swipe scrolls Result and Patched version together, and the keyboard stays closed.
 - Cancel asks first. After Discard Changes and Cancel Merge the text comes back at the next connection, as decided in D71.
+
+## Addendum 2026-12-25: the dotted border and syntax colours
+
+- **A done change (issue 720)** has a dotted line above and below it, in its colour, through the gutter, the text and the divider (`DiffDrawUtil.PaintMode.RESOLVED`): dots of 2 with 2 free, 2 thick. A side without lines has one line of 3. In code: `Highlight.dottedBorder`, painted by `drawDottedBlock` (`DiffGutter.kt`), in the divider by `DiffDivider`. Changes left out of a commit keep their plain line in the gutter.
+- **Syntax colours (issue 721)** are made here by `syntaxColours`, as the backend colours no text of a merge: Java and Kotlin, by the file's name. Result's follow what is typed. Other languages stay plain.
+
+Seen on the Mac, dark and light: a done change with and without lines, its divider, and the colours while typing in Result. Not seen: Android, and a Kotlin file. To open the window without cutting a connection, write a kept edit (`kept.json` and its two texts, `KeptEdits`) into the test app's data folder before it starts.

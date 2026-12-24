@@ -171,6 +171,11 @@ data class Highlight(
   /** The lines at a diff block's top and bottom in the gutter, of a change that isn't included. */
   val gutterBorder: Long? = null,
   /**
+   * `DiffDrawUtil.PaintMode.RESOLVED`: the lines in [gutterBorder]'s colour are dotted and go
+   * through the text too (a change of a merge that is done).
+   */
+  val dottedBorder: Boolean = false,
+  /**
    * From the editor's own markup (the identifier under the caret and the like), not the document's
    * project markup that holds the code analysis results.
    */

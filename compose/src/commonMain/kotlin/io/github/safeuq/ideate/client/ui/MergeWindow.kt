@@ -63,6 +63,7 @@ import io.github.safeuq.ideate.client.session.MergeMarks
 import io.github.safeuq.ideate.client.session.MergeOperation
 import io.github.safeuq.ideate.client.session.MergeState
 import io.github.safeuq.ideate.client.session.VisualLines
+import io.github.safeuq.ideate.client.session.syntaxColours
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
@@ -307,8 +308,15 @@ private fun MergePanes(
         }
     }
   val sides = listOf(ThreeSide.LEFT, ThreeSide.BASE, ThreeSide.RIGHT)
+  // Made here: the backend colours no text of a merge. In the composition, as a later one would
+  // have the colours beside what is typed for a moment.
+  val syntax = documents.map { document ->
+    remember(document, path, scheme) {
+      syntaxColours(path, document.text).map { it.toHighlight(scheme) }
+    }
+  }
   val highlights =
-    remember(state, words, scheme, round) {
+    remember(state, words, scheme, round, syntax) {
       sides.mapIndexed { index, side ->
         val document = documents[index]
         MergeMarks.highlights(
@@ -318,7 +326,7 @@ private fun MergePanes(
           document.text.length,
           words,
           scheme,
-        )
+        ) + syntax[index]
       }
     }
   val icons =

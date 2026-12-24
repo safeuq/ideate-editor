@@ -94,10 +94,7 @@ internal object MergeMarks {
 
   /**
    * The changes in [side], whose lines start at [starts]: the whole lines, paler where the [words]
-   * that differ are marked. One that is done has only its border left, in the gutter.
-   *
-   * shortcut: IntelliJ's border is dotted and goes through the text too; add it to EditorView with
-   * the next work there.
+   * that differ are marked. One that is done has only its dotted border left.
    */
   fun highlights(
     state: MergeState,
@@ -140,6 +137,7 @@ internal object MergeMarks {
           emptyBlock = lines.isEmpty(),
           gutterBackground = if (isDone) TRANSPARENT else color,
           gutterBorder = color.takeIf { isDone },
+          dottedBorder = isDone,
         ),
       )
       marked.forEachIndexed { at, range ->

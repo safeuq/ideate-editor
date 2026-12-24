@@ -293,6 +293,7 @@ internal fun DiffGutter(
         if (block.emptyBlock) {
           val y =
             if (block.start == 0) top(0) + 1.dp.toPx() else top(lineStarts.lineOf(block.start))
+          if (block.dottedBorder) drawDottedBlock(block, 0f, y, 0f)
           drawRect(background, Offset(0f, y - 1.dp.toPx()), Size(size.width, 2.dp.toPx()))
           continue
         }
@@ -300,6 +301,10 @@ internal fun DiffGutter(
         val height = top(lineStarts.lineOf(block.end)) + lineHeight - blockTop
         if (blockTop > size.height || blockTop + height < 0) continue
         drawRect(background, Offset(0f, blockTop), Size(border, height))
+        if (block.dottedBorder) {
+          drawDottedBlock(block, 0f, blockTop, height)
+          continue
+        }
         drawGutterBlock(
           block,
           Offset(border, blockTop),
@@ -394,4 +399,36 @@ internal fun DrawScope.drawGutterBlock(
   val line = Size(size.width, 1.dp.toPx())
   if (hasTop) drawRect(border, topLeft, line)
   if (hasBottom) drawRect(border, topLeft + Offset(0f, size.height - line.height), line)
+}
+
+/**
+ * The border of a merge's change that is done, from [left] to the right edge
+ * (`DiffDrawUtil.drawChunkBorderLine`, dotted): 2 dp thick, around the first pixel of its first
+ * line and at the end of its last. One without lines, of [height] 0, has a line of 3 dp at [top].
+ */
+internal fun DrawScope.drawDottedBlock(
+  block: Highlight,
+  left: Float,
+  top: Float,
+  height: Float,
+  hasTop: Boolean = true,
+  hasBottom: Boolean = true,
+) {
+  val color = Color(block.gutterBorder ?: return)
+  val dp = 1.dp.toPx()
+  if (height == 0f) return drawDottedLine(color, left, top - 2 * dp, 3 * dp)
+  if (hasTop) drawDottedLine(color, left, top - dp, 2 * dp)
+  if (hasBottom) drawDottedLine(color, left, top + height - 2 * dp, 2 * dp)
+}
+
+/**
+ * `UIUtil.drawBoringDottedLine`: 2 dp of [color], 2 dp free, counted from the canvas' left edge.
+ */
+private fun DrawScope.drawDottedLine(color: Color, left: Float, top: Float, thickness: Float) {
+  val dot = 2.dp.toPx()
+  var x = ceil(left / (2 * dot)) * 2 * dot
+  while (x < size.width) {
+    drawRect(color, Offset(x, top), Size(dot, thickness))
+    x += 2 * dot
+  }
 }

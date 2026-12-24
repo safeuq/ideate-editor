@@ -10583,7 +10583,7 @@ internal fun findFileParams(
  *
  * shortcut: Java and Kotlin; add a lexer when another language's plain text matters.
  */
-private fun syntaxColours(path: String?, text: String): List<ClientSession.RawHighlight> =
+internal fun syntaxColours(path: String?, text: String): List<ClientSession.RawHighlight> =
   when (path?.substringAfterLast('.')) {
     "java" -> JavaExpressionColours.of(text)
     "kt",

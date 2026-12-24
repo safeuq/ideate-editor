@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -693,7 +694,23 @@ internal fun DiffDivider(
         val middle =
           DiffGeometry.middleCurve(size.width, leftTop, leftBottom, rightTop, rightBottom)
         drawPath(path(middle, close = false), Color(color), style = Stroke(1.dp.toPx()))
-        if (border != null) {
+        if (border != null && block?.dottedBorder == true) {
+          // BOLD_DOTTED_STROKE; a side without lines has both lines around its place.
+          val dp = 1.dp.toPx()
+          fun ends(top: Float, bottom: Float) =
+            if (bottom - top < 2 * dp) top - dp to top else top to bottom - dp
+          val (left1, left2) = ends(leftTop, leftBottom)
+          val (right1, right2) = ends(rightTop, rightBottom)
+          val dots =
+            Stroke(
+              2.3.dp.toPx(),
+              pathEffect = PathEffect.dashPathEffect(floatArrayOf(2 * dp, 2 * dp)),
+            )
+          for ((left, right) in listOf(left1 to right1, left2 to right2)) {
+            val line = DiffGeometry.middleCurve(size.width, left, left, right, right)
+            drawPath(path(line, close = false), Color(border), style = dots)
+          }
+        } else if (border != null) {
           // drawCurveLine: 1 dp inside the shape's top and bottom.
           val half = 0.5.dp.toPx()
           for ((left, right) in

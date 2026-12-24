@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
@@ -50,18 +51,20 @@ class MergeWindowTest {
   private val applied = mutableListOf<String>()
   private var closed = 0
   private var keptDeleted = 0
-  private val scheme =
+  private var colours = emptyMap<String, TextStyle>()
+  private val scheme by lazy {
     EditorScheme(
       "Test",
       listOf(
         mapOf(
           "TEXT" to TextStyle(foreground = 0xFF000000, background = 0xFFFFFFFF),
           "DIFF_CONFLICT" to TextStyle(background = 0xFFFFD5CC),
-        ),
+        ) + colours,
       ),
       listOf(mapOf("CARET_ROW_COLOR" to 0xFFFFFFFF)),
       emptyMap(),
     )
+  }
 
   private fun showWindow(
     width: Int = 1000,
@@ -190,6 +193,65 @@ class MergeWindowTest {
     }
     check(before.isNotEmpty()) { "The right side has no text" }
     assertEquals(before, inkOfTheRightSide())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/720
+   *
+   * The change is one line, in each text and in the dividers between them: dots of 2 with 2 free,
+   * in the line's first row and its last two. The row above it is outside the texts here.
+   */
+  @Test
+  fun aChangeThatIsDoneHasADottedBorderInTheTexts() = showWindow {
+    fun border(): Map<Int, List<Int>> {
+      waitForIdle()
+      val pixels = onNode(isDialog()).captureToImage().toPixelMap()
+      val top = boundsOfText("Patched version").bottom.value.toInt()
+      return (top..top + 40)
+        .associateWith { y ->
+          (0 until pixels.width).filter { pixels[it, y] == Color(0xFFFFD5CC) }
+        }
+        .filterValues { it.isNotEmpty() }
+    }
+    fun ignoreIt(side: Side) = runOnIdle { work.round!!.act { ignore(0, side) } }
+    ignoreIt(Side.LEFT)
+    ignoreIt(Side.RIGHT)
+    val rows = border()
+    val (first, last) = rows.keys.min() to rows.keys.max()
+    assertEquals(setOf(first, last - 1, last), rows.keys)
+    for ((row, dots) in rows) {
+      val inRightText = dots.filter { it in 800 until 900 }
+      assertEquals(50, inRightText.size, "row $row")
+      assertEquals(2, inRightText.map { it % 4 }.toSet().size, "row $row")
+      check(dots.any { it in 450 until 550 }) { "Nothing in the result, row $row" }
+      check(dots.any { it in 100 until 200 }) { "Nothing in the left text, row $row" }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/721
+   *
+   * Only the keyword `int` has a colour here; the result's is there for what is typed too.
+   */
+  @Test
+  fun theTextsHaveSyntaxColours() {
+    val keyword = 0xFF0033B3
+    work = MergeWork("/work/demo/Main.java", "int a;\nz", "a;\nz", "int b;\nz")
+    colours = mapOf("JAVA_KEYWORD" to TextStyle(foreground = keyword))
+    showWindow {
+      fun thirdsWithKeyword(): List<Int> {
+        waitForIdle()
+        val pixels = onNode(isDialog()).captureToImage().toPixelMap()
+        return (0..2).filter { third ->
+          (pixels.width * third / 3 until pixels.width * (third + 1) / 3).any { x ->
+            (0 until pixels.height).any { y -> pixels[x, y] == Color(keyword) }
+          }
+        }
+      }
+      assertEquals(listOf(0, 2), thirdsWithKeyword())
+      runOnIdle { work.round!!.editor.act { "int ".forEach { type(it) } } }
+      assertEquals(listOf(0, 1, 2), thirdsWithKeyword())
+    }
   }
 
   /** While Apply is on its way nothing else can be pressed. */
