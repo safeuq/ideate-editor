@@ -157,11 +157,12 @@ class PopupList(
 
   /**
    * The row whose number or letter is [typed], e.g. '2' for "Template Group" in Live Templates' +
-   * (`MnemonicsSearch`); null once something is typed into the filter.
+   * (`MnemonicsSearch`); null once something is typed into the filter. A grey row's too: its key is
+   * taken and does nothing (`onSelectByMnemonic`).
    */
   fun numbered(typed: Char): PopupRow? =
     if (filter.isNotEmpty() || !typed.isLetterOrDigit()) null
-    else rows.firstOrNull { it.enabled && it.number.equals(typed.toString(), ignoreCase = true) }
+    else rows.firstOrNull { it.number.equals(typed.toString(), ignoreCase = true) }
 
   /** Up ([step] -1) or Down (1) over the rows the filter shows, round at both ends. */
   fun move(step: Int) {

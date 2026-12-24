@@ -117,3 +117,30 @@ Correction to "Splits are there" above: only the terminal has splits. These stay
 
 An Alt-click on a line number now sets a temporary breakpoint too; it set a lasting one. `QuickEvaluateExpression` stays on
 the list: Ideate has no tip with a value in the editor yet, issue 743.
+
+## Addendum (2026-12-24, 20:33 IST): Quick Switch Scheme, File Path and the navigation bar
+
+`QuickChangeScheme` opens the numbered list "Switch" in the middle of the window, then the list behind the chosen row
+(`QuickChangeSchemesAction`, `QuickSwitchSchemeAction`; QuickSwitchScheme.kt):
+
+| Row | What it does | After |
+|---|---|---|
+| Theme | the themes of Settings; the selected one shows after half a second, Escape takes it back; grey while the theme follows the system's | `QuickChangeLookAndFeel` |
+| Keymap | the keymaps of Settings with an arrow at the current one, and "Configure Keymap…" | `QuickChangeKeymapAction` |
+
+Left out of IntelliJ's list: Editor Color Scheme, Code Style Scheme, View Mode, Layout and Zoom, which Ideate can't switch
+yet, and the rows "Get More Themes…" and "Install Keymap…", because Ideate has no plugins.
+
+Places in JetBrains Client 263.7307.200, from the popup's left edge:
+
+| Popup | Number's right edge | Text |
+|---|---|---|
+| without icons (Switch, Theme) | 32 | 40 |
+| with icons (Keymap, Select In) | 52 | 60 |
+
+The client draws these lists itself (`PopupListElementRenderer`). Lists that come from the backend, such as Live
+Templates, keep the places measured for them earlier (text at 50 without icons).
+
+`ShowFilePath` leaves the list of missing actions without a replacement: IntelliJ switches it off in remote development
+on both sides (`ActionRemoteBehaviorSpecification.Disabled`), so JetBrains Client doesn't have it either. The key does
+nothing. `ShowNavBar` stays on the list: the breadcrumbs have no keyboard control yet, issue 746.

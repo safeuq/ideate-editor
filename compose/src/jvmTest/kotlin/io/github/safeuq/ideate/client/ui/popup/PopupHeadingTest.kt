@@ -133,6 +133,8 @@ class PopupHeadingTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/581
    *
    * A list popup opens with its first row selected, and a numbered row's number chooses that row.
+   * The number of a disabled row does nothing: `MnemonicsSearch` takes the key,
+   * `ListPopupImpl.onSelectByMnemonic` chooses only a selectable row.
    */
   @Test
   fun aTypedNumberChoosesItsRow() {
@@ -170,7 +172,7 @@ class PopupHeadingTest {
       assertEquals(listOf("Template Group"), chosen)
       onNode(isFocused()).performKeyInput { pressKey(Key.Zero) }
       assertEquals(listOf("Template Group"), chosen, "a disabled row")
-      assertEquals("0", list.filter)
+      assertEquals("", list.filter, "MnemonicsSearch takes the key of a disabled row too")
     }
   }
 }

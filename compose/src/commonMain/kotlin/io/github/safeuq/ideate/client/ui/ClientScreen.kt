@@ -117,6 +117,7 @@ import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
+import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.searchTabOf
@@ -265,6 +266,9 @@ fun ClientScreen(
   val toolWindowKeys = remember { ToolWindowKeys() }
   // Recent Files (⌘E) and the Switcher (⌃Tab).
   val switcher = remember { ScreenSwitcher(session) }
+  val quickSwitch = remember {
+    QuickSwitchScheme { session.openSettingsWindow(SettingsOpen(SettingsTree.KEYMAP)) }
+  }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -317,6 +321,7 @@ fun ClientScreen(
           return true
         }
         return switcher.host.perform(actionId) ||
+          quickSwitch.perform(actionId) ||
           session.debugAction(actionId) ||
           toolWindowKeys.activate(actionId)
       }
@@ -1760,7 +1765,8 @@ fun ClientScreen(
     val backendPopupShown =
       state.backendPopups.any { !it.atCaret } ||
         state.fileStructure != null ||
-        switcher.host.model != null
+        switcher.host.model != null ||
+        quickSwitch.step != null
     var editorBeforeBackendPopup by remember { mutableStateOf(false) }
     // After composition, before the popup's own focus request runs.
     SideEffect { if (backendPopupShown && editorFocused) editorBeforeBackendPopup = true }
@@ -1814,6 +1820,7 @@ fun ClientScreen(
       if (!fingerPress || switcherIsWindow) editorFocusRequests++
     }
     Box(Modifier.fillMaxSize()) { SwitcherPopup(switcher.host, state.recentFiles) }
+    Box(Modifier.fillMaxSize()) { QuickSwitchSchemePopup(quickSwitch) }
     state.findInFiles?.let { opened ->
       FindInFilesPopup(
         opened.query,

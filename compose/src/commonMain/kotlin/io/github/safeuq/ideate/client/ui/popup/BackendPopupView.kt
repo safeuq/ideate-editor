@@ -386,7 +386,7 @@ internal fun ClientListPopupView(
         style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.SemiBold),
         maxLines = 1,
       )
-    PopupListView(list, plain = plainInset != null, onChoose = onChoose)
+    PopupListView(list, plain = plainInset != null, ownList = true, onChoose = onChoose)
   }
 }
 
@@ -420,6 +420,13 @@ private object Look {
   val numberEnd = 16.dp
   /** After the text, so that the popup is as wide as the client's (179 for Live Templates' +). */
   val numberedTextEnd = 12.dp
+
+  // The client's own numbered lists, e.g. Quick Switch Scheme: `mnemonicInsets` 8 between number
+  // and
+  // text. From the popup's edge the text starts at 40, or at 60 after an icon.
+  val ownNumberStart = 8.dp
+  val ownNumberAfterIcon = 6.dp
+  val ownNumberEnd = 8.dp
   val selectionRadius = 4.dp
 }
 
@@ -448,8 +455,9 @@ internal fun listKey(list: PopupList, event: KeyEvent, onChoose: (PopupRow) -> U
       val printable = typed >= ' '.code && typed != 127 && typed != 0xFFFF
       if (!printable || event.isCtrlPressed || event.isMetaPressed) return false
       val numbered = list.numbered(typed.toChar())
-      if (numbered != null) onChoose(numbered)
-      else if (list.searchEnabled) list.type(list.filter + typed.toChar()) else return false
+      if (numbered != null) {
+        if (numbered.enabled) onChoose(numbered)
+      } else if (list.searchEnabled) list.type(list.filter + typed.toChar()) else return false
     }
   }
   return true
@@ -466,6 +474,8 @@ internal fun PopupListView(
   onCloseSubmenu: () -> Unit = {},
   /** `plainInset` of [ClientListPopupView]. */
   plain: Boolean = false,
+  /** The client's own list: `PopupListElementRenderer`'s number column, not the backend's. */
+  ownList: Boolean = false,
   onChoose: (PopupRow) -> Unit,
 ) {
   val text = LocalClientFonts.current.label()
@@ -551,8 +561,13 @@ internal fun PopupListView(
           BasicText(
             number,
             Modifier.padding(
-                start = if (iconSlot) 0.dp else Look.numberStart,
-                end = Look.numberEnd - insets.iconGap.dp,
+                start =
+                  when {
+                    ownList -> if (iconSlot) Look.ownNumberAfterIcon else Look.ownNumberStart
+                    iconSlot -> 0.dp
+                    else -> Look.numberStart
+                  },
+                end = (if (ownList) Look.ownNumberEnd else Look.numberEnd) - insets.iconGap.dp,
               )
               .widthIn(min = Look.numberWidth),
             style =
@@ -567,7 +582,7 @@ internal fun PopupListView(
           BasicText(
             textWithComment(row.text, row.comment),
             Modifier.padding(
-              end = if (row.number == null) 0.dp else Look.numberedTextEnd,
+              end = if (row.number == null || ownList) 0.dp else Look.numberedTextEnd,
               top = insets.lineGap.dp,
               bottom = insets.lineGap.dp,
             ),
