@@ -10,18 +10,24 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -123,6 +129,77 @@ class FindBarActionsTest {
       controlAltE()
       assertEquals(2, toggled)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * New Line puts a line break at the caret, as its button and as ⇧⌘Enter (Ctrl+Shift+Enter); the
+   * field grows to at most three lines, and Enter still finds the next match.
+   */
+  @Test
+  fun newLineGrowsTheField() {
+    val find = FindBarState().apply { options = FindOptions("one") }
+    var steps = 0
+    showUi(
+      1000,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          FindBar(find, 5, 0, { steps++ }, {}, onToggleInSelection = {})
+        }
+      },
+    ) {
+      fun field() = onNode(hasSetTextAction())
+      fun height() = field().getUnclippedBoundsInRoot().height
+      waitForIdle()
+      assertEquals(24.dp, height()) // compact mode; 28 otherwise
+      field().performTextInputSelection(TextRange(1))
+      onNodeWithContentDescription("New Line").performClick()
+      waitForIdle()
+      assertEquals("o\nne", find.options.query)
+      assertEquals(43.dp, height())
+      field().performTextInput("x")
+      waitForIdle()
+      assertEquals("o\nxne", find.options.query)
+      val modifier = if (IS_MAC) Key.MetaLeft else Key.CtrlLeft
+      repeat(3) {
+        field().performKeyInput {
+          withKeyDown(modifier) { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
+        }
+        waitForIdle()
+      }
+      assertEquals("o\nx\n\n\nne", find.options.query)
+      assertEquals(60.dp, height())
+      assertEquals(0, steps)
+      field().performKeyInput { pressKey(Key.Enter) }
+      waitForIdle()
+      assertEquals(1, steps)
+      assertEquals("o\nx\n\n\nne", find.options.query)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * The empty field tells which toggles are on and, with several lines selected, the shortcut that
+   * searches for them.
+   */
+  @Test
+  fun theEmptyFieldTellsTheOptions() {
+    val find = FindBarState()
+    assertEquals("Search", searchHint(find, manyLinesSelected = true))
+    find.options = FindOptions("", regex = true)
+    assertEquals("regex", searchHint(find, manyLinesSelected = false))
+    find.options = FindOptions("", matchCase = true, wholeWords = true, regex = true)
+    assertEquals("match case and words", searchHint(find, manyLinesSelected = false))
+    find.inSelection = true
+    assertEquals("Search in selection only", searchHint(find, manyLinesSelected = false))
+    val shortcut = ActionMenus.shortcutText("ToggleFindInSelection")
+    assertEquals(
+      "Search in selection. $shortcut to search for selected text",
+      searchHint(find, manyLinesSelected = true),
+    )
   }
 
   /**

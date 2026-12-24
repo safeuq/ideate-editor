@@ -247,7 +247,8 @@ class MovingSeveralCaretsTest {
       }
       waitForIdle()
       onNodeWithText("1/3").assertExists()
-      onNode(hasSetTextAction()).performMouseInput { click() }
+      // On the text: the field's middle is a button in this narrow bar.
+      onNode(hasSetTextAction()).performMouseInput { click(Offset(40f, 12f)) }
       waitForIdle()
       onNode(hasSetTextAction()).performKeyInput {
         keyDown(Key.AltLeft)

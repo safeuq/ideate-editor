@@ -45,6 +45,7 @@ import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.isNewLineStroke
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
@@ -153,6 +154,8 @@ internal fun FindBar(
   onSelectAll: (() -> Unit)? = null,
   /** [FindBarState.inSelection] with nothing selected: the status says so. */
   noSelection: Boolean = false,
+  /** The editor's selection has a line break: the empty field tells how to search for it. */
+  manyLinesSelected: Boolean = false,
 ) {
   val options = state.options
   val badPattern = state.result as? FindResult.BadPattern
@@ -278,7 +281,8 @@ internal fun FindBar(
                 state,
                 badPattern != null || notFound,
                 Modifier.focusRequester(focusRequester).onPreviewKeyEvent { event ->
-                  if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                  if (event.type != KeyEventType.KeyDown || isNewLineStroke(event))
+                    return@onPreviewKeyEvent false
                   when (event.key) {
                     Key.Enter,
                     Key.NumPadEnter -> onStep(!event.isShiftPressed)
@@ -297,18 +301,16 @@ internal fun FindBar(
                 withWords = withWords,
                 history = recentSearches.takeIf { replace != null },
                 placeholder =
-                  when {
-                    onToggleInSelection == null -> ""
-                    state.inSelection -> IdeateBundle.message("find.in.selection.hint")
-                    else -> IdeateBundle.message("search.field.placeholder")
-                  },
+                  if (onToggleInSelection == null) "" else searchHint(state, manyLinesSelected),
+                newLines = onToggleInSelection != null,
               )
             }
             if (replaceRow != null)
               ReplaceField(
                 state,
                 Modifier.focusRequester(replaceFocusRequester).onPreviewKeyEvent { event ->
-                  if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                  if (event.type != KeyEventType.KeyDown || isNewLineStroke(event))
+                    return@onPreviewKeyEvent false
                   when (event.key) {
                     Key.Enter,
                     Key.NumPadEnter -> replaceRow.replace()
@@ -358,6 +360,7 @@ private fun SearchField(
   withWords: Boolean,
   history: SearchHistory?,
   placeholder: String,
+  newLines: Boolean,
 ) {
   val options = state.options
   SearchTextField(
@@ -369,8 +372,9 @@ private fun SearchField(
     onSubmit = onSubmit,
     selectAllAtStart = true,
     error = error,
+    newLines = newLines,
     trailing = {
-      Row {
+      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         FieldToggle(
           "matchCase",
           IdeateBundle.message("search.everywhere.match.case"),
@@ -403,6 +407,7 @@ private fun ReplaceField(state: FindBarState, modifier: Modifier, onSubmit: () -
     placeholder = IdeateBundle.message("find.replace"),
     history = recentReplacements,
     onSubmit = onSubmit,
+    newLines = true,
     trailing = {
       FieldToggle("preserveCase", IdeateBundle.message("find.preserve.case"), state.preserveCase) {
         state.preserveCase = !state.preserveCase
@@ -498,6 +503,36 @@ internal fun inSelectionAction(replaceOpen: Boolean): String? =
     replaceOpen -> "Replace"
     else -> "ToggleFindInSelection"
   }
+
+/**
+ * The empty field's text (`EditorSearchSession.getEmptyText`): "Search", or the first two toggles
+ * that are on, e.g. "match case and regex"; with Search In Selection, that.
+ */
+internal fun searchHint(state: FindBarState, manyLinesSelected: Boolean): String {
+  if (state.inSelection) {
+    val shortcut =
+      inSelectionAction(state.replaceOpen)
+        .takeIf { manyLinesSelected }
+        ?.let {
+          ActionMenus.shortcutText(it)
+        }
+    return if (shortcut == null) IdeateBundle.message("find.in.selection.hint")
+    else IdeateBundle.message("find.in.selection.hint.shortcut", shortcut)
+  }
+  val options = state.options
+  val on =
+    listOfNotNull(
+        "search.everywhere.match.case".takeIf { options.matchCase },
+        "search.everywhere.words".takeIf { options.wholeWords },
+        "search.everywhere.regex".takeIf { options.regex },
+      )
+      .map { IdeateBundle.message(it).lowercase() }
+  return when (on.size) {
+    0 -> IdeateBundle.message("search.field.placeholder")
+    1 -> on[0]
+    else -> IdeateBundle.message("find.hint.options", on[0], on[1])
+  }
+}
 
 /** The search contexts with [selected] ticked, also the filter of Find in Files. */
 internal fun contextEntries(

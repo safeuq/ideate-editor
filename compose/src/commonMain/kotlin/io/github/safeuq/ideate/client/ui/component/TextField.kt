@@ -7,8 +7,10 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -28,14 +30,25 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
 
 /**
@@ -60,12 +73,21 @@ fun TextField(
   enabled: Boolean = true,
   secret: Boolean = false,
   singleLine: Boolean = true,
+  /**
+   * A one-line field that takes line breaks (⇧⌘Enter, a paste) and grows with them, as
+   * `SearchTextArea`. Its icons stay on the first line.
+   *
+   * shortcut: with a line break in it, a long line wraps (IntelliJ's scrolls sideways); change it
+   * when `BasicTextField` can have several lines without wrapping.
+   */
+  newLines: Boolean = false,
   maxHeight: androidx.compose.ui.unit.Dp = 160.dp,
   keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
   keyboardActions: KeyboardActions = KeyboardActions.Default,
   placeholder: String? = null,
   leadingIcon: (@Composable () -> Unit)? = null,
-  trailingIcon: (@Composable () -> Unit)? = null,
+  /** Its argument puts a text in place of the selection, e.g. the New Line button's line break. */
+  trailingIcon: (@Composable (insert: (String) -> Unit) -> Unit)? = null,
   undecorated: Boolean = false,
   /** Starts with all its text selected, as the editor's find field opens. */
   selectAllAtStart: Boolean = false,
@@ -80,6 +102,10 @@ fun TextField(
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
   val height = FieldLook.height.withLargerText()
+  val oneLine = if (newLines) '\n' !in value else singleLine
+  // With several lines an icon keeps the first line's middle.
+  val besideFirstLine =
+    if (newLines) Modifier.height(height - 8.dp).wrapContentHeight(unbounded = true) else Modifier
   // The field keeps its own caret; text set from outside (a history entry, a cleared field) puts
   // the
   // caret at the end, as Swing's setText does.
@@ -92,15 +118,28 @@ fun TextField(
     )
   }
   if (fieldValue.text != value) fieldValue = TextFieldValue(value, TextRange(value.length))
+  fun edit(edited: TextFieldValue) {
+    fieldValue = edited
+    if (edited.text != value) onValueChange(edited.text)
+  }
+  fun insert(text: String) {
+    val selection = fieldValue.selection
+    edit(
+      TextFieldValue(
+        fieldValue.text.replaceRange(selection.min, selection.max, text),
+        TextRange(selection.min + text.length),
+      ),
+    )
+  }
   BasicTextField(
     value = fieldValue,
-    onValueChange = { edited ->
-      fieldValue = edited
-      if (edited.text != value) onValueChange(edited.text)
-    },
+    onValueChange = ::edit,
     enabled = enabled,
-    singleLine = singleLine,
-    textStyle = fonts.label(if (enabled) Islands.text else Islands.textDisabled),
+    singleLine = oneLine,
+    textStyle =
+      (if (enabled) Islands.text else Islands.textDisabled).let {
+        if (newLines && !oneLine) fonts.uiWrappedText(color = it) else fonts.label(it)
+      },
     visualTransformation =
       visualTransformation
         ?: if (secret) PasswordVisualTransformation() else VisualTransformation.None,
@@ -110,8 +149,13 @@ fun TextField(
     cursorBrush = SolidColor(Islands.text),
     modifier =
       modifier
+        .onPreviewKeyEvent { event ->
+          val newLine = newLines && isNewLineStroke(event)
+          if (newLine && event.type == KeyEventType.KeyDown) insert("\n")
+          newLine
+        }
         .fillMaxWidth()
-        .heightIn(min = height, max = if (singleLine) height else maxHeight)
+        .heightIn(min = height, max = if (oneLine) height else maxHeight)
         .then(
           if (undecorated) Modifier else Modifier.fieldFrame(focused, enabled, error, background),
         ),
@@ -121,22 +165,29 @@ fun TextField(
           horizontal = if (undecorated) 0.dp else FieldLook.horizontalPadding,
           vertical = 4.dp,
         ),
-        verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+        verticalAlignment = if (oneLine) Alignment.CenterVertically else Alignment.Top,
       ) {
-        leadingIcon?.invoke()
+        if (leadingIcon != null) Box(besideFirstLine) { leadingIcon() }
         Box(
-          Modifier.weight(1f),
-          contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+          // SearchTextArea's text starts 1 lower than the buttons beside it.
+          Modifier.weight(1f).padding(top = if (newLines && !oneLine) 1.dp else 0.dp),
+          contentAlignment = if (oneLine) Alignment.CenterStart else Alignment.TopStart,
         ) {
           if (value.isEmpty() && placeholder != null)
             BasicText(placeholder, style = fonts.label(Islands.textSecondary), maxLines = 1)
           inner()
         }
-        trailingIcon?.invoke()
+        if (trailingIcon != null) Box(besideFirstLine) { trailingIcon(::insert) }
       }
     },
   )
 }
+
+/** `SearchTextArea.getNewLineKeystroke`: ⇧⌘Enter, elsewhere Ctrl+Shift+Enter. */
+internal fun isNewLineStroke(event: KeyEvent): Boolean =
+  (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+    event.isShiftPressed &&
+    (if (IS_MAC) event.isMetaPressed else event.isCtrlPressed)
 
 /** A text field's background, border and focus ring, for [TextField] and embedded editors. */
 @Composable

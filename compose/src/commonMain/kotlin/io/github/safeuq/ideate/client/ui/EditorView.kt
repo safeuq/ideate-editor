@@ -3282,6 +3282,8 @@ fun EditorView(
         onScrollToResults = actions.saveScrollToResults,
         onSelectAll = actions.selectRanges?.let { select -> { selectAllMatches(select) } },
         noSelection = find.inSelection && selectionLow == selectionHigh,
+        manyLinesSelected =
+          file.text.indexOf('\n', selectionLow).let { it in selectionLow until selectionHigh },
       )
     focus.replaceError?.let { message ->
       val ok = DialogAction(IdeateBundle.message("dialog.ok")) { focus.replaceError = null }

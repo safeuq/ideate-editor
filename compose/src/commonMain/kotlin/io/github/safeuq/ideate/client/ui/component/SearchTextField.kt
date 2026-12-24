@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
@@ -70,12 +72,15 @@ fun SearchTextField(
   selectAllAtStart: Boolean = false,
   error: Boolean = false,
   background: Color? = null,
+  /** The New Line button; the field grows to three lines (`ide.find.max.rows`). */
+  newLines: Boolean = false,
 ) {
   val icons = LocalIcons.current
   val currentValue by rememberUpdatedState(value)
   var historyShown by remember { mutableStateOf(false) }
   var historyButton by remember { mutableStateOf<IntRect?>(null) }
-  Box {
+  var fieldHeight by remember { mutableStateOf(0) }
+  Box(Modifier.onSizeChanged { fieldHeight = it.height }) {
     TextField(
       value,
       onValueChange,
@@ -85,6 +90,8 @@ fun SearchTextField(
         else KeyboardOptions(imeAction = ImeAction.Go),
       keyboardActions = KeyboardActions(onGo = { onSubmit?.invoke() }),
       placeholder = placeholder,
+      newLines = newLines,
+      maxHeight = SearchLook.threeLines.withLargerText(),
       undecorated = undecorated,
       selectAllAtStart = selectAllAtStart,
       error = error,
@@ -122,13 +129,14 @@ fun SearchTextField(
         }
       },
       trailingIcon =
-        if (value.isEmpty() && trailing == null) null
+        if (value.isEmpty() && trailing == null && !newLines) null
         else {
-          {
+          { insert ->
             androidx.compose.foundation.layout.Row(
               verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
               if (value.isNotEmpty()) ClearButton { onValueChange("") }
+              if (newLines) NewLineButton { insert("\n") }
               trailing?.invoke()
             }
           }
@@ -136,13 +144,20 @@ fun SearchTextField(
     )
     if (history != null && historyShown) {
       val fieldBottom = 30.dp.withLargerText()
-      val below = with(LocalDensity.current) { fieldBottom.roundToPx() }
+      val below =
+        with(LocalDensity.current) {
+          if (newLines) fieldHeight + 2.dp.roundToPx() else fieldBottom.roundToPx()
+        }
       AppPopup(
         PopupPlacement(IntOffset(0, below), below, button = historyButton),
         onDismissRequest = { historyShown = false },
       ) {
         Menu(
-          { history.items.map { item -> MenuItem(item, onClick = { onValueChange(item) }) } },
+          {
+            history.items.map { item ->
+              MenuItem(item.replace('\n', ' '), onClick = { onValueChange(item) })
+            }
+          },
           close = { historyShown = false },
         )
       }
@@ -172,6 +187,23 @@ class SearchHistory(private val size: Int = 5) {
   }
 }
 
+/** `SearchTextArea.NewLineAction`: 22 x 22 after the clear icon, 8 before the toggles. */
+@Composable
+private fun NewLineButton(onClick: () -> Unit) {
+  HelpTooltip(
+    IdeateBundle.message("find.new.line"),
+    TooltipAlignment.BOTTOM,
+    shortcut = if (IS_MAC) "⇧⌘⏎" else "Ctrl+Shift+Enter",
+  ) {
+    IconButton(
+      "expui/inline/newLine.svg",
+      IdeateBundle.message("find.new.line"),
+      onClick,
+      Modifier.padding(end = 8.dp),
+    )
+  }
+}
+
 /** `getClearIcon`: `AllIcons.Actions.Close`, `CloseHovered` under the pointer; no background. */
 @Composable
 private fun ClearButton(onClear: () -> Unit) {
@@ -197,4 +229,5 @@ private fun ClearButton(onClear: () -> Unit) {
 
 private object SearchLook {
   val iconGap = 2.dp // TextFieldWithPopupHandlerUI.getSearchIconGap / getClearIconGap
+  val threeLines = 60.dp // SearchTextArea, painted 28, 43 and 60 for one to three lines
 }

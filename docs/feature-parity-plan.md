@@ -1130,3 +1130,29 @@ The Find window's preview (`UsagePreviewPanel`) comes as a `BeEditorImpl` in the
   `SCROLL_TO_RESULTS_DURING_TYPING=false` (D24).
 - The main menu's row comes from the backend and would switch the backend's setting. With an editor on screen it is
   Ideate's own item now, with its tick (`EditorView.withLocalClipboard`).
+
+## Addendum (2026-12-25, 00:39 IST): New Line and the empty field's text (issue 586, fourth part)
+
+Measured in JetBrains Client 263.7307.200 with the inspector before building (`SearchTextArea` in
+`SearchReplaceComponent`; heights without its border of 3 above and below):
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| New Line button | 22 × 22, `expui/inline/newLine.svg`, right after ✕, 8 before Cc or Aa, in both fields | the same |
+| Cc, W, .* | 22 wide, 4 apart | the same; they had no gap before |
+| field with 1, 2, 3 lines | 28, 43, 60 high; lines 17 apart; more lines scroll (`ide.find.max.rows` 3) | the same; compact mode starts at 24 (JetBrains Client's compact mode not measured) |
+| icons with several lines | on the first line; Replace, Replace All and Exclude stay in place | the same |
+
+How it works:
+
+- The button and ⇧⌘Enter (Ctrl+Shift+Enter elsewhere, `getNewLineKeystroke`) put a line break in place of the field's
+  selection. Enter still finds the next match. A search with a line break matches over the line's end.
+- `TextField(newLines = true)` is a one-line field until its text has a line break. The terminal's bar, Find in Files
+  and Search Everywhere don't have it.
+- The empty search field's text (`searchHint`, `EditorSearchSession.getEmptyText`): `Search`; with toggles on, the first
+  two, e.g. `match case and regex`; with Search In Selection `Search in selection only`, and with several lines selected
+  `Search in selection. ⌃⌥E to search for selected text` (⌘R while the replace row is open).
+
+Different from JetBrains Client: a long line in a search that also has a line break wraps; IntelliJ's scrolls sideways.
+
+Left in issue 586: the replacement preview, and New Line in Find in Files' fields (`FindPopupPanel` has it too).
