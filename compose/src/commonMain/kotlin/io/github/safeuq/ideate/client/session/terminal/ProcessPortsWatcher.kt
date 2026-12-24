@@ -27,6 +27,12 @@ internal class ProcessPortsWatcher(
   private var caretLine = -1L
 
   /**
+   * The backend's machine doesn't tell its ports, so [watch] ends instead of asking again.
+   * Deviation D93 (docs/deviations.md).
+   */
+  private var hidden = false
+
+  /**
    * The caret is on [line] now, counted from the first line ever printed. On another line than
    * before, the next look comes soon again (`resetWatcherOnCursorLineChange`). From one thread.
    */
@@ -36,11 +42,11 @@ internal class ProcessPortsWatcher(
     resets.trySend(Unit)
   }
 
-  /** Looks for ports until the caller's coroutine is cancelled. */
+  /** Looks for ports until the caller's coroutine is cancelled, or the machine refuses. */
   suspend fun watch() {
     var step = 0
     var current = emptySet<Int>()
-    while (true) {
+    while (!hidden) {
       val reset = withTimeoutOrNull(BACKOFF_MS[step]) { resets.receive() } != null
       step = if (reset) 0 else (step + 1).coerceAtMost(BACKOFF_MS.lastIndex)
       val ports =
@@ -67,10 +73,19 @@ internal class ProcessPortsWatcher(
     if (isMac) return macPorts(output(listOf("lsof", "-Pan", "-p", pids.joinToString(","), "-i")))
     val sockets = linuxSockets(output(listOf("ls", "-l") + pids.map { "/proc/$it/fd" }))
     if (sockets.isEmpty()) return emptySet()
-    return linuxPorts(output(listOf("cat", "/proc/net/tcp", "/proc/net/tcp6")), sockets)
+    val table = output(listOf("sh", "-c", READ_PORTS))
+    // Android doesn't let apps read it (Termux). An empty answer can also be a cut connection.
+    if (REFUSED in table) {
+      hidden = true
+      log("The terminal's ports aren't shown: /proc/net/tcp can't be read")
+    }
+    return linuxPorts(table, sockets)
   }
 
   private companion object {
+    const val REFUSED = "refused"
+    const val READ_PORTS = "cat /proc/net/tcp || echo $REFUSED; cat /proc/net/tcp6"
+
     /** `exponentialBackoffCounters`. */
     val BACKOFF_MS = longArrayOf(0, 0, 2000, 2000, 4000, 7000, 14000, 30000, 60000)
   }

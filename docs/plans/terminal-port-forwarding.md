@@ -52,3 +52,11 @@ A forwarding that fails shows nothing: `ForwardPortAction` leaves the port as it
 A click in the bar leaves the focus in the terminal. The menus start without a selected row, as all of Ideate's menus do.
 
 Seen working on 25 December 2026 with a backend on the same Mac: two ports shown, 8123 forwarded and answering, Stop Forwarding closing it, and a stopped program's port gone after the next prompt. Not seen: a Linux backend (its `/proc` parsing has a test), a phone.
+
+## Addendum 2026-12-25 04:43 IST: who can reach a forwarded port, and a backend that hides its ports
+
+**Only this device.** The forwarded port listens on 127.0.0.1, `::1` or `localhost`, never on another address. If the backend asks for one, e.g. `0.0.0.0`, nothing is opened and the port is reported as failed (deviation D51, `PortForwardingTest.anAddressOthersCanReachIsRefused`).
+
+**A port already in use here.** The backend asks with `REASSIGN_WHEN_BUSY`, so another free port is taken, as in JetBrains Client, and the bar shows it: "8123 forwarded to 53427" (`aForwardedPortCarriesBytesBothWays` has a taken port).
+
+**Termux.** Read on a Linux backend: `ps -eo pid,ppid`, then `ls -l /proc/<pid>/fd` for the programs below the shell, then `/proc/net/tcp` and `/proc/net/tcp6`. Android doesn't let apps read the last two (since Android 10). The command says so itself (`cat /proc/net/tcp || echo refused`), so an empty answer of a cut connection isn't taken for a refusal. Ideate shows no bar, logs one line and stops looking in that tab (deviation D93). IntelliJ goes on looking, up to once a minute and after each new line, and logs a warning each time (`scanLinuxListeningPorts`). Checked with a test only (`stopsWhenTheMachineHidesItsPorts`); the check on a real Termux and Linux backend is on issue 511's list.

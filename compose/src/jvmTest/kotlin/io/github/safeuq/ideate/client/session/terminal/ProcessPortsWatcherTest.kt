@@ -69,6 +69,38 @@ class ProcessPortsWatcherTest {
   }
 
   /**
+   * Android doesn't let Termux read `/proc/net/tcp`. No port shows, one line is logged, and the
+   * watcher ends instead of asking again. An empty answer, e.g. of a cut connection, doesn't end
+   * it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/493
+   */
+  @Test
+  fun stopsWhenTheMachineHidesItsPorts() = runBlocking {
+    val lines = mutableListOf<String>()
+    val shown = mutableListOf<Set<Int>>()
+    val answers = ArrayDeque(listOf("", "refused\n"))
+    val watcher =
+      ProcessPortsWatcher(
+        shellPid = 100,
+        isMac = false,
+        output = { command ->
+          when (command.first()) {
+            "ps" -> processes
+            "ls" -> "lrwx------ 1 me me 64 Dec 25 03:00 3 -> socket:[12345]\n"
+            else -> answers.removeFirst()
+          }
+        },
+        onPorts = { shown += it },
+        log = { lines += it },
+      )
+    withTimeout(10_000) { watcher.watch() }
+    assertEquals(emptyList(), answers)
+    assertEquals(emptyList(), shown)
+    assertEquals(1, lines.size, "$lines")
+  }
+
+  /**
    * A shell with nothing running starts no second command, and a failed look isn't the end.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/493
