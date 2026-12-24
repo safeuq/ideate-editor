@@ -22,7 +22,7 @@ class ProjectDetailsTest {
     work.resolve(path).apply { parentFile.mkdirs() }.writeText(text)
 
   private fun details(project: String) =
-    readProjectDetails(work.resolve(project).apply { mkdirs() }.path)
+    checkNotNull(readProjectDetails(work.resolve(project).apply { mkdirs() }.path))
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/633
@@ -50,6 +50,22 @@ class ProjectDetailsTest {
       details(project).branch,
       project,
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/633
+   *
+   * A folder that can't be read has no details, as after a "no" to macOS's question.
+   */
+  @Test
+  fun aFolderThatCannotBeReadHasNoDetails() {
+    val project = work.resolve("private").apply { mkdirs() }
+    check(project.setReadable(false)) { "The test can't take the folder's read permission" }
+    try {
+      assertEquals(null, readProjectDetails(project.path))
+    } finally {
+      project.setReadable(true)
+    }
   }
 
   /**

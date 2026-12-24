@@ -75,8 +75,11 @@ class SshSetup(
    * `/bin/sh` (docs/local-backends.md). Null where there is none (Windows, Android).
    */
   val localHost: (() -> RemoteHost)? = null,
-  /** A project of [localHost]'s name, branch and icon. Blocking; one call per project at a time. */
-  val projectDetails: (projectPath: String) -> ProjectDetails = ::readProjectDetails,
+  /**
+   * A project of [localHost]'s name, branch and icon; null when its folder can't be read. Blocking;
+   * one call per project at a time.
+   */
+  val projectDetails: (projectPath: String) -> ProjectDetails? = ::readProjectDetails,
 )
 
 /** [localEntry]'s id: this computer, reached without SSH. */
@@ -372,7 +375,10 @@ class SshController(
     }
   }
 
-  /** Projects whose files are being read: one on a network folder that hangs is asked only once. */
+  /**
+   * Projects whose files are being read: one on a network folder that hangs is asked only once. One
+   * that can't be read stays in here, so it isn't tried again until Ideate restarts.
+   */
   private val detailsBeingRead = mutableSetOf<String>()
 
   private fun readDetails(projectPath: String) {
@@ -380,11 +386,10 @@ class SshController(
     work.execute {
       val details = runCatching { setup.projectDetails(projectPath) }
       main.launch {
+        val read = details.getOrNull() ?: return@launch
         detailsBeingRead -= projectPath
-        details.onSuccess {
-          if (state.localDetails[projectPath] != it)
-            state = state.copy(localDetails = state.localDetails + (projectPath to it))
-        }
+        if (state.localDetails[projectPath] != read)
+          state = state.copy(localDetails = state.localDetails + (projectPath to read))
       }
     }
   }

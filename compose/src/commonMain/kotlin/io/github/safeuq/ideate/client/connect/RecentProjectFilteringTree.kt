@@ -79,7 +79,7 @@ internal class RecentProjectItem(
   val enabled: Boolean,
   val onOpen: () -> Unit,
   val onStop: (() -> Unit)?,
-  val onRemove: () -> Unit,
+  val onRemove: (() -> Unit)?,
 )
 
 /**
@@ -101,15 +101,12 @@ internal fun recentProjectItems(
           ?: details[project.projectPath]?.name
           ?: fileName.removeSuffix(".ipr"))
     }
-  // `getDuplicateProjectNames`: projects of the same name show their full path instead.
-  val duplicates = names.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
-  val matcher = search.trim().takeIf { it.isNotEmpty() }?.let(::speedSearchMatcher)
+  val duplicates = getDuplicateProjectNames(names.values)
   return local.projects.mapNotNull { project ->
     val path = project.projectPath
     val ownName = names.getValue(path)
     val location = local.home?.let { locationRelativeToUserHome(path, it) } ?: path
-    if (matcher != null && !matcher.matches("${location.removePrefix("~")} $ownName"))
-      return@mapNotNull null
+    if (!matchesSearch(search, location, ownName)) return@mapNotNull null
     val projectDetails = details[path] ?: ProjectDetails()
     val ide = local.ides.firstOrNull { it.idePath == project.idePath }
     RecentProjectItem(
@@ -140,6 +137,89 @@ internal fun recentProjectItems(
   }
 }
 
+/** Projects of the same name show their full path instead. */
+private fun getDuplicateProjectNames(names: Collection<String>): Set<String> =
+  names.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+
+/** `RecentProjectItem.searchName`: the path below the home folder and the name. */
+private fun matchesSearch(search: String, location: String, name: String): Boolean {
+  val matcher = search.trim().takeIf { it.isNotEmpty() }?.let(::speedSearchMatcher) ?: return true
+  return matcher.matches("${location.removePrefix("~")} $name")
+}
+
+/**
+ * The projects of Termux's backend on this phone as rows: the open ones first, then the saved ones.
+ * They share the backend's join link, so Stop on any of them stops it.
+ */
+internal fun termuxProjectItems(
+  state: ConnectScreenState,
+  search: String,
+  actions: ConnectActions,
+): List<RecentProjectItem> {
+  val saved = state.history.filter { it.kind == ConnectionKind.TERMUX }
+  val running =
+    state.discovered.map { backend ->
+      TermuxProject(
+        backend.project,
+        backend.port,
+        backend,
+        saved.find { it.project == backend.project },
+      )
+    }
+  val closed =
+    saved
+      .filter { entry -> state.discovered.none { it.project == entry.project } }
+      .map { TermuxProject(it.project, it.port, null, it) }
+  val projects = running + closed
+  val duplicates = getDuplicateProjectNames(projects.map { it.name })
+  return projects.mapNotNull { project ->
+    val location =
+      project.path?.let { locationRelativeToUserHome(it, Termux.HOME) } ?: project.address
+    if (!matchesSearch(search, location, project.name)) return@mapNotNull null
+    val entry = project.saved
+    RecentProjectItem(
+      projectPath = project.path ?: project.address,
+      name = if (project.name in duplicates) project.path ?: project.address else project.name,
+      location = location,
+      branch = null,
+      lightIcons = emptyList(),
+      darkIcons = emptyList(),
+      color = null,
+      running = project.backend != null,
+      tooltip =
+        listOfNotNull(
+            location,
+            entry?.let {
+              IdeateBundle.message(
+                "connect.last.active",
+                lastActive(it.lastConnected, System.currentTimeMillis()),
+              )
+            },
+          )
+          .joinToString("\n"),
+      enabled = true,
+      onOpen = {
+        if (project.backend != null) actions.openDiscovered(project.backend)
+        else entry?.let(actions.openSaved)
+      },
+      onStop = project.backend?.let { actions.stopTermux },
+      onRemove = entry?.let { { actions.removeSaved(it) } },
+    )
+  }
+}
+
+/** A project of Termux's backend: open in it ([backend]), [saved] from before, or both. */
+private class TermuxProject(
+  /** Null when the backend has no project open. */
+  val path: String?,
+  port: Int,
+  val backend: DiscoveredBackend?,
+  val saved: SavedConnection?,
+) {
+  val address = "127.0.0.1:$port"
+  val name = path?.trimEnd('/')?.substringAfterLast('/') ?: "port $port"
+}
+
 /**
  * The list's one highlighted row. As in `RecentProjectFilteringTree` the mouse and the keys move
  * the same one: over a row it is that row, off the list none, and Up and Down in the search field
@@ -163,17 +243,24 @@ internal class RecentProjectSelection {
   /** Null before the first projects are there. */
   private var shownPaths: List<String>? = null
 
-  /** The rows changed: a selected row that is gone (searched away) gives way to the first one. */
+  /** The mouse or a key moved the selection; until then it is on the first row. */
+  private var moved = false
+
+  /**
+   * The rows changed: the first one is selected when the selected one is gone (searched away), or
+   * when nobody has moved the selection yet and a running project came in above it.
+   */
   fun show(items: List<RecentProjectItem>) {
     this.items = items
     val paths = items.map { it.projectPath }
     if (paths == shownPaths || (shownPaths == null && paths.isEmpty())) return
     val nothingWasThere = shownPaths.isNullOrEmpty()
     shownPaths = paths
-    if (nothingWasThere || (path != null && path !in paths)) path = paths.firstOrNull()
+    if (nothingWasThere || !moved || (path != null && path !in paths)) path = paths.firstOrNull()
   }
 
   fun hover(projectPath: String?) {
+    moved = true
     path = projectPath
     scrollTo = null
   }
@@ -194,6 +281,7 @@ internal class RecentProjectSelection {
       }
     if (event.type == KeyEventType.KeyDown)
       items.getOrNull(target)?.let {
+        moved = true
         path = it.projectPath
         scrollTo = it.projectPath
       }
@@ -206,6 +294,8 @@ internal class RecentProjectSelection {
 internal fun RecentProjectFilteringTree(
   items: List<RecentProjectItem>,
   selection: RecentProjectSelection,
+  /** Android's page: there is no mouse to bring up the buttons, so each row shows them. */
+  buttonsAlwaysVisible: Boolean = false,
 ) {
   Column(
     Modifier.fillMaxSize()
@@ -231,14 +321,20 @@ internal fun RecentProjectFilteringTree(
       .padding(vertical = RecentProjectLook.listInset),
   ) {
     items.forEach { item ->
-      androidx.compose.runtime.key(item.projectPath) { RecentProjectComponent(item, selection) }
+      androidx.compose.runtime.key(item.projectPath) {
+        RecentProjectComponent(item, selection, buttonsAlwaysVisible)
+      }
     }
   }
 }
 
 /** `ProjectActionRenderer.RecentProjectComponent`: icon, then name, path and branch. */
 @Composable
-private fun RecentProjectComponent(item: RecentProjectItem, selection: RecentProjectSelection) {
+private fun RecentProjectComponent(
+  item: RecentProjectItem,
+  selection: RecentProjectSelection,
+  buttonsAlwaysVisible: Boolean,
+) {
   val fonts = LocalClientFonts.current
   val selected = selection.path == item.projectPath
   var menuOpen by remember { mutableStateOf(false) }
@@ -327,7 +423,7 @@ private fun RecentProjectComponent(item: RecentProjectItem, selection: RecentPro
           }
         }
         // An open menu keeps its button: the mouse leaves the row to reach the menu.
-        if ((selected || menuOpen) && item.enabled)
+        if ((selected || menuOpen || buttonsAlwaysVisible) && item.enabled)
           Row(
             Modifier.align(Alignment.CenterVertically),
             horizontalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),

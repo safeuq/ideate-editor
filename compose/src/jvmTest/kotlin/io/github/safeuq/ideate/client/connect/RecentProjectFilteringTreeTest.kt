@@ -158,6 +158,24 @@ class RecentProjectFilteringTreeTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/633
    *
+   * A project that comes in at the top gets the selection, unless the user has moved it.
+   */
+  @Test
+  fun theFirstRowIsSelectedUntilTheUserMovesIt() = page {
+    fun comesFirst(name: String) {
+      local = local.copy(projects = listOf(project(name)) + local.projects)
+      waitForIdle()
+    }
+    comesFirst("gateway")
+    assertEquals("gateway", selectedName("gateway", "payment", "ledger"))
+    press(Key.DirectionDown)
+    comesFirst("reports")
+    assertEquals("payment", selectedName("reports", "gateway", "payment", "ledger"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/633
+   *
    * Search looks in the name and the path below the home folder, not in the branch and not in the
    * home folder's own path. The first match is selected, so Enter opens it.
    */

@@ -83,3 +83,19 @@ Each part is IntelliJ's, with its name:
   IDE, and when the project was last active. See D57 in [`deviations.md`](../deviations.md).
 - This computer's line (state, Reconnect) shows only while connecting or after an error.
 - Not there: the branch of a repository in git's reftable format (`GitReftableReader` reads a binary file).
+
+## Addendum (2026-12-24, 11:54 IST): Android's page, without a new Termux command
+
+`PhonePage` shows Termux's projects in the same `RecentProjectFilteringTree` (`termuxProjectItems`).
+
+| Part of the row | Android |
+|---|---|
+| Name, path | the folder's name; the path below Termux's home, e.g. `~/work/ledger` |
+| Avatar | its colour from the name, as IntelliJ picks it for a project whose saved colour it doesn't know |
+| Running, last active | from `intellij-backend status` and the saved history, as before |
+| Buttons | on every row (D57) |
+| Branch, `.idea/.name` | next step: one read-only script in Termux's shell |
+| Own icon | not on Android: issue 642 |
+
+- The group header is gone as on the desktop. Its Refresh is now left of New Project, because Android's page doesn't poll.
+- The search field doesn't take the focus by itself: that would bring up the phone's keyboard. The keys work once it has it.

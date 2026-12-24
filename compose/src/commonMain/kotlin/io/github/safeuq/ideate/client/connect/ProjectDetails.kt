@@ -20,10 +20,12 @@ data class ProjectDetails(
 
 /**
  * [projectPath]'s [ProjectDetails]. Blocking, and a network folder can block for long: call it off
- * the UI thread, one call per project.
+ * the UI thread, one call per project. Null when the folder can't be read, e.g. after a "no" to
+ * macOS's question about the Documents folder.
  */
-internal fun readProjectDetails(projectPath: String): ProjectDetails {
+internal fun readProjectDetails(projectPath: String): ProjectDetails? {
   val project = Path.of(projectPath)
+  if (runCatching { Files.newDirectoryStream(project).close() }.isFailure) return null
   return ProjectDetails(
     name = readProjectName(project),
     branch = GitRecentProjectsBranchesService.getCurrentBranch(project),

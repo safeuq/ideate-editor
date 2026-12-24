@@ -417,8 +417,12 @@ internal class ProjectRow(
   val ide: String? = null,
 )
 
+/**
+ * This device on Android: the projects of Termux's backend in the desktop's list
+ * ([RecentProjectFilteringTree]). Without Termux it says why there are none.
+ */
 @Composable
-private fun PhonePage(
+internal fun PhonePage(
   state: ConnectScreenState,
   actions: ConnectActions,
   styles: ConnectStyles,
@@ -437,113 +441,66 @@ private fun PhonePage(
     else IdeateBundle.message("connect.backends.on", THIS_DEVICE),
     styles,
   ) {
+    RowIconButton(
+      "expui/general/refresh.svg",
+      IdeateBundle.message("connect.refresh"),
+      actions.refresh,
+    )
     if (termuxReady)
       OutlinedButton(IdeateBundle.message("connect.new.project"), onClick = onNewProject)
   }
-  SearchRow(search, { search = it }, styles)
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-    when (state.termux) {
-      TermuxAccess.NOT_INSTALLED ->
-        if (!termuxDismissed)
-          MessageDialogOk(
-            ConnectMessage(
-              IdeateBundle.message("connect.termux.not.installed"),
-              MessageKind.WARNING,
-            ),
-          ) {
-            termuxDismissed = true
-          }
-      TermuxAccess.NO_PERMISSION ->
-        if (!termuxDismissed)
-          MessageDialog(
-            title = IdeateBundle.message("connect.ide.backend"),
-            message = IdeateBundle.message("connect.termux.permission"),
-            kind = MessageKind.WARNING,
-            actions =
-              listOf(
-                DialogAction(IdeateBundle.message("connect.termux.permission.allow")) {
-                  termuxDismissed = true
-                  actions.allowTermux()
-                },
-                DialogAction(IdeateBundle.message("dialog.cancel")) { termuxDismissed = true },
-              ),
-            onCancel = { termuxDismissed = true },
-          )
-      TermuxAccess.READY,
-      null -> Unit
-    }
-    // One row per project open in Termux's backend; they share its join link.
-    val running = state.discovered
-    val rows = buildList {
-      running.forEach { backend ->
-        val entry =
-          state.history.firstOrNull {
-            it.kind == ConnectionKind.TERMUX && it.project == backend.project
-          }
-        add(
-          ProjectRow(
-            shortPath(backend.project ?: "port ${backend.port}"),
-            true,
-            null,
-            { actions.openDiscovered(backend) },
-            actions.stopTermux,
-            entry?.let { { actions.removeSaved(it) } },
+  val projects = termuxProjectItems(state, search, actions)
+  val selection = remember { RecentProjectSelection() }
+  selection.show(projects)
+  // No focus at the start as on the desktop: it would bring up the phone's keyboard.
+  SearchRow(
+    search,
+    { search = it },
+    styles,
+    Modifier.onPreviewKeyEvent(selection::onSearchKey),
+  )
+  when (state.termux) {
+    TermuxAccess.NOT_INSTALLED ->
+      if (!termuxDismissed)
+        MessageDialogOk(
+          ConnectMessage(
+            IdeateBundle.message("connect.termux.not.installed"),
+            MessageKind.WARNING,
           ),
+        ) {
+          termuxDismissed = true
+        }
+    TermuxAccess.NO_PERMISSION ->
+      if (!termuxDismissed)
+        MessageDialog(
+          title = IdeateBundle.message("connect.ide.backend"),
+          message = IdeateBundle.message("connect.termux.permission"),
+          kind = MessageKind.WARNING,
+          actions =
+            listOf(
+              DialogAction(IdeateBundle.message("connect.termux.permission.allow")) {
+                termuxDismissed = true
+                actions.allowTermux()
+              },
+              DialogAction(IdeateBundle.message("dialog.cancel")) { termuxDismissed = true },
+            ),
+          onCancel = { termuxDismissed = true },
         )
-      }
-      state.history
-        .filter { entry ->
-          entry.kind == ConnectionKind.TERMUX && running.none { it.project == entry.project }
-        }
-        .forEach { entry ->
-          add(
-            ProjectRow(
-              shortPath(entry.project.orEmpty()),
-              false,
-              entry.lastConnected,
-              { actions.openSaved(entry) },
-              null,
-              { actions.removeSaved(entry) },
-            ),
-          )
-        }
-    }
-      .filter { search.isBlank() || it.title.contains(search.trim(), ignoreCase = true) }
-    HostGroup(
-      THIS_DEVICE,
-      styles,
-      icons =
-        buildList {
-          if (termuxReady)
-            add(
-              HeaderIcon(
-                "expui/general/add.svg",
-                IdeateBundle.message("connect.new.project"),
-                onNewProject,
-              ),
-            )
-          add(
-            HeaderIcon(
-              "expui/general/refresh.svg",
-              IdeateBundle.message("connect.refresh"),
-              actions.refresh,
-            ),
-          )
-        },
-    )
-    if (rows.isEmpty()) {
-      Notice(
-        when {
-          search.isNotBlank() -> IdeateBundle.message("connect.no.projects")
-          termuxReady -> IdeateBundle.message("connect.termux.no.recent.projects")
-          state.termux == null -> IdeateBundle.message("connect.use.ssh.or.link")
-          else -> IdeateBundle.message("connect.no.projects")
-        },
-        styles,
-      )
-    }
-    rows.forEach { ProjectRowView(it, styles) }
+    TermuxAccess.READY,
+    null -> Unit
   }
+  if (projects.isEmpty()) {
+    Notice(
+      when {
+        search.isNotBlank() -> IdeateBundle.message("connect.no.projects")
+        termuxReady -> IdeateBundle.message("connect.termux.no.recent.projects")
+        state.termux == null -> IdeateBundle.message("connect.use.ssh.or.link")
+        else -> IdeateBundle.message("connect.no.projects")
+      },
+      styles,
+    )
+  }
+  RecentProjectFilteringTree(projects, selection, buttonsAlwaysVisible = true)
 }
 
 /**
@@ -888,12 +845,6 @@ private fun RowIconButton(path: String, description: String, onClick: () -> Unit
     IconButton(path, description, onClick, focusable = true)
   }
 }
-
-/**
- * `/data/data/com.termux/files/home/intellij/smoke` → `~/intellij/smoke`: the full path doesn't fit
- * a phone.
- */
-private fun shortPath(path: String) = locationRelativeToUserHome(path, Termux.HOME)
 
 /** IntelliJ's `FileUtil.getLocationRelativeToUserHome`: `/Users/me/Files/x` → `~/Files/x`. */
 internal fun locationRelativeToUserHome(path: String, home: String): String {

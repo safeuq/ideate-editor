@@ -126,6 +126,29 @@ class IconJarTest {
     assertTrue(body in stacked, stacked)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/633
+   *
+   * Every IntelliJ icon the connections window names is there: a missing one draws nothing and says
+   * nothing.
+   */
+  @Test
+  fun theConnectionsWindowsIconsAreThere() {
+    val jar = iconJar()
+    val sources = File("src/commonMain/kotlin/io/github/safeuq/ideate/client/connect")
+    val paths =
+      checkNotNull(sources.listFiles()) { "No sources in ${sources.absolutePath}" }
+        .flatMap { file ->
+          Regex(""""(expui/[\w/]+\.svg)"""").findAll(file.readText()).map { it.groupValues[1] }
+        }
+        .toSet()
+    assertTrue("expui/general/vcs.svg" in paths, "$paths")
+    val missing = paths.filter { path ->
+      LafManager.themes.any { (jar.svg(path, it) ?: IconJar.extra(path, it)) == null }
+    }
+    assertEquals(emptyList(), missing)
+  }
+
   /** The icons jar of the JetBrains Client libraries the tests run against. */
   private fun iconJar(): IconJar {
     val clientLib =

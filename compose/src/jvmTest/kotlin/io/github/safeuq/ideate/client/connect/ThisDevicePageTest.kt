@@ -72,13 +72,35 @@ class ThisDevicePageTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/633
+   *
+   * A project whose folder can't be read keeps its row, without a message, and the next refreshes
+   * don't try it again.
+   */
+  @Test
+  fun anUnreadableFolderIsAskedOnce() {
+    val asked = AtomicInteger()
+    withController({ asked.incrementAndGet().let { null } }) { controller ->
+      repeat(3) {
+        controller.refresh()
+        waitUntil { asked.get() > 0 }
+        Thread.sleep(100) // the refresh ends in the background
+      }
+      assertEquals(1, asked.get())
+      assertEquals(listOf(recent), controller.state.local?.projects)
+      assertEquals(emptyMap(), controller.state.localDetails)
+      assertEquals(null, controller.state.message)
+    }
+  }
+
   private fun waitUntil(condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + 5_000
     while (!condition() && System.currentTimeMillis() < deadline) Thread.sleep(20)
   }
 
   private fun withController(
-    projectDetails: (String) -> ProjectDetails,
+    projectDetails: (String) -> ProjectDetails?,
     check: (SshController) -> Unit,
   ) {
     Dispatchers.setMain(UnconfinedTestDispatcher())
