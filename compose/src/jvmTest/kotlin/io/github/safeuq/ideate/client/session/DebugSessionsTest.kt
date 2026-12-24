@@ -80,6 +80,9 @@ class DebugSessionsTest {
       mapOf("events" to managerEvents.receiveAsFlow(), "muted" to muted.receiveAsFlow()) + flows,
     )
 
+  /** The place `runToPosition` was last asked for. */
+  private var ranTo: Any? = null
+
   private fun api(
     name: String,
     descriptor: RemoteApiDescriptor<DebuggerJsonApi>,
@@ -87,6 +90,7 @@ class DebugSessionsTest {
   ) =
     fake(descriptor) { method, args ->
       calls += "$name.$method ${args.last()}"
+      if (method == "runToPosition") ranTo = args[1]
       answer(method)
     }
 
@@ -211,7 +215,7 @@ class DebugSessionsTest {
 
   private fun state(paused: Boolean = false, stopped: Boolean = false) =
     """{"isPaused":$paused,"isStopped":$stopped,"isPauseActionSupported":true,
-      "isStepOverActionAllowed":true,"isStepOutActionAllowed":true}"""
+      "isStepOverActionAllowed":true,"isStepOutActionAllowed":true,"isRunToCursorActionAllowed":true}"""
 
   private fun session(id: Int, name: String = "Main", state: String = state()): String {
     sessionEvents[id] = Channel(Channel.UNLIMITED)
@@ -420,6 +424,17 @@ class DebugSessionsTest {
     assertFalse(debug.state.value.running)
     debug.rerun(tab().id)
     assertTrue(restart.tryReceive().isSuccess)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/747 (`runToPosition`) */
+  @Test
+  fun runToCursorTellsThePlaceAndWhetherBreakpointsCount() {
+    follow()
+    start(9)
+    val place = DebugPosition(JsonPrimitive("file"), 4, 78)
+    debug.runToPosition(tab().id, place, ignoreBreakpoints = true)
+    assertEquals("session.runToPosition true", calls.last())
+    assertEquals(sourcePositionJson(place), ranTo)
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/678 (`stepOver(ignoreBreakpoints)`) */

@@ -595,6 +595,8 @@ data class SessionState(
   val embeddedEditors: Map<String, EditorFile> = emptyMap(),
   /** The Debug window's Evaluate field, by its key in [embeddedEditors]; null until it is there. */
   val evaluateEditor: String? = null,
+  /** The [evaluateEditor] that takes the focus when it shows: Evaluate Expression… opened it. */
+  val evaluateFocus: String? = null,
   /** The same for the editor in a watch's row ([DebugVariables.editing]). */
   val watchEditor: String? = null,
   /** The field for an inline watch in its line; its editor is [watchEditor]. */

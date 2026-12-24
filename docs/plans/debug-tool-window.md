@@ -820,3 +820,23 @@ until the next pause. IntelliJ keeps both as marks in the text, so nothing is se
 A deleted line takes its band and values away; Undo of that doesn't bring them back, the next pause does.
 Checked in the running app on the desktop: Enter above, then Undo. By test only: the deleted line and Enter in the line.
 Left out: values of a second program that is paused in the same file, while its tab isn't the selected one.
+
+## Addendum 2026-12-24 21:46 IST: the debugger's items in the editor's menu (`#747`)
+
+- **Why they were missing:** the backend never sends them, and Ideate dropped nothing. `RunToCursorAction`,
+  `ForceRunToCursorAction` and `EvaluateInConsoleAction` are `SplitDebuggerAction`s, whose behaviour is
+  `ActionRemoteBehavior.FrontendOnly`: JetBrains Client adds the rows of `EditorPopupMenuDebug` itself. Their keys
+  (on macOS ⌥F8, ⌥F9 and ⌥⌘F9) did nothing for the same reason. Both now go through `ClientSession.debugAction`.
+- **Run to Cursor** is `XDebugSessionApi.runToPosition(sessionId, sourcePositionDto, ignoreBreakpoints)`; Force Run to
+  Cursor is the same with `true`. Example with a breakpoint on line 11 of a loop and the caret on line 10: Force goes to
+  line 10 of the next round, past the breakpoint.
+- **Not there or grey:** in a context menu IntelliJ leaves out a debugger's action that can't run
+  (`XDebuggerActionBase.myHideDisabledInPopup`), so the rows are missing without a paused program. Run to Cursor also
+  needs `isRunToCursorActionAllowed` of the session's state.
+- **Evaluate Expression…** uses the Evaluate field: D77 in `docs/deviations.md`. The dialog is issue 755.
+- **Evaluate in Console is left out.** IntelliJ shows it only when the program's console takes code
+  (`XEvaluateInConsoleFromEditorActionHandler.getConsoleExecuteAction`, e.g. a Python console). Ideate has no such console.
+- **A click on a line number** doesn't run to the cursor in IntelliJ's new UI
+  (`GutterUiRunToCursorEditorListener.isEnabled`). A button at the line under the mouse does it instead: issue 756.
+- Checked in the running app on the desktop: the menu, the three keys, the closed window, the Console view, the list of
+  recent expressions. Not by touch.

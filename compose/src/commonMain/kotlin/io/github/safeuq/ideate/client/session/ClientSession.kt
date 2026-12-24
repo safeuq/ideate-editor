@@ -1184,6 +1184,38 @@ class ClientSession(
     return JsonObject(latest + ("expression" to JsonPrimitive(text)))
   }
 
+  /**
+   * Evaluate Expression… (docs/deviations.md D77): the Debug window's Evaluate field with the
+   * selected text, else the expression at the caret, all of it selected. Nothing runs before Enter.
+   */
+  private fun evaluateFromEditor(id: String) = onRd {
+    val current = mutableState.value
+    val file = current.editors.firstOrNull { it.path == current.selectedEditor }
+    if (focusedEmbedded != null || file == null) showInEvaluateField(id, null)
+    else expressionIn(file, id) { showInEvaluateField(id, it) }
+  }
+
+  /** A null [text] leaves what the field has. The text it had is among the recent expressions. */
+  private fun showInEvaluateField(id: String, text: String?) {
+    keepEvaluatedText()
+    if (text != null) {
+      evaluatedTexts[id]?.let { before ->
+        val textBefore = before.getValue("expression").jsonPrimitive.content
+        if (textBefore.isNotBlank() && textBefore != text)
+          saveRecentExpression(EVALUATE_HISTORY, textBefore, before)
+      }
+      evaluatedTexts[id] = expressionJson(text)
+    }
+    evaluateFocusWanted = true
+    debugSessions?.show(id, DebugView.THREADS)
+    showToolWindow(DEBUG_WINDOW)
+    // A field that isn't shown yet opens with the window.
+    if (evaluatedAt?.first == id) openEvaluateEditor()
+  }
+
+  /** The next Evaluate field takes the focus; rd thread only. */
+  private var evaluateFocusWanted = false
+
   private fun openEvaluateEditor() {
     val at = evaluatedAt ?: return
     val (id, position) = at
@@ -1191,7 +1223,13 @@ class ClientSession(
       if (evaluatedAt !== at) closeExpressionEditor(shown)
       else {
         mutableState.value.evaluateEditor?.let(::closeExpressionEditor)
-        mutableState.update { it.copy(evaluateEditor = shown) }
+        val focus = evaluateFocusWanted
+        evaluateFocusWanted = false
+        mutableState.update {
+          it.copy(evaluateEditor = shown, evaluateFocus = shown.takeIf { focus })
+        }
+        // Queued: the editor gets its edit session right after this.
+        if (focus) onRd { selectAllOnceShown(shown) }
       }
     }
   }
@@ -1306,15 +1344,39 @@ class ClientSession(
       else if (inline) debugSessions?.addInlineWatch(id, RecentExpression(text!!), place)
       else text?.let { debugSessions?.addWatch(id, RecentExpression(it)) }
     }
+    expressionIn(file, id, ::add)
+  }
+
+  /**
+   * The selected text of [file], else the expression at its caret, for session [id]
+   * (`XAddToWatchesFromEditorActionHandler.getTextToEvaluate`); null for none.
+   */
+  private fun expressionIn(file: EditorFile, id: String, onAnswer: (String?) -> Unit) {
     if (file.selectionStart != file.selectionEnd)
-      return@onRd add(file.text.substring(file.selectionStart, file.selectionEnd).ifBlank { null })
-    val protocol = luxProtocol ?: return@onRd
+      return onAnswer(
+        file.text.substring(file.selectionStart, file.selectionEnd).ifBlank { null },
+      )
+    val protocol = luxProtocol ?: return
     val documentId =
-      editSessions.keys.firstOrNull { pathOf(it) == path }
-        ?: return@onRd log("No edit session of $path; no watch added")
+      editSessions.keys.firstOrNull { pathOf(it) == file.path }
+        ?: return log("No edit session of ${file.path}; no expression at the caret")
     debugSessions?.expressionAt(id, documentIdJson(protocol, documentId), file.text, file.caret) {
-      onRd { add(it) }
+      onRd { onAnswer(it) }
     }
+  }
+
+  /** `XDebuggerRunToCursorActionHandler`: Run to Cursor in the selected editor. */
+  private fun runToCursor(id: String, ignoreBreakpoints: Boolean) = onRd {
+    val current = mutableState.value
+    val file = current.editors.firstOrNull { it.path == current.selectedEditor }
+    // The caret of a field or a console is in no file of the program.
+    if (file == null || focusedEmbedded != null) return@onRd
+    val fileId =
+      compositeIds[file.path]?.fileId as? RdFileIdNew
+        ?: return@onRd log("No file id of the selected editor; no Run to Cursor")
+    val line = file.text.substring(0, file.caret).count { it == '\n' }
+    val position = DebugPosition(virtualFileIdJson(fileId), line, file.caret)
+    debugSessions?.runToPosition(id, position, ignoreBreakpoints)
   }
 
   /**
@@ -1434,8 +1496,8 @@ class ClientSession(
   fun fullDebugValue(value: FullValue) = debugSessions?.fullText(value) ?: emptyFlow()
 
   /**
-   * A debugger action's shortcut, e.g. F8 for `StepOver`: true when the selected session is paused
-   * and took it.
+   * A debugger action by its shortcut, e.g. F8 for `StepOver`, or from the editor's menu: true when
+   * the selected session is paused and took it.
    */
   fun debugAction(actionId: String): Boolean {
     val current = mutableState.value.takeIf { !it.disconnected } ?: return false
@@ -1446,6 +1508,10 @@ class ClientSession(
       "StepOver" -> if (tab.canStepOver) debugStepOver(tab.id)
       "ForceStepOver" -> debugSessions?.stepOver(tab.id, ignoreBreakpoints = true)
       "StepOut" -> if (tab.canStepOut) debugStepOut(tab.id)
+      RUN_TO_CURSOR,
+      FORCE_RUN_TO_CURSOR ->
+        if (tab.canRunToCursor) runToCursor(tab.id, actionId == FORCE_RUN_TO_CURSOR)
+      EVALUATE_EXPRESSION -> evaluateFromEditor(tab.id)
       else -> return false
     }
     return true
@@ -9498,6 +9564,10 @@ internal fun projectAfterShownClosed(
 ): String? = if (sessionAlive) openPaths.firstOrNull { it != closedPath } else null
 
 /** The Evaluate field's history (`XWatchesViewImpl`). */
+internal const val RUN_TO_CURSOR = "RunToCursor"
+internal const val FORCE_RUN_TO_CURSOR = "ForceRunToCursor"
+internal const val EVALUATE_EXPRESSION = "EvaluateExpression"
+
 private const val EVALUATE_HISTORY = "evaluateExpression"
 
 /** The history of the field in a watch's row (`WatchInplaceEditor`). */

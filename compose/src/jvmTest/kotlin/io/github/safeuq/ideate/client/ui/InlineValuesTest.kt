@@ -589,24 +589,31 @@ class InlineValuesTest {
   }
 
   /**
-   * The editor's menu had no watches while a program is paused; they stand above the run items.
+   * The editor's menu had none of the debugger's items while a program is paused; they stand above
+   * the run items. Run to Cursor is left out where it can't run.
    *
-   * Bug: https://github.com/safeuq/ideate-editor/issues/582
+   * Bug: https://github.com/safeuq/ideate-editor/issues/582 Bug:
+   * https://github.com/safeuq/ideate-editor/issues/747
    */
   @Test
   fun theEditorsMenuAddsWatches() {
     val asked = mutableListOf<Boolean>()
-    fun labels(vararg ids: String) =
+    val run = mutableListOf<String>()
+    fun labels(vararg ids: String, canRunToCursor: Boolean = true) =
       ids
         .map { MenuItem(it, id = it) }
-        .withWatchItems { asked += it }
+        .withDebugItems(canRunToCursor, { run += it }) { asked += it }
         .onEach { if (it is MenuItem && it.id == null) it.onClick() }
         .filterIsInstance<MenuItem>()
         .map { it.label }
-    val added = listOf("Add to Watches", "Add Inline Watch")
+    val cursor = listOf("Run to Cursor", "Force Run to Cursor")
+    val watches = listOf("Add to Watches", "Add Inline Watch")
+    val added = listOf("Evaluate Expression…") + cursor + watches
     assertEquals(listOf("Generate") + added + "RunClass", labels("Generate", "RunClass"))
     assertEquals(listOf(false, true), asked)
+    assertEquals(listOf("EvaluateExpression", "RunToCursor", "ForceRunToCursor"), run)
     assertEquals(listOf("Find") + added, labels("Find"))
+    assertEquals(listOf("Find") + (added - cursor), labels("Find", canRunToCursor = false))
   }
 
   /**

@@ -117,6 +117,7 @@ data class DebugTab(
   val canPause: Boolean = true,
   val canStepOver: Boolean = true,
   val canStepOut: Boolean = true,
+  val canRunToCursor: Boolean = true,
   /** The run configuration's icon. */
   val iconPath: String? = null,
   /** Null for a session that can't be run again. */
@@ -1363,6 +1364,16 @@ internal class DebugSessions(
   fun stepOver(id: String, ignoreBreakpoints: Boolean = false) =
     onSession(id) { apis.session.call("stepOver", it.sessionId, ignoreBreakpoints) }
 
+  fun runToPosition(id: String, position: DebugPosition, ignoreBreakpoints: Boolean) =
+    onSession(id) {
+      apis.session.call(
+        "runToPosition",
+        it.sessionId,
+        sourcePositionJson(position),
+        ignoreBreakpoints,
+      )
+    }
+
   fun stepInto(id: String) = onSession(id) { apis.session.call("stepInto", it.sessionId) }
 
   fun stepOut(id: String) = onSession(id) { apis.session.call("stepOut", it.sessionId) }
@@ -1495,6 +1506,7 @@ private fun DebugTab.with(sessionState: JsonObject): DebugTab {
     view = if (stopped && !wasStopped) DebugView.CONSOLE else view,
     canStepOver = flag("isStepOverActionAllowed"),
     canStepOut = flag("isStepOutActionAllowed"),
+    canRunToCursor = flag("isRunToCursorActionAllowed"),
     canPause = flag("isPauseActionSupported"),
     stopping = stopping && !stopped,
   )

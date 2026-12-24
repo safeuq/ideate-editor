@@ -36,11 +36,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DebugTab
+import io.github.safeuq.ideate.client.session.EVALUATE_EXPRESSION
 import io.github.safeuq.ideate.client.session.EditorKey
+import io.github.safeuq.ideate.client.session.FORCE_RUN_TO_CURSOR
 import io.github.safeuq.ideate.client.session.InlineWatchField
 import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.RUN_TO_CURSOR
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
@@ -290,7 +294,9 @@ internal fun EvaluateField(
     var focused by remember { mutableStateOf(false) }
     // A step brings a new document: the keys stay with the field.
     val focusedBefore = remember(key) { focused }
-    LaunchedEffect(key) { if (focusedBefore) focus.requestFocus() }
+    LaunchedEffect(key) {
+      if (focusedBefore || state.evaluateFocus == key) focus.requestFocus()
+    }
     var recent by remember { mutableStateOf<PopupList?>(null) }
     // XDebuggerEvaluationDialog.getAddWatchKeystroke.
     val addsWatch = Modifier.onPreviewKeyEvent {
@@ -339,18 +345,39 @@ internal fun EvaluateField(
 }
 
 /**
- * The editor's menu with Add to Watches and Add Inline Watch, which the backend leaves out:
- * `EditorPopupMenuDebug` is the client's, and stands before the run items.
+ * The editor's menu with the debugger's items, which the backend leaves out: `EditorPopupMenuDebug`
+ * is the client's, and stands before the run items. [run] gets an action's id. An action that can't
+ * run isn't in a context menu (`XDebuggerActionBase.myHideDisabledInPopup`).
  */
-internal fun List<MenuEntry>.withWatchItems(onAdd: (inline: Boolean) -> Unit): List<MenuEntry> {
+internal fun List<MenuEntry>.withDebugItems(
+  canRunToCursor: Boolean,
+  run: (actionId: String) -> Unit,
+  onAdd: (inline: Boolean) -> Unit,
+): List<MenuEntry> {
+  fun action(id: String, label: String, icon: String) =
+    MenuItem(label, ActionMenus.shortcutText(id), iconPath = "expui/run/$icon.svg") { run(id) }
   val above = indexOfLast {
     val id = (it as? MenuItem)?.id ?: (it as? SubMenu)?.id
     id in setOf("RenameElement", "RefactoringMenu", "Generate")
   }
   val at = if (above < 0) size else above + 1
   val items =
-    listOf(
+    listOfNotNull(
       MenuSeparator,
+      action(
+        EVALUATE_EXPRESSION,
+        IdeateBundle.message("debug.evaluate.expression"),
+        "evaluateExpression",
+      ),
+      action(RUN_TO_CURSOR, IdeateBundle.message("debug.run.to.cursor"), "runToCursor").takeIf {
+        canRunToCursor
+      },
+      action(
+          FORCE_RUN_TO_CURSOR,
+          IdeateBundle.message("debug.run.to.cursor.force"),
+          "forceRunToCursor",
+        )
+        .takeIf { canRunToCursor },
       MenuItem(IdeateBundle.message("debug.watch.add")) { onAdd(false) },
       MenuItem(
         IdeateBundle.message("debug.inline.watch.add"),
