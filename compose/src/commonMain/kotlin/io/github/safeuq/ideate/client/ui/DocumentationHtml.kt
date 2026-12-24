@@ -291,7 +291,10 @@ private class DocumentationReader(
             .map { cell ->
               if ("section" in cell.classes)
                 listOfNotNull(textOf(withoutParagraphs(cell), TextKind.SECTION_TITLE))
-              else blocksOf(cell).map(::inCell)
+              else
+                blocksOf(cell).map { block ->
+                  inCell(block).let { if (cell.tag == "th") inBold(it) else it }
+                }
             }
         }
     return DocBlock.Table(rows, isSections).takeIf { rows.isNotEmpty() }
@@ -300,6 +303,11 @@ private class DocumentationReader(
   /** `td p { padding-top: 0; padding-bottom: 0; }`: the cell has the space. */
   private fun inCell(block: DocBlock): DocBlock =
     if (block is DocBlock.Text && block.kind == TextKind.PARAGRAPH) block.copy(kind = TextKind.BARE)
+    else block
+
+  private fun inBold(block: DocBlock): DocBlock =
+    if (block is DocBlock.Text)
+      block.copy(runs = block.runs.map { it.copy(look = it.look.copy(isBold = true)) })
     else block
 
   private fun withoutParagraphs(node: Node): List<Any> =

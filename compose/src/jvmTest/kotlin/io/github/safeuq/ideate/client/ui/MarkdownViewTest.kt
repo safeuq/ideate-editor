@@ -1,7 +1,9 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,6 +25,7 @@ import io.github.safeuq.ideate.client.session.PictureFile
 import io.github.safeuq.ideate.client.session.TextStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** What a Markdown preview shows, loads and opens. */
 @OptIn(ExperimentalTestApi::class)
@@ -132,6 +135,35 @@ class MarkdownViewTest {
   }
 
   private fun loaded(size: Int) = PictureFile.Loaded(ByteArray(size))
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * A table has `default.css`'s cells: 13 beside a text, and 1 for the line between two.
+   */
+  @Test
+  fun aTableHasRoomForItsLines() = runComposeUiTest {
+    show("| a | b |\n|---|---|\n| c | d |\n")
+    val first = shownText("a").getUnclippedBoundsInRoot()
+    val second = shownText("b").getUnclippedBoundsInRoot()
+    val below = shownText("c").getUnclippedBoundsInRoot()
+    val widest = maxOf(first.width, below.width)
+    assertEquals(27f, (second.left - first.left - widest).value, 0.6f)
+    assertEquals(13f, (below.top - first.bottom).value, 0.6f)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
+   * The lines stand out 3:1 from the background, also when the theme's separator hardly does.
+   */
+  @Test
+  fun theLinesHaveContrast() {
+    val background = Color(0xFF191A1C)
+    val line = withContrast(Color(0xFF393B40), background)
+    assertTrue((line.luminance() + 0.05f) / (background.luminance() + 0.05f) >= 3f)
+    assertEquals(Color.Black, withContrast(Color.Black, Color.White))
+  }
 
   private companion object {
     val SCHEME =

@@ -323,16 +323,9 @@ internal data class DocumentationText(
   val block: Color,
   val blockBorder: Color,
   val openLink: (String) -> Unit,
-  val underlinesLinks: Boolean = false,
   /** In place of the page's own. */
   val styles: Map<TextKind, TextStyle> = emptyMap(),
 ) {
-  fun inColor(color: Color) =
-    copy(
-      label = label.copy(color = color),
-      styles = styles.mapValues { it.value.copy(color = color) },
-    )
-
   fun style(kind: TextKind): TextStyle =
     styles[kind]
       ?: when (kind) {
@@ -476,9 +469,12 @@ internal fun TableView(
   table: DocBlock.Table,
   look: DocumentationText,
   side: Dp,
+  grid: Color? = null,
   cell: @Composable (List<DocBlock>) -> Unit = { Blocks(it, look, side = 0.dp) },
 ) {
   val columns = table.rows.maxOf { it.size }
+  // Where the grid's lines are, from the last layout: across, then down.
+  var lines by remember { mutableStateOf(emptyList<Int>() to emptyList<Int>()) }
   Layout(
     {
       for (row in table.rows) {
@@ -487,10 +483,23 @@ internal fun TableView(
         }
       }
     },
-    Modifier.padding(horizontal = side).padding(top = 2.dp, bottom = 3.dp),
+    if (grid == null) Modifier.padding(horizontal = side).padding(top = 2.dp, bottom = 3.dp)
+    else
+      Modifier.padding(horizontal = side).drawBehind {
+        val (across, down) = lines
+        if (across.isEmpty()) return@drawBehind
+        val line = 1.dp.roundToPx().toFloat()
+        for (y in across) drawRect(grid, Offset(0f, y.toFloat()), Size(down.last() + line, line))
+        for (x in down) drawRect(grid, Offset(x.toFloat(), 0f), Size(line, across.last() + line))
+      },
   ) { cells, constraints ->
-    val gap = (if (table.isSections) 5.dp else 8.dp).roundToPx()
-    val room = (constraints.maxWidth - gap * (columns - 1)).coerceAtLeast(columns)
+    // `th, td { padding: 6px 13px; border: 1px solid }`, neighbours sharing a line.
+    val line = if (grid == null) 0 else 1.dp.roundToPx()
+    val padding = if (grid == null) 0 else 13.dp.roundToPx()
+    val gap =
+      if (grid != null) line + 2 * padding else (if (table.isSections) 5.dp else 8.dp).roundToPx()
+    val edge = if (grid == null) 0 else gap + line
+    val room = (constraints.maxWidth - gap * (columns - 1) - edge).coerceAtLeast(columns)
     val wanted =
       (0 until columns).map { column ->
         cells.indices
@@ -509,13 +518,15 @@ internal fun TableView(
       cell.measure(Constraints(maxWidth = widths[index % columns]))
     }
     val rows = placeables.chunked(columns)
-    val top = 6.dp.roundToPx()
-    val bottom = 4.dp.roundToPx()
+    val top = 6.dp.roundToPx() + line
+    val bottom = (if (grid == null) 4.dp else 6.dp).roundToPx()
     val heights = rows.map { row -> row.maxOf { it.height } + top + bottom }
-    layout(constraints.maxWidth, heights.sum()) {
+    if (grid != null)
+      lines = heights.runningFold(0, Int::plus) to widths.map { it + gap }.runningFold(0, Int::plus)
+    layout(constraints.maxWidth, heights.sum() + line) {
       var y = 0
       rows.forEachIndexed { index, row ->
-        var x = 0
+        var x = line + padding
         row.forEachIndexed { column, cell ->
           cell.place(x, y + top)
           x += widths[column] + gap
@@ -637,7 +648,7 @@ private fun spanStyle(run: DocLook, look: DocumentationText, isSmaller: Boolean)
       TextDecoration.combine(
         listOfNotNull(
           TextDecoration.Underline.takeIf {
-            run.isUnderlined || (look.underlinesLinks && run.link != null)
+            run.isUnderlined
           },
           TextDecoration.LineThrough.takeIf { run.isStruck },
         ),

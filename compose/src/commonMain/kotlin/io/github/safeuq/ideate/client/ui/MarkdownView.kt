@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -27,9 +28,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -40,6 +43,7 @@ import io.github.safeuq.ideate.client.session.PictureFile
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.editorFont
+import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -53,8 +57,8 @@ internal class PreviewFiles(
 )
 
 /**
- * The preview of the Markdown [text] of [file]: `MarkdownComposePanel` with the sizes of
- * `JcefLikeMarkdownStyling`, painted by Quick Documentation's texts and tables.
+ * The preview of the Markdown [text] of [file]: `MarkdownComposePanel` with the sizes of the
+ * browser's `default.css`, painted by Quick Documentation's texts and tables.
  *
  * shortcut: a link to a heading ("#usage") does nothing; scroll there with push 4 of 739.
  */
@@ -83,7 +87,8 @@ internal fun MarkdownView(
       Column(
         Modifier.fillMaxWidth()
           .verticalScroll(rememberScrollState())
-          .padding(horizontal = (look.fontSize * 2).dp, vertical = BLOCK_SPACE),
+          .padding(horizontal = (look.fontSize * 2).dp)
+          .padding(bottom = BLOCK_SPACE),
       ) {
         MarkdownBlocks(blocks, look, files)
       }
@@ -112,6 +117,8 @@ private fun markdownText(scheme: EditorScheme, openLink: (String) -> Unit): Mark
       color = Color(scheme.foreground),
       fontSize = size.sp,
       lineHeight = (size * 1.6f).sp,
+      lineHeightStyle =
+        LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     )
   fun heading(scale: Float, line: Float, color: Color = text.color) =
     text.copy(
@@ -130,7 +137,6 @@ private fun markdownText(scheme: EditorScheme, openLink: (String) -> Unit): Mark
       page.copy(
         label = text,
         inlineCode = code,
-        underlinesLinks = true,
         styles =
           mapOf(
             TextKind.PARAGRAPH to text,
@@ -144,7 +150,7 @@ private fun markdownText(scheme: EditorScheme, openLink: (String) -> Unit): Mark
           ),
       ),
     codeBackground = code,
-    rule = Islands.color("Group.separatorColor"),
+    rule = withContrast(Islands.color("Group.separatorColor"), background),
   )
 }
 
@@ -157,32 +163,27 @@ private fun MarkdownBlocks(
   depth: Int = 0,
 ) {
   blocks.forEachIndexed { index, block ->
-    val space = if (index == 0) 0.dp else spaceAbove(blocks[index - 1], block, look.fontSize)
+    val space = spaceAbove(blocks.getOrNull(index - 1), block, look.fontSize)
     Box(Modifier.padding(top = space)) { MarkdownBlock(block, look, files, depth) }
   }
 }
 
-/** The space between blocks and, on top of it, a heading's own. */
-private fun spaceAbove(before: DocBlock, block: DocBlock, fontSize: Float): Dp =
-  when (block) {
-    is DocBlock.Item -> if (before is DocBlock.Item && !before.isLoose()) 4.dp else BLOCK_SPACE
-    is DocBlock.Text ->
-      BLOCK_SPACE +
-        when (block.kind) {
-          TextKind.HEADING_1 -> fontSize * 2.2f * 1.6f
-          TextKind.HEADING_2 -> fontSize * 1.8f * 1.6f
-          TextKind.HEADING_3 -> fontSize * 1.3f * 1.6f
-          TextKind.HEADING_4,
-          TextKind.HEADING_5,
-          TextKind.HEADING_6 -> fontSize
-          else -> 0f
-        }.dp
+/**
+ * The margins of `default.css`, where the larger of two meeting ones counts; [before] is null at
+ * the start.
+ */
+private fun spaceAbove(before: DocBlock?, block: DocBlock, fontSize: Float): Dp =
+  when {
+    block is DocBlock.Item && before is DocBlock.Item -> 0.dp
+    block is DocBlock.Text && block.kind == TextKind.BARE && before == null -> 0.dp
+    block is DocBlock.Text -> {
+      val em = fontSize * (HEADING_SCALES[block.kind] ?: 0f)
+      // `padding-top: 0.6em` of the three large headings.
+      val padding = if (block.kind in LARGE_HEADINGS) em * 0.6f else 0f
+      maxOf(BLOCK_SPACE, em.dp) + padding.dp
+    }
     else -> BLOCK_SPACE
   }
-
-/** Empty lines between a list's rows make a paragraph of each. */
-private fun DocBlock.Item.isLoose() =
-  (blocks.firstOrNull() as? DocBlock.Text)?.kind == TextKind.PARAGRAPH
 
 @Composable
 private fun MarkdownBlock(
@@ -194,9 +195,11 @@ private fun MarkdownBlock(
   when (block) {
     is DocBlock.Text -> TextView(block, look.texts, Modifier)
     is DocBlock.Code ->
+      // shortcut: one colour; IntelliJ colours a fence by its language, which the client would have
+      // to lex.
       Box(
         Modifier.fillMaxWidth()
-          .background(look.codeBackground)
+          .background(look.codeBackground, RoundedCornerShape(3.dp))
           .horizontalScroll(rememberScrollState())
           .padding(16.dp),
       ) {
@@ -205,46 +208,52 @@ private fun MarkdownBlock(
           style =
             look.texts.label.copy(
               fontFamily = look.texts.code.fontFamily,
-              fontSize = (look.fontSize * 0.9f).sp,
+              fontSize = (look.fontSize * 0.85f).sp,
+              lineHeight = (look.fontSize * 0.85f * 1.45f).sp,
             ),
           softWrap = false,
         )
       }
-    is DocBlock.Rule -> Box(Modifier.fillMaxWidth().height(2.dp).background(look.rule))
+    is DocBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(look.rule))
     is DocBlock.Item ->
       Row(Modifier.padding(start = 6.dp)) {
         val marker = if (block.marker == "•") BULLETS[depth.coerceAtMost(2)] else block.marker
         BasicText(
           marker,
-          Modifier.widthIn(min = 16.dp),
+          Modifier.widthIn(min = (look.fontSize * 2 - 10).dp),
           style = look.texts.label.copy(textAlign = TextAlign.End),
           softWrap = false,
         )
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
           block.blocks.forEachIndexed { index, inner ->
-            // A list in a row belongs to its text.
+            // `li > p` and a list in a row have no margins.
             val space =
-              when {
-                index == 0 -> 0.dp
-                inner is DocBlock.Item && !block.isLoose() -> 4.dp
-                else -> spaceAbove(block.blocks[index - 1], inner, look.fontSize)
-              }
+              if (index == 0 || inner is DocBlock.Item || inner is DocBlock.Text) 0.dp
+              else BLOCK_SPACE
             Box(Modifier.padding(top = space)) { MarkdownBlock(inner, look, files, depth + 1) }
           }
         }
       }
     is DocBlock.Quote -> {
       val line = look.texts.link.copy(alpha = 0.4f)
-      val inner = remember(look) { look.copy(texts = look.texts.inColor(QUOTE_TEXT)) }
       Column(
-        Modifier.drawBehind { drawRect(line, size = Size(2.dp.toPx(), size.height)) }
-          .padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth()
+          .background(look.codeBackground, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+          .drawBehind { drawRect(line, size = Size(2.dp.toPx(), size.height)) }
+          .padding(start = 18.dp, top = 10.dp, end = 10.dp, bottom = 10.dp),
       ) {
-        MarkdownBlocks(block.blocks, inner, files, depth)
+        block.blocks.forEachIndexed { index, inner ->
+          val space =
+            if (index == 0) 0.dp else spaceAbove(block.blocks[index - 1], inner, look.fontSize)
+          Box(Modifier.padding(top = space)) { MarkdownBlock(inner, look, files, depth) }
+        }
       }
     }
     is DocBlock.Table ->
-      TableView(block, look.texts, side = 0.dp) { MarkdownBlocks(it, look, files, depth) }
+      // shortcut: every cell is at its left; read `align` when `:---:` matters.
+      TableView(block, look.texts, side = 0.dp, grid = look.rule) {
+        MarkdownBlocks(it, look, files, depth)
+      }
     is DocBlock.Picture -> MarkdownPicture(block, look, files)
   }
 }
@@ -280,4 +289,36 @@ private fun MarkdownPicture(block: DocBlock.Picture, look: MarkdownText, files: 
 
 private val BLOCK_SPACE = 16.dp
 private val BULLETS = listOf("•", "◦", "▪")
-private val QUOTE_TEXT = Color(0xFF656D76)
+private val HEADING_SCALES =
+  mapOf(
+    TextKind.HEADING_1 to 2.2f,
+    TextKind.HEADING_2 to 1.8f,
+    TextKind.HEADING_3 to 1.3f,
+    TextKind.HEADING_4 to 1f,
+    TextKind.HEADING_5 to 1f,
+    TextKind.HEADING_6 to 1f,
+  )
+private val LARGE_HEADINGS = setOf(TextKind.HEADING_1, TextKind.HEADING_2, TextKind.HEADING_3)
+
+/**
+ * `PreviewStyleScheme.ensureContrast`: [color] in steps of 1.1 away from [background], up to 3:1.
+ */
+internal fun withContrast(color: Color, background: Color): Color {
+  val ground = background.luminance()
+  val isLighter = color.luminance() >= ground
+  fun isEnough(it: Color): Boolean {
+    val own = it.luminance()
+    return (maxOf(own, ground) + 0.05f) / (minOf(own, ground) + 0.05f) >= 3f
+  }
+  // 1.1 to the 30th is 17: black or white is reached long before.
+  return (0..30)
+    .asSequence()
+    .map { step ->
+      val factor = if (isLighter) 1.1f.pow(step) else 1.1f.pow(-step)
+      // `ColorUtil.hackBrightness`: the brightness of HSB alone, at most 1.
+      val largest = maxOf(color.red, color.green, color.blue)
+      val scale = if (largest == 0f) 1f else minOf(factor, 1f / largest)
+      Color(color.red * scale, color.green * scale, color.blue * scale)
+    }
+    .let { steps -> steps.firstOrNull(::isEnough) ?: steps.last() }
+}

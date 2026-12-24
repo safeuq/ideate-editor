@@ -77,7 +77,7 @@ Measured 2026-12-24 22:39 IST in JetBrains Client with the inspector, window 140
 | Order | Editor, Editor and Preview, Preview, separator, ⋮ |
 | Split | in the middle: 429 text, 1 line, 428 preview |
 | Preview's side padding (from the picture) | about 27 |
-| Heading 1, table cell, code box | sizes of `JcefLikeMarkdownStyling`; compare with the picture when built |
+| Heading 1, table cell, code box | sizes of the browser's `default.css`, as in the client's picture: heading 2.2 × the editor's font with 1 em above and 0.6 em inside, cells 6 and 13 around their text with lines of 1, code 0.85 × with 16 around it and corners of 3. Built and compared at 2x: at most 3 pixels off |
 | SVG and PNG: bar above the picture (from the picture) | about 35 high, buttons every 26: chessboard, grid, separator, zoom in, zoom out, 1:1, fit; the size and kind at the right (`64x64 SVG 117 B`) |
 
 Two things differ by file: the Markdown switch is in the tab row, while the SVG's is one button with a list in the bar above
