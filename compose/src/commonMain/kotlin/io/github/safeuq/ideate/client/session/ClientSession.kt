@@ -1011,16 +1011,8 @@ class ClientSession(
         offset to offset
       }
     }
-    documentPaths[fileId.backendId]?.let {
-      return show(it)
-    }
-    vfs?.findFile?.start(lifetime, RdFindFileParams(fileId, null, false, false))?.result?.advise(
-      lifetime,
-    ) { found ->
-      val properties = found.unwrap()?.properties ?: return@advise
-      if (executionPosition !== position) return@advise
-      vfsUrl(properties.protocol, properties.path)?.let { tabUrls[properties.path] = it }
-      show(properties.path)
+    withFilePath(fileId) { path ->
+      if (path != null && executionPosition === position) show(path)
     }
   }
 
@@ -2435,7 +2427,8 @@ class ClientSession(
   }
 
   /** [row]'s file for the popup's preview, as [filePreview]. */
-  suspend fun findPreview(row: FindInFilesRow): EditorFile? = filePreview(findResultPath(row))
+  suspend fun findPreview(row: FindInFilesRow): EditorFile? =
+    findResultPath(row)?.let { filePreview(it) }
 
   /**
    * The file at [path] for a preview: the open editor's, else its text from the backend, with the
@@ -2670,20 +2663,36 @@ class ClientSession(
     return file?.substringBeforeLast('/')?.ifEmpty { "/" } ?: findProjectPath.orEmpty()
   }
 
-  /**
-   * Opens a Find in Files match with its text selected. `presentablePath` is relative to the
-   * project (`src/Main.java`) for a file inside it, else absolute.
-   *
-   * ponytail: a file outside the project shown as `~/…` doesn't open; use `fileId` once Ideate can
-   * resolve a `VirtualFileId`.
-   */
-  fun openFindResult(row: FindInFilesRow) =
-    openSelected(findResultPath(row), row.navigationOffset, row.length)
+  /** Opens a Find in Files match with its text selected. */
+  fun openFindResult(row: FindInFilesRow) = onRd {
+    withResultPath(row) { path ->
+      if (path != null) openSelected(path, row.navigationOffset, row.length)
+    }
+  }
 
-  /** Where [row]'s file is, as [EditorFile.path]. */
-  internal fun findResultPath(row: FindInFilesRow): String =
-    if (row.presentablePath.startsWith("/")) row.presentablePath
-    else "${checkNotNull(findProjectPath) { "No project path" }}/${row.presentablePath}"
+  /** Where [row]'s file is, as [EditorFile.path]; null when the backend doesn't have it. */
+  private suspend fun findResultPath(row: FindInFilesRow): String? {
+    val path = CompletableDeferred<String?>()
+    onRdOr({ path.complete(null) }) { withResultPath(row, path::complete) }
+    return withTimeoutOrNull(PREVIEW_MS) { path.await() }
+  }
+
+  /**
+   * By the file's id, as JetBrains Client (`FindInFilesResult.fileId.virtualFile()`):
+   * `presentablePath` is only for reading, `src/Main.java` for a file in a folder of the project,
+   * but `~/demo/README.md` for one directly in the project's folder `/home/me/demo`.
+   */
+  private fun withResultPath(row: FindInFilesRow, onPath: (String?) -> Unit) {
+    val fileId = fileIdOf(row.fileId)
+    if (fileId == null) {
+      log("Find in Files: a file id of another kind")
+      return onPath(null)
+    }
+    withFilePath(fileId) { path ->
+      if (path == null) log("Find in Files: the backend doesn't have the match's file")
+      onPath(path)
+    }
+  }
 
   /** Replace in Files' Replace All: the backend replaces every match of [query] itself. */
   fun replaceAllInFiles(query: FindInFilesQuery) {
@@ -2697,7 +2706,7 @@ class ClientSession(
    */
   suspend fun replaceInFile(row: FindInFilesRow, query: FindInFilesQuery): FileReplacement {
     val done = CompletableDeferred<FileReplacement>()
-    val path = findResultPath(row)
+    val path = findResultPath(row) ?: return FileReplacement.NotOpened
     // Made here and not answered in time: it stays, as a typed character does.
     var made: FileReplacement? = null
     fun replaceIn(editor: EditSession, caret: Int) {
@@ -7147,23 +7156,26 @@ class ClientSession(
     }
 
   private fun withRecentPath(file: RecentFile, action: (path: String) -> Unit) = onRd {
-    documentPaths[file.id]?.let {
-      return@onRd action(it)
+    withFilePath(file.fileId) { path ->
+      if (path == null) {
+        log("Backend has no file ${file.name}")
+        recentFiles?.forget(file.fileId)
+      } else action(path)
     }
-    vfs
-      ?.findFile
-      ?.start(lifetime, RdFindFileParams(file.fileId, null, false, false))
-      ?.result
-      ?.advise(lifetime) { found ->
-        val properties = found.unwrap()?.properties
-        if (properties == null) {
-          log("Backend has no file ${file.name}")
-          recentFiles?.forget(file.fileId)
-          return@advise
-        }
-        vfsUrl(properties.protocol, properties.path)?.let { tabUrls[properties.path] = it }
-        action(properties.path)
-      }
+  }
+
+  /** The path of [fileId]'s file to [onPath], null when the backend has none; rd thread only. */
+  private fun withFilePath(fileId: RdFileIdNew, onPath: (String?) -> Unit) {
+    documentPaths[fileId.backendId]?.let {
+      return onPath(it)
+    }
+    vfs?.findFile?.start(lifetime, RdFindFileParams(fileId, null, false, false))?.result?.advise(
+      lifetime,
+    ) { found ->
+      val properties = found.unwrap()?.properties ?: return@advise onPath(null)
+      vfsUrl(properties.protocol, properties.path)?.let { tabUrls[properties.path] = it }
+      onPath(properties.path)
+    }
   }
 
   /** `closeTabOrToolWindow`: Delete on a file closes its tab and takes it out of [kind]'s list. */

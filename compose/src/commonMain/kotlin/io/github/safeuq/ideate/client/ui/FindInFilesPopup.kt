@@ -97,6 +97,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 
 /**
  * IntelliJ's Find in Files popup (`FindPopupPanel`, platform/lang-impl/src/com/intellij/find/impl):
@@ -321,12 +322,15 @@ internal fun FindInFilesPopup(
   val previewFits = previewHeight >= FindLooks.lowestPreview
   val selectedRow = rows.getOrNull(selected)
   var preview by remember { mutableStateOf<EditorFile?>(null) }
+  /** The [FindInFilesRow.fileId] of [preview]. */
+  var previewFileId by remember { mutableStateOf<JsonElement?>(null) }
   var previewUnavailable by remember { mutableStateOf(false) }
   LaunchedEffect(selectedRow, previewFits) {
     previewUnavailable = false
     if (selectedRow == null || !previewFits) preview = null
     else {
       preview = session.findPreview(selectedRow)
+      previewFileId = selectedRow.fileId
       previewUnavailable = preview == null
     }
   }
@@ -476,7 +480,7 @@ internal fun FindInFilesPopup(
       if (previewFits && selectedRow != null) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
         // Until the next file is here, the match isn't marked in the last one's text.
-        val file = preview?.takeIf { it.path == session.findResultPath(selectedRow) }
+        val file = preview?.takeIf { previewFileId == selectedRow.fileId }
         FindInFilesPreview(
           file,
           selectedRow,
