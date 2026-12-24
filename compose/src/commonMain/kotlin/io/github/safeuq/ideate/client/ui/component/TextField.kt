@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,9 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
+import kotlinx.coroutines.delay
+
+private const val OWNER_WAIT_MS = 1000L
 
 /**
  * IntelliJ's text field: `JBTextField` under `DarculaTextFieldUI` and `DarculaTextBorderNew`
@@ -117,10 +121,30 @@ fun TextField(
       ),
     )
   }
-  if (fieldValue.text != value) fieldValue = TextFieldValue(value, TextRange(value.length))
+  // The owner's value can come back a moment late (a session's state): a letter typed meanwhile
+  // must stay, so a text of [sent] isn't one set from outside.
+  val sent = remember { ArrayDeque<String>() }
+  var known by remember { mutableStateOf(value) }
+  fun takeValue() {
+    sent.clear()
+    if (fieldValue.text != value) fieldValue = TextFieldValue(value, TextRange(value.length))
+  }
+  if (value != known) {
+    known = value
+    val at = if (value == fieldValue.text) -1 else sent.indexOf(value)
+    if (at < 0) takeValue() else repeat(at + 1) { sent.removeFirst() }
+  }
+  LaunchedEffect(fieldValue.text, value) {
+    // Still another text after this time: the owner didn't take what was typed.
+    if (fieldValue.text != value) delay(OWNER_WAIT_MS)
+    takeValue()
+  }
   fun edit(edited: TextFieldValue) {
+    val isTyped = edited.text != fieldValue.text
     fieldValue = edited
-    if (edited.text != value) onValueChange(edited.text)
+    if (!isTyped) return
+    sent += edited.text
+    onValueChange(edited.text)
   }
   fun insert(text: String) {
     val selection = fieldValue.selection

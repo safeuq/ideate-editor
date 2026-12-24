@@ -274,3 +274,22 @@ To rule out A, check Classes "Main" again after the fix, 30 s after opening, in 
 - A selected tab under the pointer now gets the hover fill and the underline, as `DarculaTabbedPaneUI.paintTabBackground` fills a hovered tab whether or not it is selected (only a focused tab pane's selected tab gets `focusColor`, which Search Everywhere never has).
 - `open()` holds the same lock as `search()` and `close()`.
 - Row 75 matters for the default theme: the Islands themes are expUI themes with `TabbedPane.tabHeight` 40 (ManyIslandsDark.theme.json:1069), so IntelliJ's Search Everywhere tab row is probably 40 there while Ideate's is 32. Not compared live.
+
+## Addendum (2026-12-25, 03:07 IST): letters lost in a text field (issue 800)
+
+On the tablet `abc:` typed on a hardware keyboard left ":" in Search Everywhere's field. The query goes to the session and
+comes back with its state. The shared `TextField` compared its text with that value each time it was drawn, and took the
+value when they differed. Drawn before the new state was there, it went back to the older text:
+
+| Typed | Owner's value when drawn | Field before the fix | Field now |
+|---|---|---|---|
+| a | "" | "" | "a" |
+| b | "" | "" (the owner was told "b") | "ab" |
+
+Now `TextField` remembers the texts it has given to its owner. One of those coming back is no change from outside. Any
+other text (a cleared field, an entry of the history) is taken at once, with the caret at its end.
+
+If the owner's value still differs one second after the last letter, the field takes the value. That is for an owner that
+refuses what was typed, which can't be told from a late one earlier. No field of Ideate does that today.
+
+Shown by `TextFieldTest`, not yet looked at on the tablet.
