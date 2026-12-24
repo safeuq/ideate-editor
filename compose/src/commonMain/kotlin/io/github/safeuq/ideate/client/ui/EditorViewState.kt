@@ -273,8 +273,7 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
 }
 
 /** The editor's focus, and what takes it or waits for it; kept when another file shows. */
-internal class EditorFocus {
-  val focusRequester = FocusRequester()
+internal class EditorFocus(val focusRequester: FocusRequester) {
   var focused by mutableStateOf(false)
 
   // Focus in a child (the logpoint box's field): its keys are not the editor's.

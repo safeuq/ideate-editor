@@ -103,6 +103,7 @@ internal fun expressionField(
   recentExpressions: () -> List<String>,
   replaceExpression: (key: String, text: String) -> Unit,
   hint: String? = null,
+  fieldName: String? = key,
 ): BreakpointFieldEditor? {
   val document = key?.let(state.embeddedEditors::get) ?: return null
   val scheme = state.scheme ?: return null
@@ -124,6 +125,7 @@ internal fun expressionField(
       modifier,
       hint = hint,
       background = background,
+      fieldName = fieldName ?: key,
     )
   }
 }
@@ -289,6 +291,7 @@ internal fun EvaluateField(
           if (IS_MAC) "⏎" else "Enter",
           if (IS_MAC) "⇧⌘⏎" else "Ctrl+Shift+Enter",
         ),
+        fieldName = "evaluate",
       ) ?: return@BoxWithConstraints
     val key = editor.key
     val focus = remember { FocusRequester() }

@@ -19,11 +19,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -53,6 +55,11 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 
+internal enum class FindField {
+  SEARCH,
+  REPLACE,
+}
+
 /** One editor tab's find bar (`EditorSearchSession`): open or not, the query and toggles. */
 class FindBarState {
   var open by mutableStateOf(false)
@@ -62,6 +69,21 @@ class FindBarState {
   var resultIn by mutableStateOf("")
   /** Bumped by ⌘F: the field takes the focus again. */
   var focusRequests by mutableIntStateOf(0)
+  /** The last of [focusRequests] the bar has answered: one composed anew doesn't take the focus. */
+  var focusAnswered = -1
+  /** The field that has the focus. */
+  internal var focusedField: FindField? = null
+  /**
+   * The field [focusRequests] is about when the bar had the focus before; its text isn't selected.
+   */
+  internal var focusAgainIn: FindField? = null
+
+  /** [field] had the focus and lost it with its view. */
+  internal fun focusAgain(field: FindField) {
+    focusAgainIn = field
+    focusRequests++
+  }
+
   /** Where the search started: while typing, the first match at or after it is selected. */
   var origin = 0
   /** The options the first match was last selected for; a document change keeps the selection. */
@@ -178,7 +200,20 @@ internal fun FindBar(
       it.exclude,
     )
   }
-  LaunchedEffect(state.focusRequests) { focusRequester.requestFocus() }
+  LaunchedEffect(state.focusRequests) {
+    if (state.focusAnswered == state.focusRequests) return@LaunchedEffect
+    state.focusAnswered = state.focusRequests
+    val replaceAgain = replaceRow != null && state.focusAgainIn == FindField.REPLACE
+    val field = if (replaceAgain) replaceFocusRequester else focusRequester
+    field.requestFocus()
+    // That can have been the old field: the new one is there after the bar's layout.
+    withFrameNanos {}
+    field.requestWhenShown()
+  }
+  fun Modifier.notesFocus(field: FindField) = onFocusChanged {
+    if (it.hasFocus) state.focusedField = field
+    else if (state.focusedField == field) state.focusedField = null
+  }
   val border = Islands.separator
   Row(
     modifier
@@ -282,23 +317,25 @@ internal fun FindBar(
               SearchField(
                 state,
                 badPattern != null || notFound,
-                Modifier.focusRequester(focusRequester).onPreviewKeyEvent { event ->
-                  if (event.type != KeyEventType.KeyDown || isNewLineStroke(event))
-                    return@onPreviewKeyEvent false
-                  when (event.key) {
-                    Key.Enter,
-                    Key.NumPadEnter -> onStep(!event.isShiftPressed)
-                    Key.DirectionDown -> onStep(true)
-                    Key.DirectionUp -> onStep(false)
-                    Key.Escape -> onClose()
-                    Key.Tab ->
-                      if (replaceRow != null && !event.isShiftPressed)
-                        replaceFocusRequester.requestFocus()
-                      else return@onPreviewKeyEvent false
-                    else -> return@onPreviewKeyEvent false
-                  }
-                  true
-                },
+                Modifier.focusRequester(focusRequester)
+                  .notesFocus(FindField.SEARCH)
+                  .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || isNewLineStroke(event))
+                      return@onPreviewKeyEvent false
+                    when (event.key) {
+                      Key.Enter,
+                      Key.NumPadEnter -> onStep(!event.isShiftPressed)
+                      Key.DirectionDown -> onStep(true)
+                      Key.DirectionUp -> onStep(false)
+                      Key.Escape -> onClose()
+                      Key.Tab ->
+                        if (replaceRow != null && !event.isShiftPressed)
+                          replaceFocusRequester.requestFocus()
+                        else return@onPreviewKeyEvent false
+                      else -> return@onPreviewKeyEvent false
+                    }
+                    true
+                  },
                 onSubmit = { onStep(true) },
                 withWords = withWords,
                 history = recentSearches.takeIf { replace != null },
@@ -310,20 +347,22 @@ internal fun FindBar(
             if (replaceRow != null)
               ReplaceField(
                 state,
-                Modifier.focusRequester(replaceFocusRequester).onPreviewKeyEvent { event ->
-                  if (event.type != KeyEventType.KeyDown || isNewLineStroke(event))
-                    return@onPreviewKeyEvent false
-                  when (event.key) {
-                    Key.Enter,
-                    Key.NumPadEnter -> replaceRow.replace()
-                    Key.Escape -> onClose()
-                    Key.Tab ->
-                      if (event.isShiftPressed) focusRequester.requestFocus()
-                      else return@onPreviewKeyEvent false
-                    else -> return@onPreviewKeyEvent false
-                  }
-                  true
-                },
+                Modifier.focusRequester(replaceFocusRequester)
+                  .notesFocus(FindField.REPLACE)
+                  .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || isNewLineStroke(event))
+                      return@onPreviewKeyEvent false
+                    when (event.key) {
+                      Key.Enter,
+                      Key.NumPadEnter -> replaceRow.replace()
+                      Key.Escape -> onClose()
+                      Key.Tab ->
+                        if (event.isShiftPressed) focusRequester.requestFocus()
+                        else return@onPreviewKeyEvent false
+                      else -> return@onPreviewKeyEvent false
+                    }
+                    true
+                  },
                 onSubmit = replaceRow.replace,
               )
           }
@@ -372,7 +411,7 @@ private fun SearchField(
     placeholder = placeholder,
     history = history,
     onSubmit = onSubmit,
-    selectAllAtStart = true,
+    selectAllAtStart = state.focusAgainIn == null,
     error = error,
     newLines = newLines,
     trailing = {

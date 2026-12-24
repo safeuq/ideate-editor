@@ -1,14 +1,11 @@
 package io.github.safeuq.ideate.client.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,6 +19,7 @@ import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -75,7 +73,7 @@ class WideWindowResizeTest {
       1200,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          Box(Modifier.requiredSize(size)) {
+          ResizableWindow(size) {
             ClientScreen(session.state.collectAsState().value, session, windows = windows)
           }
         }
@@ -150,7 +148,7 @@ class WideWindowResizeTest {
       1200,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          Box(Modifier.requiredSize(size)) {
+          ResizableWindow(size) {
             ClientScreen(
               session.state.collectAsState().value,
               session,

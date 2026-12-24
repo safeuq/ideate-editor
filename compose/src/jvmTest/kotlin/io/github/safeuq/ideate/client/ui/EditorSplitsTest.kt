@@ -13,24 +13,34 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.PlatformInsets
 import androidx.compose.ui.platform.PlatformWindowInsets
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
@@ -38,8 +48,10 @@ import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.FindInFilesOpen
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
@@ -83,6 +95,23 @@ class EditorSplitsTest {
   /** The soft keyboard's height in dp; 0: closed. */
   private var keyboard by mutableStateOf(0)
 
+  /** The window's size, sideways at first. */
+  private var size by mutableStateOf(DpSize.Zero)
+  private val upright = DpSize(500.dp, 700.dp)
+
+  private var findInFiles by mutableStateOf<FindInFilesOpen?>(null)
+
+  /** How often the soft keyboard was told to close. */
+  private var keyboardHides = 0
+  private val softwareKeyboard =
+    object : SoftwareKeyboardController {
+      override fun show() = Unit
+
+      override fun hide() {
+        keyboardHides++
+      }
+    }
+
   /** The status bar's text instead of the last log line, which has a time in it. */
   private var statusText: String? = null
 
@@ -101,6 +130,7 @@ class EditorSplitsTest {
     fakeBackend.settle()
     openFile(project, one, 6)
     openFile(project, two, 7)
+    size = DpSize(width.dp, height.dp)
     showUi(
       width,
       height,
@@ -112,11 +142,18 @@ class EditorSplitsTest {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
           LocalPlatformWindowInsets provides insets,
+          LocalSoftwareKeyboardController provides softwareKeyboard,
         ) {
-          val state = session.state.collectAsState().value.copy(failure = statusText)
-          // The activity's own padding (EditorActivity).
-          Box(Modifier.padding(bottom = keyboard.dp)) {
-            ClientScreen(state, session, windows = windows)
+          val state =
+            session.state
+              .collectAsState()
+              .value
+              .copy(failure = statusText, findInFiles = findInFiles)
+          ResizableWindow(size) {
+            // The activity's own padding (EditorActivity).
+            Box(Modifier.padding(bottom = keyboard.dp)) {
+              ClientScreen(state, session, windows = windows)
+            }
           }
         }
       },
@@ -426,5 +463,124 @@ class EditorSplitsTest {
     settle()
     type(Key.Y)
     assertTrue('y' in textOf(two), "after it")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/793
+   *
+   * The text had the focus, and a click on another file's tab gives it to that file's text.
+   */
+  @Test
+  fun aClickOnATabGivesItsTextTheFocus() = screen {
+    clickEditor(0.8f)
+    onNodeWithText("One.java").performMouseInput { click() }
+    settle()
+    assertEquals("(*One Two)", shown())
+    type(Key.X)
+    assertTrue('x' in textOf(one))
+  }
+
+  private fun ComposeUiTest.resize(newSize: DpSize) {
+    size = newSize
+    settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/792
+   *
+   * Another layout is another tree, and the editor lost the focus on the way into it.
+   */
+  @Test
+  fun typingGoesOnInAnotherLayout() = screen {
+    val sideways = size
+    clickEditor(0.8f)
+    type(Key.X)
+    resize(upright)
+    type(Key.Y)
+    resize(DpSize(1200.dp, 500.dp))
+    type(Key.Z)
+    resize(sideways)
+    type(Key.W)
+    assertEquals("wxyz", textOf(two).filter { it in "wxyz" }.toSortedSet().joinToString(""))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/792
+   *
+   * With two windows the one typed in goes on, not the other.
+   */
+  @Test
+  fun aSplitKeepsItsWindowInAnotherLayout() = screen {
+    val sideways = size
+    clickEditor(0.5f)
+    run(SplitActions.MOVE_RIGHT)
+    clickEditor(0.5f)
+    assertEquals("(*One) | *Two", shown())
+    resize(upright)
+    type(Key.X)
+    resize(sideways)
+    type(Key.Y)
+    assertEquals("(*One) | *Two", shown())
+    assertTrue('x' in textOf(one), "upright")
+    assertTrue('y' in textOf(one), "sideways again")
+    assertFalse('x' in textOf(two) || 'y' in textOf(two))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/792
+   *
+   * The find bar's field has the focus again, not the text: a letter meant for the search must not
+   * go into the file.
+   */
+  @Test
+  fun theFindBarKeepsTheFocusInAnotherLayout() = screen {
+    clickEditor(0.8f)
+    press(Key.F, listOf(Key.MetaLeft))
+    onNode(hasSetTextAction()).performClick()
+    onNode(hasSetTextAction()).performTextInput("line")
+    val before = textOf(two)
+    resize(upright)
+    onNode(hasSetTextAction()).assertIsFocused().assertTextContains("line")
+    type(Key.Y)
+    assertEquals(before, textOf(two))
+    clickEditor(0.2f)
+    resize(DpSize(1200.dp, 700.dp))
+    onNode(hasSetTextAction()).assertIsNotFocused()
+    type(Key.Y)
+    assertTrue('y' in textOf(two), "the text had the focus")
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/792 — nor from a dialog's field. */
+  @Test
+  fun aDialogsFieldKeepsTheFocusInAnotherLayout() = screen {
+    clickEditor(0.8f)
+    val before = textOf(two)
+    findInFiles = FindInFilesOpen("", false)
+    settle()
+    onNode(hasSetTextAction()).performClick()
+    resize(upright)
+    onNode(hasSetTextAction()).assertIsFocused()
+    type(Key.Y)
+    assertEquals(before, textOf(two))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/792
+   *
+   * The focus opens Android's keyboard: one the user had closed is told to stay closed.
+   */
+  @Test
+  fun aClosedKeyboardStaysClosedInAnotherLayout() = screen {
+    clickEditor(0.8f)
+    keyboard = 250
+    settle()
+    resize(upright)
+    assertEquals(0, keyboardHides, "it was open")
+    keyboard = 0
+    settle()
+    resize(DpSize(1200.dp, 700.dp))
+    assertEquals(1, keyboardHides, "it was closed")
+    type(Key.X)
+    assertTrue('x' in textOf(two), "a real keyboard types on")
   }
 }

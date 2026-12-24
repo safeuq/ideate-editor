@@ -28,8 +28,9 @@ class FindRow161Test {
    */
   @Test
   fun findStatesOfClosedTabsAreDropped() {
-    val states = mutableMapOf("a" to 1, "b" to 2, "c" to 3)
-    dropClosedFindStates(states, setOf("a", "c"))
-    assertEquals(setOf("a", "c"), states.keys)
+    val places = EditorPlaces()
+    for (path in listOf("a", "b")) places.of(path).find.open = true
+    places.keep(setOf("a"))
+    assertEquals(listOf(true, false), listOf("a", "b").map { places.of(it).find.open })
   }
 }

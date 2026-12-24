@@ -2318,10 +2318,14 @@ class ClientSession(
     current.navigate.start(lifetime, RdProjectViewNavigation(listOf(nodeId), true, false))
   }
 
-  /** Shows [path]'s tab: the one in editor window [window], or in the current one. */
-  fun selectEditor(path: String, window: Int? = null) = onRd {
+  /**
+   * Shows [path]'s tab: the one in editor window [window], or in the current one. With
+   * [requestFocus] its editor takes the focus (`JBTabsImpl.select`).
+   */
+  fun selectEditor(path: String, window: Int? = null, requestFocus: Boolean = false) = onRd {
     if (window == null) showEditor(path)
     else if (window in mutableState.value.splitters.windows) changeWindows { it.open(path, window) }
+    if (requestFocus) focusEditor()
   }
 
   /**

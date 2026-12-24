@@ -60,6 +60,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -1065,6 +1066,7 @@ fun ClientScreen(
     }
     // Each window on screen's focus, by id; a window that comes on screen takes it once composed.
     val windowFocus = remember { mutableStateMapOf<String, FocusRequester>() }
+    val windowFields = remember { WindowFields() }
     var focusRequest by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(focusRequest) {
       val id = focusRequest ?: return@LaunchedEffect
@@ -1073,6 +1075,7 @@ fun ClientScreen(
       withTimeoutOrNull(FOCUS_WAIT_MS) {
         while (windowFocus[id]?.requestFocus() != true) withFrameNanos {}
       }
+      windowFields.focusNext()
       focusRequest = null
     }
     val editorFocus = currentEditor.focus
@@ -1344,13 +1347,41 @@ fun ClientScreen(
     // A file opened anew has no editor for a moment, and the focus goes with the old one's: the new
     // editor takes it, unless another view has it by then. The same for a diff's sides.
     val shownEditor = state.editors.firstOrNull { it.path == state.selectedEditor }?.path
+    val softKeyboard = rememberSoftKeyboard()
     val shownSides = state.diffs[shownEditor]?.let { shownSides(it, state) }
     // And when another editor window becomes the current one, e.g. after a split, or the current
     // one's view moves to another place in the tree, which takes the focus from it.
     LaunchedEffect(shownEditor, shownSides, state.splitters.currentId, state.splitters.root) {
+      if (shownEditor == null || !editorHadFocusLast) return@LaunchedEffect
+      val keyboardWasOpen = softKeyboard.isOpen
+      // Until the old editor's loss of the focus is known.
+      withFrameNanos {}
       val isInOtherWindow = editorFocused && !currentEditor.hasFocus
-      if (shownEditor != null && editorHadFocusLast && (!focusInScreen || isInOtherWindow))
-        editorFocusRequests++
+      if (!focusInScreen || isInOtherWindow)
+        softKeyboard.giveFocus(keyboardWasOpen, { focusInScreen }) { editorFocusRequests++ }
+    }
+    KeepFocusInNewLayout(
+      softKeyboard,
+      focusedView = {
+        val find = state.selectedEditor?.let { currentEditor.places.of(it).find }
+        activeWindow?.let { FocusedWindow(it, windowFields.focused) }
+          ?: find?.focusedField
+          ?: state.selectedEditor.takeIf { editorFocused }
+      },
+      hasFocus = { focusInScreen && windowFields.next == null },
+    ) { view ->
+      if (view is FocusedWindow) {
+        val window = windows.open.values.firstOrNull { it.id == view.id }
+        if (window != null) {
+          windowFields.next = view.field
+          // Where one view shows at a time, it is the one that had the focus.
+          return@KeepFocusInNewLayout switcher.openWindow(window)
+        }
+      }
+      onNavigated()
+      if (view is FindField)
+        state.selectedEditor?.let { currentEditor.places.of(it).find.focusAgain(view) }
+      else editorFocusRequests++
     }
     val terminalSplits = remember { TerminalSplits() }
 
@@ -1549,20 +1580,22 @@ fun ClientScreen(
             if (cell != null)
               TerminalToolWindow(state, session, terminalFocus, terminalSplits, cell)
             else
-              ToolWindowContent(
-                window,
-                state,
-                session,
-                scroll,
-                onNavigated = ::onOpenedFromWindow,
-                structureCollapsed = structureCollapsed,
-                onStructureCollapsedChange = { structureCollapsed = it },
-                problemsTab = problemsTab,
-                structureTab = state.structureTab,
-                portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
-                // A phone held sideways shows every window at the side.
-                docked = window.place.side != Side.BOTTOM || layout == ScreenLayout.COMPACT,
-              )
+              CompositionLocalProvider(LocalWindowFields provides windowFields) {
+                ToolWindowContent(
+                  window,
+                  state,
+                  session,
+                  scroll,
+                  onNavigated = ::onOpenedFromWindow,
+                  structureCollapsed = structureCollapsed,
+                  onStructureCollapsedChange = { structureCollapsed = it },
+                  problemsTab = problemsTab,
+                  structureTab = state.structureTab,
+                  portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
+                  // A phone held sideways shows every window at the side.
+                  docked = window.place.side != Side.BOTTOM || layout == ScreenLayout.COMPACT,
+                )
+              }
           }
         }
       }
@@ -2676,13 +2709,14 @@ private fun EditorWindowView(
             selected,
             scheme,
             actions,
-            Modifier.fillMaxSize().focusRequester(editorFocus).onFocusChanged {
+            Modifier.fillMaxSize().onFocusChanged {
               if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
             },
             state.lookup?.takeIf { isCurrent && it.path == selected.path },
             state.usages?.takeIf { isCurrent && it.path == selected.path },
             windowState.scroll,
             places = editorPlaces,
+            textFocus = editorFocus,
             parameterInfo = state.parameterInfo?.takeIf { isCurrent && it.path == selected.path },
             closeReadOnlyHint =
               session::closeReadOnlyHint.takeIf {
@@ -2778,7 +2812,6 @@ private fun EditorWindowView(
             isCurrentWindow = isCurrent,
             embeddedEditors = state.embeddedEditors,
             embeddedLookup = state.lookup?.takeIf { isCurrent && it.path in state.embeddedEditors },
-            openPaths = remember(window.paths) { window.paths.toSet() },
             topEndOverlay = {
               InspectionsWidget(
                 selected.path,
@@ -3077,7 +3110,9 @@ private fun EditorTabs(
                   val paths = if (others) window.paths - editor.path else listOf(editor.path)
                   session.closeEditors(paths, window.id)
                 }
-                .clickable { session.selectEditor(editor.path, window.id) }
+                // The tab's editor takes the focus, not the tab.
+                .focusProperties { canFocus = false }
+                .clickable { session.selectEditor(editor.path, window.id, requestFocus = true) }
                 // Measured on JetBrains Client (row 189): icon box 8 (compact 4) in from the shape,
                 // close box 4 (compact 2) from its right edge; TabCloseButton's box is 2 wider on
                 // each side than its icon. Compact end is 0: with 1 the tab measured 199 px wide
@@ -3416,8 +3451,11 @@ private fun PaneWeights.width(side: Side) =
 /** How long the layout restore waits for the backend's tool windows to be listed. */
 private const val LAYOUT_WAIT_MS = 5000L
 
+/** The tool window with the focus, and its text field that has it (`WindowFields`). */
+private data class FocusedWindow(val id: String, val field: String?)
+
 /** How long a tool window that was opened may take to come on screen and still get the focus. */
-private const val FOCUS_WAIT_MS = 1_000L
+internal const val FOCUS_WAIT_MS = 1_000L
 
 private fun PaneWeights.split(side: Side) =
   when (side) {

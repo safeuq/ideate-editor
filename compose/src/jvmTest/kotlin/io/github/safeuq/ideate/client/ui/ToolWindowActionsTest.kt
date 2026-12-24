@@ -3,6 +3,10 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -12,20 +16,34 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import com.jetbrains.ide.model.uiautomation.BeEditorImpl
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.LxLocalBeControl
+import com.jetbrains.rd.ide.model.LxLocalComponentId
+import com.jetbrains.rd.ide.model.LxRect
+import com.jetbrains.rd.ide.model.RdFileIdInMem
 import com.jetbrains.rd.ide.model.Solution
+import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.ide.model.documentsOperationModel
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.addToolWindow
+import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
@@ -48,6 +66,7 @@ class ToolWindowActionsTest {
   private val fakeBackend = FakeBackend()
   private val windows = ToolWindowState()
   private lateinit var session: ClientSession
+  private var size by mutableStateOf(DpSize.Zero)
 
   @AfterTest
   fun reset() {
@@ -69,12 +88,15 @@ class ToolWindowActionsTest {
     session = fakeBackend.session("/home/demo")
     fakeBackend.settle()
     windows.open(ToolWindow.STRUCTURE)
+    size = DpSize(width.dp, height.dp)
     showUi(
       width,
       height,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          ClientScreen(session.state.collectAsState().value, session, windows = windows)
+          ResizableWindow(size) {
+            ClientScreen(session.state.collectAsState().value, session, windows = windows)
+          }
         }
       },
       check,
@@ -128,6 +150,75 @@ class ToolWindowActionsTest {
     press(Key.W, listOf(Key.MetaLeft))
     assertEquals(setOf("Structure"), open())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/792
+   *
+   * Upright and on a phone held sideways one window shows at a time: it is the one with the focus.
+   */
+  @Test
+  fun theFocusedWindowShowsAndKeepsTheFocusInAnotherLayout() = screen {
+    press(Key.One, listOf(Key.MetaLeft))
+    for (other in
+      listOf(DpSize(500.dp, 900.dp), DpSize(1200.dp, 500.dp), DpSize(1200.dp, 900.dp))) {
+      size = other
+      settle()
+      assertEquals("Project", session.activeToolWindow, "$other")
+    }
+    press(Key.One, listOf(Key.MetaLeft))
+    assertEquals(setOf("Structure"), open(), "its key hides it: it has the focus")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/792
+   *
+   * The commit message box is one view among others in its window: the window got the focus back,
+   * and the letters went to its first view.
+   */
+  @Test
+  fun typingGoesOnInAWindowsFieldInAnotherLayout() =
+    screen(
+      scene = { solution ->
+        expectEditorSchemes()
+        val commit = addToolWindow(solution, "Commit")
+        val panel = addLuxPanel(5)
+        val document =
+          openDocument(
+            solution.projectId,
+            "message",
+            "",
+            TextControlLocation.Unknown,
+            RdFileIdInMem("message"),
+            withCaret = true,
+            controlName = "message",
+          )
+        val control =
+          documentsOperationModel.documents.getValue(document).textControls.keys.single()
+        val message = LxLocalBeControl(BeEditorImpl(control))
+        message.bounds.set(LxRect(0, 100, 300, 100))
+        message.visible.set(true)
+        panel.localComponents[LxLocalComponentId(0)] = message
+        commit.content.tabs.add(BeTab(BeLabel(false), BeneluxView(5), false))
+      },
+    ) {
+      fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+      windows.open(ToolWindow("Commit", "Commit", null, Place.LEFT_TOP))
+      settle()
+      fun message() = session.state.value.embeddedEditors["kernel:message"]?.text
+      onRoot().performMouseInput { click(Offset(120f, 215f)) }
+      settle()
+      var typed = ""
+      for ((letter, other) in
+        listOf(Key.A to DpSize(500.dp, 900.dp), Key.B to DpSize(1200.dp, 900.dp))) {
+        press(letter)
+        size = other
+        settle()
+        press(Key.C)
+        settle()
+        typed += if (letter == Key.A) "ac" else "bc"
+        assertEquals(typed, message(), "$other")
+      }
+    }
 
   private lateinit var git: BeToolWindow
 

@@ -1,10 +1,17 @@
 package io.github.safeuq.ideate.client.testing
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -16,6 +23,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import io.github.safeuq.ideate.client.ui.IconProvider
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
@@ -51,6 +60,23 @@ fun showUi(
     }
     waitForIdle()
     check()
+  }
+}
+
+/** [content] in a window of [size], which the user can resize by giving another one. */
+@Composable
+fun ResizableWindow(size: DpSize, content: @Composable () -> Unit) {
+  val pixels =
+    with(LocalDensity.current) { IntSize(size.width.roundToPx(), size.height.roundToPx()) }
+  val windowInfo =
+    remember(pixels) {
+      object : WindowInfo {
+        override val isWindowFocused = true
+        override val containerSize = pixels
+      }
+    }
+  CompositionLocalProvider(LocalWindowInfo provides windowInfo) {
+    Box(Modifier.requiredSize(size)) { content() }
   }
 }
 

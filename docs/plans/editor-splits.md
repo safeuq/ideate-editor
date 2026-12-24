@@ -355,3 +355,34 @@ Still to see on the tablet: the soft keyboard, and a window narrower than 600 dp
   editor's tab closes.
 - A window opened by its key takes the focus as soon as it has something to focus, for up to a second. Git, whose
   content the backend paints, had nothing yet the first time, and the focus stayed in the editor.
+
+## Addendum (2026-12-25, 02:23 IST): the focus in another layout, and after a click on a tab (792, 793)
+
+**792.** The narrow, middle and wide layouts of `ClientScreen` are three trees. Compose takes the
+focus from a view that leaves a tree, also when the same view comes back in the next one, so typing
+stopped when the window got wider or narrower. IntelliJ has one layout and keeps the focus.
+`KeepFocusInNewLayout` (ui/ToolWindows.kt) notes what has the focus in the composition that makes
+the new tree, and asks for it again there: a tool window, the find bar's field or the editor's text.
+Android's soft keyboard stays closed when it was closed before (`SoftKeyboard.giveFocus`). A dialog
+isn't part of the three trees; its field keeps the focus by itself.
+
+A tool window's own request reaches only its first view, so the letters for the commit message went
+to the window's toolbar. `WindowFields` (ui/ToolWindows.kt) knows the text fields of the open tool
+windows by name (`rememberFieldFocus`), and the one that had the focus gets it after its window. The
+name is the document's key, but Debug's Evaluate field gets a new document in each layout and is
+named "evaluate". A field for a watch or a new value closes when it loses the focus, as in IntelliJ.
+
+Seen live on the Mac, wide to narrow and back: the editor, a split's right half, the find bar, Find in
+Files and the commit message. In a test window in the background a save also removes the space at the
+caret: the backend is told that the window isn't focused, and IntelliJ does the same then (issue 448).
+
+The find bar's state moved from `EditorView` to `EditorPlace`, beside the scroll place: an open bar,
+its text and its options now outlive a new layout as well.
+
+**793.** A mouse click on an editor tab gave the focus to the tab. Now the tab takes none, and
+`ClientSession.selectEditor(…, requestFocus = true)` gives it to the tab's editor, as
+`JBTabsImpl.select(info, requestFocus = true)` does. A finger's tap doesn't ask for it, since that
+would open the soft keyboard (a diff opens none, so there it does).
+
+With the find bar open, a request for the editor's focus went to the bar's field, the first view in
+the editor that can take it. `EditorView` has a `textFocus` for the text itself.

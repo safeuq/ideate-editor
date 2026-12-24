@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,11 +50,15 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -73,10 +79,13 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -113,6 +122,9 @@ import io.github.safeuq.ideate.client.ui.theme.toolWindowTitle
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 /** A side of the window, as IntelliJ's `ToolWindowAnchor` (top isn't used by the new UI). */
 enum class Side {
@@ -434,6 +446,117 @@ fun screenLayout(): ScreenLayout {
   val size = LocalWindowInfo.current.containerSize
   return with(LocalDensity.current) {
     screenLayout(size.width.toDp().value, size.height.toDp().value)
+  }
+}
+
+/** Asks again each frame: a view in a `BoxWithConstraints` is there only once that is measured. */
+internal suspend fun FocusRequester.requestWhenShown() {
+  withTimeoutOrNull(FOCUS_WAIT_MS) { while (!requestFocus()) withFrameNanos {} }
+}
+
+/** Android's soft keyboard; a desktop has none. */
+internal class SoftKeyboard(
+  private val insets: WindowInsets,
+  private val density: Density,
+  private val controller: SoftwareKeyboardController?,
+) {
+  val isOpen
+    get() = insets.getBottom(density) > 0
+
+  /**
+   * Asks for the focus. A view that takes text opens the keyboard with it: one that [wasOpen] false
+   * says the user had closed stays closed.
+   */
+  suspend fun giveFocus(wasOpen: Boolean, hasFocus: () -> Boolean, requestFocus: () -> Unit) {
+    requestFocus()
+    if (wasOpen) return
+    withTimeoutOrNull(FOCUS_WAIT_MS) { snapshotFlow { hasFocus() }.first { it } } ?: return
+    yield()
+    controller?.hide()
+  }
+}
+
+@Composable
+internal fun rememberSoftKeyboard(): SoftKeyboard {
+  val insets = WindowInsets.ime
+  val density = LocalDensity.current
+  val controller = LocalSoftwareKeyboardController.current
+  return remember(insets, density, controller) { SoftKeyboard(insets, density, controller) }
+}
+
+/**
+ * The text fields in the tool windows, by name: a window's own focus request finds only its first
+ * view.
+ */
+internal class WindowFields {
+  private val requesters = mutableMapOf<String, FocusRequester>()
+  /** The field with the focus. */
+  var focused: String? = null
+    private set
+
+  /** The field that takes the focus after its window has it. */
+  var next by mutableStateOf<String?>(null)
+
+  suspend fun focusNext() {
+    val field = next ?: return
+    withTimeoutOrNull(FOCUS_WAIT_MS) {
+      while (requesters[field]?.requestFocus() != true) withFrameNanos {}
+    }
+    next = null
+  }
+
+  fun focusChanged(field: String, hasFocus: Boolean) {
+    if (hasFocus) focused = field else if (focused == field) focused = null
+  }
+
+  fun shown(field: String, requester: FocusRequester) {
+    requesters[field] = requester
+  }
+
+  /** Its view is gone; in a new layout the next one has often come before. */
+  fun gone(field: String, requester: FocusRequester) {
+    if (requesters[field] !== requester) return
+    requesters -= field
+    focusChanged(field, false)
+  }
+}
+
+/** Null outside the tool windows. */
+internal val LocalWindowFields = staticCompositionLocalOf<WindowFields?> { null }
+
+/** The focus of the text field [name], which its tool window finds again in a new layout. */
+@Composable
+internal fun rememberFieldFocus(name: String): FocusRequester {
+  val focus = remember(name) { FocusRequester() }
+  val fields = LocalWindowFields.current
+  DisposableEffect(focus, fields) {
+    fields?.shown(name, focus)
+    onDispose { fields?.gone(name, focus) }
+  }
+  return focus
+}
+
+/**
+ * Gives the view that had the focus in one [screenLayout] the focus in the next: each layout is a
+ * tree of its own, and Compose takes the focus from a view that leaves a tree, also from one that
+ * moves into the next. IntelliJ has one layout and keeps the focus. [focusedView]: null for none.
+ */
+@Composable
+internal fun KeepFocusInNewLayout(
+  keyboard: SoftKeyboard,
+  focusedView: () -> Any?,
+  hasFocus: () -> Boolean,
+  requestFocus: (view: Any) -> Unit,
+) {
+  val layout = screenLayout()
+  // In the composition that makes the new tree, so before the old one is gone.
+  val before = remember(layout) { focusedView() }
+  val keyboardWasOpen = remember(layout) { keyboard.isOpen }
+  LaunchedEffect(layout) {
+    if (before == null) return@LaunchedEffect
+    // Until the old view's loss of the focus is known.
+    withFrameNanos {}
+    if (!hasFocus()) keyboard.giveFocus(keyboardWasOpen, hasFocus) { requestFocus(before) }
   }
 }
 

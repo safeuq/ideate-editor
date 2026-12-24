@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -583,6 +584,8 @@ fun EditorView(
    * "Loading…". Without it the editor shows its own list.
    */
   backendMenu: (() -> List<MenuEntry>?)? = null,
+  /** Gives the text the focus; asked of [modifier], an open find bar's field would take it. */
+  textFocus: FocusRequester = remember { FocusRequester() },
   /** Told whether sticky lines show at the top, e.g. to drop a line drawn just above them. */
   onStickyShown: (Boolean) -> Unit = {},
   /**
@@ -637,8 +640,6 @@ fun EditorView(
   addedLogpointBox: AddedLogpointBox? = null,
   /** False in an editor window beside the current one: [addedLogpointBox] takes no focus there. */
   isCurrentWindow: Boolean = true,
-  /** The paths of the open tabs, when this view shows them in turn: find bars of others go. */
-  openPaths: Set<String>? = null,
   /** The untabbed documents' editors by embedded editor key (the Log boxes' documents). */
   embeddedEditors: Map<String, EditorFile> = emptyMap(),
   /** The completion popup of one of [embeddedEditors] (its path is the editor's key). */
@@ -1025,10 +1026,9 @@ fun EditorView(
     }
   // The find bar's matches (LivePreviewController): every match in TEXT_SEARCH_RESULT_ATTRIBUTES'
   // background, the selected one in SEARCH_RESULT_ATTRIBUTES'. Drawn after the selection.
-  val findStates = remember { mutableMapOf<String, FindBarState>() }
-  val find = findStates.getOrPut(file.path) { FindBarState() }
-  if (openPaths != null)
-    LaunchedEffect(openPaths, file.path) { dropClosedFindStates(findStates, openPaths + file.path) }
+  val ownPlaces = remember { EditorPlaces() }
+  val place = (places ?: ownPlaces).of(file.path)
+  val find = place.find
   val findMatches =
     if (find.open) (find.result as? FindResult.Matches)?.ranges.orEmpty() else emptyList()
   val selectionLow = minOf(file.selectionStart, file.selectionEnd)
@@ -1176,7 +1176,7 @@ fun EditorView(
     delay(PARAMETER_INFO_CLOSE_DELAY_MILLIS)
     actions.closeParameterInfo()
   }
-  val focus = remember { EditorFocus() }
+  val focus = remember(textFocus) { EditorFocus(textFocus) }
   // IntentionsUIImpl.update: only the editor that has the focus (not a Log box in it) shows one.
   val ownsFocus = focus.focused && !focus.focusInChild
   LaunchedEffect(caret) { memory.bulb = null }
@@ -1198,8 +1198,6 @@ fun EditorView(
     if (line != null) focus.logpointFocus = LogpointArrows.IntoBox(line, 0)
   }
   // Each file keeps its own scroll position, as each of IntelliJ's tabs does.
-  val ownPlaces = remember { EditorPlaces() }
-  val place = (places ?: ownPlaces).of(file.path)
   val listState = sharedListState ?: place.listState
   // HintManagerImpl.showInformationHint: it goes with any key (onKey), a change of the text or
   // caret, and scrolling.
@@ -1881,6 +1879,7 @@ fun EditorView(
     find.searched = null
     find.replaceOpen = replace
     find.open = true
+    find.focusAgainIn = null
     find.focusRequests++
   }
 
@@ -6171,11 +6170,6 @@ internal fun StripeMarksTooltip(texts: List<AnnotatedString>) {
  */
 internal fun textTop(baseline: Float, firstBaseline: Float) = baseline - floor(firstBaseline)
 
-/** Drops the find bar state of every path not in [openPaths]. */
-internal fun dropClosedFindStates(states: MutableMap<String, *>, openPaths: Set<String>) {
-  states.keys.retainAll(openPaths)
-}
-
 /** A console draws with the console's ligature flag, every other editor with the editor's. */
 internal fun usesLigatures(settings: Ligatures, isConsole: Boolean): Boolean =
   if (isConsole) settings.console else settings.editor
@@ -6225,6 +6219,8 @@ internal fun ExpressionEditor(
   modifier: Modifier,
   hint: String? = null,
   background: Long? = null,
+  /** Stays the same when the field gets a new document, as Evaluate's does. */
+  fieldName: String = key,
 ) =
   EditorView(
     document,
@@ -6243,8 +6239,9 @@ internal fun ExpressionEditor(
       lookupKey = actions.lookupKey,
       chooseLookupItem = actions.chooseLookupItem,
     ),
-    modifier.reportsFocus(key, actions.focusEmbedded),
+    modifier.reportsFocus(key, actions.focusEmbedded, fieldName),
     lookup?.takeIf { it.path == key },
+    textFocus = rememberFieldFocus(fieldName),
     kind = EditorKind.EMBEDDED,
     hint = hint,
     background = background,
@@ -6256,9 +6253,15 @@ internal fun ExpressionEditor(
  * the keys from the editor that has them.
  */
 @Composable
-internal fun Modifier.reportsFocus(key: String, focusEmbedded: (String?) -> Unit): Modifier {
+internal fun Modifier.reportsFocus(
+  key: String,
+  focusEmbedded: (String?) -> Unit,
+  fieldName: String = key,
+): Modifier {
   var hadFocus by remember(key) { mutableStateOf(false) }
+  val fields = LocalWindowFields.current
   return onFocusChanged { focus ->
+    fields?.focusChanged(fieldName, focus.hasFocus)
     if (focus.hasFocus) focusEmbedded(key) else if (hadFocus) focusEmbedded(null)
     hadFocus = focus.hasFocus
   }

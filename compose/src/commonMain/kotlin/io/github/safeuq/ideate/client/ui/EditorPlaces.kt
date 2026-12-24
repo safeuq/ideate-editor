@@ -82,6 +82,9 @@ internal class EditorPlace(val listState: LazyListState = LazyListState()) {
   /** The caret the view last followed: focus or a new view alone doesn't scroll to it again. */
   var caretFollowed: FollowedCaret? = null
 
+  /** The find bar of this file, open or not. */
+  val find = FindBarState()
+
   /** The view's top edge in the window. */
   var top by mutableFloatStateOf(0f)
 

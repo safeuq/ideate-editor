@@ -128,6 +128,7 @@ import io.github.safeuq.ideate.client.ui.highlightsWithMarks
 import io.github.safeuq.ideate.client.ui.keymap.keyCodeOf
 import io.github.safeuq.ideate.client.ui.popup.PopupLayer
 import io.github.safeuq.ideate.client.ui.previewAt
+import io.github.safeuq.ideate.client.ui.rememberFieldFocus
 import io.github.safeuq.ideate.client.ui.reportsFocus
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -1473,6 +1474,7 @@ private fun PanelLocalView(
           ),
           // Keys go to this editor's edit session while it has the focus, not to the Lux panel.
           modifier.reportsFocus(local.key, session::focusEmbedded),
+          textFocus = rememberFieldFocus(local.key),
           kind = EditorKind.EMBEDDED,
           // BeEditorSettings (BeIdeaEditorSettings) carries no hint; JetBrains Client shows this.
           hint = COMMIT_MESSAGE_HINT,
