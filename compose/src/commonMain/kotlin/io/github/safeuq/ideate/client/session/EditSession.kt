@@ -1221,6 +1221,10 @@ class EditSession(
   val editorId
     get() = identity.editorId
 
+  /** The same for every editor of the document. */
+  val editorIds
+    get() = caretModels.map { it.identity.editorId }
+
   val documentId
     get() = identity.documentId
 

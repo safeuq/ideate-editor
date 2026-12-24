@@ -8156,6 +8156,19 @@ class ClientSession(
       ) ?: return log("Cannot edit $controlId: unknown editor id type")
     // The composite's model may have come before this text control: take its id now.
     identity.fileEditorId?.compositeId?.let(textEditorIds::get)?.let(identity::fileEditorArrived)
+    // The file is open in another editor already. The backend sends the text once per document, so
+    // a session of its own would never get it, and the backend cancels every action update sent
+    // from there (issue 508). The newest editor is the one used ([newestComposites]).
+    val open = editSessions[documentId]
+    if (
+      open != null &&
+        open.editorId.kind == TextControlLocation.EditorTab &&
+        controlId.kind == TextControlLocation.EditorTab
+    ) {
+      open.addEditor(identity)
+      open.select(controlId)
+      return controlLifetime.onTermination { editorClosed(documentId, open, controlId) }
+    }
     // The patches collected before the session (earlyPatches) built the text the backend's
     // highlights already refer to. Replaying them must not move those highlights: a diff side's
     // marks came before its session, and the replayed full-text insert at 0 pushed every mark past
@@ -8199,9 +8212,17 @@ class ClientSession(
     fetchWritable(documentId)
     earlyPatches.remove(documentId)?.forEach(session::backendPatch)
     replayingEarlyPatches = false
-    controlLifetime.onTermination {
-      if (editSessions[documentId] === session) editSessions.remove(documentId)
-    }
+    controlLifetime.onTermination { editorClosed(documentId, session, controlId) }
+  }
+
+  /** The document's session ends with its last editor. */
+  private fun editorClosed(
+    documentId: RdDocumentId,
+    session: EditSession,
+    controlId: TextControlId,
+  ) {
+    if (session.removeEditor(controlId)) return
+    if (editSessions[documentId] === session) editSessions.remove(documentId)
   }
 
   /**
@@ -8235,7 +8256,7 @@ class ClientSession(
     model.dropAllRequests.start(lifetime, Unit).result.advise(lifetime) {
       retryTimestamp = RdRetryTimestamp(0, retryTimestamp.generation + 1)
       val sessions = editSessions.values.toList()
-      model.getEditorStates.start(lifetime, sessions.map { it.editorId }).result.advise(lifetime) {
+      model.getEditorStates.start(lifetime, sessions.flatMap { it.editorIds }).result.advise(lifetime) {
         result ->
         val state = runCatching {
           result.unwrap()
