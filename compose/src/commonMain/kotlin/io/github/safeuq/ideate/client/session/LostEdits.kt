@@ -45,10 +45,11 @@ internal fun lostEditsOf(
   text: String,
   edits: List<EditSession.TextEdit>,
 ): List<LostEdit> {
-  var places = emptyList<IntRange>()
-  for (edit in edits) places = places.after(edit)
+  val places = typedPlaces(edits)
   if (places.isEmpty()) return listOf(LostEdit(file))
   var left = LostEdit.MAX_KEPT_CHARACTERS
+  var line = 1
+  var counted = 0
   return places.map { place ->
     val typed = text.substring(place)
     val kept =
@@ -58,30 +59,47 @@ internal fun lostEditsOf(
         else it
       }
     left -= kept.length
-    val line = 1 + text.substring(0, place.first).count { it == '\n' }
+    while (counted < place.first) if (text[counted++] == '\n') line++
     LostEdit(file, line, kept, shortened = kept.length < typed.length)
   }
 }
 
-/** Where these places of typed text are after [edit], with the text it put in as one more. */
-private fun List<IntRange>.after(edit: EditSession.TextEdit): List<IntRange> {
-  val removedEnd = edit.offset + edit.removedLength
-  val growth = edit.insertedLength - edit.removedLength
-  // Exclusive ends: a place can shrink to nothing.
-  val before = map { it.first to minOf(it.last + 1, edit.offset) }
-  val behind = map { maxOf(it.first, removedEnd) + growth to it.last + 1 + growth }
-  val inserted = edit.offset to edit.offset + edit.insertedLength
-  val places = mutableListOf<IntRange>()
-  for ((start, end) in
-    (before + inserted + behind)
-      .filter { it.first < it.second }
-      .sortedBy {
-        it.first
-      }) {
-    val last = places.lastOrNull()
-    if (last != null && last.last + 1 >= start)
-      places[places.lastIndex] = last.first until maxOf(end, last.last + 1)
-    else places += start until end
+/**
+ * Where the text that [edits] put in is after all of them, from the top down; places that touch are
+ * one. Many edits come with many places, e.g. 20 letters at 1000 carets, and typing waits
+ * meanwhile: so an edit only moves the places behind it, in two arrays.
+ */
+private fun typedPlaces(edits: List<EditSession.TextEdit>): List<IntRange> {
+  // An edit adds one place at most. The ends are exclusive.
+  val starts = IntArray(edits.size)
+  val ends = IntArray(edits.size)
+  var count = 0
+  for (edit in edits) {
+    val removedEnd = edit.offset + edit.removedLength
+    val growth = edit.insertedLength - edit.removedLength
+    var behind = count
+    while (behind > 0 && starts[behind - 1] > removedEnd) {
+      behind--
+      starts[behind] += growth
+      ends[behind] += growth
+    }
+    // Those the edit touches become one with its text.
+    var start = edit.offset
+    var end = edit.offset + edit.insertedLength
+    var first = behind
+    while (first > 0 && ends[first - 1] >= edit.offset) {
+      first--
+      start = minOf(start, starts[first])
+      if (ends[first] > removedEnd) end = maxOf(end, ends[first] + growth)
+    }
+    val next = if (start < end) first + 1 else first
+    starts.copyInto(starts, next, behind, count)
+    ends.copyInto(ends, next, behind, count)
+    count += next - behind
+    if (start < end) {
+      starts[first] = start
+      ends[first] = end
+    }
   }
-  return places
+  return List(count) { starts[it] until ends[it] }
 }

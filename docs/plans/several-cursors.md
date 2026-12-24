@@ -248,3 +248,13 @@ Addendum, 2026-12-24 19:21 IST (issue 662), a click with several carets:
   may show such marks too. Read in the sources, not tried.
 - Actions for one caret only still send the first of the two steps (`keepPrimaryCaret`). There the
   selection stays, so marks for it are right.
+
+Addendum, 2026-12-24 19:32 IST (issue 653), typing at 1000 carets:
+
+- A profile of 20 letters typed at once at 1000 carets in a Java file: 503 of the 654 samples of the
+  session's thread were in `lostEditsOf`, which once a second works out the text the backend hasn't
+  confirmed (D28). It built and sorted the list of all places anew for each of up to 20,000 edits, and
+  typing waited for it. Typing itself had 149 samples, 83 of them in moving the highlights.
+- Now an edit only moves the places behind it. The case of the test takes some milliseconds.
+- What is left grows with carets times highlights (`shiftHighlights`) and carets times carets
+  (`EditSession.edit`). At 81 and 321 carets it can't be noticed, so it stays.
