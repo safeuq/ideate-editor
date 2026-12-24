@@ -14,6 +14,9 @@ import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.LxAbstractComponent
 import com.jetbrains.rd.ide.model.LxAffineTransform
 import com.jetbrains.rd.ide.model.LxCacheableImage
+import com.jetbrains.rd.ide.model.LxCursor
+import com.jetbrains.rd.ide.model.LxCustomCursor
+import com.jetbrains.rd.ide.model.LxDefaultCursor
 import com.jetbrains.rd.ide.model.LxDialog
 import com.jetbrains.rd.ide.model.LxDrawImageCommand
 import com.jetbrains.rd.ide.model.LxDrawOperation
@@ -39,6 +42,13 @@ import io.github.safeuq.ideate.client.ui.lux.luxScreenSize
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.concurrent.Volatile
+
+/** `Cursor.TEXT_CURSOR`. */
+private const val TEXT_CURSOR = 2
+
+/** `Cursor.SW_RESIZE_CURSOR` to `Cursor.E_RESIZE_CURSOR`. */
+private val RESIZE_CURSORS = 4..11
 
 /**
  * A backend dialog shown over Lux (docs/lux-protocol.md): the backend lays it out and paints it as
@@ -83,6 +93,25 @@ class LuxDialog(
   var caret by mutableStateOf<LxRect?>(null)
   val acceptsText: Boolean
     get() = caret != null
+
+  /**
+   * The shape the backend gives the mouse pointer (`LxPanel.cursor`), e.g. `LxDefaultCursor(2)`
+   * over an editor's text. It tells what a finger's drag starts on; see [overText].
+   */
+  @Volatile var cursor: LxCursor? = null
+
+  /**
+   * The last point sent is over text. A custom shape counts: it is the light text pointer of a dark
+   * theme (`MacUIUtil.getInvertedTextCursor`), or the empty one while typing (`EditorImpl`).
+   */
+  val overText: Boolean
+    get() = cursor.let {
+      it is LxCustomCursor || (it as? LxDefaultCursor)?.cursorType == TEXT_CURSOR
+    }
+
+  /** The last point sent is over something that moves with the pointer, e.g. a splitter. */
+  val overDivider: Boolean
+    get() = (cursor as? LxDefaultCursor)?.cursorType in RESIZE_CURSORS
 
   /**
    * The backend's `LxWindow.focusableWindowState`, e.g. true for a tooltip and for the Git branches
@@ -229,6 +258,7 @@ internal class LuxDialogs(
         )
       frame?.title?.advise(componentLifetime) { dialog.title = it }
       component.inputLocation.advise(componentLifetime) { dialog.caret = it }
+      component.cursor.advise(componentLifetime) { dialog.cursor = it }
       component.focusableWindowState.advise(componentLifetime) { focusable ->
         dialog.focusableWindowState = focusable
       }

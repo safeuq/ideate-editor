@@ -311,10 +311,10 @@ private fun LuxDialogWindow(
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
       Column(Modifier.width((min(dialog.width * fit, room) * factor).dp).dialogFrame()) {
         if (!dialog.popup && !dialog.undecorated) DialogTitleBar(dialog.title)
-        // A finger pans what is still wider than the window; a mouse drag stays the backend's.
-        // Up and down only while the dialog is taller than its room, e.g. over the soft keyboard:
-        // else a finger's drag down a list is the backend's too.
+        // A finger pans the dialog only while that is wider or taller than its room, e.g. over the
+        // soft keyboard: else its drag is the backend's, as a mouse's always is.
         val vertical = rememberScrollState()
+        val horizontal = rememberScrollState()
         // When the room gets lower, or the caret moves, the text field's caret stays in view.
         val caret = dialog.caret
         val scale = fit * luxDensity
@@ -324,7 +324,7 @@ private fun LuxDialogWindow(
         Box(
           Modifier.weight(1f, fill = false)
             .verticalScroll(vertical, enabled = vertical.maxValue > 0)
-            .horizontalScroll(rememberScrollState()),
+            .horizontalScroll(horizontal, enabled = horizontal.maxValue > 0),
         ) {
           LuxSurface(dialog, session, fit, ::send, softKeyboard = !dialog.popup)
           for (popup in popups) key(popup.id) { LuxPopup(popup, dialog, fit, session) }
@@ -441,7 +441,7 @@ internal fun LuxSurface(
   fit: Float,
   send: (LxEvent) -> Unit,
   softKeyboard: Boolean,
-  /** A pane, not a window: finger drags scroll, and it doesn't take the focus when it appears. */
+  /** A pane, not a window: all finger drags scroll, and it doesn't take the focus by itself. */
   pane: Boolean = false,
   /** Off while Ideate scrolls the pane itself, over the soft keyboard ([LuxPaneView]). */
   dragScrolls: Boolean = pane,
@@ -506,8 +506,9 @@ internal fun Modifier.luxPointer(
   send: (LxEvent) -> Unit,
   focus: FocusRequester?,
   /**
-   * A finger's drag scrolls what is under it (wheel events), for a panel with nothing around it to
-   * pan, e.g. the welcome project's recent projects list. Off for dialogs: the dialog pans.
+   * A finger's drag scrolls whatever is under it, for a panel with nothing around it to pan, e.g.
+   * the welcome project's recent projects list. Off for dialogs: there it scrolls text only, and
+   * drags the rest, e.g. a scroll bar's thumb.
    */
   dragScrolls: Boolean = false,
   /**
@@ -523,9 +524,13 @@ internal fun Modifier.luxPointer(
     var downAt = Offset.Zero
     var inside = false
     var panned = false
-    // dragScrolls: wheel notches not yet sent, in backend pixels.
-    var scrollRemainder = 0f
-    var lastDragY = 0f
+    // A finger's press isn't sent until it is a tap, a long press or a drag: a finger that scrolls
+    // must not move the caret, which would open the keyboard (issue 698).
+    var pressHeld = false
+    var pressTime = 0L
+    // The finger scrolls, as `TouchScroll` takes it: the finger's last place that was sent.
+    var scrolling = false
+    var scrolledTo = Offset.Zero
     // The pressed button, AWT's numbering: BUTTON3 for a right click, so the backend's
     // PopupHandler opens its menu, e.g. a commit's in the Git log.
     var button = BUTTON1
@@ -554,8 +559,24 @@ internal fun Modifier.luxPointer(
             // select a text from the press point on.
             pressDeadline = null
             longPressed = true
+            pressHeld = false
             val pressX = origin.x + (downAt.x * toBackend).roundToInt()
             val pressY = origin.y + (downAt.y * toBackend).roundToInt()
+            if (focus != null) runCatching { focus.requestFocus() }
+            send(
+              LxMouseEvent(
+                LxMouseEventType.Pressed,
+                pressX,
+                pressY,
+                dialog.x + pressX,
+                dialog.y + pressY,
+                clicks,
+                true,
+                BUTTON1,
+                false,
+                BUTTON1_DOWN,
+              ),
+            )
             for ((type, pressedButton, popupTrigger) in touchLongPressEvents()) {
               button = pressedButton
               val x = if (pressedButton == BUTTON1) OFF_WINDOW else pressX
@@ -609,6 +630,9 @@ internal fun Modifier.luxPointer(
           val x = origin.x + (change.position.x * toBackend).roundToInt()
           val y = origin.y + (change.position.y * toBackend).roundToInt()
           val touch = change.type == PointerType.Touch
+          if (event.type == PointerEventType.Press) downAt = change.position
+          val downX = origin.x + (downAt.x * toBackend).roundToInt()
+          val downY = origin.y + (downAt.y * toBackend).roundToInt()
           // xAbs/yAbs: the point on the screen the backend was told about.
           // AWT's MouseWheelEvent: WHEEL_UNIT_SCROLL (0), 3 lines a notch, rotation +1 = down.
           fun wheel(rotation: Int, precise: Double) =
@@ -628,6 +652,27 @@ internal fun Modifier.luxPointer(
                 0,
                 false,
                 0,
+              ),
+            )
+          // `TouchScrollUtil`: a finger's scroll in pixels, sideways with Shift. All at the point
+          // it started on, so the same text scrolls when the finger leaves it.
+          fun touchScroll(type: Int, pixels: Int, sideways: Boolean = false) =
+            send(
+              LxMouseWheelEvent(
+                type,
+                1,
+                pixels,
+                pixels.toDouble(),
+                LxMouseEventType.Wheel,
+                downX,
+                downY,
+                dialog.x + downX,
+                dialog.y + downY,
+                0,
+                true,
+                0,
+                false,
+                if (sideways) SHIFT else 0,
               ),
             )
           fun mouse(
@@ -652,41 +697,66 @@ internal fun Modifier.luxPointer(
                 modifiers,
               ),
             )
+          // Relative to the press, as `LuxEventSynchronizer.mouseDragged` sends it.
+          fun drag() =
+            send(
+              LxMouseEvent(
+                LxMouseEventType.Dragged,
+                x - downX,
+                y - downY,
+                dialog.x + x,
+                dialog.y + y,
+                clicks,
+                touch,
+                button,
+                false,
+                downMask(button),
+              ),
+            )
+          fun press(popupTrigger: Boolean = false) {
+            pressHeld = false
+            if (focus != null) runCatching { focus.requestFocus() }
+            mouse(LxMouseEventType.Pressed, clicks, downMask(button), downX, downY, popupTrigger)
+          }
           when (event.type) {
             PointerEventType.Move ->
               if (panned) {
-                if (dragScrolls && change.pressed) {
-                  // A finger moving up scrolls the content down: one notch per 16 backend pixels.
-                  scrollRemainder += (lastDragY - change.position.y) * toBackend / WHEEL_NOTCH
-                  lastDragY = change.position.y
-                  val notches = scrollRemainder.toInt()
-                  if (notches != 0) {
-                    scrollRemainder -= notches
-                    wheel(notches, notches.toDouble())
-                  }
-                }
-              } else if (
-                touch &&
-                  change.pressed &&
-                  (change.isConsumed ||
-                    dragScrolls && (change.position - downAt).getDistance() > 8 * density)
-              ) {
-                lastDragY = change.position.y
-                scrollRemainder = 0f
-                // The finger pans the dialog: let go of what it pressed without a click, as
-                // dragging off a Swing button and releasing there does. Swing disarms the button
-                // when the drag leaves it (an Exited for the window alone doesn't); e.g. a
-                // checkbox pressed at (300, 90) is dragged to (-10000, -10000) and released there.
+                // The dialog moves under the finger; the backend hears nothing.
+              } else if (touch && change.isConsumed) {
+                // The pan around the content took the finger: let go of a drag that had begun,
+                // where nothing runs.
+                if (!pressHeld && !scrolling)
+                  mouse(LxMouseEventType.Released, clicks, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
                 panned = true
+                pressHeld = false
+                scrolling = false
                 pressDeadline = null
                 inside = false
-                mouse(LxMouseEventType.Moved, 0, BUTTON1_DOWN, atX = OFF_WINDOW, atY = OFF_WINDOW)
-                mouse(LxMouseEventType.Released, clicks, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
-                mouse(LxMouseEventType.Exited, 0, 0, atX = OFF_WINDOW, atY = OFF_WINDOW)
-              } else {
-                if ((change.position - downAt).getDistance() > 8 * density) pressDeadline = null
-                mouse(LxMouseEventType.Moved, 0, if (change.pressed) downMask(button) else 0)
-              }
+                mouse(LxMouseEventType.Exited, 0, 0)
+              } else if (scrolling) {
+                val movedBy = (scrolledTo - change.position) * toBackend
+                val down = movedBy.y.toInt()
+                val right = movedBy.x.toInt()
+                if (down != 0) touchScroll(TOUCH_UPDATE, down)
+                if (right != 0) touchScroll(TOUCH_UPDATE, right, sideways = true)
+                scrolledTo -= Offset(right / toBackend, down / toBackend)
+              } else if (pressHeld) {
+                if ((change.position - downAt).getDistance() > 8 * density) {
+                  pressDeadline = null
+                  if (dialog.overText || dragScrolls && !dialog.overDivider) {
+                    scrolling = true
+                    pressHeld = false
+                    scrolledTo = downAt
+                    touchScroll(TOUCH_BEGIN, 1)
+                    touchScroll(TOUCH_BEGIN, 1, sideways = true)
+                  } else if (
+                    dialog.overDivider || change.uptimeMillis - pressTime >= CURSOR_WAIT_MILLIS
+                  ) {
+                    press()
+                    drag()
+                  }
+                }
+              } else if (change.pressed) drag() else mouse(LxMouseEventType.Moved, 0, 0)
             PointerEventType.Scroll -> {
               val delta = change.scrollDelta.y
               if (delta != 0f) wheel(if (delta > 0) 1 else -1, delta.toDouble())
@@ -700,8 +770,8 @@ internal fun Modifier.luxPointer(
               mouse(LxMouseEventType.Exited, 0, 0)
             }
             PointerEventType.Press -> {
-              if (focus != null) runCatching { focus.requestFocus() }
               panned = false
+              scrolling = false
               // A finger has no hover: enter the window and move to the point first, as a mouse
               // would. Swing ignores a press in a window the pointer never entered, and
               // IntelliJ's
@@ -719,22 +789,33 @@ internal fun Modifier.luxPointer(
                 if (near && change.uptimeMillis - lastPress < DOUBLE_CLICK_MILLIS) clicks + 1 else 1
               lastPress = change.uptimeMillis
               lastPressAt = change.position
-              downAt = change.position
               button = if (event.buttons.isSecondaryPressed) BUTTON3 else BUTTON1
-              // AWT on macOS and Linux marks the press of a right click as the popup trigger; the
-              // release and click that follow aren't (PopupHandler opens on the one marked).
-              mouse(
-                LxMouseEventType.Pressed,
-                clicks,
-                downMask(button),
-                popupTrigger = button == BUTTON3,
-              )
-              if (touch)
+              pressTime = change.uptimeMillis
+              if (touch) {
+                pressHeld = true
                 pressDeadline = change.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+              } else {
+                // AWT on macOS and Linux marks the press of a right click as the popup trigger; the
+                // release and click that follow aren't (PopupHandler opens on the one marked).
+                press(popupTrigger = button == BUTTON3)
+              }
             }
             PointerEventType.Release ->
-              if (!panned) {
+              if (scrolling) {
+                scrolling = false
+                inside = false
+                // `JBScrollPane` passes an event of 0 pixels on; an end doesn't scroll by its 1.
+                touchScroll(TOUCH_END, 1)
+                touchScroll(TOUCH_END, 1, sideways = true)
+                mouse(LxMouseEventType.Exited, 0, 0)
+              } else if (pressHeld && (change.position - downAt).getDistance() > 8 * density) {
+                // Too short to tell what it was over: nothing rather than a caret or a selection.
+                pressHeld = false
+                inside = false
+                mouse(LxMouseEventType.Exited, 0, 0)
+              } else if (!panned) {
                 pressDeadline = null
+                if (pressHeld) press()
                 mouse(LxMouseEventType.Released, clicks, 0)
                 if ((change.position - downAt).getDistance() < 8 * density)
                   mouse(LxMouseEventType.Clicked, clicks, 0)
@@ -1051,8 +1132,16 @@ private fun downMask(button: Int) = if (button == BUTTON3) BUTTON3_DOWN else BUT
 
 private const val DOUBLE_CLICK_MILLIS = 500L
 
-/** Backend pixels of finger travel per wheel notch, about a line of a list. */
-private const val WHEEL_NOTCH = 16f
+/**
+ * How long a finger's drag waits to hear what it started on ([LuxDialog.cursor]). shortcut: on a
+ * slower connection a drag over text selects it, ask the backend at the press then.
+ */
+private const val CURSOR_WAIT_MILLIS = 200L
+
+// `TouchScrollUtil`'s scroll types.
+private const val TOUCH_BEGIN = 2
+private const val TOUCH_UPDATE = 3
+private const val TOUCH_END = 4
 
 /** The platform's shortcut modifier, as for ⌘V / Ctrl+V and ⌘A / Ctrl+A. */
 private val PASTE_MODIFIER = if (io.github.safeuq.ideate.client.ui.IS_MAC) META else CTRL

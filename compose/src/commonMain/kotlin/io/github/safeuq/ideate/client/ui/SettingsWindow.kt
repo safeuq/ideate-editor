@@ -784,13 +784,10 @@ internal fun rechecksPage(event: LxEvent): Boolean =
     is LxMouseEvent ->
       event.type == LxMouseEventType.Pressed ||
         event.type == LxMouseEventType.Released ||
-        (event.type == LxMouseEventType.Moved && event.modifiers and BUTTONS_DOWN_MASK != 0)
+        event.type == LxMouseEventType.Dragged
     is LxKeyEvent -> event.type == LxKeyEventType.Pressed || event.type == LxKeyEventType.Released
     else -> false
   }
-
-/** `InputEvent.BUTTON1_DOWN_MASK or BUTTON2_DOWN_MASK or BUTTON3_DOWN_MASK`: a move is a drag. */
-private const val BUTTONS_DOWN_MASK = 1024 or 2048 or 4096
 
 /**
  * ConfigurableEditor.createDefaultContent for a node without a page body (a group, General, Color

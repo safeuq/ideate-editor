@@ -107,6 +107,7 @@ internal class LuxPanelHost(
       surface.height = size.height
     }
     panel.inputLocation.advise(lifetime) { surface.caret = it }
+    panel.cursor.advise(lifetime) { surface.cursor = it }
     panel.graphics.drawOperations.advise(lifetime) { operations ->
       surface.batches += operations
       surface.version++
