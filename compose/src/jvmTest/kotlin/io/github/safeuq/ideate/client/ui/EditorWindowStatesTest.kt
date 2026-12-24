@@ -40,4 +40,22 @@ class EditorWindowStatesTest {
     states.settle(splitters)
     assertSame(one, states.of(splitters.currentId).places.of("one"))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/804
+   *
+   * A renamed file stays where it is scrolled to, in every window.
+   */
+  @Test
+  fun aRenamedFileKeepsItsScrollPlace() {
+    val states = EditorWindowStates()
+    var splitters = EditorsSplitters().open("one").open("two")
+    splitters = splitters.split(0, "two", stacked = false)
+    states.settle(splitters)
+    val places = splitters.windows.keys.associateWith { states.of(it).places.of("two") }
+
+    states.settle(splitters.rename("two", "new"), listOf("two" to "new"))
+    states.settle(splitters.rename("two", "newer"), listOf("two" to "new", "new" to "newer"))
+    for ((window, place) in places) assertSame(place, states.of(window).places.of("newer"))
+  }
 }

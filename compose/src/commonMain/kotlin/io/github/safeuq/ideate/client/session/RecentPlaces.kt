@@ -34,7 +34,7 @@ data class ShownPlace(
  * popup shows are kept, not the file's text (D89). On the rd thread.
  */
 class RecentPlaces {
-  private class Place(val id: Int, val path: String, var offset: Int, val time: Long) {
+  private class Place(val id: Int, var path: String, var offset: Int, val time: Long) {
     /** Of a closed file. */
     var kept: PlaceText? = null
   }
@@ -87,6 +87,11 @@ class RecentPlaces {
       shownPath = null
     }
     for (place in placesOf(file.path)) place.kept = textAt(file, place.offset)
+  }
+
+  fun renamed(old: String, new: String) {
+    if (shownPath == old) shownPath = new
+    for (place in placesOf(old)) place.path = new
   }
 
   fun deleted(path: String) {

@@ -48,8 +48,18 @@ internal class EditorWindowStates {
     (only ?: id) == id && state.scrollsAt(down, dragX)
   }
 
-  /** Follows the user's splits: a tab takes its place along, a tab in two windows has two. */
-  fun settle(splitters: EditorsSplitters) {
+  private var followedRenames = emptyList<Pair<String, String>>()
+
+  /**
+   * Follows the user's splits: a tab takes its place along, a tab in two windows has two. So does a
+   * file with a new path ([renames] is `SessionState.renamedFiles`; a new session's starts anew).
+   */
+  fun settle(splitters: EditorsSplitters, renames: List<Pair<String, String>> = emptyList()) {
+    val known = followedRenames.size
+    val isSameList = renames.take(known) == followedRenames
+    for ((old, new) in if (isSameList) renames.drop(known) else renames) for (state in
+      states.values) state.places.rename(old, new)
+    followedRenames = renames
     val before = states.toMap()
     for ((id, window) in splitters.windows) for (path in window.paths) for ((other, state) in
       before) if (other != id)

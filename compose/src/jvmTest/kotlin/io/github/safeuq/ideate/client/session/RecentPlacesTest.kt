@@ -145,4 +145,18 @@ class RecentPlacesTest {
     assertEquals("c\nd\n" + "x".repeat(1000) + "\nf\ng", shown.text)
     assertEquals(listOf(4 to 1004), shown.highlights.map { it.start to it.end })
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/804
+   *
+   * The places of a renamed file stay, under its new path.
+   */
+  @Test
+  fun aRenamedFilesPlacesStay() {
+    val file = numbered()
+    places.left(file, file.at(10))
+    places.renamed("/a.txt", "/b.txt")
+    open["/b.txt"] = open.remove("/a.txt")!!.copy(path = "/b.txt")
+    assertEquals(listOf("/b.txt"), shown().map { it.path })
+  }
 }

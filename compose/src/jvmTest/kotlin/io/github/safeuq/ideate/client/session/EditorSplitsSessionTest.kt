@@ -20,6 +20,7 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.openSecondEditor
+import io.github.safeuq.ideate.client.testing.renameFile
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.solutionFor
 import java.nio.file.Files
@@ -438,4 +439,42 @@ class EditorSplitsSessionTest {
 
   private fun RdFileEditorCompositeId.copyWithIndex(index: Int) =
     RdFileEditorCompositeId(fileId, clientId, index, projectId)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/804
+   *
+   * A file renamed or moved in the backend keeps its tab, in both windows, and what was typed
+   * belongs to the new path. The tab kept the old one.
+   */
+  @Test
+  fun aRenamedFileKeepsItsTabsUnderTheNewPath() {
+    openFile()
+    val close = openSecond()
+    session.type('x')
+    fakeBackend.settle()
+    val before = session.state.value
+    val moved = "/home/demo/store/Renamed.java"
+    fakeBackend.backend { it.renameFile(7, moved) }
+    fakeBackend.settle()
+    val state = session.state.value
+    assertEquals(listOf(moved), state.editors.map { it.path })
+    assertEquals("x$text", state.editors.single().text)
+    assertEquals(moved, state.selectedEditor)
+    assertEquals(before.splitters.rename(path, moved), state.splitters)
+    assertEquals(emptyList(), state.windowEditors.keys.filter { it.path == path })
+    assertEquals(before.windowEditors.size, state.windowEditors.size)
+
+    session.type('y')
+    fakeBackend.settle()
+    var unconfirmed: List<UnconfirmedFile>? = null
+    fakeBackend.connection.askUnconfirmedEdits { unconfirmed = it }
+    fakeBackend.settle()
+    val file = checkNotNull(unconfirmed).single()
+    assertEquals(moved, file.path)
+    assertEquals("xy$text", file.result)
+
+    fakeBackend.backend { close() }
+    fakeBackend.settle()
+    assertEquals(listOf(moved), session.state.value.editors.map { it.path })
+  }
 }

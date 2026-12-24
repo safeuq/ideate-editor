@@ -256,7 +256,9 @@ fun ClientScreen(
   // One per editor window, each with its own scroll places and focus; most below asks the current
   // window's.
   val editorWindows = remember { EditorWindowStates() }
-  remember(state.splitters) { editorWindows.settle(state.splitters) }
+  remember(state.splitters, state.renamedFiles) {
+    editorWindows.settle(state.splitters, state.renamedFiles)
+  }
   val currentEditor = editorWindows.of(state.splitters.currentId)
   val editorOnScreen = currentEditor.shownEditor
   // Worked out where a menu is built, not here: the editor changes its part at each composition,

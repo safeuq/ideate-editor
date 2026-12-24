@@ -1141,3 +1141,25 @@ Checked with the relay against a live backend: closed after 5.3 s, accepted 1.3 
 ## Addendum (2026-12-24, 14:06 IST): the size of the searchable options
 
 The 20 MB for the `RemoteSearchableOptions.requestOptions` reply under "The heaviest rd messages" are log text. Measured at the connection for issue 597: the message has 23,113,997 bytes, which the connection's DEFLATE makes 4.2 MB on the wire (3.6 MB when asked for again). Ideate asks for it with the first search in the Settings (`docs/plans/search-everywhere-actions.md`).
+
+## Addendum (2026-12-25, 05:20 IST): a file that gets another name or folder (issue 804)
+
+A rename (⇧F6), a move (F6) and a renamed folder keep the file's `RdFileIdNew.backendId`, its composite and its
+document. The backend says it only with `VfsModel.updates`: the same id, `RdFileProperties` with the new path. JetBrains
+Client: `ThinClientVirtualFileManager`, `ThinClientVirtualFile.updateProperties`.
+
+Ideate finds tabs by their path, so `ClientSession.followPath` gives everything that has the old path the new one: the
+tab in each half (`renameTab`), caret and scroll place, saved texts, Recent Files and Recent Locations. The user
+interface follows `SessionState.renamedFiles`.
+
+| Typed | Where it is after the move |
+|---|---|
+| before, already confirmed | in the file at its new path |
+| before, not confirmed yet | kept under the new path; edits go by document id, never by path |
+| after | in the file at its new path |
+
+Checked live with one file in two halves: `A` renamed to `Alphabet`, moved from `src` to `src/store`, saved. No file came
+back at an old path.
+
+The breadcrumbs keep the old name ("src > A"). The backend sends it: `BackendNavigationBarHost.modelMap` keeps the
+elements it built first for a file. JetBrains Client asks the same request.

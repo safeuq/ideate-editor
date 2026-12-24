@@ -511,3 +511,17 @@ project: its window stayed, but no key did anything and nothing said why.
 - Rotation and resizing never took the windows away (`configChanges` in the manifest).
 - Tests: `SessionWindowsTest`. Each Android test class has a process of its own now (`forkEvery`): in a shared one the
   second class whose content asks for the focus never got it.
+
+## Addendum (2026-12-25, 05:20 IST): `adb shell input text` loses letters with Gboard (issue 807)
+
+`input text` sends its keys with no time between them. With Gboard a sign or digit after letters then loses the word
+before it. The search field of Android's own Settings does the same as Ideate, so it isn't Ideate's:
+
+| Sent in one call | Arrives |
+|---|---|
+| `abcd` | `abcd` |
+| `abc:` | `:` |
+| `abc.` | `.` |
+| `aa1bb2` | `12` |
+
+In checks, send each letter with its own `input text` call. A hardware keyboard typed on very fast wasn't tried.

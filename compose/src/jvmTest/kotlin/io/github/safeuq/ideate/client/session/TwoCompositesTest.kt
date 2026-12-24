@@ -112,4 +112,19 @@ class TwoCompositesTest {
     second.terminate()
     assertFalse(path in compositeIds)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/804
+   *
+   * A file renamed while it is open: closing it takes the entry of its new path away.
+   */
+  @Test
+  fun aRenamedFilesCompositeEnds() {
+    val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()
+    val lifetime = LifetimeDefinition()
+    compositeIds.recordComposite(path, composite(24), lifetime, mutableSetOf())
+    compositeIds.rename(path, "/demo/Renamed.java")
+    lifetime.terminate()
+    assertEquals(emptyMap(), compositeIds)
+  }
 }

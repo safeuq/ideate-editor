@@ -1011,21 +1011,7 @@ internal fun IProtocol.answerFileOpen(
 ): RdFileEditorCompositeId {
   val fileId = RdFileIdNew(backendId, backendId, 0)
   val compositeId = RdFileEditorCompositeId(fileId, "c", index, projectId)
-  val fileType = RdFileType("JAVA", "Java", "java", null, false, false, RdLanguage("JAVA"))
-  val properties =
-    RdFileProperties(
-      path.substringAfterLast('/'),
-      path,
-      "file",
-      true,
-      0,
-      0,
-      length,
-      null,
-      true,
-      fileType,
-      false,
-    )
+  val properties = javaFile(path, length)
   vfsModel.findFile.set { file ->
     if (missing != null && file.path == missing) null else RdFileSnapshot(fileId, properties)
   }
@@ -1035,6 +1021,27 @@ internal fun IProtocol.answerFileOpen(
   }
   return compositeId
 }
+
+private fun javaFile(path: String, length: Long = 0): RdFileProperties {
+  val fileType = RdFileType("JAVA", "Java", "java", null, false, false, RdLanguage("JAVA"))
+  return RdFileProperties(
+    path.substringAfterLast('/'),
+    path,
+    "file",
+    true,
+    0,
+    0,
+    length,
+    null,
+    true,
+    fileType,
+    false,
+  )
+}
+
+/** The file [backendId] was renamed or moved in the backend: it is at [path] now. */
+internal fun IProtocol.renameFile(backendId: Int, path: String) =
+  vfsModel.updates.fire(RdFileSnapshot(RdFileIdNew(backendId, backendId, 0), javaFile(path)))
 
 /**
  * The backend registers tool window [id] (e.g. "Build") in [solution], with no tabs and its tabs

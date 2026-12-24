@@ -12,6 +12,7 @@ import com.jediterm.core.util.TermSize
 import com.jetbrains.codeWithMe.model.CwmRunConfigurationExecuteArgs
 import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
 import com.jetbrains.codeWithMe.model.RdFileIconParams
+import com.jetbrains.codeWithMe.model.RdFileProperties
 import com.jetbrains.codeWithMe.model.RdFileSnapshot
 import com.jetbrains.codeWithMe.model.RdFindFileParams
 import com.jetbrains.codeWithMe.model.RdProjectViewAsyncPane
@@ -4473,7 +4474,7 @@ class ClientSession(
   private val tabControls = mutableMapOf<ShownEditor, TextControlModel>()
 
   /** The backend's editor of an SVG; [panel] holds its text and picture there. */
-  private class SvgEditor(val path: String, val panel: LxPanel?)
+  private class SvgEditor(var path: String, val panel: LxPanel?)
 
   private val svgEditors = mutableMapOf<RdFileEditorCompositeId, SvgEditor>()
   /** The last bulb request; a new one ends it, as each caret stop asks again. */
@@ -6741,10 +6742,13 @@ class ClientSession(
     permissions = protocol.userPermissionModel
     writable.clear()
     writingRequests.clear()
-    // The backend sends one for every file it has named, whenever its read-only flag changes.
+    // The backend sends one for every file it has named, whenever its read-only flag or its path
+    // changes (`ThinClientVirtualFile.updateProperties`).
     protocol.vfsModel.updates.advise(lifetime) { snapshot ->
       val fileId = snapshot.id as? RdFileIdNew ?: return@advise
-      snapshot.properties?.let { writable[fileId.backendId] = it.isWritable }
+      val properties = snapshot.properties ?: return@advise
+      writable[fileId.backendId] = properties.isWritable
+      if (properties.isValid) followPath(fileId, properties)
     }
     bindClipboard(protocol.clipboardModel)
     bindCodeVision(protocol.codeVisionSettingsModel)
@@ -8870,11 +8874,13 @@ class ClientSession(
       if (shown == path) showEditor(path)
     }
     compositeLifetime.onTermination {
-      // The backend may have made a newer composite for the same file.
-      if (pictureEditorIds[path] != editor.id) return@onTermination
-      pictureEditorIds.remove(path)
+      // The backend may have made a newer composite for the same file. A renamed file has another
+      // path by now.
+      val closed = pictureEditorIds.entries.firstOrNull { it.value == editor.id }?.key
+      if (closed == null) return@onTermination
+      pictureEditorIds.remove(closed)
       if (selectedEditorId == editor.id) selectedEditorId = null
-      mutableState.update { it.withoutEditor(path).copy(pictures = it.pictures - path) }
+      mutableState.update { it.withoutEditor(closed).copy(pictures = it.pictures - closed) }
     }
     readPicture(path) { picture ->
       mutableState.update {
@@ -10024,25 +10030,60 @@ class ClientSession(
   private fun nameDocument(backendId: Int, path: String) {
     recordPath(backendId, path)
     unnamedComposites.remove(backendId)?.let { compositeIds[path] = it }
-    // Replace the placeholder at its index so the tab keeps its position.
+    // The placeholder's tab keeps its position.
     val unnamed = "document-$backendId"
-    val insertAt = tabOrder.indexOf(unnamed)
-    if (insertAt >= 0) {
-      tabOrder[insertAt] = path
-    } else if (path !in tabOrder) {
-      insertAfterSelected(path)
-    }
-    mutableState.update { state ->
-      state.copy(
-        editors = state.editors.map { if (it.path == unnamed) it.copy(path = path) else it },
-        selectedEditor = if (state.selectedEditor == unnamed) path else state.selectedEditor,
-        splitters = state.splitters.rename(unnamed, path),
-      )
-    }
+    if (unnamed !in tabOrder && path !in tabOrder) insertAfterSelected(path)
+    renameTab(unnamed, path)
     // After the rename: the restored caret is published under the path, onto the renamed editor.
     restoreCaretOnceNamed(backendId, path)
     textMayBeThere(path)
     pendingBackendSelection?.let(::followBackendSelection)
+  }
+
+  /**
+   * The file got another name or folder: its tab, caret and scroll place stay, as IntelliJ's belong
+   * to the `VirtualFile`. What is typed goes to the backend's document either way.
+   */
+  private fun followPath(fileId: RdFileIdNew, properties: RdFileProperties) {
+    val old = documentPaths[fileId.backendId] ?: return
+    val path = properties.path
+    // An open request can name a file by its URL.
+    if (path == old || "://" in old) return
+    // shortcut: a file that took an open file's place waits for its next update; order the updates
+    // if two open files ever swap names.
+    if (path in tabOrder) return log("Renamed to a path that is open: file ${fileId.backendId}")
+    log("File ${fileId.backendId} has another path")
+    tabUrls.remove(old)
+    vfsUrl(properties.protocol, path)?.let { tabUrls[path] = it }
+    renameTab(old, path)
+    recentPlaces.renamed(old, path)
+    if (editedPath == old) editedPath = path
+    if (physicalStructurePath == old) physicalStructurePath = path
+    recordPath(fileId.backendId, path)
+    savedTexts.renamed(old, path)
+    if (path !in tabOrder) return
+    refreshBreadcrumbsSoon()
+    // Another ending can mean another type.
+    fetchTabIcon(lifetime, fileId, path)
+    saveEditorsSoon()
+  }
+
+  /** The open file [old] is [new] from now on, in everything that finds a tab by its path. */
+  private fun renameTab(old: String, new: String) {
+    tabOrder.replaceAll { if (it == old) new else it }
+    compositeIds.rename(old, new)
+    pictureEditorIds.rename(old, new)
+    caretsToRestore.rename(old, new)
+    afterCaretRestored.rename(old, new)
+    whenEditable.rename(old, new)
+    scrollsToRestore.rename(old, new)
+    caretsRestored.rename(old, new)
+    if (caretsToMakeVisible.remove(old)) caretsToMakeVisible += new
+    windowComposites.renameTabs(old, new)
+    windowCaretsToRestore.renameTabs(old, new)
+    caretsFromTop.renameTabs(old, new)
+    svgEditors.values.forEach { if (it.path == old) it.path = new }
+    mutableState.update { it.withRenamedFile(old, new) }
   }
 
   private fun pathOf(documentId: RdDocumentId): String {
@@ -10887,10 +10928,11 @@ internal fun <K> MutableMap<K, RdFileEditorCompositeId>.recordComposite(
   this[path] = compositeId
   compositeLifetime.onTermination {
     live -= compositeId
-    if (this[path] != compositeId) return@onTermination
+    // A renamed file has another path by now.
+    val key = entries.firstOrNull { it.value == compositeId }?.key ?: return@onTermination
     // A file open in two parts of the window: the other part's composite still shows it.
     val other = live.lastOrNull { it.fileId == compositeId.fileId }
-    if (other == null) remove(path) else this[path] = other
+    if (other == null) remove(key) else this[key] = other
   }
 }
 

@@ -605,6 +605,8 @@ data class SessionState(
    * is empty; give it a tab with a message once such files matter.
    */
   val awaited: Set<String> = emptySet(),
+  /** The open files' new paths, old to new, in their order: a view's scroll place goes along. */
+  val renamedFiles: List<Pair<String, String>> = emptyList(),
   /** The windows of the editor area; [selectedEditor] is what the current one shows. */
   val splitters: EditorsSplitters = EditorsSplitters(),
   /**

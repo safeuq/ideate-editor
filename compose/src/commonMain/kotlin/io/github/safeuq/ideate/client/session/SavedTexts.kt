@@ -39,6 +39,11 @@ internal class SavedTexts(private val readFile: (path: String, (String?) -> Unit
     hashes[path] = sha256(text)
   }
 
+  fun renamed(old: String, new: String) {
+    hashes.remove(old)?.let { hashes[new] = it }
+    if (reads.remove(old) != null) read(new)
+  }
+
   private fun read(path: String) {
     val turn = Any()
     hashes.remove(path)

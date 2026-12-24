@@ -61,6 +61,12 @@ class EditorPlaces {
     other.pictures.remove(path)?.let { pictures[path] = it }
   }
 
+  /** The file [old] has the path [new] now and stays where it is scrolled to. */
+  internal fun rename(old: String, new: String) {
+    byPath.remove(old)?.let { byPath[new] = it }
+    pictures.remove(old)?.let { pictures[new] = it }
+  }
+
   /** Forgets the files that aren't [open] any more. */
   fun keep(open: Set<String>) {
     byPath.keys.retainAll(open)

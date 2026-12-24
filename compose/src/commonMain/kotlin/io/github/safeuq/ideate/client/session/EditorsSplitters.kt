@@ -315,3 +315,36 @@ internal class SettledState(private val flow: MutableStateFlow<SessionState>) :
         if (previews == settled.previewLayouts) settled else settled.copy(previewLayouts = previews)
       }
 }
+
+/** The open file [old] is [new] now: its tab stays where it is, in every window. */
+internal fun SessionState.withRenamedFile(old: String, new: String): SessionState {
+  fun of(path: String) = if (path == old) new else path
+  fun EditorFile.renamed() = if (path == old) copy(path = new) else this
+  return copy(
+    renamedFiles = renamedFiles + (old to new),
+    editors = editors.map { it.renamed() },
+    selectedEditor = selectedEditor?.let(::of),
+    splitters = splitters.rename(old, new),
+    awaited = awaited.mapTo(LinkedHashSet(), ::of),
+    windowEditors =
+      windowEditors.entries.associate { (tab, file) ->
+        tab.copy(path = of(tab.path)) to file.renamed()
+      },
+    embeddedEditors = embeddedEditors.mapValues { it.value.renamed() },
+    previewLayouts = previewLayouts.mapKeys { (tab, _) -> tab.copy(path = of(tab.path)) },
+    windowStrips = windowStrips.mapKeys { (tab, _) -> tab.copy(path = of(tab.path)) },
+    editorStrips = editorStrips.mapKeys { of(it.key) },
+    tabIcons = tabIcons.mapKeys { of(it.key) },
+    pictures = pictures.mapKeys { of(it.key) },
+    previewFiles = previewFiles.mapValues { of(it.value) },
+  )
+}
+
+internal fun <V> MutableMap<String, V>.rename(old: String, new: String) {
+  if (old in this) this[new] = getValue(old).also { remove(old) }
+}
+
+internal fun <V> MutableMap<EditorTab, V>.renameTabs(old: String, new: String) {
+  for (tab in keys.filter { it.path == old }) this[tab.copy(path = new)] =
+    getValue(tab).also { remove(tab) }
+}
