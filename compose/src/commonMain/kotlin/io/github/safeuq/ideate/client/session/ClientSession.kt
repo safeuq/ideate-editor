@@ -1244,7 +1244,7 @@ class ClientSession(
     debugSessions?.jumpToSource(id, row, type)
   }
 
-  fun createRenderer(id: String, row: Int, tree: ValueTree) = onRd {
+  fun createRenderer(id: String, row: Int, tree: ValueTree? = null) = onRd {
     debugSessions?.createRenderer(id, row, tree)
   }
 

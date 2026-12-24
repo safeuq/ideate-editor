@@ -1085,7 +1085,7 @@ internal class DebugSessions(
   }
 
   /** `CreateRendererAction`: the backend opens its Java Type Renderers dialog. */
-  fun createRenderer(id: String, row: Int, tree: ValueTree) {
+  fun createRenderer(id: String, row: Int, tree: ValueTree?) {
     val value = variablesIn(id, tree)?.rows?.get(row) ?: return
     launch {
       try {

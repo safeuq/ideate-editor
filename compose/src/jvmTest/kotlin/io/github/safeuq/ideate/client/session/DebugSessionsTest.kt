@@ -3,7 +3,9 @@ package io.github.safeuq.ideate.client.session
 import io.github.safeuq.ideate.client.kernel.DebugApis
 import io.github.safeuq.ideate.client.kernel.DebuggerJsonApi
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
+import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.asTree
+import io.github.safeuq.ideate.client.ui.viewAs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -1401,6 +1403,31 @@ class DebugSessionsTest {
     val java = value.copy(canBeModified = true, kind = "JavaValue")
     assertEquals("\"b\"", java.textExpression("b"))
     assertNull(java.copy(plainText = null).textExpression("b"))
+  }
+
+  /**
+   * The Variables view's menu had no "Create Renderer", which only a value of Java's debugger has.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/742
+   */
+  @Test
+  fun aJavaValueHasCreateRendererInItsMenu() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "point")
+    present(20, 32, part("Value", "Point"))
+    val value = row("point")
+    val create = { id: Int -> debug.createRenderer(tab().id, id, tree = null) }
+    assertNull(viewAs(value.copy(kind = "PyValue"), create))
+    assertNull(viewAs(null, create))
+    val menu = checkNotNull(viewAs(value.copy(kind = "JavaValue"), create))
+    assertEquals("View as", menu.label)
+    val item = menu.entries.single() as MenuItem
+    assertEquals("Create Renderer", item.label)
+    item.onClick()
+    assertEquals("""java.showCreateRendererDialog {"uid":32}""", calls.last())
   }
 
   private fun List<String>.framesCall() = last { "computeStackFrames" in it }

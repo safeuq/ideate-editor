@@ -384,6 +384,7 @@ private fun VariablesView(
         val onWatch = shown?.rows?.get(menuRow)?.watch != null
         val pausable = shown?.rows?.get(menuRow)?.takeIf { it.watch?.canBePaused == true }
         val paused = pausable?.watch?.paused == true
+        val viewAs = viewAs(shown?.rows?.get(menuRow)) { session.createRenderer(tab.id, it) }
         listOfNotNull(
           // XDebugger.Watches.Tree.Popup.
           MenuItem(IdeateBundle.message("debug.watch.new"), enabled = shown != null) {
@@ -440,6 +441,8 @@ private fun VariablesView(
           ) {
             session.jumpToDebugSource(tab.id, menuRow, type = true)
           },
+          MenuSeparator.takeIf { viewAs != null },
+          viewAs,
         )
       },
       onTrailingLink = { node, place ->
@@ -999,6 +1002,20 @@ private fun KeyEvent.isMenuKey(key: Key) =
 /** `MoveLineUp` and `MoveLineDown`'s keys, with the arrow [key]. */
 private fun KeyEvent.isMoveLine(key: Key) =
   this.key == key && isAltPressed && isShiftPressed && !isMetaPressed && !isCtrlPressed
+
+/**
+ * `ViewAsGroup`, which only a Java value has. shortcut: without Auto and the renderers to choose
+ * from, which need `JavaValueDescriptorState` (issue 745).
+ */
+internal fun viewAs(value: DebugValue?, onCreate: (row: Int) -> Unit): SubMenu? =
+  value
+    ?.takeIf { it.isJava }
+    ?.let {
+      SubMenu(
+        IdeateBundle.message("debug.view.as"),
+        listOf(MenuItem(IdeateBundle.message("debug.view.as.create")) { onCreate(it.id) }),
+      )
+    }
 
 /** `EditSource`'s keys: F4, and on a Mac also ⌘↓. */
 private fun KeyEvent.isEditSource() =
