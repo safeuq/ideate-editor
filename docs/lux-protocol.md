@@ -809,3 +809,15 @@ events came from `input keycombination` with a shift state (`9:5[]';{"`); the Ge
 The backend paints a dialog whole once, when it opens, and then sends only the parts that change. So the client has to keep the picture for as long as the dialog is open.
 
 `LuxDialogs` called the window of the top dialog in one place and those of the dialogs below in another. When a second dialog opened or closed, Compose took the first one for a new window, with an empty picture. Example: Conflicts, then Resolve Manually, then Save and Close: only the rows that changed were there. There is one call now.
+
+## Addendum (2026-12-24 21:27 IST): the backend's frames (issue 697)
+
+A window IntelliJ opens as a frame of its own (`WindowWrapper.Mode.FRAME`, a merge window for example) comes as an `LxFrame` in `luxModel.components`, like a dialog. Its `LxFrameInfo` says what it is:
+
+| Frame | `isMainWindow` | `projectId` | Ideate |
+|---|---|---|---|
+| the backend's own main window | true | set | not shown, as before |
+| its welcome screen | false | null | not shown, one line in the log |
+| a merge window | false | the project's id | shown as a dialog that isn't modal |
+
+The first two rows are from the code (`LuxFrameAdapter.create`), the third was seen live. JetBrains Client shows a frame as a dialog too: `LuxClientService.bindFrame` makes a `LuxFrontendFrame` with `IdeModalityType.MODELESS`. Before this, `LuxDialogs` dropped every `LxFrame`.

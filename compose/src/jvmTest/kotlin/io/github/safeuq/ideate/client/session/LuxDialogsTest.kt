@@ -1,12 +1,18 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.LuxLayoutSource
 import com.jetbrains.rd.ide.model.LxDialog
+import com.jetbrains.rd.ide.model.LxFrame
+import com.jetbrains.rd.ide.model.LxFrameInfo
+import com.jetbrains.rd.ide.model.LxIdeFrameRef
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
+import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -50,6 +56,45 @@ class LuxDialogsTest {
     var backendSize: LxSize? = null
     fakeBackend.backend { backendSize = dialog.size.valueOrNull }
     assertEquals(LxSize(555, 389), backendSize)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/697
+   *
+   * The "Resolve" link over a file with a conflict opens its merge window as a frame of the project
+   * (`LxFrame`). It is shown as a dialog; the backend's main window and its welcome screen aren't.
+   */
+  @Test
+  fun aFrameOfTheProjectIsShown() {
+    val session = session()
+    fakeBackend.backend { protocol ->
+      val project = RdProjectId("alpha")
+      fun frame(id: Int, isMainWindow: Boolean, projectId: RdProjectId?) {
+        val info = LxFrameInfo(isMainWindow, projectId, "ideate-test", "MyJFrame")
+        val frame =
+          LxFrame(
+            LxIdeFrameRef(),
+            false,
+            false,
+            false,
+            emptyList(),
+            LuxLayoutSource.Frontend,
+            true,
+            info,
+          )
+        protocol.luxModel.components[id] = frame
+        frame.title.set("Merge Revisions")
+        frame.preferredSize.set(LxSize(300, 200))
+        frame.visible.set(true)
+      }
+      frame(1, isMainWindow = true, project)
+      frame(2, isMainWindow = false, null)
+      frame(3, isMainWindow = false, project)
+    }
+    fakeBackend.settle()
+    val shown = session.state.value.luxDialogs.single()
+    assertEquals(listOf(3, "Merge Revisions", 300), listOf(shown.id, shown.title, shown.width))
+    assertEquals(false to false, shown.modal to shown.popup)
   }
 
   /**

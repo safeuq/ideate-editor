@@ -264,3 +264,11 @@ Decided by the user: kept text that can't go back by itself is always shown in t
 - If the connection drops in between, the text goes into the empty file at the next connection to an SSH host or This device, as the user has already pressed Apply Changes. Over a join link the window opens again.
 - What didn't work is a line in the window, which stays open. It closes at the first read that finds the text on disk; the kept copy goes with the second one, 10 s later.
 - For a file that is gone, Keep Deleted takes the place of Accept Left and asks first, as it is the only button there that deletes the text.
+
+## Addendum 2026-12-24 21:27 IST: issues 696 and 697, two rows of the first table
+
+The backend did send the merge window it opens as a frame; Ideate dropped it (docs/lux-protocol.md, "the backend's frames"). Now it is shown. Looked at live on the desktop with `merge left right base output`, sent to a scratch backend: the window came whole, an accept arrow took its change, Accept Left asked its question over the window, and then the file on disk was the left text and the command ended.
+
+The diff tab with three sides is shown too (docs/plans/diff-viewer.md, issue 696).
+
+The link in the strip over a file with a conflict opens such a frame by IntelliJ's code. It couldn't be tried: Ideate doesn't show the strips over an editor (issue 752).

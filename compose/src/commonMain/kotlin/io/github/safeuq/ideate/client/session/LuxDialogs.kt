@@ -19,6 +19,7 @@ import com.jetbrains.rd.ide.model.LxDrawImageCommand
 import com.jetbrains.rd.ide.model.LxDrawOperation
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxFrame
+import com.jetbrains.rd.ide.model.LxFrameInfo
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
@@ -110,8 +111,9 @@ class LuxDialog(
 
 /**
  * The backend's dialogs over Lux. JetBrains Client's part (`LuxClientService`, `LuxFrontendDialog`)
- * for what Ideate shows: modal and non-modal `LxDialog`s. Popups and the backend's own frames
- * (`LxFrame` with `isMainWindow`) aren't shown.
+ * for what Ideate shows: modal and non-modal `LxDialog`s, popups, and a project's frames, e.g. a
+ * merge window (`LuxFrontendFrame`), as dialogs that aren't modal. The backend's main window
+ * (`LxFrame` with `isMainWindow`) and its welcome screen, a frame without a project, aren't shown.
  *
  * Touched on the rd scheduler thread.
  */
@@ -207,16 +209,16 @@ internal class LuxDialogs(
           if (image != null) images.store(image.id, image.content)
         }
       }
-      // Dialogs, and popups (an LxWindow that isn't a frame); not the backend's frames.
-      if (component !is LxWindow || (component is LxFrame && component !is LxDialog)) return@view
+      if (component !is LxWindow || !isShown(component)) return@view
       components[id] = component
-      val frame = component as? LxDialog
+      val frame = component as? LxFrame
+      val lxDialog = component as? LxDialog
       val dialog =
         LuxDialog(
           id,
-          frame?.modality == true,
+          lxDialog?.modality == true,
           frame == null,
-          frame?.undecorated == true,
+          lxDialog?.undecorated == true,
           frame?.title?.valueOrNull.orEmpty(),
           0,
           0,
@@ -281,6 +283,12 @@ internal class LuxDialogs(
         }
       }
     }
+  }
+
+  private fun isShown(window: LxWindow): Boolean {
+    val info = window.info as? LxFrameInfo ?: return true
+    if (!info.isMainWindow && info.projectId == null) log("Backend frame without a project")
+    return !info.isMainWindow && info.projectId != null
   }
 
   /** [event] to dialog [id]'s backend window; dropped when it closed meanwhile. */
