@@ -137,9 +137,37 @@ internal class MergeModel(left: String, base: String, right: String) {
     }
   }
 
+  /** Whether [resolveAll] would do something (`hasAutoResolvableConflictedChanges`). */
+  val canResolveAny
+    get() = state.value.run { changes.indices.any { canSettle(it, ThreeSide.BASE) } }
+
   /** The toolbar's magic wand: all that needs no decision (`resolveAllChangesAutomatically`). */
   fun resolveAll() = step { before ->
     before.changes.indices.fold(before) { state, index -> state.settled(index, ThreeSide.BASE) }
+  }
+
+  /**
+   * Every change that is done gets its lines of [base] back and waits again
+   * (`MergeThreesideViewer.resetChanges`); what was typed elsewhere stays.
+   */
+  fun reset() = step { before ->
+    before.changes.indices.fold(before) { state, index ->
+      val change = state.changes[index]
+      if (!change.isResolved) return@fold state
+      val fragment = change.fragment
+      val after =
+        state.replaced(
+          index,
+          textLines[1].subList(
+            fragment.getStartLine(ThreeSide.BASE),
+            fragment.getEndLine(ThreeSide.BASE),
+          ),
+        )
+      after.with(
+        index,
+        after.changes[index].copy(resolvedSides = emptySet(), oneSideTaken = false),
+      )
+    }
   }
 
   /** Accept Left or Accept Right: the whole text of [side] (`acceptRevisionForSide`). */

@@ -1,14 +1,20 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -24,6 +30,7 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The merge window of docs/plans/merge-window.md: base `f`, `left f` in the file, `right f` typed.
@@ -32,7 +39,7 @@ import kotlin.test.assertEquals
  */
 @OptIn(ExperimentalTestApi::class)
 class MergeWindowTest {
-  private val work = MergeWork("/work/demo/Main.java", "left f\nz", "f\nz", "right f\nz")
+  private var work = MergeWork("/work/demo/Main.java", "left f\nz", "f\nz", "right f\nz")
   private val applied = mutableListOf<String>()
   private var closed = 0
   private val scheme =
@@ -48,13 +55,17 @@ class MergeWindowTest {
       emptyMap(),
     )
 
-  private fun showWindow(check: ComposeUiTest.() -> Unit) =
+  private fun showWindow(
+    width: Int = 1000,
+    keyboardOpen: () -> Boolean = { false },
+    check: ComposeUiTest.() -> Unit,
+  ) =
     showUi(
-      1000,
+      width,
       760,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          MergeWindow(work, scheme, apply = { applied += it }, close = { closed++ })
+          MergeWindow(work, scheme, apply = { applied += it }, close = { closed++ }, keyboardOpen())
         }
       },
     ) {
@@ -173,4 +184,84 @@ class MergeWindowTest {
     waitForIdle()
     assertEquals(0 to emptyList(), closed to applied.toList())
   }
+
+  /** Two changes and a conflict: the toolbar takes the changes, goes to what is left, and back. */
+  @Test
+  fun theToolbarTakesChangesAndGoesBack() {
+    work =
+      MergeWork(
+        "/work/demo/Main.java",
+        "left a\nb\nc\nd\nleft e",
+        "a\nb\nc\nd\ne",
+        "a\nb\nright c\nd\nright e",
+      )
+    showWindow {
+      fun caretLine() = result.take(work.round!!.editor.session.caret).count { it == '\n' }
+      onNodeWithText("2 changes, 1 conflict").assertExists()
+      assertEquals(0, caretLine())
+      onNodeWithContentDescription("Next Difference").performClick()
+      waitForIdle()
+      assertEquals(2, caretLine())
+      onNodeWithContentDescription("Previous Difference").performClick()
+      waitForIdle()
+      assertEquals(0, caretLine())
+      onNodeWithContentDescription("Previous Difference").assertIsNotEnabled()
+      onNodeWithContentDescription("Revert Conflict Resolution").assertIsNotEnabled()
+
+      onNodeWithText("Left").performClick()
+      waitForIdle()
+      assertEquals("left a\nb\nc\nd\ne", result)
+      onNodeWithText("Left").assertIsNotEnabled()
+      onNodeWithText("All").performClick()
+      waitForIdle()
+      assertEquals("left a\nb\nright c\nd\ne", result)
+      assertEquals(4, caretLine())
+      onNodeWithText("No changes, 1 conflict").assertExists()
+      // Both sides changed the same word: nothing the magic wand can settle.
+      onNodeWithContentDescription("Resolve Simple Conflicts").assertIsNotEnabled()
+
+      onNodeWithContentDescription("Revert Conflict Resolution").performClick()
+      waitForIdle()
+      assertEquals("left a\nb\nright c\nd\ne", result)
+      onNodeWithText("Revert").performClick()
+      waitForIdle()
+      assertEquals("a\nb\nc\nd\ne", result)
+      onNodeWithText("2 changes, 1 conflict").assertExists()
+    }
+  }
+
+  /** Deviation D72: stacked below 900, and only the result while the keyboard is open. */
+  @Test
+  fun aNarrowWindowStacksTheTexts() {
+    var keyboardOpen by mutableStateOf(false)
+    showWindow(390, { keyboardOpen }) {
+      val titles = listOf("Local version", "Result  Main.java", "Patched version")
+      val (left, middle, right) = titles.map { boundsOfText(it) }
+      assertTrue(left.bottom < middle.top && middle.bottom < right.top)
+      assertEquals(middle.top - left.top, right.top - middle.top)
+      val next = onNodeWithContentDescription("Previous Difference").getBoundsInRoot()
+      assertTrue(next.top > right.bottom)
+      for (button in listOf("Accept Left", "Accept Right", "Cancel", "Apply Changes")) {
+        val bounds = boundsOfText(button)
+        assertTrue(bounds.left >= 0.dp && bounds.right <= 390.dp, "$button at $bounds")
+      }
+
+      runOnIdle { work.round!!.editor.act { type('x') } }
+      keyboardOpen = true
+      waitForIdle()
+      onNodeWithText("Local version").assertDoesNotExist()
+      onNodeWithText("Patched version").assertDoesNotExist()
+      onNodeWithText("Result  Main.java").assertExists()
+      keyboardOpen = false
+      waitForIdle()
+      onNodeWithText("Local version").assertExists()
+      assertEquals("xf\nz", result)
+    }
+  }
+
+  @Test
+  fun aWindowOf900HasTheTextsNextToEachOther() =
+    showWindow(900) {
+      assertEquals(boundsOfText("Local version").top, boundsOfText("Patched version").top)
+    }
 }

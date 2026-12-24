@@ -4,13 +4,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,7 +23,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import com.intellij.diff.util.Side
 import com.intellij.diff.util.ThreeSide
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -76,6 +80,9 @@ private object MergeLook {
   val height = 700.dp
   val titleHeight = 29.dp
   val lockSize = 14.dp
+
+  /** Below it three texts next to each other have less than 200 each, so they are stacked. */
+  val stackedBelow = 900.dp
 }
 
 /** A question over the merge window, with what its first button does. */
@@ -99,6 +106,7 @@ internal fun MergeWindow(
   apply: (result: String) -> Unit,
   /** Closed without Apply. */
   close: () -> Unit,
+  softKeyboardOpen: Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
 ) {
   var question by remember(work) { mutableStateOf<MergeQuestion?>(null) }
   LaunchedEffect(work) { work.compare() }
@@ -146,45 +154,79 @@ internal fun MergeWindow(
     with(LocalDensity.current) { windowSize.width.toDp() to windowSize.height.toDp() }
   // DiffUtil.getDefaultDiffWindowSize: 80 % of the screen; never larger than Ideate's window.
   val width = maxOf(MergeLook.width, windowWidth * 0.8f).coerceAtMost(windowWidth)
-  val height = maxOf(MergeLook.height, windowHeight * 0.8f).coerceAtMost(windowHeight)
+  // Deviation D72 (docs/deviations.md): by the window's width, not the device.
+  val isStacked = windowWidth < MergeLook.stackedBelow
+  // Stacked, all the height there is goes to the texts: about 9 lines each on a phone.
+  val height =
+    if (isStacked) windowHeight
+    else maxOf(MergeLook.height, windowHeight * 0.8f).coerceAtMost(windowHeight)
   // Without a default action: Enter in one of the texts must not apply anything.
   DialogWindow(emptyList(), cancel, focusFrame = false) {
-    Column(Modifier.size(width, height).dialogFrame()) {
-      DialogTitleBar(IdeateBundle.message("merge.title", work.path.substringAfterLast('/')))
-      if (work.isNewRound) EditorNotificationPanel(IdeateBundle.message("merge.new.round"))
-      if (round == null)
-        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-          BasicText(
-            IdeateBundle.message("merge.comparing"),
-            style = LocalClientFonts.current.label(Islands.textSecondary),
+    // The room above the soft keyboard, as SettingsFrame.
+    BoxWithConstraints {
+      Column(Modifier.size(width, min(height, maxHeight)).dialogFrame()) {
+        DialogTitleBar(IdeateBundle.message("merge.title", work.path.substringAfterLast('/')))
+        if (work.isNewRound) EditorNotificationPanel(IdeateBundle.message("merge.new.round"))
+        if (round == null)
+          Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+            BasicText(
+              IdeateBundle.message("merge.comparing"),
+              style = LocalClientFonts.current.label(Islands.textSecondary),
+            )
+          }
+        else {
+          MergeToolbar(round, enabled = !work.isApplying, isStacked) {
+            question =
+              MergeQuestion(
+                IdeateBundle.message("merge.reset.title"),
+                IdeateBundle.message("merge.reset.text"),
+                IdeateBundle.message("merge.reset.yes"),
+                IdeateBundle.message("dialog.cancel"),
+              ) {
+                round.act(keepsCaret = true) { reset() }
+              }
+          }
+          MergePanes(
+            round,
+            work.path,
+            scheme,
+            isStacked,
+            resultOnly = isStacked && softKeyboardOpen,
+            Modifier.weight(1f).fillMaxWidth(),
           )
+          if (isStacked) MergeDifferenceBar(round, enabled = !work.isApplying)
         }
-      else MergePanes(round, work.path, scheme, Modifier.weight(1f).fillMaxWidth())
-      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
-      Row(
-        Modifier.fillMaxWidth().padding(DialogLook.southPadding),
-        Arrangement.spacedBy(12.dp),
-      ) {
-        val isReady = round != null && !work.isApplying
-        val left = IdeateBundle.message("merge.accept.left")
-        val right = IdeateBundle.message("merge.accept.right")
-        OutlinedButton(left, enabled = isReady) { acceptAll(Side.LEFT, left) }
-        OutlinedButton(right, enabled = isReady) { acceptAll(Side.RIGHT, right) }
-        Box(Modifier.weight(1f))
-        val cancelButton: @Composable RowScope.() -> Unit = {
-          OutlinedButton(
-            IdeateBundle.message("dialog.cancel"),
-            enabled = !work.isApplying,
-            onClick = cancel,
-          )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.southPanelDivider))
+        // One row; on a phone too narrow for it the second pair goes to a second row.
+        FlowRow(
+          Modifier.fillMaxWidth().padding(DialogLook.southPadding),
+          Arrangement.SpaceBetween,
+          Arrangement.spacedBy(12.dp),
+        ) {
+          val isReady = round != null && !work.isApplying
+          val left = IdeateBundle.message("merge.accept.left")
+          val right = IdeateBundle.message("merge.accept.right")
+          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(left, enabled = isReady) { acceptAll(Side.LEFT, left) }
+            OutlinedButton(right, enabled = isReady) { acceptAll(Side.RIGHT, right) }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val cancelButton: @Composable RowScope.() -> Unit = {
+              OutlinedButton(
+                IdeateBundle.message("dialog.cancel"),
+                enabled = !work.isApplying,
+                onClick = cancel,
+              )
+            }
+            if (IS_MAC) cancelButton()
+            DefaultButton(
+              IdeateBundle.message("merge.apply"),
+              enabled = isReady,
+              onClick = ::applyResult,
+            )
+            if (!IS_MAC) cancelButton()
+          }
         }
-        if (IS_MAC) cancelButton()
-        DefaultButton(
-          IdeateBundle.message("merge.apply"),
-          enabled = isReady,
-          onClick = ::applyResult,
-        )
-        if (!IS_MAC) cancelButton()
       }
     }
   }
@@ -216,12 +258,17 @@ internal fun MergeWindow(
   }
 }
 
-/** The three texts with their titles, IntelliJ's `ThreesideContentPanel`. */
+/**
+ * The three texts with their titles, IntelliJ's `ThreesideContentPanel`. [isStacked]: from top to
+ * bottom at full width, without dividers; then [resultOnly] leaves the room to the text typed into.
+ */
 @Composable
 private fun MergePanes(
   round: MergeRound,
   path: String,
   scheme: EditorScheme,
+  isStacked: Boolean,
+  resultOnly: Boolean,
   modifier: Modifier,
 ) {
   // Read, so that each change of the result shows.
@@ -260,24 +307,23 @@ private fun MergePanes(
     }
   val visuals =
     remember(round, lines) { documents.map { VisualLines(it.starts, it.text.length, emptyList()) } }
-  val listStates = remember(round) { List(3) { LazyListState() } }
-  val scrolls = remember(round) { List(3) { SidewaysScroll() } }
-  // The side the user last touched or scrolled leads; the result at first.
-  var leader by remember(round) { mutableIntStateOf(1) }
+  // New ones for the other layout: its texts all start at the result's caret, as on opening.
+  val listStates = remember(round, isStacked) { List(3) { LazyListState() } }
+  val scrolls = remember(round, isStacked) { List(3) { SidewaysScroll() } }
   val changes = remember(state) { listOf(ThreeSide.LEFT, ThreeSide.RIGHT).map { pair(state, it) } }
   // SyncScrollSupport.ThreesideSyncScrollSupport: a side moves the result, that the other side.
   SyncScroll(
     listStates.take(2),
     scrolls.take(2),
     visuals.take(2),
-    leader = if (leader == 0) 0 else 1,
+    leader = if (round.leader == 0) 0 else 1,
     changes[0].map { it.second },
   )
   SyncScroll(
     listStates.drop(1),
     scrolls.drop(1),
     visuals.drop(1),
-    leader = if (leader == 2) 1 else 0,
+    leader = if (round.leader == 2) 1 else 0,
     changes[1].map { it.second },
   )
   // Whether Ctrl is held, from the last pointer event.
@@ -288,21 +334,23 @@ private fun MergePanes(
   }
   val resultFocus = remember { FocusRequester() }
   LaunchedEffect(round) { runCatching { resultFocus.requestFocus() } }
+  LaunchedEffect(round, isStacked) { round.leader = 1 }
 
   @Composable
-  fun RowScope.pane(
+  fun pane(
     index: Int,
     title: String,
     grey: String? = null,
-    content: @Composable () -> Unit,
+    modifier: Modifier,
+    content: @Composable RowScope.() -> Unit,
   ) =
     Column(
-      Modifier.weight(1f).fillMaxHeight().pointerInput(round, index) {
+      modifier.pointerInput(round, index) {
         awaitPointerEventScope {
           while (true) {
             isCtrlHeld[0] =
               awaitPointerEvent(PointerEventPass.Initial).keyboardModifiers.isCtrlPressed
-            leader = index
+            round.leader = index
           }
         }
       },
@@ -330,26 +378,27 @@ private fun MergePanes(
       colorKey = { keys.getValue(it) },
     )
   }
-  Row(modifier) {
-    pane(0, IdeateBundle.message("merge.local.version")) {
+
+  @Composable
+  fun side(index: Int, title: String, modifier: Modifier) =
+    pane(index, title, modifier = modifier) {
       SidePane(
-        0,
+        index,
         round,
-        round.left,
-        highlights[0],
-        icons[0],
-        listStates[0],
-        scrolls[0],
-        visuals[0],
+        documents[index],
+        highlights[index],
+        icons[index],
+        listStates[index],
+        scrolls[index],
+        visuals[index],
         scheme,
-        run = { run(it, Side.LEFT) },
+        run = { run(it, if (index == 0) Side.LEFT else Side.RIGHT) },
       )
     }
-    Column(Modifier.width(DIVIDER_WIDTH)) {
-      TitleLine(Modifier.padding(top = MergeLook.titleHeight))
-      divider(0, ThreeSide.LEFT)
-    }
-    pane(1, IdeateBundle.message("merge.result"), path.substringAfterLast('/')) {
+
+  @Composable
+  fun result(modifier: Modifier) =
+    pane(1, IdeateBundle.message("merge.result"), path.substringAfterLast('/'), modifier) {
       ResultPane(
         round,
         text,
@@ -362,25 +411,36 @@ private fun MergePanes(
         run = { run(it, Side.LEFT) },
       )
     }
-    Column(Modifier.width(DIVIDER_WIDTH)) {
-      TitleLine(Modifier.padding(top = MergeLook.titleHeight))
-      divider(1, ThreeSide.RIGHT)
+  val left = IdeateBundle.message("merge.local.version")
+  val right = IdeateBundle.message("merge.patched.version")
+  if (isStacked)
+    Column(modifier) {
+      val third = Modifier.weight(1f).fillMaxWidth()
+      if (!resultOnly) {
+        side(0, left, third)
+        TitleLine()
+      }
+      result(third)
+      if (!resultOnly) {
+        TitleLine()
+        side(2, right, third)
+      }
     }
-    pane(2, IdeateBundle.message("merge.patched.version")) {
-      SidePane(
-        2,
-        round,
-        round.right,
-        highlights[2],
-        icons[2],
-        listStates[2],
-        scrolls[2],
-        visuals[2],
-        scheme,
-        run = { run(it, Side.RIGHT) },
-      )
+  else
+    Row(modifier) {
+      val third = Modifier.weight(1f).fillMaxHeight()
+      side(0, left, third)
+      Column(Modifier.width(DIVIDER_WIDTH)) {
+        TitleLine(Modifier.padding(top = MergeLook.titleHeight))
+        divider(0, ThreeSide.LEFT)
+      }
+      result(third)
+      Column(Modifier.width(DIVIDER_WIDTH)) {
+        TitleLine(Modifier.padding(top = MergeLook.titleHeight))
+        divider(1, ThreeSide.RIGHT)
+      }
+      side(2, right, third)
     }
-  }
 }
 
 /** Each change's lines in [side] and the result, the one on the left first. */
@@ -465,7 +525,7 @@ private fun RowScope.SidePane(
     scroll,
     selection,
     select = { selection = it },
-    nextDifference = { false },
+    nextDifference = round::nextDifference,
     caretToShow = 0,
     Modifier.weight(1f).fillMaxHeight().clipToBounds(),
     unifiedLineNumbers = null,
@@ -527,8 +587,7 @@ private fun ResultPane(
       otherCarets = session.carets - primary,
       columnMode = session.columnMode,
       editable = true,
-      // To the first change when the window opens.
-      caretToShow = 1,
+      caretToShow = round.caretToShow,
       canUndo = round.model.canUndo,
       canRedo = round.model.canRedo,
       change = session.change,
@@ -576,6 +635,7 @@ private fun ResultPane(
         },
         gutterAction = { actionId, point -> iconActions.run("", actionId, point) },
         gutterTooltip = iconActions.tooltip,
+        nextDifference = round::nextDifference,
       )
     },
     modifier.clipToBounds(),

@@ -188,3 +188,43 @@ Found while building:
 Checked live on the desktop with a scratch backend and a real conflict: accept, Ctrl-click, the question about changes that are left, a file changed on disk before Apply Changes, the new round, Apply Changes, and Cancel. A connection that drops after Apply Changes, and a backend that ends before it saved, are only tested (`PutEditsBackTest`), not tried live. Nothing was tried on a device.
 
 Not built: the dotted border of a done change in the texts (issue 720) and syntax colours (issue 721).
+
+## Addendum 2026-12-24 19:20 IST: step 3, the toolbar
+
+`ui/MergeToolbar.kt`. Measured in the picture of the layout addendum, in units from the window's left edge.
+
+| Part | Value |
+|---|---|
+| the bar | 7–993, 40 high, 2 below the title bar, a 1 wide outline (`#E9EAEE` on `#F7F8F9`) |
+| buttons without a text | 22 wide, 4 apart: previous 16–38, next 42–64, magic wand 456–478, reset 482–504 |
+| separators | 1 wide, 20 high, 5 from the buttons beside them |
+| "Apply non-conflicting changes:" | from 134, 5 behind the separator, medium font; the first button's icon 7 behind it |
+| Left, All, Right | icon 16, text 2 behind it, 12 from a text to the next icon, medium font |
+| "No changes, 1 conflict" | label font, at the right |
+
+| Button | What it does |
+|---|---|
+| Previous and Next Difference | from the result's caret to the next change that isn't done (`PrevNextDifferenceIterableBase`); also with the keymap's keys in each of the three texts |
+| Left, All, Right | take the changes of that side that are no conflict, then go to the first one that is left (`applyNonConflictedChanges`) |
+| magic wand | the same, and the conflicts that can be settled (`applyResolvableConflictedChanges`) |
+| reset | asks, then every change that is done gets the common text back and waits again (`resetChanges`). What was typed elsewhere stays. A conflict of which only one side was taken isn't done, so it stays, as in IntelliJ |
+
+Left out: the comparison, folding and settings buttons.
+
+## Addendum 2026-12-24 19:08 IST: step 4, the stacked layout
+
+Deviation D72. `MergePanes` has the same three texts, icons and scrolling in both layouts.
+
+| Part | Value |
+|---|---|
+| when | the window is narrower than 900 dp, on any device |
+| order | Local version, Result, Patched version, each at full width and a third of the height, a line between them |
+| dividers | none |
+| toolbar | Left, All, Right, magic wand and reset, without the "Apply non-conflicting changes:" label |
+| below the texts | a row of 40 with the previous and next difference at the left and the status at the right |
+| buttons | Accept Left and Accept Right, then Cancel and Apply Changes; on a phone the second pair is in a second row |
+| height | the whole window's, so that each text has about 8 lines in a window of 390 by 840 |
+| from one layout to the other | the texts start at the result's caret again |
+| while the soft keyboard is open | only Result, in the room above the keyboard |
+
+Seen in the app on the Mac, at 390 by 840, 1000 by 840 and 1400 by 1000: both layouts, an arrow, the status, and the texts next to the same lines after going from one width to the other. Not seen: a phone and the soft keyboard. The check of a connection that drops after Apply Changes is still to come.

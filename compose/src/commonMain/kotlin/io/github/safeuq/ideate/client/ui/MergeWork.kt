@@ -69,14 +69,54 @@ internal class MergeRound(left: String, base: String, right: String) {
   var revision by mutableIntStateOf(0)
     private set
 
+  /** Goes up when the result has to show its caret; not 0, for the first change at the start. */
+  var caretToShow by mutableIntStateOf(1)
+    private set
+
+  /** The text the other two scroll with, 0 to 2: the one last touched, at first the result. */
+  var leader by mutableIntStateOf(1)
+
   val editor = OwnTextEditor(model.state.value.text, edited = model::edit, changed = { revision++ })
 
   init {
     // `scrollToFirstChange`.
-    model.state.value.changes.firstOrNull()?.let { change ->
-      val starts = DocumentLines.of(editor.session.text).starts
-      editor.act { moveCaret(starts.getOrElse(change.start) { text.length }) }
-    }
+    if (state.changes.isNotEmpty()) show(0)
+  }
+
+  /** `doScrollToChange`: the result's caret goes to a change, and the texts with it. */
+  private fun show(change: Int) {
+    val starts = DocumentLines.of(editor.session.text).starts
+    editor.act { moveCaret(starts.getOrElse(state.changes[change].start) { text.length }) }
+    leader = 1
+    caretToShow++
+  }
+
+  /**
+   * The change that Next or Previous Difference goes to: from the result's caret to one that is not
+   * done (`PrevNextDifferenceIterableBase`). Null without one, which disables the button.
+   */
+  private fun difference(forward: Boolean): Int? {
+    revision
+    val waiting = state.changes.indices.filter { !state.changes[it].isResolved }
+    val line = DocumentLines.of(editor.session.text).starts.lineOf(editor.session.caret)
+    val ranges = waiting.map { state.changes[it].run { start..<end } }
+    return DiffGeometry.nextDifference(ranges, line, state.lines.size, forward)?.let(waiting::get)
+  }
+
+  fun hasDifference(forward: Boolean) = difference(forward) != null
+
+  /** False when there is none. */
+  fun nextDifference(forward: Boolean): Boolean {
+    show(difference(forward) ?: return false)
+    return true
+  }
+
+  /**
+   * Many changes at once; then the first one that is left is shown (`applyNonConflictedChanges`).
+   */
+  fun actOnAll(action: MergeModel.() -> Unit) {
+    act(keepsCaret = true, action)
+    state.changes.indexOfFirst { !it.isResolved }.takeIf { it >= 0 }?.let(::show)
   }
 
   val state: MergeState

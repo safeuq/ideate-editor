@@ -69,6 +69,28 @@ class MergeModelTest {
     assertEquals(3, model.state.value.changesLeft)
   }
 
+  /** `resetChanges`: what is done waits again; what was typed between the changes stays. */
+  @Test
+  fun resetBringsBackTheChangesButNotWhatWasTyped() {
+    val model = threeChanges()
+    model.accept(2, Side.LEFT)
+    model.accept(2, Side.RIGHT)
+    model.applyNonConflicting(ThreeSide.BASE)
+    model.edit(model.text.indexOf("c"), 1, "typed")
+    assertEquals(
+      lines("a", "left b", "typed", "right d", "e", "left f", "right f", "g"),
+      model.text,
+    )
+    assertFalse(model.canResolveAny)
+    model.reset()
+    assertEquals(lines("a", "b", "typed", "d", "e", "f", "g"), model.text)
+    assertEquals(listOf(1 to 2, 3 to 4, 5 to 6), model.ranges())
+    assertEquals(3, model.state.value.changesLeft)
+    assertTrue(model.canResolveAny)
+    model.accept(2, Side.RIGHT)
+    assertEquals(lines("a", "b", "typed", "d", "e", "right f", "g"), model.text)
+  }
+
   @Test
   fun theSecondSideOfAConflictGoesBehindTheFirst() {
     val model = threeChanges()

@@ -125,7 +125,7 @@ fun IconButton(
   }
 }
 
-private const val DISABLED_ALPHA = 0.4f
+internal const val DISABLED_ALPHA = 0.4f
 
 internal object IconButtonLook {
   val size = 22.dp // ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE 22,22

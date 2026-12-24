@@ -133,16 +133,31 @@ class IconJarTest {
    * nothing.
    */
   @Test
-  fun theConnectionsWindowsIconsAreThere() {
+  fun theConnectionsWindowsIconsAreThere() = assertIconsAreThere("connect", "expui/general/vcs.svg")
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/690
+   *
+   * The same for the merge window; its reset icon has its size in the name.
+   */
+  @Test
+  fun theMergeWindowsIconsAreThere() =
+    assertIconsAreThere("ui/MergeToolbar.kt", "expui/diff/applyNotConflicts.svg")
+
+  /** Every icon that the sources in [folderOrFile] name, one of them [known], is in the jar. */
+  private fun assertIconsAreThere(folderOrFile: String, known: String) {
     val jar = iconJar()
-    val sources = File("src/commonMain/kotlin/io/github/safeuq/ideate/client/connect")
+    val sources = File("src/commonMain/kotlin/io/github/safeuq/ideate/client", folderOrFile)
+    check(sources.exists()) { "No sources in ${sources.absolutePath}" }
     val paths =
-      checkNotNull(sources.listFiles()) { "No sources in ${sources.absolutePath}" }
+      sources
+        .walk()
+        .filter { it.isFile }
         .flatMap { file ->
-          Regex(""""(expui/[\w/]+\.svg)"""").findAll(file.readText()).map { it.groupValues[1] }
+          Regex(""""(expui/[\w/@]+\.svg)"""").findAll(file.readText()).map { it.groupValues[1] }
         }
         .toSet()
-    assertTrue("expui/general/vcs.svg" in paths, "$paths")
+    assertTrue(known in paths, "$paths")
     val missing = paths.filter { path ->
       LafManager.themes.any { (jar.svg(path, it) ?: IconJar.extra(path, it)) == null }
     }
