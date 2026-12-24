@@ -21,9 +21,9 @@ internal object MainMenuClientItems {
 
   /**
    * One row of the table. [menu]: the top-level menu, e.g. `Edit`; empty for a whole top-level menu
-   * (`Window`). [parent]: the submenu inside it, e.g. `Find`, or empty. [after]: the label it
-   * follows under the same parent; empty: first. [actionId]: IntelliJ's id, null where the client
-   * makes the action in code. [on]: when the row is enabled; null: Ideate can't run it yet
+   * (`Window`). [parent]: the submenu inside it at any depth, e.g. `Find`, or empty. [after]: the
+   * label it follows under the same parent; empty: first. [actionId]: IntelliJ's id, null where the
+   * client makes the action in code. [on]: when the row is enabled; null: Ideate can't run it yet
    * (MainMenuClientItemsTest fails when it can).
    */
   data class Row(
@@ -64,9 +64,11 @@ internal object MainMenuClientItems {
   /** The rows Ideate runs, by their ids. */
   private val live by lazy { ROWS.filter { it.on != null }.associateBy { it.actionId } }
 
-  /** False for an action of the table that is off now; true for every other id. */
+  /** False for an action of the table or the editor that is off now; true for every other id. */
   fun isOn(actionId: String, state: SessionState): Boolean =
-    live[actionId]?.on?.test?.invoke(state) ?: true
+    (live[actionId]?.on ?: On.EDITOR.takeIf { actionId in EDITOR_CLIENT_ACTIONS })
+      ?.test
+      ?.invoke(state) ?: true
 
   const val WINDOW = "Window"
 
@@ -921,7 +923,16 @@ internal object MainMenuClientItems {
         "DeleteOldAppDirs",
       ),
       Row("Help", "", "Register…", Kind.ITEM, "Delete Leftover IDE Directories…", "Register"),
-    )
+    ) +
+      levels(IdeateBundle.message("group.ExpandToLevel.text"), "ExpandToLevel") +
+      levels(IdeateBundle.message("group.ExpandAllToLevel.text"), "ExpandAllToLevel")
+
+  /** `1` to `5` in a submenu of Folding (`ExpandToLevel1Action` and the like). */
+  private fun levels(parent: String, actionId: String) =
+    (1..5).map { level ->
+      val after = if (level == 1) "" else "${level - 1}"
+      Row("Code", parent, "$level", Kind.ITEM, after, "$actionId$level", On.EDITOR)
+    }
 
   /**
    * [menus] with each of [rows] put in place, disabled unless [liveItem] has an item for it (which
@@ -949,15 +960,7 @@ internal object MainMenuClientItems {
             when {
               menu.label != row.menu -> menu
               row.parent.isEmpty() -> menu.filled(insert(menu.entries, row, previousLabel))
-              else ->
-                menu.copy(
-                  entries =
-                    menu.entries.map { entry ->
-                      if (entry is SubMenu && entry.label == row.parent)
-                        entry.filled(insert(entry.entries, row, previousLabel))
-                      else entry
-                    },
-                )
+              else -> menu.withParent(row.parent) { insert(it, row, previousLabel) }
             }
           }
     }
@@ -992,6 +995,22 @@ internal object MainMenuClientItems {
       else indexAfter(row.after) ?: indexAfter(previousLabel) ?: entries.size
     return entries.take(at) + entry + entries.drop(at)
   }
+
+  /** With the submenus called [parent], at any depth, filled by [fill]. */
+  private fun SubMenu.withParent(
+    parent: String,
+    fill: (List<MenuEntry>) -> List<MenuEntry>,
+  ): SubMenu =
+    copy(
+      entries =
+        entries.map { entry ->
+          when {
+            entry !is SubMenu -> entry
+            entry.label == parent -> entry.filled(fill(entry.entries))
+            else -> entry.withParent(parent, fill)
+          }
+        },
+    )
 
   /** With [entries]; one of our own had none before and was greyed. */
   private fun SubMenu.filled(entries: List<MenuEntry>) =

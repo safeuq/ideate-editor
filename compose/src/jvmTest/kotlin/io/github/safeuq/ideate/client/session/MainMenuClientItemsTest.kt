@@ -112,7 +112,11 @@ class MainMenuClientItemsTest {
     assertTrue(sources.size > 100, "Only ${sources.size} files")
     val items = MainMenuClientItems.ROWS.filter { it.kind == Kind.ITEM }
     fun isHandled(row: Row) =
-      row.actionId?.replace("$", "\\$")?.let { id -> sources.any { "\"$id\"" in it } } == true
+      row.actionId
+        ?.replace("$", "\\$")
+        // EditorView makes the ten ids of the levels from one name.
+        ?.replace(Regex("(?<=ToLevel)\\d$"), Regex.escapeReplacement("\$it"))
+        ?.let { id -> sources.any { "\"$id\"" in it } } == true
     assertEquals(
       emptyList(),
       items.filter { it.on == null && isHandled(it) }.map { it.actionId },
@@ -148,6 +152,28 @@ class MainMenuClientItemsTest {
     assertFalse("ExpandAllRegions" in on(terminal))
     assertFalse(MainMenuClientItems.isOn("Find", terminal))
     assertTrue(MainMenuClientItems.isOn("ReformatCode", terminal))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/735
+   *
+   * Expand to Level, a submenu of the submenu Folding, has its levels, and is no longer greyed.
+   */
+  @Test
+  fun `the levels are in the submenus of Folding`() {
+    val level = SubMenu("Expand to Level", emptyList(), enabled = false)
+    val all = SubMenu("Expand All to Level", emptyList(), enabled = false)
+    val folding = SubMenu("Folding", listOf(level, all))
+    val merged = MainMenuClientItems.merge(listOf(SubMenu("Code", listOf(folding))))
+    val filled =
+      (merged.first().entries.first { labels(listOf(it)) == listOf("Folding") } as SubMenu)
+        .entries
+        .filterIsInstance<SubMenu>()
+    assertEquals(listOf("Expand to Level", "Expand All to Level"), filled.map { it.label })
+    for (menu in filled) {
+      assertTrue(menu.enabled)
+      assertEquals(listOf("1", "2", "3", "4", "5"), labels(menu.entries))
+    }
   }
 
   /**

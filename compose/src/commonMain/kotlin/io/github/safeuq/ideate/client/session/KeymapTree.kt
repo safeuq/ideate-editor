@@ -95,7 +95,10 @@ internal fun keymapTree(
       .sorted()
       .map(::actionRow)
   fun withOwn(group: KeymapTreeRow.Group): KeymapTreeRow.Group {
-    val own = menuGroups.filter { (id, name) -> name == group.name && shown(id) }.keys
+    // The backend may name one of these in the group itself.
+    val there = group.children.mapNotNullTo(HashSet()) { (it as? KeymapTreeRow.Action)?.id }
+    val own =
+      menuGroups.filter { (id, name) -> name == group.name && id !in there && shown(id) }.keys
     return group.copy(
       children =
         group.children.map { if (it is KeymapTreeRow.Group) withOwn(it) else it } +

@@ -622,10 +622,32 @@ val NAVIGATION_CLIENT_ACTIONS =
   )
 
 /**
- * JetBrains Client's frontend actions that the backend never registers: the main menu items of
- * [MainMenuClientItems], without those of [NAVIGATION_CLIENT_ACTIONS]. Grouped under their submenu,
- * else their top-level menu. One Ideate has no handler for is disabled and has an id of its own, so
- * it shows with "Include disabled actions" (or when nothing enabled matches).
+ * The editor's own actions that are in no menu and that the backend only names in its
+ * `EditorActions` group (`ActionRemoteBehaviorSpecification.Frontend`). `EditorView` runs them.
+ * `GroupMapping` doesn't look at that group, so their rows have no location.
+ */
+internal val EDITOR_CLIENT_ACTIONS =
+  setOf(
+    "EditorMoveToPageBottom",
+    "EditorMoveToPageBottomWithSelection",
+    "EditorMoveToPageTop",
+    "EditorMoveToPageTopWithSelection",
+    "EditorNextWordInDifferentHumpsModeWithSelection",
+    "EditorPageDown",
+    "EditorPageDownWithSelection",
+    "EditorPageUp",
+    "EditorPageUpWithSelection",
+    "EditorPreviousWordInDifferentHumpsModeWithSelection",
+    "EditorScrollDown",
+    "EditorScrollUp",
+  )
+
+/**
+ * JetBrains Client's frontend actions that the backend never registers: [EDITOR_CLIENT_ACTIONS] and
+ * the main menu items of [MainMenuClientItems], without those of [NAVIGATION_CLIENT_ACTIONS].
+ * Grouped under their submenu, else their top-level menu. One Ideate has no handler for is disabled
+ * and has an id of its own, so it shows with "Include disabled actions" (or when nothing enabled
+ * matches).
  */
 internal val FRONTEND_ONLY_CLIENT_ACTIONS =
   MainMenuClientItems.ROWS.filter { row ->
@@ -633,7 +655,7 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
         NAVIGATION_CLIENT_ACTIONS.none { it.actionId == row.actionId }
     }
     // "Search In Selection" sits in two submenus; one row, as one action.
-    .distinctBy { it.label }
+    .distinctBy { it.actionId ?: it.label }
     .map { row ->
       ClientAction(
         row.actionId?.takeIf { row.on != null }
@@ -643,6 +665,9 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
         row.parent.ifEmpty { row.menu },
         enabled = row.on != null,
       )
+    } +
+    EDITOR_CLIENT_ACTIONS.map { id ->
+      ClientAction(id, checkNotNull(IdeateBundle.messageOrNull("action.$id.text")) { id }, null)
     }
 
 private val zoom =

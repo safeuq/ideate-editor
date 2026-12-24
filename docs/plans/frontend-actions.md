@@ -221,3 +221,22 @@ although the caret then only moves to the next line.
 also turns it off again. A letter the keyboard sends alone follows the mode. Text it sends at once is pasted and so
 inserted: a swiped word, a suggestion or a clip (`KeyboardText`). When it corrects a word, Backspace deletes the end of
 the word first; what the letters had replaced doesn't come back.
+
+## Addendum (2026-12-25, 02:58 IST): the editor's own actions in Find Action (issue 735)
+
+Find Action lists what the backend registers and what Ideate adds. Missing were actions `EditorView` runs that are in no
+menu. They are in `EDITOR_CLIENT_ACTIONS` (`ActionSearch.kt`) now:
+
+- Page Down and Page Up, Move Caret to Page Bottom and Top, each with and without selection
+- Scroll Down and Scroll Up
+- Next and Previous Word in Different "CamelHumps" Mode, with selection
+
+They have no location at the right: `GroupMapping` doesn't look at the `EditorActions` group. They are enabled while a text
+editor is in front.
+
+The levels 1 to 5 of Expand to Level and Expand All to Level are rows of `MainMenuClientItems`, because IntelliJ has them
+in Code | Folding. Find Action takes them from there and shows them as IntelliJ does: the name is the number, the
+submenu is at the right. "expand all to level" finds the group first and the five levels below it.
+
+Tried on macOS: "expand all to level", Down and Enter folds as level 1; "page down" and Enter moves the caret a page down.
+Not opened: the Folding submenu in the app. A test covers that its two level submenus are filled.

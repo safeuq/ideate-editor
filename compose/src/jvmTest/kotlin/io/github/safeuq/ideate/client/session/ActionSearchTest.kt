@@ -490,6 +490,66 @@ class ActionSearchTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/735
+   *
+   * The editor actions the backend doesn't register are found too: the ones in no menu by their
+   * name, the levels by their submenu's. They need a text editor.
+   */
+  @Test
+  fun `the editor's actions that are in no menu are found`() {
+    search.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
+    fun rows(pattern: String, state: SessionState = SessionState(selectedEditor = "/a.txt")) =
+      search
+        .results(
+          pattern,
+          includeDisabled = false,
+          search.clientPresentations { MainMenuClientItems.isOn(it, state) },
+        )
+        .rows
+        .map { it.actionId to it.enabled }
+    assertEquals(
+      listOf("EditorPageDown" to true, "EditorPageDownWithSelection" to true),
+      rows("page down"),
+    )
+    assertEquals(
+      listOf("EditorPageDown" to false, "EditorPageDownWithSelection" to false),
+      rows("page down", SessionState()),
+    )
+    assertEquals(
+      (1..5).map { "ExpandAllToLevel$it" to true },
+      rows("expand all to level").filter { it.first.startsWith("ExpandAllToLevel") },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/735
+   *
+   * An action of ours that the backend names in the group itself is on the Keymap page once.
+   */
+  @Test
+  fun `the Keymap page's tree has a level once`() {
+    val search = ActionSearch()
+    search.backendRegistered(
+      listOf(
+        group("MainMenu", "", popup = false),
+        group("ExpandToLevel", "Expand to L_evel", popup = true),
+      ),
+    )
+    search.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
+    search.groupsRead(
+      mapOf(
+        "MainMenu" to listOf(ActionReferenceModel("ExpandToLevel")),
+        "ExpandToLevel" to (1..5).map { ActionReferenceModel("ExpandToLevel$it") },
+      ),
+    )
+    val menu = search.keymapTree(KeymapManager.activeKeymap)[1].children.single()
+    assertEquals(
+      (1..5).map { "$it" },
+      (menu as KeymapTreeRow.Group).children.map { (it as KeymapTreeRow.Action).name },
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/553
    *
    * The Keymap page's tree has none of the rows Ideate can't run, whose id would be their name.
