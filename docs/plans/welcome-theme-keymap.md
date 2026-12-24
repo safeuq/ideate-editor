@@ -1267,3 +1267,27 @@ rule).
 
 Seen live in Ideate only (Islands Dark, normal density, Retina); JetBrains Client was not opened.
 A window narrower than the panel still squeezes it; not handled.
+
+## Addendum (2026-12-24, 14:20 IST): the backend's own theme and keymap (issue 663)
+
+The backend notes its theme and keymap when a client connects and puts them back when the connection ends (`UnattendedHostRemoteControlHandler`). Measured with a backend set to Darcula and one Save All while Ideate was connected:
+
+| How the connection ends | Theme saved by the backend afterwards |
+|---|---|
+| Close and Keep Running | Darcula (looked after 5 s) |
+| Close and Stop | Darcula |
+| Backend stopped with SIGTERM while Ideate is connected | Islands Light, Ideate's |
+| Ideate killed, backend stopped 15 s later | Islands Light, Ideate's |
+
+In the SIGTERM case the chosen keymap (Sublime Text) was gone as well. The editor scheme and the font were kept in all four cases, because Ideate sends neither.
+
+We keep sending both, so this is a known limit after an abrupt end, the same as with JetBrains Client:
+
+- Theme: without it, panels the backend paints stay in its own theme, e.g. dark in a light Ideate. Sending ours under the backend's own theme id isn't possible: the backend doesn't tell its id.
+- Keymap: without it, the backend writes its own shortcuts. With the backend on `$default` and Ideate on macOS, the tooltip of the diff's pencil said "Jump to Source F4"; with our keymap sent it says "Jump to Source ⌘↓". Sending ours under the name of the backend's own keymap isn't possible: `convertKeymapsFromProtocol` takes the backend's keymap when it knows the name, and ignores the shortcuts sent.
+
+Ideate's own Stop buttons are on the connect page, which shows after `ConnectController.leave` has begun to end the app's only connection. It ends on a thread of its own; Stop doesn't wait for it.
+
+## Addendum (2026-12-24, 14:20 IST): tooltips the backend paints (issue 672)
+
+A tooltip arrives as a popup with a `PopupLux`, `isFocused` false, `modality` MODAL and `cancelOnClickOutside` true. Its `Exited` for the panel closes it. Compose sends that when the popup layer covers the panel, and also once when a layer appears between the pointer and the panel. So `PopupLayer` stands beside the screen in the same parent (`sharePointerInputWithSiblings` reaches only siblings), and it is there with no popup too.

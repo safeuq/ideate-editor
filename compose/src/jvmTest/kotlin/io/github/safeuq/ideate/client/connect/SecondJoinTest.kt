@@ -123,6 +123,23 @@ class SecondJoinTest {
     assertTrue(ended.await(5, TimeUnit.SECONDS), "the first connection ended")
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/663
+   *
+   * Leaving ends the connection, so the backend puts its own theme and keymap back before the
+   * connect page's Stop can end it with ours still set.
+   */
+  @Test
+  fun leavingEndsTheConnection() = acceptingEveryLink { controller, joins ->
+    controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null)
+    main.scheduler.advanceUntilIdle()
+    val ended = CountDownLatch(1)
+    joins[0].session.connection.lifetime.onTermination { ended.countDown() }
+
+    controller.leave()
+    assertTrue(ended.await(5, TimeUnit.SECONDS))
+  }
+
   private val threeProjects = listOf("alpha", "beta", "gamma").map { OpenProject(it, "/work/$it") }
 
   private fun ConnectController.rows() = screenState().history.map { it.name to it.project }
