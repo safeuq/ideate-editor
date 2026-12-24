@@ -1,6 +1,9 @@
 package io.github.safeuq.ideate.client.connect
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -12,6 +15,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.LostEdit
+import io.github.safeuq.ideate.client.session.PutBack
+import io.github.safeuq.ideate.client.session.sha256
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -49,7 +54,7 @@ class LostEditsDialogTest {
           LocalClientFonts provides testFonts,
           LocalClipboardManager provides clipboard,
         ) {
-          LostEditsDialog(edits) { read++ }
+          LostEditsDialog(edits, { read++ })
         }
       },
     ) {
@@ -78,6 +83,45 @@ class LostEditsDialogTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/689
+   *
+   * Text that was confirmed but never saved isn't among the typed text: both messages say so, and
+   * Copy File has it.
+   */
+  @Test
+  fun unsavedTextIsNamedAndCopied() {
+    val typed = listOf(LostEdit("Main.java", 2, "typed"))
+    val saved = KeptEdit("a", "/w/Main.java", "b", "b typed", sha256("b"), "/w", typed)
+    val unsaved = saved.copy(savedHash = sha256("old"))
+    var shown by mutableStateOf(saved)
+    var discarding by mutableStateOf(false)
+    showUi(
+      1000,
+      700,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalClipboardManager provides clipboard,
+        ) {
+          if (discarding) KeptEditsDialog(listOf(shown), {}, {})
+          else LostEditsDialog(emptyList(), { read++ }, mapOf(shown to PutBack.Conflict("x")))
+        }
+      },
+    ) {
+      onNodeWithText("Copy File").assertDoesNotExist()
+      shown = unsaved
+      waitForIdle()
+      onNodeWithText("Main.java may also have had", substring = true).assertExists()
+      onNodeWithText("Copy File").performClick()
+      assertEquals("b typed", copied)
+      discarding = true
+      waitForIdle()
+      onNodeWithText("Discard deletes them too", substring = true).assertExists()
+      onNodeWithText("Copy File").assertExists()
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/530
    *
    * A long text scrolls in its box: on a phone held sideways, 800 × 360, both buttons are in the
@@ -91,7 +135,7 @@ class LostEditsDialogTest {
       360,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          LostEditsDialog(edits) {}
+          LostEditsDialog(edits, {})
         }
       },
     ) {

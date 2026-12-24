@@ -566,6 +566,8 @@ class ClientSession(
    */
   private val caretsToRestore = mutableMapOf<String, (String) -> Pair<Int, Int>>()
   private val afterCaretRestored = mutableMapOf<String, (EditSession) -> Unit>()
+  /** Runs once the file's edit session has its text, and its saved caret if there is one. */
+  private val whenEditable = mutableMapOf<String, (EditSession) -> Unit>()
   /** Saved scroll of those files: dp from the view's top to the caret line's top. */
   private val scrollsToRestore = mutableMapOf<String, Int>()
   /** A restored caret's scroll with the [EditorFile.caretToShow] it belongs to. */
@@ -580,6 +582,7 @@ class ClientSession(
   private val caretsRestored = mutableMapOf<String, Int>()
   private var saveScheduled = false
   private val editSessions = mutableMapOf<RdDocumentId, EditSession>()
+  private val savedTexts = SavedTexts { path, onRead -> readFile(path) { onRead(it?.text) } }
   private val disconnectedRequests =
     FrontendDisconnectedRequestListener(
       later = { delayMillis, action ->
@@ -2383,6 +2386,55 @@ class ClientSession(
     }
   }
 
+  /**
+   * Puts the edits back into the file at [path] that made [result] of [base] ([restoredEdits]).
+   * Only a file that needs them is opened, in a tab that isn't selected; an open one keeps its
+   * caret. Without an answer the edits are on their way, or the connection is gone.
+   */
+  internal suspend fun putBack(
+    path: String,
+    base: String,
+    result: String,
+    savedHash: String?,
+    mayMerge: Boolean,
+  ): PutBack {
+    val done = CompletableDeferred<PutBack>()
+    val underWay = CompletableDeferred<Unit>()
+    fun answer(outcome: PutBack) {
+      done.complete(outcome)
+      underWay.complete(Unit)
+    }
+    fun putInto(editor: EditSession) {
+      if (!done.isActive) return
+      underWay.complete(Unit)
+      completion?.cancel()
+      editor.putBack(base, result, savedHash, mayMerge) { done.complete(it) }
+    }
+    onRd {
+      val files = vfs ?: return@onRd answer(PutBack.Refused)
+      files.findFile.start(lifetime, findFileParams(path, tabUrls[path])).result.advise(lifetime) {
+        val properties = runCatching { it.unwrap() }.getOrNull()?.properties
+        if (properties == null) answer(PutBack.Missing)
+        else
+          readFile(path) { file ->
+            val open = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
+            when {
+              file?.text == result -> answer(PutBack.Already)
+              // The backend answers a patch for it with success and doesn't apply it.
+              !properties.isWritable -> answer(PutBack.ReadOnly)
+              open != null && open.isReady && path !in caretsToRestore -> putInto(open)
+              else -> {
+                whenEditable[path] = ::putInto
+                openFile(path, select = false, onMissing = { answer(PutBack.Missing) })
+              }
+            }
+          }
+      }
+    }
+    if (withTimeoutOrNull(OPEN_TO_REPLACE_MS) { underWay.await() } == null) answer(PutBack.Refused)
+    return done.await()
+  }
+
   /** The Directory scope's first folder: the selected file's, else the project's. */
   fun findDirectory(): String {
     val file = mutableState.value.selectedEditor?.takeIf { it.startsWith("/") }
@@ -3536,6 +3588,13 @@ class ClientSession(
   /** The Settings window has closed. */
   fun settingsWindowClosed() = mutableState.update { it.copy(settings = null) }
 
+  /** The backend saved a document of this connection (`FrontendDocumentSaveListener`). */
+  private fun documentSaved(saved: DocumentSaved) {
+    val path = saved.fileId?.let { documentPaths[it.backendId] } ?: return
+    val editSession = editSessions.entries.firstOrNull { filePathOf(it.key) == path }?.value
+    savedTexts.saved(path, editSession?.confirmedText(saved.versionValue, saved.versionHash))
+  }
+
   /**
    * Makes this session's project kernel hold the connection's one `RemoteTopicApi` subscription (an
    * application topic: one per connection, as JetBrains Client's RemoteTopicSubscribersManager).
@@ -3543,7 +3602,15 @@ class ClientSession(
    */
   private fun takeRemoteTopics(kernel: SearchKernel, solutionLifetime: Lifetime) {
     connection.remoteTopicsOwner = this
-    val topics = RemoteTopicsLog(::log) { request -> onRd { routeShowSettings(request) } }
+    val topics =
+      RemoteTopicsLog(
+        ::log,
+        showSettings = { request -> onRd { routeShowSettings(request) } },
+        documentSaved = { event ->
+          val saved = DocumentSaved(event)
+          onRd { LIVE.filter { it.connection === connection }.forEach { it.documentSaved(saved) } }
+        },
+      )
     val subscription = kernel.remoteTopicEvents(topics::event)
     solutionLifetime.onTermination {
       subscription.cancel()
@@ -5120,7 +5187,9 @@ class ClientSession(
         // Files only: nothing tells a password field from the commit message box, both text
         // controls
         // of kind Unknown without a file.
-        filePathOf(documentId)?.let(editSession::unconfirmed)
+        filePathOf(documentId)?.let {
+          editSession.unconfirmed(it, savedTexts[it], state.value.shownProject)
+        }
       }
     }
     // An rd extension: it exists from its first access, and the backend fills it after that. Made
@@ -6570,6 +6639,11 @@ class ClientSession(
    */
   private fun restoreCaret(path: String, session: EditSession) {
     if (!session.isReady || session.caretModelVersion < 0) return
+    putSavedCaret(path, session)
+    whenEditable.remove(path)?.invoke(session)
+  }
+
+  private fun putSavedCaret(path: String, session: EditSession) {
     val offsetIn = caretsToRestore.remove(path) ?: return
     caretsRestored[path] = (caretsRestored[path] ?: 0) + 1
     scrollsToRestore.remove(path)?.let { fromTop ->
@@ -7184,6 +7258,7 @@ class ClientSession(
             shiftHighlights(documentId, edits)
             // The backend can't be the one who edits then.
             disconnectedRequests.edited(pathOf(documentId))
+            filePathOf(documentId)?.let(savedTexts::edited)
           }
           caretsTyped(documentId, edits)
           publishDocument(documentId)

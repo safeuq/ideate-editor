@@ -31,8 +31,10 @@ import io.github.safeuq.ideate.client.connection.isBackendRestart
 import io.github.safeuq.ideate.client.session.BackendConnection
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.LostEdit
+import io.github.safeuq.ideate.client.session.NotificationBalloon
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.OpenProject
+import io.github.safeuq.ideate.client.session.PutBack
 import io.github.safeuq.ideate.client.session.SavedScreen
 import io.github.safeuq.ideate.client.session.SavedSession
 import io.github.safeuq.ideate.client.session.SessionState
@@ -107,6 +109,8 @@ class ConnectController(
    * ([PrivateText]). Null keeps none.
    */
   private val storedLostEdits: StoredText? = null,
+  /** The same edits with their files' texts, to put them back; null keeps none. */
+  private val storedKeptEdits: KeptEdits? = null,
   ssh: SshSetup? = null,
 ) {
   /** The SSH page; it hands an opened project's forwarded link back to [connect]. */
@@ -252,6 +256,13 @@ class ConnectController(
     /** What the link's port goes through; SSH connections only. */
     val tunnel: SshPortForwarder?,
   ) {
+    /**
+     * The host without the project, e.g. `ssh:me@mac.local`, `termux`, `link:127.0.0.1:5990`. The
+     * key names the project that was opened first, also when [project] is another one.
+     */
+    val address
+      get() = if (kind == ConnectionKind.LINK) editorsKey else editorsKey.substringBefore(":/")
+
     /** The identity the backend accepted (encoded); a reconnect presents it again. */
     var identity: String? = null
   }
@@ -341,6 +352,7 @@ class ConnectController(
       cancelQuestion = { question = null },
       dismissMessage = { message = null },
       cancelStart = ::cancelStart,
+      discardEdits = ::discardEdits,
       ssh = sshController?.actions,
     )
 
@@ -359,6 +371,7 @@ class ConnectController(
       sshController?.state ?: SshPageState(),
       stopping,
       termuxDetails,
+      waitingEdits,
     )
 
   /**
@@ -441,7 +454,7 @@ class ConnectController(
   }
 
   private fun endConnection() {
-    keepUnconfirmedEdits { files -> main.launch { warnAboutLostEdits(files) } }
+    keepUnconfirmedEdits { files, address -> main.launch { warnAboutLostEdits(files, address) } }
     opening = null
     wantedProject = null
     openingWanted = false
@@ -547,7 +560,7 @@ class ConnectController(
     // A reconnect is already replacing this session, e.g. [switchProject]'s: the backend closes the
     // old session when the new one connects.
     if (reconnectJob?.isActive == true) return
-    session?.connection?.lostEdits?.let(::warnAboutLostEdits)
+    session?.connection?.lostFiles?.let { warnAboutLostEdits(it, attempt?.address) }
     val failed = attempt
     stopSessions()
     // Like JetBrains Client ("No connection to IDE Backend. Trying to reconnect…"): keep the screen
@@ -584,7 +597,10 @@ class ConnectController(
       )
   }
 
-  /** Edits the backend never confirmed are gone (docs/deviations.md D28); they stay until OK. */
+  /**
+   * Text the backend never confirmed, of files whose own text isn't in [keptEdits], so that it can
+   * only be read (docs/deviations.md D28); it stays until OK.
+   */
   internal var lostEdits by mutableStateOf(readLostEdits())
     private set
 
@@ -599,41 +615,211 @@ class ConnectController(
     }
   }
 
-  @Volatile private var keptEdits: List<LostEdit>? = null
+  /** Edits the backend never confirmed that aren't back in their files yet, oldest first. */
+  internal var keptEdits by mutableStateOf(storedKeptEdits?.read().orEmpty())
+    private set
 
-  /** Stores [lostEdits] and [unconfirmed], which may be lost next. */
-  private fun keepEdits(unconfirmed: List<LostEdit> = emptyList()) {
-    val edits = lostEdits + unconfirmed
-    if (edits == keptEdits) return
+  /** The [keptEdits] that couldn't go back over this connection, with the reason. */
+  private var notPutBack by mutableStateOf(emptyMap<KeptEdit, PutBack>())
+
+  /** Those the message isn't shown for any more, and whether OK was pressed while connected. */
+  private var readEdits by mutableStateOf(emptyMap<KeptEdit, Boolean>())
+  private var puttingBack by mutableStateOf(emptySet<KeptEdit>())
+
+  /** The [keptEdits] the user has to decide about, each with why it isn't in the file, if tried. */
+  internal val editsToDecide: Map<KeptEdit, PutBack?>
+    get() =
+      keptEdits
+        .filter { it !in puttingBack && it !in readEdits && (it in notPutBack || !it.goesBack) }
+        .associateWith { notPutBack[it] }
+
+  /** The [keptEdits] the connect page names: all but those the message shows. */
+  internal val waitingEdits
+    get() = keptEdits - editsToDecide.keys
+
+  @Volatile private var writtenEdits: List<LostEdit>? = null
+
+  /** Stores [lostEdits], [keptEdits] and the [unconfirmed] ones of [address], maybe lost next. */
+  private fun keepEdits(
+    unconfirmed: List<UnconfirmedFile> = emptyList(),
+    address: String? = null,
+  ) {
+    val (kept, others) = keptEditsOf(unconfirmed, address)
+    val leftOut = storedKeptEdits?.write((keptEdits + kept).distinct()).orEmpty()
+    val edits = lostEdits + leftOut.flatMap { it.edits } + others
+    if (edits == writtenEdits) return
     storedLostEdits?.write(if (edits.isEmpty()) "" else Json.encodeToString(edits))
-    keptEdits = edits
+    writtenEdits = edits
   }
 
-  private fun warnAboutLostEdits(edits: List<LostEdit>) {
+  /** [files] to put back, and what was typed in those that can't be. */
+  private fun keptEditsOf(
+    files: List<UnconfirmedFile>,
+    address: String?,
+  ): Pair<List<KeptEdit>, List<LostEdit>> {
+    val kept = mutableListOf<KeptEdit>()
+    val others = mutableListOf<LostEdit>()
+    for (file in files) {
+      if (storedKeptEdits == null || address == null || file.project == null) others += file.edits
+      else
+        kept +=
+          KeptEdit(
+            address,
+            file.path,
+            file.base,
+            file.result,
+            file.savedHash,
+            file.project,
+            file.edits,
+          )
+    }
+    return kept to others
+  }
+
+  private fun warnAboutLostEdits(files: List<UnconfirmedFile>, address: String?) {
     storingEdits?.cancel()
-    lostEdits += edits
+    val (kept, others) = keptEditsOf(files, address)
+    lostEdits += others
+    keptEdits = (keptEdits + kept).distinct()
     keepEdits()
   }
+
+  private fun forget(edits: Collection<KeptEdit>) {
+    keptEdits = keptEdits.filter { it !in edits }
+    notPutBack -= edits.toSet()
+    keepEdits()
+  }
+
+  /** What puts edits back into the open connection's files; ends with it. */
+  private var putBackJobs = SupervisorJob()
+
+  /**
+   * Puts the kept edits of the project on screen back into its files, one after another, and says
+   * so in one notification. Nothing is deleted before the backend confirmed it.
+   */
+  internal fun putEditsBack() {
+    val shownSession = session ?: return
+    val current = attempt?.takeIf { accepted } ?: return
+    val shownState = shownSession.state.value
+    val project = projectPath(shownSession)
+    if (!shownState.loaded || shownState.disconnected || project == null) return
+    val waiting = keptEdits.filter {
+      it.goesBack &&
+        it !in notPutBack &&
+        it.project == project &&
+        it !in puttingBack &&
+        if (it.isSameMachine) it.address == current.address else current.kind == ConnectionKind.LINK
+    }
+    if (waiting.isEmpty()) return
+    // Restore counts once: when this doesn't end, the user is asked again.
+    val edits = waiting.map { it.copy(restore = false) }
+    puttingBack += edits
+    keptEdits = keptEdits.map { if (it in waiting) it.copy(restore = false) else it }
+    keepEdits()
+    main.launch(putBackJobs) {
+      val done = mutableListOf<Pair<String, Int>>()
+      try {
+        for (edit in edits) {
+          val outcome = putBack(shownSession, edit, edit.isSameMachine)
+          when (outcome) {
+            PutBack.Already -> forget(listOf(edit))
+            is PutBack.Done -> {
+              forget(listOf(edit))
+              done += edit.path to outcome.offset
+            }
+            is PutBack.Conflict -> showConflict(edit, outcome)
+            else -> notPutBack(edit, outcome)
+          }
+        }
+      } finally {
+        puttingBack -= edits.toSet()
+        if (done.isNotEmpty()) shownSession.balloons.add(putBackBalloon(shownSession, done))
+      }
+    }
+  }
+
+  /** [ClientSession.putBack]; a test passes its own. */
+  internal var putBack: suspend (ClientSession, KeptEdit, mayMerge: Boolean) -> PutBack =
+    { shownSession, edit, mayMerge ->
+      shownSession.putBack(edit.path, edit.base, edit.result, edit.savedHash, mayMerge)
+    }
+
+  /**
+   * [edit] and the file's text now ([PutBack.Conflict.now]) changed the same places.
+   *
+   * shortcut: the text to copy; the merge window (issue 690) opens here.
+   */
+  private fun showConflict(edit: KeptEdit, conflict: PutBack.Conflict) {
+    notPutBack(edit, conflict)
+  }
+
+  private fun notPutBack(edit: KeptEdit, outcome: PutBack) {
+    notPutBack += edit to outcome
+    readEdits -= edit
+  }
+
+  private fun putBackBalloon(shownSession: ClientSession, places: List<Pair<String, Int>>) =
+    NotificationBalloon(
+      "Unconfirmed changes",
+      NotificationBalloon.Type.INFORMATION,
+      title = "",
+      content =
+        IdeateBundle.message(
+          "connect.kept.edits.restored",
+          places.withIndex().joinToString(", ") { (index, place) ->
+            val name = place.first.substringAfterLast('/')
+            "<a href=\"$index\">${name.replace("&", "&amp;").replace("<", "&lt;")}</a>"
+          },
+        ),
+      onLink = { address ->
+        val (path, offset) = places[address.toInt()]
+        shownSession.openSelected(path, offset, 0)
+      },
+    )
+
+  /** The projects of [edits], which Restore puts back only once they are open; null: at once. */
+  internal fun restoredLaterIn(edits: Collection<KeptEdit>): String? {
+    val shown = session?.let(::projectPath)
+    return edits.filter { it.project != shown }.takeIf { it.isNotEmpty() }?.let(::projectsOf)
+  }
+
+  /** Restore in the message: at once when the project is open, else once it is. */
+  internal fun restoreEdits() {
+    val chosen = editsToDecide.filterValues { it !is PutBack.Conflict }.keys
+    notPutBack -= chosen
+    keptEdits = keptEdits.map {
+      if (it in chosen && !it.isSameMachine) it.copy(restore = true) else it
+    }
+    keepEdits()
+    putEditsBack()
+  }
+
+  /** Discard on the connect page. */
+  internal fun discardEdits() = forget(waitingEdits)
 
   /**
    * The session is about to end. While disconnected, its unconfirmed edits end with it: they are
    * stored, also for the next start, and [lost] gets them on the rd thread. Others stored a moment
    * ago may be confirmed by now.
    */
-  private fun keepUnconfirmedEdits(lost: (List<LostEdit>) -> Unit = {}) {
+  private fun keepUnconfirmedEdits(
+    lost: (files: List<UnconfirmedFile>, address: String?) -> Unit = { _, _ -> },
+  ) {
+    val address = attempt?.address
     storingEdits?.cancel()
     keepEdits()
     val connection = session?.connection?.takeIf { it.disconnected.value } ?: return
     connection.askUnconfirmedEdits { files ->
       if (files.isEmpty()) return@askUnconfirmedEdits
-      val edits = files.flatMap { it.edits }
-      keepEdits(edits)
-      lost(edits)
+      keepEdits(files, address)
+      lost(files, address)
     }
   }
 
+  /** OK in the message: [keptEdits] stay until they are in their files or discarded. */
   internal fun lostEditsRead() {
     lostEdits = emptyList()
+    readEdits += editsToDecide.keys.associateWith { session != null }
     keepEdits()
   }
 
@@ -657,7 +843,8 @@ class ConnectController(
         val files = withTimeoutOrNull(UNCONFIRMED_EDITS_MILLIS) { answer.await() } ?: continue
         val atOnce = connection.disconnected.value || !inForeground
         keepEdits(
-          files.filter { atOnce || seen[it.path] == it.oldestRequest }.flatMap { it.edits },
+          files.filter { atOnce || seen[it.path] == it.oldestRequest },
+          attempt?.address,
         )
         seen = files.associate { it.path to it.oldestRequest }
         delay(UNCONFIRMED_EDITS_MILLIS)
@@ -883,6 +1070,9 @@ class ConnectController(
   private fun showOpened(candidate: ClientSession) {
     session = candidate
     opener = candidate
+    // Each connection tries again and asks once; OK on the connect page counts for this one.
+    notPutBack = emptyMap()
+    readEdits = readEdits.filterValues { connected -> !connected }.mapValues { true }
     storeUnconfirmedEdits(candidate.connection)
   }
 
@@ -891,6 +1081,8 @@ class ConnectController(
 
   /** Ends every session of the connection: the joined ones, then the one that opened it. */
   private fun stopSessions() {
+    putBackJobs.cancel()
+    putBackJobs = SupervisorJob()
     joined.values.forEach { it.stop() }
     joined.clear()
     (opener ?: session)?.stop()
@@ -1044,7 +1236,7 @@ class ConnectController(
   fun openedAs(): OpenedAs {
     val current = checkNotNull(attempt) { "No connection" }
     val path = wantedProject ?: current.project
-    return OpenedAs(current.editorsKey.removeSuffix(":${current.project}"), path)
+    return OpenedAs(current.address, path)
   }
 
   /**
@@ -1630,8 +1822,16 @@ fun ConnectApp(controller: ConnectController, fonts: ClientFonts, modifier: Modi
 
 @Composable
 private fun LostEditsMessage(controller: ConnectController) {
-  if (controller.lostEdits.isNotEmpty())
-    LostEditsDialog(controller.lostEdits, controller::lostEditsRead)
+  val toDecide = controller.editsToDecide
+  if (controller.lostEdits.isEmpty() && toDecide.isEmpty()) return
+  val restorable = toDecide.filterValues { it !is PutBack.Conflict }.keys
+  LostEditsDialog(
+    controller.lostEdits,
+    controller::lostEditsRead,
+    toDecide,
+    controller::restoreEdits.takeIf { restorable.isNotEmpty() },
+    controller.restoredLaterIn(restorable),
+  )
 }
 
 /**
@@ -1712,6 +1912,7 @@ fun EditorApp(
     // The last project closed: the connect screen is Ideate's welcome (docs/deviations.md D15).
     LaunchedEffect(current.exited) { if (current.exited) controller.leave() }
     LaunchedEffect(
+      session,
       current.openProjects,
       current.shownProject,
       current.loaded,
@@ -1722,6 +1923,7 @@ fun EditorApp(
       // The welcome project (IntelliJ IDEA Home) is no project to come back to.
       val open = current.openProjects.filterNot { current.welcomeProject && it.hostPath == shown }
       controller.projectsOpen(open, shown, current.loaded)
+      controller.putEditsBack()
     }
     val windows = remember {
       ToolWindowState().also { opened ->

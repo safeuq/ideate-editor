@@ -575,4 +575,77 @@ class EditRetryTest {
     assertEquals("a()", session.text)
     assertEquals(emptyList(), outOfStep)
   }
+
+  private val before = "1\n2\n3\n4\n5\n6\n"
+  private val typed = "1\n2\n3b\n4\n5\n6e\n"
+  private val outcomes = mutableListOf<PutBack>()
+
+  /** Opens a file with [before], and puts the edits that made [typed] back. */
+  private fun putBack() {
+    session.backendPatch(insert(0, before, 0, 6))
+    session.putBack(before, typed, sha256(before)) { outcomes += it }
+  }
+
+  private fun sentPatch(id: Long) =
+    (sent.first { it.first == id }.second as RdApplyPatchRequest).patch
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/689
+   *
+   * Two places are two changes of one command: one Undo, and nothing between them is touched. The
+   * caret stays at its text.
+   */
+  @Test
+  fun editsArePutBackInOneCommand() {
+    putBack()
+    assertEquals(typed, session.text)
+    assertEquals(7, session.caret)
+    assertEquals(
+      listOf("e", "b"),
+      sentPatch(1).changes.filterIsInstance<RdDocumentChange>().map { it.newText },
+    )
+    assertEquals(emptyList(), outcomes)
+    session.response(1, sentPatch(1))
+    session.type('x')
+    session.response(2, marker)
+    assertEquals(emptyList(), outcomes)
+    session.failure(3)
+    session.response(4, marker)
+    assertEquals(listOf<PutBack>(PutBack.Done(5)), outcomes)
+    assertTrue(outOfStep.isEmpty())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/689
+   *
+   * Another client was faster: the edits are compared with the new text, not put in at their old
+   * places. In the same line, nothing goes in and the caller hears of the conflict.
+   */
+  @Test
+  fun editsArePutBackIntoTheTextAnotherClientLeft() {
+    putBack()
+    session.backendPatch(change(0, "1", "one", 6, 8))
+    assertEquals("one\n2\n3b\n4\n5\n6e\n", session.text)
+    session.backendPatch(change(6, "3", "three", 8, 12))
+    assertEquals("one\n2\nthree\n4\n5\n6\n", session.text)
+    session.retry(1)
+    session.response(3, marker)
+    session.response(4, marker)
+    assertEquals(session.text, (outcomes.single() as PutBack.Conflict).now)
+    assertTrue(outOfStep.isEmpty())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/689
+   *
+   * The backend refused the edit: the caller hears what is missing, so the kept copy stays.
+   */
+  @Test
+  fun aRefusedEditIsStillMissing() {
+    putBack()
+    session.failure(1)
+    session.response(2, marker)
+    assertEquals(before, session.text)
+    assertEquals(listOf<PutBack>(PutBack.Refused), outcomes)
+  }
 }

@@ -319,4 +319,25 @@ class EditReplaceTest {
     assertEquals("foo bar", session.text)
     assertEquals(0, lostEdits)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/689
+   *
+   * The text the backend confirmed last stays the base while more is typed; a save of it is known
+   * by its version, a save of another version isn't.
+   */
+  @Test
+  fun theBaseIsTheConfirmedText() {
+    val hash = VersionHashes.reset("foo bar")
+    assertEquals("foo bar", session.confirmedText(0, hash))
+    session.type('x')
+    session.type('y')
+    val unconfirmed = checkNotNull(session.unconfirmed("/work/Main.java", "saved", "/work"))
+    assertEquals("foo bar", unconfirmed.base)
+    assertEquals(session.text, unconfirmed.result)
+    assertEquals("saved", unconfirmed.savedHash)
+    assertEquals("foo bar", session.confirmedText(0, hash))
+    assertEquals(null, session.confirmedText(session.documentVersionValue.toLong(), hash))
+    assertEquals(null, session.confirmedText(null, null))
+  }
 }

@@ -25,9 +25,19 @@ data class LostEdit(
 
 /**
  * What the backend hasn't confirmed of the file at [path]. [oldestRequest] is the first edit's: the
- * same one a second later means that the backend is slow or gone.
+ * same one a second later means that the backend is slow or gone. [base] is the text the backend
+ * confirmed last, [result] the text with the edits, [savedHash] what [SavedTexts] knows. [project]
+ * is the host path of the project it was open in, null before that is known.
  */
-class UnconfirmedFile(val path: String, val oldestRequest: Long, val edits: List<LostEdit>)
+class UnconfirmedFile(
+  val path: String,
+  val oldestRequest: Long,
+  val edits: List<LostEdit>,
+  val base: String,
+  val result: String,
+  val savedHash: String?,
+  val project: String?,
+)
 
 /** What [edits], made one after another, put into [text], as one [LostEdit] for each place. */
 internal fun lostEditsOf(

@@ -41,11 +41,13 @@ internal object RemoteTopicApiDescriptor : RemoteApiDescriptor<RemoteTopicApi> {
 
 /**
  * The connection's remote topics (row 157 step D): every `ide.show.settings.dialog` event is logged
- * in full and its `ShowSettingsRequest` goes to [showSettings]; each other topic id is logged once.
+ * in full and its `ShowSettingsRequest` goes to [showSettings], a saved document's event to
+ * [documentSaved]; each other topic id is logged once.
  */
 internal class RemoteTopicsLog(
   private val log: (String) -> Unit,
   private val showSettings: (JsonObject) -> Unit,
+  private val documentSaved: (JsonObject) -> Unit,
 ) {
   private val seen = HashSet<String>()
 
@@ -56,10 +58,15 @@ internal class RemoteTopicsLog(
     if (topicId == SHOW_SETTINGS_TOPIC) {
       log("Remote topic $topicId: $event")
       (event.jsonObject["serializedEvent"] as? JsonObject)?.let(showSettings)
-    } else if (synchronized(seen) { seen.add(topicId) }) log("Remote topic $topicId (first)")
+      return
+    }
+    if (synchronized(seen) { seen.add(topicId) }) log("Remote topic $topicId (first)")
+    if (topicId == DOCUMENT_SAVED_TOPIC)
+      (event.jsonObject["serializedEvent"] as? JsonObject)?.let(documentSaved)
   }
 
   companion object {
     const val SHOW_SETTINGS_TOPIC = "ide.show.settings.dialog"
+    const val DOCUMENT_SAVED_TOPIC = "com.intellij.save.afterDocumentSaved"
   }
 }

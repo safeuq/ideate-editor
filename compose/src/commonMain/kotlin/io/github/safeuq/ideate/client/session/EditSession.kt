@@ -497,14 +497,34 @@ class EditSession(
     if (pending.isEmpty()) action() else whenAnswered += action
   }
 
-  /** Whether the backend has yet to answer a change of the text. */
-  /** The edits the backend hasn't confirmed, of the file at [path]; null without any. */
-  fun unconfirmed(path: String): UnconfirmedFile? {
-    val oldest = pending.firstOrNull { it.edits.isNotEmpty() } ?: return null
-    val edits = lostEditsOf(path.substringAfterLast('/'), text, pending.flatMap { it.edits })
-    return UnconfirmedFile(path, oldest.requestId, edits)
+  /** The first change of the text the backend hasn't confirmed. */
+  private val oldestEdit
+    get() = pending.firstOrNull { it.edits.isNotEmpty() }
+
+  /** The text the backend confirmed last, if that is its document version [value]/[hash]. */
+  fun confirmedText(value: Long?, hash: Long?): String? {
+    val undoState = oldestEdit?.undoState
+    val version = undoState?.version ?: documentVersion
+    if (version.value.toLong() != value || version.hash != hash) return null
+    return undoState?.text ?: text
   }
 
+  /** The edits the backend hasn't confirmed, of the file at [path]; null without any. */
+  fun unconfirmed(path: String, savedHash: String?, project: String?): UnconfirmedFile? {
+    val oldest = oldestEdit ?: return null
+    val edits = lostEditsOf(path.substringAfterLast('/'), text, pending.flatMap { it.edits })
+    return UnconfirmedFile(
+      path,
+      oldest.requestId,
+      edits,
+      oldest.undoState.text,
+      text,
+      savedHash,
+      project,
+    )
+  }
+
+  /** Whether the backend has yet to answer a change of the text. */
   fun hasPending(requestId: Long) = pending.any { it.requestId == requestId }
 
   /** Whether a backend patch touches this document or editor. */
@@ -1423,6 +1443,63 @@ class EditSession(
   }
 
   /**
+   * Puts the edits back that made [result] of [base], as [restoredEdits] says: one command, so one
+   * Undo takes them back; the carets stay at their text. Compared anew whenever the edit runs
+   * again, e.g. since another client's change came first. [answered] hears what became of them once
+   * the backend has them or refused them.
+   */
+  internal fun putBack(
+    base: String,
+    result: String,
+    savedHash: String?,
+    mayMerge: Boolean = true,
+    answered: (PutBack) -> Unit,
+  ) {
+    var outcome: () -> PutBack = { PutBack.Refused }
+    var waits = false
+    fun answerLater() {
+      if (!waits) afterPendingEdits { answered(outcome()) }
+      waits = true
+    }
+    perform(atEveryCaret = true) {
+      val before = text
+      val restored = restoredEdits(before, base, result, savedHash, mayMerge)
+      if (restored !is Restored.Changes) {
+        outcome = {
+          if (restored == Restored.Already) PutBack.Already else PutBack.Conflict(before)
+        }
+        return@perform answerLater()
+      }
+      val changes =
+        restored.changes.asReversed().map { CaretEdit(it.offset, it.removed, it.inserted) }
+      val edited =
+        edit(
+          "#",
+          "#",
+          null,
+          null,
+          splitReplacement = false,
+          at = { null },
+          elsewhere = changes,
+        ) { patch ->
+          RdApplyPatchRequest(patch)
+        }
+      val made = text
+      if (edited) sendTransparentMarker(checksEdit = true)
+      outcome = {
+        when {
+          !edited -> PutBack.ReadOnly
+          // The user may have typed on meanwhile: only what this edit put in counts.
+          mergedEdits(text, before, made) == Restored.Already ->
+            PutBack.Done(restored.changes.first().offset)
+          else -> PutBack.Refused
+        }
+      }
+      answerLater()
+    }
+  }
+
+  /**
    * Every change of the text made here. As `EditorModificationUtil.requestWriting` before an edit
    * in JetBrains Client, it changes nothing in a read-only file: the backend answers a patch for
    * one with success and doesn't apply it, so the text here would no longer be the file's. Answers
@@ -1431,6 +1508,7 @@ class EditSession(
    * One command for all carets, as `CaretModelImpl.runForEachCaret` runs an action: [at] gives the
    * change at one caret, from the first in the text to the last, each in the text and with the
    * places the changes before it left; null for none there. Then carets that meet become one.
+   * [elsewhere]: changes in places without a caret, from the last in the text to the first.
    */
   private fun edit(
     startName: String,
@@ -1440,6 +1518,7 @@ class EditSession(
     splitReplacement: Boolean = true,
     wholeTextReplaced: Boolean = false,
     at: (EditorCaret) -> CaretEdit?,
+    elsewhere: List<CaretEdit> = emptyList(),
     request: (RdPatch) -> RdRequest,
   ): Boolean {
     val before = snapshot()
@@ -1449,12 +1528,7 @@ class EditSession(
     val documentChanges = mutableListOf<RdDocumentChange>()
     val textEdits = mutableListOf<TextEdit>()
     val moved = carets.toMutableList()
-    for (index in moved.indices) {
-      val change = at(moved[index]) ?: continue
-      if (change.movesOnly) {
-        moved[index] = EditorCaret(moved[index].id, change.caretAfter, past = change.pastAfter)
-        continue
-      }
+    fun make(change: CaretEdit): Boolean {
       if (textEdits.isEmpty() && !isWritable()) {
         refused()
         return false
@@ -1469,6 +1543,12 @@ class EditSession(
         )
       textEdits += textEdit
       for (other in moved.indices) moved[other] = moved[other].movedBy(textEdit)
+      return true
+    }
+    for (change in elsewhere) if (!make(change)) return false
+    for (index in moved.indices) {
+      val change = at(moved[index]) ?: continue
+      if (!change.movesOnly && !make(change)) return false
       moved[index] = EditorCaret(moved[index].id, change.caretAfter, past = change.pastAfter)
     }
     if (textEdits.isEmpty()) {

@@ -8,6 +8,7 @@ import io.github.safeuq.ideate.client.testing.MemoryText
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.PrintStream
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,7 +53,15 @@ class StoredLostEditsTest {
   private fun editOf(name: String) = LostEdit(name, 7, "typed in $name")
 
   private fun unconfirmedFile(name: String, request: Long) =
-    UnconfirmedFile("/work/$name", request, listOf(editOf(name)))
+    UnconfirmedFile(
+      "/work/$name",
+      request,
+      listOf(editOf(name)),
+      base = "",
+      result = "typed in $name",
+      savedHash = null,
+      project = "/work",
+    )
 
   private fun storedEdits() =
     stored.text?.takeIf { it.isNotEmpty() }?.let { Json.decodeFromString<List<LostEdit>>(it) }
@@ -131,8 +140,9 @@ class StoredLostEditsTest {
     controller.close()
   }
 
-  private fun connected(): ConnectController {
-    val controller = testConnectController(stored)
+  private fun connected(
+    controller: ConnectController = testConnectController(stored),
+  ): ConnectController {
     controller.newSession = { link, _, _, _, _, _, _, onAccepted ->
       onAccepted(ClientCertificate.create(link, "test"))
       fakeBackend.session(null)
@@ -278,5 +288,47 @@ class StoredLostEditsTest {
     assertContains(log.toString(), "can't be read")
     assertFalse("my typed" in log.toString())
     assertFalse("typed in" in editOf("Main.java").toString())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/689
+   *
+   * The files' texts are kept with the address they belong to, over the next start, until OK.
+   */
+  @Test
+  fun theFilesTextsAreKeptWithTheirAddress() {
+    unconfirmed = listOf("Main.java")
+    val folder = Files.createTempDirectory("kept-edits").toFile()
+    val kept =
+      KeptEdit(
+        "link:127.0.0.1:1",
+        "/work/Main.java",
+        "",
+        "typed in Main.java",
+        null,
+        "/work",
+        listOf(editOf("Main.java")),
+      )
+    val controller = connected(testConnectController(stored, KeptEdits(folder)))
+    fakeBackend.connectionDown(true)
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (KeptEdits(folder).read().isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+    assertEquals(listOf(kept), KeptEdits(folder).read())
+    // One of the two stores has it, or the message would show it twice.
+    assertTrue(stored.text.isNullOrEmpty())
+    onMain { controller.leave() }
+    fakeBackend.settle()
+    onMain {}
+    assertEquals(listOf(kept), KeptEdits(folder).read())
+    controller.close()
+
+    val next = testConnectController(stored, KeptEdits(folder))
+    assertEquals(setOf(kept), next.editsToDecide.keys)
+    onMain { next.lostEditsRead() }
+    assertEquals(listOf(kept), KeptEdits(folder).read())
+    onMain { next.discardEdits() }
+    assertEquals(emptyList(), folder.listFiles()?.toList())
+    next.close()
+    folder.delete()
   }
 }

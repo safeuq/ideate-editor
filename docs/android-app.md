@@ -462,7 +462,6 @@ APK's dex files (`dexdump`) and names each method over the limit. `EditorView` h
 | Each local variable keeps its register to the end of the function | 1 each | `EditorViewState.kt`: the states in groups (`EditorHover`, `EditorPress`, `EditorCaretMemory`, `EditorFocus`, `EditorLatest`) |
 | Compose's `Box` and `Column` are inline | about 20 for each nested one | `OwnMethodBox`, `OwnMethodColumn`: the content is a method of its own |
 
-
 ## Addendum 2026-12-24 17:18 IST: time per key press (issue 710)
 
 UI thread time per typed letter on a Redmi `23076RN4BI`, 20 letters, mean of three rounds (`dumpsys gfxinfo framestats`,
@@ -481,3 +480,7 @@ long file in a debuggable build. The same code in a build that isn't debuggable 
 
 In a method sample (debuggable, long file, before) recomposition took 66 % of the UI time, drawing 32 %. A key press
 makes 3 to 6 frames.
+
+## Addendum (2026-12-24, 16:46 IST): lost edits go back by themselves (issue 689)
+
+A start that finds kept edits of an SSH host or This device shows no message any more: the connect page has a line for them, and they go back into their files at the next connection to the project (D68, `plans/unconfirmed-edits.md`). "Changes Lost" still shows for a join link, and for what could not go back. The texts are in `noBackupFilesDir/unconfirmed`.

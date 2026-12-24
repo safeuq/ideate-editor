@@ -101,3 +101,65 @@ Scratch backend 263.7307, `Main.java`, text typed in Ideate on the desktop, conf
 | more typed, 3 s later `kill -9` of the backend | nothing, and no message | the text up to the leave |
 
 So question 2 is a real case: the file was older than the confirmed text, and nothing told the user. 693 makes it smaller, not impossible: what was typed since the last leave is still only in the backend's memory. The hash row stays needed.
+
+## Addendum (2026-12-24, 15:54 IST): step 1 as built, and a gap in the table
+
+**What is on disk** is learned as JetBrains Client does it: the topic `com.intellij.save.afterDocumentSaved` brings `DocumentSaveEvent` with the file and the saved document version (`BackendDocumentSaveListener`, `FrontendDocumentSaveListener`). Example: version 3 saved, and version 3 is the text confirmed last, so that text is on disk. The version's hash can't serve as the text's hash: it is made from the chain of changes, so the same text has another one in the next session. When the saved version isn't the confirmed one, and at a file's first edit, the file is read (`readFile`). `SavedTexts` keeps the result.
+
+**The gap:** "no place changed on both sides: the merged text goes in" is only safe when the base itself was saved.
+
+| Text | Example |
+|---|---|
+| saved | `a` |
+| base: confirmed, never saved | `a b` |
+| result | `a b c` |
+| on disk now: the backend was killed, then `git pull` | `X a` |
+
+Merged against the base, the missing `b` looks like a deletion by someone else, and it would go without a word. So: merged without a question only if the base has the hash of the saved text. Else, and when nothing is known of the saved text, it is `showConflict`.
+
+**The store:** `KeptEdits`, the folder `unconfirmed/` with one file per text, named by its SHA-256, and `kept.json` naming them. A text whose hash doesn't fit is never used.
+
+Step 1 goes to main together with step 3, as nothing uses the kept texts before.
+
+## Addendum (2026-12-24, 16:44 IST): steps 2 and 3 as built
+
+**The comparison** is `restoredEdits` (`session/RestoredEdits.kt`), a function of the four texts. It gives one change per changed place, so breakpoints between them stay. `EditSession.putBack` sends them as one command and compares anew at each run. A kept edit also has its project (`/work/demo`), what was typed, and whether the user pressed Restore.
+
+**Different from the plan:**
+
+| Plan | Built | Why |
+|---|---|---|
+| "Create File" when the file is gone | the message says that it is missing; Restore works once it exists again | the protocol has no call that creates a file (`VfsModel`) |
+| IntelliJ's question to make a read-only file writable | the message says that it is read-only; Restore tries again | the user sees why, and nothing is asked twice |
+| a merge over a join link after Restore | a conflict | the file can be another machine's |
+| each text in both stores | a text is either in `kept.json` or, above the limits, in `lost-edits.json` | else the message would show it twice |
+
+**The address of a kept edit** comes from the kind of the connection, not from the shown project: the editors key names the project the connection was opened with, also after a switch to another one.
+
+**Checked live** on the desktop with a scratch backend, each time with text typed while the backend didn't answer, then `kill -9` of the backend and the end of the app:
+
+| The file meanwhile | Result |
+|---|---|
+| unchanged | the text is back, one notification, one Undo takes it away |
+| changed in line 3, edits in lines 5 and 10 | all three are there, the breakpoints too |
+| confirmed text never saved | that text is back as well |
+| changed in the same line | nothing goes in, the message says why |
+| moved away | the message says that it is missing |
+| read-only | the message says so; Restore after making it writable puts the text back |
+| not open in a tab | it opens and gets the text |
+
+The rows without a question ran over a join link that was made to count as a stable address for the check. Opening a project on the This device page of a test Ideate isn't safe: it runs `remote-dev-server.sh run`, which joins only a backend with the same settings folder and else starts one with the user's.
+
+**OK deletes nothing** (intellij-head, 2026-12-24). Example: `// end` was confirmed but not saved, ` late` typed after it, and the file changed in that line. The message shows ` late`; OK used to delete `// end` too, which it never showed.
+
+| | Now |
+|---|---|
+| OK | closes the message; the kept edit stays, and the connect page names it |
+| Discard, on the connect page only | deletes what it shows; its text says when there is more |
+| Copy | what was typed since the last confirmation |
+| Copy File | the file's whole text with the edits; only when confirmed text may never have been saved (`KeptEdit.mayHaveUnsavedText`) |
+| the next connection to the project | tries again and asks once (`ConnectController.readEdits`); OK on the connect page counts for the connection after it |
+
+There is no "Later": OK does that.
+
+Checked live too: Restore into a changed line, OK, the next start's message, OK there, the connect page's line, and Discard, which leaves no file.

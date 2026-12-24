@@ -79,11 +79,11 @@ class BackendConnection(
   val disconnected = Property(false)
 
   /**
-   * The edits the backend never confirmed, e.g. in `Main.java`, once the connection is lost for
-   * good.
+   * The files with edits the backend never confirmed, e.g. `Main.java`, once the connection is lost
+   * for good.
    */
   @Volatile
-  var lostEdits: List<LostEdit> = emptyList()
+  var lostFiles: List<UnconfirmedFile> = emptyList()
     private set
 
   private val unconfirmedEdits =
@@ -322,7 +322,7 @@ class BackendConnection(
     if (queued != true) answer(emptyList())
   }
 
-  /** Keeps [lostEdits] and tells every session. */
+  /** Keeps [lostFiles] and tells every session. */
   internal fun connectionLost(cause: Throwable, onLost: (Throwable) -> Unit) {
     val tell = {
       onLost(cause)
@@ -331,7 +331,7 @@ class BackendConnection(
     // On the rd thread, where the edits are; with that stopped the session ended on purpose.
     val queued =
       scheduler?.queueUnlessStopped(log) {
-        lostEdits = unconfirmedFiles().flatMap { it.edits }
+        lostFiles = unconfirmedFiles()
         tell()
       }
     if (queued != true) tell()

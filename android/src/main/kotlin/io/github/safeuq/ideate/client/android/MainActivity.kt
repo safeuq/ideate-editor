@@ -19,6 +19,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connect.ConnectApp
 import io.github.safeuq.ideate.client.connect.ConnectController
 import io.github.safeuq.ideate.client.connect.ConnectionHistory
+import io.github.safeuq.ideate.client.connect.KeptEdits
 import io.github.safeuq.ideate.client.connect.PrivateText
 import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.connect.StoredFolder
@@ -162,6 +163,7 @@ class MainActivity : ComponentActivity() {
         savedSession = preferenceText("connection", "savedSession"),
         exitChoices = preferenceText("connection", "exitChoices"),
         storedLostEdits = PrivateText(noBackupFilesDir.resolve("lost-edits.json")),
+        storedKeptEdits = KeptEdits(noBackupFilesDir.resolve("unconfirmed")),
         ssh =
           SshSetup(
             hosts = preferenceText("ssh", "hosts"),

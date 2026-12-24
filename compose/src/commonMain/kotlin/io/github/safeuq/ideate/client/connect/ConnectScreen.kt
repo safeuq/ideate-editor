@@ -101,6 +101,8 @@ data class ConnectScreenState(
   val stopping: String? = null,
   /** Name and branch of Termux's projects by path, where they are known. */
   val termuxDetails: Map<String, ProjectDetails> = emptyMap(),
+  /** Unconfirmed edits that wait for the next connection to their project. */
+  val keptEdits: List<KeptEdit> = emptyList(),
 )
 
 /**
@@ -179,6 +181,8 @@ class ConnectActions(
   /** OK, Escape or a click outside the message dialog: clears [ConnectScreenState.message]. */
   val dismissMessage: () -> Unit,
   val cancelStart: () -> Unit,
+  /** Deletes [ConnectScreenState.keptEdits]. */
+  val discardEdits: () -> Unit = {},
   val ssh: SshActions? = null,
 )
 
@@ -192,6 +196,7 @@ class ConnectActions(
 @Composable
 fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: ClientFonts) {
   var choosingFolder by remember { mutableStateOf(false) }
+  var readingEdits by remember { mutableStateOf(false) }
   BoxWithConstraints(Modifier.fillMaxSize().background(Gateway.background)) {
     // Upright, the sidebar would take a third of the width for two entries: the connection kinds
     // move to a tab bar
@@ -209,9 +214,21 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
           ConnectPage.LINK -> LinkPage(state, actions, styles)
         }
       }
+    @Composable
+    fun PageAndEdits(modifier: Modifier) =
+      Column(modifier) {
+        Page(Modifier.weight(1f).fillMaxWidth())
+        val edits = state.keptEdits
+        if (edits.isNotEmpty())
+          Link(
+            IdeateBundle.message("connect.kept.edits", filesOf(edits), projectsOf(edits)),
+            onClick = { readingEdits = true },
+            Modifier.padding(horizontal = Gateway.contentInset, vertical = 8.dp),
+          )
+      }
     if (portrait) {
       Column(Modifier.fillMaxSize()) {
-        Page(Modifier.weight(1f).fillMaxWidth())
+        PageAndEdits(Modifier.weight(1f).fillMaxWidth())
         Box(Modifier.fillMaxWidth().height(1.dp).background(Gateway.divider))
         BottomTabs(state.termux != null, state.page, actions.pageChanged, styles)
       }
@@ -225,7 +242,7 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
           Modifier.width(Gateway.sidebarWidth),
         )
         Box(Modifier.width(1.dp).fillMaxHeight().background(Gateway.divider))
-        Page(Modifier.weight(1f).fillMaxHeight())
+        PageAndEdits(Modifier.weight(1f).fillMaxHeight())
       }
     }
   }
@@ -267,6 +284,11 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
       )
     }
   }
+  if (readingEdits && state.keptEdits.isNotEmpty())
+    KeptEditsDialog(state.keptEdits, { readingEdits = false }) {
+      readingEdits = false
+      actions.discardEdits()
+    }
   state.message?.let { message -> MessageDialogOk(message, actions.dismissMessage) }
   state.question?.let { question -> BackendQuestionDialog(question, actions) }
   actions.ssh?.let { ssh -> SshOverlays(state.ssh, ssh, fonts) }

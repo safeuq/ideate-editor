@@ -82,7 +82,7 @@ class DisconnectedSessionTest {
     fakeBackend.settle()
     val lostWith = mutableListOf<List<LostEdit>>()
     fakeBackend.connection.connectionLost(IOException("gone")) {
-      lostWith += fakeBackend.connection.lostEdits
+      lostWith += fakeBackend.connection.lostFiles.flatMap { it.edits }
     }
     fakeBackend.settle()
     assertEquals(listOf(listOf(LostEdit("Main.java", 1, "x"))), lostWith)
@@ -97,7 +97,7 @@ class DisconnectedSessionTest {
     fakeBackend.settle()
     fakeBackend.connection.connectionLost(IOException("gone")) {}
     fakeBackend.settle()
-    assertEquals(emptyList(), fakeBackend.connection.lostEdits)
+    assertEquals(emptyList(), fakeBackend.connection.lostFiles)
   }
 
   /**
