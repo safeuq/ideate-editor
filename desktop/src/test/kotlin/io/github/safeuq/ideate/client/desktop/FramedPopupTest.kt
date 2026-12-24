@@ -170,7 +170,22 @@ class FramedPopupTest {
       val screen = Point(start.x + byX * step / 5, start.y + byY * step / 5)
       val point = Point(screen).also { SwingUtilities.convertPointFromScreen(it, target) }
       val time = System.currentTimeMillis()
-      target.dispatchEvent(MouseEvent(target, id, time, held, point.x, point.y, 1, false, button))
+      // With the screen place given: worked out from the window's, it is a step off while it moves.
+      target.dispatchEvent(
+        MouseEvent(
+          target,
+          id,
+          time,
+          held,
+          point.x,
+          point.y,
+          screen.x,
+          screen.y,
+          1,
+          false,
+          button,
+        ),
+      )
     }
     val held = InputEvent.BUTTON1_DOWN_MASK
     send(MouseEvent.MOUSE_MOVED, 0, MouseEvent.NOBUTTON, 0)
