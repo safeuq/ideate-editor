@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.DiffSide
 import io.github.safeuq.ideate.client.session.DiffTab
@@ -46,6 +48,8 @@ class DiffFocusTest {
    *
    * The backend asks for the focus as it opens a diff, before the sides' texts are there. The right
    * side takes it once it shows; the next file's diff keeps it on the side clicked last.
+   *
+   * The same after a finger's tap (issue 667), as no keyboard opens in a side (issue 668).
    */
   @Test
   fun `a diff takes the focus once its sides show`() {
@@ -58,53 +62,64 @@ class DiffFocusTest {
     fakeBackend.settle()
     fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
     fakeBackend.settle()
-    var requests by mutableStateOf(0)
-    var shownFile by mutableStateOf("first")
-    var hasTexts by mutableStateOf(false)
-    showUi(
-      1200,
-      800,
-      {
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          val state = session.state.collectAsState().value
-          val file = state.editors.single()
-          val sides = listOf("left", "right").map { DiffSide("The $it side", "$shownFile $it") }
-          ClientScreen(
-            state.copy(
-              diffs = mapOf(file.path to DiffTab(sides)),
-              embeddedEditors = if (hasTexts) sides.associate { it.key to file } else emptyMap(),
-              editorFocusRequests = requests,
-            ),
-            session,
-          )
+    for (finger in listOf(false, true)) {
+      var keyboards = 0
+      var requests by mutableStateOf(0)
+      var shownFile by mutableStateOf("first")
+      var hasTexts by mutableStateOf(false)
+      showUi(
+        1200,
+        800,
+        {
+          CompositionLocalProvider(
+            LocalClientFonts provides testFonts,
+            LocalEditorTextInput provides
+              {
+                keyboards++
+                Modifier
+              },
+          ) {
+            val state = session.state.collectAsState().value
+            val file = state.editors.single()
+            val sides = listOf("left", "right").map { DiffSide("The $it side", "$shownFile $it") }
+            ClientScreen(
+              state.copy(
+                diffs = mapOf(file.path to DiffTab(sides)),
+                embeddedEditors = if (hasTexts) sides.associate { it.key to file } else emptyMap(),
+                editorFocusRequests = requests,
+              ),
+              session,
+            )
+          }
+        },
+      ) {
+        fun settle() {
+          mainClock.advanceTimeBy(1_000)
+          waitForIdle()
         }
-      },
-    ) {
-      fun settle() {
-        mainClock.advanceTimeBy(1_000)
-        waitForIdle()
+        settle()
+        if (finger) onNodeWithText("The left side").performTouchInput { click() }
+        else onNodeWithText("The left side").performMouseInput { click() }
+        requests++
+        settle()
+        assertEquals(null, focusedSide(), "no side is there yet")
+        hasTexts = true
+        settle()
+        assertEquals("right", focusedSide(), "finger = $finger")
+        val leftTitle = boundsOfText("The left side")
+        onRoot().performMouseInput {
+          click(Offset(leftTitle.left.toPx() + 150, leftTitle.bottom.toPx() + 60))
+        }
+        settle()
+        assertEquals("left", focusedSide())
+        hasTexts = false
+        shownFile = "second"
+        settle()
+        hasTexts = true
+        settle()
+        assertEquals("left", focusedSide(), "the next file")
+        assertEquals(0, keyboards)
       }
-      settle()
-      // The mouse: a finger's tap never moves the focus.
-      onNodeWithText("The left side").performMouseInput { click() }
-      requests++
-      settle()
-      assertEquals(null, focusedSide(), "no side is there yet")
-      hasTexts = true
-      settle()
-      assertEquals("right", focusedSide())
-      val leftTitle = boundsOfText("The left side")
-      onRoot().performMouseInput {
-        click(Offset(leftTitle.left.toPx() + 150, leftTitle.bottom.toPx() + 60))
-      }
-      settle()
-      assertEquals("left", focusedSide())
-      hasTexts = false
-      shownFile = "second"
-      settle()
-      hasTexts = true
-      settle()
-      assertEquals("left", focusedSide(), "the next file")
     }
   }
 

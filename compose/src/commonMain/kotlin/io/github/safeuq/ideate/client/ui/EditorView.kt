@@ -3477,7 +3477,11 @@ fun EditorView(
                 focused = it.hasFocus
                 focusInChild = it.hasFocus && !it.isFocused
               }
-              .then(LocalEditorTextInput.current(keyboardTarget))
+              // No keyboard on a phone where nothing can be typed.
+              .then(
+                if (kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW) Modifier
+                else LocalEditorTextInput.current(keyboardTarget),
+              )
               .focusable()
               .onPreviewKeyEvent { event ->
                 if (focusInChild) return@onPreviewKeyEvent false

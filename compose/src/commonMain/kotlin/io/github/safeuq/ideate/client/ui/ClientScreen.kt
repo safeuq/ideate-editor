@@ -1023,10 +1023,11 @@ fun ClientScreen(
     // EditSourceOnDoubleClickHandler
     // → OpenSourceUtil.navigate(requestFocus = true). In a window the backend paints (Structure) it
     // asks for the focus itself. Not a finger's double tap: the focus would open the soft keyboard.
+    // A diff's sides open none, and F7 works only with the focus in one.
     LaunchedEffect(state.editorFocusRequests) {
       if (state.editorFocusRequests == 0) return@LaunchedEffect
       onNavigated()
-      if (!fingerPress) editorFocusRequests++
+      if (!fingerPress || state.selectedEditor in state.diffs) editorFocusRequests++
     }
     fun onOpenedFromWindow() {
       onNavigated()
