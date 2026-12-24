@@ -46,6 +46,7 @@ import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
+import io.github.safeuq.ideate.client.session.SwitcherPopupState
 import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
@@ -169,6 +170,9 @@ fun main(arguments: Array<String>) {
   val fileStructureText = FileText(dataFolder.resolve("file-structure-popup.json"))
   FileStructurePopupState.storage = fileStructureText
   FileStructurePopupState.loadState(fileStructureText.read())
+  val switcherText = FileText(dataFolder.resolve("switcher-popup.json"))
+  SwitcherPopupState.storage = switcherText
+  SwitcherPopupState.loadState(switcherText.read())
   // JetBrains Client's TrustedDomainsSettings; its own list is read at the first start only.
   val workspace = jetBrainsWorkspace(dataFolder)
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))

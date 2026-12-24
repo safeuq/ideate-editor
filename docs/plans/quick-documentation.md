@@ -62,3 +62,8 @@ The on-screen keyboard goes away with the popup and comes back after it. On macO
 The page of `String`, 500 high, fits neither below the caret's line nor above it there. It was put at the window's top,
 over the line. Now it stays below and moves up to the window's bottom edge, as
 `AbstractPopup.getLocationAboveEditorLineIfPopupIsClippedAtTheBottom` does (issue 717, `PopupPlacementTest`).
+
+## Addendum (2026-12-24, 19:10 IST): correction to issue 717
+
+A popup that fits neither below nor above still covers the caret's line. What changed is where it lies: at the window's
+bottom edge instead of its top.

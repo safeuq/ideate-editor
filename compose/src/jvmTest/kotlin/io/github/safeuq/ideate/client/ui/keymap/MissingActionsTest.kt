@@ -58,17 +58,17 @@ class MissingActionsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/676
    *
-   * ⌘E also belongs to the backend's `RecentFilesFallback`. Disabled, it said nothing. The keys of
-   * the editor's own actions stay silent when those are disabled.
+   * A backend action has the same key, as ⌘E's `RecentFilesFallback`. Disabled, it said nothing.
+   * The keys of the editor's own actions stay silent when those are disabled.
    */
   @Test
   fun aDisabledBackendActionOnTheSameKeyDoesntHideTheNotice() {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
-    val commandE = KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse("meta E")), null)
+    val sameKey = KeyboardShortcutModel(checkNotNull(KeyStrokeText.parse("shift meta E")), null)
     KeymapShortcuts.backend =
       mapOf(
         "RecentFilesFallback" to
-          listOf(KeymapShortcutsModel(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, listOf(commandE))),
+          listOf(KeymapShortcutsModel(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, listOf(sameKey))),
       )
     val disabled = Context(isEnabled = false)
     val before = KeymapDispatcher.givenUp
@@ -78,8 +78,8 @@ class MissingActionsTest {
       disabled,
     )
     assertEquals(before, KeymapDispatcher.givenUp)
-    assertFalse(press("meta E", disabled))
-    assertEquals("Recent Files isn't in Ideate yet", KeymapDispatcher.givenUp?.text)
+    assertFalse(press("shift meta E", disabled))
+    assertEquals("Recent Locations isn't in Ideate yet", KeymapDispatcher.givenUp?.text)
   }
 
   /**

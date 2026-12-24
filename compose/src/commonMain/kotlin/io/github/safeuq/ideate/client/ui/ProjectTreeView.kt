@@ -315,13 +315,13 @@ fun ProjectTreeView(
   }
 }
 
-private const val SEARCH_MATCH = "searchMatch"
+internal const val SEARCH_MATCH = "searchMatch"
 
 /**
  * `UIUtil.drawSearchMatch` behind the found parts of a row's [label]: rounded, 2 from the row's top
  * and bottom. The themes' two gradient colours are the same.
  */
-private fun DrawScope.drawSearchMatches(
+internal fun DrawScope.drawSearchMatches(
   layout: TextLayoutResult,
   label: AnnotatedString,
   rowHeight: Dp,

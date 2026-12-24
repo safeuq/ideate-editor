@@ -50,3 +50,9 @@ Seen live in a window 480 wide: "Recent Files isn't in Ideate yet" at the left o
 
 F1 (and ⌃J) opens the page at the caret, also from View | Quick Documentation and Search Everywhere:
 `docs/plans/quick-documentation.md`. Its tool window, the page on mouse move and the font size are issue 714.
+
+## Addendum (2026-12-24, 19:10 IST): Recent Files and Switcher are built
+
+⌘E and ⌃Tab open one popup, also from View | Recent Files and View | Recently Changed Files:
+`docs/plans/recent-files.md`. `SwitcherIterateItems` and `SwitcherRecentEditedChangedToggleCheckBox` work in it.
+`RecentLocations` stays on the list and shows the notice: issue 724.

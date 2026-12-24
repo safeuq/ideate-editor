@@ -261,6 +261,8 @@ fun ClientScreen(
   // The tool windows' Activate…ToolWindow keys (Alt+F12 Terminal, ⌘1 Project, …), set below where
   // the windows are laid out.
   val toolWindowKeys = remember { ToolWindowKeys() }
+  // Recent Files (⌘E) and the Switcher (⌃Tab).
+  val switcher = remember { ScreenSwitcher(session) }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -312,7 +314,9 @@ fun ClientScreen(
           openMainMenu(true)
           return true
         }
-        return session.debugAction(actionId) || toolWindowKeys.activate(actionId)
+        return switcher.host.perform(actionId) ||
+          session.debugAction(actionId) ||
+          toolWindowKeys.activate(actionId)
       }
 
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
@@ -324,6 +328,7 @@ fun ClientScreen(
   LaunchedEffect(state.chosenAction) {
     val actionId = state.chosenAction ?: return@LaunchedEffect
     session.foundActionTaken()
+    switcher.host.noKeys()
     if (!rootKeys.perform(actionId)) session.runFoundAction(actionId)
   }
   // Called by both key modifiers below; true when the event completes a keymap double-click
@@ -389,6 +394,7 @@ fun ClientScreen(
           drag.cancel()
           return@onPreviewKeyEvent true
         }
+        if (switcher.host.onRootKey(event)) return@onPreviewKeyEvent true
         if (onGestureKey(event, false)) return@onPreviewKeyEvent true
         // The root sees a key before the focused view: it takes only its own actions here (Go to
         // Class, File, Symbol, the main menu), whichever keys the keymap gives them.
@@ -989,6 +995,13 @@ fun ClientScreen(
       }
       true
     }
+
+    switcher.stripeWindows = { buttons.byPlace.values.flatten() }
+    switcher.openWindow = { window ->
+      if (window in shown) touched(window) else barClick(window)
+      focusRequest = window.id
+    }
+    switcher.hideWindow = { window -> if (window in shown) closeWindow(window) }
 
     // The backend builds the Structure tree only while the tool window shows. It hears of a hide
     // 30 s late: on a phone held upright a swipe to the editor and back would otherwise make the
@@ -1675,8 +1688,11 @@ fun ClientScreen(
     // A backend popup opened from the editor (a status bar widget's list) takes the keys; when the
     // last one closes they go back to the editor, as AWT gives the frame's focus back to the
     // component that had it before IntelliJ's popup window took it (row 124).
-    // The File Structure popup is a window of its own as well.
-    val backendPopupShown = state.backendPopups.any { !it.atCaret } || state.fileStructure != null
+    // The File Structure popup and the Switcher are windows of their own as well.
+    val backendPopupShown =
+      state.backendPopups.any { !it.atCaret } ||
+        state.fileStructure != null ||
+        switcher.host.model != null
     var editorBeforeBackendPopup by remember { mutableStateOf(false) }
     // After composition, before the popup's own focus request runs.
     SideEffect { if (backendPopupShown && editorFocused) editorBeforeBackendPopup = true }
@@ -1723,6 +1739,13 @@ fun ClientScreen(
         )
       }
     }
+    val switcherIsWindow = LocalPopupHost.current.framesPopups
+    switcher.fileChosen = {
+      onNavigated()
+      // As for the File Structure popup.
+      if (!fingerPress || switcherIsWindow) editorFocusRequests++
+    }
+    Box(Modifier.fillMaxSize()) { SwitcherPopup(switcher.host, state.recentFiles) }
     state.findInFiles?.let { opened ->
       FindInFilesPopup(
         opened.query,

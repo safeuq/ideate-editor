@@ -71,3 +71,8 @@ line alone never led to a new session here; that case is still covered by `aReco
 - A backend that no longer has the old wire: `NotificationBalloonsTest.aNewSessionAfterARefusedOneShowsOnlyWhatIsNew`.
   The new session gets every notification again with its first values. The one shown before stays away, one fired during
   the cut shows. With `WireResumeTest.aBackendWithoutOurWireEndsIt` for the refusal itself, the case is covered.
+
+## Addendum (2026-12-24, 19:10 IST): correction of a name
+
+The second balloon above isn't called "Built-in Server". It has no title; its text starts with "Cannot start built-in HTTP
+server on custom port".

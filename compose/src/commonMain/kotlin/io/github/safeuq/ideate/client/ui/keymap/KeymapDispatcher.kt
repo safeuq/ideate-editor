@@ -181,7 +181,7 @@ object KeymapDispatcher {
     givenUp = GivenUp(text, (givenUp?.number ?: 0) + 1)
   }
 
-  /** The status bar's notice about something Ideate doesn't have, e.g. "Recent Files". */
+  /** The status bar's notice about something Ideate doesn't have, e.g. "Recent Locations". */
   internal fun sayMissing(name: String) =
     giveUp(IdeateBundle.message("keymap.action.missing", name))
 

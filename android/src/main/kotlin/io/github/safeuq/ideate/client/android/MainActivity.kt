@@ -31,6 +31,7 @@ import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
+import io.github.safeuq.ideate.client.session.SwitcherPopupState
 import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.DarkBars
@@ -128,6 +129,11 @@ class MainActivity : ComponentActivity() {
       val fileStructureText = preferenceText("ideate", "file-structure-popup.json")
       FileStructurePopupState.storage = fileStructureText
       FileStructurePopupState.loadState(fileStructureText.read())
+    }
+    if (SwitcherPopupState.storage == null) {
+      val switcherText = preferenceText("ideate", "switcher-popup.json")
+      SwitcherPopupState.storage = switcherText
+      SwitcherPopupState.loadState(switcherText.read())
     }
     // IntelliJ's SettingsEditor properties: the Settings window's last page and split.
     if (SettingsDialogState.storage == null) {

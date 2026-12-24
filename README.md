@@ -78,6 +78,7 @@ docs/           all documentation (below)
 | [`plans/breakpoint-expression-editor.md`](docs/plans/breakpoint-expression-editor.md) | issue 444: breakpoint condition, log expression and Log box fields as code editors on backend documents (`XBreakpointApi.createDocument`, `bindToBackend`): the client flow, what Ideate has, what to trace and measure first, build steps |
 | [`plans/unconfirmed-edits.md`](docs/plans/unconfirmed-edits.md) | issue 689: edits the backend hadn't confirmed go back into the file at the next connection: what is kept, how the file is found again, the merge, the cases |
 | [`plans/merge-window.md`](docs/plans/merge-window.md) | plan for a merge window with three texts (issue 690): what the backend sends when it opens one, what Ideate shows today, IntelliJ's classes for each part, the layout on a phone |
+| [`plans/recent-files.md`](docs/plans/recent-files.md) | Recent Files and Switcher (issue 676): the backend's calls, the popup's rules and measured sizes, what is left out |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.

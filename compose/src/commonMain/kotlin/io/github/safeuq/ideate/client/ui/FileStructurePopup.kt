@@ -171,7 +171,8 @@ internal fun FileStructureContent(
       }
       Box(Modifier.fillMaxWidth().height(1.dp).background(FileStructureLook.line))
     }
-    if (state.searchPrefix.isNotEmpty()) SpeedSearchField(state)
+    if (state.searchPrefix.isNotEmpty())
+      SpeedSearchField(state.searchPrefix, hasMatch = state.rows.any { it.matches.isNotEmpty() })
   }
 }
 
@@ -269,9 +270,8 @@ private fun settingsMenu(
 
 /** `SpeedSearchBase.SearchPopup`: what was typed, over the popup's top left corner. */
 @Composable
-private fun SpeedSearchField(state: FileStructureState) {
+internal fun SpeedSearchField(prefix: String, hasMatch: Boolean) {
   val fonts = LocalClientFonts.current
-  val hasMatch = state.rows.any { it.matches.isNotEmpty() }
   Row(
     Modifier.height(30.dp.withLargerText())
       .background(Islands.color("SpeedSearch.background"))
@@ -283,7 +283,7 @@ private fun SpeedSearchField(state: FileStructureState) {
       Image(it, null, Modifier.size(16.dp))
     }
     BasicText(
-      state.searchPrefix,
+      prefix,
       Modifier.padding(start = 10.dp).widthIn(min = 43.dp),
       style =
         fonts.label(
@@ -347,7 +347,7 @@ private fun onKey(
 }
 
 /** `SpeedSearch.PUNCTUATION_MARKS` without its space. */
-private const val PUNCTUATION_MARKS = "*_-+\"'/.#$>:,;?!@%^&"
+internal const val PUNCTUATION_MARKS = "*_-+\"'/.#$>:,;?!@%^&"
 
 private fun boxText(action: FileStructureAction): String {
   val shortcut = shortcutOf(action)?.let { KeyStrokes.text(it, IS_MAC) } ?: return action.text
@@ -406,7 +406,7 @@ private fun fragments(row: FileStructureRow): List<TextFragment> = buildList {
 }
 
 /** `showCenteredInCurrentWindow`: in the middle of the parent, which fills the window. */
-private object CenteredInWindow : PopupPositionProvider {
+internal object CenteredInWindow : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,

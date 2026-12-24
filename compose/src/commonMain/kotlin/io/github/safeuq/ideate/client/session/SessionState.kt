@@ -649,6 +649,8 @@ data class SessionState(
   val usages: UsagesPopup? = null,
   /** The open File Structure popup (⌘F12); null while it's closed. */
   val fileStructure: FileStructureState? = null,
+  /** The lists of Recent Files (⌘E) and the Switcher (⌃Tab). */
+  val recentFiles: RecentFileLists = RecentFileLists(),
   /** The open Quick Documentation popup (F1); null while it's closed. */
   val quickDocumentation: QuickDocumentation? = null,
   /** The open Search Everywhere popup. */

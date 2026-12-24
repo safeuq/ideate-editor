@@ -704,7 +704,7 @@ private fun RowScope.SeTextSearchItemPresentationRenderer(row: TextRow, selected
 }
 
 /** A `ColorId`'s colour: its theme key in the current theme, else its own colour. */
-private fun ColorRef.color(): Color =
+internal fun ColorRef.color(): Color =
   key?.let { runCatching { Islands.color(it) }.getOrNull() } ?: Color(argb)
 
 /** A result row's widths in px: the folder (with its gap), the location's text, its icon. */

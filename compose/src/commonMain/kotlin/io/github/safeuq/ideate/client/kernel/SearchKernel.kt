@@ -121,6 +121,7 @@ private constructor(
     val breakpointApi: DebuggerJsonApi,
     val dependentBreakpoints: DebuggerJsonApi,
     val structureTree: DebuggerJsonApi,
+    val recentFiles: DebuggerJsonApi,
     val remoteTopics: RemoteTopicApi,
     val terminalHyperlinks: DebuggerJsonApi,
     val terminalHyperlinksSession: DebuggerJsonApi,
@@ -517,6 +518,25 @@ private constructor(
         if (failure is kotlinx.coroutines.CancellationException) throw failure
         log("Debug sessions: ${failure::class.simpleName}")
       }
+    }
+
+  /** `FileSwitcherApi.getRecentFileEvents`: a kind's `RecentFilesEvent`s, until the end. */
+  internal fun recentFileEvents(kind: String, onEvent: (JsonObject) -> Unit): Job =
+    inKernel("Recent files") {
+      @Suppress("UNCHECKED_CAST")
+      val events =
+        it.recentFiles.call("getRecentFileEvents", JsonPrimitive(kind), projectId())
+          as Flow<JsonElement>
+      events.collect { event -> onEvent(event.jsonObject) }
+    }
+
+  /** `updateRecentFilesBackendState` with a `RecentFilesBackendRequest`, for this project. */
+  internal fun updateRecentFiles(request: JsonObject): Job =
+    inKernel("Recent files") {
+      it.recentFiles.call(
+        "updateRecentFilesBackendState",
+        JsonObject(request + ("projectId" to projectId())),
+      )
     }
 
   /** Collects a flow of the debugger API (a breakpoint's `state`, the events) until it ends. */
@@ -1025,6 +1045,11 @@ private constructor(
                       StructureTreeApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(StructureTreeApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      FileSwitcherApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(FileSwitcherApiDescriptor.getApiFqn()),
                     ),
                     proxy.proxy(
                       RemoteTopicApiDescriptor,

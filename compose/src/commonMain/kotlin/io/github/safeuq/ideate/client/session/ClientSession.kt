@@ -282,6 +282,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -1919,10 +1920,12 @@ class ClientSession(
     tabOrder -= path
     val compositeId = compositeIds.remove(path)
     if (compositeId != null) {
+      (compositeId.fileId as? RdFileIdNew)?.let { recentFiles?.closed(it) }
       // The next selection must not name the closed editor as the old one.
       if (selectedEditorId?.compositeId == compositeId) selectedEditorId = null
       solution?.fileEditorsModel?.backendDeferredComposites?.remove(compositeId)
     }
+    if (next == null) recentFiles?.nothingShown()
     if (next != null && next != before.selectedEditor) showEditor(next)
     saveEditors()
   }
@@ -1934,6 +1937,7 @@ class ClientSession(
     val session = selectedEditSession() ?: return@onRd
     // Refused there with the hint; no completion for a character that isn't in the text.
     if (!session.isWritable()) return@onRd session.type(character)
+    mutableState.value.selectedEditor?.let(::editedSoon)
     // While the completion popup is open, identifier letters narrow it down.
     if (completion?.typed(session, character) != true) {
       session.type(character)
@@ -2190,6 +2194,7 @@ class ClientSession(
           .map(::withGoToLine)
           .map(::withFileStructure)
           .map(::withQuickDocumentation)
+          .map(::withRecentFiles)
       mutableState.update { it.copy(mainMenu = menus) }
     }
   }
@@ -2256,6 +2261,16 @@ class ClientSession(
     ) {
       mutableState.update { it.copy(chosenAction = QUICK_DOCUMENTATION) }
     }
+
+  /** View | Recent Files and Recently Changed Files, greyed rows of the client's own, made live. */
+  internal fun withRecentFiles(menu: SubMenu) =
+    menu
+      .withLive(RECENT_FILES_LABEL, RECENT_FILES) {
+        mutableState.update { it.copy(chosenAction = RECENT_FILES) }
+      }
+      .withLive(RECENT_CHANGED_FILES_LABEL, RECENT_CHANGED_FILES) {
+        mutableState.update { it.copy(chosenAction = RECENT_CHANGED_FILES) }
+      }
 
   /** Help | Find Action…, a greyed row of the client's own, made live. */
   internal fun withFindAction(menu: SubMenu) =
@@ -5928,6 +5943,17 @@ class ClientSession(
         if (connection.remoteTopicsOwner == null) takeRemoteTopics(kernel, solutionLifetime)
         findProjectPath = hostPath
         solutionLifetime.onTermination { findKernel = null }
+        recentFiles =
+          RecentFiles(
+            send = { kernel.updateRecentFiles(it) },
+            publish = { lists -> mutableState.update { it.copy(recentFiles = lists) } },
+          )
+        for (kind in RecentFileKind.entries) {
+          kernel.recentFileEvents(kind.name) { event ->
+            onRd { if (findKernel === kernel) recentFiles?.onEvent(kind, event) }
+          }
+        }
+        solutionLifetime.onTermination { recentFiles = null }
         buildTrees =
           BuildTrees(
             kernel,
@@ -6939,7 +6965,77 @@ class ClientSession(
 
   /** [SessionState.loaded] once the project has loaded and every reopened editor is settled. */
   private fun markLoaded() {
-    if (solutionLoaded && reopening.isEmpty()) mutableState.update { it.copy(loaded = true) }
+    if (!solutionLoaded || reopening.isNotEmpty()) return
+    val wasLoaded = mutableState.value.loaded
+    mutableState.update { it.copy(loaded = true) }
+    if (wasLoaded) return
+    val shown = listOfNotNull(mutableState.value.selectedEditor)
+    recentFiles?.fetch((shown + (tabOrder - shown.toSet())).mapNotNull(::recentFileId))
+  }
+
+  /** Recent Files (⌘E) and the Switcher (⌃Tab); null without a project. */
+  private var recentFiles: RecentFiles? = null
+
+  /** [path]'s file for the recent files; null for a terminal or a diff (they aren't files). */
+  private fun recentFileId(path: String): RdFileIdNew? =
+    if (path in diffEditorIds) null else compositeIds[path]?.fileId as? RdFileIdNew
+
+  /** The file typed in last; the recently edited files get it once the typing pauses. */
+  private var editedPath: String? = null
+  private var editedPause: ScheduledFuture<*>? = null
+
+  /** `RecentFilesEditorTypingListener`: `debounce(3000)`. On the rd thread. */
+  private fun editedSoon(path: String) {
+    editedPath = path
+    editedPause?.cancel(false)
+    editedPause =
+      markupTimer.schedule(
+        {
+          onRd {
+            val edited = editedPath ?: return@onRd
+            recentFileId(edited)?.let { recentFiles?.edited(it, edited.substringAfterLast('/')) }
+          }
+        },
+        EDITED_PAUSE_MS,
+        TimeUnit.MILLISECONDS,
+      )
+  }
+
+  /** The Recent Files popup opened. */
+  fun recentFilesOpened() = onRd { findKernel?.updateRecentFiles(RecentFiles.REHIGHLIGHT) }
+
+  /** Opens a row of Recent Files or the Switcher; a file deleted meanwhile leaves the lists. */
+  fun openRecentFile(file: RecentFile) =
+    withRecentPath(file) { path ->
+      openFile(path, onMissing = { recentFiles?.forget(file.fileId) })
+    }
+
+  private fun withRecentPath(file: RecentFile, action: (path: String) -> Unit) = onRd {
+    documentPaths[file.id]?.let {
+      return@onRd action(it)
+    }
+    vfs
+      ?.findFile
+      ?.start(lifetime, RdFindFileParams(file.fileId, null, false, false))
+      ?.result
+      ?.advise(lifetime) { found ->
+        val properties = found.unwrap()?.properties
+        if (properties == null) {
+          log("Backend has no file ${file.name}")
+          recentFiles?.forget(file.fileId)
+          return@advise
+        }
+        vfsUrl(properties.protocol, properties.path)?.let { tabUrls[properties.path] = it }
+        action(properties.path)
+      }
+  }
+
+  /** `closeTabOrToolWindow`: Delete on a file closes its tab and takes it out of [kind]'s list. */
+  fun closeRecentFile(kind: RecentFileKind, file: RecentFile) = onRd {
+    documentPaths[file.id]
+      ?.takeIf { path -> mutableState.value.editors.any { it.path == path } }
+      ?.let(::closeNow)
+    recentFiles?.hide(kind, file.fileId)
   }
 
   /** The files whose open request has no answer yet, and whether their tab is to be selected. */
@@ -7018,6 +7114,9 @@ class ClientSession(
       refreshFloatingToolbars()
     }
     refreshMainMenu()
+    val fileId = recentFileId(path)
+    if (fileId == null) recentFiles?.nothingShown()
+    else recentFiles?.shown(fileId, path.substringAfterLast('/'))
     terminalIdOf(path)?.let { terminalId ->
       // A restored terminal starts when it is first shown (`getOrRestoreSession`).
       terminalSessions?.select(terminalId)
@@ -8366,6 +8465,15 @@ class ClientSession(
     /** Quick Documentation (F1), and its row in the View menu. */
     const val QUICK_DOCUMENTATION = "QuickJavaDoc"
     const val QUICK_DOCUMENTATION_LABEL = "Quick Documentation"
+    /** Recent Files (⌘E), and its rows in the View menu. */
+    const val RECENT_FILES = "RecentFiles"
+    const val RECENT_FILES_LABEL = "Recent Files"
+    const val RECENT_CHANGED_FILES = "RecentChangedFiles"
+    const val RECENT_CHANGED_FILES_LABEL = "Recently Changed Files"
+    /** The Switcher (⌃Tab, ⌃⇧Tab). */
+    const val SWITCHER = "Switcher"
+    /** `switcher.typing.debounce.interval.ms`. */
+    private const val EDITED_PAUSE_MS = 3_000L
     /** `DEFAULT_UI_RESPONSE_TIMEOUT`: how long the popup waits for its first page. */
     private const val DOCUMENTATION_WAIT_MS = 300L
     const val VIEW_BREAKPOINTS_LABEL = "View Breakpoints…"
