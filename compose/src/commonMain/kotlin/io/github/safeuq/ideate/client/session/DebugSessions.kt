@@ -143,13 +143,19 @@ data class DebugTab(
   val view: DebugView = DebugView.CONSOLE,
   /** A breakpoint has brought up the Threads view; it does so once (`FocusOnce`). */
   val threadsShown: Boolean = false,
-  /** The backend's words for what the program does, e.g. "The application is running". */
-  val message: String? = null,
+  /**
+   * What the variables show without a [pause]: the watches, and the backend's words for what the
+   * program does, e.g. "The application is running".
+   */
+  val withoutFrame: DebugVariables = DebugVariables.withoutFrame,
   /** The opened rows of the variables, by [DebugFrame.sameAs]. */
   val memories: Map<JsonElement, VariablesMemory> = emptyMap(),
   /** Whose watches it shows: the run configuration's type, e.g. `Application`. */
   val configurationName: String = name,
-)
+) {
+  val variables: DebugVariables?
+    get() = if (pause == null) withoutFrame else pause.variables
+}
 
 /** Why the program did not take a value (`Messages.showErrorDialog`). */
 data class ValueError(val message: String, val title: String)
@@ -338,7 +344,17 @@ internal class DebugSessions(
         launch {
           message.flow(session["currentStateMessageFlow"])?.collect { words ->
             state.update {
-              it.changing(id) { tab -> tab.copy(message = words.json.jsonPrimitive.contentOrNull) }
+              it.changing(id) { tab ->
+                val message = words.json.jsonPrimitive.contentOrNull
+                tab.copy(withoutFrame = tab.withoutFrame.saying(message))
+              }
+            }
+          }
+        }
+        launch {
+          watchesOf(id).collect { shown ->
+            state.update {
+              it.changing(id) { tab -> tab.copy(withoutFrame = tab.withoutFrame.watching(shown)) }
             }
           }
         }
@@ -455,6 +471,8 @@ internal class DebugSessions(
       }
 
   private fun pauseOf(id: String) = state.value.tabs.firstOrNull { it.id == id }?.pause
+
+  private fun variablesOf(id: String) = state.value.tabs.firstOrNull { it.id == id }?.variables
 
   /** Changes [id]'s pause unless the program has gone on since [pause]. */
   private fun change(id: String, pause: DebugPause, change: (DebugPause) -> DebugPause) =
@@ -631,7 +649,7 @@ internal class DebugSessions(
 
   /** The variables of [id]'s frame, or those in the popup [tree]. */
   fun variablesIn(id: String, tree: ValueTree?): DebugVariables? =
-    if (tree != null) tree.variables.value else pauseOf(id)?.variables
+    if (tree != null) tree.variables.value else variablesOf(id)
 
   /** `XValueNodeImpl.updateInlineDebuggerData`: where in the frame's file each value shows. */
   private suspend fun loadInlinePlaces(id: String, pause: DebugPause, frame: JsonElement) =
@@ -681,6 +699,12 @@ internal class DebugSessions(
     }
   }
 
+  private fun watchesOf(id: String): Flow<List<DebugWatch>> =
+    combine(watches, inlineWatches) { byName, inline ->
+        inline + byName[configurationNameOf(id)].orEmpty()
+      }
+      .distinctUntilChanged()
+
   /** The watches' rows; a watch is evaluated when its row is new. */
   private suspend fun loadWatches(id: String, pause: DebugPause, frame: JsonElement) =
     coroutineScope {
@@ -701,17 +725,13 @@ internal class DebugSessions(
           evaluate(watch)
         }
       }
-      combine(watches, inlineWatches) { byName, inline ->
-          inline + byName[configurationNameOf(id)].orEmpty()
+      watchesOf(id).collect { shown ->
+        changeVariables(id, pause, frame) { it.watching(shown) }
+        (evaluating.keys - shown.toSet()).forEach { evaluating.remove(it)?.cancel() }
+        for (watch in shown) {
+          if (!watch.paused && watch !in evaluating) evaluate(watch)
         }
-        .distinctUntilChanged()
-        .collect { shown ->
-          changeVariables(id, pause, frame) { it.watching(shown) }
-          (evaluating.keys - shown.toSet()).forEach { evaluating.remove(it)?.cancel() }
-          for (watch in shown) {
-            if (!watch.paused && watch !in evaluating) evaluate(watch)
-          }
-        }
+      }
     }
 
   private fun configurationNameOf(id: String) =
@@ -893,7 +913,7 @@ internal class DebugSessions(
   }
 
   private fun watchRow(id: String, row: Int) =
-    pauseOf(id)?.variables?.rows?.get(row)?.takeIf { it.watch != null }
+    variablesOf(id)?.rows?.get(row)?.takeIf { it.watch != null }
 
   /**
    * `XPauseWatchAction`: a paused watch keeps the value it has until the next pause of the program;
@@ -949,6 +969,15 @@ internal class DebugSessions(
     }
   }
 
+  /** `DebuggerUIUtil.addToWatches`: a value dropped on the variables, below the other watches. */
+  fun watchValue(id: String, row: Int) {
+    val value = pauseOf(id)?.variables?.rows?.get(row) ?: return
+    value.watch?.let {
+      return addWatch(id, it.expression)
+    }
+    launch { expressionOf(value)?.let { addWatch(id, it) } }
+  }
+
   /** `XValueNodeImpl.calculateEvaluationExpression`; null when there is none. */
   private suspend fun expressionOf(value: DebugValue): RecentExpression? =
     try {
@@ -972,7 +1001,7 @@ internal class DebugSessions(
 
   /** Remove Watch; the watch that takes its place is selected, else the last one. */
   fun removeWatch(id: String, row: Int) {
-    val watch = pauseOf(id)?.variables?.rows?.get(row)?.watch ?: return
+    val watch = variablesOf(id)?.rows?.get(row)?.watch ?: return
     var next: DebugWatch? = null
     changeWatchesWith(watch, id) { before ->
       (before - watch).also { next = it.getOrNull(before.indexOf(watch)) ?: it.lastOrNull() }
@@ -995,7 +1024,7 @@ internal class DebugSessions(
    * [row]; null leaves none. Nothing when [row] isn't being edited any more.
    */
   fun finishWatch(id: String, row: Int, expression: RecentExpression?) {
-    val variables = pauseOf(id)?.variables?.takeIf { it.editing == row } ?: return
+    val variables = variablesOf(id)?.takeIf { it.editing == row } ?: return
     val edited = variables.rows.getValue(row)
     val place = edited.watch?.place
     val index =
@@ -1208,14 +1237,14 @@ internal class DebugSessions(
 
   /**
    * `XDebugSessionApi.createDocument` for an expression's field, with [expression]
-   * (`XExpressionDto`) in it; [onReply] gets the `XExpressionDocumentDto`, or null when there is
-   * none.
+   * (`XExpressionDto`) in it, without a [position] while the program runs; [onReply] gets the
+   * `XExpressionDocumentDto`, or null when there is none.
    */
   fun createDocument(
     id: String,
     frontendDocumentId: String,
     expression: JsonObject,
-    position: DebugPosition,
+    position: DebugPosition?,
     onReply: (JsonWithFlows?) -> Unit,
   ) {
     val session = handles.value[id] ?: return onReply(null)
@@ -1227,7 +1256,7 @@ internal class DebugSessions(
             buildJsonObject { put("uid", frontendDocumentId) },
             session.sessionId,
             expression,
-            sourcePositionJson(position),
+            position?.let(::sourcePositionJson) ?: JsonNull,
             JsonPrimitive("EXPRESSION"),
           ) as JsonWithFlows?
         } catch (failure: Exception) {
@@ -1355,8 +1384,13 @@ internal class DebugSessions(
   }
 
   private fun onVariables(id: String, change: (DebugVariables) -> DebugVariables) {
-    val pause = pauseOf(id) ?: return
-    changeVariables(id, pause, pause.frame ?: return, change)
+    val pause = pauseOf(id)
+    if (pause != null) return changeVariables(id, pause, pause.frame ?: return, change)
+    state.update {
+      it.changing(id) { tab ->
+        if (tab.pause != null) tab else tab.copy(withoutFrame = change(tab.withoutFrame))
+      }
+    }
   }
 
   /** Opens or closes a row of the variables. */

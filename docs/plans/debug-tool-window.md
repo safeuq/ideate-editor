@@ -885,3 +885,20 @@ Left out: values of a second program that is paused in the same file, while its 
 - Checked in the running app on the desktop (22:33 IST): the tip, its tree, a tip on the paused line, no tip over a method,
   the underline and click with Alt, the key at the caret and with a selection, Escape. Not checked: closing by scrolling, an
   expression with an error, by touch (only the key's action is there, the mouse's ways are not).
+
+## Addendum 2026-12-24 22:39 IST: watches without a paused program, and by dragging (`#748`)
+
+- **While the program runs** IntelliJ keeps the watches in the tree: `XVariablesView.clear` makes a new root without a
+  frame, whose watches have a name and no value, above "The application is running". Example: a watch `total` shows as
+  `total = 3` at a breakpoint and as `total` after Resume. New Watch…, Edit, Remove and the others work there.
+- **In Ideate** `DebugTab.withoutFrame` holds that tree, and `DebugTab.variables` gives it or the pause's. The backend's
+  message is a row of it (`DebugVariables.saying`), no tree of its own any more.
+- **What can be dragged with the mouse:** a value or a watch of the variables (`XDebuggerTreePanel`), and the selected text
+  of an editor. Let go on the variables it becomes the last watch (`XWatchesViewImpl.drop`); a value gives its evaluation
+  expression, e.g. `names.get(0)`, and nothing without one. A row does nothing on itself.
+- **How:** `WatchDrag` in `WatchDrag.kt`, one per project, follows the mouse after 5 dp and draws the picture and the hint
+  "Add to watches". The editor asks it through `InlineValueLinks`, as `EditorView` has no room for another variable.
+- **Only while the variables show** does a press in the selection drag the text; otherwise it selects as before. Text let
+  go in the editor would move in IntelliJ: issue 767.
+- **Left out:** dragging from the Evaluate field and the popups, from other apps, and more than one value at a time
+  (Ideate's tree selects one).

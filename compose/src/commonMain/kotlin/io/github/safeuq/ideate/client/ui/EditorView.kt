@@ -3841,6 +3841,17 @@ fun EditorView(
                     }
                     return@awaitEachGesture
                   }
+                  if (
+                    modifiersOf(modifiers) == 0 &&
+                      dragsSelection(
+                        inlineValues,
+                        down,
+                        latest.file,
+                        offsetAt(down.position),
+                        press.editorOrigin,
+                      )
+                  )
+                    return@awaitEachGesture
                   memory.dragAnchor =
                     if (modifiers.isOnlyShift) selectionAnchor() else offsetAt(down.position)
                   drag(down.id) { change ->

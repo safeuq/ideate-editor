@@ -1498,6 +1498,64 @@ class DebugSessionsTest {
   }
 
   /**
+   * A value can be dropped on the variables: a watch of its expression, last in the list.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/748
+   */
+  @Test
+  fun aDroppedValueBecomesAWatch() {
+    pausedWithTotal()
+    listOf("a", "b").forEach(::watch)
+    debug.watchValue(tab().id, row("a").id)
+    assertEquals("Application" to listOf("a", "b", "a"), saved.last())
+    val before = saved.size
+    // Without an expression there is none.
+    debug.watchValue(tab().id, row("total").id)
+    assertEquals(before, saved.size)
+    expressions[31] = expressionJson("this.total")
+    debug.watchValue(tab().id, row("total").id)
+    assertEquals("Application" to listOf("a", "b", "a", "this.total"), saved.last())
+  }
+
+  /**
+   * New Watch did nothing while the program ran, as no variables showed. The watches are there
+   * without values, above what the program does.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/748
+   */
+  @Test
+  fun aWatchIsWrittenWhileTheProgramRuns() {
+    fun shown() =
+      tab().variables!!.asTree(null).visibleRows().map { (row, _) ->
+        row.fragments.joinToString("") { it.text }
+      }
+    pausedWithTotal()
+    watch("a")
+    val asked = answers.size
+    event(9, "SessionResumed", state())
+    debug.newWatch(tab().id)
+    val row = checkNotNull(tab().variables?.editing)
+    // The field finds its row, and its document is made without a position.
+    checkNotNull(debug.variablesIn(tab().id, null)?.rows?.get(row))
+    var document: JsonWithFlows? = null
+    debug.createDocument(tab().id, "front", expressionJson(""), null) { document = it }
+    checkNotNull(document)
+    debug.finishWatch(tab().id, row, RecentExpression("b", "JAVA"))
+    assertEquals("Application" to listOf("a", "b"), saved.last())
+    assertEquals(listOf("a", "b"), shown())
+    assertEquals(asked, answers.size, "a watch was evaluated without a frame")
+    val added = tab().variables!!.rows.values.single { it.name == "b" }
+    debug.removeWatch(tab().id, added.id)
+    assertEquals("Application" to listOf("a"), saved.last())
+    val running = "The application is running"
+    val saying = tab().variables!!.saying("Connecting").saying(running)
+    assertEquals(
+      listOf("a", running),
+      saying.asTree(null).visibleRows().map { (row, _) -> row.fragments.single().text },
+    )
+  }
+
+  /**
    * Copy Value on a watch copied its value alone: now Paste adds the watch again.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/582

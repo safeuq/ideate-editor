@@ -60,6 +60,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -294,9 +295,9 @@ private fun VariablesView(
   modifier: Modifier,
 ) {
   val scheme = state.scheme
-  val variables = tab.pause?.variables
-  val shown = heldBack(variables, ready = variables?.settled == true)
-  val message = tab.message?.takeIf { tab.pause == null }
+  val variables = tab.variables
+  // While stepping the old values stay for a moment, not the watches without theirs.
+  val shown = heldBack(variables, ready = tab.pause != null && variables?.settled == true)
   val theme = LafManager.currentTheme
   val clipboard = LocalClipboardManager.current
   val scope = rememberCoroutineScope()
@@ -311,17 +312,23 @@ private fun VariablesView(
   clicks.interval = LocalViewConfiguration.current.doubleTapTimeoutMillis
   LaunchedEffect(shown?.selected) { clicks.quiet() }
   val density = LocalDensity.current
-  val tree =
-    remember(shown, message, scheme, theme) {
-      shown?.asTree(scheme) ?: message?.let(::messageTree) ?: ProjectTree()
-    }
+  val tree = remember(shown, scheme, theme) { shown?.asTree(scheme) ?: ProjectTree() }
+  val watchDrag = LocalWatchDrag.current
+  val currentTab by rememberUpdatedState(tab.id)
+  DisposableEffect(watchDrag) { onDispose { watchDrag.target = null } }
   fun copyValue(row: Int) {
     scope.launch {
       session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
     }
   }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
-  BoxWithConstraints(modifier.onGloballyPositioned { origin = it.positionInWindow() }) {
+  BoxWithConstraints(
+    modifier.onGloballyPositioned { view ->
+      origin = view.positionInWindow()
+      watchDrag.target =
+        WatchDrag.Target(view.boundsInWindow()) { text -> session.watchText(currentTab, text) }
+    },
+  ) {
     ProjectTreeView(
       tree,
       onToggle = { session.toggleDebugValue(tab.id, it.id) },
@@ -477,6 +484,20 @@ private fun VariablesView(
             editedAt = Offset(with(density) { rendererX.toPx() }, top.y + row.size.height / 2)
           }
         },
+      rowModifier = { node ->
+        Modifier.dragsToWatches(node.id, watchDrag) { own ->
+          shown
+            ?.rows
+            ?.get(node.id)
+            ?.takeIf { it.canBeWatched }
+            ?.let { value ->
+              val text = value.text.joinToString("") { it.text }
+              WatchDrag.Dragged(text, node.iconPaths.firstOrNull(), own) {
+                session.watchDebugValue(tab.id, value.id)
+              }
+            }
+        }
+      },
     )
     editedAt?.let { at ->
       if (editing == null) return@let
@@ -554,24 +575,6 @@ internal class WatchClicks(private val scope: CoroutineScope, private val edit: 
     }
   }
 }
-
-/** `XValueContainerNode.setInfoMessage`: one row with the information icon. */
-private fun messageTree(message: String) =
-  ProjectTree(
-    mapOf(
-      0 to
-        TreeNode(
-          0,
-          null,
-          listOf(TextFragment(message, 0, null)),
-          listOf("expui/status/info.svg"),
-          hasChildren = false,
-          isDirectory = false,
-          path = null,
-          sortKey = 0,
-        ),
-    ),
-  )
 
 /** The rows as the tree draws them, in the theme's and the editor scheme's colours. */
 internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {

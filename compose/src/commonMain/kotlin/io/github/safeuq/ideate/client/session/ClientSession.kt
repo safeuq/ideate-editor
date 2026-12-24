@@ -1316,16 +1316,16 @@ class ClientSession(
     }
   }
 
-  /** A field with [expression] in it, for the program of session [id] at [position]. */
+  /** A field with [expression] in it, for the program of session [id] at [position], if paused. */
   private fun openDebugField(
     name: String,
     id: String,
-    position: DebugPosition,
+    position: DebugPosition?,
     expression: JsonObject,
     onShown: (key: String) -> Unit,
   ) {
     val sessions = debugSessions ?: return
-    val fileId = fileIdOf(position.fileId)
+    val fileId = position?.let { fileIdOf(it.fileId) }
     val frontendDocumentId = FleetRpc.newUid()
     showExpressionEditor(
       name,
@@ -1346,8 +1346,8 @@ class ClientSession(
 
   /** The field in [row] ([DebugVariables.editing]), of a popup when there is a [tree]. */
   fun showWatchField(id: String, row: Int, tree: ValueTree? = null) = onRd {
-    val pause = mutableState.value.debug.tabs.firstOrNull { it.id == id }?.pause ?: return@onRd
-    val position = pause.position ?: return@onRd
+    val tab = mutableState.value.debug.tabs.firstOrNull { it.id == id } ?: return@onRd
+    val position = tab.pause?.position
     val at = Triple(id, row, tree)
     watchEditedAt = at
     val variables = debugSessions?.variablesIn(id, tree)
@@ -1570,6 +1570,14 @@ class ClientSession(
   fun moveWatch(id: String, row: Int, by: Int) = onRd { debugSessions?.moveWatch(id, row, by) }
 
   fun duplicateWatch(id: String, row: Int) = onRd { debugSessions?.duplicateWatch(id, row) }
+
+  /** A value of the variables dropped on them. */
+  fun watchDebugValue(id: String, row: Int) = onRd { debugSessions?.watchValue(id, row) }
+
+  /** Text dropped on the variables (`XWatchesViewImpl.drop`). */
+  fun watchText(id: String, text: String) = onRd {
+    if (text.isNotBlank()) debugSessions?.addWatch(id, RecentExpression(text))
+  }
 
   /** Paste, with [text] on the clipboard. */
   fun pasteWatch(id: String, text: String) = onRd { debugSessions?.pasteWatch(id, text) }

@@ -63,6 +63,7 @@ import io.github.safeuq.ideate.client.ui.ScreenLayout
 import io.github.safeuq.ideate.client.ui.SlidePager
 import io.github.safeuq.ideate.client.ui.TitleBarSpacer
 import io.github.safeuq.ideate.client.ui.ToolWindowState
+import io.github.safeuq.ideate.client.ui.WatchDragArea
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
@@ -2184,14 +2185,16 @@ fun EditorApp(
       val shape = RoundedCornerShape(radius)
       Box(Modifier.fillMaxSize().clip(shape)) {
         CompositionLocalProvider(LocalProjectSwipeArea provides titleBar) {
-          ClientScreen(
-            shownState,
-            shownSession,
-            insets = modifier,
-            windows = windows,
-            windowsRestored = controller.restoredWindows != null,
-            awaitWindowPlace = awaitWindowPlace,
-          )
+          WatchDragArea {
+            ClientScreen(
+              shownState,
+              shownSession,
+              insets = modifier,
+              windows = windows,
+              windowsRestored = controller.restoredWindows != null,
+              awaitWindowPlace = awaitWindowPlace,
+            )
+          }
         }
         // An outline while the project slides, fading in and out with the corners: the backdrop
         // alone is nearly the editor's colour, so the gap would not show between two editors.

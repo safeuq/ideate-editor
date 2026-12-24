@@ -180,6 +180,8 @@ fun ProjectTreeView(
   onTrailingLink: (TreeNode, Rect) -> Unit = { _, _ -> },
   /** A row came on screen, e.g. to ask for its icon then, as IntelliJ's renderers do. */
   onRowShown: ((TreeNode) -> Unit)? = null,
+  /** Around a row, e.g. to drag it. */
+  rowModifier: (TreeNode) -> Modifier = { Modifier },
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -309,6 +311,7 @@ fun ProjectTreeView(
           evenIcons = evenIcons,
           onPlaced = onRowPlaced?.takeIf { node.id == placedRow },
           onTrailingLink = { place -> onTrailingLink(node, place) },
+          modifier = rowModifier(node),
         )
       }
     }
@@ -379,6 +382,7 @@ private fun TreeRow(
   /** [ProjectTreeView]'s `onRowPlaced`, for its `placedRow`. */
   onPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)?,
   onTrailingLink: (Rect) -> Unit,
+  modifier: Modifier,
 ) {
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
@@ -422,7 +426,8 @@ private fun TreeRow(
     }
 
   Box(
-    Modifier.fillMaxWidth()
+    modifier
+      .fillMaxWidth()
       .height(rowHeight)
       .then(
         onPlaced?.let { Modifier.onGloballyPositioned { row -> it(row, rendererX) } } ?: Modifier,

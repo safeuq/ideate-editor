@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -101,6 +102,10 @@ data class DebugValue(
   val isWatch: Boolean
     get() = place == Place.WATCH
 
+  /** An `XValueNodeImpl`, no group or message. */
+  val canBeWatched: Boolean
+    get() = watch != null || container?.jsonObject?.let(::typeOf) == "XValueId"
+
   /** A paused watch without a value: a link evaluates it once (`WatchNodeImpl.EvaluateLink`). */
   val canEvaluateOnce: Boolean
     get() = watch?.paused == true && !waiting && raw == null
@@ -184,6 +189,10 @@ data class DebugVariables(
   private val before: VariablesMemory? = null,
   private val nextId: Int = 0,
 ) {
+  /** While the program runs, and after it: a watch then shows without a value. */
+  private val isWithoutFrame
+    get() = frame == JsonNull
+
   /** Whether the top rows are all there with their values. */
   val settled: Boolean
     get() = rows.isNotEmpty() && rows.values.none { it.parent == null && it.waiting }
@@ -345,6 +354,7 @@ data class DebugVariables(
         .filterValues { it.watch == null || it.watch in watches }
         .mapValues { (_, row) -> row.watch?.let { row.copy(order = orderOf(it)) } ?: row }
     val known = left.values.mapNotNull { it.watch }.toSet()
+    fun isEvaluated(watch: DebugWatch) = !watch.paused && !isWithoutFrame
     val grouped = copy(rows = left).withInlineWatches(watches.any { it.place != null })
     val group = grouped.inlineWatches?.id
     return grouped.adding(
@@ -357,7 +367,7 @@ data class DebugVariables(
                 " ${IdeateBundle.message("debug.watch.paused")}",
                 ValueStyle.COMMENT,
               )
-          else collecting(name)
+          else if (isWithoutFrame) nameText(name, false) else collecting(name)
         DebugValue(
           0,
           group.takeIf { watch.place != null },
@@ -365,7 +375,7 @@ data class DebugVariables(
           name,
           text,
           iconPath = if (watch.paused) PAUSED_ICON else WATCH_ICON,
-          waiting = !watch.paused,
+          waiting = isEvaluated(watch),
           watch = watch,
           order = orderOf(watch),
         )
@@ -618,6 +628,16 @@ data class DebugVariables(
     }
   }
 
+  /** `XVariablesView.addEmptyMessage`: [message] in place of the one below the watches. */
+  fun saying(message: String?): DebugVariables {
+    val before = without(null, DebugValue.Place.MESSAGE)
+    if (message == null) return before
+    val text = listOf(ValueText(message, ValueStyle.PLAIN))
+    return before.adding(
+      listOf(DebugValue(0, null, DebugValue.Place.MESSAGE, "", text, iconPath = INFORMATION_ICON)),
+    )
+  }
+
   private fun withMessage(parent: Int?, event: JsonObject, icon: String?, style: ValueStyle) =
     adding(
       event.getValue("message").jsonPrimitive.content.lines().map {
@@ -790,6 +810,9 @@ data class DebugVariables(
   }
 
   companion object {
+    /** `XVariablesView.clear`: the tree while there is no frame. */
+    val withoutFrame = DebugVariables(JsonNull)
+
     fun of(frame: JsonElement, memory: VariablesMemory?) =
       DebugVariables(frame, memory ?: VariablesMemory(), before = memory).loading(null)
 
@@ -870,6 +893,9 @@ internal fun containerId(type: String, id: JsonElement) =
   JsonObject(mapOf("type" to JsonPrimitive("$DEBUGGER_RPC_PACKAGE.$type")) + id.jsonObject)
 
 /** `AllIcons.Debugger.Db_watch`. */
+/** `XDebuggerUIConstants.INFORMATION_MESSAGE_ICON`. */
+private const val INFORMATION_ICON = "expui/status/info.svg"
+
 private const val PAUSED_ICON = "expui/run/pause.svg"
 internal const val WATCH_ICON = "expui/debugger/watch.svg"
 
