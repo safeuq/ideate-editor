@@ -227,7 +227,8 @@ class EditSession(
    * e.g. "\n " → "\n " sent as two spaces inserted after "\n ". `RightSide` says that text before
    * the insertion was replaced too, `LeftSide` text after it. [blank]: the text inserted is only
    * spaces and line breaks. [wholeText]: it stands for a new text of the whole file, e.g. one read
-   * from the disk again (`DocumentEvent.isWholeTextReplaced`).
+   * from the disk again (`DocumentEvent.isWholeTextReplaced`). [pushesCaret]: spaces after a space,
+   * which move a caret right where they are inserted (`CaretImpl.needToShiftWhiteSpaces`).
    */
   data class TextEdit(
     val offset: Int,
@@ -236,6 +237,7 @@ class EditSession(
     val cutFrom: RdTextModificationKind = RdTextModificationKind.NotSpecified,
     val blank: Boolean = false,
     val wholeText: Boolean = false,
+    val pushesCaret: Boolean = false,
   ) {
     /**
      * Where the range [start]..[end] is after this edit, the way IntelliJ moves a non-greedy range
@@ -335,6 +337,24 @@ class EditSession(
   fun select(editorId: TextControlId) {
     caretModel =
       requireNotNull(caretModelOf(editorId)) { "$editorId is not an editor of $documentId" }
+  }
+
+  private fun caretModelIn(compositeId: RdFileEditorCompositeId) = caretModels.firstOrNull {
+    it.identity.fileEditorId?.compositeId == compositeId
+  }
+
+  /** The same by the editor's composite; false while its text control isn't there yet. */
+  fun select(compositeId: RdFileEditorCompositeId): Boolean {
+    caretModel = caretModelIn(compositeId) ?: return false
+    return true
+  }
+
+  /** What [read] sees with the carets of the editor in [compositeId]; null while it has none. */
+  fun <T : Any> inEditor(compositeId: RdFileEditorCompositeId, read: () -> T): T? {
+    val model = caretModelIn(compositeId) ?: return null
+    var seen: T? = null
+    inEditor(model) { seen = read() }
+    return seen
   }
 
   /** The editor closed. Answers whether the document has another one, which is selected then. */
@@ -1655,6 +1675,8 @@ class EditSession(
     val oldVersion = documentVersion
     val documentChanges = mutableListOf<RdDocumentChange>()
     val textEdits = mutableListOf<TextEdit>()
+    // The same as the document changes: what the other editors' carets see.
+    val caretEdits = mutableListOf<TextEdit>()
     val moved = carets.toMutableList()
     fun make(change: CaretEdit): Boolean {
       if (textEdits.isEmpty() && !isWritable()) {
@@ -1668,8 +1690,19 @@ class EditSession(
           change.removed.length,
           change.inserted.length,
           blank = change.inserted.isBlank(),
+          pushesCaret =
+            change.inserted.isBlank() &&
+              change.inserted.none { it == '\n' || it == '\r' } &&
+              text.getOrNull(change.offset - 1)?.isWhitespace() == true,
         )
       textEdits += textEdit
+      caretEdits +=
+        if (splitReplacement && textEdit.removedLength > 0 && textEdit.insertedLength > 0)
+          listOf(
+            TextEdit(textEdit.offset, textEdit.removedLength, 0),
+            textEdit.copy(removedLength = 0),
+          )
+        else listOf(textEdit)
       for (other in moved.indices) moved[other] = moved[other].movedBy(textEdit)
       return true
     }
@@ -1690,7 +1723,7 @@ class EditSession(
     // answer: one snapshot before the change and one after (trace in docs/plans/editor-splits.md).
     val others = caretModels.filter { it !== caretModel && it.version.caretModelVersion >= 0 }
     for (other in others) {
-      other.takeCarets(other.carets.map { textEdits.fold(it, EditorCaret::movedBy) })
+      other.takeCarets(other.carets.map { caretEdits.fold(it, EditorCaret::movedBy) })
       other.version =
         RdEditorVersion(
           other.version.caretModelVersion + 2,
@@ -2307,9 +2340,19 @@ data class EditorCaret(
       anchorPast,
     )
 
-  /** Where the caret and its selection are after [edit], made at another caret. */
-  internal fun movedBy(edit: EditSession.TextEdit) =
-    EditorCaret(
+  /**
+   * Where the caret and its selection are after [edit], made at another caret. Text inserted right
+   * at it doesn't move it (`CaretImpl.PositionMarker`, `RangeMarkerImpl.processIfOnePoint`).
+   */
+  internal fun movedBy(edit: EditSession.TextEdit): EditorCaret {
+    if (
+      selectionStart == selectionEnd &&
+        offset == edit.offset &&
+        edit.removedLength == 0 &&
+        !edit.pushesCaret
+    )
+      return this
+    return EditorCaret(
       id,
       edit.shiftedStart(offset, offset),
       edit.shiftedStart(selectionStart, selectionStart),
@@ -2317,6 +2360,7 @@ data class EditorCaret(
       past,
       anchorPast,
     )
+  }
 
   private val hasOnlyVirtualSelection
     get() = selectionStart == selectionEnd && past != anchorPast

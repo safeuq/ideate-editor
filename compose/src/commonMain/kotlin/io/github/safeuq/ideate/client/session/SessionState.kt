@@ -571,7 +571,15 @@ data class SessionState(
   /** True while the shown project is the welcome project (IntelliJ IDEA Home). */
   val welcomeProject: Boolean = false,
   val tree: ProjectTree = ProjectTree(),
+  /** The open files, each once, also when more than one window of [splitters] has it. */
   val editors: List<EditorFile> = emptyList(),
+  /** The windows of the editor area; [selectedEditor] is what the current one shows. */
+  val splitters: EditorsSplitters = EditorsSplitters(),
+  /**
+   * A file open in several windows as each of them shows it, by window and path: the text of
+   * [editors], with that editor's carets and folds.
+   */
+  val windowEditors: Map<EditorTab, EditorFile> = emptyMap(),
   /** The project's line breakpoints (debugger API), by `XBreakpointId` JSON text. */
   val breakpoints: Map<String, LineBreakpoint> = emptyMap(),
   /**

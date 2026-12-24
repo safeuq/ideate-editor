@@ -4,6 +4,7 @@ import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -146,6 +147,125 @@ class EditorSplitsSessionTest {
     }
     fakeBackend.settle()
     assertEquals(24, selected.last())
+  }
+
+  /** Split Right on the open file; the backend's second editor is there when [arrives]. */
+  private fun splitRight(arrives: Boolean = true) {
+    val second = composite.copyWithIndex(25)
+    fakeBackend.backend { protocol ->
+      protocol.solutionFor(project).fileEditorsModel.requestComposite.set { _ ->
+        protocol.addComposite(composite.fileId, second)
+        SuccessfulRequestComposite(second)
+      }
+    }
+    session.splitEditor(session.state.value.splitters.currentId, path, stacked = false)
+    fakeBackend.settle()
+    if (!arrives) return
+    openSecond()
+    fakeBackend.backend { it.setCompositeEditor(second, 25) }
+    fakeBackend.settle()
+  }
+
+  private fun caretIn(window: Int) = session.state.value.editorIn(window, path)?.caret
+
+  private fun textIn(window: Int) = session.state.value.editorIn(window, path)?.text
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Split Right shows the file twice, with one text and a caret for each window.
+   */
+  @Test
+  fun aSplitFileHasACaretInEachWindow() {
+    openFile()
+    val first = session.state.value.splitters.currentId
+    session.type('a')
+    session.type('b')
+    fakeBackend.settle()
+    splitRight()
+    val state = session.state.value
+    val second = state.splitters.currentId
+    assertEquals(2, state.splitters.windowsWith(path).size)
+    assertEquals(listOf(path), state.editors.map { it.path })
+    assertEquals(listOf(2, 2), listOf(caretIn(first), caretIn(second)), "the caret came along")
+
+    session.type('c')
+    fakeBackend.settle()
+    assertEquals(listOf("abc$text", "abc$text"), listOf(textIn(first), textIn(second)))
+    assertEquals(3, caretIn(second))
+
+    session.selectWindow(first)
+    fakeBackend.settle()
+    assertEquals(2, caretIn(first))
+    session.type('d')
+    fakeBackend.settle()
+    assertEquals(listOf("abdc$text", "abdc$text"), listOf(textIn(first), textIn(second)))
+    assertEquals(listOf(3, 4), listOf(caretIn(first), caretIn(second)))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The new window types at once, in the editor of the old one until its own is there.
+   */
+  @Test
+  fun typingDoesNotWaitForTheSecondEditor() {
+    openFile()
+    val first = session.state.value.splitters.currentId
+    splitRight(arrives = false)
+    session.type('x')
+    session.selectWindow(first)
+    session.type('y')
+    fakeBackend.settle()
+    assertEquals("xy$text", textIn(first))
+    assertEquals("xy$text", textIn(session.state.value.splitters.orderedWindows.last().id))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Going to the other window tells the backend its editor, both files stay visible, and closing a
+   * window's tab gives back only that window's composite.
+   */
+  @Test
+  fun theBackendFollowsTheWindows() {
+    openFile()
+    val first = session.state.value.splitters.currentId
+    val selected = CopyOnWriteArrayList<Int?>()
+    fakeBackend.backend { protocol ->
+      protocol.solutionFor(project).fileEditorsModel.selectionChanged.advise(Lifetime.Eternal) {
+        selected += it.newEditorId?.compositeId?.index
+      }
+    }
+    fakeBackend.settle()
+    splitRight()
+    val second = session.state.value.splitters.currentId
+    assertEquals(25, selected.lastOrNull())
+    assertEquals(mapOf(24 to true, 25 to true), visible())
+    session.selectWindow(first)
+    fakeBackend.settle()
+    assertEquals(24, selected.last())
+    assertEquals(mapOf(24 to true, 25 to true), visible())
+
+    session.closeEditor(path, second)
+    fakeBackend.settle()
+    assertEquals(mapOf(24 to true), visible())
+    assertEquals(listOf(first), session.state.value.splitters.windowsWith(path).map { it.id })
+    assertEquals(emptyMap(), session.state.value.windowEditors)
+    session.type('z')
+    fakeBackend.settle()
+    assertEquals("z$text", textIn(first))
+  }
+
+  private fun visible(): Map<Int, Boolean?> {
+    lateinit var visible: Map<Int, Boolean?>
+    fakeBackend.backend { protocol ->
+      visible =
+        protocol.solutionFor(project).fileEditorsModel.backendDeferredComposites
+          .map { (id, deferred) -> id.index to deferred.model.valueOrNull?.visible?.valueOrNull }
+          .toMap()
+    }
+    return visible
   }
 
   private fun RdFileEditorCompositeId.copyWithIndex(index: Int) =

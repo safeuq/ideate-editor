@@ -4,6 +4,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /** The editor area's windows, as `EditorsSplitters` and `EditorWindow` split and merge them. */
 class EditorsSplittersTest {
@@ -137,5 +139,67 @@ class EditorsSplittersTest {
     val root = moved.root as SplitTree.Split
     assertEquals(0.3f, root.proportion)
     assertEquals(0.7f, (root.second as SplitTree.Split).proportion)
+  }
+
+  private fun file(path: String) = EditorFile(path, "", emptyList(), emptyList())
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The session's many places set only the open files and the selected one; the windows follow.
+   */
+  @Test
+  fun theWindowsFollowTheOpenFiles() {
+    val state = SettledState(MutableStateFlow(SessionState()))
+    state.update { it.copy(editors = listOf(file("one"), file("two")), selectedEditor = "two") }
+    assertEquals("(one *two)", state.value.splitters.shown())
+
+    state.update { it.withSplitters(it.splitters.split(0, "two", stacked = false)) }
+    state.update { it.copy(editors = it.editors + file("three"), selectedEditor = "three") }
+    assertEquals("[one *two | (two *three)]", state.value.splitters.shown())
+
+    // The backend closed it: it leaves both windows, and the emptied one shows another file.
+    state.update { it.copy(editors = listOf(file("one")), selectedEditor = "one") }
+    assertEquals("[*one | (*one)]", state.value.splitters.shown())
+
+    // Closed by the user, a window goes with its only tab.
+    state.update { it.withSplitters(it.splitters.open("one", 0)) }
+    state.update { it.copy(editors = it.editors + file("four"), selectedEditor = "four") }
+    state.update { it.withSplitters(it.splitters.closeTab(0, "one")) }
+    assertEquals("[(*four) | *one]", state.value.splitters.shown())
+    state.update { it.withoutEditor("four") }
+    assertEquals("(*one)", state.value.splitters.shown())
+    assertEquals("one", state.value.selectedEditor)
+
+    state.update { it.copy(editors = emptyList(), selectedEditor = null) }
+    assertEquals("()", state.value.splitters.shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A file whose text hasn't come yet is selected already; closing another doesn't undo that.
+   */
+  @Test
+  fun aFileStillLoadingStaysSelected() {
+    val state =
+      SettledState(
+        MutableStateFlow(SessionState(editors = listOf(file("one")), selectedEditor = "two")),
+      )
+    state.update { it.withoutEditor("one") }
+    assertEquals("two", state.value.selectedEditor)
+    state.update { it.copy(editors = listOf(file("two"))) }
+    assertEquals("(*two)", state.value.splitters.shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * An editor the backend opened gets its path later, and keeps its place in every window.
+   */
+  @Test
+  fun aRenamedFileKeepsItsPlace() {
+    val split = oneTwo.split(0, "one", stacked = true)
+    assertEquals("[1 *two / (*1)]", split.rename("one", "1").shown())
   }
 }

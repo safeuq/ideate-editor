@@ -219,6 +219,39 @@ class EditSessionTwoEditorsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *
+   * Right after a split both carets are at the same place. The other one stays before the letters,
+   * and goes along only with a space after a space.
+   */
+  @Test
+  fun lettersAtTheCaretOfTheOtherEditorLeaveItThere() {
+    open()
+    moveCaret(left, 3)
+    moveCaret(right, 3)
+    session.type('x')
+    assertEquals(3, caretIn(left))
+    edits.clear()
+    session.response(3, typed(right, "x"))
+    session.response(4, marker)
+    assertEquals(emptyList(), edits)
+    assertEquals(3, caretIn(left))
+    assertEquals(emptyList(), outOfStep)
+
+    moveCaret(left, 5)
+    moveCaret(right, 5)
+    session.type(' ')
+    assertEquals("onex  two", session.text)
+    assertEquals(6, caretIn(left))
+
+    // A selection typed over: the other caret at its end stays before the letter.
+    session.moveCaret(4, anchor = 6)
+    session.type('y')
+    assertEquals("onexytwo", session.text)
+    assertEquals(4, caretIn(left))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
    * Going to the other editor waits for nothing, and a letter typed before that is typed again at
    * its own caret when the backend's answer to an earlier one differs.
    */

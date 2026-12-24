@@ -278,3 +278,20 @@ Added:
   every window. A window that is empty afterwards is removed, as in IntelliJ.
 - Issue 752 (strips) lands before push 2 and changes `EditorArea`; push 2 starts from it. Issue 739 (Text and Preview)
   builds on `EditorWindowView`; its chosen view belongs to the window and path.
+
+## Addendum (2026-12-24, 23:48 IST): what JetBrains Client sends when the current editor changes
+
+Read in the open sources and, for the client's own part, in `FrontendFileEditorHost` (decompiled, 263.7307.200).
+
+| Step | Class | What it does |
+|---|---|---|
+| 1 | `EditorsSplitters.currentCompositeFlow` | the current window's selected composite; changes with the window and with the tab |
+| 2 | `FileEditorManagerImpl`, `selectionFlow` | compares the old and the new `FileEditorWithProvider`; the same one fires nothing |
+| 3 | `fireSelectionChanged` | `FileEditorManagerListener.selectionChanged(old, new)` |
+| 4 | `FrontendFileEditorHost.MyFileEditorManagerListener` | `fileEditorsModel.selectionChanged.fire(Frontend, old id, new id)` |
+
+Main.java in both windows has two composites, so two editors: going from the left one (`index = 1`) to the right one
+(`index = 4`) fires `(Frontend, Main.java#1, Main.java#4)`. Ours does the same. `visible` is set apart from this, from
+each composite's own showing on the screen, so both of them are visible.
+
+One difference, there before the splits: when the last tab closes, the client sends `new = null` and Ideate sends nothing.

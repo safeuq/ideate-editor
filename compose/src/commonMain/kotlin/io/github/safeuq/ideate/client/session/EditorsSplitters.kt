@@ -1,5 +1,11 @@
 package io.github.safeuq.ideate.client.session
 
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** The tab of [path] in the [EditorWindow] with the id [window]. */
+data class EditorTab(val window: Int, val path: String)
+
 /** One part of the editor area, from IntelliJ's `EditorWindow`: its tabs, the [selected] one. */
 data class EditorWindow(
   val id: Int,
@@ -148,4 +154,88 @@ data class EditorsSplitters(
 
   fun withProportion(divider: Pair<Int, Int>, proportion: Float): EditorsSplitters =
     copy(root = root.withProportion(divider, proportion))
+
+  /** The file got another name, e.g. an editor the backend opened before its path was known. */
+  fun rename(old: String, new: String): EditorsSplitters =
+    copy(
+      windows =
+        windows.mapValues { (_, window) ->
+          window.copy(
+            paths = window.paths.map { if (it == old) new else it },
+            selected = if (window.selected == old) new else window.selected,
+          )
+        },
+    )
+
+  /**
+   * These windows with exactly the [open] files: one that is gone leaves every window, a new one
+   * goes to the current window. [selected] is what the current window shows, once it is open.
+   */
+  fun settled(open: List<String>, selected: String?): EditorsSplitters {
+    val shown = windows.values.flatMap { it.paths }.toSet()
+    var splitters = (shown - open.toSet()).fold(this, EditorsSplitters::closeFile)
+    splitters =
+      (open - shown).fold(splitters) { current, path ->
+        current.open(path, current.currentId, select = false)
+      }
+    if (selected in open && selected != null && selected != splitters.currentWindow.selected)
+      splitters = splitters.open(selected)
+    // One window has the order of the list of open files.
+    return if (splitters.inSplitter()) splitters
+    else splitters.update(splitters.currentWindow.copy(paths = open))
+  }
+}
+
+/** This state with [SessionState.splitters] in step with its open files and the selected one. */
+internal fun SessionState.settled(): SessionState {
+  val settled = splitters.settled(editors.map { it.path }, selectedEditor)
+  return if (settled == splitters) this else copy(splitters = settled)
+}
+
+/** What the tab of [path] in [window] shows. */
+fun SessionState.editorIn(window: Int, path: String?): EditorFile? =
+  path?.let { windowEditors[EditorTab(window, it)] ?: editors.firstOrNull { file -> file.path == it } }
+
+/** This state after the user changed the windows: a file in none of them is closed. */
+internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionState =
+  copy(
+    splitters = splitters,
+    editors = editors.filter { splitters.windowsWith(it.path).isNotEmpty() },
+    selectedEditor = splitters.currentWindow.selected,
+  )
+
+/**
+ * The session's state. Many places change the open files or the selected one; [settled] runs at
+ * each change, so none of them has to know of the windows.
+ */
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+internal class SettledState(private val flow: MutableStateFlow<SessionState>) :
+  MutableStateFlow<SessionState> by flow {
+  override var value: SessionState
+    get() = flow.value
+    set(value) {
+      flow.value = settle(flow.value, value)
+    }
+
+  override fun compareAndSet(expect: SessionState, update: SessionState): Boolean =
+    flow.compareAndSet(expect, settle(expect, update))
+
+  override fun tryEmit(value: SessionState): Boolean {
+    this.value = value
+    return true
+  }
+
+  override suspend fun emit(value: SessionState) {
+    this.value = value
+  }
+
+  /** Most changes touch neither, e.g. a console's text. */
+  private fun settle(before: SessionState, after: SessionState): SessionState =
+    if (
+      after.editors === before.editors &&
+        after.selectedEditor == before.selectedEditor &&
+        after.splitters === before.splitters
+    )
+      after
+    else after.settled()
 }
