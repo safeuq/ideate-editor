@@ -517,6 +517,9 @@ fun ClientScreen(
     // One per screen, shared by the layouts: the pager asks it whether a sideways swipe scrolls the
     // editor or switches to a tool window.
     val editorScroll = remember { SidewaysScroll() }
+    val editorPlaces = remember { EditorPlaces() }
+    val openEditors = state.editors.map { it.path }.toSet()
+    LaunchedEffect(openEditors) { editorPlaces.keep(openEditors) }
     val tabRow = remember { TabRowScroll() }
     // One per tool window, so each keeps its position; the pager asks the ones on screen.
     val windowScrolls = remember { mutableMapOf<ToolWindow, SidewaysScroll>() }
@@ -1303,6 +1306,7 @@ fun ClientScreen(
         state,
         session,
         editorScroll,
+        editorPlaces,
         tabRow,
         breadcrumbsFooter = layout == ScreenLayout.PORTRAIT,
         onToggleProblems = {
@@ -1930,6 +1934,7 @@ private fun EditorIsland(
   state: SessionState,
   session: ClientSession,
   editorScroll: SidewaysScroll,
+  editorPlaces: EditorPlaces,
   tabRow: TabRowScroll,
   /** A phone held upright: the breadcrumbs under the editor, not in the status bar. */
   breadcrumbsFooter: Boolean,
@@ -2111,7 +2116,8 @@ private fun EditorIsland(
           state.lookup?.takeIf { it.path == selected.path },
           state.usages?.takeIf { it.path == selected.path },
           editorScroll,
-          state.parameterInfo?.takeIf { it.path == selected.path },
+          places = editorPlaces,
+          parameterInfo = state.parameterInfo?.takeIf { it.path == selected.path },
           closeReadOnlyHint =
             session::closeReadOnlyHint.takeIf { state.readOnlyHint == selected.path },
           closeNotFoundHint =

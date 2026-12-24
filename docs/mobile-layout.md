@@ -336,3 +336,21 @@ away as with Cancel, so changes that weren't applied were lost.
 - As before, the wide layout keeps one screen for all projects and over a reconnect; on a phone each project has a page of its own.
 - In Settings, a window that gets narrow shows the page that was beside the tree, with its search and selection; Back shows the tree. A wide window counts as having the page open (`SettingsPanes`).
 - Seen on the desktop, 1200 × 800 → 420 × 800 → 1200 × 800: a shortcut removed on the Keymap page and not applied, the page's search and the selected row all stayed, and the log has one "Settings window opened". Not looked at on a tablet or a foldable.
+
+## Addendum (2026-12-24, 11:11 IST): the editor stays at its place when the layout changes (issue #627)
+
+Each layout of the screen builds its own `EditorView`, and so does an upright phone when its bottom window makes room
+for the editor again. A new view ran two things again that the old one had done: it centred the caret of the last
+navigation, and it followed the caret when it got the focus. In IntelliJ the place belongs to the file's `Editor`
+(`ScrollingModelImpl`), which lives as long as the tab.
+
+- `EditorPlaces` (`ui/EditorPlaces.kt`) keeps each open file's place outside of the view, in `ClientScreen`: the list's
+  position, the rows it counts in, the last `caretToShow` that was scrolled to, and the caret that was followed last. A
+  closed tab's place is forgotten.
+- A new view keeps the top line, also when the caret was in view. In a wrapped file the rows are other ones after a turn:
+  the text at the start of the top row stays in the top row.
+- When only the width of the same view changes, the rule from issue 602 stays (`EditorScrollingPositionKeeper`: the
+  caret's row if it is in view, else the top one).
+- The caret is followed when it moves, and when the view gets shorter and covers it (the soft keyboard). Focus alone
+  doesn't scroll any more, and neither does a shorter view when the caret was out of view before.
+- A selected tab also goes back to its own place. Before, it was centred on the caret again after any navigation in it.

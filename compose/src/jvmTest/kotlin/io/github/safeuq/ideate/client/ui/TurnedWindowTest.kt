@@ -1,0 +1,187 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+/**
+ * The editor's place when its view is built anew: a phone turned, a bottom window shown instead.
+ *
+ * Bug: https://github.com/safeuq/ideate-editor/issues/627
+ */
+@OptIn(ExperimentalTestApi::class)
+class TurnedWindowTest {
+  private val scheme =
+    EditorScheme(
+      "Test",
+      listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFFFFFFF, background = 0xFF000000))),
+      listOf(mapOf("CARET_COLOR" to 0xFFFF0000)),
+      emptyMap(),
+    )
+  private val upright = DpSize(411.dp, 850.dp)
+  private val sideways = DpSize(850.dp, 411.dp)
+  private var size by mutableStateOf(upright)
+  private val places = EditorPlaces()
+  private var file by mutableStateOf(EditorFile("/A.txt", "", emptyList(), emptyList()))
+  private val actions =
+    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+
+  /** Two views in turn, as ClientScreen's layouts have; null size: neither is there. */
+  private fun showEditor(check: ComposeUiTest.() -> Unit) =
+    showUi(
+      900,
+      900,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val view = Modifier.requiredSize(size).testTag("editor")
+          Box(Modifier.requiredSize(size)) {
+            if (size.width < size.height) EditorView(file, scheme, actions, view, places = places)
+            else if (size.width > size.height)
+              EditorView(file, scheme, actions, view, places = places)
+          }
+        }
+      },
+    ) {
+      waitForIdle()
+      check()
+    }
+
+  private fun ComposeUiTest.turn(to: DpSize) {
+    size = to
+    waitForIdle()
+  }
+
+  private fun ComposeUiTest.scrollTo(row: Int, offset: Int = 0) {
+    runOnIdle { runBlocking { places.of(file.path).listState.scrollToItem(row, offset) } }
+    waitForIdle()
+  }
+
+  private val top
+    get() =
+      places.of(file.path).listState.run { firstVisibleItemIndex to firstVisibleItemScrollOffset }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/627 — a caret put there by navigation. */
+  @Test
+  fun aTurnKeepsTheTopLine() {
+    file =
+      EditorFile(
+        "/A.txt",
+        "line\n".repeat(300),
+        emptyList(),
+        emptyList(),
+        editable = true,
+        caret = 500,
+        caretToShow = 1,
+      )
+    showEditor {
+      assertTrue(top.first in 60..100, "the navigation's caret is centred: $top")
+      scrollTo(200, 7)
+      turn(sideways)
+      assertEquals(200 to 7, top)
+      turn(upright)
+      assertEquals(200 to 7, top)
+      // Away and back, as the bottom windows of an upright phone; then the next navigation.
+      turn(DpSize(0.dp, 0.dp))
+      turn(upright)
+      assertEquals(200 to 7, top)
+      file = file.copy(caret = 50, caretToShow = 2)
+      waitForIdle()
+      assertEquals(0, top.first)
+    }
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/627 — the rows are other ones then. */
+  @Test
+  fun aTurnKeepsTheTopTextOfAWrappedFile() {
+    file =
+      EditorFile(
+        "/notes.md",
+        ("word ".repeat(100) + "\n").repeat(60),
+        emptyList(),
+        emptyList(),
+        editable = true,
+        caretToShow = 1,
+      )
+    showEditor {
+      val upright = checkNotNull(places.of(file.path).rows).visual
+      scrollTo(upright.rowCount * 3 / 4)
+      val start = upright.row(top.first).start
+      turn(sideways)
+      val turned = checkNotNull(places.of(file.path).rows).visual
+      assertTrue(turned.rowCount < upright.rowCount, "wider rows")
+      assertEquals(turned.visualRowOf(start), top.first)
+      turn(this@TurnedWindowTest.upright)
+      // The first text of the wide row, which may be a row above.
+      val back = upright.row(top.first)
+      assertTrue(back.start <= start && start - back.start < 200, "$start in ${back.start}")
+    }
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/627 — the last tab's place is its own. */
+  @Test
+  fun anotherTabAndBackKeepsThePlace() {
+    val first =
+      EditorFile("/A.txt", "line\n".repeat(300), emptyList(), emptyList(), caretToShow = 1)
+    file = first
+    showEditor {
+      scrollTo(150)
+      file = first.copy(path = "/B.txt")
+      waitForIdle()
+      file = first
+      waitForIdle()
+      assertEquals(150, top.first)
+      // Closed and opened again it is a new view.
+      places.keep(setOf("/B.txt"))
+      assertEquals(0, top.first)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/627 — the caret is followed when it moves
+   * and when the soft keyboard covers it, not when only the focus or the height changes.
+   */
+  @Test
+  fun onlyAMovedOrACoveredCaretIsFollowed() {
+    val text = "line\n".repeat(300)
+    file = EditorFile("/A.txt", text, emptyList(), emptyList(), editable = true, caret = 25)
+    showEditor {
+      scrollTo(200)
+      onNodeWithTag("editor").performMouseInput { click(center) }
+      waitForIdle()
+      assertEquals(200, top.first, "the focus")
+      turn(DpSize(411.dp, 500.dp))
+      assertEquals(200, top.first, "a shorter view")
+      turn(upright)
+      file = file.copy(caret = 220 * 5)
+      waitForIdle()
+      assertEquals(200, top.first, "a caret in view")
+      turn(DpSize(411.dp, 420.dp))
+      assertTrue(top.first in 201..220, "the keyboard over the caret: $top")
+      file = file.copy(caret = 25)
+      waitForIdle()
+      assertEquals(5, top.first, "the caret moved")
+    }
+  }
+}

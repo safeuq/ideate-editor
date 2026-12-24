@@ -551,6 +551,8 @@ fun EditorView(
   hint: String? = null,
   /** The scroll state, when the caller owns it (a diff side, scrolled with the other side). */
   sharedListState: LazyListState? = null,
+  /** The files' scroll places, when they outlive this view (the editor tabs). */
+  places: EditorPlaces? = null,
   /** A popup that goes under the caret line (the backend's Alt+Enter list), and its dismissal. */
   caretPopup: (@Composable () -> Unit)? = null,
   onCaretPopupDismiss: () -> Unit = {},
@@ -1216,8 +1218,9 @@ fun EditorView(
   var caretOn by remember { mutableStateOf(true) }
   val focusRequester = remember { FocusRequester() }
   // Each file keeps its own scroll position, as each of IntelliJ's tabs does.
-  val listStates = remember { mutableMapOf<String, LazyListState>() }
-  val listState = sharedListState ?: listStates.getOrPut(file.path) { LazyListState() }
+  val ownPlaces = remember { EditorPlaces() }
+  val place = (places ?: ownPlaces).of(file.path)
+  val listState = sharedListState ?: place.listState
   // HintManagerImpl.showInformationHint: it goes with any key (onKey), a change of the text or
   // caret, and scrolling.
   if (closeReadOnlyHint != null)
@@ -1304,24 +1307,36 @@ fun EditorView(
 
   // The view stays where it is when the rows change because of soft wraps (a new width, "Soft-Wrap"
   // switched): the caret's row if it is in the view, else the top one
-  // (EditorScrollingPositionKeeper).
-  val rowsBefore = remember(listState) { arrayOf(Triple(lines, visual, isWrapped)) }
+  // (EditorScrollingPositionKeeper). A view built anew keeps the top one (a phone turned). Its
+  // first
+  // layout doesn't know the width yet and has fewer rows, so the list's own place is lost there.
+  val placeAtStart =
+    remember(listState) {
+      arrayOf<Pair<Int, Int>?>(
+        listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+      )
+    }
   SideEffect {
-    val (linesBefore, before, wasWrapped) = rowsBefore[0]
-    rowsBefore[0] = Triple(lines, visual, isWrapped)
-    if (before === visual || linesBefore !== lines || !(isWrapped || wasWrapped)) return@SideEffect
-    val top = listState.firstVisibleItemIndex
+    if (isWrapped && wrapWidth == 0f) return@SideEffect
+    val rowsBefore = place.rows
+    val atStart = placeAtStart[0]
+    place.rows = ShownRows(file.text, visual, isWrapped)
+    placeAtStart[0] = null
+    if (rowsBefore == null || rowsBefore.visual === visual || rowsBefore.text != file.text)
+      return@SideEffect
+    if (!(isWrapped || rowsBefore.isWrapped)) return@SideEffect
+    val before = rowsBefore.visual
+    val (top, topOffset) =
+      atStart ?: (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
     if (top >= before.rowCount) return@SideEffect
     val caretBefore = before.visualRowOf(caret)
-    val isCaretShown = listState.layoutInfo.visibleItemsInfo.any { it.index == caretBefore }
+    val isCaretShown =
+      atStart == null && listState.layoutInfo.visibleItemsInfo.any { it.index == caretBefore }
     val kept = if (isCaretShown) caretBefore else top
     val offset = if (isCaretShown) caret else before.row(top).start
     val target = visual.visualRowOf(offset) - (kept - top)
-    if (target != top)
-      listState.requestScrollToItem(
-        maxOf(0, target),
-        if (target < 0) 0 else listState.firstVisibleItemScrollOffset,
-      )
+    if (target != listState.firstVisibleItemIndex)
+      listState.requestScrollToItem(maxOf(0, target), if (target < 0) 0 else topOffset)
   }
 
   // The caret was put back (a reopened file) or the backend moved it (navigation, e.g. a symbol
@@ -1331,11 +1346,14 @@ fun EditorView(
   val areRowsKnown by rememberUpdatedState(!isWrapped || wrapWidth > 0f)
   LaunchedEffect(file.path, file.caretToShow) {
     if (file.caretToShow == 0) return@LaunchedEffect
+    // Shown before this view was built, or before another tab was selected.
+    if (places != null && place.caretShown == file.caretToShow) return@LaunchedEffect
     // A file opened by the navigation itself has no layout yet.
     val height = snapshotFlow {
       if (areRowsKnown) listState.layoutInfo.viewportSize.height else 0
     }
       .first { it > 0 }
+    place.caretShown = file.caretToShow
     val lineHeight = mapper.lineHeight
     val fromTop = file.caretFromTop
     if (file.caretMakeVisible) {
@@ -1349,12 +1367,16 @@ fun EditorView(
       )
         return@LaunchedEffect
     }
+    // requestScrollToItem: this can run inside a layout (another tab selected), where scrollToItem,
+    // which lays out at once, throws.
     if (fromTop == null) {
-      listState.scrollToItem(maxOf(0, currentVisual.visualRowOf(caret) - height / lineHeight / 2))
+      listState.requestScrollToItem(
+        maxOf(0, currentVisual.visualRowOf(caret) - height / lineHeight / 2),
+      )
     } else {
       val (row, offset) =
         restoredScroll(currentVisual.visualRowOf(caret), fromTop * density.density, lineHeight)
-      listState.scrollToItem(row, offset)
+      listState.requestScrollToItem(row, offset)
     }
   }
 
@@ -1401,12 +1423,25 @@ fun EditorView(
   val viewportHeight = viewport.height
   // The primary caret after the find bar's Select All Occurrences, which doesn't scroll to it.
   var caretLeftOutOfView by remember(file.path) { mutableIntStateOf(-1) }
+  val heightFollowed = remember(file.path) { mutableIntStateOf(0) }
   LaunchedEffect(followedRow, caret, isBeforeWrap, viewportHeight, focused) {
+    val caretNow = FollowedCaret(followedRow, caret, isBeforeWrap)
+    if (place.caretFollowed == null) place.caretFollowed = caretNow
     if (readOnly || !focused || viewportHeight == 0) return@LaunchedEffect
     if (caret == caretLeftOutOfView) return@LaunchedEffect
     caretLeftOutOfView = -1
     // The rows of a new width are laid out first.
     if (isWrapped) withFrameNanos {}
+    val heightBefore = heightFollowed.intValue
+    heightFollowed.intValue = viewportHeight
+    val isMoved = place.caretFollowed != caretNow
+    place.caretFollowed = caretNow
+    // Only the height or the focus changed: a caret that was out of view stays there.
+    val caretTop =
+      mapper.visualLineToY(caretRow) -
+        mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+    val wasInView = caretTop >= 0 && caretTop + mapper.lineHeight <= heightBefore
+    if (!isMoved && !wasInView) return@LaunchedEffect
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
     val lineHeight = mapper.lineHeight
