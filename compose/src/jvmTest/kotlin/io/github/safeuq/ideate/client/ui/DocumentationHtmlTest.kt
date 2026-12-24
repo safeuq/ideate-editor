@@ -63,9 +63,9 @@ extends Collection</pre></div>""" +
     assertTrue(table.isSections)
     assertEquals(
       listOf(listOf("Since:", "1.8"), listOf("Returns:", "<T> – a result")),
-      table.rows.map { row -> row.map { it.texts().single() } },
+      table.rows.map { row -> row.map { it.blocks.texts().single() } },
     )
-    val code = (table.rows[1][1].single() as DocBlock.Text).runs.first()
+    val code = (table.rows[1][1].blocks.single() as DocBlock.Text).runs.first()
     assertEquals(DocRun("<T>", DocLook(isCode = true)), code)
   }
 

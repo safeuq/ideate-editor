@@ -18,7 +18,7 @@ class MarkdownPreviewTest {
         is DocBlock.Item -> "${block.marker} ${texts(block.blocks)}"
         is DocBlock.Quote -> "> ${texts(block.blocks)}"
         is DocBlock.Table ->
-          block.rows.joinToString("\n") { row -> row.joinToString("|") { texts(it) } }
+          block.rows.joinToString("\n") { row -> row.joinToString("|") { texts(it.blocks) } }
         is DocBlock.Picture -> "[${block.path}]"
       }
     }

@@ -155,6 +155,27 @@ class MarkdownViewTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/739
    *
+   * `--:` and `:-:` count, and a heading without a side is in the middle.
+   */
+  @Test
+  fun aColumnHasTheSideOfItsLine() = runComposeUiTest {
+    show(
+      "| wide heading 1 | wide heading 2 | wide heading 3 |\n|---|:-:|--:|\n| a | b | c |\n| wide text over all | x | y |\n",
+    )
+    fun bounds(text: String) = shownText(text).getUnclippedBoundsInRoot()
+    val first = bounds("wide text over all")
+    assertEquals(first.left.value, bounds("a").left.value, 0.6f)
+    val heading = bounds("wide heading 1")
+    assertEquals((first.left + first.right).value, (heading.left + heading.right).value, 1.1f)
+    val middle = bounds("wide heading 2")
+    val short = bounds("b")
+    assertEquals((middle.left + middle.right).value, (short.left + short.right).value, 1.1f)
+    assertEquals(bounds("wide heading 3").right.value, bounds("c").right.value, 0.6f)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/739
+   *
    * The lines stand out 3:1 from the background, also when the theme's separator hardly does.
    */
   @Test

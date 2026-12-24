@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
@@ -325,8 +326,11 @@ internal data class DocumentationText(
   val openLink: (String) -> Unit,
   /** In place of the page's own. */
   val styles: Map<TextKind, TextStyle> = emptyMap(),
+  val align: TextAlign = TextAlign.Unspecified,
 ) {
-  fun style(kind: TextKind): TextStyle =
+  fun style(kind: TextKind): TextStyle = styleOf(kind).copy(textAlign = align)
+
+  private fun styleOf(kind: TextKind): TextStyle =
     styles[kind]
       ?: when (kind) {
         TextKind.DEFINITION -> signature.withLine(CODE_LINE)
@@ -470,7 +474,9 @@ internal fun TableView(
   look: DocumentationText,
   side: Dp,
   grid: Color? = null,
-  cell: @Composable (List<DocBlock>) -> Unit = { Blocks(it, look, side = 0.dp) },
+  cell: @Composable (DocCell) -> Unit = {
+    Blocks(it.blocks, look.copy(align = it.align), side = 0.dp)
+  },
 ) {
   val columns = table.rows.maxOf { it.size }
   // Where the grid's lines are, from the last layout: across, then down.
@@ -479,7 +485,7 @@ internal fun TableView(
     {
       for (row in table.rows) {
         for (column in 0 until columns) {
-          Column { cell(row.getOrNull(column).orEmpty()) }
+          Column { row.getOrNull(column)?.let { cell(it) } }
         }
       }
     },
@@ -528,7 +534,11 @@ internal fun TableView(
       rows.forEachIndexed { index, row ->
         var x = line + padding
         row.forEachIndexed { column, cell ->
-          cell.place(x, y + top)
+          val align = table.rows[index].getOrNull(column)?.align
+          val free = widths[column] - cell.width
+          val left =
+            if (align == TextAlign.End) free else if (align == TextAlign.Center) free / 2 else 0
+          cell.place(x + left, y + top)
           x += widths[column] + gap
         }
         y += heights[index]

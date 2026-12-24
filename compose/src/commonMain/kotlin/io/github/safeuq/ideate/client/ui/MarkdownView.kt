@@ -250,9 +250,13 @@ private fun MarkdownBlock(
       }
     }
     is DocBlock.Table ->
-      // shortcut: every cell is at its left; read `align` when `:---:` matters.
       TableView(block, look.texts, side = 0.dp, grid = look.rule) {
-        MarkdownBlocks(it, look, files, depth)
+        MarkdownBlocks(
+          it.blocks,
+          look.copy(texts = look.texts.copy(align = it.align)),
+          files,
+          depth,
+        )
       }
     is DocBlock.Picture -> MarkdownPicture(block, look, files)
   }

@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.ui.text.style.TextAlign
 import java.io.StringReader
 import org.ccil.cowan.tagsoup.HTMLSchema
 import org.ccil.cowan.tagsoup.Parser
@@ -25,8 +26,10 @@ internal sealed interface DocBlock {
   data class Quote(val blocks: List<DocBlock>) : DocBlock
 
   /** Each row's cells; [isSections]: `<table class='sections'>`, e.g. "Returns:" and its text. */
-  data class Table(val rows: List<List<List<DocBlock>>>, val isSections: Boolean) : DocBlock
+  data class Table(val rows: List<List<DocCell>>, val isSections: Boolean) : DocBlock
 }
+
+internal data class DocCell(val blocks: List<DocBlock>, val align: TextAlign = TextAlign.Start)
 
 internal enum class TextKind {
   /** `div.top` and `div.bottom`: the class or package. */
@@ -88,7 +91,7 @@ internal fun List<DocBlock>.textLength(): Int = sumOf { block ->
     is DocBlock.Picture -> block.text.length
     is DocBlock.Item -> block.blocks.textLength()
     is DocBlock.Quote -> block.blocks.textLength()
-    is DocBlock.Table -> block.rows.sumOf { row -> row.sumOf { it.textLength() } }
+    is DocBlock.Table -> block.rows.sumOf { row -> row.sumOf { it.blocks.textLength() } }
   }
 }
 
@@ -290,11 +293,14 @@ private class DocumentationReader(
             .filter { it.tag == "td" || it.tag == "th" }
             .map { cell ->
               if ("section" in cell.classes)
-                listOfNotNull(textOf(withoutParagraphs(cell), TextKind.SECTION_TITLE))
+                DocCell(listOfNotNull(textOf(withoutParagraphs(cell), TextKind.SECTION_TITLE)))
               else
-                blocksOf(cell).map { block ->
-                  inCell(block).let { if (cell.tag == "th") inBold(it) else it }
-                }
+                DocCell(
+                  blocksOf(cell).map { block ->
+                    inCell(block).let { if (cell.tag == "th") inBold(it) else it }
+                  },
+                  alignOf(cell),
+                )
             }
         }
     return DocBlock.Table(rows, isSections).takeIf { rows.isNotEmpty() }
@@ -304,6 +310,15 @@ private class DocumentationReader(
   private fun inCell(block: DocBlock): DocBlock =
     if (block is DocBlock.Text && block.kind == TextKind.PARAGRAPH) block.copy(kind = TextKind.BARE)
     else block
+
+  /** A browser centres a heading that names no side. */
+  private fun alignOf(cell: Node): TextAlign =
+    when (cell.attributes["align"]) {
+      "left" -> TextAlign.Start
+      "center" -> TextAlign.Center
+      "right" -> TextAlign.End
+      else -> if (cell.tag == "th") TextAlign.Center else TextAlign.Start
+    }
 
   private fun inBold(block: DocBlock): DocBlock =
     if (block is DocBlock.Text)
