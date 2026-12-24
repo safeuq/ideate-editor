@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.SpanStyle
@@ -63,6 +65,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import kotlinx.coroutines.flow.drop
 
 private val DIVIDER_WIDTH = 24.dp
 
@@ -153,7 +156,7 @@ internal fun DiffPanes(
         VisualLines(lineStarts[side], texts[side].length, regions)
       }
     }
-  if (listStates.size == 2) SyncScroll(listStates, visuals, leader, diff.changes)
+  if (listStates.size == 2) SyncScroll(listStates, place.scrolls, visuals, leader, diff.changes)
   val highlights =
     diff.sides.mapIndexed { index, side ->
       val shown = files[index]?.highlights.orEmpty()
@@ -232,6 +235,7 @@ internal fun DiffPanes(
             highlights[index],
             scheme,
             listStates[index],
+            place.scrolls[index],
             selection,
             ::select,
             nextDifference = { forward ->
@@ -254,6 +258,7 @@ internal fun DiffPanes(
             Modifier.weight(1f)
               .fillMaxHeight()
               .clipToBounds()
+              .onGloballyPositioned { place.scrolls[index].bounds = it.boundsInRoot() }
               .then(
                 if (index == focusedSide) Modifier.focusRequester(editorFocus) else Modifier,
               )
@@ -368,6 +373,7 @@ private fun DiffSideEditor(
   highlights: List<Highlight>,
   scheme: EditorScheme,
   listState: LazyListState,
+  scroll: SidewaysScroll,
   /** The caret and the selection's other end. */
   selection: Pair<Int, Int>,
   select: (Pair<Int, Int>) -> Unit,
@@ -408,6 +414,7 @@ private fun DiffSideEditor(
     ),
     modifier,
     kind = EditorKind.DIFF_SIDE,
+    scroll = scroll,
     sharedListState = listState,
     unifiedLineNumbers = unifiedLineNumbers,
     foldSeparators = separators,
@@ -419,15 +426,22 @@ private fun DiffSideEditor(
  * `SyncScrollSupport.TwosideSyncScrollSupport.syncVerticalScroll`: the [leader]'s line at one third
  * of its height goes through [DiffGeometry.transferLine], and the other side scrolls so that line
  * sits at the same height. Only the leader's position is read, so the follower's scroll never
- * drives the leader back.
+ * drives the leader back. Sideways (`syncHorizontalScroll`) the other side goes to the same place,
+ * as far as its own lines reach.
  */
 @Composable
 private fun SyncScroll(
   listStates: List<LazyListState>,
+  scrolls: List<SidewaysScroll>,
   visuals: List<VisualLines>,
   leader: Int,
   changes: List<DiffChange>,
 ) {
+  LaunchedEffect(scrolls, leader) {
+    val follow = scrolls[1 - leader]
+    // Only a scroll moves the other side, not the touch that makes this one the leader.
+    snapshotFlow { scrolls[leader].x }.drop(1).collect { follow.x = it.coerceIn(0f, follow.max) }
+  }
   LaunchedEffect(listStates, visuals, leader, changes) {
     val lead = listStates[leader]
     val follow = listStates[1 - leader]

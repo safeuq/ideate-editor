@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
 import io.github.safeuq.ideate.client.session.DiffFolding
 import io.github.safeuq.ideate.client.session.VisualLines
 
@@ -20,6 +21,12 @@ class EditorPlaces {
   /** The diff tab at [path] while it shows the sides [sideKeys]; another file starts anew. */
   internal fun ofDiff(path: String, sideKeys: List<String>): DiffPlace =
     diffs[path]?.takeIf { it.sideKeys == sideKeys } ?: DiffPlace(sideKeys).also { diffs[path] = it }
+
+  /**
+   * [SidewaysScroll.scrollsAt] for the sides of the diff on the screen; the others have no room.
+   */
+  internal fun diffScrollsAt(down: Offset, dragX: Float): Boolean =
+    diffs.values.any { diff -> diff.scrolls.any { it.scrollsAt(down, dragX) } }
 
   /** Forgets the files that aren't [open] any more. */
   fun keep(open: Set<String>) {
@@ -48,6 +55,7 @@ internal data class FollowedCaret(val row: Int, val offset: Int, val isBeforeWra
 /** The same for a diff tab, whose viewer IntelliJ also keeps while the tab is open. */
 internal class DiffPlace(val sideKeys: List<String>) {
   val listStates = sideKeys.map { LazyListState() }
+  val scrolls = sideKeys.map { SidewaysScroll() }
 
   /** The folds the user opened or closed, or that took their state from the ones before. */
   val foldStates = mutableStateMapOf<Long, Boolean>()

@@ -1455,7 +1455,7 @@ fun ClientScreen(
                   when {
                     bottomShown -> scrolls(Side.BOTTOM, dragX, down)
                     tabRow.contains(down) -> tabRow.canScroll(dragX)
-                    else -> editorScroll.canScroll(dragX)
+                    else -> editorScroll.canScroll(dragX) || editorPlaces.diffScrollsAt(down, dragX)
                   }
                 Page.RIGHT -> scrolls(Side.RIGHT, dragX, down)
               }
