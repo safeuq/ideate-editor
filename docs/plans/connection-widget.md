@@ -351,3 +351,14 @@ Checked live against a scratch backend: pin, unpin, moving, resizing, the widget
 right distance, the focus and the "+" menu closing alone are checked by `FramedPopupTest` with real windows and posted events
 only: posted clicks don't move the focus of an app in the background. Not checked: a real mouse, Windows, Linux, a second
 screen. An unpinned popup doesn't close when another program moves or resizes the main window.
+
+## Addendum (2026-12-24, 20:08 IST): many refused ports (issues 540, 607)
+
+A real backend never forwards a port it didn't ask for, so this was checked with the test backend, through the real refusal in `ThinClientPortForwardingManager` and drawn at 1000x700:
+
+| Refused ports | Balloon | Opened with the arrow | Longest frame |
+|---|---|---|---|
+| 40 | 98 dp high, the first ports | 203 dp, ten lines that scroll | 23 ms |
+| 2000 at once | the same | the same | 39 ms |
+
+Nothing had to change. Not seen on a phone.
