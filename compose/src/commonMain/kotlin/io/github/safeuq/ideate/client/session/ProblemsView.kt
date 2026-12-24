@@ -347,7 +347,8 @@ object ProblemsView {
 
   /**
    * All problems at [offset], deduplicated by tooltip text, most severe first — as IntelliJ's
-   * `DaemonTooltipRendererProvider` does (DaemonTooltipRendererProvider.java:38-83).
+   * `DaemonTooltipRendererProvider` does (DaemonTooltipRendererProvider.java:38-83). Not the name
+   * at the caret, whose tooltip is for the error stripe (`HighlightByOffsetProcessor`).
    */
   fun problemsAt(highlights: List<Highlight>, offset: Int): List<Highlight> {
     val tooltips = HashSet<String>()
@@ -359,6 +360,7 @@ object ProblemsView {
         offset >= highlight.start &&
           offset < highlight.end &&
           tooltip != null &&
+          info?.severityId != "ELEMENT_UNDER_CARET" &&
           tooltips.add(tooltip)
       ) {
         infos.add(highlight)

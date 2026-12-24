@@ -99,6 +99,19 @@ class ProblemsViewTest {
   }
 
   /**
+   * The mouse over the name at the caret showed the text of its line as a problem.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/766
+   */
+  @Test
+  fun theNameAtTheCaretIsNoProblem() {
+    val unused = highlight(1, 0, 300, "unused")
+    val name = highlight(2, 0, 401, "int total = 0;")
+    val atCaret = name.copy(info = checkNotNull(name.info).copy(severityId = "ELEMENT_UNDER_CARET"))
+    assertEquals(listOf(unused), ProblemsView.problemsAt(listOf(unused, atCaret), 0))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/387
    *
    * Status items count per severity most severe first.
