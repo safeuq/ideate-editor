@@ -90,6 +90,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.areAnyPressed
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -189,6 +190,7 @@ import io.github.safeuq.ideate.client.session.placeOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
+import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
@@ -548,6 +550,11 @@ class EditorActions(
   val hintTooltip: (InlineHint, Long, (String?) -> Unit) -> Unit = { _, _, found -> found(null) },
   /** To the next (true) or previous change of a diff; false when there is none. */
   val nextDifference: (forward: Boolean) -> Boolean = { false },
+  /**
+   * The mouse rests on the symbol at this offset: its page comes as the editor's
+   * `hoverDocumentation`. Null: the popup closed.
+   */
+  val hoverDocumentation: (Int?) -> Unit = {},
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -595,6 +602,8 @@ fun EditorView(
   /** A popup that goes under the caret line (the backend's Alt+Enter list), and its dismissal. */
   caretPopup: (@Composable () -> Unit)? = null,
   onCaretPopupDismiss: () -> Unit = {},
+  /** The page of the symbol under the mouse, for the hover popup; `isJoint`: below problems. */
+  hoverDocumentation: (@Composable (isJoint: Boolean) -> Unit)? = null,
   /**
    * A Unified diff pane's numbers: the left file's in the primary column and the right file's in a
    * second one, as IntelliJ's `UnifiedDiffViewer` gutter.
@@ -2602,6 +2611,9 @@ fun EditorView(
       closeReadOnlyHint?.invoke()
       hover.hintTooltip = null
       inlineValues.quick.closeTip()
+      val isOpen = hover.hoverShown?.problems?.isNotEmpty() == true || hoverDocumentation != null
+      hover.closePopup(actions)
+      if (key == Key.Escape && isOpen) return true
     }
     if (key == Key.Escape && closeHint != null) {
       closeHint()
@@ -3590,6 +3602,7 @@ fun EditorView(
                     if (event.type == PointerEventType.Press) {
                       val stroke = press.mousePresses.pressed(event, viewConfiguration)
                       memory.lastAction.id = null
+                      hover.closePopup(actions)
                       // A side button runs its action when pressed, the others when let go.
                       if (stroke != null && stroke.button > 3) {
                         change.consume()
@@ -3694,10 +3707,17 @@ fun EditorView(
                           !overText(change.position)
                       )
                         null
-                      else
-                        ProblemsView.problemsAt(latest.file.highlights, offsetAt(change.position))
-                          .takeIf { it.isNotEmpty() }
-                          ?.let { it to change.position }
+                      else {
+                        val offset = offsetAt(change.position)
+                        val problems = ProblemsView.problemsAt(latest.file.highlights, offset)
+                        // EditorMouseHoverPopupManager.getTargetOffset: no key or button is down.
+                        val isPlain =
+                          isPlainPress(event) && !event.buttons.areAnyPressed && !readOnly
+                        val word =
+                          if (isPlain) HoverContext.wordAt(latest.file.text, offset) else null
+                        if (problems.isEmpty() && word == null) null
+                        else HoverContext(problems, word, change.position)
+                      }
                     val hint =
                       if (change.type != PointerType.Mouse || event.type == PointerEventType.Exit)
                         null
@@ -4414,21 +4434,44 @@ fun EditorView(
         // Problems' texts under the line the pointer rests on — all of them, most severe first.
         // The value under the pointer comes instead of them (ValueLookupManager.doShowHint).
         // None over the caret's popup (EditorMouseHoverPopupManager.isAnotherPopupFocused).
-        val problems =
+        // The documentation of the symbol is below them, or alone (EditorHoverInfo).
+        val shownHover =
           hover.hoverShown?.takeIf { caretPopup == null && inlineValues.quick.evaluated == null }
-        problems?.let { (highlights, position) ->
+        shownHover?.let { context ->
+          val highlights = context.problems
+          val page = hoverDocumentation?.takeIf { context.word != null }
+          HintCloser(listState, scroll, file.text to caret) { hover.closePopup(actions) }
+          if (highlights.isEmpty() && page == null) return@let
           val item =
             listState.layoutInfo.visibleItemsInfo.firstOrNull {
-              position.y >= it.offset && position.y < it.offset + it.size
+              context.at.y >= it.offset && context.at.y < it.offset + it.size
             } ?: return@let
+          val word = context.word
+          // HoverDocPopupLocationProviderImpl: where the symbol starts, if that is in this row.
+          val x =
+            if (
+              highlights.isEmpty() && word != null && visual.visualRowOf(word.first) == item.index
+            )
+              metrics.gutterWidth - scroll.x +
+                caretX(item.index, visual.columnOf(item.index, word.first))
+            else context.at.x
+          // It can go without the pointer: its page moved to the tool window, or another popup
+          // came.
+          DisposableEffect(context) {
+            onDispose { if (hover.hoverShown === context) hover.closePopup(actions) }
+          }
           val texts = highlights.map { highlight ->
             val info = highlight.info ?: return@map AnnotatedString("")
             info.toolTip?.let(::htmlText) ?: AnnotatedString(info.description.orEmpty())
           }
           AppPopup(
-            PopupPlacement(IntOffset(position.x.roundToInt(), item.offset + item.size), item.size),
+            PopupPlacement(IntOffset(x.roundToInt(), item.offset + item.size), item.size),
             focusable = false,
           ) {
+            if (highlights.isEmpty()) {
+              Box(Modifier.hoverPopup(hover)) { page?.invoke(false) }
+              return@AppPopup
+            }
             val first = highlights.first()
             var fix by remember(first.id) { mutableStateOf<HoverFix?>(null) }
             LaunchedEffect(first.id) { actions.hoverFix(first.start) { fix = it } }
@@ -4436,18 +4479,17 @@ fun EditorView(
               texts,
               fix,
               onFix = { actionId ->
-                hover.hoverShown = null
-                hover.overHoverPopup = false
+                hover.closePopup(actions)
                 actions.moveCaret(first.start, first.start)
                 actions.runAction(actionId) { true }
               },
               onMoreActions = {
-                hover.hoverShown = null
-                hover.overHoverPopup = false
+                hover.closePopup(actions)
                 actions.moveCaret(first.start, first.start)
                 actions.runAction("ShowIntentionActions") { true }
               },
-              onPointerOver = { hover.overHoverPopup = it },
+              Modifier.hoverPopup(hover),
+              page?.let { { it(true) } },
             )
           }
         }
@@ -5866,11 +5908,26 @@ internal const val BULB_DELAY_MILLIS = 280L
 /** How long the problem popup stays after the pointer leaves the problem (into the popup). */
 internal const val HOVER_HIDE_DELAY_MS = 300L
 
+/** Tells [hover] when the pointer is over its popup, and that a click keeps the popup open. */
+private fun Modifier.hoverPopup(hover: EditorHover) =
+  pointerInput(hover) {
+    awaitPointerEventScope {
+      while (true) {
+        when (awaitPointerEvent(PointerEventPass.Initial).type) {
+          PointerEventType.Press -> hover.keepsHoverPopup = true
+          PointerEventType.Enter -> hover.overHoverPopup = true
+          PointerEventType.Exit -> hover.overHoverPopup = false
+        }
+      }
+    }
+  }
+
 /**
  * IntelliJ's problem popup (`DaemonTooltipWithActionRenderer`): all problem texts at the pointer,
  * separated by thin lines, then the fix as a link with its shortcut (⌥⇧⏎), as JetBrains Client
  * shows it from `HoverTooltip` (docs/plans/problems-view.md, step C), and "More actions ⌥⏎",
- * Alt+Enter's list at the problem.
+ * Alt+Enter's list at the problem. Below them the symbol's documentation, [page]
+ * (`EditorHoverInfo`).
  */
 @Composable
 internal fun ProblemHoverPanel(
@@ -5878,25 +5935,28 @@ internal fun ProblemHoverPanel(
   fix: HoverFix?,
   onFix: (String) -> Unit,
   onMoreActions: () -> Unit,
-  onPointerOver: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  page: (@Composable () -> Unit)? = null,
+) {
+  Column(
+    modifier
+      .tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
+      .width(IntrinsicSize.Max),
+  ) {
+    ProblemTexts(texts, fix, onFix, onMoreActions)
+    page?.invoke()
+  }
+}
+
+@Composable
+private fun ProblemTexts(
+  texts: List<AnnotatedString>,
+  fix: HoverFix?,
+  onFix: (String) -> Unit,
+  onMoreActions: () -> Unit,
 ) {
   val style = LocalClientFonts.current.label()
-  Column(
-    Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
-      .width(IntrinsicSize.Max)
-      .pointerInput(Unit) {
-        awaitPointerEventScope {
-          while (true) {
-            val event = awaitPointerEvent()
-            when (event.type) {
-              PointerEventType.Enter -> onPointerOver(true)
-              PointerEventType.Exit -> onPointerOver(false)
-            }
-          }
-        }
-      }
-      .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 9.dp),
-  ) {
+  Column(Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 9.dp)) {
     texts.forEachIndexed { index, text ->
       if (index > 0) {
         // LineTooltipRenderer.colorizeSeparators (LineTooltipRenderer.java:284-299): margin-top 6,

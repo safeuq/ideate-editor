@@ -100,3 +100,32 @@ could not be seen in JetBrains Client.
 
 Both options are the frontend's own (`documentation.skip.popup`, `documentation.auto.update`), saved with Ideate's other
 choices. JetBrains Client keeps them in its application properties.
+
+## Addendum (2026-12-25, 01:16 IST): Show on Mouse Move and Adjust Font Size… (issue 714)
+
+Both are rows of the popup's ⋮ and of the tool window's ⋮ and are kept with the other two choices.
+
+| | IntelliJ | Ideate |
+|---|---|---|
+| When | the mouse rests 500 ms on a symbol, no key or button down (`EditorMouseHoverPopupManager.getTargetOffset`) | `EditorHover.Effects`, `TOOLTIP_DELAY_MS` |
+| Which symbol | the element of the syntax tree under the mouse, no white space (`findElementForQuickDoc`) | the client has no syntax tree: the identifier under the mouse, or the single other character (`HoverContext.wordAt`) |
+| Request | `calcTargetDocumentationInfo` | `startQuickDocSession` with the symbol's offset (`ClientSession.hoverDocumentation`), the request F1 sends with the caret's |
+| No page | no popup | the same |
+| The tool window is on screen and follows the source | it takes the page, no popup (`updateVisibleAutoUpdatingTab`) | the same |
+| Place | under the line, at the symbol's start (`HoverDocPopupLocationProviderImpl`) | the same; with a problem at the same place, at the mouse |
+| With a problem | one popup, the problem on top, the page below a line (`EditorHoverInfo`, `jointHover`) | `ProblemHoverPanel` with `HoverDocumentation(isJoint = true)`; the problem shows first, the page when it arrives |
+| Stays | while the mouse is over it, and after a click in it | the same |
+| Closes | the mouse leaves, a key, a click in the editor, scrolling, F1's popup | the same |
+
+Adjust Font Size… opens `showFontSizePopup`'s panel, 270 × 33, with a slider of 200 × 31 (`ui/component/Slider.kt`,
+drawn as `DarculaSliderUI`). Its seven steps are `FontSize`: 10, 12, 13, 14, 16, 18, 24. 13 is the default and shows
+the page as before; e.g. 24 makes every text of the page 24 / 13 as large. The spaces around the texts and the line
+with the location stay (`DocumentationEditorPane.applyFontProps`). The panel's middle is
+where the row was clicked, inside the window; chosen with a key, it opens in the middle of the page. A click on the
+slider's track goes straight to that size. IntelliJ also changes the size with Ctrl and the wheel, if that is switched on
+for the editor; Ideate doesn't (both: docs/deviations.md, D69).
+
+Another font size fits the popup to its page again; only a link's page keeps the popup at least as wide as it was
+(`resizePopup` in popup.kt). When the popup goes without the mouse, e.g. with its page into the tool window, the next
+move starts afresh. In a live check, note that macOS reports the real pointer leaving a window that opens under it, which
+closes the popup like any leaving mouse: look for a `MOUSE_EXITED` that the agent didn't send.

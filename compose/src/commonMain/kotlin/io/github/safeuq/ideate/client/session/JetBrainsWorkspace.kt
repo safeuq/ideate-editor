@@ -1915,6 +1915,8 @@ internal const val SHOW_LIBRARY_FRAMES = "showLibraryStackFrames"
 internal const val SCROLL_TO_RESULTS = "SCROLL_TO_RESULTS_DURING_TYPING"
 internal const val SKIP_DOCUMENTATION_POPUP = "documentation.skip.popup"
 internal const val UPDATE_DOCUMENTATION = "documentation.auto.update"
+internal const val HOVER_DOCUMENTATION = "SHOW_QUICK_DOC_ON_MOUSE_OVER_ELEMENT"
+internal const val DOCUMENTATION_FONT_SIZE = "quick.doc.font.size.v3"
 
 /**
  * IntelliJ's "Show Tool Window Names" (`UISettings.showToolWindowsNames`): the width of the left

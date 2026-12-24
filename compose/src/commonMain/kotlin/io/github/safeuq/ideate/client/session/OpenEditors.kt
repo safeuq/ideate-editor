@@ -161,12 +161,16 @@ class OpenEditors(
         return DocumentationOptions(
           popupFirst = chosen[SKIP_DOCUMENTATION_POPUP] != "true",
           autoUpdate = chosen[UPDATE_DOCUMENTATION] != "false",
+          onHover = chosen[HOVER_DOCUMENTATION] != "false",
+          fontSize = DocumentationFontSize.of(chosen[DOCUMENTATION_FONT_SIZE]),
         )
       }
 
       override fun saveDocumentationOptions(options: DocumentationOptions) {
         uiChoices.choose(SKIP_DOCUMENTATION_POPUP, (!options.popupFirst).toString())
         uiChoices.choose(UPDATE_DOCUMENTATION, options.autoUpdate.toString())
+        uiChoices.choose(HOVER_DOCUMENTATION, options.onHover.toString())
+        uiChoices.choose(DOCUMENTATION_FONT_SIZE, options.fontSize.name)
       }
 
       override fun editorShown(projectId: String) = workspace.editorShown(projectId)

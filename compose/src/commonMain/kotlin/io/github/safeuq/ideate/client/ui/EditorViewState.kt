@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.getValue
@@ -37,6 +38,36 @@ import kotlinx.coroutines.delay
  * Android then refuses the class when a file opens (issue 706).
  */
 
+/**
+ * What the mouse rests on (`HoverPopupContext`): the [problems] there, most severe first, the
+ * [word] whose documentation shows below them, and the pointer's place [at].
+ */
+internal class HoverContext(val problems: List<Highlight>, val word: IntRange?, val at: Offset) {
+  private val problemIds = problems.map { it.id }.toSet()
+
+  fun hasSameProblems(other: HoverContext?) = problemIds == other?.problemIds
+
+  /** `compareTo`'s SAME. */
+  fun isSame(other: HoverContext?) = hasSameProblems(other) && word == other?.word
+
+  companion object {
+    /**
+     * What stands for `findElementForQuickDoc`, as the client has no syntax tree: the identifier at
+     * [offset], or the single other character; null for white space.
+     */
+    fun wordAt(text: String, offset: Int): IntRange? {
+      val character = text.getOrNull(offset) ?: return null
+      if (character.isWhitespace()) return null
+      if (!Character.isJavaIdentifierPart(character)) return offset..offset
+      var start = offset
+      while (start > 0 && Character.isJavaIdentifierPart(text[start - 1])) start--
+      var end = offset
+      while (end < text.lastIndex && Character.isJavaIdentifierPart(text[end + 1])) end++
+      return start..end
+    }
+  }
+}
+
 /** What is under the pointer in one file, and the popups and tooltips that follow from it. */
 internal class EditorHover {
   // The marker under the mouse pointer (hand, drawn wider) and the change popup.
@@ -69,11 +100,14 @@ internal class EditorHover {
   // TOOLTIP_DELAY_MS, in the gutter icon's tooltip.
   var hoveredAnnotation by mutableStateOf<Pair<LineAnnotation, Offset>?>(null)
 
-  // The problems under the resting mouse pointer and where the pointer is; shown after
-  // TOOLTIP_DELAY_MS. List of highlights at the offset, most severe first.
-  var hovered by mutableStateOf<Pair<List<Highlight>, Offset>?>(null)
+  // What the mouse pointer rests on; shown after TOOLTIP_DELAY_MS.
+  var hovered by mutableStateOf<HoverContext?>(null)
 
-  var hoverShown by mutableStateOf<Pair<List<Highlight>, Offset>?>(null)
+  var hoverShown by mutableStateOf<HoverContext?>(null)
+    private set
+
+  // The popup was clicked: it stays when the pointer leaves it (`myKeepPopupOnMouseMove`).
+  var keepsHoverPopup by mutableStateOf(false)
 
   // The pointer is over the popup: keep it, so its fix link can be clicked.
   var overHoverPopup by mutableStateOf(false)
@@ -88,6 +122,19 @@ internal class EditorHover {
   // The pointer on the stripe near marks of lines in view: their problems' texts, and the y of the
   // nearest mark's middle (showToolTipByMouseMove's second half, getNearestRangeHighlighter).
   var stripeMarks by mutableStateOf<Pair<List<Highlight>, Float>?>(null)
+
+  /** Closes the popup of problems and documentation; it opens again only after a move. */
+  fun closePopup(actions: EditorActions) {
+    hovered = null
+    hidePopup(actions)
+  }
+
+  private fun hidePopup(actions: EditorActions) {
+    if (hoverShown?.word != null) actions.hoverDocumentation(null)
+    hoverShown = null
+    overHoverPopup = false
+    keepsHoverPopup = false
+  }
 
   /** The tooltips and popups after their waiting times. */
   @Composable
@@ -149,20 +196,25 @@ internal class EditorHover {
         if (gutterTooltip?.second == tooltip) gutterTooltip = null
       }
     }
-    LaunchedEffect(hovered?.first?.map { it.id }, overHoverPopup) {
-      if (overHoverPopup) return@LaunchedEffect
+    DisposableEffect(Unit) { onDispose { hidePopup(actions) } }
+    LaunchedEffect(hovered?.problems?.map { it.id }, hovered?.word, overHoverPopup) {
+      if (overHoverPopup || keepsHoverPopup) return@LaunchedEffect
       val resting = hovered
       if (resting == null) {
-        // Time to move the pointer from the problem down into the popup.
+        // Time to move the pointer from the text down into the popup.
         delay(HOVER_HIDE_DELAY_MS)
-        hoverShown = null
+        hidePopup(actions)
         return@LaunchedEffect
       }
-      if (resting.first.map { it.id }.toSet() == hoverShown?.first?.map { it.id }?.toSet())
-        return@LaunchedEffect
-      hoverShown = null
+      val shown = hoverShown
+      if (resting.isSame(shown)) return@LaunchedEffect
+      // Another word of the same problem changes the popup (SIMILAR), anything else closes it.
+      val stays = resting.problems.isNotEmpty() && resting.hasSameProblems(shown)
+      if (!stays) hidePopup(actions)
       delay(TOOLTIP_DELAY_MS)
-      hoverShown = resting
+      hoverShown = if (stays) HoverContext(resting.problems, resting.word, shown!!.at) else resting
+      if (resting.word != null || shown?.word != null)
+        actions.hoverDocumentation(resting.word?.first)
     }
     LaunchedEffect(stripeLine != null) {
       if (stripeLine == null) {

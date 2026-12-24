@@ -1505,6 +1505,9 @@ fun ClientScreen(
                   documentationGearMenu(
                     state.documentationOptions,
                     session::setDocumentationOptions,
+                    adjustFontSize = { at ->
+                      session.changeDocumentationWindow { it.withSlider(at) }
+                    },
                     session::closeDocumentationWindow,
                   )
                 ToolWindow.TERMINAL ->
@@ -2253,6 +2256,8 @@ private fun ToolWindowContent(
         onCaretMoved = session::updateDocumentationWindow,
         session::changeDocumentationWindow,
         openLink = { session.openDocumentationLink(it, inWindow = true) },
+        state.documentationOptions,
+        session::setDocumentationOptions,
       )
     window.id == DEBUG_WINDOW ->
       DebugToolWindow(
@@ -2584,6 +2589,7 @@ private fun EditorWindowView(
             hintMenu = session::hintMenu,
             codeVisionClicked = session::codeVisionClicked,
             hintTooltip = session::hintTooltip,
+            hoverDocumentation = { session.hoverDocumentation(path, it) },
             lineTakesBreakpoint = { line, answer ->
               session.lineTakesBreakpoint(path, line, answer)
             },
@@ -2694,7 +2700,7 @@ private fun EditorWindowView(
                   }
                 }
                 ?: state.quickDocumentation
-                  ?.takeIf { it.path == selected.path }
+                  ?.takeIf { it.path == selected.path && !it.isHover }
                   ?.let { documentation ->
                     {
                       QuickDocumentationPopup(
@@ -2714,6 +2720,23 @@ private fun EditorWindowView(
             if (popup != null) session.popupCancel(popup)
             else if (selectIn.list != null) selectIn.close() else session.closeQuickDocumentation()
           },
+          hoverDocumentation =
+            state.quickDocumentation
+              ?.takeIf { it.path == selected.path && it.isHover }
+              ?.let { documentation ->
+                { isJoint ->
+                  HoverDocumentation(
+                    documentation,
+                    isJoint,
+                    state.scheme,
+                    session::changeDocumentation,
+                    openLink = { session.openDocumentationLink(it) },
+                    state.documentationOptions,
+                    session::setDocumentationOptions,
+                    openWindow = session::moveDocumentationToWindow,
+                  )
+                }
+              },
           breakpoints =
             state.debug.selectedTab.let { tab ->
               remember(state.breakpoints, selected.path, tab?.stopped, tab?.muted) {

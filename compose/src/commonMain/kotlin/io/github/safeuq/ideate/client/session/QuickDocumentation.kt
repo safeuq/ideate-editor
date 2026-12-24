@@ -39,18 +39,49 @@ internal fun List<BackendToolWindow>.withDocumentation(shown: Boolean): List<Bac
  *   opens the window.
  * @property autoUpdate Auto-Update from Source (`documentation.auto.update`): the window follows
  *   the caret.
+ * @property onHover Show on Mouse Move
+ *   (`EditorSettingsExternalizable.isShowQuickDocOnMouseOverElement`).
  */
-data class DocumentationOptions(val popupFirst: Boolean = true, val autoUpdate: Boolean = true)
+data class DocumentationOptions(
+  val popupFirst: Boolean = true,
+  val autoUpdate: Boolean = true,
+  val onHover: Boolean = true,
+  val fontSize: DocumentationFontSize = DocumentationFontSize.SMALL,
+)
+
+/** `FontSize`, the steps of Adjust Font Size…; [SMALL] is the size of the other texts. */
+enum class DocumentationFontSize(private val size: Int) {
+  XX_SMALL(10),
+  X_SMALL(12),
+  SMALL(13),
+  MEDIUM(14),
+  LARGE(16),
+  X_LARGE(18),
+  XX_LARGE(24);
+
+  /** `DocumentationEditorPane.applyFontProps`. */
+  val scale: Float
+    get() = size.toFloat() / SMALL.size
+
+  companion object {
+    fun of(name: String?): DocumentationFontSize = entries.find { it.name == name } ?: SMALL
+  }
+}
 
 /**
  * The documentation shown for the file [path], in the popup or in the tool window: IntelliJ's
  * `DocumentationBrowser` with its `DocumentationBrowserHistory`. [index] is the shown one of
- * [pages]; -1 while the first page is still loading.
+ * [pages]; -1 while the first page is still loading. [isHover]: of the symbol under the mouse
+ * pointer, in the editor's hover popup. [isSizing]: the slider of Adjust Font Size… is open, with
+ * its middle at [sizingAt] on the screen, px (null: in the middle of the page).
  */
 data class QuickDocumentation(
   val path: String,
   val pages: List<DocumentationPage> = emptyList(),
   val index: Int = -1,
+  val isHover: Boolean = false,
+  val isSizing: Boolean = false,
+  val sizingAt: Pair<Float, Float>? = null,
 ) {
   val page: DocumentationPage?
     get() = pages.getOrNull(index)

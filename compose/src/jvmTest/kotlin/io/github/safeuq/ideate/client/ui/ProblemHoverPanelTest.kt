@@ -31,7 +31,7 @@ class ProblemHoverPanelTest {
         300,
         {
           Box(Modifier.testTag("problems")) {
-            ProblemHoverPanel(texts.map(::AnnotatedString), null, {}, {}, {})
+            ProblemHoverPanel(texts.map(::AnnotatedString), null, {}, {})
           }
         },
       ) {

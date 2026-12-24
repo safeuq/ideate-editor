@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -125,6 +126,9 @@ fun Menu(
   fun open(key: RowKey?) {
     if (cascade) child = key else key?.let { pathKeys = pathKeys.take(path.size) + it }
   }
+  // Where the last press was, on the screen; null after a key.
+  val pressedAt = remember { arrayOfNulls<Offset>(1) }
+  val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
   fun choose(key: RowKey?, entry: MenuEntry) {
     selected = key
     when (entry) {
@@ -132,7 +136,8 @@ fun Menu(
       is MenuHeading -> {}
       is MenuItem -> {
         if (!entry.keepOpen) close()
-        entry.onClick()
+        val runAt = entry.onClickAt
+        if (runAt == null) entry.onClick() else runAt(pressedAt[0])
       }
       is SubMenu -> {
         val run = entry.onClick
@@ -204,6 +209,7 @@ fun Menu(
   Column(
     Modifier.onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        pressedAt[0] = null
         val rows = shown ?: return@onPreviewKeyEvent false
         val index = rowToChoose(rows, selected)
         when (event.key) {
@@ -237,6 +243,16 @@ fun Menu(
               else -> false
             }
           else -> false
+        }
+      }
+      .onGloballyPositioned { place[0] = it }
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type == PointerEventType.Press)
+              pressedAt[0] = place[0]?.localToScreen(event.changes.first().position)
+          }
         }
       }
       .focusRequester(focus)

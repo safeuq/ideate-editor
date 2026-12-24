@@ -211,12 +211,74 @@ class QuickDocumentationTest {
     val choices = MemoryText()
     val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
     val slot = OpenEditors(MemoryText(), workspace, choices).slot("link")
+    val chosen = DocumentationOptions(onHover = false, fontSize = DocumentationFontSize.LARGE)
+    slot.saveDocumentationOptions(chosen)
+    assertEquals(chosen, slot.documentationOptions())
     slot.saveDocumentationOptions(DocumentationOptions(popupFirst = false))
     val session = session(slot = slot)
     assertNull(session.shown())
     assertEquals("first", session.inWindow()?.page?.html)
     session.setDocumentationOptions(DocumentationOptions())
     assertEquals(DocumentationOptions(), slot.documentationOptions())
+  }
+
+  private fun ClientSession.hover(offset: Int?) {
+    hoverDocumentation(PATH, offset)
+    fakeBackend.settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
+   * The mouse on a symbol asks for its page. Nothing shows where there is none, nor with Show on
+   * Mouse Move off, nor over F1's popup. The page can move into the tool window.
+   */
+  @Test
+  fun theMouseShowsThePageOfItsSymbol() {
+    val session = session()
+    session.hover(3)
+    assertEquals("first", session.shown()?.page?.html)
+    session.closeQuickDocumentation()
+    session.hover(3)
+    assertEquals("page at 3", session.shown()?.page?.html)
+    assertEquals(true, session.shown()?.isHover)
+    session.hover(NO_SYMBOL)
+    assertNull(session.shown())
+    session.hover(3)
+    session.hover(null)
+    assertNull(session.shown())
+
+    session.setDocumentationOptions(DocumentationOptions(onHover = false))
+    session.hover(3)
+    assertNull(session.shown())
+    assertEquals(listOf(8, 3, NO_SYMBOL, 3), offsets)
+
+    session.setDocumentationOptions(DocumentationOptions())
+    session.hover(3)
+    session.moveDocumentationToWindow()
+    fakeBackend.settle()
+    assertNull(session.shown())
+    assertEquals(false, session.inWindow()?.isHover)
+    assertEquals("page at 3", session.inWindow()?.page?.html)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
+   * The tool window on screen takes the page of the symbol under the mouse, in place of a popup.
+   */
+  @Test
+  fun theToolWindowFollowsTheMouse() {
+    val session = session()
+    session.moveDocumentationToWindow()
+    session.windowIsShown()
+    session.hover(3)
+    assertNull(session.shown())
+    assertEquals("page at 3", session.inWindow()?.page?.html)
+    session.setDocumentationOptions(DocumentationOptions(autoUpdate = false))
+    session.hover(4)
+    assertEquals("page at 4", session.shown()?.page?.html)
+    assertEquals("page at 3", session.inWindow()?.page?.html)
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/677 */

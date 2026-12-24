@@ -7,23 +7,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.DocumentationFontSize
 import io.github.safeuq.ideate.client.session.DocumentationOptions
 import io.github.safeuq.ideate.client.session.DocumentationPage
 import io.github.safeuq.ideate.client.session.QuickDocumentation
@@ -125,6 +133,71 @@ class QuickDocumentationPopupTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/714
    *
+   * The popup is wide enough for the signature with its icons, and as narrow as before when the
+   * font gets small again.
+   */
+  @Test
+  fun thePopupFitsItsPageAtEveryFontSize() = runComposeUiTest {
+    show()
+    val code = "@Contract(mutates = \"this,io\", pure = false, value = 1)"
+    val icon = """<icon src="AllIcons.Ide.External_link_arrow">"""
+    fun signature() = onNodeWithText(code, substring = true).getUnclippedBoundsInRoot()
+    open("<div class='definition'><pre>$code</pre></div>")
+    val withoutIcons = signature()
+    shown = QuickDocumentation("/A.java")
+    open("<div class='definition'><pre>$code$icon$icon</pre></div>")
+    val small = signature()
+    assertEquals(withoutIcons.height, small.height)
+    options = options.copy(fontSize = DocumentationFontSize.LARGE)
+    waitForIdle()
+    assertEquals(small.height.value * 16 / 13, signature().height.value, 1.5f)
+    options = options.copy(fontSize = DocumentationFontSize.SMALL)
+    waitForIdle()
+    assertEquals(small.width, signature().width)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
+   * Adjust Font Size… opens a slider with IntelliJ's seven sizes. The page's texts change with it,
+   * the line with the location doesn't.
+   */
+  @Test
+  fun theSliderChangesThePagesFontSize() = runComposeUiTest {
+    show()
+    open("<p>first</p>")
+    fun height(text: String) = onNodeWithText(text).getUnclippedBoundsInRoot().height.value
+    val page = height("first")
+    val location = height("alpha")
+    onNodeWithContentDescription(IdeateBundle.message("documentation.more")).performClick()
+    val row = onNodeWithText(IdeateBundle.message("documentation.font.size"))
+    val clicked = row.getUnclippedBoundsInRoot()
+    row.performClick()
+    waitForIdle()
+    // Its middle is where the row was clicked.
+    val panel = onNodeWithText(IdeateBundle.message("documentation.font.size.label"))
+    val top = panel.getUnclippedBoundsInRoot()
+    assertEquals(
+      ((clicked.top + clicked.bottom) / 2).value,
+      ((top.top + top.bottom) / 2).value,
+      2f,
+    )
+    val slider = onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(2f, 0f..6f, 5)))
+    slider.performKeyInput { pressKey(Key.DirectionRight) }
+    waitForIdle()
+    assertEquals(DocumentationFontSize.MEDIUM, options.fontSize)
+    onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(3f, 0f..6f, 5))).performTouchInput {
+      click(Offset(right - 5, centerY))
+    }
+    waitForIdle()
+    assertEquals(DocumentationFontSize.XX_LARGE, options.fontSize)
+    assertEquals(page * 24 / 13, height("first"), 1f)
+    assertEquals(location, height("alpha"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/714
+   *
    * The tool window asks for the page 300 ms after the caret moved, once for several moves, and not
    * when it opens. The location is at its lower edge.
    */
@@ -143,6 +216,8 @@ class QuickDocumentationPopupTest {
           onCaretMoved = { asked++ },
           { shown = it(shown) },
           links::add,
+          options,
+          { options = it },
         )
       }
     }

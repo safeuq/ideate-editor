@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -74,13 +77,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.DocumentationFontSize
 import io.github.safeuq.ideate.client.session.DocumentationOptions
 import io.github.safeuq.ideate.client.session.DocumentationPage
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -88,6 +97,8 @@ import io.github.safeuq.ideate.client.session.QuickDocumentation
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Menu
+import io.github.safeuq.ideate.client.ui.component.Slider
+import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
@@ -96,6 +107,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -133,28 +145,96 @@ internal fun QuickDocumentationPopup(
 ) {
   val focus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+  PopupPage(
+    documentation,
+    scheme,
+    change,
+    openLink,
+    options,
+    setOptions,
+    openWindow,
+    Modifier.popupContainer(DocumentationLook.radius),
+    Islands.popupBackground,
+    focus,
+  )
+}
+
+/**
+ * The page of the symbol under the mouse, in the editor's hover popup; it doesn't take the focus.
+ * [isJoint]: below the problems at the same place (`DocumentationPopupUI.jointHover`).
+ */
+@Composable
+internal fun HoverDocumentation(
+  documentation: QuickDocumentation,
+  isJoint: Boolean,
+  scheme: EditorScheme?,
+  change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  openLink: (String) -> Unit,
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
+  openWindow: () -> Unit,
+) {
+  val background =
+    if (isJoint) Islands.color("ToolTip.Actions.background") { Islands.tooltipBackground }
+    else Islands.popupBackground
+  val line = Islands.color("Tooltip.separatorColor")
+  PopupPage(
+    documentation,
+    scheme,
+    change,
+    openLink,
+    options,
+    setOptions,
+    openWindow,
+    if (!isJoint) Modifier.popupContainer(DocumentationLook.radius)
+    else
+      Modifier.fillMaxWidth().background(background).drawBehind {
+        drawRect(line, size = size.copy(height = 1.dp.toPx()))
+      },
+    background,
+  )
+}
+
+@Composable
+private fun PopupPage(
+  documentation: QuickDocumentation,
+  scheme: EditorScheme?,
+  change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  openLink: (String) -> Unit,
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
+  openWindow: () -> Unit,
+  modifier: Modifier,
+  background: Color,
+  focus: FocusRequester = remember { FocusRequester() },
+) {
   DocumentationPane(
     documentation,
     change,
+    options,
+    setOptions,
     onSameKey = openWindow,
-    Modifier.popupContainer(DocumentationLook.radius),
+    modifier,
     focus,
   ) { scroll ->
     val page = documentation.page
     val blocks = pageBlocks(page)
-    val look = documentationText(scheme, openLink)
-    // A link's page may make the popup wider, never narrower (`DocumentationPopupUI.updatePopup`).
-    val widest = remember {
-      object {
-        var width = 0.dp
+    val look = documentationText(scheme, openLink, background)
+    // A link's page may make the popup wider, never narrower; another font size may
+    // (`resizePopup` in popup.kt).
+    val widest =
+      remember(options.fontSize) {
+        object {
+          var width = 0.dp
+        }
       }
-    }
-    val width = maxOf(widest.width, pageWidth(blocks, look))
+    val width = maxOf(widest.width, pageWidth(blocks, look, options.fontSize))
     if (page != null) widest.width = width
     PageView(
       page,
       blocks,
       look,
+      options.fontSize,
       Modifier.heightIn(max = DocumentationLook.maximumHeight).width(width).verticalScroll(scroll),
     )
     MoreButton(
@@ -163,6 +243,7 @@ internal fun QuickDocumentationPopup(
       options,
       setOptions,
       openWindow,
+      background,
       Modifier.align(Alignment.BottomEnd),
     )
   }
@@ -182,6 +263,8 @@ internal fun DocumentationToolWindow(
   onCaretMoved: () -> Unit,
   change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
   openLink: (String) -> Unit,
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
 ) {
   val follow by rememberUpdatedState(onCaretMoved)
   var followed by remember { mutableStateOf(caret) }
@@ -192,13 +275,21 @@ internal fun DocumentationToolWindow(
     follow()
   }
   if (documentation == null) return
-  DocumentationPane(documentation, change, onSameKey = {}, Modifier.fillMaxSize()) { scroll ->
+  DocumentationPane(
+    documentation,
+    change,
+    options,
+    setOptions,
+    onSameKey = {},
+    Modifier.fillMaxSize(),
+  ) { scroll ->
     val background = Islands.color("ToolWindow.background")
     BoxWithConstraints(Modifier.background(background)) {
       PageView(
         documentation.page,
         pageBlocks(documentation.page),
         documentationText(scheme, openLink, background),
+        options.fontSize,
         // The location is at the window's lower edge also under a short page.
         Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight),
       )
@@ -221,16 +312,19 @@ internal fun documentationTab(close: () -> Unit) =
 internal fun documentationGearMenu(
   options: DocumentationOptions,
   setOptions: (DocumentationOptions) -> Unit,
+  adjustFontSize: (Offset?) -> Unit,
   close: () -> Unit,
 ): List<MenuEntry> =
   listOf(
     popupFirstItem(options, setOptions),
+    onHoverItem(options, setOptions),
     MenuItem(
       IdeateBundle.message("action.Documentation.ToggleAutoUpdate.text"),
       checked = options.autoUpdate,
     ) {
       setOptions(options.copy(autoUpdate = !options.autoUpdate))
     },
+    MenuItem(IdeateBundle.message("documentation.font.size"), onClickAt = adjustFontSize),
     MenuSeparator,
     MenuItem(IdeateBundle.message("documentation.close.all"), onClick = close),
   )
@@ -244,6 +338,15 @@ private fun popupFirstItem(
     checked = options.popupFirst,
   ) {
     setOptions(options.copy(popupFirst = !options.popupFirst))
+  }
+
+/** `ToggleShowDocsOnHoverAction`. */
+private fun onHoverItem(
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
+) =
+  MenuItem(IdeateBundle.message("documentation.on.mouse.move"), checked = options.onHover) {
+    setOptions(options.copy(onHover = !options.onHover))
   }
 
 /** `navigationActions()`: Back and Forward, in the popup's menu and the window's header. */
@@ -270,11 +373,13 @@ internal fun historyItems(
     },
   )
 
-/** The keys and the scroll place of each page, for the popup and the tool window. */
+/** The keys, the scroll place of each page and the font size's slider, for popups and window. */
 @Composable
 private fun DocumentationPane(
   documentation: QuickDocumentation,
   change: ((QuickDocumentation) -> QuickDocumentation) -> Unit,
+  options: DocumentationOptions,
+  setOptions: (DocumentationOptions) -> Unit,
   onSameKey: () -> Unit,
   modifier: Modifier,
   focus: FocusRequester = remember { FocusRequester() },
@@ -286,8 +391,10 @@ private fun DocumentationPane(
   scrolls.keys.retainAll(documentation.pages.toSet<DocumentationPage?>() + null)
   val scroll = scrolls.getOrPut(documentation.page) { ScrollState(0) }
   val line = with(LocalDensity.current) { TEXT_LINE.sp.toPx() }
+  val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
   Box(
     modifier
+      .onGloballyPositioned { place[0] = it }
       .onPreviewKeyEvent { event ->
         event.type == KeyEventType.KeyDown &&
           onKey(event, change, onSameKey) { scope.launch { scroll.scrollBy(it(scroll, line)) } }
@@ -296,6 +403,69 @@ private fun DocumentationPane(
       .focusable(),
   ) {
     content(scroll)
+    if (documentation.isSizing)
+      AppPopup(
+        sliderPosition(documentation.sizingAt, place[0]),
+        onDismissRequest = { change { it.copy(isSizing = false) } },
+      ) {
+        FontSizePanel(options.fontSize) { setOptions(options.copy(fontSize = it)) }
+      }
+  }
+}
+
+internal fun QuickDocumentation.withSlider(at: Offset?) =
+  copy(isSizing = true, sizingAt = at?.let { it.x to it.y })
+
+/**
+ * With its middle at [at] on the screen, inside the window; without a place, in [pane]'s middle.
+ */
+private fun sliderPosition(
+  at: Pair<Float, Float>?,
+  pane: LayoutCoordinates?,
+): PopupPositionProvider {
+  if (at == null || pane == null) return CenteredInWindow
+  val inPane = pane.screenToLocal(Offset(at.first, at.second))
+  if (!inPane.isValid()) return CenteredInWindow
+  return object : PopupPositionProvider {
+    override fun calculatePosition(
+      anchorBounds: IntRect,
+      windowSize: IntSize,
+      layoutDirection: LayoutDirection,
+      popupContentSize: IntSize,
+    ) =
+      windowSize.keep(
+        anchorBounds.left + inPane.x.roundToInt() - popupContentSize.width / 2,
+        anchorBounds.top + inPane.y.roundToInt() - popupContentSize.height / 2,
+        popupContentSize,
+      )
+  }
+}
+
+/** `showFontSizePopup`: the slider of Adjust Font Size…, 270 × 33. */
+@Composable
+private fun FontSizePanel(
+  size: DocumentationFontSize,
+  setSize: (DocumentationFontSize) -> Unit,
+) {
+  val focus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+  Row(
+    Modifier.background(Islands.color("Panel.background"))
+      .border(1.dp, Islands.popupBorder)
+      .padding(horizontal = 4.dp, vertical = 1.dp),
+    Arrangement.spacedBy(3.dp),
+    Alignment.CenterVertically,
+  ) {
+    BasicText(
+      IdeateBundle.message("documentation.font.size.label"),
+      style = LocalClientFonts.current.label(),
+    )
+    Slider(
+      size.ordinal,
+      DocumentationFontSize.entries.lastIndex,
+      { setSize(DocumentationFontSize.entries[it]) },
+      Modifier.focusRequester(focus),
+    )
   }
 }
 
@@ -343,14 +513,25 @@ private fun PageView(
   page: DocumentationPage?,
   blocks: List<DocBlock>,
   look: DocumentationText,
+  fontSize: DocumentationFontSize,
   modifier: Modifier,
 ) {
   Column(modifier, Arrangement.SpaceBetween) {
-    SelectionContainer {
-      Column(Modifier.fillMaxWidth().padding(top = 10.dp)) { Blocks(blocks, look) }
+    CompositionLocalProvider(LocalDensity provides pageDensity(fontSize)) {
+      SelectionContainer {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp)) { Blocks(blocks, look) }
+      }
     }
     if (page?.locationText != null) Location(page) else Box(Modifier.height(10.dp))
   }
+}
+
+/** Larger or smaller texts with the same spaces around them. */
+@Composable
+private fun pageDensity(fontSize: DocumentationFontSize): Density {
+  val density = LocalDensity.current
+  if (fontSize.scale == 1f) return density
+  return Density(density.density, density.fontScale * fontSize.scale)
 }
 
 /** [html] of a debugged program in the page's look: nothing is loaded or run (D73). */
@@ -368,17 +549,34 @@ private fun message(text: String) = listOf(DocBlock.Text(listOf(DocRun(text)), T
 
 /** `getPackedSize`: wide enough for the signature and the code blocks, 900 at most. */
 @Composable
-private fun pageWidth(blocks: List<DocBlock>, look: DocumentationText): Dp {
+private fun pageWidth(
+  blocks: List<DocBlock>,
+  look: DocumentationText,
+  fontSize: DocumentationFontSize,
+): Dp {
   val measurer = rememberTextMeasurer()
-  val density = LocalDensity.current
+  val density = pageDensity(fontSize)
   return remember(blocks, look, density) {
     val signature =
       blocks
         .filterIsInstance<DocBlock.Text>()
         .filter { it.kind == TextKind.DEFINITION }
         .maxOfOrNull { block ->
-          val text = block.runs.joinToString("") { it.text }
-          measurer.measure(text, look.style(block.kind), softWrap = false).size.width
+          val text = annotated(block, look, hasBoxes = false)
+          val icons =
+            text.getStringAnnotations(ICON, 0, text.length).map {
+              AnnotatedString.Range(iconSize, it.start, it.end)
+            }
+          measurer
+            .measure(
+              text,
+              look.style(block.kind),
+              softWrap = false,
+              placeholders = icons,
+              density = density,
+            )
+            .size
+            .width
         } ?: 0
     val wanted = with(density) { signature.toDp() } + DocumentationLook.side * 2
     maxOf(DocumentationLook.contentWidth(blocks.textLength()), wanted)
@@ -406,7 +604,7 @@ private fun Location(page: DocumentationPage) {
   }
 }
 
-/** `MoreActionGroup` in the corner, with the rows that Ideate has (docs/deviations.md, D69). */
+/** `MoreActionGroup` in the corner. */
 @Composable
 private fun MoreButton(
   documentation: QuickDocumentation,
@@ -414,13 +612,14 @@ private fun MoreButton(
   options: DocumentationOptions,
   setOptions: (DocumentationOptions) -> Unit,
   openWindow: () -> Unit,
+  background: Color,
   modifier: Modifier,
 ) {
   var isMenuOpen by remember { mutableStateOf(false) }
   Box(
     modifier
       .padding(end = 2.dp, bottom = 2.dp)
-      .background(Islands.popupBackground)
+      .background(background)
       .padding(start = 2.dp, top = 2.dp, end = 6.dp, bottom = 11.dp)
       .focusProperties { canFocus = false },
   ) {
@@ -441,6 +640,11 @@ private fun MoreButton(
                 onClick = openWindow,
               ),
               popupFirstItem(options, setOptions),
+              onHoverItem(options, setOptions),
+              MenuItem(
+                IdeateBundle.message("documentation.font.size"),
+                onClickAt = { at -> change { it.withSlider(at) } },
+              ),
               MenuSeparator,
             ) + historyItems(documentation, change)
           },
@@ -686,6 +890,8 @@ internal fun TableView(
   }
 }
 
+private val iconSize = Placeholder(16.sp, 16.sp, PlaceholderVerticalAlign.Center)
+
 private val codeShape = RoundedCornerShape(5.dp)
 
 @Composable
@@ -700,7 +906,7 @@ internal fun TextView(block: DocBlock.Text, look: DocumentationText, modifier: M
     remember(text) {
       text.getStringAnnotations(ICON, 0, text.length).associate { icon ->
         icon.item to
-          InlineTextContent(Placeholder(16.sp, 16.sp, PlaceholderVerticalAlign.Center)) {
+          InlineTextContent(iconSize) {
             icons.painter(icon.item)?.let { Image(it, null, Modifier.fillMaxSize()) }
           }
       }

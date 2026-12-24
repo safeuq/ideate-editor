@@ -4097,7 +4097,10 @@ class ClientSession(
    * [SessionState]. Moving it to the window hands this over, as
    * `DocumentationToolWindowManager.showInToolWindow(ui)` does.
    */
-  private class DocumentationBrowser(val lifetime: LifetimeDefinition) {
+  private class DocumentationBrowser(
+    val lifetime: LifetimeDefinition,
+    val isHover: Boolean = false,
+  ) {
     var session: QuickDocSession? = null
   }
 
@@ -4144,7 +4147,7 @@ class ClientSession(
       if (browser.lifetime.isAlive) changeDocumentation(browser) { it ?: QuickDocumentation(path) }
     }
     markupTimer.schedule({ onRd(showLoading) }, DOCUMENTATION_WAIT_MS, TimeUnit.MILLISECONDS)
-    loadDocumentation(browser) { page ->
+    loadDocumentation(browser, path, offset = null) { page ->
       // Without a symbol there's no session: "No documentation found.", an empty page.
       changeDocumentation(browser) {
         QuickDocumentation(path).opened(page ?: DocumentationPage(""))
@@ -4152,15 +4155,46 @@ class ClientSession(
     }
   }
 
-  /** The symbol at the caret, as JetBrains Client's `AsyncTarget` asks for it; null without one. */
+  /**
+   * The mouse rests on the symbol at [offset] of [path]: its page for the hover popup, or in the
+   * tool window on screen that follows the source, as `calcTargetDocumentationInfo`. Nothing shows
+   * without a page. Null: the hover popup is closed.
+   */
+  fun hoverDocumentation(path: String, offset: Int?) = onRd {
+    // Not over F1's popup (`isAnotherPopupFocused`).
+    if (documentationPopup?.isHover == false) return@onRd
+    endDocumentationPopup()
+    val options = mutableState.value.documentationOptions
+    if (offset == null || !options.onHover) return@onRd
+    if (documentationWindowShown && documentationWindow != null && options.autoUpdate) {
+      loadDocumentationWindow(isAsked = false, path, offset)
+      return@onRd
+    }
+    val browser = DocumentationBrowser(lifetime.createNested(), isHover = true)
+    documentationPopup = browser
+    loadDocumentation(browser, path, offset) { page ->
+      if (!page?.html.isNullOrEmpty())
+        changeDocumentation(browser) { QuickDocumentation(path, isHover = true).opened(page!!) }
+    }
+  }
+
+  /**
+   * The symbol at [offset] of [path], or at the caret, as JetBrains Client's `AsyncTarget` asks for
+   * it; null without one.
+   */
   private fun loadDocumentation(
     browser: DocumentationBrowser,
+    path: String,
+    offset: Int?,
     answered: (DocumentationPage?) -> Unit,
   ) {
-    val editor = selectedEditSession() ?: return
+    val editor = (if (offset == null) selectedEditSession() else sessionOf(path)) ?: return
     val model = solution?.quickDocHostModel ?: return
     model.startQuickDocSession
-      .start(browser.lifetime, SessionRequest(editor.editorId, editor.caret, false, "", ""))
+      .start(
+        browser.lifetime,
+        SessionRequest(editor.editorId, offset ?: editor.caret, false, "", ""),
+      )
       .result
       .advise(browser.lifetime) { result ->
         browser.session = runCatching { result.unwrap() }.getOrNull()
@@ -4183,14 +4217,19 @@ class ClientSession(
   /**
    * Puts the page of the symbol at the caret into the tool window. [isAsked]: by F1, which opens
    * the window and also says that there is no page; else the window follows the caret
-   * (`DocumentationToolWindowUpdater`) and keeps its page where there is no symbol, or the same.
+   * (`DocumentationToolWindowUpdater`), or the mouse at [offset] of [file], and keeps its page
+   * where there is no symbol, or the same.
    */
-  private fun loadDocumentationWindow(isAsked: Boolean) {
-    val path = mutableState.value.selectedEditor ?: return
+  private fun loadDocumentationWindow(
+    isAsked: Boolean,
+    file: String? = null,
+    offset: Int? = null,
+  ) {
+    val path = file ?: mutableState.value.selectedEditor ?: return
     documentationNext?.lifetime?.terminate()
     val browser = DocumentationBrowser(lifetime.createNested())
     documentationNext = browser
-    loadDocumentation(browser) { page ->
+    loadDocumentation(browser, path, offset) { page ->
       documentationNext = null
       val shown = mutableState.value.documentationWindow?.page
       if (!isAsked && (page == null || page.html == shown?.html)) browser.lifetime.terminate()
@@ -4235,7 +4274,7 @@ class ClientSession(
     documentationNext = null
     documentationPopup = null
     mutableState.update { it.copy(quickDocumentation = null) }
-    setDocumentationWindow(browser, documentation, show = true)
+    setDocumentationWindow(browser, documentation.copy(isHover = false), show = true)
   }
 
   /** Close Tab: without its page the window goes away. */
@@ -4294,7 +4333,9 @@ class ClientSession(
       it.copy(documentationWindow = it.documentationWindow?.let(change))
     }
 
-  fun closeQuickDocumentation() = onRd {
+  fun closeQuickDocumentation() = onRd { endDocumentationPopup() }
+
+  private fun endDocumentationPopup() {
     documentationPopup?.lifetime?.terminate()
     documentationPopup = null
     mutableState.update { it.copy(quickDocumentation = null) }

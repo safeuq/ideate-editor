@@ -67,6 +67,11 @@ data class MenuItem(
    * element's icon, its name. Example: the Java icon of a type filter row.
    */
   val labelIconPath: String? = null,
+  /**
+   * Runs instead of [onClick] in a [Menu], for a popup that opens at the mouse: gets the place of
+   * the press on the screen, or null when a key chose the row.
+   */
+  val onClickAt: ((Offset?) -> Unit)? = null,
   val onClick: () -> Unit = {},
 ) : MenuEntry
 
