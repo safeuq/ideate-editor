@@ -1455,16 +1455,28 @@ class ClientSession(
   }
 
   /** `XDebuggerRunToCursorActionHandler`: Run to Cursor in the selected editor. */
-  private fun runToCursor(id: String, ignoreBreakpoints: Boolean) = onRd {
+  private fun runToCursor(id: String, ignoreBreakpoints: Boolean) =
+    runTo(id, ignoreBreakpoints, line = null)
+
+  /** The button at [line] of the selected editor, `XDebuggerUtilImpl.getCaretPosition`. */
+  fun debugRunTo(id: String, line: Int) = runTo(id, ignoreBreakpoints = false, line)
+
+  /** To [line], or to the caret without one. */
+  private fun runTo(id: String, ignoreBreakpoints: Boolean, line: Int?) = onRd {
     val current = mutableState.value
     val file = current.editors.firstOrNull { it.path == current.selectedEditor }
     // The caret of a field or a console is in no file of the program.
-    if (file == null || focusedEmbedded != null) return@onRd
+    if (file == null || line == null && focusedEmbedded != null) return@onRd
     val fileId =
       compositeIds[file.path]?.fileId as? RdFileIdNew
         ?: return@onRd log("No file id of the selected editor; no Run to Cursor")
-    val line = file.text.substring(0, file.caret).count { it == '\n' }
-    val position = DebugPosition(virtualFileIdJson(fileId), line, file.caret)
+    val position =
+      if (line != null)
+        DebugPosition.ofLine(virtualFileIdJson(fileId), file.text, line) ?: return@onRd
+      else {
+        val caretLine = file.text.substring(0, file.caret).count { it == '\n' }
+        DebugPosition(virtualFileIdJson(fileId), caretLine, file.caret)
+      }
     debugSessions?.runToPosition(id, position, ignoreBreakpoints)
   }
 
@@ -5260,6 +5272,15 @@ class ClientSession(
     if (kernel == null || fileId == null) return@onRd answer(LineBreakpointTypes(false, false))
     kernel.breakpointsInfo(virtualFileIdJson(fileId), line, line) { info ->
       answer(Breakpoints.lineTypes(info, interLineTypes))
+    }
+  }
+
+  /** Whether the paused program can run to [line] of the selected editor. */
+  fun canRunTo(line: Int, answer: (Boolean) -> Unit) = onRd {
+    val fileId = mutableState.value.selectedEditor?.let { compositeIds[it]?.fileId as? RdFileIdNew }
+    if (fileId == null) return@onRd answer(false)
+    findKernel?.breakpointsInfo(virtualFileIdJson(fileId), line, line) { info ->
+      answer(Breakpoints.canRunTo(info, mutableState.value.breakpointTypes))
     }
   }
 

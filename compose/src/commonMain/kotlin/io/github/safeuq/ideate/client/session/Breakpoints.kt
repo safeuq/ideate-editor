@@ -344,6 +344,18 @@ object Breakpoints {
   const val HOVER_ICON = "$ICONS/breakpoint.svg"
 
   /**
+   * `DefaultRunToCursorService.canRunToCursor`: whether a `getBreakpointsInfo` answer for one line
+   * has a type of [types] with the icon of a plain line breakpoint. A line that only takes e.g. a
+   * method breakpoint has none.
+   */
+  fun canRunTo(info: JsonElement?, types: List<BreakpointType>): Boolean {
+    val lineTypes = types.filter { it.enabledIcon == HOVER_ICON }.map { it.id }.toSet()
+    val available =
+      ((info as? JsonArray)?.firstOrNull() as? JsonObject)?.get("availableTypes") as? JsonArray
+    return available.orEmpty().any { it.toString() in lineTypes }
+  }
+
+  /**
    * Whether a `getBreakpointsInfo` answer for one line has a breakpoint type, as
    * XDebuggerLineChangeHandler.getBreakpointTypeSuggestion's `types.firstOrNull()`.
    */

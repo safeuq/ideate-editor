@@ -54,6 +54,9 @@ class InlineValueLinks(
   /** The line with the field for an inline watch's expression. */
   var fieldLine by mutableStateOf<Int?>(null)
 
+  /** The button that runs the program to the line under the mouse; here for the same reason. */
+  internal val runToCursor = RunToCursorButton()
+
   /** Null where nothing can be dragged to the watches; here for the same reason as [quick]. */
   internal var watchDrag: WatchDrag? = null
 
@@ -178,6 +181,7 @@ internal fun rememberInlineValueLinks(
   /** Null without a paused program, whose [frame] it is. */
   askQuick: AskQuickValue? = null,
   frame: Any? = null,
+  runToCursor: RunToCursorActions? = null,
   quickPopup:
     @Composable
     (value: QuickValue, position: PopupPositionProvider, close: () -> Unit) -> Unit =
@@ -207,6 +211,9 @@ internal fun rememberInlineValueLinks(
   links.fieldLine = fieldLine
   links.quick.ask = askQuick
   links.quick.frame = frame
+  LaunchedEffect(links, frame, runToCursor?.executionLine, runToCursor == null) {
+    links.runToCursor.update(runToCursor)
+  }
   return links
 }
 

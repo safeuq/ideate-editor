@@ -3443,6 +3443,7 @@ fun EditorView(
               )
               .focusable()
               .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) inlineValues.runToCursor.hide()
                 if (focus.focusInChild) return@onPreviewKeyEvent false
                 // Letting go of ⌘ (Ctrl) drops the underline, as in IntelliJ.
                 if (event.type == KeyEventType.KeyUp && !showsLink(modifiersOf(event))) {
@@ -3486,6 +3487,15 @@ fun EditorView(
                     inlineValues.hover(event, listState, scroll, metrics) {
                       if (it.x >= metrics.gutterWidth && overText(it)) offsetAt(it) else null
                     }
+                    if (kind == EditorKind.MAIN_EDITOR)
+                      inlineValues.runToCursor.hover(
+                        event,
+                        listState,
+                        metrics.gutterWidth,
+                        metrics.charWidth,
+                      ) {
+                        latest.runToCursorPlace(it, metrics, density.density, ::columnsOf)
+                      }
                     hover.hoveredChange =
                       if (event.type == PointerEventType.Exit) null
                       else changeAt(change.position)?.marker?.id
@@ -4590,7 +4600,11 @@ fun EditorView(
             text.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) text.length else it }
           val border = with(density) { 6.dp.toPx() }
           val icon = with(density) { 16.dp.toPx() }
-          val roomLeft = indent * metrics.charWidth - scroll.x > icon + 2 * border
+          // On another line while a program is paused, whose button for Run to Cursor is there.
+          val shift =
+            if (inlineValues.runToCursor.actions == null) 0f
+            else with(density) { RunToCursorButton.BULB_SHIFT.dp.toPx() }
+          val roomLeft = shift == 0f && indent * metrics.charWidth - scroll.x > icon + 2 * border
           // A logpoint's box (a block inlay) sits in the item above the line's text.
           val inlay = (rowGaps[caretRow] ?: 0).toFloat()
           val y = bulbTop(item.offset + inlay, metrics.lineHeight, roomLeft, icon, border, inlay)
@@ -4601,7 +4615,7 @@ fun EditorView(
               contentDescription = IdeateBundle.message("editor.menu.show.context.actions"),
               modifier =
                 Modifier.offset {
-                    IntOffset((metrics.gutterWidth + border).roundToInt(), y.roundToInt())
+                    IntOffset((metrics.gutterWidth + border + shift).roundToInt(), y.roundToInt())
                   }
                   .size(16.dp)
                   // The keys stay with the editor.
@@ -4609,6 +4623,14 @@ fun EditorView(
                   .clickable { actions.runAction("ShowIntentionActions") { true } },
             )
           }
+        }
+        inlineValues.runToCursor.Button(metrics.gutterWidth, scheme) { row ->
+          listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == row }
+            ?.let {
+              val size = with(density) { RunToCursorButton.SIZE.dp.toPx() }
+              it.offset + (rowGaps[row] ?: 0) + (metrics.lineHeight - size) / 2
+            }
         }
         // The usages popup opens under the caret line, at the caret, or where a click asked for it
         // (`FrontendShowUsagesManager.getPopupLocation`).

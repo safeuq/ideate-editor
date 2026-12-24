@@ -56,7 +56,16 @@ data class DebugPosition(
   val line: Int,
   /** The caret's place in the file, or -1. */
   val offset: Int,
-)
+) {
+  companion object {
+    /**
+     * The start of [line] of [text], `XSourcePositionImpl.create`: the backend finds the class of
+     * the line by the offset. Null when the text has no such line any more.
+     */
+    fun ofLine(fileId: JsonElement, text: String, line: Int): DebugPosition? =
+      TextAnnotations.lineStarts(text).getOrNull(line)?.let { DebugPosition(fileId, line, it) }
+  }
+}
 
 /** A thread of a paused program, `XExecutionStackDto`. */
 data class DebugThread(val id: JsonElement, val name: String, val iconPath: String?)

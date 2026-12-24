@@ -3205,6 +3205,15 @@ private fun inlineValues(
             session.quickValue(tab.id, path, offset, sideEffects, onAnswer)
           },
       frame = tab?.pause?.frame,
+      runToCursor =
+        if (tab?.paused != true) null
+        else
+          RunToCursorActions(
+            state.executionPoint?.takeIf { it.path == path }?.line,
+            session::canRunTo,
+            runTo = { line -> session.debugRunTo(tab.id, line) },
+            resume = { session.debugResume(tab.id) },
+          ),
       quickPopup = { value, position, close ->
         if (tab != null) ValuePopup(tab, value.tree, state, session, position, close)
       },

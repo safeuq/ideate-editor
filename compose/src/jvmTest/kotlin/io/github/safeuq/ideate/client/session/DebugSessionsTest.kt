@@ -448,6 +448,18 @@ class DebugSessionsTest {
     assertEquals(sourcePositionJson(place), ranTo)
   }
 
+  /**
+   * With the offset -1 the program ran to its end instead of to the line.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/756
+   */
+  @Test
+  fun theButtonAtALineTellsTheLinesStart() {
+    val file = JsonPrimitive("file")
+    assertEquals(DebugPosition(file, 1, 4), DebugPosition.ofLine(file, "one\n  two\n", 1))
+    assertNull(DebugPosition.ofLine(file, "one", 1))
+  }
+
   /** Bug: https://github.com/safeuq/ideate-editor/issues/678 (`stepOver(ignoreBreakpoints)`) */
   @Test
   fun forceStepOverPassesOverBreakpoints() {

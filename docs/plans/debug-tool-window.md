@@ -917,3 +917,23 @@ once, so the new session never got a text or versions, and each update sent with
 
 A second editor joins the file's edit session now (issue 737, `EditSession.addEditor`). `ClientSession.openFile` still asks only
 once for a file that is on its way. The traces are in [editor-splits.md](editor-splits.md), section 4.
+
+## Addendum 2026-12-25 00:00 IST: the button at the line under the mouse (`#756`)
+
+- **What IntelliJ does** (`RunToCursorService`, `XDebuggerInlayUtil`'s hover): while the program is paused, the line under
+  the mouse has a button, Run to Cursor, or Resume at the line the program stands at. It shows with the mouse in the
+  gutter or left of the text, only at lines that can hold a line breakpoint.
+- **Where:** an indented line has it inside the text's left edge, at the first column. A line without room there, e.g. a
+  last `}`, has it in the gutter, unless a fold arrow or an icon is there. An empty line has none.
+- **In Ideate:** `RunToCursorButton` holds the place and draws it; it hangs on `InlineValueLinks`, as `EditorView` has no
+  room for another variable. `canRunTo` asks the line's breakpoint types for one with a hover icon.
+- **The position needs the line's start:** the backend uses the offset it is sent
+  (`SerializedXSourcePosition.getOffset`). With -1 the program ran to its end. `DebugPosition.ofLine` gives e.g. line 1,
+  offset 4 for `two` in `one\n  two`.
+- **The bulb moves away** while the program is paused: to a line next to the caret's and 24 dp to the right.
+- **Left out:** more actions in the button (`XDebugger.RunToCursorInlayExtraActions`), the setting
+  `debugger.inlay.run.to.cursor`, the hover colour over a line with its own background other than the program's line. By
+  touch there is no button: it needs a mouse. A key hides it only when pressed in the editor.
+- Checked in the running app on the desktop (23:53 to 00:00 IST): the button at an indented line, in the gutter at the
+  last `}`, none at the method's line, a click runs to line 11, Resume there runs on, the bulb's place. Not checked: a
+  light theme, by touch.

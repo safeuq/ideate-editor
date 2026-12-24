@@ -21,6 +21,23 @@ class ProjectBreakpointsTest {
       ),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/756
+   *
+   * The program can run to a line that takes a plain line breakpoint, not to a method's line.
+   */
+  @Test
+  fun runsOnlyToALineForALineBreakpoint() {
+    val kinds = types.map {
+      if ("java-line" in it.id) it.copy(enabledIcon = Breakpoints.HOVER_ICON) else it
+    }
+    fun canRunTo(available: String) =
+      Breakpoints.canRunTo(Json.parseToJsonElement("""[{"availableTypes":$available}]"""), kinds)
+    assertTrue(canRunTo("""[{"id":"java-method"},{"id":"java-line"}]"""))
+    assertFalse(canRunTo("""[{"id":"java-method"}]"""))
+    assertFalse(canRunTo("[]"))
+  }
+
   private fun breakpoint(
     name: String,
     type: String,
