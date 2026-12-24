@@ -322,6 +322,59 @@ class ShellHostTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/716
+   *
+   * A project folder that doesn't answer (a dead network drive) doesn't hold up the list. It is
+   * listed, and asked only once.
+   */
+  @Test
+  fun aFolderThatDoesNotAnswerDoesNotHoldUpTheList() {
+    val ide = installIde()
+    val link =
+      File(host.remoteDevDir()).resolve("userProvidedDist/_intellij").apply { parentFile.mkdirs() }
+    Files.createSymbolicLink(link.toPath(), ide.toPath())
+    val names = listOf("dead", "gone", "with space", "xtool")
+    listOf("with space", "xtool").forEach { home.resolve("work/$it").mkdirs() }
+    val config =
+      if (host.os().os == HostOs.Os.MAC) home.resolve("Library/Application Support/JetBrains")
+      else home.resolve(".config/JetBrains")
+    config
+      .resolve("IntelliJIdea2026.3/options")
+      .apply { mkdirs() }
+      .resolve("recentProjects.xml")
+      .writeText(
+        names.joinToString(
+          "\n",
+          "<application><component name=\"RecentProjectsManager\"><option name=\"additionalInfo\"><map>\n",
+          "\n</map></option></component></application>",
+        ) {
+          """<entry key="${'$'}USER_HOME${'$'}/work/$it">
+            <value><RecentProjectMetaInfo><option name="activationTimestamp" value="1000" /><option name="productionCode" value="IU" /></RecentProjectMetaInfo></value>
+            </entry>"""
+        },
+      )
+    // Stands in for `[ -d … ]` on the dead drive: notes the question and doesn't answer.
+    val check = "[ -d \"${'$'}path\" ]"
+    val hangs =
+      "case \"${'$'}path\" in */dead) echo asked >> \"${'$'}HOME/asked\"; sleep 20 ;; *) $check ;; esac"
+    val slow =
+      ShellHost(
+        { command ->
+          if ("recentProjects.xml" in command) assertTrue(check in command)
+          run(command.replace(check, hangs))
+        },
+        systemApplications = home.resolve("SystemApplications").path,
+      )
+    repeat(2) {
+      val start = System.nanoTime()
+      val listed = slow.projectsAndIdes().recent.map { it.projectPath.substringAfterLast('/') }
+      assertEquals(setOf("dead", "with space", "xtool"), listed.toSet())
+      assertTrue(System.nanoTime() - start < 10_000_000_000, "the list doesn't wait for the folder")
+    }
+    assertEquals("asked\n", home.resolve("asked").readText())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/146
    *
    * Stop runs the launchers stop.

@@ -154,3 +154,21 @@ time limit (`RecentProjectPanel.FilePathChecker`).
 - Hosts reached by SSH keep the check in the command (`ShellHost.leavesOutGoneFolders`): there it is one more round trip
   otherwise. A dead drive on such a host still holds up that host's list.
 - Not tried with a real dead drive; the tests stand in a folder that doesn't answer.
+
+## Addendum (2026-12-24, 18:56 IST): the same for hosts reached by SSH (issue 716)
+
+The check stays in the host's one command, so it costs no extra round trip. But each folder is now asked in a process of its own,
+all at the same time, and the command waits 2 s for the answers at most (`ShellHost.RECENT_IDE_PROJECTS`).
+
+| Folder on the host | Before | Now |
+|---|---|---|
+| there | listed | listed |
+| gone | left out | left out |
+| doesn't answer | the host's list waited for it | listed; the first list takes 2 s, the next ones don't ask for it again |
+
+- "Not asked again" lasts as long as the connection to the host (`ShellHost.notAnswering`). Each question would leave one more waiting
+  process on the host, and the page asks every 10 s.
+- A folder that comes back stays listed. One that is found gone later stays listed too, until the next connection.
+- The waiting process holds only a pipe inside the script. If it held the script's output, the SSH channel would stay open.
+- The script gave the same answers in dash, bash, zsh (sh mode) and ksh, with a folder check that hangs.
+- Not tried with a real dead drive or on a phone.

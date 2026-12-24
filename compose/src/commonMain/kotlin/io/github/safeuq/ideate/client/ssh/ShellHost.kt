@@ -19,11 +19,17 @@ class ShellHost(
    */
   private val systemApplications: String = "/Applications",
   /**
-   * False when the caller looks for gone project folders itself: a folder on a network drive that
-   * doesn't answer holds up the whole script here.
+   * False when the caller looks for gone project folders itself, which needs no script then to wait
+   * for a folder on a network drive that doesn't answer.
    */
   private val leavesOutGoneFolders: Boolean = true,
 ) : RemoteHost {
+  /**
+   * Keys of `recentProjects.xml` whose folder didn't answer in time. They are listed and not asked
+   * for again: each question would leave one more process waiting on the host.
+   */
+  @Volatile private var notAnswering = emptySet<String>()
+
   private val homeDir by lazy {
     knownHome
       ?: checked(
@@ -74,6 +80,7 @@ class ShellHost(
           remoteDevDir(),
           systemApplications,
           folderCheck(),
+          notAnswering.joinToString("\n"),
         ),
       )
     val ides = ides(records)
@@ -95,6 +102,7 @@ class ShellHost(
           remoteDevDir(),
           systemApplications,
           folderCheck(),
+          notAnswering.joinToString("\n"),
         ),
       )
     val ides = ides(records)
@@ -105,13 +113,16 @@ class ShellHost(
   private fun folderCheck() = if (leavesOutGoneFolders) "check" else "skip"
 
   private fun ideHistory(records: List<Record>, ides: List<InstalledIde>): List<RecentProject> {
+    fun keys(marker: String) = records.filter { it.marker == marker }.map { it.fields[0] }.toSet()
+    val gone = keys(GONE_RECORD)
+    notAnswering += keys(ASKED_RECORD) - keys(THERE_RECORD) - gone
     val files = records.filter { it.marker == XML_RECORD }
     if (files.isEmpty()) return emptyList()
     return HostData.ideRecentProjects(
       files.associate { it.fields[0] to it.body },
       home = files.first().fields[1],
       ides = ides,
-      missing = records.filter { it.marker == GONE_RECORD }.map { it.fields[0] }.toSet(),
+      missing = gone,
     )
   }
 
@@ -241,6 +252,8 @@ class ShellHost(
     private const val IDE_RECORD = "@@IDE@@"
     private const val STATUS_RECORD = "@@STATUS@@"
     private const val XML_RECORD = "@@XML@@"
+    private const val ASKED_RECORD = "@@ASKED@@"
+    private const val THERE_RECORD = "@@THERE@@"
     private const val GONE_RECORD = "@@GONE@@"
 
     /**
@@ -287,10 +300,14 @@ exit 0"""
     /**
      * Per settings folder with `options/recentProjects.xml` (macOS `~/Library/Application
      * Support/JetBrains/<Product><Version>`, else
-     * `${'$'}{XDG_CONFIG_HOME:-~/.config}/JetBrains/…`): a line `@@XML@@<tab>folder
-     * name<tab>$HOME`, the file, then `@@GONE@@<tab>key` for each entry key whose folder no longer
-     * exists; none of those lines when `$3` is `skip`. The XML is parsed in Kotlin; `sed` only
-     * pulls out the keys.
+     * `${'$'}{XDG_CONFIG_HOME:-~/.config}/JetBrains/…`): a line `@@XML@@<tab>folder name<tab>$HOME`
+     * and the file. The XML is parsed in Kotlin; `sed` only pulls out the keys.
+     *
+     * Then for each entry key `@@ASKED@@<tab>key`, and `@@THERE@@` or `@@GONE@@` once its folder
+     * answered; none of those lines when `$3` is `skip`, nor for the keys in `$4` (one per line).
+     * Each folder is asked in a process of its own, all at the same time, for 2 s at most: one on a
+     * dead network drive can take minutes. That process holds the pipe only, not the script's
+     * output, which would keep the SSH channel open.
      */
     internal const val RECENT_IDE_PROJECTS =
       """if [ "${'$'}(uname)" = Darwin ]; then config="${'$'}HOME/Library/Application Support/JetBrains"
@@ -301,14 +318,31 @@ for xml in "${'$'}config"/*/options/recentProjects.xml; do
   printf '@@XML@@\t%s\t%s\n' "${'$'}{folder##*/}" "${'$'}HOME"
   cat "${'$'}xml"
   printf '\n'
-  [ "${'$'}3" = skip ] && continue
-  sed -n 's/.*<entry key="\([^"]*\)".*/\1/p' "${'$'}xml" | while IFS= read -r key; do
-    case "${'$'}key" in
-      '${'$'}USER_HOME${'$'}'*) path="${'$'}HOME${'$'}{key#'${'$'}USER_HOME${'$'}'}" ;;
-      *) path=${'$'}key ;;
-    esac
-    [ -d "${'$'}path" ] || printf '@@GONE@@\t%s\n' "${'$'}key"
-  done
+done
+[ "${'$'}3" = skip ] && exit 0
+keys=${'$'}(sed -n 's/.*<entry key="\([^"]*\)".*/\1/p' "${'$'}config"/*/options/recentProjects.xml 2>/dev/null | sort -u)
+IFS='
+'
+set -f
+{
+  {
+    for key in ${'$'}keys; do
+      case "${'$'}IFS${'$'}4${'$'}IFS" in *"${'$'}IFS${'$'}key${'$'}IFS"*) continue ;; esac
+      case "${'$'}key" in
+        '${'$'}USER_HOME${'$'}'*) path="${'$'}HOME${'$'}{key#'${'$'}USER_HOME${'$'}'}" ;;
+        *) path=${'$'}key ;;
+      esac
+      printf '@@ASKED@@\t%s\n' "${'$'}key"
+      if [ -d "${'$'}path" ]; then printf '@@THERE@@\t%s\n' "${'$'}key"
+      else printf '@@GONE@@\t%s\n' "${'$'}key"; fi &
+    done
+    wait
+    echo end
+  } &
+  { sleep 2; echo end; } &
+} < /dev/null 2> /dev/null | while IFS= read -r line; do
+  [ "${'$'}line" = end ] && break
+  printf '%s\n' "${'$'}line"
 done
 exit 0"""
 
