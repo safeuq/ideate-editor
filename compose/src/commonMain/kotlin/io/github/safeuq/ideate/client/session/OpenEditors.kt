@@ -88,7 +88,7 @@ class OpenEditors(
     object : Slot {
       override fun readTabs(projectId: String) = workspace.read(projectId)
 
-      override fun saveTabs(projectId: String, tabs: List<WorkspaceTab>) =
+      override fun saveTabs(projectId: String, tabs: SplitTree<WorkspaceWindow>) =
         workspace.save(projectId, tabs)
 
       override fun readLayout(projectId: String) = workspace.readLayout(projectId)
@@ -255,9 +255,9 @@ class OpenEditors(
   /** Tabs by the backend's project id (`Solution.projectId`), panes by the connection. */
   interface Slot {
     /** The project's tabs in order; null when none were ever saved. */
-    fun readTabs(projectId: String): List<WorkspaceTab>?
+    fun readTabs(projectId: String): SplitTree<WorkspaceWindow>?
 
-    fun saveTabs(projectId: String, tabs: List<WorkspaceTab>)
+    fun saveTabs(projectId: String, tabs: SplitTree<WorkspaceWindow>)
 
     /** The project's tool window layout; null when none was ever saved. */
     fun readLayout(projectId: String): SavedLayout?

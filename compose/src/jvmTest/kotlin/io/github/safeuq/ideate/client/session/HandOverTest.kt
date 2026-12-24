@@ -97,6 +97,32 @@ class HandOverTest {
     assertTrue(handOver(previous, editorsReady, allSwitched).done)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The split stays on the screen while the new session connects, and while it waits for the files'
+   * text; both windows keep their tab.
+   */
+  @Test
+  fun aSplitStaysOnTheScreenDuringAReconnect() {
+    val windows =
+      SplitTree.Split(
+        stacked = false,
+        SplitTree.Part(EditorWindow(0, listOf("/a"), "/a")),
+        SplitTree.Part(EditorWindow(1, listOf("/a"), "/a")),
+        0.5f,
+      )
+    val split = EditorsSplitters.of(windows, currentId = 1)
+    val old = previous.copy(splitters = split, selectedEditor = "/a")
+    val connecting = handOver(old, SessionState(), emptySet())
+    assertEquals(split, connecting.shown.splitters)
+
+    val opening = SessionState(splitters = split, awaited = setOf("/a"))
+    val waiting = handOver(old, opening, connecting.switched)
+    assertEquals(split, waiting.shown.splitters)
+    assertEquals(listOf(editor("/a", false, "old")), waiting.shown.editors)
+  }
+
   private fun node(id: Int, parentId: Int?, path: String) =
     TreeNode(id, parentId, emptyList(), emptyList(), true, true, path, id)
 

@@ -26,6 +26,7 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.w3c.dom.Text
+import org.w3c.dom.UserDataHandler
 import org.xml.sax.Attributes
 import org.xml.sax.ext.LexicalHandler
 import org.xml.sax.helpers.DefaultHandler
@@ -70,7 +71,12 @@ data class WorkspaceTab(
   val url: String? = null,
   /** The terminal the tab shows (Open as Editor Tab); [path] is its `terminalEditorPath`. */
   val terminal: WorkspaceTerminal? = null,
+  /** How the text and its preview are shown; null: unknown, or a file without a preview. */
+  val previewLayout: TabPreview? = null,
 )
+
+/** One part of the editor area; [isCurrent]: the user worked in it last. */
+data class WorkspaceWindow(val tabs: List<WorkspaceTab>, val isCurrent: Boolean = false)
 
 /**
  * A terminal in the editor: [title] is the tab's text when it was saved, e.g. `vim`, shown until
@@ -191,30 +197,69 @@ data class InlineWatchField(
  * share them for the same backend project. A project's folder is `<root>/projects/<sha1 of the
  * project id>` (`ThinClientProjectUtil.createProjectDir`), e.g. `projects/90838c85…ba48`; its
  * `.idea/workspace.xml` names the project (`<component name="ProjectId" id="3M6vsZ6t…">`), and the
- * tabs are the `FileEditorManager` component of `<root>/workspace/<that id>.xml`. Only the first
- * `<leaf>` of that component is read and rewritten; every other component and leaf stays as it is.
- * A file that only another leaf has, JetBrains Client's other half of a split, isn't written into
- * the first one too.
+ * tabs are the `FileEditorManager` component of `<root>/workspace/<that id>.xml`: a `<leaf>` for
+ * each part of the editor area, in `<splitter>`s when it is split. Every other component stays as
+ * it is.
  *
  * The root is the first of [productRoots] (e.g. `~/Library/Application Support/JetBrains/
  * IntelliJIdea2026.3`, newest first) that has the project's folder, else the first that has any
  * `projects` folder, else [ownRoot].
  */
 class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRoot: File) {
-  /** [projectId]'s tabs in order; null when no tabs were ever saved for it. */
-  fun read(projectId: String): List<WorkspaceTab>? {
+  /**
+   * [projectId]'s tabs in order, for each part of a split editor area; null when no tabs were ever
+   * saved for it.
+   */
+  fun read(projectId: String): SplitTree<WorkspaceWindow>? {
     val root = rootFor(projectId)
     val workspaceFile =
       workspaceFile(root, workspaceId(root, projectId, create = false) ?: return null)
     if (!workspaceFile.isFile) return null
     val component = parse(workspaceFile).documentElement.component(EDITOR_MANAGER) ?: return null
-    val leaf = firstLeaf(component) ?: return null
-    return leaf.children("file").mapNotNull(::readTab)
+    val tabs =
+      leaves(component)?.map { leaf ->
+        WorkspaceWindow(
+          leaf.children("file").mapNotNull(::readTab),
+          leaf.getAttribute(CURRENT_ATTRIBUTE) == "true",
+        )
+      } ?: return null
+    return withoutEmptyParts(tabs) ?: SplitTree.Part(WorkspaceWindow(emptyList()))
+  }
+
+  /** `EditorWindow.removeIfEmpty`: a part none of whose tabs Ideate can show isn't there. */
+  private fun withoutEmptyParts(
+    tabs: SplitTree<WorkspaceWindow>,
+  ): SplitTree<WorkspaceWindow>? =
+    when (tabs) {
+      is SplitTree.Part -> tabs.takeIf { it.part.tabs.isNotEmpty() }
+      is SplitTree.Split -> {
+        val first = withoutEmptyParts(tabs.first)
+        val second = withoutEmptyParts(tabs.second)
+        if (first != null && second != null) tabs.copy(first = first, second = second)
+        else first ?: second
+      }
+    }
+
+  /** `EditorsSplitters.UiBuilder.process`: the `<leaf>`s under [element], as they are split. */
+  private fun leaves(element: Element): SplitTree<Element>? {
+    val splitter = element.children("splitter").firstOrNull()
+    val first = splitter?.children("split-first")?.firstOrNull()
+    val second = splitter?.children("split-second")?.firstOrNull()
+    if (first == null || second == null)
+      return element.children("leaf").firstOrNull()?.let { SplitTree.Part(it) }
+    val firstLeaves = leaves(first) ?: return leaves(second)
+    return SplitTree.Split(
+      // "vertical": one above the other.
+      stacked = splitter.getAttribute("split-orientation") == "vertical",
+      firstLeaves,
+      leaves(second) ?: return firstLeaves,
+      splitter.getAttribute("split-proportion").toFloatOrNull()?.coerceIn(0.1f, 0.9f) ?: 0.5f,
+    )
   }
 
   /** Makes [tabs] the project's tabs, creating its folder and workspace file when missing. */
   @Synchronized
-  fun save(projectId: String, tabs: List<WorkspaceTab>) {
+  fun save(projectId: String, tabs: SplitTree<WorkspaceWindow>) {
     val root = rootFor(projectId)
     val workspaceFile =
       workspaceFile(root, checkNotNull(workspaceId(root, projectId, create = true)))
@@ -224,29 +269,60 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         ?: document.documentElement.append(document.createElement("component")).apply {
           setAttribute("name", EDITOR_MANAGER)
         }
-    val leaf = firstLeaf(component) ?: component.append(document.createElement("leaf"))
-    val files = leaf.children("file")
-    val locationHash = locationHash(root, projectId)
-    val stored = files.associateBy { it.children("entry").firstOrNull()?.getAttribute("file") }
-    // IntelliJ works out the fingerprint again for a leaf it finds without one.
-    leaf.removeAttribute("ideFingerprint")
-    files.forEach(leaf::removeChild)
-    // One <file> per path: appending a stored element twice crashes Android's DOM.
-    val once =
-      tabs.groupBy { it.path }.values.map { same -> same.firstOrNull { it.current } ?: same[0] }
-    val elsewhere =
-      component.getElementsByTagName("entry").let { entries ->
-        List(entries.length) { (entries.item(it) as Element).getAttribute("file") }.toSet()
-      }
-    val ours = once.filter { tab ->
-      (URL_PREFIX + tab.path).let { it in stored || it !in elsewhere }
+    val stored = leaves(component)?.parts().orEmpty()
+    val files = stored.map { leaf ->
+      leaf.children("file").associateBy { it.children("entry").firstOrNull()?.getAttribute("file") }
     }
-    for (tab in ours.ifEmpty { once }) leaf.append(
-      tab.terminal?.let { terminalFile(document, locationHash, tab, it) }
-        ?: updated(document, stored[URL_PREFIX + tab.path], tab),
+    val locationHash = locationHash(root, projectId)
+    for (old in component.children("splitter") + component.children("leaf")) component.removeChild(
+      old,
     )
+    var index = 0
+    val leaves = tabs.map { window ->
+      val own = index++
+      // Without its files, and without the fingerprint: IntelliJ works that out again.
+      val leaf =
+        stored.getOrNull(own)?.cloneNode(false) as Element? ?: document.createElement("leaf")
+      leaf.removeAttribute("ideFingerprint")
+      // IntelliJ doesn't keep which part was the current one.
+      if (window.isCurrent && tabs is SplitTree.Split) leaf.setAttribute(CURRENT_ATTRIBUTE, "true")
+      else leaf.removeAttribute(CURRENT_ATTRIBUTE)
+      // One <file> per path: `EditorWindow` has a file once.
+      val once =
+        window.tabs
+          .groupBy { it.path }
+          .values
+          .map { same ->
+            same.firstOrNull { it.current } ?: same[0]
+          }
+      for (tab in once) {
+        // What is stored in another part, e.g. the pinned state, goes along with a moved tab. A
+        // copy: a tab can be in two parts, and Android's DOM crashes on an element appended twice.
+        val url = URL_PREFIX + tab.path
+        val before = files.getOrNull(own)?.get(url) ?: files.firstNotNullOfOrNull { it[url] }
+        leaf.append(
+          tab.terminal?.let { terminalFile(document, locationHash, tab, it) }
+            ?: updated(document, before?.cloneNode(true) as Element?, tab),
+        )
+      }
+      leaf
+    }
+    component.append(splitter(document, leaves))
     write(workspaceFile, document)
   }
+
+  /** `EditorsSplitters.writePanel`. */
+  private fun splitter(document: Document, leaves: SplitTree<Element>): Element =
+    when (leaves) {
+      is SplitTree.Part -> leaves.part
+      is SplitTree.Split ->
+        document.createElement("splitter").apply {
+          setAttribute("split-orientation", if (leaves.stacked) "vertical" else "horizontal")
+          setAttribute("split-proportion", "${leaves.proportion}")
+          append(document.createElement("split-first")).append(splitter(document, leaves.first))
+          append(document.createElement("split-second")).append(splitter(document, leaves.second))
+        }
+    }
 
   /**
    * [projectId]'s Problems View Options from IntelliJ's `ProblemsViewState` component, so Ideate
@@ -1426,7 +1502,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     val url = entry.getAttribute("file")
     if (url.startsWith(TOOL_WINDOW_TAB_PREFIX)) return readTerminal(file, entry, url)
     if (!url.startsWith(URL_PREFIX)) return null
-    val state = textProvider(entry)?.children("state")?.firstOrNull()
+    val state = selectedProvider(entry)?.let { textState(it, create = false) }
     val caret = state?.children("caret")?.firstOrNull()
     return WorkspaceTab(
       url.removePrefix(URL_PREFIX),
@@ -1443,6 +1519,24 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       preview = entry.getAttribute("preview") == "true",
       relativeCaretPosition = state?.getAttribute("relative-caret-position")?.toIntOrNull(),
       url = entry.getAttribute(URL_ATTRIBUTE).ifEmpty { null },
+      previewLayout = readPreviewLayout(entry),
+    )
+  }
+
+  /**
+   * `TextEditorWithPreviewProvider.readState`, and what IntelliJ has no place for: the narrow
+   * window's layout, e.g. `ideate-preview="EDITOR_AND_PREVIEW PREVIEW true"`.
+   */
+  private fun readPreviewLayout(entry: Element): TabPreview? {
+    val own = entry.getAttribute(PREVIEW_ATTRIBUTE).split(' ')
+    fun layout(name: String?) = PreviewLayout.entries.firstOrNull { it.name == name }
+    val state = selectedProvider(entry)?.takeIf(::isSplitEditor)?.children("state")?.firstOrNull()
+    val wide =
+      layout(state?.getAttribute(SPLIT_LAYOUT)?.removePrefix("SHOW_")) ?: layout(own.first())
+    return TabPreview(
+      wide ?: return null,
+      layout(own.getOrNull(1)) ?: TabPreview().narrow,
+      (state?.getAttribute(VERTICAL_SPLIT) ?: own.getOrNull(2)).toBoolean(),
     )
   }
 
@@ -1512,11 +1606,26 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     else file.removeAttribute("current-in-tab")
     val entry = file.children("entry").first()
     tab.url?.let { entry.setAttribute(URL_ATTRIBUTE, it) }
-    val provider = textProvider(entry)
+    val provider = selectedProvider(entry)
+    if (
+      provider?.getAttribute("editor-type-id") == TEXT_EDITOR &&
+        PreviewKind.of(tab.path) == PreviewKind.MARKDOWN &&
+        (tab.caret != null || tab.previewLayout != null)
+    )
+      toMarkdownEditor(provider)
+    tab.previewLayout?.let { preview ->
+      val (wide, narrow, isStacked) = preview
+      val split = provider?.takeIf(::isSplitEditor)
+      split?.stateChild("state", create = true)?.apply {
+        setAttribute(SPLIT_LAYOUT, "SHOW_$wide")
+        setAttribute(VERTICAL_SPLIT, "$isStacked")
+      }
+      if (split != null && narrow == TabPreview().narrow) entry.removeAttribute(PREVIEW_ATTRIBUTE)
+      else entry.setAttribute(PREVIEW_ATTRIBUTE, "$wide $narrow $isStacked")
+    }
     val caret = tab.caret
-    if (provider != null && caret != null) {
-      val state =
-        provider.children("state").firstOrNull() ?: provider.append(document.createElement("state"))
+    val state = if (caret == null) null else provider?.let { textState(it, create = true) }
+    if (state != null && caret != null) {
       tab.relativeCaretPosition?.let { state.putInt("relative-caret-position", it) }
       val element =
         state.children("caret").firstOrNull() ?: state.append(document.createElement("caret"))
@@ -1546,17 +1655,44 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     return file
   }
 
-  /** The entry's selected editor provider, when it is a plain text editor. */
-  private fun textProvider(entry: Element): Element? =
-    entry
-      .children("provider")
-      .let { providers ->
-        providers.firstOrNull { it.getAttribute("selected") == "true" } ?: providers.firstOrNull()
-      }
-      ?.takeIf { it.getAttribute("editor-type-id") == TEXT_EDITOR }
+  private fun selectedProvider(entry: Element): Element? =
+    entry.children("provider").let { providers ->
+      providers.firstOrNull { it.getAttribute("selected") == "true" } ?: providers.firstOrNull()
+    }
 
-  private fun firstLeaf(component: Element) =
-    component.getElementsByTagName("leaf").item(0) as? Element
+  /** `createSplitEditorProviderTypeId`: the text beside its preview. */
+  private fun isSplitEditor(provider: Element) =
+    provider.getAttribute("editor-type-id").startsWith("split-provider[$TEXT_EDITOR;")
+
+  /** IntelliJ opens Markdown in this editor; the text's state becomes the first editor's. */
+  private fun toMarkdownEditor(provider: Element) {
+    provider.setAttribute("editor-type-id", MARKDOWN_EDITOR)
+    val text = provider.children("state").firstOrNull()
+    if (text != null) provider.removeChild(text)
+    val first = checkNotNull(textState(provider, create = true))
+    for (child in text?.children("caret").orEmpty()) first.append(child)
+    text
+      ?.getAttribute("relative-caret-position")
+      ?.ifEmpty { null }
+      ?.let {
+        first.setAttribute("relative-caret-position", it)
+      }
+  }
+
+  private fun Element.stateChild(name: String, create: Boolean): Element? =
+    children(name).firstOrNull() ?: if (create) append(ownerDocument.createElement(name)) else null
+
+  /**
+   * The text editor's state in [provider], of its own or as the first of a split editor's; null for
+   * another editor, and for a state that isn't there without [create].
+   */
+  private fun textState(provider: Element, create: Boolean): Element? =
+    when {
+      provider.getAttribute("editor-type-id") == TEXT_EDITOR -> provider.stateChild("state", create)
+      isSplitEditor(provider) ->
+        provider.stateChild("state", create)?.stateChild("first_editor", create)
+      else -> null
+    }
 
   /**
    * Parses a workspace file into a DOM that still knows its attributes' source order (issue 363). A
@@ -1575,6 +1711,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       .apply { setProperty("http://xml.org/sax/properties/lexical-handler", handler) }
       .parse(file, handler)
     return document
+  }
+
+  /** `cloneNode` leaves the user data out. */
+  private object KeptByCopies : UserDataHandler {
+    override fun handle(operation: Short, key: String, data: Any?, source: Node, copy: Node?) {
+      copy?.setUserData(key, data, this)
+    }
   }
 
   /** Builds the DOM from the file's SAX events, in the file's order; see [parse]. */
@@ -1596,7 +1739,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         element.setAttribute(name, attributes.getValue(index))
         names += name
       }
-      element.setUserData(ATTRIBUTE_ORDER, names, null)
+      element.setUserData(ATTRIBUTE_ORDER, names, KeptByCopies)
       val parent: Node = open.lastOrNull() ?: document
       parent.appendChild(element)
       open += element
@@ -1750,11 +1893,16 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val MORE_BUTTON = "moreButton"
     const val IDEATE_LAYOUT = "IdeateToolWindowLayout"
     const val TEXT_EDITOR = "text-editor"
+    const val MARKDOWN_EDITOR = "split-provider[text-editor;markdown-preview-editor]"
     const val URL_PREFIX = "cwm://"
     const val TOOL_WINDOW_TAB_PREFIX = "tool-window-editor-tab://"
     const val TOOL_WINDOW_TAB_EDITOR = "ToolWindowEditorTabFileEditor"
     const val TERMINAL_WINDOW = "Terminal"
     const val URL_ATTRIBUTE = "ideate-url"
+    const val CURRENT_ATTRIBUTE = "ideate-current"
+    const val PREVIEW_ATTRIBUTE = "ideate-preview"
+    const val SPLIT_LAYOUT = "split_layout"
+    const val VERTICAL_SPLIT = "is_vertical_split"
     const val ID_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     val random = SecureRandom()
 

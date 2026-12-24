@@ -386,3 +386,40 @@ would open the soft keyboard (a diff opens none, so there it does).
 
 With the find bar open, a request for the editor's focus went to the bar's field, the first view in
 the editor that can take it. `EditorView` has a `textFocus` for the text itself.
+
+## Addendum (2026-12-25, 03:03 IST): push 3, splits that stay
+
+**The workspace file.** `JetBrainsWorkspace` reads and saves the whole tree, not only its first
+`<leaf>`: `<splitter split-orientation split-proportion>` with `<split-first>` and
+`<split-second>`, as `EditorsSplitters.writeExternal` does. JetBrains Client uses the same file. In
+IntelliJ "vertical" means one above the other, our `stacked`. Two attributes are ours, and only
+written when they are needed:
+
+| Attribute | Where | Example | When |
+|---|---|---|---|
+| `ideate-current` | `<leaf>` | `true` | in a split, on the current part (IntelliJ saves none) |
+| `ideate-preview` | `<entry>` | `EDITOR PREVIEW false` | a preview layout IntelliJ's own state can't say |
+
+A Markdown tab is saved as `split-provider[text-editor;markdown-preview-editor]` with its
+`split_layout` (`SHOW_PREVIEW`), the editor IntelliJ has for it.
+
+**Opening the project.** The parts are on the screen at once, as in
+`EditorsSplitters.UiBuilder.process`; `SessionState.awaited` names the files whose text is still on
+its way. A file that is gone leaves its parts, and a part without files goes. A file open in two
+parts opens once, then `requestWindowEditor` asks for the editor of each other part, and
+`putWindowCarets` puts that part's caret and scroll place back.
+
+**A new session and a killed app.** `HandOver` carries the splitters and preview layouts, and
+`SavedScreen` keeps them, so the parts stay on the screen until the backend answers.
+
+**Known limit.** A file whose editor Ideate can't show leaves an empty part until it is closed
+(comment at `SessionState.awaited`).
+
+**Seen live on the Mac** (scratch backend): Two.java in both halves with carets at 2:18 and 5:14, the
+divider dragged to 0.347. After a restart of app and backend both halves, both carets, the divider
+and the current half were back. Typing in each half shows in the other. A Markdown file opened in the
+right half with "preview only": the same after a cut connection of six seconds, and after another
+restart. ⌘W in the Run window closes its tab, and the halves stay (786).
+
+**Not checked live:** the saved file opened in JetBrains Client, a new session while the app stays
+open (`HandOverTest` covers it), a phone or tablet, ⌘W in Debug.

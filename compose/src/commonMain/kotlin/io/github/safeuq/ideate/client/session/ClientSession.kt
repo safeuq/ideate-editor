@@ -635,14 +635,16 @@ class ClientSession(
   private val whenEditable = mutableMapOf<String, (EditSession) -> Unit>()
   /** Saved scroll of those files: dp from the view's top to the caret line's top. */
   private val scrollsToRestore = mutableMapOf<String, Int>()
+  /** The same for a file's editors in its other windows, by [windowComposites]. */
+  private val windowCaretsToRestore = mutableMapOf<EditorTab, WorkspaceTab>()
   /** A restored caret's scroll with the [EditorFile.caretToShow] it belongs to. */
-  private val scrollsRestored = mutableMapOf<String, Pair<Int, Int>>()
+  private val scrollsRestored = mutableMapOf<ShownEditor, Pair<Int, Int>>()
   /** The files whose [caretsToRestore] scrolls only when needed. */
   private val caretsToMakeVisible = mutableSetOf<String>()
   /** The [EditorFile.caretToShow] that did. */
-  private val caretsMadeVisible = mutableMapOf<String, Int>()
+  private val caretsMadeVisible = mutableMapOf<ShownEditor, Int>()
   /** Where each shown editor's caret line is, as the view reported it (dp below its top). */
-  private val caretsFromTop = mutableMapOf<String, Int>()
+  private val caretsFromTop = mutableMapOf<EditorTab, Int>()
   /** How often each file's caret was put back, for [EditorFile.caretToShow]. */
   private val caretsRestored = mutableMapOf<String, Int>()
   /** [caretsRestored] when it was last this editor's: the file's other window doesn't scroll. */
@@ -6824,6 +6826,8 @@ class ClientSession(
         typedAt.remove(documentId)
         softWrapChoices.keys.removeAll { it.documentId == documentId }
         restoredIn.keys.removeAll { it.documentId == documentId }
+        scrollsRestored.keys.removeAll { it.documentId == documentId }
+        caretsMadeVisible.keys.removeAll { it.documentId == documentId }
         loggedFolds.remove(documentId)
         loggedVcsMarkers.remove(documentId)
         foreignDocuments.remove(documentId)
@@ -7875,7 +7879,8 @@ class ClientSession(
    * one that was selected, as JetBrains Client does on connecting (the tabs are in JetBrains
    * Client's own workspace file, see [JetBrainsWorkspace]). A file that is gone is skipped and
    * dropped from the saved tabs. A project with no tabs saved there yet gets the ones an older
-   * version kept in JSON. [initialFile], when given, opens on top.
+   * version kept in JSON. [initialFile], when given, opens on top. The parts of a split are there
+   * at once (`EditorsSplitters.UiBuilder.process`), each file's text comes to its place.
    */
   private fun reopenEditors() {
     val id = projectId?.value ?: return
@@ -7884,24 +7889,57 @@ class ClientSession(
       mutableState.update { it.copy(problemsOptions = options) }
     }
     slot.readStructureTab(id)?.let { tab -> mutableState.update { it.copy(structureTab = tab) } }
-    val tabs = slot.readTabs(id)
+    var nextId = 0
+    val windows = slot.readTabs(id)?.map { nextId++ to it }
+    val current = windows?.parts()?.let { all -> all.firstOrNull { it.second.isCurrent } ?: all[0] }
+    // A file open in two parts: the current one's tab, the others get their editors later.
+    val tabs = current?.let {
+      (windows.parts() - it).fold(it.second.tabs) { all, (window, other) ->
+        val known = all.map { tab -> tab.path }.toSet()
+        for (tab in other.tabs) if (tab.path in known)
+          windowCaretsToRestore[EditorTab(window, tab.path)] = tab
+        all + other.tabs.filter { tab -> tab.path !in known }
+      }
+    }
     val older = if (tabs == null) slot.readSavedEditors(id) else null
     val terminals = tabs.orEmpty().filter { it.terminal != null }
     // [initialFile] keeps its saved place, caret and scroll; it is opened after this, on top.
     val saved = tabs?.map { it.path } ?: older?.files.orEmpty()
     val files = saved.filter { it != initialFile } - terminals.map { it.path }.toSet()
-    val selected = tabs?.firstOrNull { it.current }?.path ?: older?.selected
+    val selected = current?.second?.tabs?.firstOrNull { it.current }?.path ?: older?.selected
     if (files.isNotEmpty()) log("Reopening ${files.size} editors: ${files.joinToString()}")
     reopening += files
     tabOrder += saved
+    if (windows != null && saved.isNotEmpty())
+      mutableState.update { state ->
+        val restored =
+          EditorsSplitters.of(
+            windows.map { (window, part) ->
+              val paths = part.tabs.map { it.path }
+              EditorWindow(window, paths, part.tabs.firstOrNull { it.current }?.path ?: paths[0])
+            },
+            checkNotNull(current).first,
+          )
+        state.copy(
+          awaited = saved.toSet(),
+          splitters = restored,
+          previewLayouts =
+            windows
+              .parts()
+              .flatMap { (window, part) ->
+                part.tabs.mapNotNull { tab ->
+                  tab.previewLayout?.let { EditorTab(window, tab.path) to it }
+                }
+              }
+              .toMap(),
+        )
+      }
     for (tab in tabs.orEmpty()) tab.url?.let { tabUrls[tab.path] = it }
     for (tab in tabs.orEmpty()) {
       val caret = tab.caret
       // A caret already asked for, e.g. by a debugger's pause, stays.
       if (caret != null && tab.path in saved && tab.path !in caretsToRestore) {
-        caretsToRestore[tab.path] = { text ->
-          offsetOf(text, caret.position) to offsetOf(text, caret.anchorPosition())
-        }
+        caretsToRestore[tab.path] = { text -> caret.offsetsIn(text) }
         tab.relativeCaretPosition?.let { scrollsToRestore[tab.path] = it }
       }
     }
@@ -7934,45 +7972,62 @@ class ClientSession(
     if (!solutionLoaded || reopening.isNotEmpty()) return
     // The project closing ends its terminals; their tabs stay stored.
     if (shownSolutionLifetime?.isAlive != true) return
-    val selected = mutableState.value.selectedEditor
+    val state = mutableState.value
+    val splitters = state.splitters
     val terminals = terminalSessions?.editorTabs().orEmpty()
-    val titles = mutableState.value.terminals.associate { it.id to it.title }
-    val tabs = tabOrder.mapNotNull { path ->
-      val terminal =
-        terminalIdOf(path)?.let { terminalId ->
-          val record = terminals[terminalId] ?: return@mapNotNull null
-          WorkspaceTerminal(titles[terminalId] ?: return@mapNotNull null, record)
+    val titles = state.terminals.associate { it.id to it.title }
+    val windows =
+      splitters.root.map { windowId ->
+        val window = splitters.window(windowId)
+        val isCurrent = windowId == splitters.currentId
+        val selected = if (isCurrent) state.selectedEditor else window.selected
+        val paths = if (splitters.inSplitter()) window.paths else tabOrder
+        val tabs = paths.mapNotNull { path ->
+          val tab = EditorTab(windowId, path)
+          val terminal =
+            terminalIdOf(path)?.let { terminalId ->
+              val record = terminals[terminalId] ?: return@mapNotNull null
+              WorkspaceTerminal(titles[terminalId] ?: return@mapNotNull null, record)
+            }
+          if (terminal == null && path !in compositeIds) return@mapNotNull null
+          WorkspaceTab(
+            path,
+            current = path == selected,
+            caret = caretOf(tab),
+            relativeCaretPosition = caretsFromTop[tab],
+            url = tabUrls[path],
+            terminal = terminal,
+            previewLayout = state.previewLayouts[tab],
+          )
         }
-      if (terminal == null && path !in compositeIds) return@mapNotNull null
-      WorkspaceTab(
-        path,
-        current = path == selected,
-        caret = caretOf(path),
-        relativeCaretPosition = caretsFromTop[path],
-        url = tabUrls[path],
-        terminal = terminal,
-      )
-    }
-    slot.saveTabs(id, tabs)
+        WorkspaceWindow(tabs, isCurrent)
+      }
+    slot.saveTabs(id, windows)
   }
 
   /**
-   * [path]'s caret and selection in its edit session, once the backend has sent it; null while it
-   * is not known or not put back yet, which keeps the stored one.
+   * [tab]'s caret and selection in its edit session, once the backend has sent it; null while it is
+   * not known or not put back yet, which keeps the stored one.
    */
-  private fun caretOf(path: String): WorkspaceCaret? {
-    if (path in caretsToRestore) return null
+  private fun caretOf(tab: EditorTab): WorkspaceCaret? {
+    val path = tab.path
+    if (tab in windowCaretsToRestore) return null
     val session =
       editSessions.entries
         .firstOrNull { (documentId, _) -> pathOf(documentId) == path }
         ?.value
         ?.takeIf { it.isReady } ?: return null
     // ponytail: a tab counts as one column, IntelliJ counts it as several.
-    return WorkspaceCaret(
-      positionOf(session.text, session.caret),
-      positionOf(session.text, session.selectionStart),
-      positionOf(session.text, session.selectionEnd),
-    )
+    fun caret() =
+      WorkspaceCaret(
+        positionOf(session.text, session.caret),
+        positionOf(session.text, session.selectionStart),
+        positionOf(session.text, session.selectionEnd),
+      )
+    val compositeId = windowComposites[tab]
+    if (compositeId != null && compositeId != compositeIds[path])
+      return session.inEditor(compositeId, ::caret)
+    return if (path in caretsToRestore) null else caret()
   }
 
   /**
@@ -8001,23 +8056,53 @@ class ClientSession(
    * versions").
    */
   private fun restoreCaret(path: String, session: EditSession) {
-    if (!session.isReady || session.caretModelVersion < 0) return
+    if (!session.isReady) return
+    putWindowCarets(path, session)
+    if (session.caretModelVersion < 0) return
     putSavedCaret(path, session)
     whenEditable.remove(path)?.invoke(session)
   }
 
   private fun putSavedCaret(path: String, session: EditSession) {
     val offsetIn = caretsToRestore.remove(path) ?: return
-    caretsRestored[path] = (caretsRestored[path] ?: 0) + 1
-    restoredIn[shownEditor(session.documentId)] = caretsRestored.getValue(path)
-    scrollsToRestore.remove(path)?.let { fromTop ->
-      scrollsRestored[path] = caretsRestored.getValue(path) + session.backendCaretMoves to fromTop
+    val makeVisible = caretsToMakeVisible.remove(path)
+    putCaret(path, session, offsetIn, scrollsToRestore.remove(path), makeVisible)
+    afterCaretRestored.remove(path)?.invoke(session)
+  }
+
+  /** The saved carets of [path]'s editors in its other windows, each once its editor is there. */
+  private fun putWindowCarets(path: String, session: EditSession) {
+    for ((tab, saved) in windowCaretsToRestore.filterKeys { it.path == path }) {
+      val compositeId = windowComposites[tab] ?: continue
+      session.inEditor(compositeId) {
+        if (session.caretModelVersion < 0) return@inEditor
+        windowCaretsToRestore -= tab
+        val caret = saved.caret ?: return@inEditor
+        putCaret(path, session, { caret.offsetsIn(it) }, saved.relativeCaretPosition, false)
+      }
     }
-    if (caretsToMakeVisible.remove(path))
-      caretsMadeVisible[path] = caretsRestored.getValue(path) + session.backendCaretMoves
+  }
+
+  private fun WorkspaceCaret.offsetsIn(text: String) =
+    offsetOf(text, position) to offsetOf(text, anchorPosition())
+
+  /** Moves the caret of the editor [session] is in now, and tells the view how to scroll to it. */
+  private fun putCaret(
+    path: String,
+    session: EditSession,
+    offsetIn: (String) -> Pair<Int, Int>,
+    fromTop: Int?,
+    makeVisible: Boolean,
+  ) {
+    val editor = shownEditor(session.documentId)
+    val restored = (caretsRestored[path] ?: 0) + 1
+    caretsRestored[path] = restored
+    restoredIn[editor] = restored
+    val caretToShow = restored + session.backendCaretMoves
+    if (fromTop != null) scrollsRestored[editor] = caretToShow to fromTop
+    if (makeVisible) caretsMadeVisible[editor] = caretToShow
     val (caretOffset, anchorOffset) = offsetIn(session.text)
     session.moveCaret(caretOffset, anchorOffset)
-    afterCaretRestored.remove(path)?.invoke(session)
   }
 
   /**
@@ -8039,13 +8124,26 @@ class ClientSession(
   }
 
   /**
-   * The view's report of where [path]'s caret line is, [fromTop] dp below its top. Not kept while
-   * the saved caret is still being put back: the view is not at the saved place yet.
+   * The view's report of where [path]'s caret line is in editor window [window], [fromTop] dp below
+   * its top. Not kept while the saved caret is still being put back: the view is not at the saved
+   * place yet.
    */
-  fun caretFromTop(path: String, fromTop: Int) = onRd {
-    if (path in caretsToRestore || caretsFromTop[path] == fromTop) return@onRd
-    caretsFromTop[path] = fromTop
+  fun caretFromTop(path: String, fromTop: Int, window: Int) = onRd {
+    val tab = EditorTab(window, path)
+    if (path in caretsToRestore || tab in windowCaretsToRestore || caretsFromTop[tab] == fromTop)
+      return@onRd
+    caretsFromTop[tab] = fromTop
     saveEditorsSoon()
+  }
+
+  /** A reopened file that doesn't open leaves its windows (`computeFileEntry` skips it). */
+  private fun dropAwaited(path: String) = mutableState.update { state ->
+    if (path !in state.awaited) return@update state
+    val left =
+      state.splitters.windowsWith(path).fold(state.splitters) { splitters, window ->
+        splitters.closeTab(window.id, path)
+      }
+    state.copy(awaited = state.awaited - path, splitters = left)
   }
 
   /** [path]'s open request ended, opened or not. */
@@ -8065,7 +8163,10 @@ class ClientSession(
   private fun selectFirstTabWithoutSelection() {
     if (reopening.isNotEmpty() || opening.containsValue(true) || selectedEditorId != null) return
     if (mutableState.value.selectedEditor?.let(::terminalIdOf) != null) return
-    tabOrder.firstOrNull { it in compositeIds }?.let(::showEditor)
+    val splitters = mutableState.value.splitters
+    (if (splitters.inSplitter()) splitters.currentWindow.paths else tabOrder)
+      .firstOrNull { it in compositeIds }
+      ?.let(::showEditor)
   }
 
   private var solutionLoaded = false
@@ -8187,6 +8288,7 @@ class ClientSession(
         caretsToRestore.remove(path)
         onMissing()
         tabOrder -= path
+        dropAwaited(path)
         return@advise finishedOpening(path)
       }
       // The backend may already have sent this file's editor, kept from the last session, under
@@ -8201,11 +8303,12 @@ class ClientSession(
           when (val composite = response.unwrap()) {
             is SuccessfulRequestComposite -> {
               compositeIds[path] = composite.compositeId
-              if (selecting) showEditor(path)
+              if (selecting) showEditor(path) else showComposites()
             }
             is FailedRequestComposite -> log("Backend could not open $path: $composite")
             else -> log("Unexpected answer opening $path: $composite")
           }
+          if (path !in compositeIds) dropAwaited(path)
           finishedOpening(path)
         }
     }
@@ -8278,14 +8381,18 @@ class ClientSession(
   fun moveToSplitter(forward: Boolean) = onRd { changeWindows { it.moveToSplitter(forward) } }
 
   /** A divider was dragged. */
-  fun moveSplitDivider(divider: Pair<Int, Int>, proportion: Float) = mutableState.update {
-    it.copy(splitters = it.splitters.withProportion(divider, proportion))
+  fun moveSplitDivider(divider: Pair<Int, Int>, proportion: Float) {
+    mutableState.update {
+      it.copy(splitters = it.splitters.withProportion(divider, proportion))
+    }
+    onRd { saveEditorsSoon() }
   }
 
   /** A button of the text and preview switch. */
   fun choosePreviewLayout(tab: EditorTab, layout: PreviewLayout, isNarrow: Boolean) {
     mutableState.update { it.withPreviewLayout(tab, layout, isNarrow) }
     savePreviewDefaults()
+    onRd { saveEditorsSoon() }
   }
 
   /** The divider between text and preview was dragged; [savePreviewDefaults] once it rests. */
@@ -8314,7 +8421,6 @@ class ClientSession(
     if (!mutableState.value.canSplit(path) || path in splitRequests) return@onRd
     if (path !in mutableState.value.splitters.windows[window]?.paths.orEmpty()) return@onRd
     val compositeId = compositeIds[path] ?: return@onRd log("Can't split $path: no composite")
-    val fileEditors = solution?.fileEditorsModel ?: return@onRd
     // The new editor starts at the caret of the one that is split.
     if (
       window != mutableState.value.splitters.currentId || path != mutableState.value.selectedEditor
@@ -8322,8 +8428,24 @@ class ClientSession(
       changeWindows { it.open(path, window) }
     windowComposites.getOrPut(EditorTab(window, path)) { compositeIds[path] ?: compositeId }
     changeWindows { it.split(window, path, stacked) }
-    val added = mutableState.value.splitters.currentId
-    splitRequests[path] = added
+    requestWindowEditor(path)
+  }
+
+  /**
+   * Asks the backend for the editors of [path]'s windows that have none of their own yet, one after
+   * the other. The first editor is the current window's.
+   */
+  private fun requestWindowEditor(path: String) {
+    val windows = mutableState.value.splitters.windowsWith(path).map { EditorTab(it.id, path) }
+    val compositeId = compositeIds[path] ?: return
+    val fileEditors = solution?.fileEditorsModel ?: return
+    if (windows.size < 2 || path in splitRequests) return
+    if (windows.none { it in windowComposites }) {
+      val current = mutableState.value.splitters.currentId
+      windowComposites[windows.firstOrNull { it.window == current } ?: windows[0]] = compositeId
+    }
+    val added = windows.firstOrNull { it !in windowComposites } ?: return
+    splitRequests[path] = added.window
     fileEditors.requestComposite
       .start(lifetime, RequestCompositeQuery(compositeId.fileId, tabUrls[path] ?: "file://$path"))
       .result
@@ -8332,14 +8454,16 @@ class ClientSession(
         val composite = runCatching { response.unwrap() }.getOrNull()
         if (composite !is SuccessfulRequestComposite)
           return@advise log("Backend gave no second editor for $path: $composite")
-        if (path !in mutableState.value.splitters.windows[added]?.paths.orEmpty()) {
+        if (path !in mutableState.value.splitters.windows[added.window]?.paths.orEmpty()) {
           // The window was closed while its editor was on the way.
           fileEditors.backendDeferredComposites.remove(composite.compositeId)
-          return@advise
+          return@advise requestWindowEditor(path)
         }
-        windowComposites[EditorTab(added, path)] = composite.compositeId
+        windowComposites[added] = composite.compositeId
         changeWindows { it }
+        sessionOf(path)?.let { restoreCaret(path, it) }
         publishFile(path)
+        requestWindowEditor(path)
       }
   }
 
@@ -8406,6 +8530,7 @@ class ClientSession(
     if (path != null) showEditor(path)
     showComposites()
     for (changed in inOneWindow.map { it.path } + listOfNotNull(path)) publishFile(changed)
+    saveEditorsSoon()
   }
 
   /** The current window's editor of [path] is the one its composite and carets are asked of. */
@@ -8983,6 +9108,8 @@ class ClientSession(
           ?: splitRequests[pathOf(documentId)]
       if (controlId.kind != TextControlLocation.EditorTab) Unit
       else if (splitWindow == null) open.select(controlId)
+      else if (EditorTab(splitWindow, pathOf(documentId)) in windowCaretsToRestore)
+        restoreCaret(pathOf(documentId), open)
       else if (splitWindow == mutableState.value.splitters.currentId) {
         // `EditorWindow.split`: the new editor starts at the same caret.
         val (offset, anchor) = open.caret to open.primary.anchor
@@ -9405,8 +9532,8 @@ class ClientSession(
       insertMode = session?.insertMode != false,
       otherCarets = session?.run { carets - primary }.orEmpty(),
       caretToShow = caretToShow,
-      caretFromTop = scrollsRestored[path]?.takeIf { it.first == caretToShow }?.second,
-      caretMakeVisible = caretsMadeVisible[path] == caretToShow,
+      caretFromTop = scrollsRestored[editor]?.takeIf { it.first == caretToShow }?.second,
+      caretMakeVisible = caretsMadeVisible[editor] == caretToShow,
     )
   }
 
@@ -9571,6 +9698,7 @@ class ClientSession(
         }
         .toMap()
     val hasTab = mutableState.value.editors.any { it.path == file.path }
+    val wasAwaited = file.path in mutableState.value.awaited
     if (!hasTab && !opensFileTab(controlKinds(documentId)))
       return log("Document $documentId has no EditorTab control: no file tab")
     mutableState.update { state ->
@@ -9584,6 +9712,7 @@ class ClientSession(
         windowEditors = state.windowEditors.filterKeys { it.path != file.path } + inWindows,
       )
     }
+    if (wasAwaited) requestWindowEditor(file.path)
     // After the tab, as the first text also selects it. The caret may have moved into another class
     // or method.
     if (session != null && pathOf(documentId) == mutableState.value.selectedEditor) {

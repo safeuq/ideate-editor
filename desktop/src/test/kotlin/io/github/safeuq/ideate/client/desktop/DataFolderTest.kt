@@ -2,7 +2,9 @@ package io.github.safeuq.ideate.client.desktop
 
 import io.github.safeuq.ideate.client.dataFolder
 import io.github.safeuq.ideate.client.jetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.WorkspaceTab
+import io.github.safeuq.ideate.client.session.WorkspaceWindow
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,8 +57,9 @@ class DataFolderTest {
     product.resolve("projects").mkdirs()
     val scratch = temp.resolve("scratch")
 
+    val window = WorkspaceWindow(listOf(WorkspaceTab("/project/Main.java", current = true)))
     jetBrainsWorkspace(temp.resolve("data"), override = scratch.path, home = home.path)
-      .save("project-id", listOf(WorkspaceTab("/project/Main.java", current = true)))
+      .save("project-id", SplitTree.Part(window))
 
     assertTrue(scratch.resolve("workspace").listFiles().orEmpty().isNotEmpty())
     assertEquals(listOf("projects"), product.list().orEmpty().toList())

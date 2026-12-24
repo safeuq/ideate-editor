@@ -23,18 +23,25 @@ class SavedScreen(
   val toolWindows: List<BackendToolWindow>,
   val terminals: List<TerminalTabState>,
   val openWindows: Map<String, String>,
+  val windows: SavedWindows? = null,
+  val currentWindow: Int = 0,
+  val previewLayouts: List<Pair<EditorTab, TabPreview>> = emptyList(),
 ) {
   fun toState() =
     SessionState(
-      projectName = projectName,
-      tree = tree,
-      editors = editors,
-      tabIcons = tabIcons,
-      selectedEditor = selectedEditor,
-      scheme = scheme,
-      toolWindows = toolWindows,
-      terminals = terminals,
-    )
+        splitters =
+          windows?.let { EditorsSplitters.of(it.toTree(), currentWindow) } ?: EditorsSplitters(),
+        previewLayouts = previewLayouts.toMap(),
+        projectName = projectName,
+        tree = tree,
+        editors = editors,
+        tabIcons = tabIcons,
+        selectedEditor = selectedEditor,
+        scheme = scheme,
+        toolWindows = toolWindows,
+        terminals = terminals,
+      )
+      .settled()
 
   companion object {
     /** The terminals keep only the lines on screen, not the 5000 lines of history. */
@@ -51,7 +58,32 @@ class SavedScreen(
           tab.copy(screen = tab.screen.copy(lines = tab.screen.lines.takeLast(tab.screen.rows)))
         },
         openWindows,
+        SavedWindows.of(state.splitters.root.map(state.splitters::window)),
+        state.splitters.currentId,
+        state.previewLayouts.toList(),
       )
+  }
+}
+
+/** A [SplitTree] of editor windows in a [SavedScreen]: one [window], or two parts. */
+@Serializable
+class SavedWindows(
+  val window: EditorWindow? = null,
+  val isStacked: Boolean = false,
+  val proportion: Float = 0.5f,
+  val parts: List<SavedWindows> = emptyList(),
+) {
+  fun toTree(): SplitTree<EditorWindow> =
+    if (window != null) SplitTree.Part(window)
+    else SplitTree.Split(isStacked, parts[0].toTree(), parts[1].toTree(), proportion)
+
+  companion object {
+    fun of(tree: SplitTree<EditorWindow>): SavedWindows =
+      when (tree) {
+        is SplitTree.Part -> SavedWindows(tree.part)
+        is SplitTree.Split ->
+          SavedWindows(null, tree.stacked, tree.proportion, listOf(of(tree.first), of(tree.second)))
+      }
   }
 }
 

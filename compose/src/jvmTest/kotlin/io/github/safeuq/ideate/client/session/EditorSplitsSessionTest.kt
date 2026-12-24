@@ -12,6 +12,7 @@ import com.jetbrains.rd.ide.model.TopBottomComponentUpdateType
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addGutterIcon
 import io.github.safeuq.ideate.client.testing.addLuxPanel
@@ -21,10 +22,12 @@ import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.openSecondEditor
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.solutionFor
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 
 /** A session with one file open in two parts of the window (docs/plans/editor-splits.md). */
 class EditorSplitsSessionTest {
@@ -38,15 +41,22 @@ class EditorSplitsSessionTest {
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
-  private fun openFile() {
+  private val slot =
+    OpenEditors(
+        MemoryText(),
+        JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile()),
+      )
+      .slot("link")
+
+  private fun openFile(missing: String? = null) {
     fakeBackend.backend { protocol ->
       val solution = protocol.addSolution(1, "/home/demo")
       solution.isLoaded.set(true)
       project = solution.projectId
-      composite = protocol.answerFileOpen(project, path, 7, 24)
+      composite = protocol.answerFileOpen(project, path, 7, 24, missing = missing)
     }
     fakeBackend.settle()
-    session = fakeBackend.session("/home/demo", initialFile = path)
+    session = fakeBackend.session("/home/demo", initialFile = path, savedEditors = slot)
     fakeBackend.settle()
     fakeBackend.backend { protocol ->
       documentId =
@@ -307,6 +317,109 @@ class EditorSplitsSessionTest {
       )
     }
     fakeBackend.settle()
+  }
+
+  private fun window(caret: Int, isCurrent: Boolean, layout: TabPreview? = null): WorkspaceWindow {
+    val position = TextPosition(0, caret)
+    val saved = WorkspaceCaret(position, position, position)
+    val tab = WorkspaceTab(path, current = true, caret = saved, previewLayout = layout)
+    return WorkspaceWindow(listOf(tab), isCurrent)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A saved split is there again before the file's text is, with the part used last and a caret in
+   * each part. Before, everything came back in one part.
+   */
+  @Test
+  fun aSavedSplitComesBack() {
+    val saved =
+      SplitTree.Split(
+        stacked = true,
+        SplitTree.Part(window(3, isCurrent = false)),
+        SplitTree.Part(window(10, isCurrent = true)),
+        0.3f,
+      )
+    slot.saveTabs("p-demo", saved)
+    val second = CompletableDeferred<RdFileEditorCompositeId>()
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      solution.isLoaded.set(true)
+      project = solution.projectId
+      composite = protocol.answerFileOpen(project, path, 7, 24)
+      var asked = 0
+      solution.fileEditorsModel.requestComposite.set { _ ->
+        val answer = if (asked++ == 0) composite else composite.copyWithIndex(25)
+        if (answer != composite) second.complete(answer)
+        protocol.addComposite(composite.fileId, answer)
+        SuccessfulRequestComposite(answer)
+      }
+    }
+    fakeBackend.settle()
+    session = fakeBackend.session("/home/demo", initialFile = path, savedEditors = slot)
+    fakeBackend.settle()
+    val early = session.state.value
+    val root = early.splitters.root as SplitTree.Split
+    assertEquals(true to 0.3f, root.stacked to root.proportion)
+    assertEquals(root.parts()[1], early.splitters.currentId)
+    assertEquals(setOf(path), early.awaited)
+
+    fakeBackend.backend { protocol ->
+      documentId =
+        protocol.openDocument(
+          project,
+          path,
+          text,
+          fileId = RdFileIdNew(7, 7, 0),
+          withCaret = true,
+          withMarkup = true,
+        )
+      protocol.setCompositeEditor(composite, 24)
+    }
+    fakeBackend.settle()
+    openSecond()
+    fakeBackend.backend { it.setCompositeEditor(second.getCompleted(), 25) }
+    fakeBackend.settle()
+    val (first, last) = root.parts()
+    assertEquals(root, session.state.value.splitters.root)
+    assertEquals(emptySet(), session.state.value.awaited)
+    assertEquals(listOf(3, 10), listOf(caretIn(first), caretIn(last)))
+
+    session.moveSplitDivider(session.state.value.splitters.root.let { first to last }, 0.6f)
+    Thread.sleep(ClientSession.SAVE_DELAY_MS + 500)
+    fakeBackend.settle()
+    assertEquals(
+      saved.copy(proportion = 0.6f),
+      slot.readTabs(project.value)?.map { part ->
+        part.copy(tabs = part.tabs.map { it.copy(url = null, relativeCaretPosition = null) })
+      },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A part whose only file is gone goes too, instead of staying empty.
+   */
+  @Test
+  fun aPartWhoseFileIsGoneIsNotRestored() {
+    val gone = "/home/demo/Gone.java"
+    slot.saveTabs(
+      "p-demo",
+      SplitTree.Split(
+        stacked = false,
+        SplitTree.Part(WorkspaceWindow(listOf(WorkspaceTab(gone, current = true)))),
+        SplitTree.Part(window(4, isCurrent = true)),
+        0.5f,
+      ),
+    )
+    openFile(missing = gone)
+    val state = session.state.value
+    assertEquals(1, state.splitters.windows.size)
+    assertEquals(listOf(path), state.splitters.currentWindow.paths)
+    assertEquals(emptySet(), state.awaited)
+    assertEquals(4, caretIn(state.splitters.currentId))
   }
 
   private fun visible(): Map<Int, Boolean?> {

@@ -4,11 +4,13 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.Serializable
 
 /** The tab of [path] in the [EditorWindow] with the id [window]. */
-data class EditorTab(val window: Int, val path: String)
+@Serializable data class EditorTab(val window: Int, val path: String)
 
 /** One part of the editor area, from IntelliJ's `EditorWindow`: its tabs, the [selected] one. */
+@Serializable
 data class EditorWindow(
   val id: Int,
   val paths: List<String> = emptyList(),
@@ -200,12 +202,23 @@ data class EditorsSplitters(
     return if (splitters.inSplitter()) splitters
     else splitters.update(splitters.currentWindow.copy(paths = open))
   }
+
+  companion object {
+    /** The saved [windows], split as they were. */
+    fun of(windows: SplitTree<EditorWindow>, currentId: Int): EditorsSplitters {
+      val byId = windows.parts().associateBy { it.id }
+      return EditorsSplitters(windows.map { it.id }, byId, currentId, byId.keys.max() + 1)
+    }
+  }
 }
 
 /** This state with [SessionState.splitters] in step with its open files and the selected one. */
 internal fun SessionState.settled(): SessionState {
-  val settled = splitters.settled(editors.map { it.path }, selectedEditor) { it in diffs }
-  return if (settled == splitters) this else copy(splitters = settled)
+  val open = editors.map { it.path }
+  val stillAwaited = awaited - open.toSet()
+  val settled = splitters.settled(open + stillAwaited, selectedEditor) { it in diffs }
+  return if (settled == splitters && stillAwaited == awaited) this
+  else copy(splitters = settled, awaited = stillAwaited)
 }
 
 /** What the tab of [path] in [window] shows. */
@@ -258,6 +271,7 @@ internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionSta
   copy(
     splitters = splitters,
     editors = editors.filter { splitters.windowsWith(it.path).isNotEmpty() },
+    awaited = awaited.filter { splitters.windowsWith(it).isNotEmpty() }.toSet(),
     selectedEditor = splitters.currentWindow.selected,
   )
 
@@ -290,6 +304,7 @@ internal class SettledState(private val flow: MutableStateFlow<SessionState>) :
   private fun settle(before: SessionState, after: SessionState): SessionState =
     if (
       after.editors === before.editors &&
+        after.awaited === before.awaited &&
         after.selectedEditor == before.selectedEditor &&
         after.splitters === before.splitters
     )

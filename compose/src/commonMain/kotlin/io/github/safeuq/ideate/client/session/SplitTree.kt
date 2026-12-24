@@ -26,6 +26,13 @@ sealed interface SplitTree<P : Any> {
       is Split -> first.parts() + second.parts()
     }
 
+  /** The same splits with other parts, made first to last. */
+  fun <R : Any> map(transform: (P) -> R): SplitTree<R> =
+    when (this) {
+      is Part -> Part(transform(part))
+      is Split -> Split(stacked, first.map(transform), second.map(transform), proportion)
+    }
+
   /** The split that holds [node] itself; null for the whole tree. */
   fun parentOf(node: SplitTree<P>): Split<P>? =
     if (this !is Split) null

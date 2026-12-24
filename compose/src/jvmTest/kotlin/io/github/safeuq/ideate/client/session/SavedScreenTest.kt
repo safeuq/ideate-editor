@@ -11,6 +11,9 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Bug: https://github.com/safeuq/ideate-editor/issues/92
@@ -108,6 +111,39 @@ class SavedScreenTest {
       restored.terminals.single().screen.lines.map { it.text },
     )
     assertEquals(state.terminals.single().screen.cursor, restored.terminals.single().screen.cursor)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The screen after the app was killed is split as it was. A screen an older Ideate saved, without
+   * the split, still opens.
+   */
+  @Test
+  fun aSplitScreenComesBack() {
+    val path = "/p/Hello.java"
+    val windows =
+      SplitTree.Split(
+        stacked = true,
+        SplitTree.Part(EditorWindow(4, listOf(path), path)),
+        SplitTree.Part(EditorWindow(2, listOf(path), path)),
+        0.7f,
+      )
+    val split =
+      state.copy(
+        splitters = EditorsSplitters.of(windows, currentId = 2),
+        previewLayouts = mapOf(EditorTab(4, path) to TabPreview(isStacked = true)),
+      )
+    val screen = SavedScreen.of(split, emptyMap())
+    val text = Json.encodeToString(SavedScreen.serializer(), screen)
+    val restored = Json.decodeFromString(SavedScreen.serializer(), text).toState()
+    assertEquals(split.splitters, restored.splitters)
+    assertEquals(split.previewLayouts, restored.previewLayouts)
+
+    val older =
+      Json.parseToJsonElement(text).jsonObject - setOf("windows", "currentWindow", "previewLayouts")
+    val opened = Json.decodeFromJsonElement(SavedScreen.serializer(), JsonObject(older)).toState()
+    assertEquals(listOf(path), opened.splitters.currentWindow.paths)
   }
 
   @Test

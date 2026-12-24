@@ -4,6 +4,8 @@ import com.jetbrains.rd.ide.model.Solution
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.saveTabs
+import io.github.safeuq.ideate.client.testing.savedTabs
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -38,9 +40,9 @@ class ResumedTabsTest {
     fakeBackend.settle()
     val session = fakeBackend.session("/home/demo", savedEditors = slot)
     fakeBackend.settle()
-    session.caretFromTop(path, 120)
+    session.caretFromTop(path, 120, window = 0)
     Thread.sleep(ClientSession.SAVE_DELAY_MS + 500)
     fakeBackend.settle()
-    assertEquals(listOf(path), slot.readTabs("p-demo")?.map { it.path })
+    assertEquals(listOf(path), slot.savedTabs("p-demo")?.map { it.path })
   }
 }

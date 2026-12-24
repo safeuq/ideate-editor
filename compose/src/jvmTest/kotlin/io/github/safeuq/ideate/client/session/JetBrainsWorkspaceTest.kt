@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.testing.readTabs
+import io.github.safeuq.ideate.client.testing.save
 import io.github.safeuq.ideate.client.ui.Place
 import io.github.safeuq.ideate.client.ui.Side
 import io.github.safeuq.ideate.client.ui.morePlace
@@ -52,7 +54,7 @@ class JetBrainsWorkspaceTest {
   @Test
   fun readsTheTabsJetBrainsClientSaved() {
     val workspace = JetBrainsWorkspace(emptyList(), rootWithSample())
-    val tabs = checkNotNull(workspace.read(projectId))
+    val tabs = checkNotNull(workspace.readTabs(projectId))
     assertEquals(5, tabs.size)
     assertEquals("$xtool/README.md", tabs[0].path)
     assertEquals(listOf(3), tabs.indices.filter { tabs[it].current })
@@ -66,31 +68,149 @@ class JetBrainsWorkspaceTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *
-   * A split JetBrains Client saved: Ideate reads and writes its first half. The other half stays,
-   * and a file open there isn't written into the first half as well.
+   * A Markdown tab an older Ideate saved as plain text becomes IntelliJ's editor with a preview,
+   * and keeps its caret.
    */
   @Test
-  fun aSplitJetBrainsClientSavedKeepsItsOtherHalf() {
+  fun aMarkdownTabIsSavedInIntelliJsEditor() {
     val root = rootWithSample()
     val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    val old =
+      """<leaf><file current-in-tab="true"><entry file="cwm:///p/Notes.md"><provider editor-type-id="text-editor" selected="true"><state relative-caret-position="40"><caret line="3" /></state></provider></entry></file></leaf>"""
     val sample = file.readText()
+    file.writeText(
+      sample.replaceRange(sample.indexOf("<leaf"), sample.indexOf("</leaf>") + 7, old),
+    )
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val tab = checkNotNull(workspace.readTabs(projectId)).single()
+    val chosen = tab.copy(previewLayout = TabPreview(PreviewLayout.PREVIEW))
+    workspace.save(projectId, listOf(chosen.copy(caret = null, relativeCaretPosition = null)))
+    assertEquals(chosen, workspace.readTabs(projectId)?.single())
+    assertEquals(
+      "split-provider[text-editor;markdown-preview-editor]",
+      xml(file).all("provider").single().getAttribute("editor-type-id"),
+    )
+  }
+
+  /** The sample's `<leaf>` in a split beside [other], as JetBrains Client writes one. */
+  private fun splitSample(file: File, other: String) {
+    // IntelliJ works the fingerprint out again.
+    val sample = file.readText().replace(Regex(""" ideFingerprint="[^"]*""""), "")
     val leaf = sample.substring(sample.indexOf("<leaf"), sample.indexOf("</leaf>") + 7)
-    val other =
-      """<leaf><file current-in-tab="true"><entry file="cwm:///p/Other.java"><provider editor-type-id="text-editor" selected="true" /></entry></file></leaf>"""
     file.writeText(
       sample.replace(
         leaf,
-        """<splitter split-orientation="horizontal" split-proportion="0.5"><split-first>$leaf</split-first><split-second>$other</split-second></splitter>""",
+        """<splitter split-orientation="horizontal" split-proportion="0.3"><split-first>$leaf</split-first><split-second>$other</split-second></splitter>""",
       ),
     )
+  }
+
+  private val otherLeaf =
+    """<leaf SIDE_TABS_SIZE_LIMIT_KEY="-1"><file pinned="true" current-in-tab="true"><entry file="cwm:///p/Other.java"><provider editor-type-id="text-editor" selected="true"><state><caret line="3" /></state></provider></entry></file></leaf>"""
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A split JetBrains Client saved comes back with its places and tabs, and a file open in both
+   * halves keeps a caret in each. Before, Ideate knew only the first half.
+   */
+  @Test
+  fun aSplitJetBrainsClientSavedIsReadAndSaved() {
+    val root = rootWithSample()
+    val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    splitSample(file, otherLeaf)
     val workspace = JetBrainsWorkspace(emptyList(), root)
-    val tabs = checkNotNull(workspace.read(projectId))
-    assertEquals(5, tabs.size)
-    workspace.save(projectId, tabs.take(2) + WorkspaceTab("/p/Other.java", current = true))
-    val leaves = xml(file).all("leaf")
-    assertEquals(listOf(2, 1), leaves.map { it.all("file").size })
-    assertEquals("cwm:///p/Other.java", leaves[1].all("entry").single().getAttribute("file"))
-    assertEquals(1, xml(file).all("splitter").size)
+    val split = workspace.read(projectId) as SplitTree.Split
+    assertEquals(listOf(5, 1), split.parts().map { it.tabs.size })
+    assertEquals(false to 0.3f, split.stacked to split.proportion)
+    val before = xml(file)
+
+    workspace.save(projectId, split)
+    assertEquals(split, workspace.read(projectId))
+    fun Element.described(name: String) =
+      all(name).map {
+        it.textContent.filterNot(Char::isWhitespace) to it.attributes.length
+      }
+    for (name in listOf("splitter", "leaf", "file", "entry", "provider", "caret")) assertEquals(
+      before.described(name),
+      xml(file).described(name),
+      name,
+    )
+
+    val shared = split.parts()[1].tabs.single()
+    val elsewhere = WorkspaceCaret(TextPosition(9, 0), TextPosition(9, 0), TextPosition(9, 0))
+    val changed =
+      split.copy(
+        first =
+          SplitTree.Part(
+            WorkspaceWindow(
+              split.parts()[0].tabs + shared.copy(caret = elsewhere, current = false),
+              isCurrent = true,
+            ),
+          ),
+      )
+    workspace.save(projectId, changed)
+    assertEquals(changed, workspace.read(projectId))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A split in a split, one above the other, and back to one part.
+   */
+  @Test
+  fun aSplitInASplitIsReadAsItWasSaved() {
+    val root = rootWithSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    fun part(name: String) =
+      SplitTree.Part(WorkspaceWindow(listOf(WorkspaceTab("/p/$name.java", current = true))))
+    val nested =
+      SplitTree.Split(
+        stacked = false,
+        part("A"),
+        SplitTree.Split(stacked = true, part("B"), part("A"), 0.75f),
+        0.25f,
+      )
+    workspace.save(projectId, nested)
+    assertEquals(nested, workspace.read(projectId))
+    workspace.save(projectId, part("B"))
+    assertEquals(part("B"), workspace.read(projectId))
+    val project = xml(File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml"))
+    assertEquals(0 to 1, project.all("splitter").size to project.all("leaf").size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A half whose tabs Ideate can't show isn't an empty part of the screen.
+   */
+  @Test
+  fun aHalfWithoutTabsIdeateKnowsIsLeftOut() {
+    val root = rootWithSample()
+    splitSample(File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml"), "<leaf />")
+    assertEquals(5, JetBrainsWorkspace(emptyList(), root).readTabs(projectId)?.size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The layout of text and preview is IntelliJ's own in its split editor; the narrow window's is
+   * kept beside it.
+   */
+  @Test
+  fun aTabKeepsHowItsPreviewIsShown() {
+    val root = rootWithSample()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val tabs = checkNotNull(workspace.readTabs(projectId))
+    assertEquals(PreviewLayout.PREVIEW, tabs[0].previewLayout?.wide)
+    val both = TabPreview(PreviewLayout.EDITOR_AND_PREVIEW, PreviewLayout.PREVIEW, isStacked = true)
+    val picture = WorkspaceTab("/p/logo.svg", previewLayout = both)
+    val changed = listOf(tabs[0].copy(previewLayout = both), picture) + tabs.drop(1)
+    workspace.save(projectId, changed)
+    assertEquals(changed, workspace.readTabs(projectId))
+    val state = xml(File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")).all("state").first()
+    assertEquals("SHOW_EDITOR_AND_PREVIEW", state.getAttribute("split_layout"))
+    assertEquals("true", state.getAttribute("is_vertical_split"))
   }
 
   /**
@@ -112,7 +232,7 @@ class JetBrainsWorkspaceTest {
         WorkspaceTab("/p/A.java"),
       ),
     )
-    val tabs = checkNotNull(workspace.read(projectId))
+    val tabs = checkNotNull(workspace.readTabs(projectId))
     assertEquals(listOf("/p/A.java", "/p/B.java"), tabs.map { it.path })
     assertTrue(tabs[0].current)
   }
@@ -130,12 +250,12 @@ class JetBrainsWorkspaceTest {
       projectId,
       listOf(WorkspaceTab("/p/Main.java"), WorkspaceTab(jdk, current = true, url = "jrt://$jdk")),
     )
-    val tabs = checkNotNull(workspace.read(projectId))
+    val tabs = checkNotNull(workspace.readTabs(projectId))
     assertEquals(listOf(null, "jrt://$jdk"), tabs.map { it.url })
     assertEquals(jdk, tabs[1].path)
     assertTrue(tabs[1].current)
     // An older entry, without the attribute: found by its path as before.
-    val old = checkNotNull(JetBrainsWorkspace(emptyList(), rootWithSample()).read(projectId))
+    val old = checkNotNull(JetBrainsWorkspace(emptyList(), rootWithSample()).readTabs(projectId))
     assertTrue(old.all { it.url == null })
   }
 
@@ -148,7 +268,7 @@ class JetBrainsWorkspaceTest {
   fun writingKeepsEverythingButTheChangedCaret() {
     val root = rootWithSample()
     val workspace = JetBrainsWorkspace(emptyList(), root)
-    val tabs = checkNotNull(workspace.read(projectId))
+    val tabs = checkNotNull(workspace.readTabs(projectId))
     val moved = WorkspaceCaret(TextPosition(16, 4), TextPosition(16, 4), TextPosition(18, 0))
     workspace.save(
       projectId,
@@ -193,7 +313,7 @@ class JetBrainsWorkspaceTest {
       },
     )
     assertEquals("210", entries[4].all("state").single().getAttribute("relative-caret-position"))
-    assertEquals(tabs.map { it.path }, checkNotNull(workspace.read(projectId)).map { it.path })
+    assertEquals(tabs.map { it.path }, checkNotNull(workspace.readTabs(projectId)).map { it.path })
   }
 
   /**
@@ -204,17 +324,17 @@ class JetBrainsWorkspaceTest {
   @Test
   fun keepsTheScrollUnlessGivenOne() {
     val workspace = JetBrainsWorkspace(emptyList(), rootWithSample())
-    val tabs = checkNotNull(workspace.read(projectId))
+    val tabs = checkNotNull(workspace.readTabs(projectId))
     // Unknown (null) keeps the stored 273; a reported value replaces it.
     workspace.save(projectId, tabs.map { it.copy(relativeCaretPosition = null) })
-    assertEquals(273, checkNotNull(workspace.read(projectId))[3].relativeCaretPosition)
+    assertEquals(273, checkNotNull(workspace.readTabs(projectId))[3].relativeCaretPosition)
     workspace.save(
       projectId,
       tabs.mapIndexed { index, tab ->
         if (index == 3) tab.copy(relativeCaretPosition = 306) else tab
       },
     )
-    assertEquals(306, checkNotNull(workspace.read(projectId))[3].relativeCaretPosition)
+    assertEquals(306, checkNotNull(workspace.readTabs(projectId))[3].relativeCaretPosition)
   }
 
   /**
@@ -242,7 +362,7 @@ class JetBrainsWorkspaceTest {
   fun createsTheProjectFolderAndItsId() {
     val root = newRoot()
     val workspace = JetBrainsWorkspace(emptyList(), root)
-    assertEquals(null, workspace.read(projectId))
+    assertEquals(null, workspace.readTabs(projectId))
     workspace.save(projectId, listOf(WorkspaceTab("/p/Main.java", current = true)))
     val id =
       xml(File(root, "$projectFolder/.idea/workspace.xml"))
@@ -254,7 +374,7 @@ class JetBrainsWorkspaceTest {
     // The next save finds the same id.
     workspace.save(projectId, emptyList())
     assertEquals(listOf("$id.xml"), File(root, "workspace").list()!!.toList())
-    assertEquals(emptyList(), workspace.read(projectId))
+    assertEquals(emptyList(), workspace.readTabs(projectId))
   }
 
   /**
@@ -274,7 +394,7 @@ class JetBrainsWorkspaceTest {
       )
     workspace.save(
       projectId,
-      checkNotNull(workspace.read(projectId)).map { it.copy(current = false) } + backendOpened,
+      checkNotNull(workspace.readTabs(projectId)).map { it.copy(current = false) } + backendOpened,
     )
     val project = xml(File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml"))
     val file = project.all("file").last()
@@ -288,7 +408,7 @@ class JetBrainsWorkspaceTest {
       (0 until entry.attributes.length).map { entry.attributes.item(it).nodeName },
     )
     assertEquals("""{"tabTitle":"Hello.java"}""", file.all("tab").single().textContent)
-    assertEquals(backendOpened, checkNotNull(workspace.read(projectId)).last())
+    assertEquals(backendOpened, checkNotNull(workspace.readTabs(projectId)).last())
   }
 
   /**
@@ -1474,7 +1594,7 @@ class JetBrainsWorkspaceTest {
     val original = formatSample()
     val root = rootWithFormatSample(original)
     val workspace = JetBrainsWorkspace(emptyList(), root)
-    val tabs = checkNotNull(workspace.read(projectId))
+    val tabs = checkNotNull(workspace.readTabs(projectId))
     workspace.save(projectId, tabs)
     val written = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml").readText()
     assertEquals(original, written)
@@ -1490,7 +1610,7 @@ class JetBrainsWorkspaceTest {
     val original = formatSample()
     val root = rootWithFormatSample(original)
     val workspace = JetBrainsWorkspace(emptyList(), root)
-    val tabs = checkNotNull(workspace.read(projectId))
+    val tabs = checkNotNull(workspace.readTabs(projectId))
     val moved = WorkspaceCaret(TextPosition(14, 2), TextPosition(14, 2), TextPosition(14, 2))
     workspace.save(
       projectId,
@@ -1533,7 +1653,7 @@ class JetBrainsWorkspaceTest {
   fun structureTabRoundTrip() {
     val root = rootWithSample()
     val workspace = JetBrainsWorkspace(emptyList(), root)
-    val tabs = workspace.read(projectId)
+    val tabs = workspace.readTabs(projectId)
     assertEquals(null, workspace.readStructureTab(projectId))
 
     workspace.saveStructureTab(projectId, "Physical")
@@ -1552,7 +1672,7 @@ class JetBrainsWorkspaceTest {
         it.getAttribute("name") to it.getAttribute("value")
       },
     )
-    assertEquals(tabs, workspace.read(projectId))
+    assertEquals(tabs, workspace.readTabs(projectId))
   }
 
   /**
@@ -1782,13 +1902,13 @@ class JetBrainsWorkspaceTest {
       )
     val workspace = JetBrainsWorkspace(emptyList(), root)
     assertEquals(stored, workspace.readTerminalTabs(projectId))
-    val before = workspace.read(projectId)
+    val before = workspace.readTabs(projectId)
     workspace.saveTerminalTabs(projectId, stored.reversed())
     assertEquals(stored.reversed(), workspace.readTerminalTabs(projectId))
     // The serializer leaves the defaults out.
     assertFalse(xml(file).all("TerminalSessionPersistedTab")[1].hasAttribute("isUserDefinedName"))
     // The editor tabs in the same file stay.
-    assertEquals(before, workspace.read(projectId))
+    assertEquals(before, workspace.readTabs(projectId))
     workspace.saveTerminalTabs(projectId, emptyList())
     assertTrue(xml(file).all("component").none { it.getAttribute("name") == "TerminalTabsStorage" })
   }
@@ -1867,7 +1987,7 @@ class JetBrainsWorkspaceTest {
         WorkspaceTab("/p/B.java"),
       )
     workspace.save(projectId, tabs)
-    assertEquals(tabs, workspace.read(projectId))
+    assertEquals(tabs, workspace.readTabs(projectId))
     val file = checkNotNull(File(root, "workspace").listFiles()).single()
     val provider =
       xml(file).all("provider").single {
@@ -1883,7 +2003,7 @@ class JetBrainsWorkspaceTest {
     assertEquals("tool-window-editor-tab://$expected", url)
     assertEquals(1, provider.all("TerminalSessionPersistedTab").size)
     workspace.save(projectId, tabs - tabs[1])
-    assertEquals(tabs - tabs[1], workspace.read(projectId))
+    assertEquals(tabs - tabs[1], workspace.readTabs(projectId))
   }
 
   /**

@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.testing.MemoryText
+import io.github.safeuq.ideate.client.testing.saveTabs
+import io.github.safeuq.ideate.client.testing.savedTabs
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -70,11 +72,11 @@ class OpenEditorsTest {
     port5993.saveTabs(smokeId, smoke)
     port5993.savePanes(mapOf("left" to 0.3f))
     assertNull(
-      port5993.readTabs("23888a6f-a97e-4246-b9a9-20a835ed6667:3LibQCLOYF1HXBYEh7knQaw3xks"),
+      port5993.savedTabs("23888a6f-a97e-4246-b9a9-20a835ed6667:3LibQCLOYF1HXBYEh7knQaw3xks"),
     )
     // The same project through another address finds its tabs; panes stay with the connection.
     val tunnel = store.slot("ssh:me@mac:/p/smoke")
-    assertEquals(smoke, tunnel.readTabs(smokeId))
+    assertEquals(smoke, tunnel.savedTabs(smokeId))
     assertEquals(emptyMap(), tunnel.readPanes())
     assertEquals(mapOf("left" to 0.3f), port5993.readPanes())
   }

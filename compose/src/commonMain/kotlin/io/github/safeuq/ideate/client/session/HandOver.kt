@@ -27,6 +27,12 @@ private val panelFields =
     PanelField("tabIcons", { new, _ -> new.tabIcons.isNotEmpty() }) { old, new ->
       new.copy(tabIcons = old.tabIcons)
     },
+    PanelField(
+      "splitters",
+      { new, _ -> new.editors.isNotEmpty() || new.awaited.isNotEmpty() },
+    ) { old, new ->
+      new.copy(splitters = old.splitters, previewLayouts = old.previewLayouts)
+    },
     PanelField("selectedEditor", { new, _ -> new.selectedEditor != null }) { old, new ->
       new.copy(selectedEditor = old.selectedEditor)
     },
@@ -90,7 +96,7 @@ private val panelFields =
   )
 
 private val alwaysSent =
-  setOf("projectName", "tree", "tabIcons", "selectedEditor", "scheme", "terminals")
+  setOf("projectName", "tree", "tabIcons", "splitters", "selectedEditor", "scheme", "terminals")
 
 internal val handOverFieldNames: Set<String>
   get() = panelFields.map { it.name }.toSet()
@@ -140,10 +146,13 @@ fun handOver(
   val editorsDone = kept.all { ready(it) != null }
   val loaded = current.pictures.filterValues { it != PictureFile.Loading }
   shown =
-    shown.copy(
-      editors = carried + current.editors.filter { it.path !in carriedPaths },
-      pictures = current.pictures + previous.pictures + loaded,
-    )
+    shown
+      .copy(
+        editors = carried + current.editors.filter { it.path !in carriedPaths },
+        pictures = current.pictures + previous.pictures + loaded,
+      )
+      // The windows have a tab for each of these editors.
+      .settled()
   val done = editorsDone && nowSwitched.size == panelFields.size
   return HandOverResult(shown, nowSwitched, done)
 }

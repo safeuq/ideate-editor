@@ -2578,7 +2578,7 @@ private fun EditorWindowView(
       )
     } else if (selected != null && scheme != null) {
       val actions =
-        remember(session, selected.path) {
+        remember(session, selected.path, window.id) {
           val path = selected.path
           EditorActions(
             session::type,
@@ -2598,7 +2598,7 @@ private fun EditorWindowView(
             session::usagesKey,
             session::chooseUsage,
             session::closeUsages,
-            session::caretFromTop,
+            { file, fromTop -> session.caretFromTop(file, fromTop, window.id) },
             session::closeParameterInfo,
             { offset, found -> session.hoverFix(path, offset, found) },
             session::bulbAt,

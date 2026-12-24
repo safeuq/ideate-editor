@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import kotlinx.serialization.Serializable
+
 /** `TextEditorWithPreview.Layout`: what the tab of a file with a preview shows. */
 enum class PreviewLayout(val id: String) {
   EDITOR("Editor only"),
@@ -28,6 +30,7 @@ enum class PreviewKind(val key: String, private val extensions: Set<String>) {
  * How one tab shows its text and its preview. A [narrow] window (a phone) has a layout of its own:
  * both next to each other fit only a [wide] one (docs/plans/file-previews.md, 6).
  */
+@Serializable
 data class TabPreview(
   val wide: PreviewLayout = PreviewLayout.EDITOR_AND_PREVIEW,
   val narrow: PreviewLayout = PreviewLayout.EDITOR,

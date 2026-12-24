@@ -586,6 +586,13 @@ data class SessionState(
   val tree: ProjectTree = ProjectTree(),
   /** The open files, each once, also when more than one window of [splitters] has it. */
   val editors: List<EditorFile> = emptyList(),
+  /**
+   * The reopened files whose text isn't here yet: they keep their tabs' places.
+   *
+   * shortcut: a file with an editor Ideate can't show stays here, and a part with only such files
+   * is empty; give it a tab with a message once such files matter.
+   */
+  val awaited: Set<String> = emptySet(),
   /** The windows of the editor area; [selectedEditor] is what the current one shows. */
   val splitters: EditorsSplitters = EditorsSplitters(),
   /**

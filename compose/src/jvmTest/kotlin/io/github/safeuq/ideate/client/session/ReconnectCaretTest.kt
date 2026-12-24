@@ -9,6 +9,8 @@ import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.saveTabs
+import io.github.safeuq.ideate.client.testing.savedTabs
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -110,7 +112,7 @@ class ReconnectCaretTest {
     fakeBackend.settle()
     assertEquals(
       TextPosition(0, 10),
-      slot.readTabs(project.value)?.single { it.path == path }?.caret?.position,
+      slot.savedTabs(project.value)?.single { it.path == path }?.caret?.position,
     )
   }
 
