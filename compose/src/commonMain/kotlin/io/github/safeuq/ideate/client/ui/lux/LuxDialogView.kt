@@ -514,20 +514,25 @@ internal fun Modifier.luxPointer(
             }
         if (event == null) {
           // The long press: let go of the left press without a click (the row stays selected),
-          // then right click at the press point.
+          // then right click at the press point. The left button is let go outside the window: a
+          // button runs its action on the release (`ActionButton.processMouseEvent`) unless the
+          // pointer left it, and AWT sends that exit first. Without a drag there, which would
+          // select a text from the press point on.
           pressDeadline = null
           longPressed = true
           val pressX = origin.x + (downAt.x * toBackend).roundToInt()
           val pressY = origin.y + (downAt.y * toBackend).roundToInt()
           for ((type, pressedButton, popupTrigger) in touchLongPressEvents()) {
             button = pressedButton
+            val x = if (pressedButton == BUTTON1) OFF_WINDOW else pressX
+            val y = if (pressedButton == BUTTON1) OFF_WINDOW else pressY
             send(
               LxMouseEvent(
                 type,
-                pressX,
-                pressY,
-                dialog.x + pressX,
-                dialog.y + pressY,
+                x,
+                y,
+                dialog.x + x,
+                dialog.y + y,
                 if (pressedButton == BUTTON1) clicks else 1,
                 true,
                 pressedButton,

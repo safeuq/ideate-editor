@@ -54,3 +54,17 @@ Leave alone: a mouse's path, `dragScrolls` panning, and the double-click countin
   is unchecked.
 
 Correction (2026-12-01, 04:41 IST): "Written 03:05 IST" above was not taken from the clock; it was written at about 02:45 IST (committed with adbde89 at 02:57).
+
+## Addendum 2026-12-24 15:31 IST: issue 691, a long press also pressed the button
+
+Step 2 above let go of the left button at the press point. A list keeps its row that way, but a button runs its action on the release: `ActionButton.processMouseEvent` does while `myRollover` is set, and Swing's `BasicButtonListener` while the button is armed. Seen on a tablet with Next Difference.
+
+Tried with Swing itself, a `JButton` and a `JTextArea` in a window that isn't shown:
+
+| How the left button is let go | The button | The text |
+|---|---|---|
+| at the press point (before) | runs its action | nothing selected |
+| outside the window, at (-10000, -10000) | gets an exit first, no action | nothing selected |
+| dragged there, then let go | no action | selected from its start to the press point |
+
+Ideate now does the second. The right click after it brings the pointer back over the button. By the code its tooltip (`HelpTooltip.mouseEntered`) then comes while the finger still rests. Not looked at on a device yet.
