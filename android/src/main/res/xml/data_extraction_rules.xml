@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a cloud backup and a move to a new device may take: the theme, the keymaps and other settings.
+     With an include nothing else is taken, so a new file stays out until it is named here. Kept out so:
+     join links, history, the saved screen, SSH hosts and secrets, trusted domains, the windows' places
+     (issue 684). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="ideate.xml" />
+        <include domain="file" path="keymaps" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="ideate.xml" />
+        <include domain="file" path="keymaps" />
+    </device-transfer>
+</data-extraction-rules>

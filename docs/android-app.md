@@ -413,3 +413,34 @@ An entry is one place in a file: `{"file":"Main.java","line":7,"text":"int count
 - **Not kept:** text typed into a field without a file. The commit message box and a password field look the same to the client:
   a text control of kind `Unknown`.
 - **The dialog** can open while the user types, so its text has the focus: Enter and Escape do nothing there.
+
+## Addendum (2026-12-24, 15:11 IST): what Android may back up (issue 684)
+
+Without rules Android copies every preferences file to the user's cloud backup and to a new device. The manifest now names
+`res/xml/data_extraction_rules.xml`, with the same list for `cloud-backup` and `device-transfer`:
+
+| Kept in the backup | Holds |
+|---|---|
+| `shared_prefs/ideate.xml` | theme and layout, keymap, abbreviations, recent action ids, search filters and file masks, the last settings page |
+| `files/keymaps/` | the user's own keymaps |
+
+| Left out | Holds |
+|---|---|
+| `connection.xml` | the last join link with its token, saved screen, open editors, trusted domains, the windows' places (by host and project) |
+| `connection-history.xml` | the history's links |
+| `ssh.xml` | hosts, user names, known host keys, hidden projects |
+| `ssh-secrets.xml` | keys, passphrases, passwords, encrypted with a key that never leaves the device |
+| `files/jetbrains/`, `no_backup/` | workspaces, the lost text |
+
+- **A list of what is taken, not of what is left out:** a file added later stays out until someone names it. So private
+  things must not go into the `ideate` preferences. Trusted domains and the windows' places were there and are moved at the
+  first start.
+- **Not `allowBackup="false"`:** the settings are worth keeping, and on some manufacturers' devices it doesn't stop the
+  transfer to a new device (developer.android.com, "Android 12 backup and restore").
+- **Only `dataExtractionRules`:** `fullBackupContent` is for Android 11 and lower; Ideate needs Android 14.
+- **Secrets from another device** can't be decrypted. They count as not saved, so the password or key is asked for again.
+- **An older backup** still has the old files until the next one replaces it: only the latest is stored per device, made
+  about once a day when idle on Wi-Fi. Restored by a version with these rules, the old files are skipped:
+  `BackupAgent.isFileEligibleForRestore` (Android 14 and 15 sources) checks the installed app's rules.
+
+Tried with unit tests on the merged manifest and the rules, not with a real backup.

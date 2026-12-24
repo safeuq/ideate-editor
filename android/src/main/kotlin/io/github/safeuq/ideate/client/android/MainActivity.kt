@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
     pngDecoder = PngDecoder { bytes ->
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
+    movePrivateTexts(this)
     // IntelliJ's laf.xml (LafManager), read once per process before the first composition.
     if (LafManager.storage == null) {
       val lafText = preferenceText("ideate", "laf.xml")
@@ -128,7 +129,7 @@ class MainActivity : ComponentActivity() {
     }
     // JetBrains Client's TrustedDomainsSettings.
     if (TrustedDomains.storage == null) {
-      val trustedDomainsText = preferenceText("ideate", "trusted-domains.json")
+      val trustedDomainsText = preferenceText("connection", "trustedDomains")
       TrustedDomains.storage = trustedDomainsText
       TrustedDomains.loadState(trustedDomainsText.read())
     }
@@ -186,7 +187,7 @@ class MainActivity : ComponentActivity() {
     IdeateProcess.connections = openIntent
     IdeateProcess.fonts = fonts
     IdeateProcess.icons = icons
-    IdeateProcess.windowBounds = WindowBoundsStore(preferenceText("ideate", "window-bounds.json"))
+    IdeateProcess.windowBounds = WindowBoundsStore(preferenceText("connection", "windowBounds"))
     // The editor window was open when Android ended the process: it opens again at once with its
     // saved screen, and this window shows nothing until it covers it.
     val restored = restoresSavedScreen(intent, controller)
@@ -234,6 +235,7 @@ class MainActivity : ComponentActivity() {
     super.onDestroy()
   }
 
+  /** [file] `ideate` is in Android's backups (res/xml/data_extraction_rules.xml), others aren't. */
   private fun preferenceText(file: String, key: String) =
     object : StoredText {
       private val preferences = getSharedPreferences(file, Context.MODE_PRIVATE)
@@ -242,6 +244,21 @@ class MainActivity : ComponentActivity() {
 
       override fun write(text: String) = preferences.edit { putString(key, text) }
     }
+}
+
+/**
+ * Trusted domains and the windows' places, which name hosts and projects, used to be in the
+ * settings' file, which is backed up (issue 684).
+ */
+internal fun movePrivateTexts(context: Context) {
+  val settings = context.getSharedPreferences("ideate", Context.MODE_PRIVATE)
+  val connection = context.getSharedPreferences("connection", Context.MODE_PRIVATE)
+  for ((old, new) in
+    listOf("trusted-domains.json" to "trustedDomains", "window-bounds.json" to "windowBounds")) {
+    val text = settings.getString(old, null) ?: continue
+    connection.edit(commit = true) { putString(new, text) }
+    settings.edit { remove(old) }
+  }
 }
 
 /**

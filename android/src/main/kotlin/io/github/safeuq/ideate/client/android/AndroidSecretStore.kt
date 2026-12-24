@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import io.github.safeuq.ideate.client.ssh.SecretStore
 import java.security.KeyStore
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -17,7 +18,11 @@ import javax.crypto.spec.GCMParameterSpec
  * Keystore and never leaves it; the encrypted values sit in the app's private preferences as base64
  * of `iv + ciphertext`.
  */
-class AndroidSecretStore(context: Context) : SecretStore {
+class AndroidSecretStore(
+  context: Context,
+  /** The Keystore's key; a test passes its own. */
+  private val key: () -> SecretKey = ::keystoreKey,
+) : SecretStore {
   private val preferences = context.getSharedPreferences("ssh-secrets", Context.MODE_PRIVATE)
 
   override fun read(name: String): String? {
@@ -25,7 +30,15 @@ class AndroidSecretStore(context: Context) : SecretStore {
     val bytes = Base64.getDecoder().decode(stored)
     val cipher = Cipher.getInstance(TRANSFORMATION)
     cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_SIZE))
-    return cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE).toString(Charsets.UTF_8)
+    return try {
+      cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE).toString(Charsets.UTF_8)
+    } catch (otherKey: AEADBadTagException) {
+      // Encrypted on another device or before the key was lost, e.g. restored from a backup: as if
+      // it
+      // was never saved, so the user is asked again. Any other failure may pass and must be seen.
+      println("The secret can't be decrypted: ${otherKey::class.simpleName}")
+      null
+    }
   }
 
   override fun write(name: String, value: String) {
@@ -37,30 +50,28 @@ class AndroidSecretStore(context: Context) : SecretStore {
   }
 
   override fun delete(name: String) = preferences.edit { remove(name) }
+}
 
-  private fun key(): SecretKey {
-    val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-    (keyStore.getKey(ALIAS, null) as? SecretKey)?.let {
-      return it
-    }
-    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
-    generator.init(
-      KeyGenParameterSpec.Builder(
-          ALIAS,
-          KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(256)
-        .build(),
-    )
-    return generator.generateKey()
-  }
+private const val KEYSTORE = "AndroidKeyStore"
+private const val ALIAS = "ideate-ssh-secrets"
+private const val TRANSFORMATION = "AES/GCM/NoPadding"
+private const val IV_SIZE = 12
 
-  private companion object {
-    const val KEYSTORE = "AndroidKeyStore"
-    const val ALIAS = "ideate-ssh-secrets"
-    const val TRANSFORMATION = "AES/GCM/NoPadding"
-    const val IV_SIZE = 12
+private fun keystoreKey(): SecretKey {
+  val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+  (keyStore.getKey(ALIAS, null) as? SecretKey)?.let {
+    return it
   }
+  val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+  generator.init(
+    KeyGenParameterSpec.Builder(
+        ALIAS,
+        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+      )
+      .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+      .setKeySize(256)
+      .build(),
+  )
+  return generator.generateKey()
 }
