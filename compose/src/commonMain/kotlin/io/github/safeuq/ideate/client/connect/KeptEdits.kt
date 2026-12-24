@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
  * (docs/plans/unconfirmed-edits.md): the file at [path] of [address], e.g. `/work/src/Main.java` of
  * `ssh:me@mac.local`. [base] is its text as last confirmed, [result] with the edits. [savedHash] is
  * the [sha256] of the text last known to be on disk; null when unknown. [project] is the host path
- * of the project the file was open in, [edits] what was typed. [restore]: the user pressed Restore.
+ * of the project the file was open in, [edits] what was typed.
  */
 data class KeptEdit(
   val address: String,
@@ -21,15 +21,13 @@ data class KeptEdit(
   val savedHash: String?,
   val project: String,
   val edits: List<LostEdit>,
-  val restore: Boolean = false,
 ) {
-  /** Only an SSH host's name and This device say which machine it is; a link's port doesn't. */
+  /**
+   * Only an SSH host's name and This device say which machine it is; a link's port doesn't. So the
+   * user is asked before anything goes in over a link.
+   */
   val isSameMachine
     get() = address.startsWith("ssh:") || address == "termux"
-
-  /** Puts itself back at the next connection to [project]; else the user is asked. */
-  val goesBack
-    get() = isSameMachine || restore
 
   /**
    * [base] may have text that was never saved: it is neither in the file nor in [edits]. Hashes the
@@ -61,7 +59,6 @@ class KeptEdits(private val folder: File) {
     val savedHash: String? = null,
     val project: String,
     val edits: List<LostEdit>,
-    val restore: Boolean = false,
   )
 
   private val index = PrivateText(folder.resolve(INDEX))
@@ -73,7 +70,7 @@ class KeptEdits(private val folder: File) {
     val stored = index.read() ?: return emptyList()
     val entries =
       try {
-        Json.decodeFromString<List<Entry>>(stored)
+        format.decodeFromString<List<Entry>>(stored)
       } catch (unreadable: IllegalArgumentException) {
         // Its message quotes the text.
         println("The kept edits can't be read: ${unreadable::class.simpleName}")
@@ -90,7 +87,6 @@ class KeptEdits(private val folder: File) {
         entry.savedHash,
         entry.project,
         entry.edits,
-        entry.restore,
       )
     }
   }
@@ -123,7 +119,6 @@ class KeptEdits(private val folder: File) {
         edit.savedHash,
         edit.project,
         edit.edits,
-        edit.restore,
       )
     }
     index.write(if (entries.isEmpty()) "" else Json.encodeToString(entries))
@@ -146,5 +141,8 @@ class KeptEdits(private val folder: File) {
     const val MAX_FILE_CHARACTERS = 1_000_000
     const val MAX_ALL_CHARACTERS = 4_000_000
     private const val INDEX = "kept.json"
+
+    /** Earlier versions wrote a `restore` too: the text must not get lost over it. */
+    private val format = Json { ignoreUnknownKeys = true }
   }
 }

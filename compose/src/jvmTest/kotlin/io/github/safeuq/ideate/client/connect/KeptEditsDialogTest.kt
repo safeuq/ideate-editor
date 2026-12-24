@@ -4,18 +4,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.LostEdit
-import io.github.safeuq.ideate.client.session.PutBack
 import io.github.safeuq.ideate.client.session.sha256
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -24,9 +20,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class LostEditsDialogTest {
+class KeptEditsDialogTest {
   private var copied: String? = null
-  private var read = 0
+  private var closed = 0
+  private var discarded = 0
   private val clipboard =
     object : ClipboardManager {
       override fun getText(): AnnotatedString? = null
@@ -39,11 +36,11 @@ class LostEditsDialogTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/530
    *
-   * The dialog can open while the user types: their Enter and Escape do nothing, Copy leaves the
-   * text there, and only OK ends it.
+   * Text that is only kept as it was typed is named with its place. Copy leaves it there, and only
+   * Discard deletes it.
    */
   @Test
-  fun onlyOkEndsTheText() {
+  fun typedTextIsShownCopiedAndDiscarded() {
     val edits =
       listOf(LostEdit("Main.java", 7, "int count = 0;"), LostEdit("notes.md", 3, "- milk", true))
     showUi(
@@ -54,38 +51,26 @@ class LostEditsDialogTest {
           LocalClientFonts provides testFonts,
           LocalClipboardManager provides clipboard,
         ) {
-          LostEditsDialog(edits, { read++ })
+          KeptEditsDialog(emptyList(), edits, { closed++ }, { discarded++ })
         }
       },
     ) {
       onNodeWithText("Main.java:7").assertExists()
       onNodeWithText("int count = 0;").assertExists()
       onNodeWithText("notes.md:3 (too long, only the beginning is kept)").assertExists()
-      // The keys go to whatever has the focus, which SelectionContainer does not tell a test.
-      val typing = onNodeWithText("int count = 0;")
-      typing.performKeyInput {
-        pressKey(Key.Enter)
-        pressKey(Key.Escape)
-      }
-      waitForIdle()
-      assertEquals(null, copied)
-      assertEquals(0, read)
-      typing.performKeyInput {
-        pressKey(Key.Tab)
-        pressKey(Key.Enter)
-      }
-      waitForIdle()
+      onNodeWithText("Copy").performClick()
       assertEquals(copiedText(edits), copied)
-      assertEquals(0, read)
-      onNodeWithText("OK").performClick()
-      assertEquals(1, read)
+      onNodeWithText("Close").performClick()
+      assertEquals(1 to 0, closed to discarded)
+      onNodeWithText("Discard").performClick()
+      assertEquals(1 to 1, closed to discarded)
     }
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/689
    *
-   * Text that was confirmed but never saved isn't among the typed text: both messages say so, and
+   * Text that was confirmed but never saved isn't among the typed text: the message says so, and
    * Copy File has it.
    */
   @Test
@@ -94,7 +79,6 @@ class LostEditsDialogTest {
     val saved = KeptEdit("a", "/w/Main.java", "b", "b typed", sha256("b"), "/w", typed)
     val unsaved = saved.copy(savedHash = sha256("old"))
     var shown by mutableStateOf(saved)
-    var discarding by mutableStateOf(false)
     showUi(
       1000,
       700,
@@ -103,8 +87,7 @@ class LostEditsDialogTest {
           LocalClientFonts provides testFonts,
           LocalClipboardManager provides clipboard,
         ) {
-          if (discarding) KeptEditsDialog(listOf(shown), {}, {})
-          else LostEditsDialog(emptyList(), { read++ }, mapOf(shown to PutBack.Conflict("x")))
+          KeptEditsDialog(listOf(shown), emptyList(), {}, {})
         }
       },
     ) {
@@ -114,17 +97,14 @@ class LostEditsDialogTest {
       onNodeWithText("Main.java may also have had", substring = true).assertExists()
       onNodeWithText("Copy File").performClick()
       assertEquals("b typed", copied)
-      discarding = true
-      waitForIdle()
       onNodeWithText("Discard deletes them too", substring = true).assertExists()
-      onNodeWithText("Copy File").assertExists()
     }
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/530
    *
-   * A long text scrolls in its box: on a phone held sideways, 800 × 360, both buttons are in the
+   * A long text scrolls in its box: on a phone held sideways, 800 × 360, all buttons are in the
    * window.
    */
   @Test
@@ -135,16 +115,16 @@ class LostEditsDialogTest {
       360,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          LostEditsDialog(edits, {})
+          KeptEditsDialog(emptyList(), edits, {}, {})
         }
       },
     ) {
-      for (button in listOf("OK", "Copy")) {
+      for (button in listOf("Close", "Discard", "Copy")) {
         val bounds = onNodeWithText(button).getBoundsInRoot()
         assertTrue(bounds.bottom <= 350.dp, "$button ends at ${bounds.bottom}")
         assertTrue(bounds.bottom - bounds.top > 10.dp, "$button is ${bounds.bottom - bounds.top}")
       }
-      assertTrue(onNodeWithText("Changes Lost").getBoundsInRoot().top >= 0.dp)
+      assertTrue(onNodeWithText("Unconfirmed Changes").getBoundsInRoot().top >= 0.dp)
     }
   }
 

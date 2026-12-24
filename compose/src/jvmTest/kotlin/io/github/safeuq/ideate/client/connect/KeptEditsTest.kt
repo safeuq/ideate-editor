@@ -39,10 +39,23 @@ class KeptEditsTest {
 
   private fun names() = folder.listFiles().orEmpty().map { it.name }.toSet()
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/727
+   *
+   * An earlier version wrote more about each edit: its text must not get lost over that.
+   */
+  @Test
+  fun theTextsOfAnEarlierVersionAreRead() {
+    KeptEdits(folder).write(listOf(edit("a b")))
+    val index = folder.resolve("kept.json")
+    index.writeText(index.readText().replaceFirst("{", "{\"restore\":true,"))
+    assertEquals(listOf(edit("a b")), KeptEdits(folder).read())
+  }
+
   /** Bug: https://github.com/safeuq/ideate-editor/issues/689 */
   @Test
   fun theNextStartReadsTheTexts() {
-    val edits = listOf(edit("a b c").copy(restore = true), edit("", path = "/work/notes.md"))
+    val edits = listOf(edit("a b c"), edit("", path = "/work/notes.md"))
     KeptEdits(folder).write(edits)
     assertEquals(edits, KeptEdits(folder).read())
     for (file in folder.listFiles().orEmpty()) assertEquals(

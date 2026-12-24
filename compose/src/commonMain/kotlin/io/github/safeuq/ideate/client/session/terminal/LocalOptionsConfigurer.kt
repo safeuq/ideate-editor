@@ -1,11 +1,15 @@
 package io.github.safeuq.ideate.client.session.terminal
 
+import com.intellij.platform.ijent.impl.proto.CloseFileRequest
 import com.intellij.platform.ijent.impl.proto.FileAsPath
+import com.intellij.platform.ijent.impl.proto.FileCreationPolicy
 import com.intellij.platform.ijent.impl.proto.FileType
 import com.intellij.platform.ijent.impl.proto.GetEnvVariablesRequest
 import com.intellij.platform.ijent.impl.proto.GetEnvVariablesResponse
 import com.intellij.platform.ijent.impl.proto.IjentGrpcGrpc
 import com.intellij.platform.ijent.impl.proto.Nothing as ProtoNothing
+import com.intellij.platform.ijent.impl.proto.OpenFileErrorType
+import com.intellij.platform.ijent.impl.proto.OpenFileRequest
 import com.intellij.platform.ijent.impl.proto.Path
 import com.intellij.platform.ijent.impl.proto.StatRequest
 import com.intellij.platform.ijent.impl.proto.StatResult
@@ -72,14 +76,19 @@ internal class IjentMachine(
   val isMac: Boolean
     get() = osFamily == "darwin"
 
-  /** `EelFileInfo.Type` of [path] with symlinks followed, or null when it can't be read. */
-  fun fileType(path: String): FileType? {
+  /**
+   * `EelFileInfo.Type` of [path], or null when it can't be read. A symlink counts as what it leads
+   * to, else ([followsLink] false) as a link.
+   */
+  fun fileType(path: String, followsLink: Boolean = true): FileType? {
     val request =
       StatRequest.newBuilder()
         .setPath(
           FileAsPath.newBuilder()
             .setPath(Path.newBuilder().setPath(path))
-            .setSymlinkPolicy(SymlinkPolicy.RESOLVE_AND_FOLLOW),
+            .setSymlinkPolicy(
+              if (followsLink) SymlinkPolicy.RESOLVE_AND_FOLLOW else SymlinkPolicy.DO_NOT_RESOLVE,
+            ),
         )
         .build()
     val result = stub().stat(request)
@@ -89,6 +98,27 @@ internal class IjentMachine(
   fun isDirectory(path: String) = fileType(path) == FileType.DIRECTORY
 
   fun isRegularFile(path: String) = fileType(path) == FileType.REGULAR
+
+  /**
+   * Makes an empty file at [path] in one step, and only where nothing is yet, not even a link
+   * (`FileWriterCreationMode.ONLY_CREATE`). [withFolders]: the missing ones above it too. Null once
+   * it is there, else what is in the way.
+   */
+  fun createFile(path: String, withFolders: Boolean): OpenFileErrorType.ErrorTypeCase? {
+    val opened =
+      stub()
+        .openFile(
+          OpenFileRequest.newBuilder()
+            .setPath(Path.newBuilder().setPath(path))
+            .setWrite(true)
+            .setCreationPolicy(FileCreationPolicy.ONLY_CREATE)
+            .setCreateParents(withFolders)
+            .build(),
+        )
+    if (!opened.hasOpenedFileId()) return opened.errorType.errorTypeCase
+    stub().closeFile(CloseFileRequest.newBuilder().setOpenedFileId(opened.openedFileId).build())
+    return null
+  }
 
   /** `EelUserInfo.home`, e.g. `/Users/me`. */
   fun userHome(): String = stub().getUserHome(ProtoNothing.getDefaultInstance()).path

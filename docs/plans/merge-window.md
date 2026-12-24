@@ -248,3 +248,19 @@ Apply Changes asks the backend three times before it sends the edit (the file tw
 Seen on the Redmi (narrow, debug build of 1e7b35e2): the stacked layout with the soft keyboard closed, the three texts at the same lines and scrolling together, an arrow by touch, and only Result while the keyboard is open.
 
 One fault: the keyboard opened by itself with the window, as Result has the focus then, so only Result was to be seen. Now it waits for a tap in Result. Keys of a hardware keyboard go into Result from the start, as before. This change is tested, but not yet seen on a phone.
+
+## Addendum 2026-12-24 20:27 IST: the window in every case (issue 727)
+
+Decided by the user: kept text that can't go back by itself is always shown in this window. The message "Changes Lost" is gone (D28, D68, D71).
+
+| The file | Left side | What Apply Changes does first |
+|---|---|---|
+| changed in the same place | the file's text | nothing |
+| gone | empty, "Local version (deleted)" | makes the empty file |
+| read-only | the file's text | asks IntelliJ to make it writable |
+| over a join link | the file's text, with a line that this may be another computer | nothing |
+
+- The empty file is made through IJent with `ONLY_CREATE`, so nothing that is there is overwritten, and missing folders only inside the project. The text then goes in as any other edit, once the backend knows the file.
+- If the connection drops in between, the text goes into the empty file at the next connection to an SSH host or This device, as the user has already pressed Apply Changes. Over a join link the window opens again.
+- What didn't work is a line in the window, which stays open. It closes at the first read that finds the text on disk; the kept copy goes with the second one, 10 s later.
+- For a file that is gone, Keep Deleted takes the place of Accept Left and asks first, as it is the only button there that deletes the text.

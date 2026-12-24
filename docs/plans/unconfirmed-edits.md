@@ -240,3 +240,19 @@ someone's deletion, and the kept copy went while nothing had been written:
 It now has `putBack`'s condition (`restoredEdits`): it merges only when that text was on disk. Else
 the whole text counts, or the text of a save the backend told of. Found by reading and shown with a
 test, not seen in the running app.
+
+## Addendum 2026-12-24 20:27 IST: no question without the window (issue 727)
+
+The table of outcomes above still holds, but what it sends to the message now opens the merge window (`merge-window.md`, D71). Restore is gone: over a join link the window's Apply Changes is the yes. Where merging the kept text into the file on disk changes nothing, the text goes without a window, also over a join link. Text kept without its file's text can't be merged: a notification names the file, and its Show Text opens the typed text.
+
+## Addendum 2026-12-24 20:41 IST: what the live look at issue 727 showed
+
+| Seen | Reason | Now |
+|---|---|---|
+| Text put back into a file whose tab isn't selected wasn't saved; the copy stayed kept | `ActionManagerImpl.performWithActionCallbacks` skips an action whose editor isn't showing ("target component is not showing") | `SaveDocument` is sent with the place `TouchBarGeneral`, the only one that check lets through |
+| A file made through IJent was unknown to the backend for 13.5 s | `BackendVirtualFileSystemHost`'s `findFile` refreshes only a file it finds, also with `forceVfsRefresh` | the nearest folder it knows is looked up first, which refreshes that folder |
+| A folder with the file's name was shown as an empty file | the backend finds a folder like a file and reads it as empty | IJent is asked whether an empty file is a folder; then it counts as deleted, and Apply Changes says that the name is taken |
+
+The first one was there since issue 722: earlier tries had the file's tab selected.
+
+Seen again in the running app over a join link (2026-12-24, 20:51 IST), with the three changes: the new file had its text on disk 0.31 s after it was made; a deleted, a read-only and an unchanged file in tabs that weren't selected were saved and their copies dropped; for the folder, Apply Changes wrote nothing and said that the name is a folder or a link now. The wand joined `int second = 22;` and `long second = 2;` to `long second = 22;`.

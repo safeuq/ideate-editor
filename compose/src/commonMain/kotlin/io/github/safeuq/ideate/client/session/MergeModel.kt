@@ -63,7 +63,13 @@ internal data class MergeState(val lines: List<String>, val changes: List<MergeC
  * The comparison runs in the constructor, so make it off the UI thread. After that it belongs to
  * one thread.
  */
-internal class MergeModel(left: String, base: String, right: String) {
+internal class MergeModel(
+  left: String,
+  base: String,
+  right: String,
+  /** The result starts with the changes of both sides that are no conflict. */
+  startsMerged: Boolean = false,
+) {
   private val texts = listOf(left, base, right)
   private val textLines = texts.map { it.split('\n') }
 
@@ -75,6 +81,14 @@ internal class MergeModel(left: String, base: String, right: String) {
   private val redoStates = ArrayDeque<MergeState>()
   /** The offset behind the last letter typed: one typed there belongs to the same step. */
   private var typedUntil: Int? = null
+
+  init {
+    if (startsMerged)
+      mutableState.value =
+        start.changes.indices.fold(start) { state, index ->
+          if (start.changes[index].isConflict) state else state.settled(index, ThreeSide.BASE)
+        }
+  }
 
   val canUndo
     get() = undoStates.isNotEmpty()

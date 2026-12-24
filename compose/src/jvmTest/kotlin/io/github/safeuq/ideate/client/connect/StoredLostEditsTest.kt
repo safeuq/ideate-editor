@@ -77,7 +77,8 @@ class StoredLostEditsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/530
    *
-   * Android ends the app while the connection is down: the next start names the files, until OK.
+   * Android ends the app while the connection is down: the next start names the files, until
+   * Discard.
    */
   @Test
   fun theNextStartNamesTheFiles() {
@@ -88,7 +89,7 @@ class StoredLostEditsTest {
 
     val after = testConnectController(stored)
     assertEquals(listOf(editOf("Main.java"), editOf("notes.md")), after.lostEdits)
-    after.lostEditsRead()
+    after.discardEdits()
     assertEquals("", stored.text)
     assertEquals(emptyList(), testConnectController(stored).lostEdits)
     before.close()
@@ -249,7 +250,7 @@ class StoredLostEditsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/530
    *
-   * A second loss before OK keeps the first one's text too, also over the next start.
+   * A second loss before Discard keeps the first one's text too, also over the next start.
    */
   @Test
   fun aSecondLossKeepsTheFirst() {
@@ -264,7 +265,7 @@ class StoredLostEditsTest {
     waitForStored("first.md", "Main.java")
     onMain { assertEquals(listOf(editOf("first.md"), editOf("Main.java")), controller.lostEdits) }
     assertEquals(2, testConnectController(stored).lostEdits.size)
-    onMain { controller.lostEditsRead() }
+    onMain { controller.discardEdits() }
     assertEquals("", stored.text)
     controller.close()
   }
@@ -293,7 +294,7 @@ class StoredLostEditsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/689
    *
-   * The files' texts are kept with the address they belong to, over the next start, until OK.
+   * The files' texts are kept with the address they belong to, over the next start, until Discard.
    */
   @Test
   fun theFilesTextsAreKeptWithTheirAddress() {
@@ -323,9 +324,7 @@ class StoredLostEditsTest {
     controller.close()
 
     val next = testConnectController(stored, KeptEdits(folder))
-    assertEquals(setOf(kept), next.editsToDecide.keys)
-    onMain { next.lostEditsRead() }
-    assertEquals(listOf(kept), KeptEdits(folder).read())
+    assertEquals(listOf(kept), next.screenState().keptEdits)
     onMain { next.discardEdits() }
     assertEquals(emptyList(), folder.listFiles()?.toList())
     next.close()

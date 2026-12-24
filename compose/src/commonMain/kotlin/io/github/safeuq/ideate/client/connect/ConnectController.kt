@@ -32,12 +32,15 @@ import io.github.safeuq.ideate.client.connection.isBackendRestart
 import io.github.safeuq.ideate.client.session.BackendConnection
 import io.github.safeuq.ideate.client.session.BreakpointsDialogState
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.CreatedFile
 import io.github.safeuq.ideate.client.session.EditSession
+import io.github.safeuq.ideate.client.session.FileNow
 import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.session.NotificationBalloon
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.OpenProject
 import io.github.safeuq.ideate.client.session.PutBack
+import io.github.safeuq.ideate.client.session.Restored
 import io.github.safeuq.ideate.client.session.SavedScreen
 import io.github.safeuq.ideate.client.session.SavedSession
 import io.github.safeuq.ideate.client.session.SessionState
@@ -45,6 +48,8 @@ import io.github.safeuq.ideate.client.session.TextChange
 import io.github.safeuq.ideate.client.session.UnconfirmedFile
 import io.github.safeuq.ideate.client.session.handOver
 import io.github.safeuq.ideate.client.session.lostEditsOf
+import io.github.safeuq.ideate.client.session.restoredEdits
+import io.github.safeuq.ideate.client.session.sha256
 import io.github.safeuq.ideate.client.session.terminal.RunningShells
 import io.github.safeuq.ideate.client.ssh.SshPortForwarder
 import io.github.safeuq.ideate.client.ui.ClientScreen
@@ -380,7 +385,8 @@ class ConnectController(
       sshController?.state ?: SshPageState(),
       stopping,
       termuxDetails,
-      waitingEdits,
+      keptEdits,
+      lostEdits,
     )
 
   /**
@@ -608,7 +614,7 @@ class ConnectController(
 
   /**
    * Text the backend never confirmed, of files whose own text isn't in [keptEdits], so that it can
-   * only be read (docs/deviations.md D28); it stays until OK.
+   * only be read (docs/deviations.md D28); it stays until the user discards it.
    */
   internal var lostEdits by mutableStateOf(readLostEdits())
     private set
@@ -628,24 +634,17 @@ class ConnectController(
   internal var keptEdits by mutableStateOf(storedKeptEdits?.read().orEmpty())
     private set
 
-  /** The [keptEdits] that couldn't go back over this connection, with the reason. */
-  private var notPutBack by mutableStateOf(emptyMap<KeptEdit, PutBack>())
+  /** The [keptEdits] whose merge window was closed: it opens again at the next connection. */
+  private var closedEdits = emptySet<KeptEdit>()
+  private var puttingBack = emptySet<KeptEdit>()
 
-  /** Those the message isn't shown for any more, and whether OK was pressed while connected. */
-  private var readEdits by mutableStateOf(emptyMap<KeptEdit, Boolean>())
-  private var puttingBack by mutableStateOf(emptySet<KeptEdit>())
+  /** The notification about [lostEdits] was there on this connection. */
+  private var toldOfLostEdits = false
 
-  /** The [keptEdits] the user has to decide about, each with why it isn't in the file, if tried. */
-  internal val editsToDecide: Map<KeptEdit, PutBack?>
-    get() =
-      keptEdits
-        .filter { it !in puttingBack && it !in readEdits && (it in notPutBack || !it.goesBack) }
-        .filter { edit -> merges.none { (merged) -> merged == edit } }
-        .associateWith { notPutBack[it] }
+  /** What a notification's Show Text shows. */
+  internal class ShownText(val kept: List<KeptEdit>, val typed: List<LostEdit>)
 
-  /** The [keptEdits] the connect page names: all but those the message shows. */
-  internal val waitingEdits
-    get() = keptEdits - editsToDecide.keys
+  internal var shownText by mutableStateOf<ShownText?>(null)
 
   @Volatile private var writtenEdits: List<LostEdit>? = null
 
@@ -695,13 +694,14 @@ class ConnectController(
     storingEdits?.cancel()
     val (kept, others) = keptEditsOf(files, address)
     lostEdits += others
+    if (others.isNotEmpty()) toldOfLostEdits = false
     keptEdits = keptOnce(keptEdits + kept)
     keepEdits()
   }
 
   private fun forget(edits: Collection<KeptEdit>) {
     keptEdits = keptEdits.filter { it !in edits }
-    notPutBack -= edits.toSet()
+    closedEdits -= edits.toSet()
     merges = merges.filter { it.first !in edits }
     keepEdits()
   }
@@ -711,8 +711,9 @@ class ConnectController(
 
   /**
    * Puts the kept edits of the project on screen back into its files, one after another, and says
-   * so in one notification. A kept edit is deleted once its text is on disk: until the backend
-   * saves the file, what it confirmed is only in its memory.
+   * so in one notification; the user decides in the merge window about those that can't go back by
+   * themselves, over a join link about all. A kept edit is deleted once its text is on disk: until
+   * the backend saves the file, what it confirmed is only in its memory.
    */
   internal fun putEditsBack() {
     val shownSession = session ?: return
@@ -720,20 +721,26 @@ class ConnectController(
     val shownState = shownSession.state.value
     val project = projectPath(shownSession)
     if (!shownState.loaded || shownState.disconnected || project == null) return
-    val waiting = keptEdits.filter {
-      it.goesBack &&
-        it !in notPutBack &&
+    if (lostEdits.isNotEmpty() && !toldOfLostEdits) {
+      toldOfLostEdits = true
+      shownSession.balloons.add(
+        showTextBalloon(
+          if (lostEdits.any { it.shortened })
+            IdeateBundle.message("connect.kept.edits.shortened", lostEdits.filesOfTyped())
+          else IdeateBundle.message("connect.kept.edits.typed", lostEdits.filesOfTyped()),
+          ShownText(emptyList(), lostEdits),
+        ),
+      )
+    }
+    val edits = keptEdits.filter {
+      it !in closedEdits &&
         it.project == project &&
         it !in puttingBack &&
         merges.none { (merged) -> merged == it } &&
         if (it.isSameMachine) it.address == current.address else current.kind == ConnectionKind.LINK
     }
-    if (waiting.isEmpty()) return
-    // Restore counts once: when this doesn't end, the user is asked again.
-    val edits = waiting.map { it.copy(restore = false) }
+    if (edits.isEmpty()) return
     puttingBack += edits
-    keptEdits = keptEdits.map { if (it in waiting) it.copy(restore = false) else it }
-    keepEdits()
     main.launch(putBackJobs) {
       try {
         // Ends when each file is saved.
@@ -741,15 +748,22 @@ class ConnectController(
           val done = mutableListOf<Pair<String, Int>>()
           try {
             for (edit in edits) {
-              val outcome = putBack(shownSession, edit, edit.isSameMachine)
-              when (outcome) {
+              if (!edit.isSameMachine) {
+                launch { ask(shownSession, edit) }
+                continue
+              }
+              when (val outcome = putBack(shownSession, edit, true)) {
                 PutBack.Already -> launch { forgetOnceSaved(shownSession, edit) }
                 is PutBack.Done -> {
                   launch { forgetOnceSaved(shownSession, edit) }
                   done += edit.path to outcome.offset
                 }
-                is PutBack.Conflict -> showConflict(edit, outcome)
-                else -> notPutBack(edit, outcome)
+                is PutBack.Conflict ->
+                  // Read as empty: it can be a folder now.
+                  if (outcome.now.isEmpty()) ask(shownSession, edit)
+                  // The names and sides of `ApplyPatchUtil.applyContent`.
+                  else merge(edit, MergeWork(edit.path, outcome.now, edit.base, edit.result))
+                else -> ask(shownSession, edit, outcome)
               }
             }
           } finally {
@@ -770,26 +784,94 @@ class ConnectController(
     }
 
   /** [ClientSession.awaitSaved]; a test passes its own. */
-  internal var awaitSaved: suspend (ClientSession, KeptEdit) -> PutBack = { shownSession, edit ->
-    shownSession.awaitSaved(edit.path, edit.base, edit.result, edit.savedHash)
+  internal var awaitSaved: suspend (ClientSession, KeptEdit, onWritten: () -> Unit) -> PutBack =
+    { shownSession, edit, onWritten ->
+      shownSession.awaitSaved(edit.path, edit.base, edit.result, edit.savedHash, onWritten)
+    }
+
+  /** [ClientSession.fileNow]; a test passes its own. */
+  internal var fileNow: suspend (ClientSession, path: String) -> FileNow = ClientSession::fileNow
+
+  /** [ClientSession.makeWritable]; a test passes its own. */
+  internal var makeWritable: suspend (ClientSession, path: String) -> Boolean =
+    ClientSession::makeWritable
+
+  /** [ClientSession.createFile]; a test passes its own. */
+  internal var createFile: suspend (ClientSession, path: String, project: String) -> CreatedFile =
+    ClientSession::createFile
+
+  /** Asks about [edit] if the backend couldn't save it and dropped it from its document. */
+  private suspend fun forgetOnceSaved(shownSession: ClientSession, edit: KeptEdit) {
+    val outcome = awaitSaved(shownSession, edit) {}
+    if (outcome == PutBack.Already) forget(listOf(edit)) else ask(shownSession, edit, outcome)
   }
 
-  /** Asks about [edit] again if the backend couldn't save it and dropped it from its document. */
-  private suspend fun forgetOnceSaved(shownSession: ClientSession, edit: KeptEdit) {
-    val outcome = awaitSaved(shownSession, edit)
-    if (outcome == PutBack.Already) forget(listOf(edit)) else notPutBack(edit, outcome)
+  /**
+   * The merge window for [edit], which can't go back by itself: [failure], or null when the file
+   * may be another computer's. Nothing to ask when merging it into the file on disk changes
+   * nothing.
+   */
+  private suspend fun ask(shownSession: ClientSession, edit: KeptEdit, failure: PutBack? = null) {
+    val name = edit.path.substringAfterLast('/')
+    val link = IdeateBundle.message("merge.other.computer").takeIf { !edit.isSameMachine }
+    when (val file = fileNow(shownSession, edit.path)) {
+      FileNow.Missing ->
+        merge(
+          edit,
+          MergeWork(
+            edit.path,
+            left = "",
+            base = "",
+            edit.result,
+            note = link,
+            isDeleted = true,
+            onDisk = "",
+            startsMerged = true,
+          ),
+        )
+      FileNow.Unreadable -> {
+        closedEdits += edit
+        shownSession.balloons.add(
+          showTextBalloon(
+            IdeateBundle.message("connect.kept.edits.unreadable", name),
+            ShownText(listOf(edit), emptyList()),
+          ),
+        )
+      }
+      is FileNow.Text ->
+        when {
+          failure == null &&
+            restoredEdits(file.onDisk, edit.base, edit.result, edit.savedHash) ==
+              Restored.Already -> forgetOnceSaved(shownSession, edit)
+          else -> {
+            val reason =
+              if (!file.isWritable) IdeateBundle.message("merge.read.only", name)
+              else if (failure != null) IdeateBundle.message("merge.refused") else null
+            merge(
+              edit,
+              MergeWork(
+                edit.path,
+                file.text,
+                edit.base,
+                edit.result,
+                note = link,
+                failure = reason,
+                onDisk = file.onDisk,
+                // Else a confirmed line that was never saved would be taken for a deletion.
+                startsMerged = edit.savedHash == sha256(edit.base),
+              ),
+            )
+          }
+        }
+    }
   }
 
   /** The edits the user merges into their files, the first one on the screen. */
   internal var merges by mutableStateOf(emptyList<Pair<KeptEdit, MergeWork>>())
     private set
 
-  /**
-   * [edit] and the file's text now ([PutBack.Conflict.now]) changed the same places: the merge
-   * window, with the names and sides of `ApplyPatchUtil.applyContent`.
-   */
-  private fun showConflict(edit: KeptEdit, conflict: PutBack.Conflict) {
-    merges += edit to MergeWork(edit.path, conflict.now, edit.base, edit.result)
+  private fun merge(edit: KeptEdit, work: MergeWork) {
+    merges += edit to work
     puttingBack -= edit
   }
 
@@ -797,7 +879,7 @@ class ConnectController(
    * Apply Changes: the [result] goes into the file if that still is the text it was merged with.
    * Until it is on disk ([awaitSaved]) the result is what is kept: after a connection or a backend
    * that ends in between it goes back, not the text from before the merge. The file's own text as
-   * the result leaves nothing to keep.
+   * the result, with every change decided, leaves nothing to keep.
    */
   internal fun applyMerge(work: MergeWork, result: String) {
     val round = checkNotNull(work.round) { "A merge that is still compared has no result" }
@@ -805,14 +887,16 @@ class ConnectController(
     val address = checkNotNull(attempt) { "A project is only open over a connection" }.address
     val edit = editOf(work)
     val base = round.left.text
-    if (result == base) return forget(listOf(edit))
+    // An open tab can have the kept text while the file doesn't: then it still has to be saved.
+    if (result == base && !work.isDeleted && (work.onDisk ?: base) == base)
+      return if (round.state.changesLeft == 0) forget(listOf(edit)) else closeMerge(work)
     val change = TextChange.between(base, result)
     val merged =
       edit.copy(
         address = address,
         base = base,
         result = result,
-        savedHash = null,
+        savedHash = if (base == work.onDisk) sha256(base) else null,
         edits =
           lostEditsOf(
             edit.path.substringAfterLast('/'),
@@ -821,26 +905,15 @@ class ConnectController(
               EditSession.TextEdit(change.start, change.removedLength, change.insertedLength),
             ),
           ),
-        restore = false,
       )
     merges = merges.map { if (it.second === work) merged to work else it }
     keptEdits = keptEdits.map { if (it == edit) merged else it }
     keepEdits()
     work.isApplying = true
+    work.failure = null
     main.launch(putBackJobs) {
       try {
-        when (val outcome = putBack(shownSession, merged, false)) {
-          PutBack.Already,
-          is PutBack.Done -> {
-            merges = merges.filter { it.second !== work }
-            puttingBack += merged
-            forgetOnceSaved(shownSession, merged)
-          }
-          is PutBack.Conflict -> work.startAgain(outcome.now)
-          PutBack.ReadOnly -> work.failure = IdeateBundle.message("merge.read.only")
-          PutBack.Missing -> work.failure = IdeateBundle.message("merge.missing")
-          PutBack.Refused -> work.failure = IdeateBundle.message("merge.refused")
-        }
+        applyResult(shownSession, work, merged)
       } finally {
         work.isApplying = false
         puttingBack -= merged
@@ -848,21 +921,59 @@ class ConnectController(
     }
   }
 
-  /** The merge window closed without Apply: the edit stays kept, as OK in the message leaves it. */
+  private suspend fun applyResult(shownSession: ClientSession, work: MergeWork, merged: KeptEdit) {
+    val name = merged.path.substringAfterLast('/')
+    if (work.isDeleted) {
+      work.failure =
+        when (createFile(shownSession, merged.path, merged.project)) {
+          CreatedFile.THERE -> null
+          CreatedFile.NAME_TAKEN -> IdeateBundle.message("merge.name.taken", name)
+          CreatedFile.NO_FOLDER -> IdeateBundle.message("merge.no.folder", name)
+          CreatedFile.FAILED -> IdeateBundle.message("merge.not.created", name)
+        }
+      if (work.failure != null) return
+      work.isDeleted = false
+    }
+    var outcome = putBack(shownSession, merged, false)
+    if (outcome == PutBack.ReadOnly && makeWritable(shownSession, merged.path))
+      outcome = putBack(shownSession, merged, false)
+    var isWritten = false
+    if (outcome == PutBack.Already || outcome is PutBack.Done)
+      outcome = coroutineScope {
+        val written = {
+          isWritten = true
+          puttingBack += merged
+          merges = merges.filter { it.second !== work }
+        }
+        // The backend has the text: a save that takes long must not hold the window.
+        val slowSave = launch {
+          delay(SAVE_SHOWN_MS)
+          written()
+        }
+        awaitSaved(shownSession, merged, written).also { slowSave.cancel() }
+      }
+    when {
+      outcome == PutBack.Already || outcome is PutBack.Done -> forget(listOf(merged))
+      // The window is gone already.
+      isWritten -> ask(shownSession, merged, outcome)
+      outcome is PutBack.Conflict -> work.startAgain(outcome.now)
+      outcome == PutBack.ReadOnly -> work.failure = IdeateBundle.message("merge.read.only", name)
+      outcome == PutBack.Missing -> work.fileDeleted()
+      else -> work.failure = IdeateBundle.message("merge.refused")
+    }
+  }
+
+  /** Keep Deleted, for a file that is gone. */
+  internal fun keepDeleted(work: MergeWork) = forget(listOf(editOf(work)))
+
+  /** The merge window closed without Apply: the edit stays kept until the next connection. */
   internal fun closeMerge(work: MergeWork) {
     val edit = editOf(work)
     merges = merges.filter { it.second !== work }
-    notPutBack += edit to PutBack.Conflict(work.round?.left?.text.orEmpty())
-    readEdits += edit to true
+    closedEdits += edit
   }
 
   private fun editOf(work: MergeWork) = merges.first { it.second === work }.first
-
-  private fun notPutBack(edit: KeptEdit, outcome: PutBack) {
-    notPutBack += edit to outcome
-    readEdits -= edit
-    puttingBack -= edit
-  }
 
   private fun putBackBalloon(shownSession: ClientSession, places: List<Pair<String, Int>>) =
     NotificationBalloon(
@@ -883,25 +994,29 @@ class ConnectController(
       },
     )
 
-  /** The projects of [edits], which Restore puts back only once they are open; null: at once. */
-  internal fun restoredLaterIn(edits: Collection<KeptEdit>): String? {
-    val shown = session?.let(::projectPath)
-    return edits.filter { it.project != shown }.takeIf { it.isNotEmpty() }?.let(::projectsOf)
-  }
-
-  /** Restore in the message: at once when the project is open, else once it is. */
-  internal fun restoreEdits() {
-    val chosen = editsToDecide.filterValues { it !is PutBack.Conflict }.keys
-    notPutBack -= chosen
-    keptEdits = keptEdits.map {
-      if (it in chosen && !it.isSameMachine) it.copy(restore = true) else it
-    }
-    keepEdits()
-    putEditsBack()
-  }
+  /** [content] with Show Text, which opens [text] to read, copy or discard. */
+  private fun showTextBalloon(content: String, text: ShownText) =
+    NotificationBalloon(
+      "Unconfirmed text",
+      NotificationBalloon.Type.WARNING,
+      title = "",
+      content = content.replace("&", "&amp;").replace("<", "&lt;"),
+      actions =
+        listOf(
+          NotificationBalloon.Action(IdeateBundle.message("connect.kept.edits.show")) {
+            shownText = text
+          },
+        ),
+      fadeoutMillis = null,
+    )
 
   /** Discard on the connect page. */
-  internal fun discardEdits() = forget(waitingEdits)
+  internal fun discardEdits() = discard(ShownText(keptEdits, lostEdits))
+
+  internal fun discard(text: ShownText) {
+    lostEdits -= text.typed.toSet()
+    forget(text.kept)
+  }
 
   /**
    * The session is about to end. While disconnected, its unconfirmed edits end with it: they are
@@ -920,13 +1035,6 @@ class ConnectController(
       keepEdits(files, address)
       lost(files, address)
     }
-  }
-
-  /** OK in the message: [keptEdits] stay until they are in their files or discarded. */
-  internal fun lostEditsRead() {
-    lostEdits = emptyList()
-    readEdits += editsToDecide.keys.associateWith { session != null }
-    keepEdits()
   }
 
   private var storingEdits: Job? = null
@@ -1183,9 +1291,9 @@ class ConnectController(
   private fun showOpened(candidate: ClientSession) {
     session = candidate
     opener = candidate
-    // Each connection tries again and asks once; OK on the connect page counts for this one.
-    notPutBack = emptyMap()
-    readEdits = readEdits.filterValues { connected -> !connected }.mapValues { true }
+    // Each connection tries again and asks once.
+    closedEdits = emptySet()
+    toldOfLostEdits = false
     storeUnconfirmedEdits(candidate.connection)
   }
 
@@ -1930,25 +2038,7 @@ fun ConnectApp(controller: ConnectController, fonts: ClientFonts, modifier: Modi
       }
       ConnectScreen(controller.screenState(), controller.actions, fonts)
     }
-    // Reconnecting didn't work: the editor window is gone.
-    if (controller.session == null) LostEditsMessage(controller)
   }
-}
-
-@Composable
-internal fun LostEditsMessage(controller: ConnectController) {
-  // Draws it again once the project is known ([ConnectController.restoredLaterIn]).
-  controller.session?.run { state.collectAsState().value.shownProject }
-  val toDecide = controller.editsToDecide
-  if (controller.lostEdits.isEmpty() && toDecide.isEmpty()) return
-  val restorable = toDecide.filterValues { it !is PutBack.Conflict }.keys
-  LostEditsDialog(
-    controller.lostEdits,
-    controller::lostEditsRead,
-    toDecide,
-    controller::restoreEdits.takeIf { restorable.isNotEmpty() },
-    controller.restoredLaterIn(restorable),
-  )
 }
 
 /**
@@ -1965,6 +2055,9 @@ private const val UNCONFIRMED_EDITS_MILLIS = 1_000L
 
 /** After that, the project name, tree and terminals show the new value even if none came. */
 private const val FORCE_MS = 15_000L
+
+/** How long the merge window waits for the file to be on disk. */
+private const val SAVE_SHOWN_MS = 5_000L
 
 /**
  * The editor window for [session]: the IDE screen, which paints its own background (with the
@@ -2120,7 +2213,13 @@ fun EditorApp(
     controller.closedProjects.firstOrNull()?.let { closed ->
       MessageDialogOk(closed) { controller.closedProjects = controller.closedProjects.drop(1) }
     }
-    if (controller.reconnecting == null) LostEditsMessage(controller)
+    controller.shownText?.let { text ->
+      val close = { controller.shownText = null }
+      KeptEditsDialog(text.kept, text.typed, close) {
+        close()
+        controller.discard(text)
+      }
+    }
     val scheme = session.state.collectAsState().value.scheme
     controller.merges
       .firstOrNull { (edit) -> edit.project == controller.projectPath(session) }
@@ -2132,6 +2231,7 @@ fun EditorApp(
             checkNotNull(scheme) { "Checked above" },
             apply = { controller.applyMerge(work, it) },
             close = { controller.closeMerge(work) },
+            keepDeleted = { controller.keepDeleted(work) },
           )
         }
       }

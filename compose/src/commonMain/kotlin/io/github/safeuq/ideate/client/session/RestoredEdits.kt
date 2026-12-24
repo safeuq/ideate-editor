@@ -41,6 +41,30 @@ internal sealed interface PutBack {
   data object Refused : PutBack
 }
 
+/** A file whose edits the user is asked about ([ClientSession.fileNow]). */
+internal sealed interface FileNow {
+  data object Missing : FileNow
+
+  /** Too large, no text, or a folder now. */
+  data object Unreadable : FileNow
+
+  /** [onDisk] is what was saved, [text] what the open tab has, if there is one. */
+  class Text(val text: String, val onDisk: String, val isWritable: Boolean) : FileNow
+}
+
+/** What became of a file that was to be created again ([ClientSession.createFile]). */
+internal enum class CreatedFile {
+  /** It is there, for the backend too. */
+  THERE,
+
+  /** A folder or a link has its name now. */
+  NAME_TAKEN,
+
+  /** Its folder is missing, and that isn't in the project. */
+  NO_FOLDER,
+  FAILED,
+}
+
 /**
  * How [now] gets the edits that made [result] of [base], as `ApplyPatchUtil.applyContent` applies a
  * patch: already there, applied, or merged. [savedHash] is the [sha256] of the text last known to

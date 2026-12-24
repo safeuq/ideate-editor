@@ -23,7 +23,19 @@ internal class MergeWork(
   private val left: String,
   private val base: String,
   private val right: String,
+  /** What to know before Apply: a line under the title. */
+  val note: String? = null,
+  /** Why the text couldn't go back by itself: also a line, until the next Apply. */
+  failure: String? = null,
+  /** The file is gone: Apply creates it again. */
+  isDeleted: Boolean = false,
+  /** The file's text on disk, where that is known. */
+  val onDisk: String? = null,
+  /** See [MergeModel]. */
+  private val startsMerged: Boolean = false,
 ) {
+  var isDeleted by mutableStateOf(isDeleted)
+
   /** Null while the texts are being compared. */
   var round by mutableStateOf<MergeRound?>(null)
     private set
@@ -35,8 +47,8 @@ internal class MergeWork(
   /** Apply is on its way to the backend. */
   var isApplying by mutableStateOf(false)
 
-  /** Why the last Apply did nothing, for a message. */
-  var failure by mutableStateOf<String?>(null)
+  /** Why the last Apply, or what came before the window, did nothing. */
+  var failure by mutableStateOf(failure)
 
   suspend fun compare() {
     if (round == null) round = roundOf(left, base, right)
@@ -53,17 +65,33 @@ internal class MergeWork(
     isNewRound = true
   }
 
-  private suspend fun roundOf(left: String, base: String, right: String) =
-    withContext(Dispatchers.Default) { MergeRound(left, base, right) }
+  /** The file was deleted while the user merged: what is left is the result so far. */
+  suspend fun fileDeleted() {
+    val before = checkNotNull(round) { "There is no round to go on from" }
+    round = roundOf("", "", before.editor.session.text, startsMerged = true)
+    isDeleted = true
+  }
+
+  private suspend fun roundOf(
+    left: String,
+    base: String,
+    right: String,
+    startsMerged: Boolean = this.startsMerged,
+  ) = withContext(Dispatchers.Default) { MergeRound(left, base, right, startsMerged) }
 }
 
 /** One comparison of three texts and what the user made of it. Compares when made. */
-internal class MergeRound(left: String, base: String, right: String) {
+internal class MergeRound(
+  left: String,
+  base: String,
+  right: String,
+  startsMerged: Boolean = false,
+) {
   val left = DocumentLines.of(left)
   val right = DocumentLines.of(right)
   val leftLines = left.split('\n')
   val rightLines = right.split('\n')
-  val model = MergeModel(left, base, right)
+  val model = MergeModel(left, base, right, startsMerged)
 
   /** Goes up with every change of the result or its carets. */
   var revision by mutableIntStateOf(0)

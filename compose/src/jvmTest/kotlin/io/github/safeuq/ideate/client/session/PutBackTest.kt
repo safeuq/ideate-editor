@@ -166,6 +166,8 @@ class PutBackTest {
       val deadline = System.nanoTime() + 10_000_000_000
       while (calls.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
       assertEquals(listOf("SaveDocument"), calls.map { it.actionId })
+      // The only place whose actions IntelliJ also runs for a tab that isn't selected (issue 727).
+      assertEquals(listOf("TouchBarGeneral"), calls.map { it.actionPlace })
       assertEquals(emptyList(), others.toList())
       session.saved("a b")
       Thread.sleep(300)

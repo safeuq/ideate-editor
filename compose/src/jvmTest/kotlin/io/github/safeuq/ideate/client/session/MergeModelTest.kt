@@ -53,6 +53,24 @@ class MergeModelTest {
     assertFalse(model.canUndo)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/727
+   *
+   * What needs no decision is in the result from the start; the conflict waits, and Accept Left
+   * still takes the whole left text.
+   */
+  @Test
+  fun aMergedStartLeavesOnlyTheConflicts() {
+    val left = lines("left b", "c", "d", "left f")
+    val model =
+      MergeModel(left, lines("b", "c", "d", "f"), lines("b", "c", "right d", "right f"), true)
+    assertEquals(1, model.state.value.changesLeft)
+    assertFalse(model.canUndo)
+    model.acceptAll(Side.LEFT)
+    assertEquals(left, model.text)
+    assertEquals(0, model.state.value.changesLeft)
+  }
+
   @Test
   fun changesOfOneSideAreTakenWithOneClickEachAndConflictsStay() {
     val model = threeChanges()

@@ -484,3 +484,7 @@ makes 3 to 6 frames.
 ## Addendum (2026-12-24, 16:46 IST): lost edits go back by themselves (issue 689)
 
 A start that finds kept edits of an SSH host or This device shows no message any more: the connect page has a line for them, and they go back into their files at the next connection to the project (D68, `plans/unconfirmed-edits.md`). "Changes Lost" still shows for a join link, and for what could not go back. The texts are in `noBackupFilesDir/unconfirmed`.
+
+## Addendum (2026-12-24 20:27 IST): no "Changes Lost" any more (issue 727)
+
+What could not go back opens the merge window after the connection (D71). The connect page keeps its line, whose dialog shows the typed text to copy or discard.

@@ -110,6 +110,8 @@ internal fun MergeWindow(
   apply: (result: String) -> Unit,
   /** Closed without Apply. */
   close: () -> Unit,
+  /** Accept Left for a file that is gone. */
+  keepDeleted: () -> Unit,
   softKeyboardOpen: Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
 ) {
   var question by remember(work) { mutableStateOf<MergeQuestion?>(null) }
@@ -136,6 +138,18 @@ internal fun MergeWindow(
       checkNotNull(round) { "Accept needs the compared texts" }.act { acceptAll(side) }
       apply(round.editor.session.text)
     }
+  /** The text is deleted with it, so it asks in any case. */
+  fun keepFileDeleted() {
+    question =
+      MergeQuestion(
+        IdeateBundle.message("merge.keep.deleted"),
+        IdeateBundle.message("merge.keep.deleted.text", work.path.substringAfterLast('/')),
+        IdeateBundle.message("merge.keep.deleted"),
+        IdeateBundle.message("merge.continue"),
+        keepDeleted,
+      )
+  }
+
   /** `MergeThreesideViewer.handleResolvedCase`. */
   fun applyResult() {
     val merged = checkNotNull(round) { "Apply needs the compared texts" }
@@ -171,6 +185,12 @@ internal fun MergeWindow(
       Column(Modifier.size(width, min(height, maxHeight)).dialogFrame()) {
         DialogTitleBar(IdeateBundle.message("merge.title", work.path.substringAfterLast('/')))
         if (work.isNewRound) EditorNotificationPanel(IdeateBundle.message("merge.new.round"))
+        work.note?.let { EditorNotificationPanel(it) }
+        if (work.isDeleted)
+          EditorNotificationPanel(
+            IdeateBundle.message("merge.deleted", work.path.substringAfterLast('/')),
+          )
+        work.failure?.let { EditorNotificationPanel(it) }
         if (round == null)
           Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
             BasicText(
@@ -193,6 +213,7 @@ internal fun MergeWindow(
           MergePanes(
             round,
             work.path,
+            work.isDeleted,
             scheme,
             isStacked,
             resultOnly = isStacked && softKeyboardOpen,
@@ -211,7 +232,13 @@ internal fun MergeWindow(
           val left = IdeateBundle.message("merge.accept.left")
           val right = IdeateBundle.message("merge.accept.right")
           Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(left, enabled = isReady) { acceptAll(Side.LEFT, left) }
+            if (work.isDeleted)
+              OutlinedButton(
+                IdeateBundle.message("merge.keep.deleted"),
+                enabled = isReady,
+                onClick = ::keepFileDeleted,
+              )
+            else OutlinedButton(left, enabled = isReady) { acceptAll(Side.LEFT, left) }
             OutlinedButton(right, enabled = isReady) { acceptAll(Side.RIGHT, right) }
           }
           Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -250,16 +277,6 @@ internal fun MergeWindow(
       onCancel = no,
     )
   }
-  work.failure?.let {
-    val ok = { work.failure = null }
-    MessageDialog(
-      IdeateBundle.message("merge.apply"),
-      it,
-      MessageKind.ERROR,
-      listOf(DialogAction(IdeateBundle.message("dialog.ok"), onClick = ok)),
-      onCancel = ok,
-    )
-  }
 }
 
 /**
@@ -270,6 +287,7 @@ internal fun MergeWindow(
 private fun MergePanes(
   round: MergeRound,
   path: String,
+  isDeleted: Boolean,
   scheme: EditorScheme,
   isStacked: Boolean,
   resultOnly: Boolean,
@@ -427,7 +445,9 @@ private fun MergePanes(
         )
       }
     }
-  val left = IdeateBundle.message("merge.local.version")
+  val left =
+    if (isDeleted) IdeateBundle.message("merge.local.version.deleted")
+    else IdeateBundle.message("merge.local.version")
   val right = IdeateBundle.message("merge.patched.version")
   if (isStacked)
     Column(modifier) {

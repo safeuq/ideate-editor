@@ -4,11 +4,14 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import com.intellij.platform.ijent.impl.proto.FileType
+import com.intellij.platform.ijent.impl.proto.OpenFileErrorType
 import com.jediterm.core.input.MouseEvent
 import com.jediterm.core.util.TermSize
 import com.jetbrains.codeWithMe.model.CwmRunConfigurationExecuteArgs
 import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
 import com.jetbrains.codeWithMe.model.RdFileIconParams
+import com.jetbrains.codeWithMe.model.RdFileSnapshot
 import com.jetbrains.codeWithMe.model.RdFindFileParams
 import com.jetbrains.codeWithMe.model.RdProjectViewAsyncPane
 import com.jetbrains.codeWithMe.model.RdProjectViewItem
@@ -281,6 +284,7 @@ import io.github.safeuq.ideate.client.ui.replacementRefused
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
+import io.grpc.StatusRuntimeException
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Base64
@@ -290,9 +294,11 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -307,6 +313,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -2682,6 +2689,132 @@ class ClientSession(
     return done.await()
   }
 
+  /** The file at [path] as it is now, read from the disk; a folder there is no file. */
+  internal suspend fun fileNow(path: String): FileNow {
+    val now = CompletableDeferred<FileNow>()
+    onRd {
+      findFile(path) { found ->
+        if (found?.properties == null) now.complete(FileNow.Missing)
+        else
+          readFile(path, fromDisk = true) { file ->
+            val open = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
+            val text = open?.takeIf { it.isReady }?.text
+            now.complete(
+              if (file == null) FileNow.Unreadable
+              else FileNow.Text(text ?: file.text, file.text, file.isWritable),
+            )
+          }
+      }
+    }
+    val file = now.await()
+    // The backend reads a folder as an empty file.
+    return if (file is FileNow.Text && file.onDisk.isEmpty() && isFolder(path)) FileNow.Missing
+    else file
+  }
+
+  /** False too when IJent can't tell. */
+  private suspend fun isFolder(path: String) =
+    withContext(Dispatchers.IO) {
+      try {
+        connection.eelMachine.outcome.get(IJENT_SECONDS, TimeUnit.SECONDS)?.isDirectory(path) ==
+          true
+      } catch (failure: StatusRuntimeException) {
+        log("$path can't be looked at: ${failure.status.code}")
+        false
+      } catch (_: TimeoutException) {
+        false
+      }
+    }
+
+  /**
+   * Has the backend ask whether to make the file at [path] writable
+   * (`ThinClientWritingRequestManager.requestWriting`), and answers whether it is afterwards.
+   */
+  internal suspend fun makeWritable(path: String): Boolean {
+    val answer = CompletableDeferred<Boolean>()
+    onRd {
+      findFile(path) { before ->
+        val model = permissions
+        if (before == null || model == null) answer.complete(false)
+        else
+          model.requestWriting.start(lifetime, listOf(before.id)).result.advise(lifetime) {
+            findFile(path) { after -> answer.complete(after?.properties?.isWritable == true) }
+          }
+      }
+    }
+    return answer.await()
+  }
+
+  /**
+   * Makes an empty file at [path], as the protocol's `VfsModel` has no call for it: over IJent,
+   * only where nothing is, and with missing folders only inside [project]. Then waits until the
+   * backend knows the file.
+   */
+  internal suspend fun createFile(path: String, project: String): CreatedFile {
+    val created =
+      withContext(Dispatchers.IO) {
+        try {
+          val machine =
+            connection.eelMachine.outcome.get(IJENT_SECONDS, TimeUnit.SECONDS)
+              ?: return@withContext CreatedFile.FAILED
+          when (val inTheWay = machine.createFile(path, path.startsWith("$project/"))) {
+            null -> CreatedFile.THERE
+            OpenFileErrorType.ErrorTypeCase.ERROR_DOES_NOT_EXIST -> CreatedFile.NO_FOLDER
+            OpenFileErrorType.ErrorTypeCase.ERROR_ALREADY_EXISTS,
+            OpenFileErrorType.ErrorTypeCase.ERROR_NOT_FILE ->
+              // Someone else was faster: the edit finds out what is in it.
+              if (machine.fileType(path, followsLink = false) == FileType.REGULAR) CreatedFile.THERE
+              else CreatedFile.NAME_TAKEN
+            else -> {
+              log("$path can't be created: $inTheWay")
+              CreatedFile.FAILED
+            }
+          }
+        } catch (failure: StatusRuntimeException) {
+          log("$path can't be created: ${failure.status.code}")
+          CreatedFile.FAILED
+        } catch (_: TimeoutException) {
+          log("$path can't be created: no IJent yet")
+          CreatedFile.FAILED
+        }
+      }
+    if (created != CreatedFile.THERE) return created
+    val isKnown =
+      withTimeoutOrNull(OPEN_TO_REPLACE_MS) {
+        while (true) {
+          val found = CompletableDeferred<Boolean>()
+          onRd {
+            refreshFolderOf(path) { findFile(path) { found.complete(it?.properties != null) } }
+          }
+          if (found.await()) break
+          delay(FILE_KNOWN_MS)
+        }
+      }
+    return if (isKnown == null) CreatedFile.FAILED else CreatedFile.THERE
+  }
+
+  /**
+   * Has the backend look for new files in the nearest folder of [path] it knows. Its `findFile`
+   * refreshes only what it finds, so a file made outside it stays unknown until its own next look
+   * at the disk (13 s in a try).
+   */
+  private fun refreshFolderOf(path: String, onRefreshed: () -> Unit) {
+    val folder = path.substringBeforeLast('/', "")
+    if (folder.isEmpty()) return onRefreshed()
+    findFile(folder) {
+      if (it?.properties == null) refreshFolderOf(folder, onRefreshed) else onRefreshed()
+    }
+  }
+
+  /** The file at [path], looked up on the disk; null when the backend doesn't answer with one. */
+  private fun findFile(path: String, onFound: (RdFileSnapshot?) -> Unit) {
+    val files = vfs ?: return onFound(null)
+    files.findFile
+      .start(lifetime, findFileParams(path, tabUrls[path], forceVfsRefresh = true))
+      .result
+      .advise(lifetime) { onFound(runCatching { it.unwrap() }.getOrNull()) }
+  }
+
   /** [WRITE_MS]; a test takes less. */
   internal var writeMillis = WRITE_MS
 
@@ -2700,12 +2833,15 @@ class ClientSession(
    *
    * shortcut: a write that fails later than that counts as done, nothing tells the client of it;
    * worth more only if a disk that slow turns up.
+   *
+   * [onWritten]: the text is there the first time.
    */
   internal suspend fun awaitSaved(
     path: String,
     base: String,
     result: String,
     savedHash: String?,
+    onWritten: () -> Unit = {},
   ): PutBack {
     // Each save with the text it wrote, if that version is known here. The first is no save at all.
     val saves = Channel<Pair<DocumentSaved?, String?>>(Channel.UNLIMITED)
@@ -2719,7 +2855,7 @@ class ClientSession(
       val editor = editor() ?: return@onRd
       actionMenus?.runAction(
         SAVE_DOCUMENT,
-        KEYBOARD_PLACE,
+        BACKGROUND_TAB_PLACE,
         editor.actionTimestamps(),
         disabled = { log("$SAVE_DOCUMENT is disabled") },
       )
@@ -2742,6 +2878,7 @@ class ClientSession(
           if (file.text == saved || hasEdits(file.text, base, result, savedHash)) {
             if (wasThere) return PutBack.Already
             wasThere = true
+            onWritten()
             checksLeft = 1
             continue
           }
@@ -8656,6 +8793,12 @@ class ClientSession(
     const val KEYBOARD_PLACE = "keyboard shortcut"
     private const val SAVE_DOCUMENT = "SaveDocument"
 
+    /**
+     * `ActionPlaces.TOUCHBAR_GENERAL`, the one place where `ActionManagerImpl` runs an action whose
+     * editor isn't showing: a file that gets its edits back may be in a tab that isn't selected.
+     */
+    private const val BACKGROUND_TAB_PLACE = "TouchBarGeneral"
+
     /** How long the backend gets to write a file after it told of the save ([awaitSaved]). */
     private const val WRITE_MS = 1_000L
     private const val WRITE_CHECKS = 3
@@ -8777,6 +8920,12 @@ class ClientSession(
 
     /** How long Replace in Files waits for a file to open. */
     private const val OPEN_TO_REPLACE_MS = 15_000L
+
+    /** How long a new file may wait for IJent, whose handshake has 30 s itself. */
+    private const val IJENT_SECONDS = 30L
+
+    /** Between two looks whether the backend knows a new file. */
+    private const val FILE_KNOWN_MS = 200L
 
     /** About two frames at 60 Hz. */
     const val MARKUP_DELAY_MS = 32L

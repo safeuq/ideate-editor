@@ -24,7 +24,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.LostEdit
-import io.github.safeuq.ideate.client.session.PutBack
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
@@ -34,66 +33,25 @@ import io.github.safeuq.ideate.client.ui.theme.editor
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 
 /**
- * "Changes Lost": the typed text the backend never confirmed, to read and copy (docs/deviations.md
- * D28). Only OK closes it. The dialog can open while the user types: the text has the focus, where
- * Enter does nothing, and neither does Escape.
- *
- * [edits] can only be read, until OK. Those of [toDecide] are kept with their files' texts, also
- * after OK, each with why it didn't go back into the file, null when it wasn't tried; [onRestore]
- * tries again, if that can help: at once, or once [restoredLaterIn] is open, e.g. `…/demo`.
+ * "Unconfirmed Changes": typed text the backend never confirmed, to read, copy or discard. [edits]
+ * are kept with their files' texts and go back into them at the next connection to their projects,
+ * or the user is asked. Of [typed] only that is kept (docs/deviations.md D28).
  */
 @Composable
-internal fun LostEditsDialog(
-  edits: List<LostEdit>,
-  onRead: () -> Unit,
-  toDecide: Map<KeptEdit, PutBack?> = emptyMap(),
-  onRestore: (() -> Unit)? = null,
-  restoredLaterIn: String? = null,
+internal fun KeptEditsDialog(
+  edits: List<KeptEdit>,
+  typed: List<LostEdit>,
+  onClose: () -> Unit,
+  onDiscard: () -> Unit,
 ) {
-  val all = edits + toDecide.keys.flatMap { it.edits }
-  val typed = all.any { it.text.isNotEmpty() }
-  val unsaved = remember(toDecide.keys) { toDecide.keys.filter { it.mayHaveUnsavedText() } }
-  val untilOk = IdeateBundle.message("connect.lost.edits.until.ok").takeIf { toDecide.isNotEmpty() }
-  MessageDialog(
-    title = IdeateBundle.message("connect.lost.edits.title"),
-    message =
-      if (toDecide.isNotEmpty()) IdeateBundle.message("connect.lost.edits.kept")
-      else if (typed) IdeateBundle.message("connect.lost.edits.text")
-      else IdeateBundle.message("connect.lost.edits"),
-    kind = MessageKind.WARNING,
-    actions =
-      listOfNotNull(
-        DialogAction(IdeateBundle.message("dialog.ok"), onClick = onRead),
-        onRestore?.let {
-          DialogAction(IdeateBundle.message("connect.lost.edits.restore"), onClick = it)
-        },
-        copyAction(IdeateBundle.message("editor.menu.copy")) { copiedText(all) }.takeIf { typed },
-        copyFileAction(unsaved),
-      ),
-    onCancel = {},
-  ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      EditsText(
-        edits.map { it to untilOk } +
-          toDecide.flatMap { (kept, outcome) -> kept.edits.map { it to outcome?.reason() } },
-        Modifier.weight(1f, fill = false),
-      )
-      if (unsaved.isNotEmpty())
-        Note(IdeateBundle.message("connect.kept.edits.unsaved", filesOf(unsaved)))
-      if (onRestore != null && restoredLaterIn != null)
-        Note(IdeateBundle.message("connect.lost.edits.restore.later", restoredLaterIn))
-    }
-  }
-}
-
-/** [edits] wait for the next connection to their projects: to read, copy or discard before. */
-@Composable
-internal fun KeptEditsDialog(edits: List<KeptEdit>, onClose: () -> Unit, onDiscard: () -> Unit) {
-  val texts = edits.flatMap { it.edits }
+  val texts = typed + edits.flatMap { it.edits }
   val unsaved = remember(edits) { edits.filter { it.mayHaveUnsavedText() } }
+  val onlyTyped = IdeateBundle.message("connect.kept.edits.typed", typed.filesOfTyped())
   MessageDialog(
     title = IdeateBundle.message("connect.kept.edits.title"),
-    message = IdeateBundle.message("connect.kept.edits.text", projectsOf(edits)),
+    message =
+      if (edits.isEmpty()) onlyTyped
+      else IdeateBundle.message("connect.kept.edits.text", projectsOf(edits)),
     kind = MessageKind.INFORMATION,
     actions =
       listOfNotNull(
@@ -105,7 +63,8 @@ internal fun KeptEditsDialog(edits: List<KeptEdit>, onClose: () -> Unit, onDisca
     onCancel = onClose,
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      EditsText(texts.map { it to null }, Modifier.weight(1f, fill = false))
+      EditsText(texts, Modifier.weight(1f, fill = false))
+      if (edits.isNotEmpty() && typed.isNotEmpty()) Note(onlyTyped)
       if (unsaved.isNotEmpty())
         Note(
           IdeateBundle.message("connect.kept.edits.unsaved", filesOf(unsaved)) +
@@ -138,9 +97,9 @@ private fun copyFileAction(unsaved: List<KeptEdit>): DialogAction? =
     }
     .takeIf { unsaved.isNotEmpty() }
 
-/** Each text under its file and line, with the reason it isn't in the file, if there is one. */
+/** Each text under its file and line. */
 @Composable
-private fun EditsText(edits: List<Pair<LostEdit, String?>>, modifier: Modifier = Modifier) {
+private fun EditsText(edits: List<LostEdit>, modifier: Modifier = Modifier) {
   val fonts = LocalClientFonts.current
   val focus = remember { FocusRequester() }
   SelectionContainer(
@@ -155,9 +114,9 @@ private fun EditsText(edits: List<Pair<LostEdit, String?>>, modifier: Modifier =
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
-      for ((edit, reason) in edits) {
+      for (edit in edits) {
         BasicText(
-          if (reason == null) edit.place() else "${edit.place()}: $reason",
+          edit.place(),
           style = fonts.uiWrappedText(color = Islands.contextHelpForeground),
         )
         if (edit.text.isNotEmpty())
@@ -168,19 +127,12 @@ private fun EditsText(edits: List<Pair<LostEdit, String?>>, modifier: Modifier =
   LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
-private fun PutBack.reason(): String? =
-  when (this) {
-    is PutBack.Conflict -> IdeateBundle.message("connect.lost.edits.conflict")
-    PutBack.ReadOnly -> IdeateBundle.message("connect.lost.edits.read.only")
-    PutBack.Missing -> IdeateBundle.message("connect.lost.edits.missing")
-    PutBack.Refused -> IdeateBundle.message("connect.lost.edits.refused")
-    PutBack.Already,
-    is PutBack.Done -> null
-  }
-
 /** E.g. `Main.java, notes.md`. */
 internal fun filesOf(edits: Collection<KeptEdit>): String =
   edits.map { it.path.substringAfterLast('/') }.distinct().joinToString(", ")
+
+/** E.g. `Main.java, notes.md`. */
+internal fun List<LostEdit>.filesOfTyped(): String = map { it.file }.distinct().joinToString(", ")
 
 /** E.g. `…/demo`. */
 internal fun projectsOf(edits: Collection<KeptEdit>): String =

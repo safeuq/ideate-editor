@@ -17,6 +17,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,6 +49,7 @@ class MergeWindowTest {
   private var work = MergeWork("/work/demo/Main.java", "left f\nz", "f\nz", "right f\nz")
   private val applied = mutableListOf<String>()
   private var closed = 0
+  private var keptDeleted = 0
   private val scheme =
     EditorScheme(
       "Test",
@@ -74,7 +76,14 @@ class MergeWindowTest {
           LocalClientFonts provides testFonts,
           LocalEditorTextInput provides { Modifier.testTag("soft keyboard") },
         ) {
-          MergeWindow(work, scheme, apply = { applied += it }, close = { closed++ }, keyboardOpen())
+          MergeWindow(
+            work,
+            scheme,
+            apply = { applied += it },
+            close = { closed++ },
+            keepDeleted = { keptDeleted++ },
+            keyboardOpen(),
+          )
         }
       },
     ) {
@@ -288,6 +297,51 @@ class MergeWindowTest {
       waitForIdle()
       assertEquals(1, keyboards())
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/727
+   *
+   * The file is gone: the window says so, Apply needs no more decisions, and Keep Deleted asks
+   * before the kept text goes.
+   */
+  @Test
+  fun aDeletedFileIsCreatedAgainOrStaysDeleted() {
+    work =
+      MergeWork(
+        "/work/demo/Main.java",
+        "",
+        "",
+        "typed",
+        note = "Another computer?",
+        isDeleted = true,
+        startsMerged = true,
+      )
+    showWindow {
+      onNodeWithText("Another computer?").assertExists()
+      onNodeWithText("Main.java no longer exists. Apply Changes creates it again.").assertExists()
+      onNodeWithText("Local version (deleted)").assertExists()
+      onNodeWithText("Accept Left").assertDoesNotExist()
+      onNodeWithText("Keep Deleted").performClick()
+      waitForIdle()
+      assertEquals(0, keptDeleted)
+      onNodeWithText("Continue Merge").performClick()
+      waitForIdle()
+      onNodeWithText("Apply Changes").performClick()
+      assertEquals(listOf("typed"), applied.toList())
+      onNodeWithText("Keep Deleted").performClick()
+      waitForIdle()
+      onAllNodesWithText("Keep Deleted")[2].performClick()
+      assertEquals(1, keptDeleted)
+    }
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/727 */
+  @Test
+  fun theWindowSaysWhyApplyDidNothing() = showWindow {
+    work.failure = "Main.java is read-only"
+    waitForIdle()
+    onNodeWithText("Main.java is read-only").assertExists()
+  }
 
   @Test
   fun aWindowOf900HasTheTextsNextToEachOther() =

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.MenuItem
@@ -103,6 +104,8 @@ data class ConnectScreenState(
   val termuxDetails: Map<String, ProjectDetails> = emptyMap(),
   /** Unconfirmed edits that wait for the next connection to their project. */
   val keptEdits: List<KeptEdit> = emptyList(),
+  /** Unconfirmed text that is kept without its file's text (docs/deviations.md D28). */
+  val lostEdits: List<LostEdit> = emptyList(),
 )
 
 /**
@@ -181,7 +184,7 @@ class ConnectActions(
   /** OK, Escape or a click outside the message dialog: clears [ConnectScreenState.message]. */
   val dismissMessage: () -> Unit,
   val cancelStart: () -> Unit,
-  /** Deletes [ConnectScreenState.keptEdits]. */
+  /** Deletes [ConnectScreenState.keptEdits] and [ConnectScreenState.lostEdits]. */
   val discardEdits: () -> Unit = {},
   val ssh: SshActions? = null,
 )
@@ -219,9 +222,12 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
       Column(modifier) {
         Page(Modifier.weight(1f).fillMaxWidth())
         val edits = state.keptEdits
-        if (edits.isNotEmpty())
+        val typed = state.lostEdits
+        if (edits.isNotEmpty() || typed.isNotEmpty())
           Link(
-            IdeateBundle.message("connect.kept.edits", filesOf(edits), projectsOf(edits)),
+            if (edits.isEmpty())
+              IdeateBundle.message("connect.kept.edits.on.device", typed.filesOfTyped())
+            else IdeateBundle.message("connect.kept.edits", filesOf(edits), projectsOf(edits)),
             onClick = { readingEdits = true },
             Modifier.padding(horizontal = Gateway.contentInset, vertical = 8.dp),
           )
@@ -284,8 +290,8 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
       )
     }
   }
-  if (readingEdits && state.keptEdits.isNotEmpty())
-    KeptEditsDialog(state.keptEdits, { readingEdits = false }) {
+  if (readingEdits && (state.keptEdits.isNotEmpty() || state.lostEdits.isNotEmpty()))
+    KeptEditsDialog(state.keptEdits, state.lostEdits, { readingEdits = false }) {
       readingEdits = false
       actions.discardEdits()
     }

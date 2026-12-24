@@ -22,11 +22,12 @@ class MergeModelClassesTest {
     val text = String::class.java
     val model =
       type
-        .getConstructor(text, text, text)
+        .getConstructor(text, text, text, Boolean::class.javaPrimitiveType)
         .newInstance(
           "int a = 10; int b = 2;\nx",
           "int a = 1; int b = 2;\nx",
           "int a = 1; int b = 20;",
+          false,
         )
     fun result(): Any? {
       val state = (type.getMethod("getState").invoke(model) as StateFlow<*>).value!!
