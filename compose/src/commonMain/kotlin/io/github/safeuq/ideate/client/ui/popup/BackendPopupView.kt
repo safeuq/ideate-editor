@@ -34,12 +34,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -320,6 +322,13 @@ internal fun ClientListPopupView(
   maximumRows: Int = Int.MAX_VALUE,
   /** The popup's title, e.g. "Edit Shortcuts" on the Keymap page. */
   title: String? = null,
+  /**
+   * For the list of a combo box with a plain renderer: this much above and below the rows, nothing
+   * beside them, and the selection goes from edge to edge. IntelliJ's rule is
+   * `ComboBoxPopup.isRendererWithInsets`: only a renderer that is a `NewUIComboBoxRenderer` (the
+   * Kotlin UI DSL's, `GroupedComboBoxRenderer`) gets a list popup's insets. Null: those insets.
+   */
+  plainInset: Dp? = null,
 ) {
   val popupFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
@@ -335,6 +344,7 @@ internal fun ClientListPopupView(
     (if (width == null) Modifier.widthIn(min = minimumWidth).width(IntrinsicSize.Max)
       else Modifier.width(width))
       .popupContainer(Look.radius)
+      .then(if (plainInset == null) Modifier else Modifier.clip(RoundedCornerShape(Look.radius)))
       .focusRequester(popupFocus)
       .onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -348,10 +358,10 @@ internal fun ClientListPopupView(
         } else false
       }
       .padding(
-        start = Look.listInset,
-        top = if (title == null) Look.listInset else 0.dp,
-        end = Look.listInset,
-        bottom = Look.listInset,
+        start = if (plainInset == null) Look.listInset else 0.dp,
+        top = if (title == null) plainInset ?: Look.listInset else 0.dp,
+        end = if (plainInset == null) Look.listInset else 0.dp,
+        bottom = plainInset ?: Look.listInset,
       )
       .then(
         if (scrolls) Modifier.height(Look.rowHeight * maximumRows).verticalScroll(scroll)
@@ -366,7 +376,7 @@ internal fun ClientListPopupView(
         style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.SemiBold),
         maxLines = 1,
       )
-    PopupListView(list, onChoose = onChoose)
+    PopupListView(list, plain = plainInset != null, onChoose = onChoose)
   }
 }
 
@@ -444,13 +454,15 @@ internal fun PopupListView(
   submenu: Pair<PopupRow, @Composable () -> Unit>? = null,
   /** A click outside the open [submenu]. */
   onCloseSubmenu: () -> Unit = {},
+  /** `plainInset` of [ClientListPopupView]. */
+  plain: Boolean = false,
   onChoose: (PopupRow) -> Unit,
 ) {
   val text = LocalClientFonts.current.label()
   val icons = LocalIcons.current
   // As PopupFactoryImpl's ActionItem: once any row has an icon, a row without one gets an empty
   // icon of the same size, e.g. More Actions' Edit… lines up with "Run 'Forever'" above it.
-  val iconSlot = list.rows.any { it.iconPath != null || it.avatar != null }
+  val iconSlot = !plain && list.rows.any { it.iconPath != null || it.avatar != null }
   val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
   val minimumWidth =
@@ -500,7 +512,7 @@ internal fun PopupListView(
           )
           .background(
             if (index == list.selected) Islands.selectionBackground else Color.Transparent,
-            RoundedCornerShape(Look.selectionRadius),
+            if (plain) RectangleShape else RoundedCornerShape(Look.selectionRadius),
           )
           .clickable(interaction, indication = null, enabled = row.enabled) { onChoose(row) }
           .padding(

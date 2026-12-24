@@ -488,3 +488,25 @@ is saved with the expression, and the backend's file for it comes from that save
 Also as the client now: `visibleChangedFromFrontend` and `focusChangedFromFrontend` are signals and keep no value, so they are sent only once `backendReadyForEvents` is true (`EditorSynchronizerBase.EventSignalBucket`).
 
 Not a bug: while the list is open with entries, a word can be red in part (`no` of `nope`, which also matches `UnsupportedOperationException`). The rest follows when the list closes. IntelliJ pauses the same way.
+
+## Addendum 2026-12-24 15:10 IST: the space around a combo box's list (issue 606)
+
+The rule is `ComboBoxPopup.isRendererWithInsets`: a combo box whose renderer is an `ExperimentalUI.NewUIComboBoxRenderer` (Kotlin UI DSL rows, `GroupedComboBoxRenderer`, `DarculaComboBoxRenderer`) has the 8 above and below of a list popup, and its selection is inset by 8. Any other renderer gets neither.
+
+| Combo box | Renderer | Insets in IntelliJ | Ideate |
+|---|---|---|---|
+| Recent expressions (`XDebuggerExpressionComboBox`) | `EditorComboBoxRenderer` | none | `plainInset = 2.dp` |
+| Disable until hitting (`BreakpointChooser`) | `ItemWrapperListRenderer` | none | `plainInset = 0.dp` |
+| Threads in the Debug window (`XFramesView`) | `SimpleListCellRenderer` | none | `plainInset = 0.dp` |
+| Keymap (`SchemesCombo`) | the UI DSL's `listCellRenderer` | 8 | unchanged |
+
+Measured on JetBrains Client 263.7307.200, "Disable until hitting" in the Breakpoints dialog, 5 rows:
+
+| Part | Client |
+|---|---|
+| List | 609 × 120 = 5 rows of 24, nothing above, below or beside them |
+| Selection | from edge to edge, square corners |
+| Icon | its middle at 14 |
+| Text | at 32 beside an icon, at 16 in "<None>" |
+
+The 2 above and below the recent expressions were measured before (issue 606). The threads' list was not measured: its insets follow from the renderer.

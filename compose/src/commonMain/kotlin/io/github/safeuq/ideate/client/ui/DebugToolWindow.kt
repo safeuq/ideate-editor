@@ -809,6 +809,7 @@ private fun ThreadBox(
           width = maxWidth,
           // JComboBox.setMaximumRowCount's default in IntelliJ's ComboBox.
           maximumRows = 8,
+          plainInset = 0.dp,
         )
       }
     }

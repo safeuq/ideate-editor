@@ -425,6 +425,7 @@ internal fun RecentExpressions(
       onCancel = close,
       width = width,
       maximumRows = 10,
+      plainInset = 2.dp,
     )
   }
 

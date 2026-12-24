@@ -56,6 +56,7 @@ import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProjectBreakpoint
 import io.github.safeuq.ideate.client.session.ProjectBreakpoints
 import io.github.safeuq.ideate.client.session.ProjectTree
+import io.github.safeuq.ideate.client.session.RowInsets
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
@@ -769,7 +770,11 @@ private fun MasterBreakpointComboBox(
     if (open) {
       val list = remember {
         val rows =
-          listOf(PopupRow(null, none)) + others.map { PopupRow(iconOf(it), it.displayText) }
+          // BreakpointChooser's renderer: the icon's middle at 14, the text at 32, "<None>" at 16.
+          listOf(PopupRow(null, none, insets = RowInsets(left = 24))) +
+            others.map {
+              PopupRow(iconOf(it), it.displayText, insets = RowInsets(left = 14, iconGap = 10))
+            }
         PopupList(rows, listPopup = true).also {
           it.selected = others.indexOfFirst { other -> other.key == chosen?.key } + 1
         }
@@ -784,6 +789,7 @@ private fun MasterBreakpointComboBox(
           onCancel = { open = false },
           width = width,
           maximumRows = 20,
+          plainInset = 0.dp,
         )
       }
     }

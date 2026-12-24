@@ -10,12 +10,15 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -79,6 +82,51 @@ class PopupHeadingTest {
       assertEquals(42.dp, left("Live Template"), "the first text")
       assertEquals(42.dp, left("Template Group"), "the second text")
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/606
+   *
+   * The list under a combo box with a plain renderer had 8 of space on every side, as a list popup.
+   * JetBrains Client's "Disable until hitting" list has none: 5 rows of 24 are 120 high. Its text
+   * starts at 32 beside an icon and at 16 in "<None>", which has no icon.
+   */
+  @Test
+  fun aPlainComboListHasNoSpaceAroundItsRows() {
+    fun list() =
+      PopupList(
+        listOf(
+          PopupRow(null, "<None>", insets = RowInsets(left = 24)),
+          PopupRow(
+            "expui/breakpoints/breakpoint.svg",
+            "Main.java:5",
+            insets = RowInsets(left = 14, iconGap = 10),
+          ),
+        ),
+        listPopup = true,
+      )
+    fun places(plainInset: Dp?): List<Dp> {
+      lateinit var places: List<Dp>
+      showUi(
+        400,
+        300,
+        {
+          Box(Modifier.testTag("list")) {
+            ClientListPopupView(list(), {}, {}, width = 300.dp, plainInset = plainInset)
+          }
+        },
+      ) {
+        val popup = onNodeWithTag("list").getUnclippedBoundsInRoot()
+        fun left(text: String) =
+          onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().left
+        places = listOf(popup.bottom - popup.top, left("<None>"), left("Main.java:5"))
+      }
+      return places
+    }
+    // The test theme's rows are 22.
+    assertEquals(listOf(44.dp, 16.dp, 32.dp), places(0.dp))
+    assertEquals(48.dp, places(2.dp).first(), "the recent expressions")
+    assertEquals(60.dp, places(null).first(), "a list popup")
   }
 
   /**
