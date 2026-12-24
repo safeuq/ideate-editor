@@ -1,6 +1,9 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -55,6 +58,32 @@ class ReverseForwardingDialogTest {
     for (pressed in listOf(Key.Enter, Key.Escape)) {
       val answer = answers { onNode(isFocused()).performKeyInput { pressKey(pressed) } }
       assertEquals(listOf(false), answer, "$pressed")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/607
+   *
+   * A key pressed right after the question came up must reach it: it has the focus one frame later.
+   */
+  @Test
+  fun theFirstKeyReachesTheQuestion() {
+    val answers = mutableListOf<Boolean>()
+    var asked by mutableStateOf(false)
+    showUi(
+      800,
+      600,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          if (asked) ReverseForwardingDialog("build-server", 3000) { answers += it }
+        }
+      },
+    ) {
+      mainClock.autoAdvance = false
+      asked = true
+      mainClock.advanceTimeByFrame()
+      onNode(isFocused()).performKeyInput { pressKey(Key.Enter) }
+      assertEquals(listOf(false), answers)
     }
   }
 

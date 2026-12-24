@@ -297,3 +297,29 @@ Client does.
 Checked live against a scratch backend: Apply is greyed out for the new row, enabled after 18123 and greyed out again when the
 port is cleared; the empty field is red with "Invalid port". Not checked: whether other fields of the backend look different
 now that a change asks for the check.
+
+## Addendum (2026-12-24, 13:31 IST): the Output tab (issue 569)
+
+The tab is no console, as the issue guessed. `OutputGatewayTab.getControl` sends a `BeScrollablePanel` (vertical) with a
+read-only `BeTextControlWithLanguage` ("Plain"): the last 2,500 bytes of the newest file in the backend's log folder
+(`BackendLogsReader`), read again every two seconds and sent as a whole. JetBrains Client draws it in
+`TextControlWithLanguageViewControl` with a `MethodSignatureComponent`. Measured with intellij-inspector:
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| Height | the editor is as high as its text (1024 for 46 rows); the panel around it scrolls | the same, the popup's own scrolling |
+| Insets | 6 above and below, 8 at the sides; the border 1 wide, 3 from the edge | the same |
+| Rows | JetBrains Mono 13, 22 high, wrapped; a wrapped row starts one character further right | the same (`editorTextStyle`, shared with `FullValuePopup`) |
+| Background | `CARET_ROW_COLOR` of the editor scheme | the same |
+| New text | the panel stays where it was scrolled | the same |
+
+`PanelReadOnlyText` is the new node. Every tab that is still empty is now shown, whatever its title, so the list of English
+titles is gone. A tab with a control Ideate can't draw disappears once the backend has filled it; no tab of a normal
+IntelliJ backend does.
+
+**The text can hold the join link**: `PanelReadOnlyText.toString` gives its length only. For a picture, put a made-up file
+with a later date into the scratch backend's log folder; the real log is then never sent.
+
+Checked live against a scratch backend with such a file: the tab, the wrapped rows, a changed log while scrolled to the end.
+A log shorter than 2,500 bytes ends in zero bytes, which the backend sends. Not on a phone. An editable
+`BeTextControlWithLanguage` is still not drawn; no tab has one.

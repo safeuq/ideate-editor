@@ -1341,6 +1341,7 @@ fun ClientScreen(
               it,
               state.disconnected,
               narrow = layout == ScreenLayout.PORTRAIT,
+              scheme = state.scheme,
               ping = session::pingBackend,
               onSelect = session::selectPanelTab,
               onType = session::popupType,

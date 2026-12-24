@@ -60,6 +60,8 @@ import com.jetbrains.ide.model.uiautomation.BeTabbedControl
 import com.jetbrains.ide.model.uiautomation.BeTabbedStyle
 import com.jetbrains.ide.model.uiautomation.BeTextBox
 import com.jetbrains.ide.model.uiautomation.BeTextBoxSettings
+import com.jetbrains.ide.model.uiautomation.BeTextControl
+import com.jetbrains.ide.model.uiautomation.BeTextControlWithLanguage
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeUnitSize
 import com.jetbrains.ide.model.uiautomation.BeUserAction
@@ -1077,6 +1079,8 @@ internal class ConnectionPanel(
   val heapSize: BeTextBox,
   /** The buttons clicked in Settings. */
   val clicked: List<String>,
+  /** The log's end in Output. */
+  val output: BeTextControl,
 )
 
 /**
@@ -1232,13 +1236,30 @@ internal fun IProtocol.connectionPanel(
         grid(GridOrientation.Horizontal, button("Save"), button("Save and restart")),
       ),
     )
+  // OutputGatewayTab.getControl.
+  val output = BeTextControl(BeTextBoxSettings(UpdateSourceTrigger.TextChanged))
+  output.settings.readonly.set(true)
+  output.text.set("first line\n")
+  val outputPanel =
+    BeScrollablePanel(
+      BeScrollbarPolicy.VERTICAL,
+      BeControlSizeFixed(BeControlSizeType.FIT_TO_CONTENT, BeControlSizeType.FIT_TO_CONTENT),
+      BeTextControlWithLanguage(solution.projectId, output, RdLanguage("Plain"), null, false),
+    )
   // As every tab but the first, empty until the client selects it.
+  val outputTab = grid(GridOrientation.Vertical)
   val settingsTab = grid(GridOrientation.Vertical)
   val tabs = BeTabbedControl(BeDock.TOP, BeTabbedStyle.HORIZONTAL)
   tabs.selectedIndex.advise(Lifetime.Eternal) { index ->
-    if (index == 2 && settingsTab.items.valueOrNull.isNullOrEmpty())
-      settingsTab.items.set(
-        listOf(BeGridElement(settings, BeUnitSize(BeSizingType.Fit, 1), BeAlignment.Left)),
+    val (tab, content) =
+      when (index) {
+        2 -> outputTab to outputPanel
+        3 -> settingsTab to settings
+        else -> return@advise
+      }
+    if (tab.items.valueOrNull.isNullOrEmpty())
+      tab.items.set(
+        listOf(BeGridElement(content, BeUnitSize(BeSizingType.Fit, 1), BeAlignment.Left)),
       )
   }
   listOf(
@@ -1248,10 +1269,11 @@ internal fun IProtocol.connectionPanel(
         grid(GridOrientation.Vertical, *listOfNotNull(ports).toTypedArray()),
         false,
       ),
+      BeTab(text("Output"), outputTab, false),
       BeTab(text("Settings"), settingsTab, false),
       BeTab(text("Config"), grid(GridOrientation.Vertical, BeCheckbox(text("On"))), false),
     )
     .forEach { tabs.tabs.add(it) }
   model.backendControlCenterUi.tabs.set(tabs)
-  return ConnectionPanel(memory, model.backendControlCenterUi, heapSize, clicked)
+  return ConnectionPanel(memory, model.backendControlCenterUi, heapSize, clicked, output)
 }

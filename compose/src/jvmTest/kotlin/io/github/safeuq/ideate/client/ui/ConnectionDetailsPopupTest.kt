@@ -1,7 +1,9 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -33,6 +36,7 @@ import io.github.safeuq.ideate.client.session.PanelGrid
 import io.github.safeuq.ideate.client.session.PanelMargin
 import io.github.safeuq.ideate.client.session.PanelMeter
 import io.github.safeuq.ideate.client.session.PanelNode
+import io.github.safeuq.ideate.client.session.PanelReadOnlyText
 import io.github.safeuq.ideate.client.session.PanelTab
 import io.github.safeuq.ideate.client.session.PanelText
 import io.github.safeuq.ideate.client.session.PanelTextField
@@ -141,6 +145,7 @@ class ConnectionDetailsPopupTest {
     disconnected: Boolean = false,
     fontScale: Float = 1f,
     details: ConnectionDetails = this.details,
+    currentDetails: () -> ConnectionDetails = { details },
     onSelect: (PanelTab) -> Unit = {},
     onClick: (PanelButton) -> Unit = {},
     check: ComposeUiTest.() -> Unit,
@@ -161,7 +166,7 @@ class ConnectionDetailsPopupTest {
             connection = ConnectionWidgetLook(null, "mac.local"),
             connectionDetails = {
               ConnectionDetailsPopup(
-                details,
+                currentDetails(),
                 disconnected,
                 narrow = width < 600,
                 onSelect = onSelect,
@@ -290,6 +295,32 @@ class ConnectionDetailsPopupTest {
       assertEquals(true, field.left > label.right)
       onNodeWithText("Save and restart").performClick()
       assertEquals(listOf("Save and restart"), clicked)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/569
+   *
+   * As measured in JetBrains Client: 8 from the popup's side (its border 3), rows of 22. The
+   * backend sends the text again every two seconds, which must not scroll it back to the top.
+   */
+  @Test
+  fun theOutputIsAnEditorThatStaysWhereItWasScrolled() {
+    fun output(lines: Int) =
+      ConnectionDetails(
+        PanelText("", "Header"),
+        listOf(PanelTab("Output", PanelReadOnlyText((1..lines).joinToString("\n") { "Line $it" }))),
+      )
+    var shown by mutableStateOf(output(40))
+    popup(currentDetails = { shown }) {
+      val first = boundsOfText("Line 1")
+      assertEquals(8.dp, first.left - boundsOfText("Header").left)
+      assertEquals(22.dp, boundsOfText("Line 2").top - first.top)
+      onNodeWithText("Line 40").performScrollTo()
+      val scrolled = boundsOfText("Line 40").top
+      shown = output(41)
+      waitForIdle()
+      assertEquals(scrolled, boundsOfText("Line 40").top)
     }
   }
 

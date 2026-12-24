@@ -93,16 +93,7 @@ internal fun FullValuePopup(
 private fun FullTextView(text: String, color: Color, gutterLine: Color?) {
   // One text of a million characters would be laid out at once; only the pieces in sight are.
   val pieces = remember(text) { text.lines().flatMap { it.chunked(PIECE).ifEmpty { listOf("") } } }
-  val line = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing).lineHeight
-  val style =
-    TextStyle(
-      color,
-      editorFont.size.sp,
-      fontFamily = LocalClientFonts.current.editor,
-      lineHeight = line.sp,
-      lineHeightStyle =
-        LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-    )
+  val style = editorTextStyle(color)
   SelectionContainer {
     LazyColumn(
       Modifier.fillMaxSize()
@@ -117,6 +108,17 @@ private fun FullTextView(text: String, color: Color, gutterLine: Color?) {
     }
   }
 }
+
+/** Text in the editor's font, each line as high as an editor's, e.g. 22 for size 13. */
+@Composable
+internal fun editorTextStyle(color: Color) =
+  TextStyle(
+    color,
+    editorFont.size.sp,
+    fontFamily = LocalClientFonts.current.editor,
+    lineHeight = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing).lineHeight.sp,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+  )
 
 private const val PIECE = 2_000
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,14 +43,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.jetbrains.ide.model.uiautomation.BeProgressColor
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ConnectionDetails
 import io.github.safeuq.ideate.client.session.ConnectionWidget
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
+import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.EditorScheme.Companion.toArgb
 import io.github.safeuq.ideate.client.session.PanelButton
 import io.github.safeuq.ideate.client.session.PanelButtonRoom
@@ -60,6 +64,7 @@ import io.github.safeuq.ideate.client.session.PanelLink
 import io.github.safeuq.ideate.client.session.PanelMargin
 import io.github.safeuq.ideate.client.session.PanelMeter
 import io.github.safeuq.ideate.client.session.PanelNode
+import io.github.safeuq.ideate.client.session.PanelReadOnlyText
 import io.github.safeuq.ideate.client.session.PanelTab
 import io.github.safeuq.ideate.client.session.PanelTable
 import io.github.safeuq.ideate.client.session.PanelTableRow
@@ -164,6 +169,7 @@ internal fun ConnectionDetailsPopup(
   details: ConnectionDetails,
   disconnected: Boolean,
   narrow: Boolean,
+  scheme: EditorScheme? = null,
   onSelect: (PanelTab) -> Unit = {},
   onType: (PopupTextField, String) -> Unit = { _, _ -> },
   onClick: (PanelButton) -> Unit = {},
@@ -183,6 +189,7 @@ internal fun ConnectionDetailsPopup(
     ClientValues(
       latency,
       disconnected,
+      scheme,
       onType,
       onClick,
       onLink,
@@ -234,8 +241,10 @@ internal fun ConnectionDetailsPopup(
     if (hasTable(tab.content))
       Box(Modifier.fillMaxWidth().weight(1f)) { Panel(tab.content, client) }
     else
-      Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-        Panel(tab.content, client)
+      key(tab.index) {
+        Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+          Panel(tab.content, client)
+        }
       }
   }
 }
@@ -244,6 +253,7 @@ internal fun ConnectionDetailsPopup(
 private class ClientValues(
   val latency: Long?,
   val disconnected: Boolean,
+  val scheme: EditorScheme?,
   val onType: (PopupTextField, String) -> Unit,
   val onClick: (PanelButton) -> Unit,
   val onLink: (PanelLink) -> Unit,
@@ -329,6 +339,7 @@ private fun Panel(node: PanelNode, client: ClientValues) {
         node.content?.let { Panel(it, client) }
       }
     is PanelText -> client.of(node)?.let { PanelLabel(it) }
+    is PanelReadOnlyText -> PanelReadOnlyTextView(node.text, client.scheme)
     is PanelTextField ->
       TextField(
         node.field.text,
@@ -359,6 +370,29 @@ private fun Panel(node: PanelNode, client: ClientValues) {
         Modifier.fillMaxWidth(),
         color = meterColor(node.color),
       )
+  }
+}
+
+/**
+ * `TextControlWithLanguageViewControl`'s editor for a read-only text (`MethodSignatureComponent`):
+ * as high as its text, on the caret row's colour, with a text field's border. A wrapped row starts
+ * one character further right.
+ */
+@Composable
+private fun PanelReadOnlyTextView(text: String, scheme: EditorScheme?) {
+  val style =
+    editorTextStyle(scheme?.let { Color(it.foreground) } ?: Islands.text)
+      .copy(textIndent = TextIndent(restLine = 0.6.em))
+  SelectionContainer {
+    Column(
+      Modifier.fillMaxWidth()
+        .padding(DetailsLook.inset)
+        .background(scheme?.color("CARET_ROW_COLOR")?.let(::Color) ?: Color.Transparent)
+        .border(1.dp, Islands.controlBorder)
+        .padding(horizontal = 5.dp, vertical = 3.dp),
+    ) {
+      text.lines().forEach { BasicText(it, style = style) }
+    }
   }
 }
 

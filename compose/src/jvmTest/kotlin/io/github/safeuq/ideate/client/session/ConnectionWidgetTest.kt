@@ -78,12 +78,15 @@ class ConnectionWidgetTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/518
    *
-   * Ports and Settings are empty until they are selected. Config has a check box, which can't be
-   * drawn yet.
+   * Ports, Output and Settings are empty until they are selected. Config has a check box, which
+   * can't be drawn yet.
    */
   @Test
   fun onlyTheTabsIdeateCanDrawAreThere() {
-    assertEquals(listOf("Performance", "Ports", "Settings"), open().details().tabs.map { it.title })
+    assertEquals(
+      listOf("Performance", "Ports", "Output", "Settings"),
+      open().details().tabs.map { it.title },
+    )
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/518 */
@@ -139,6 +142,25 @@ class ConnectionWidgetTest {
     fakeBackend.backend { panel.heapSize.text.set("4096") }
     fakeBackend.settle()
     assertEquals("4096", field().text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/569
+   *
+   * The backend sends the end of its log, and again every two seconds.
+   */
+  @Test
+  fun outputFollowsTheBackendsLog() {
+    val session = open()
+    fun output() = session.details().tabs.single { it.title == "Output" }
+    fun log() = output().content.all().filterIsInstance<PanelReadOnlyText>().single().text
+    session.selectPanelTab(output())
+    fakeBackend.settle()
+    assertEquals("first line\n", log())
+
+    fakeBackend.backend { panel.output.text.set("first line\nsecond line\n") }
+    fakeBackend.settle()
+    assertEquals("first line\nsecond line\n", log())
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/518 */

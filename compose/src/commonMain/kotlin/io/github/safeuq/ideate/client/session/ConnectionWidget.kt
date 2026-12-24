@@ -23,6 +23,7 @@ import com.jetbrains.ide.model.uiautomation.BeStyleControl
 import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeTabbedControl
 import com.jetbrains.ide.model.uiautomation.BeTextBox
+import com.jetbrains.ide.model.uiautomation.BeTextControlWithLanguage
 import com.jetbrains.ide.model.uiautomation.BeToolbar
 import com.jetbrains.ide.model.uiautomation.BeTreeGrid
 import com.jetbrains.ide.model.uiautomation.BeTreeGridLine
@@ -42,11 +43,7 @@ import com.jetbrains.rd.util.lifetime.SequentialLifetimes
 /** The connection widget's button, e.g. `expui/fileTypes/shell.svg` and `127.0.0.1`. */
 data class ConnectionWidgetLook(val iconPath: String?, val name: String)
 
-/**
- * What the connection widget's popup shows: the [header] and the [tabs] Ideate can draw. Output
- * needs a control it has no drawing for yet, so it is missing here
- * (docs/plans/connection-widget.md).
- */
+/** What the connection widget's popup shows: the [header] and the [tabs] Ideate can draw. */
 data class ConnectionDetails(val header: PanelNode?, val tabs: List<PanelTab>)
 
 /**
@@ -101,6 +98,14 @@ data class PanelText(
 
 /** A text field, e.g. the maximum heap size; [ClientSession.popupType] sends what is typed. */
 data class PanelTextField(val field: PopupTextField) : PanelNode
+
+/**
+ * A read-only editor, e.g. the end of the backend's log in the Output tab. It can hold the join
+ * link: never log it.
+ */
+data class PanelReadOnlyText(val text: String) : PanelNode {
+  override fun toString() = "PanelReadOnlyText(${text.length} characters)"
+}
 
 /** A button with a text, e.g. Save; [ClientSession.clickPanelButton] sends the click. */
 data class PanelButton(
@@ -206,9 +211,11 @@ internal class ConnectionWidget(
         ConnectionDetails(
           panel.header.valueOrNull?.let { read(it) },
           tabs.mapIndexedNotNull { index, tab ->
-            val title = tab.tabName.text.value
-            if (!canDraw(tab.content) && !(isEmpty(tab.content) && title in DRAWN_WHEN_FILLED)) null
-            else read(tab.content)?.let { PanelTab(title, it, index, panel.tabs.valueOrNull) }
+            if (!canDraw(tab.content) && !isEmpty(tab.content)) null
+            else
+              read(tab.content)?.let {
+                PanelTab(tab.tabName.text.value, it, index, panel.tabs.valueOrNull)
+              }
           },
         ),
       )
@@ -258,6 +265,7 @@ internal class ConnectionWidget(
         lifetime.onTermination { fields.remove(control) }
         field.bind(lifetime)
       }
+      is BeTextControlWithLanguage -> control.textControl.text.advise(lifetime) { changed() }
       is BeButton -> control.enabled.advise(lifetime) { changed() }
       is BeBackendIdeAction -> registerActions(listOfNotNull(control.presentation))
       is BeIcon -> {
@@ -325,8 +333,13 @@ internal class ConnectionWidget(
           control is BeProgress ||
           control is BeTextBox ||
           control is BeButton ||
+          isReadOnlyText(control) ||
           control is BeSpacer
     }
+
+  /** The kind for which `TextControlWithLanguageViewControl` makes a `MethodSignatureComponent`. */
+  private fun isReadOnlyText(control: BeControl) =
+    control is BeTextControlWithLanguage && control.textControl.settings.readonly.value
 
   private fun read(control: BeControl): PanelNode? {
     // The client decides about this one itself (PanelText.controlId).
@@ -385,6 +398,7 @@ internal class ConnectionWidget(
       // The panel around only sets the scroll bars, which the client's popup has itself.
       is BeScrollablePanel -> read(control.content)
       is BeTextBox -> fields[control]?.let(::PanelTextField)
+      is BeTextControlWithLanguage -> PanelReadOnlyText(control.textControl.text.value)
       is BeButton -> {
         val text = textOf(control)
         if (text.isEmpty()) PanelButtonRoom else PanelButton(text, control, control.enabled.value)
@@ -438,13 +452,5 @@ internal class ConnectionWidget(
 
   companion object {
     const val NO_CONNECTION_LABEL = "NoConnectionLabel"
-
-    /**
-     * The tabs Ideate can draw that are empty until they are selected. Until then nothing but the
-     * title says which tab it is.
-     *
-     * shortcut: the English titles; goes away when Output can be drawn (569).
-     */
-    val DRAWN_WHEN_FILLED = setOf("Ports", "Settings")
   }
 }
