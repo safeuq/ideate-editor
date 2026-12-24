@@ -50,6 +50,10 @@ class PaintedPopupTest {
    *
    * A finger's tap in the popup reaches the backend. It ends with a move, which opens such a popup
    * from the toolbar's arrow. A button's tooltip goes under the button, counted from the popup.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/675
+   *
+   * The panel has a frame of its own size: no margin of Ideate's round it.
    */
   @Test
   fun aTapReachesTheButtonsInThePopup() {
@@ -99,7 +103,7 @@ class PaintedPopupTest {
       waitForIdle()
       fakeBackend.settle()
       val place = buttons.position.valueOrNull!!
-      assertTrue(place.x >= 20 && place.y >= 40, "$place")
+      assertEquals(20.0 to 40.0, place.x to place.y, "no margin round the backend's panel (675)")
       onRoot().performTouchInput {
         down(Offset((place.x.toFloat() + 50) * density, (place.y.toFloat() + 10) * density))
         up()

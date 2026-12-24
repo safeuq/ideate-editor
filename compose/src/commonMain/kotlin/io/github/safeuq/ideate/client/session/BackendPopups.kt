@@ -11,6 +11,7 @@ import com.intellij.util.text.matching.MatchingMode
 import com.jetbrains.ide.model.uiautomation.BeBehaviorControl
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlContainer
+import com.jetbrains.ide.model.uiautomation.BeControlSize
 import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
 import com.jetbrains.ide.model.uiautomation.BeEmptyData
 import com.jetbrains.ide.model.uiautomation.BeGrid
@@ -53,6 +54,7 @@ import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
+import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.StepPopupContent
 import com.jetbrains.rd.ide.model.WizardPopupContent
@@ -251,6 +253,27 @@ class PopupLux(val surface: LuxDialog, private val panel: LxPanel? = null) : Pop
     surface.y = y
     if (panel?.isBound == true) panel.position.set(LxPoint(x.toDouble(), y.toDouble()))
   }
+
+  /** The size the backend gave the popup, e.g. 434 x 34; null: the panel has its preferred one. */
+  private var givenSize: LxSize? = null
+
+  /**
+   * The backend resizes the popup (`BackendBeAbstractPopup.setSize`), as `PopupViewControl` of
+   * JetBrains Client takes it: a [BeControlSizeCustom] as it is, any other as the panel's own size.
+   */
+  internal fun resize(size: BeControlSize) {
+    givenSize =
+      (size as? BeControlSizeCustom)
+        ?.takeIf { it.width >= 0 && it.height >= 0 }
+        ?.let { LxSize(it.width, it.height) }
+    fit()
+  }
+
+  /** Gives the panel its size: the popup is laid out around it. */
+  internal fun fit() {
+    val size = givenSize ?: panel?.preferredSize?.valueOrNull ?: return
+    panel?.size?.set(LuxDialogs.fitToScreen(size))
+  }
 }
 
 class PopupTextField(val placeholder: String, internal val box: BeTextBox) : PopupItem {
@@ -289,6 +312,10 @@ class BackendPopup(
   internal val shortcuts: Map<String, List<BeShortcutListener>>,
 ) {
   var title by mutableStateOf(title)
+
+  /** The panel the backend paints when the popup holds nothing else: it fills the popup's frame. */
+  val onlyPanel
+    get() = (items.singleOrNull() as? PopupLux)?.takeIf { title.isEmpty() }
 
   /**
    * A row's submenu open beside it (one at a time, as `WizardPopup`'s child): the row and the
@@ -537,6 +564,7 @@ internal class BackendPopups(
             shortcuts,
           )
         model.title?.text?.advise(popupLifetime) { popup.title = it }
+        popup.onlyPanel?.let { panel -> model.resize.advise(popupLifetime, panel::resize) }
         place(popup)
         log("Backend popup '${popup.title}'")
         // Which items the popup carries, in order: whether its text is drawn by Ideate (a label or
@@ -601,9 +629,8 @@ internal class BackendPopups(
           val surface = LuxDialog(control.luxId, false, true, true, "", 0, 0)
           // The popup is laid out around the panel, so it gets the size it asks for (with either
           // layout source; the client does the same).
-          panel.preferredSize.advise(popupLifetime) { preferred ->
-            panel.size.set(LuxDialogs.fitToScreen(preferred))
-          }
+          val item = PopupLux(surface, panel)
+          panel.preferredSize.advise(popupLifetime) { item.fit() }
           panel.size.advise(popupLifetime) { size ->
             surface.width = size.width
             surface.height = size.height
@@ -617,7 +644,7 @@ internal class BackendPopups(
             panel.graphicsConfiguration.set(LuxDialogs.CONFIGURATION)
           if (panel.position.valueOrNull == null) panel.position.set(LxPoint(0.0, 0.0))
           panel.visible.set(true)
-          items += PopupLux(surface, panel)
+          items += item
         }
       }
       is BeBehaviorControl -> {

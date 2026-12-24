@@ -243,8 +243,12 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
       }
       // A list popup's rows reach IntelliJ's selection edge (`Popup.Selection.leftRightInset`, 8
       // from the popup's side) and its body has 8 above and below (`Popup.Body.topInsetNoHeader`,
-      // `bottomInsetNoAd`); other popups keep their own inset.
-      .padding(if (list != null) Look.listInset else Look.inset),
+      // `bottomInsetNoAd`); other popups keep their own inset. A panel the backend paints fills the
+      // frame, as in JetBrains Client (`PopupBorder`'s insets are 0): its margin is in its picture.
+      .then(
+        if (popup.onlyPanel != null) Modifier.clip(RoundedCornerShape(Look.radius))
+        else Modifier.padding(if (list != null) Look.listInset else Look.inset),
+      ),
     verticalArrangement = Arrangement.spacedBy(Look.gap),
   ) {
     if (popup.title.isNotEmpty()) {

@@ -3,8 +3,12 @@ package io.github.safeuq.ideate.client.session
 import com.jetbrains.ide.model.uiautomation.BeBackendContextMenu
 import com.jetbrains.ide.model.uiautomation.BeChangeOwnerSize
 import com.jetbrains.ide.model.uiautomation.BeControl
+import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
+import com.jetbrains.ide.model.uiautomation.BeControlSizePredefined
+import com.jetbrains.ide.model.uiautomation.BeControlSizeType
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeShowBorders
+import com.jetbrains.ide.model.uiautomation.BeSize
 import com.jetbrains.ide.model.uiautomation.BeTextBox
 import com.jetbrains.ide.model.uiautomation.BeTextBoxSettings
 import com.jetbrains.ide.model.uiautomation.BeTreeConfiguration
@@ -16,6 +20,8 @@ import com.jetbrains.ide.model.uiautomation.ChildOffsetSize
 import com.jetbrains.ide.model.uiautomation.DoubleClickBehavior
 import com.jetbrains.ide.model.uiautomation.UpdateSourceTrigger
 import com.jetbrains.rd.ide.model.BeAbstractPopup
+import com.jetbrains.rd.ide.model.LxPanel
+import com.jetbrains.rd.ide.model.LxSize
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -63,6 +69,45 @@ class BackendPopupContentTest {
       listOf("PopupTextField", "PopupLux"),
       items.map { it::class.simpleName },
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/686
+   *
+   * The popup with a narrow toolbar's hidden buttons first asks for 70, then the backend makes it
+   * 434 wide (`ActionToolbarImpl.adjustContainerWindowSize`). It keeps that size until the backend
+   * asks for the panel's own size again.
+   */
+  @Test
+  fun aPaintedPopupTakesTheSizeTheBackendGivesIt() {
+    lateinit var popup: BeAbstractPopup
+    lateinit var panel: LxPanel
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/home/demo").projectId
+      panel = protocol.addLuxPanel(9)
+      popup = protocol.showBackendPopup(7, project, BeneluxView(9), null, focused = false)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun widthAfter(change: () -> Unit): Int {
+      fakeBackend.backend { change() }
+      fakeBackend.settle()
+      return (session.state.value.backendPopups.single().items.single() as PopupLux).surface.width
+    }
+    val content = BeSize(BeControlSizeType.FIT_TO_CONTENT, 1)
+    val widths =
+      listOf(
+        widthAfter {
+          panel.preferredSize.set(LxSize(70, 34))
+          popup.loaded.fire(Unit)
+        },
+        widthAfter { popup.resize.fire(BeControlSizeCustom(434, 34)) },
+        widthAfter { panel.preferredSize.set(LxSize(80, 34)) },
+        widthAfter { popup.resize.fire(BeControlSizePredefined(content, content)) },
+      )
+    assertEquals(listOf(70, 434, 434, 80), widths)
+    assertEquals(80, panel.size.valueOrNull?.width, "the panel is told its size")
   }
 
   /**

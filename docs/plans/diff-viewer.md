@@ -829,3 +829,21 @@ A double click on a file with a conflict in the Commit window opens a diff tab w
 Looked at live on the desktop, scratch project, side by side, dark theme: all three texts with the conflict line marked, a click opens a fold and sets the caret, Up moves it, the wheel scrolls all three, a smaller and a larger window, and Jump to Source from line 19 of the middle text, which opened the file at the same field.
 
 Not tried: typing, by touch, a phone's width, a light theme.
+
+## Addendum 2026-12-24 21:51 IST: issues 675 and 686, popups the backend paints; 656 stays as it is
+
+**675, two frames.** A tooltip or a popup that holds only a panel of the backend had Ideate's 10 round it, and the panel's own frame inside. In JetBrains Client the panel fills the popup (`PopupBorder` has no insets there), and now it does here (`BackendPopup.onlyPanel`).
+
+**686, the hidden buttons of a narrow toolbar.** The popup showed only two buttons. What the backend sends when the pointer reaches the arrow at the toolbar's end:
+
+| Order | Message | Size |
+|---|---|---|
+| 1 | the panel's `preferredSize` | 70 x 34 |
+| 2 | the popup's `resize`, `BeControlSizePredefined` (fit to content) | the preferred size |
+| 3 | the popup's `resize`, `BeControlSizeCustom`, from `ActionToolbarImpl.adjustContainerWindowSize` | 434 x 34 |
+
+Ideate didn't read `resize`. It now does what `PopupViewControl.loadPopup` does: a custom size is taken as it is and stays when the preferred size changes; any other gives the panel its preferred size again. Only popups that hold nothing but a panel follow it. A tooltip gets messages 1 and 2 only.
+
+The popup stays open when the pointer leaves it, in JetBrains Client too.
+
+**656, dark edges in a light theme.** Nothing changes for now: sending the editor scheme as JetBrains Client does can lose the user's own scheme on the backend. The choices are in the issue.
