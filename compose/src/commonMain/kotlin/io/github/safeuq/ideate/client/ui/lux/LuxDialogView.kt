@@ -446,7 +446,9 @@ private fun LuxContent(
   // canvas stays the same, so it keeps the focus; the keyboard connects when its modifier is added.
   val wantsKeyboard = softKeyboard && dialog.acceptsText
   val focus = remember(dialog.id) { FocusRequester() }
-  Box(Modifier.luxPointer(dialog, fit, send, focus, dragScrolls)) {
+  // As LuxFrontendPanel.setFocusable: LuxEventSynchronizer.mousePressed asks for the focus on every
+  // press, and Swing gives it to a focusable panel only.
+  Box(Modifier.luxPointer(dialog, fit, send, focus.takeIf { dialog.focusable }, dragScrolls)) {
     LuxCanvas(
       dialog,
       bitmap,
@@ -763,7 +765,7 @@ private fun LuxCanvas(
     Modifier.size((dialog.width * fit).dp, (dialog.height * fit).dp)
       .focusRequester(focus)
       .then(textInput)
-      .focusable()
+      .focusable(dialog.focusable)
       .onKeyEvent { event -> keyboard.key(event) },
   ) {
     painted // read, so a painted batch redraws

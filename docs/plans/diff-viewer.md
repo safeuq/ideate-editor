@@ -733,3 +733,18 @@ Measured in JetBrains Client (Islands Dark, the changes list's preview, in dp), 
 Limit: a side without the edit session doesn't tell the backend its caret, so after F7 in the second of two diffs of one file the toolbar goes on from its own last place.
 
 Looked at in Islands Dark and Islands Light on the desktop. Not there yet: the check boxes and the revert arrows (issues 649 and 650), the status icon over the error stripe.
+
+## Addendum 2026-12-24 13:20 IST: issues 655 and 656, the toolbar's focus and its edges in a light theme
+
+Compared with JetBrains Client in Islands Light, the same file in both:
+
+| Part | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| around the diff toolbar's rounded panel | #ffffff | #191a1c | #ffffff |
+| inside the commit message box's border (#d1d3d9) | #ffffff | #191a1c | #ffffff |
+| F7 after a click on the toolbar | the focus stays in the pane (read in its code, not tried) | nothing | goes to the next change |
+
+- 656: the backend paints those edges with its own editor scheme. `RemoteControlUiTheme.editorColorScheme` was null, so a backend with a dark scheme kept it under a light theme. Ideate now sends the theme's scheme with its parents' entries (`EditorScheme.toModel`, from `UnattendedHostSession.convertEditorColorSchemeToModel`). The backend's schemes come after the first theme went out, so the scheme follows with `setHostEditorColorScheme`, once for each change. The backend keeps it as "_@client_Light".
+- 655: `LuxEventSynchronizer.mousePressed` asks for the focus on every press, and Swing gives it only to a panel with `LxPanel.focusableOnFrontend`. Ideate gave it to every panel. A Settings page is focusable, and typing in its fields works as before.
+
+The rest of the diff in Islands Light looks like the client's by eye, except the old revision's field names (issue 659).

@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.ui.lux
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -8,7 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.node.ModifierNodeElement
@@ -110,6 +116,58 @@ class LuxPaneFocusTest {
       sent.clear()
       onNode(isRoot()).performKeyInput { pressKey(Key.A) }
       assertTrue(sent.any { it is LxKeyEvent }, "keys still reach the backend")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/655
+   *
+   * A click on a panel that isn't focusable, e.g. the diff's toolbar, reaches the backend and
+   * leaves the focus where it is.
+   */
+  @Test
+  fun aClickOnAPanelThatIsntFocusableLeavesTheFocus() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    for (focusable in listOf(false, true)) {
+      val panel =
+        LuxDialog(1, false, false, true, "", 300, 200).apply { this.focusable = focusable }
+      val sent = mutableListOf<LxEvent>()
+      val editor = FocusRequester()
+      var editorFocused = false
+      showUi(
+        400,
+        300,
+        content = {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            Column {
+              Box(
+                Modifier.size(20.dp)
+                  .onFocusChanged { editorFocused = it.isFocused }
+                  .focusRequester(editor)
+                  .focusable(),
+              )
+              LuxPaneView(
+                panel,
+                session.state.value,
+                onResize = { _, _, _, _ -> },
+                onRepaint = {},
+                send = { sent += it },
+                session = session,
+                modifier = Modifier.size(300.dp, 200.dp),
+              )
+            }
+          }
+        },
+      ) {
+        runOnIdle { editor.requestFocus() }
+        onNode(isRoot()).performMouseInput { click(Offset(100f, 100f)) }
+        waitForIdle()
+        assertTrue(sent.any { it is LxMouseEvent }, "the click reaches the backend")
+        assertEquals(!focusable, editorFocused)
+      }
     }
   }
 

@@ -85,6 +85,7 @@ internal class LuxPanelHost(
   }
 
   init {
+    surface.focusable = panel.focusableOnFrontend
     if (panel.layoutSource != LuxLayoutSource.Frontend)
       panel.preferredSize.advise(lifetime) { preferred ->
         panel.size.set(LuxDialogs.fitToScreen(preferred))

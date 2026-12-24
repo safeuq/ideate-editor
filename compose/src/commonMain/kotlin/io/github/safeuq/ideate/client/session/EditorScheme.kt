@@ -1,5 +1,10 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.codeWithMe.model.FontFamily2Size
+import com.jetbrains.codeWithMe.model.FontPreferencesModel
+import com.jetbrains.codeWithMe.model.FontsRelatedOptionsModel
+import com.jetbrains.codeWithMe.model.RemoteControlEditorColorScheme
+import com.jetbrains.codeWithMe.model.TextAttributesPair
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributes
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributesKey
@@ -168,6 +173,47 @@ class EditorScheme(
             .toMap(),
       )
     }
+
+    /**
+     * The scheme [name] with its parents' entries, as JetBrains Client sends its own to the backend
+     * (`UnattendedHostSession.convertEditorColorSchemeToModel`): an entry of the scheme goes before
+     * its parent's. Null until the backend has sent them all.
+     */
+    fun toModel(
+      name: String,
+      schemes: Map<String, ColorsSchemeModel>,
+    ): RemoteControlEditorColorScheme? {
+      val names = generateSequence(name) { PARENTS[it] }.toList()
+      val chain = names.map { schemes[it] ?: return null }
+      val font =
+        FontPreferencesModel(
+          listOf(FONT_FAMILY),
+          listOf(FONT_FAMILY),
+          listOf(FontFamily2Size(FONT_FAMILY, EditorFont().size)),
+          null,
+          null,
+          false,
+          EditorFont().lineSpacing,
+        )
+      return RemoteControlEditorColorScheme(
+        name,
+        isDark = "Darcula" in names,
+        chain
+          .flatMap { it.attributes }
+          .filter { !it.isInherited && it.attributes != null }
+          .distinctBy { it.textAttributesKey.externalName }
+          .map { TextAttributesPair(it.textAttributesKey.externalName, it.attributes!!) },
+        chain
+          .flatMap { it.colors }
+          .filter { !it.isInherited }
+          .distinctBy { it.colorKey.externalName },
+        FontsRelatedOptionsModel(font, font),
+        emptyList(),
+      )
+    }
+
+    /** IntelliJ's default editor font (`FontPreferences.DEFAULT_FONT_NAME`), Ideate's only one. */
+    private const val FONT_FAMILY = "JetBrains Mono"
 
     /**
      * The key followed by its fallbacks, for later resolution against whichever scheme is current.

@@ -4862,6 +4862,7 @@ class ClientSession(
           ::log,
           ::onRd,
           openUrl = { url -> mutableState.update { it.copy(urlsToOpen = it.urlsToOpen + url) } },
+          editorScheme = { theme -> EditorScheme.toModel(theme.editorSchemeId, schemes) },
         ) { dialogs ->
           mutableState.update { it.copy(luxDialogs = dialogs) }
         }
@@ -7343,6 +7344,7 @@ class ClientSession(
     val resolved = EditorScheme.resolve(theme.editorSchemeId, schemes) ?: return
     if (mutableState.value.scheme?.name != resolved.name) log("Color scheme ${resolved.name} ready")
     mutableState.update { it.copy(scheme = resolved) }
+    luxDialogs?.editorSchemesChanged()
     documentTexts.keys.forEach(::publishDocument)
   }
 
