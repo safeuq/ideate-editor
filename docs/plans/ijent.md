@@ -782,3 +782,17 @@ connection. The connection's end closed IJent's channel first, about 30 ms after
 
 **Live (desktop, `sh busy.sh`, close button, Terminate, Close and Keep Running):** the program was
 gone in 10 of 10 rounds; without the wait it was still running in 5 of 5. The tab came back each time.
+
+## Addendum (2026-12-24, 14:04 IST): shells left behind end at the next connect (issue 563)
+
+Leaving a session while its connection is down leaves the terminal's shells running: nothing reaches the backend. They end as
+soon as any client connects again, since that client brings new certificates and the backend then replaces IJent
+(`getOrDeployIjent`, "Redeploying IJent: the client presented a new certificate set"). Ideate makes new ones for each
+connection, JetBrains Client for each start of the app.
+
+Live on the desktop, through a proxy: connection cut at 14:03:25, project window closed about 40 s later, the shell went on;
+opened again from the history in the same app at 14:04:10, and the shell was gone 1 s later.
+
+A connection that drops and comes back in the same session is resumed instead (issue 516) and keeps its shells. So nothing
+was changed for issue 563. Without another connect the shells run until the backend ends. That JetBrains Client does the same
+is read from its code, not checked live.
