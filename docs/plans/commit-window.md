@@ -428,3 +428,35 @@ row, so the rows are built again when it does (`changesListTree`).
 **Left:** a deleted file has no icon on the backend. JetBrains Client then takes the one of the file type by the
 file's name (`FileTypeManager.getFileTypeByFileName`), from its own plugins. Ideate has no list of file types and
 shows the text icon.
+
+## Addendum 2026-12-24 16:21 IST: ticks made in the diff (issue 704)
+
+A tick made in the diff neither showed in the changes list nor counted for Commit, which answered "Select files to commit". Two calls of JetBrains Client were missing:
+
+| Call | Who makes it in JetBrains Client | What it does |
+|------|------|------|
+| `ChangesViewApi.synchronizeInclusion(projectId)` | `CommitChangesViewWithToolbarPanel.refreshView`, at the end of every refresh | Gives the backend's `PartialCommitInclusionModel` its change lists. Without them it finds no file for a tick and drops it. |
+| `PartialChangesApi.partialChanges(projectId)` | `PartialChangesHolder` | Streams `RangesUpdated` (a file's changes, each with its change list and `Included`, `Excluded` or `Partial`) and `TrackerRemoved`. |
+
+Ideate calls the first after each load of the lists and before it answers `RefreshRequested`. From the second a row gets its tick (`ChangesViewDelegatingInclusionModel.getInclusionState`) and its text (`PartialCommitChangeNodeDecorator`):
+
+| Changes of the file ticked | Check box | Text after the folder |
+|------|------|------|
+| 0 of 2 | empty | none |
+| 1 of 2 | half | `1 of 2 changes`, grey italic |
+| 2 of 2 | ticked | none |
+| the only one of this list, one more in another list | ticked | `1 of 2 changes` (the second number counts all lists, as in IntelliJ) |
+
+**A file in two change lists.** A row was known by its path, so with `ChangedB.java` in `Changes` and in `Later` a tick on one row ticked both, and an action on the selected row got the first list's part. A row is now known by `ChangedFile.key`, e.g. `<list id>:/p/src/ChangedB.java`; an unversioned file's key is its path.
+
+Checked live in a scratch repository, each time with `git show`:
+
+| Ticked | Committed |
+|------|------|
+| one of two changes of B in the diff only, and C in the list | that change and all of C |
+| one change of A in Unified, with Amend | the last commit plus that change |
+| B's part in `Later`, not the one in `Changes` | only Later's part |
+| a first tick in the diff, Commit clicked right after it | nothing, "Select files to commit" |
+| B unticked in the list, Commit clicked right after it | nothing, "Select files to commit" |
+
+The last two are one try each on a backend on the same machine. A tick in the list goes over the kernel's connection and the click on Commit over the other one, so nothing keeps their order on a slow connection: with the list's tick held back by 2 s, a file unticked just before Commit was committed (issue 709, open). JetBrains Client sends the tick by the same call.

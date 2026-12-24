@@ -1342,10 +1342,10 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
       onToggle = { node -> node.path?.let(client::toggleGroup) },
       // A tap selects a row, and F4 on a file row opens the file. A double click and Enter show its
       // diff, as IntelliJ's `ChangesViewInputHandler.handleEnterOrDoubleClick` does.
-      onSelect = { node -> node.path?.let(client::select) },
+      onSelect = { node -> view.keyOf(tree, node)?.let(client::select) },
       onOpen = { node -> node.path?.takeIf { node.parentId != null }?.let(session::open) },
       onDoubleClick = { node ->
-        node.path?.let(client::select)
+        view.keyOf(tree, node)?.let(client::select)
         session.changesShowDiff()
       },
       onEnter = { session.changesShowDiff() },
@@ -1357,9 +1357,9 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
         state.scheme?.color("FILESTATUS_$status")?.let { androidx.compose.ui.graphics.Color(it) }
       },
       onCheck = { node ->
-        val path = node.path ?: return@ProjectTreeView
-        val paths = if (node.parentId == null) client.groupPaths(path) else listOf(path)
-        client.setIncluded(paths, node.checked != true)
+        val key = view.keyOf(tree, node) ?: return@ProjectTreeView
+        val keys = if (node.parentId == null) client.groupKeys(key) else listOf(key)
+        client.setIncluded(keys, node.checked != true)
       },
       onRowShown = { node ->
         node.path?.takeIf { node.parentId != null }?.let(session::fetchFileIcon)

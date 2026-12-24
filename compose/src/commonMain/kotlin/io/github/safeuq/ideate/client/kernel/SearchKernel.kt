@@ -93,7 +93,9 @@ private constructor(
   private val kernelProjectId: String,
   private val dataContext: String,
   private val log: (String) -> Unit,
-) : io.github.safeuq.ideate.client.session.SearchBackend {
+) :
+  io.github.safeuq.ideate.client.session.SearchBackend,
+  io.github.safeuq.ideate.client.session.changes.ChangesBackend {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
   /** The database's coroutine context (without its job) and the services, once connected. */
@@ -107,6 +109,7 @@ private constructor(
     val changesView: ChangesViewApi,
     val changesDiff: ChangesViewDiffApi,
     val inclusion: ChangesViewInclusionModelApi,
+    val partialChanges: PartialChangesApi,
     val languages: LanguageCustomizationApi,
     val findInFiles: FindInFilesApi,
     val modules: DebuggerJsonApi,
@@ -357,27 +360,35 @@ private constructor(
    * Streams the project's change lists (`List<ChangeListDto>` JSON) to [onLists] until the job is
    * cancelled.
    */
-  fun changeLists(onLists: (JsonElement) -> Unit): Job =
+  override fun changeLists(onLists: (JsonElement) -> Unit): Job =
     inKernel("Changes") { it.changeLists.getChangeLists(projectId()).collect(onLists) }
 
   /** Streams the unversioned files (`List<FilePathDto>` JSON) to [onFiles]. */
-  fun unversionedFiles(onFiles: (JsonElement) -> Unit): Job =
+  override fun unversionedFiles(onFiles: (JsonElement) -> Unit): Job =
     inKernel("Changes") { it.changeLists.getUnversionedFiles(projectId()).collect(onFiles) }
 
   /** Streams `BackendChangesViewEvent` JSON to [onEvent]. */
-  fun changesViewEvents(onEvent: (JsonElement) -> Unit): Job =
+  override fun changesViewEvents(onEvent: (JsonElement) -> Unit): Job =
     inKernel("Changes") { it.changesView.getBackendChangesViewEvents(projectId()).collect(onEvent) }
 
   /** The answer to `RefreshRequested(refreshCounter)`. */
-  fun notifyRefreshPerformed(refreshCounter: Int): Job =
+  override fun notifyRefreshPerformed(refreshCounter: Int): Job =
     inKernel("Changes") { it.changesView.notifyRefreshPerformed(projectId(), refreshCounter) }
+
+  /** Gives the backend's commit its change lists; without them it drops the ticks of a diff. */
+  override fun synchronizeInclusion(): Job =
+    inKernel("Changes") { it.changesView.synchronizeInclusion(projectId()) }
+
+  /** Streams `PartialChangesEvent` JSON, the ticks of each file's changes, to [onEvent]. */
+  override fun partialChanges(onEvent: (JsonElement) -> Unit): Job =
+    inKernel("Changes") { it.partialChanges.partialChanges(projectId()).collect(onEvent) }
 
   /**
    * Tells the backend each of [selections] (`ChangesViewDiffableSelection` JSON, or JSON null): the
    * file its diff preview shows. One that is overtaken by the next is dropped, as JetBrains Client
    * does.
    */
-  fun changesDiffSelections(selections: Flow<JsonElement>): Job =
+  override fun changesDiffSelections(selections: Flow<JsonElement>): Job =
     inKernel("Changes") { connected ->
       selections.collectLatest {
         connected.changesDiff.notifySelectionUpdated(projectId(), it)
@@ -388,21 +399,21 @@ private constructor(
    * Shows the changes list's diff preview. [selection] goes first: without one the backend opens
    * nothing, and the one from [changesDiffSelections] may still be on its way.
    */
-  fun performChangesDiff(selection: JsonElement): Job =
+  override fun performChangesDiff(selection: JsonElement): Job =
     inKernel("Changes") {
       it.changesDiff.notifySelectionUpdated(projectId(), selection)
       it.changesDiff.performDiffAction(projectId())
     }
 
   /** Checks ([included]) or unchecks [items] (`InclusionDto` JSON) for the commit. */
-  fun setIncluded(items: JsonElement, included: Boolean): Job =
+  override fun setIncluded(items: JsonElement, included: Boolean): Job =
     inKernel("Changes") {
       if (included) it.inclusion.add(projectId(), items)
       else it.inclusion.remove(projectId(), items)
     }
 
   /** The answer to `InclusionChanged`. */
-  fun notifyInclusionUpdateApplied(): Job =
+  override fun notifyInclusionUpdateApplied(): Job =
     inKernel("Changes") { it.inclusion.notifyInclusionUpdateApplied(projectId()) }
 
   /**
@@ -908,6 +919,11 @@ private constructor(
                       ChangesViewInclusionModelApiDescriptor,
                       BACKEND_ROUTE,
                       InstanceId(ChangesViewInclusionModelApiDescriptor.getApiFqn()),
+                    ),
+                    proxy.proxy(
+                      PartialChangesApiDescriptor,
+                      BACKEND_ROUTE,
+                      InstanceId(PartialChangesApiDescriptor.getApiFqn()),
                     ),
                     proxy.proxy(
                       LanguageCustomizationApiDescriptor,
@@ -1429,7 +1445,8 @@ private object ChangeListsApiDescriptor :
 
 /**
  * IntelliJ's `ChangesViewApi` (platform/vcs-impl/shared/.../rpc/ChangesViewApi.kt):
- * `getBackendChangesViewEvents` and the answer to a refresh, `notifyRefreshPerformed`.
+ * `getBackendChangesViewEvents`, the answer to a refresh, `notifyRefreshPerformed`, and
+ * `synchronizeInclusion`.
  */
 class ChangesViewApi(private val proxy: suspend (String, Array<Any?>) -> Any?) : RemoteApi<Unit> {
   @Suppress("UNCHECKED_CAST")
@@ -1438,6 +1455,10 @@ class ChangesViewApi(private val proxy: suspend (String, Array<Any?>) -> Any?) :
 
   suspend fun notifyRefreshPerformed(projectId: JsonElement, refreshCounter: Int) {
     proxy("notifyRefreshPerformed", arrayOf(projectId, refreshCounter))
+  }
+
+  suspend fun synchronizeInclusion(projectId: JsonElement) {
+    proxy("synchronizeInclusion", arrayOf(projectId))
   }
 }
 
@@ -1452,7 +1473,23 @@ private object ChangesViewApiDescriptor :
         vcsUnit,
         "refreshCounter" to RemoteKind.Data(Int.serializer()),
       ),
+      vcsSignature("synchronizeInclusion", vcsUnit),
     ),
+  )
+
+/** IntelliJ's `PartialChangesApi` (platform/vcs-impl/shared/.../rpc/PartialChangesApi.kt). */
+class PartialChangesApi(private val proxy: suspend (String, Array<Any?>) -> Any?) :
+  RemoteApi<Unit> {
+  @Suppress("UNCHECKED_CAST")
+  suspend fun partialChanges(projectId: JsonElement): Flow<JsonElement> =
+    proxy("partialChanges", arrayOf(projectId)) as Flow<JsonElement>
+}
+
+private object PartialChangesApiDescriptor :
+  VcsJsonApiDescriptor<PartialChangesApi>(
+    "PartialChangesApi",
+    ::PartialChangesApi,
+    mapOf(vcsSignature("partialChanges", RemoteKind.Flow(vcsJson, nullable = false))),
   )
 
 /** IntelliJ's `ChangesViewDiffApi` (platform/vcs-impl/shared/.../rpc/ChangesViewDiffApi.kt). */

@@ -1,8 +1,12 @@
 package io.github.safeuq.ideate.client.session.changes
 
+import io.github.safeuq.ideate.client.session.TreeNode
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -79,7 +83,7 @@ class ChangesViewClientTest {
               {"virtualFileId": null, "path": "/p/a.txt", "isDirectory": false}}]}""",
         )
         .jsonObject
-    assertEquals(setOf("/p/M.java", "/p/a.txt"), includedPaths(event))
+    assertEquals(setOf("list-1:/p/M.java", "/p/a.txt"), includedKeys(event))
   }
 
   /**
@@ -93,7 +97,7 @@ class ChangesViewClientTest {
       ChangesView(
         lists = parseChangeLists(lists),
         unversioned = parseUnversioned(unversioned),
-        included = setOf("/p/src/demo/Main.java"),
+        included = setOf("list-1:/p/src/demo/Main.java"),
       )
     val tree = changesTree(view, "/p") { "icon.svg" }
     val groups = tree.children(null)
@@ -154,7 +158,7 @@ class ChangesViewClientTest {
           "filePath": "/p/src/demo/Main.java"}}, "exactlySelected": true}],
           "leadSelection": $mainPath}""",
       ),
-      changesViewSelection(base.copy(selected = "/p/src/demo/Main.java")),
+      changesViewSelection(base.copy(selected = "list-1:/p/src/demo/Main.java")),
     )
     val list = changesViewSelection(base.copy(selected = "list-1"))
     assertEquals("[\"list-1\"]", list["selectedChangeListsIds"].toString())
@@ -204,7 +208,7 @@ class ChangesViewClientTest {
         )
       }
     val main = "/p/src/demo/Main.java"
-    assertEquals(listOf(main, null, "/p/a.txt", "0 of 1"), shown(main))
+    assertEquals(listOf(main, null, "/p/a.txt", "0 of 1"), shown("list-1:$main"))
     assertEquals(listOf("/p/a.txt", main, "/p/notes/b.txt", "0 of 2"), shown("/p/a.txt"))
     assertEquals(listOf("/p/a.txt", null, "/p/notes/b.txt", "0 of 2"), shown(GROUP_UNVERSIONED))
     assertEquals(
@@ -241,5 +245,145 @@ class ChangesViewClientTest {
     assertEquals(sorted, parsed.first().changes.map { it.path })
     val files = sorted.reversed().joinToString(prefix = "[", postfix = "]") { path(it) }
     assertEquals(sorted, parseUnversioned(Json.parseToJsonElement(files)).map { it.path })
+  }
+
+  private fun ranges(vararg exclusions: String) =
+    Json.parseToJsonElement(
+        """{"type": "$RPC.PartialChangesEvent.RangesUpdated",
+          "file": {"virtualFileId": null, "path": "/p/src/demo/Main.java", "isDirectory": false},
+          "ranges": [${exclusions.joinToString { """{"line1": 1, "line2": 2, "vcsLine1": 1,
+            "vcsLine2": 1, "changelistId": "list-1", "exclusion": $it}""" }}]}""",
+      )
+      .jsonObject
+
+  private fun exclusion(name: String) =
+    """{"type": "com.intellij.openapi.vcs.ex.RangeExclusionState.$name"}"""
+
+  private fun mainRow(event: JsonObject, included: Set<String>): Pair<TreeNode, TreeNode> {
+    val view =
+      ChangesView(
+        lists = parseChangeLists(lists),
+        included = included,
+        ticked = tickedAfter(emptyMap(), event),
+      )
+    val tree = changesTree(view, "/p") { "icon.svg" }
+    val group = tree.children(null).first()
+    return group to tree.children(group.id).single()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/704
+   *
+   * One of two changes ticked in the diff: the file and its list are half ticked and say so.
+   */
+  @Test
+  fun aFileWithOneOfTwoChangesTickedIsHalfTicked() {
+    val main = setOf("list-1:/p/src/demo/Main.java")
+    val (group, half) = mainRow(ranges(exclusion("Included"), exclusion("Excluded")), main)
+    assertEquals(false to true, half.checked to half.partlyChecked)
+    assertEquals(false to true, group.checked to group.partlyChecked)
+    assertEquals("Main.java  src/demo  1 of 2 changes", half.fragments.joinToString("") { it.text })
+    val (_, none) = mainRow(ranges(exclusion("Excluded")), main)
+    assertEquals(false to false, none.checked to none.partlyChecked)
+    val (_, all) = mainRow(ranges(exclusion("Included")), emptySet())
+    assertEquals(true to false, all.checked to all.partlyChecked)
+    assertEquals("Main.java  src/demo", all.fragments.joinToString("") { it.text })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/704
+   *
+   * A change ticked by the line counts its lines: bits 0 and 2 of 3 added lines, none of 1 deleted.
+   */
+  @Test
+  fun aChangeTickedByTheLineCountsItsLines() {
+    val byLine =
+      """{"type": "com.intellij.openapi.vcs.ex.RangeExclusionState.Partial", "deletionsCount": 1,
+        "additionsCount": 3, "includedDeletions": "", "includedAdditions": "BQ=="}"""
+    val ticked = tickedAfter(emptyMap(), ranges(byLine))
+    assertEquals(listOf(TickedChanges("list-1", 2, 4)), ticked["/p/src/demo/Main.java"])
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/704
+   *
+   * A file with changes in two lists has two rows, each with its own tick and selection.
+   */
+  @Test
+  fun aFileInTwoChangeListsIsTickedAndSelectedInOneOfThem() {
+    val twoLists =
+      Json.parseToJsonElement(
+        lists.toString().let { json ->
+          val first = Json.parseToJsonElement(json).jsonArray.first().toString()
+          "[$first, ${first.replace("list-1", "list-2").replace("\"Changes\"", "\"Later\"")}]"
+        },
+      )
+    val view = ChangesView(lists = parseChangeLists(twoLists))
+    val untickedTree = changesTree(view, "/p") { "icon.svg" }
+    val later = untickedTree.children(untickedTree.children(null)[1].id).single()
+    val key = view.keyOf(untickedTree, later)!!
+    val marked = view.copy(included = setOf(key), selected = key)
+    val tree = changesTree(marked, "/p") { "icon.svg" }
+    assertEquals(listOf(false, true), tree.children(null).map { it.checked })
+    assertEquals(later.id, tree.selected)
+    assertEquals(
+      "list-2",
+      changesViewSelection(marked)["selectedPaths"]!!
+        .jsonArray
+        .single()
+        .jsonObject["selectionPath"]!!
+        .jsonObject["changeId"]!!
+        .jsonObject["changeListId"]!!
+        .jsonPrimitive
+        .content,
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/704
+   *
+   * The backend gets its change lists after each load and refresh, before the refresh is answered;
+   * without them Commit ignores the ticks made in a diff.
+   */
+  @Test
+  fun theBackendIsToldToSynchronizeTheTicksAfterEveryRefresh() {
+    val calls = mutableListOf<String>()
+    lateinit var sendLists: (JsonElement) -> Unit
+    lateinit var sendEvent: (JsonElement) -> Unit
+    fun call(name: String): Job = Job().also { calls += name }
+    val backend =
+      object : ChangesBackend {
+        override fun changeLists(onLists: (JsonElement) -> Unit) =
+          Job().also { sendLists = onLists }
+
+        override fun unversionedFiles(onFiles: (JsonElement) -> Unit): Job = Job()
+
+        override fun changesViewEvents(onEvent: (JsonElement) -> Unit) =
+          Job().also { sendEvent = onEvent }
+
+        override fun partialChanges(onEvent: (JsonElement) -> Unit): Job = Job()
+
+        override fun notifyRefreshPerformed(refreshCounter: Int) = call("refreshed $refreshCounter")
+
+        override fun synchronizeInclusion() = call("synchronize")
+
+        override fun changesDiffSelections(selections: Flow<JsonElement>): Job = Job()
+
+        override fun performChangesDiff(selection: JsonElement): Job = Job()
+
+        override fun setIncluded(items: JsonElement, included: Boolean): Job = Job()
+
+        override fun notifyInclusionUpdateApplied(): Job = Job()
+      }
+    ChangesViewClient(backend, publish = {}, log = {}).open()
+    sendLists(lists)
+    assertEquals(listOf("synchronize"), calls)
+    sendEvent(
+      Json.parseToJsonElement(
+        """{"type": "$RPC.BackendChangesViewEvent.RefreshRequested", "withDelay": false,
+          "refreshCounter": 7}""",
+      ),
+    )
+    assertEquals(listOf("synchronize", "synchronize", "refreshed 7"), calls)
   }
 }

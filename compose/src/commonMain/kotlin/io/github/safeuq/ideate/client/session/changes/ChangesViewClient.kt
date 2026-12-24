@@ -1,12 +1,14 @@
 package io.github.safeuq.ideate.client.session.changes
 
+import androidx.compose.ui.state.ToggleableState
 import io.github.safeuq.ideate.client.IdeateBundle
-import io.github.safeuq.ideate.client.kernel.SearchKernel
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.compareFileNames
+import kotlin.io.encoding.Base64
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -33,7 +35,29 @@ data class ChangedFile(
   val fileStatus: String,
   val inclusion: JsonObject,
   val treePath: JsonObject,
-)
+) {
+  /** Names this row among all lists, see [fileKey]. */
+  val key: String = fileKey(treePath["changeId"], path)
+}
+
+/**
+ * A file's row in the list. Its path alone is not enough: a file whose changes are in two change
+ * lists has a row in each, e.g. `list-1:/p/Main.java` and `list-2:/p/Main.java`. An unversioned
+ * file, or a change outside change lists, is its path.
+ */
+private fun fileKey(changeId: JsonElement?, path: String): String =
+  ((changeId as? JsonObject)?.get("changeListId") as? JsonPrimitive)?.let { "${it.content}:$path" }
+    ?: path
+
+/** [fileKey] of a `ChangesTreePath`. */
+private fun fileKey(treePath: JsonObject): String =
+  fileKey(treePath["changeId"], treePath.getValue("filePath").jsonObject.text("path"))
+
+/**
+ * How many changes of a file in the change list [listId] are ticked for the commit, e.g. 1
+ * [included] of 2 ([all]). Without ranges from the backend a file is ticked as a whole.
+ */
+data class TickedChanges(val listId: String, val included: Int, val all: Int)
 
 /** A change list (`ChangeListDto`), e.g. `Changes` (the default list) with one file. */
 data class ChangeListGroup(
@@ -45,18 +69,35 @@ data class ChangeListGroup(
 
 /**
  * The Commit window's changes, as JetBrains Client's `FrontendCommitChangesViewWithToolbarPanel`
- * gets them: the change lists, the unversioned files, the paths checked for the commit, and the
+ * gets them: the change lists, the unversioned files, the files checked for the commit, and the
  * groups the user opened ([GROUP_UNVERSIONED] or a list id).
  */
 data class ChangesView(
   val lists: List<ChangeListGroup> = emptyList(),
   val unversioned: List<ChangedFile> = emptyList(),
+  /** The [ChangedFile.key]s checked for the commit. */
   val included: Set<String> = emptySet(),
+  /**
+   * By path, the ticks of single changes; a file whose changes the backend doesn't follow: none.
+   */
+  val ticked: Map<String, List<TickedChanges>> = emptyMap(),
   val collapsed: Set<String> = emptySet(),
   val expandedUnversioned: Boolean = false,
-  /** The selected row: a file's path, or a group's key; null: none. */
+  /** The selected row: a file's [ChangedFile.key], or a group's key; null: none. */
   val selected: String? = null,
-)
+) {
+  val files: List<ChangedFile>
+    get() = lists.flatMap { it.changes } + unversioned
+
+  /** The files of the group [key] (a list id or [GROUP_UNVERSIONED]); null: no such group. */
+  fun filesOf(key: String?): List<ChangedFile>? =
+    if (key == GROUP_UNVERSIONED) unversioned else lists.firstOrNull { it.id == key }?.changes
+
+  /** The key of the row [node] of [tree], this view's [changesTree]. */
+  fun keyOf(tree: ProjectTree, node: TreeNode): String? =
+    if (node.parentId == null) node.path
+    else filesOf(tree.nodes[node.parentId]?.path)?.firstOrNull { it.path == node.path }?.key
+}
 
 const val GROUP_UNVERSIONED = "unversioned"
 
@@ -181,15 +222,85 @@ fun parseUnversioned(json: JsonElement): List<ChangedFile> =
     .sortedWith(FILE_ORDER)
 
 /**
- * The paths of an `InclusionChanged` event's `inclusionState`: a `Change` item's
- * `changeId.filePath`, a `File` item's `path.path`.
+ * The [ChangedFile.key]s of an `InclusionChanged` event's `inclusionState`: of a `Change` item's
+ * `changeId`, and a `File` item's `path.path`.
  */
-fun includedPaths(event: JsonObject): Set<String> =
+fun includedKeys(event: JsonObject): Set<String> =
   event.getValue("inclusionState").jsonArray.mapTo(mutableSetOf()) { element ->
     val item = element.jsonObject
-    (item["changeId"] as? JsonObject)?.text("filePath")
+    (item["changeId"] as? JsonObject)?.let { fileKey(it, it.text("filePath")) }
       ?: item.getValue("path").jsonObject.text("path")
   }
+
+/**
+ * One `LocalRange`, `{"line1": 46, …, "changelistId": "list-1", "exclusion": {"type":
+ * "com.intellij.openapi.vcs.ex.RangeExclusionState.Included"}}`, counted as
+ * `RangeExclusionState.countAffectedVisibleChanges` does: a range is one change, and one that is
+ * ticked by the line (`Partial`) counts its lines; `includedDeletions` and `includedAdditions` are
+ * bit sets in Base64.
+ */
+private fun tickedChangesOf(range: JsonObject): TickedChanges {
+  val exclusion = range.getValue("exclusion").jsonObject
+  val type = exclusion.text("type")
+  fun bits(key: String) = Base64.decode(exclusion.text(key)).sumOf { it.toUByte().countOneBits() }
+  val (included, all) =
+    when (type.substringAfterLast('.')) {
+      "Included" -> 1 to 1
+      "Excluded" -> 0 to 1
+      "Partial" ->
+        bits("includedDeletions") + bits("includedAdditions") to
+          exclusion.text("deletionsCount").toInt() + exclusion.text("additionsCount").toInt()
+      else -> throw IllegalArgumentException("Unknown exclusion $type")
+    }
+  return TickedChanges(range.text("changelistId"), included, all)
+}
+
+/**
+ * [ticked] after a `PartialChangesEvent`, as JetBrains Client's `PartialChangesHolder` keeps it.
+ */
+fun tickedAfter(
+  ticked: Map<String, List<TickedChanges>>,
+  event: JsonObject,
+): Map<String, List<TickedChanges>> {
+  val path = event.getValue("file").jsonObject.text("path")
+  val type = event.text("type")
+  return when {
+    type.endsWith("TrackerRemoved") -> ticked - path
+    type.endsWith("RangesUpdated") ->
+      ticked + (path to event.getValue("ranges").jsonArray.map { tickedChangesOf(it.jsonObject) })
+    else -> throw IllegalArgumentException("Unknown event $type")
+  }
+}
+
+/**
+ * How [file] in the change list [listId] is ticked, as
+ * `ChangesViewDelegatingInclusionModel.getInclusionState`: by its changes when the backend follows
+ * them, e.g. half ticked with 1 of 2, else by [ChangesView.included].
+ */
+private fun ChangesView.tickOf(file: ChangedFile, listId: String): ToggleableState {
+  val changes = ticked[file.path]?.filter { it.listId == listId }
+  val included = changes?.sumOf { it.included }
+  return when {
+    // An unversioned file has no changes to tick one by one.
+    changes == null || listId == GROUP_UNVERSIONED ->
+      if (file.key in this.included) ToggleableState.On else ToggleableState.Off
+    included == 0 -> ToggleableState.Off
+    included == changes.sumOf { it.all } -> ToggleableState.On
+    else -> ToggleableState.Indeterminate
+  }
+}
+
+/**
+ * `1 of 2 changes` for a half ticked file, else null (`PartialCommitChangeNodeDecorator`, which
+ * counts the file's changes of every list in the second number).
+ */
+private fun ChangesView.tickedText(file: ChangedFile, listId: String): String? {
+  val changes = ticked[file.path] ?: return null
+  val included = changes.filter { it.listId == listId }.sumOf { it.included }
+  val all = changes.sumOf { it.all }
+  return if (included == 0 || included == all) null
+  else IdeateBundle.message("changes.ticked.of", included, all)
+}
 
 private fun JsonObject.text(key: String): String =
   requireNotNull((get(key) as? JsonPrimitive)?.contentOrNull) { "No $key in $this" }
@@ -225,6 +336,7 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
     val key = group.id
     val files = group.changes
     val groupId = index + 1
+    val ticks = files.map { view.tickOf(it, key) }
     nodes[groupId] =
       TreeNode(
         id = groupId,
@@ -240,9 +352,9 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
         isDirectory = true,
         path = key,
         sortKey = groupId,
-        checked = files.all { it.path in view.included },
+        checked = ticks.all { it == ToggleableState.On },
         partlyChecked =
-          files.any { it.path in view.included } && !files.all { it.path in view.included },
+          ticks.any { it != ToggleableState.Off } && ticks.any { it != ToggleableState.On },
       )
     if (view.selected == key) selected = groupId
     val open = if (key == GROUP_UNVERSIONED) view.expandedUnversioned else key !in view.collapsed
@@ -259,6 +371,8 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
               folderOf(file.path, projectRoot)?.let {
                 TextFragment("  $it", 0, null, secondary = true)
               },
+              // Grey italic (SimpleTextAttributes.GRAY_ITALIC_ATTRIBUTES).
+              view.tickedText(file, key)?.let { TextFragment("  $it", 2, null, secondary = true) },
             ),
           iconPaths = listOf(iconOf(file.path)),
           hasChildren = false,
@@ -266,9 +380,10 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
           path = file.path,
           sortKey = place,
           fileStatus = file.fileStatus,
-          checked = file.path in view.included,
+          checked = ticks[place] == ToggleableState.On,
+          partlyChecked = ticks[place] == ToggleableState.Indeterminate,
         )
-      if (view.selected == file.path && open) selected = id
+      if (view.selected == file.key && open) selected = id
     }
   }
   return ProjectTree(nodes, expanded, selected)
@@ -289,13 +404,8 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
 fun changesViewSelection(view: ChangesView): JsonObject {
   val key = view.selected
   val list = view.lists.firstOrNull { it.id == key }
-  val group =
-    when {
-      list != null -> list.changes
-      key == GROUP_UNVERSIONED -> view.unversioned
-      else -> null
-    }
-  val file = (view.lists.flatMap { it.changes } + view.unversioned).firstOrNull { it.path == key }
+  val group = view.filesOf(key)
+  val file = view.files.firstOrNull { it.key == key }
   fun selection(files: List<ChangedFile>, exactly: Boolean) = buildJsonArray {
     for (each in files) add(
       buildJsonObject {
@@ -328,16 +438,12 @@ fun changesViewSelection(view: ChangesView): JsonObject {
  * | `B.java`     | B.java                 | A.java         | c.txt      | 2 of 2  |
  * | `Changes`    | [current], else A.java | null           | B.java     | 1 of 2  |
  *
- * [current] is the file the preview shows now: a group that holds it keeps it.
+ * [current] is the [ChangedFile.key] the preview shows now: a group that holds it keeps it.
  */
 fun diffableSelection(view: ChangesView, current: String?): JsonObject? {
   val groups = view.lists.map { it.changes } + listOf(view.unversioned)
-  val selected =
-    if (view.selected == GROUP_UNVERSIONED) view.unversioned
-    else
-      view.lists.firstOrNull { it.id == view.selected }?.changes
-        ?: groups.flatten().filter { it.path == view.selected }.take(1)
-  val shown = selected.firstOrNull { it.path == current } ?: selected.firstOrNull() ?: return null
+  val selected = view.filesOf(view.selected) ?: view.files.filter { it.key == view.selected }
+  val shown = selected.firstOrNull { it.key == current } ?: selected.firstOrNull() ?: return null
   // Several selected files are walked among themselves, a single one through the whole list.
   val walked = if (selected.size > 1) selected else groups.flatten()
   val place = walked.indexOf(shown)
@@ -363,6 +469,29 @@ internal fun folderOf(path: String, projectRoot: String?): String? {
   }
 }
 
+/** The backend's side of the Commit window's list; `SearchKernel` in the app. */
+interface ChangesBackend {
+  fun changeLists(onLists: (JsonElement) -> Unit): Job
+
+  fun unversionedFiles(onFiles: (JsonElement) -> Unit): Job
+
+  fun changesViewEvents(onEvent: (JsonElement) -> Unit): Job
+
+  fun partialChanges(onEvent: (JsonElement) -> Unit): Job
+
+  fun notifyRefreshPerformed(refreshCounter: Int): Job
+
+  fun synchronizeInclusion(): Job
+
+  fun changesDiffSelections(selections: Flow<JsonElement>): Job
+
+  fun performChangesDiff(selection: JsonElement): Job
+
+  fun setIncluded(items: JsonElement, included: Boolean): Job
+
+  fun notifyInclusionUpdateApplied(): Job
+}
+
 /**
  * The Commit window's changes list, fed by `ChangeListsApi` and `ChangesViewApi` over [kernel]
  * while it shows ([open] / [close]); [publish] gets the view after every change.
@@ -370,7 +499,7 @@ internal fun folderOf(path: String, projectRoot: String?): String? {
  * ponytail: `canExcludeFromCommit` is not handled; every row has its check box.
  */
 class ChangesViewClient(
-  private val kernel: SearchKernel,
+  private val kernel: ChangesBackend,
   private val publish: (ChangesView) -> Unit,
   private val log: (String) -> Unit,
   /** The selected row changed: the toolbar's actions are asked again for the new selection. */
@@ -380,21 +509,31 @@ class ChangesViewClient(
   private var jobs: List<Job> = emptyList()
   private val loggedFlows = mutableSetOf<String>()
 
-  /** The file the diff preview shows, see [diffableSelection]. */
+  /** The [ChangedFile.key] the diff preview shows, see [diffableSelection]. */
   private var previewed: String? = null
   private val diffSelection = MutableStateFlow<JsonElement>(JsonNull)
 
   @Synchronized
   fun open() {
     if (jobs.isNotEmpty()) return
+    view = view.copy(ticked = emptyMap())
     jobs =
       listOf(
         kernel.changeLists(
-          guarded("getChangeLists") { json -> update { it.copy(lists = parseChangeLists(json)) } },
+          guarded("getChangeLists") { json ->
+            update { it.copy(lists = parseChangeLists(json)) }
+            kernel.synchronizeInclusion()
+          },
         ),
         kernel.unversionedFiles(
           guarded("getUnversionedFiles") { json ->
             update { it.copy(unversioned = parseUnversioned(json)) }
+            kernel.synchronizeInclusion()
+          },
+        ),
+        kernel.partialChanges(
+          guarded("partialChanges") { json ->
+            update { it.copy(ticked = tickedAfter(it.ticked, json.jsonObject)) }
           },
         ),
         kernel.changesViewEvents(
@@ -414,7 +553,7 @@ class ChangesViewClient(
     val type = (event["type"] as? JsonPrimitive)?.content.orEmpty()
     when {
       type.endsWith("InclusionChanged") -> {
-        update { it.copy(included = includedPaths(event)) }
+        update { it.copy(included = includedKeys(event)) }
         kernel.notifyInclusionUpdateApplied()
       }
       type.endsWith("RefreshRequested") -> {
@@ -422,6 +561,8 @@ class ChangesViewClient(
           requireNotNull((event["refreshCounter"] as? JsonPrimitive)?.intOrNull) {
             "RefreshRequested without a counter: $event"
           }
+        // As CommitChangesViewWithToolbarPanel.refreshView: every refresh ends with it.
+        kernel.synchronizeInclusion()
         kernel.notifyRefreshPerformed(counter)
       }
       // `{"path": {"filePath": {"path": "/p/src/Main.java", …}, "changeId": …}}`: the backend asks
@@ -429,48 +570,40 @@ class ChangesViewClient(
       // Next File); its group opens. In a selected group only the preview moves
       // (`ChangesViewDiffableSelectionHelper.moveWithinExplicitSelection`).
       type.endsWith("SelectPath") -> {
-        val path =
-          requireNotNull(
-            ((event["path"] as? JsonObject)?.get("filePath") as? JsonObject)?.let {
-              (it["path"] as? JsonPrimitive)?.contentOrNull
-            },
-          ) {
-            "SelectPath without a path: $event"
-          }
-        val group = view.selected?.let(::groupPaths).orEmpty()
-        if (group.size > 1 && path in group) preview(path) else select(path)
+        val treePath =
+          requireNotNull(event["path"] as? JsonObject) { "SelectPath without a path: $event" }
+        val key = fileKey(treePath)
+        val group = view.selected?.let(::groupKeys).orEmpty()
+        if (group.size > 1 && key in group) preview(key) else select(key)
       }
       else -> log("Changes view: event not handled: ${event.toString().take(300)}")
     }
   }
 
-  /** Checks or unchecks [paths] for the commit: the files themselves, or a group's files. */
-  fun setIncluded(paths: Collection<String>, included: Boolean) {
-    val files = (view.lists.flatMap { it.changes } + view.unversioned).filter { it.path in paths }
+  /** Checks or unchecks the files of [keys] for the commit: one file, or a group's files. */
+  fun setIncluded(keys: Collection<String>, included: Boolean) {
+    val files = view.files.filter { it.key in keys }
     log(
-      "Changes view: ${if (included) "include" else "exclude"} ${files.size} of ${paths.size} files",
+      "Changes view: ${if (included) "include" else "exclude"} ${files.size} of ${keys.size} files",
     )
     if (files.isEmpty()) return
     update {
-      it.copy(included = if (included) it.included + paths else it.included - paths.toSet())
+      it.copy(included = if (included) it.included + keys else it.included - keys.toSet())
     }
     kernel.setIncluded(buildJsonArray { files.forEach { add(it.inclusion) } }, included)
   }
 
-  /** The files of the group [key] (a list id or [GROUP_UNVERSIONED]). */
-  fun groupPaths(key: String): List<String> =
-    (if (key == GROUP_UNVERSIONED) view.unversioned
-      else view.lists.firstOrNull { it.id == key }?.changes.orEmpty())
-      .map { it.path }
+  /** The [ChangedFile.key]s of the group [key] (a list id or [GROUP_UNVERSIONED]). */
+  fun groupKeys(key: String): List<String> = view.filesOf(key).orEmpty().map { it.key }
 
   /**
-   * Selects the row of [key], a file's path or a group's key, opening the group a file is in so the
-   * row shows.
+   * Selects the row of [key], a file's [ChangedFile.key] or a group's key, opening the group a file
+   * is in so the row shows.
    */
   fun select(key: String) {
     update { current ->
-      val unversioned = current.unversioned.any { it.path == key }
-      val list = current.lists.firstOrNull { list -> list.changes.any { it.path == key } }
+      val unversioned = current.unversioned.any { it.key == key }
+      val list = current.lists.firstOrNull { list -> list.changes.any { it.key == key } }
       current.copy(
         selected = key,
         expandedUnversioned = current.expandedUnversioned || unversioned,
@@ -481,15 +614,14 @@ class ChangesViewClient(
   }
 
   @Synchronized
-  private fun preview(path: String) {
-    previewed = path
+  private fun preview(key: String) {
+    previewed = key
     updateDiffSelection()
   }
 
   private fun updateDiffSelection() {
     val selection = diffableSelection(view, previewed)
-    previewed =
-      selection?.getValue("selectedChange")?.jsonObject?.get("filePath")?.jsonObject?.text("path")
+    previewed = selection?.getValue("selectedChange")?.jsonObject?.let(::fileKey)
     diffSelection.value = selection ?: JsonNull
   }
 
