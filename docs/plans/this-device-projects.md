@@ -119,3 +119,18 @@ end
 - Termux returns the last 102,400 characters of an output and cuts the start off without a mark (`ResultSender.java`,
   `DataUtils.java` in termux-app's master, read on 2026-12-24; not compared with the installed version). So output without
   both `start` and `end` isn't used. At most 512 bytes of a file are read.
+
+## Addendum (2026-12-24, 16:21 IST): even space, Running beside Stop (issue 707, D65)
+
+The user's wish, on the desktop and on Android. The first table's other values stay.
+
+| Part | IntelliJ | Ideate |
+|---|---|---|
+| Space above the first row and below the last | 2 | 8 |
+| Space left and right of the selection | 8 and 12 | 8 and 8 |
+| Last button's right edge to the selection's | 12 | 12, so 4 further right than before |
+| Status | 4 after the name | in the row's middle, 4 left of Stop |
+| Stop | on the selected row | on every running row |
+| ⋮ | on the selected row | the same; its 22 stay free while it is hidden |
+
+Example, 392 wide: a row goes from 8 to 384, ⋮ ends at 372, Stop at 346, Running at 320.

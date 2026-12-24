@@ -55,6 +55,7 @@ import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.ProjectAvatar
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.IconButtonLook
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -321,7 +322,7 @@ internal fun RecentProjectFilteringTree(
         }
       }
       .verticalScroll(rememberScrollState())
-      .padding(vertical = RecentProjectLook.listInset),
+      .padding(RecentProjectLook.listInset),
   ) {
     items.forEach { item ->
       androidx.compose.runtime.key(item.projectPath) {
@@ -361,7 +362,6 @@ private fun RecentProjectComponent(
     ) {
       Row(
         Modifier.fillMaxWidth()
-          .padding(start = RecentProjectLook.selectionStart, end = RecentProjectLook.selectionEnd)
           .bringIntoViewRequester(intoView)
           .background(
             if (selected) Islands.color("Table.lightSelectionBackground") else Color.Transparent,
@@ -395,18 +395,7 @@ private fun RecentProjectComponent(
           Modifier.weight(1f),
           verticalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),
         ) {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            RowText(item.name, nameStyle, Modifier.weight(1f, fill = false))
-            // IntelliJ's `projectStatusLabel`, there for a project that is being opened.
-            if (item.running && item.enabled)
-              RowText(
-                IdeateBundle.message("connect.running"),
-                smallStyle.copy(color = Gateway.running),
-              )
-          }
+          RowText(item.name, nameStyle)
           RowText(item.location, smallStyle)
           item.branch?.let { branch ->
             Row(
@@ -425,13 +414,20 @@ private fun RecentProjectComponent(
             }
           }
         }
-        // An open menu keeps its button: the mouse leaves the row to reach the menu.
-        if ((selected || menuOpen || buttonsAlwaysVisible) && item.enabled)
-          Row(
-            Modifier.align(Alignment.CenterVertically),
-            horizontalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),
-          ) {
-            item.onStop?.let {
+        // Deviation D65 (docs/deviations.md): IntelliJ's `projectStatusLabel` is right of the name.
+        Row(
+          Modifier.align(Alignment.CenterVertically),
+          horizontalArrangement = Arrangement.spacedBy(RecentProjectLook.lineGap),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (item.running && item.enabled)
+            RowText(
+              IdeateBundle.message("connect.running"),
+              smallStyle.copy(color = Gateway.running),
+            )
+          item.onStop
+            ?.takeIf { item.enabled }
+            ?.let {
               IconButton(
                 "expui/run/stop.svg",
                 IdeateBundle.message("connect.stop"),
@@ -439,16 +435,19 @@ private fun RecentProjectComponent(
                 focusable = true,
               )
             }
-            Box {
+          // Its room stays while it is hidden, so nothing moves under the mouse.
+          Box(Modifier.size(IconButtonLook.size)) {
+            // An open menu keeps its button: the mouse leaves the row to reach the menu.
+            if ((selected || menuOpen || buttonsAlwaysVisible) && item.enabled)
               IconButton(
                 "expui/general/moreVertical.svg",
                 IdeateBundle.message("connect.more"),
                 { menuOpen = true },
                 focusable = true,
               )
-              if (menuOpen) ProjectMenu(onDismiss = { menuOpen = false }, items = menu)
-            }
+            if (menuOpen) ProjectMenu(onDismiss = { menuOpen = false }, items = menu)
           }
+        }
       }
     }
   }
@@ -485,11 +484,16 @@ private fun RowText(
     overflow = TextOverflow.Ellipsis,
   )
 
-/** Measured on IntelliJ IDEA 263.7307.200 (docs/plans/this-device-projects.md, "Layout"). */
+/**
+ * Measured on IntelliJ IDEA 263.7307.200 (docs/plans/this-device-projects.md, "Layout"), except
+ * [listInset].
+ */
 private object RecentProjectLook {
-  val listInset = 2.dp
-  val selectionStart = 8.dp
-  val selectionEnd = 12.dp
+  /**
+   * The space around the rows on all four sides. Deviation D65 (docs/deviations.md): IntelliJ has 2
+   * above, 8 left and 12 right.
+   */
+  val listInset = 8.dp
   val selectionShape = RoundedCornerShape(4.dp)
 
   // From the selection's edges: the icon 10 right, the text 8 down, the last button 12 left.

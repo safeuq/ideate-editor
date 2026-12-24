@@ -103,14 +103,13 @@ class RecentProjectFilteringTreeTest {
     val row = row()
     val name = boundsOfText("payment")
     assertEquals(72.dp, row.height)
-    assertEquals(500.dp - 8.dp - 12.dp, row.width)
+    assertEquals(500.dp - 8.dp - 8.dp, row.width)
     assertEquals(42.dp, name.left - row.left)
     assertEquals(8.dp, name.top - row.top)
     assertEquals(21.dp, boundsOfText("~/work/payment").top - name.top)
     assertEquals(62.dp, boundsOfText("feature/payouts").left - row.left)
     press(Key.DirectionDown)
     assertEquals(52.dp, row().height)
-    assertEquals(4.dp, boundsOfText("Running").left - boundsOfText("ledger").right)
   }
 
   /**
@@ -200,13 +199,13 @@ class RecentProjectFilteringTreeTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/633
    *
-   * The buttons are on the selected row only: Stop for a running project, More for each. More's
-   * menu stays when the mouse leaves the row to reach it.
+   * More is on the selected row only, Stop on each running one. More's menu stays when the mouse
+   * leaves the row to reach it.
    */
   @Test
   fun buttonsAreOnTheSelectedRow() = page {
     onAllNodesWithContentDescription("More").assertCountEquals(1)
-    onAllNodesWithContentDescription("Stop").assertCountEquals(0)
+    onAllNodesWithContentDescription("Stop").assertCountEquals(1)
     onNodeWithText("ledger").performMouseInput { moveTo(center) }
     waitForIdle()
     val row = row()
@@ -223,19 +222,74 @@ class RecentProjectFilteringTreeTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/633
+   * Bug: https://github.com/safeuq/ideate-editor/issues/707
    *
-   * Long names are cut off inside the row, and "Running" keeps its place.
+   * The rows have 8 around them on all four sides.
    */
   @Test
-  fun longTextIsCutOff() {
+  fun theSpaceAroundTheRowsIsEven() {
+    val items = recentProjectItems(local, details, "", actions)
+    val selection = RecentProjectSelection().apply { show(items) }
+    showUi(
+      400,
+      100,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          RecentProjectFilteringTree(items, selection)
+        }
+      },
+    ) {
+      val first = row()
+      assertEquals(listOf(8.dp, 8.dp, 392.dp), listOf(first.left, first.top, first.right))
+      onRoot().performMouseInput { scroll(1000f) }
+      waitForIdle()
+      onNodeWithText("notes").performMouseInput { moveTo(center) }
+      waitForIdle()
+      assertEquals(92.dp, row().bottom)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/707
+   *
+   * "Running" and Stop are at the right edge of a running row, in its middle, and stay where they
+   * are when the mouse brings up More beside them.
+   */
+  @Test
+  fun runningStandsLeftOfStop() = page {
+    fun places() =
+      listOf(
+        boundsOfText("Running"),
+        onNodeWithContentDescription("Stop").getBoundsInRoot(),
+      )
+    val (running, stop) = places()
+    assertEquals(4.dp, stop.left - running.right)
+    assertEquals(500.dp - 8.dp - 12.dp - 22.dp - 4.dp, stop.right)
+    assertTrue(onNodeWithContentDescription("More").getBoundsInRoot().bottom < stop.top)
+    onNodeWithText("ledger").performMouseInput { moveTo(center) }
+    waitForIdle()
+    assertEquals(listOf(running, stop), places())
+    val row = row()
+    assertEquals((row.top + row.bottom) / 2, (stop.top + stop.bottom) / 2)
+    assertEquals(4.dp, onNodeWithContentDescription("More").getBoundsInRoot().left - stop.right)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/707
+   *
+   * A long name and path are cut off before "Running", also on a phone.
+   */
+  @Test
+  fun longTextIsCutOffBeforeRunning() {
     val long = "a-very-long-project-name-" + "x".repeat(80)
     local = local.copy(projects = listOf(project(long, running = true)))
-    page(width = 300) {
+    for (width in listOf(300, 392)) page(width) {
       val row = row()
-      assertTrue(boundsOfText(long).right < boundsOfText("Running").left)
-      assertTrue(boundsOfText("Running").right < row.right)
-      assertTrue(boundsOfText("~/work/$long").right < row.right)
+      val running = boundsOfText("Running")
+      assertTrue(boundsOfText(long).right < running.left)
+      assertTrue(boundsOfText("~/work/$long").right < running.left)
+      assertEquals(12.dp, row.right - onNodeWithContentDescription("More").getBoundsInRoot().right)
+      assertEquals(width.dp - 16.dp, row.width)
       assertEquals(52.dp, row.height)
     }
   }
