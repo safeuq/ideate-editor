@@ -109,6 +109,36 @@ class LuxFingerDragTest {
     assertScrolled()
   }
 
+  /** The step the backend throws the text by when the finger leaves: down, then right. */
+  private fun lastSteps() =
+    listOf(0, 64).map { modifiers ->
+      wheels().last { it.scrollType == 3 && it.modifiers == modifiers }.wheelRotation
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/698
+   *
+   * A slow drag of 100 pixels threw the text 735 pixels: `TouchScroll` takes the last step times
+   * 40, and that step was long because it came late.
+   */
+  @Test
+  fun aSlowFingerDoesNotThrowTheText() {
+    fingerDrag(LxDefaultCursor(Cursor.TEXT_CURSOR))
+    assertTrue(lastSteps().all { it in -2..2 }, "below the fling's 3 pixels: ${lastSteps()}")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/698
+   *
+   * 10 pixels up and 5 to the left in 10 ms are 17 and 8 in 1/60 s.
+   */
+  @Test
+  fun aFastFingerThrowsTheTextByItsSpeed() {
+    fingerDrag(LxDefaultCursor(Cursor.TEXT_CURSOR), stepMillis = 10)
+    val (down, right) = lastSteps()
+    assertTrue(down in 15..18 && right in 7..9, "$down down, $right right")
+  }
+
   private val realDrag =
     listOf(
       "Pressed 100,100",

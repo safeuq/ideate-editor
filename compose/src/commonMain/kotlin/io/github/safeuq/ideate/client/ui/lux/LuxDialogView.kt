@@ -57,6 +57,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -130,6 +132,7 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -531,6 +534,7 @@ internal fun Modifier.luxPointer(
     // The finger scrolls, as `TouchScroll` takes it: the finger's last place that was sent.
     var scrolling = false
     var scrolledTo = Offset.Zero
+    val speed = VelocityTracker()
     // The pressed button, AWT's numbering: BUTTON3 for a right click, so the backend's
     // PopupHandler opens its menu, e.g. a commit's in the Git log.
     var button = BUTTON1
@@ -631,6 +635,7 @@ internal fun Modifier.luxPointer(
           val y = origin.y + (change.position.y * toBackend).roundToInt()
           val touch = change.type == PointerType.Touch
           if (event.type == PointerEventType.Press) downAt = change.position
+          if (touch) speed.addPointerInputChange(change)
           val downX = origin.x + (downAt.x * toBackend).roundToInt()
           val downY = origin.y + (downAt.y * toBackend).roundToInt()
           // xAbs/yAbs: the point on the screen the backend was told about.
@@ -675,6 +680,18 @@ internal fun Modifier.luxPointer(
                 if (sideways) SHIFT else 0,
               ),
             )
+          // `TouchScroll.FlingManager` throws the text 40 times as far as the last step alone, from
+          // 3
+          // pixels on. A late step can be many pixels long, so the last one says how far the finger
+          // went in 1/60 s: 1200 pixels a second is a step of 20, a finger that stopped is none.
+          fun lastStep(pixelsPerSecond: Float, sideways: Boolean) {
+            val step = -(pixelsPerSecond * toBackend / 60).roundToInt()
+            if (abs(step) >= FLING_FROM) touchScroll(TOUCH_UPDATE, step, sideways)
+            else {
+              touchScroll(TOUCH_UPDATE, 1, sideways)
+              touchScroll(TOUCH_UPDATE, -1, sideways)
+            }
+          }
           fun mouse(
             type: LxMouseEventType,
             count: Int,
@@ -804,6 +821,9 @@ internal fun Modifier.luxPointer(
               if (scrolling) {
                 scrolling = false
                 inside = false
+                val velocity = speed.calculateVelocity()
+                lastStep(velocity.y, sideways = false)
+                lastStep(velocity.x, sideways = true)
                 // `JBScrollPane` passes an event of 0 pixels on; an end doesn't scroll by its 1.
                 touchScroll(TOUCH_END, 1)
                 touchScroll(TOUCH_END, 1, sideways = true)
@@ -1142,6 +1162,9 @@ private const val CURSOR_WAIT_MILLIS = 200L
 private const val TOUCH_BEGIN = 2
 private const val TOUCH_UPDATE = 3
 private const val TOUCH_END = 4
+
+/** `idea.inertial.touch.fling.pixelThreshold` */
+private const val FLING_FROM = 3
 
 /** The platform's shortcut modifier, as for ⌘V / Ctrl+V and ⌘A / Ctrl+A. */
 private val PASTE_MODIFIER = if (io.github.safeuq.ideate.client.ui.IS_MAC) META else CTRL
