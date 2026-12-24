@@ -4,13 +4,18 @@ import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.fileEditorsModel
+import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addGutterIcon
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.openSecondEditor
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.testing.solutionFor
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,12 +27,12 @@ class EditorSplitsSessionTest {
   private val text = "class Main {}"
   private lateinit var project: RdProjectId
   private lateinit var documentId: RdDocumentId
+  private lateinit var composite: RdFileEditorCompositeId
   private lateinit var session: ClientSession
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
   private fun openFile() {
-    lateinit var composite: RdFileEditorCompositeId
     fakeBackend.backend { protocol ->
       val solution = protocol.addSolution(1, "/home/demo")
       solution.isLoaded.set(true)
@@ -112,4 +117,37 @@ class EditorSplitsSessionTest {
     assertEquals(text, file.base)
     assertEquals("xy$text", file.result)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The backend runs Backspace and other actions only in the editor of the selected composite, so
+   * it must hear which of a file's composites is used now, also when the tab stays the same.
+   */
+  @Test
+  fun theBackendHearsWhichEditorOfTheFileIsUsed() {
+    openFile()
+    val selected = CopyOnWriteArrayList<Int?>()
+    val second = composite.copyWithIndex(25)
+    fakeBackend.backend { protocol ->
+      val fileEditors = protocol.solutionFor(project).fileEditorsModel
+      fileEditors.selectionChanged.advise(Lifetime.Eternal) { event ->
+        selected += event.newEditorId?.compositeId?.index
+      }
+      protocol.addComposite(composite.fileId, second)
+    }
+    fakeBackend.settle()
+    openSecond()
+    fakeBackend.backend { it.setCompositeEditor(second, 25) }
+    fakeBackend.settle()
+    assertEquals(25, selected.lastOrNull())
+    fakeBackend.backend {
+      it.solutionFor(project).fileEditorsModel.backendDeferredComposites.remove(second)
+    }
+    fakeBackend.settle()
+    assertEquals(24, selected.last())
+  }
+
+  private fun RdFileEditorCompositeId.copyWithIndex(index: Int) =
+    RdFileEditorCompositeId(fileId, clientId, index, projectId)
 }

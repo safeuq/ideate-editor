@@ -6596,6 +6596,12 @@ class ClientSession(
           "Deferred composite $compositeId: initialization required " +
             "${deferred.isInitializationRequired}",
         )
+        // What these two do at the composite's end runs after what [recordComposite] adds, so the
+        // file's other composite is known then.
+        editorStrips.follow(compositeId, compositeLifetime)
+        compositeLifetime.onTermination {
+          if (solutionLifetime.isAlive) selectOtherComposite(compositeId)
+        }
         // The backend can make a second composite for a file it already has one for (row 112:
         // composite 24 at connect, then 29 when the file was opened again after a diff). Its text
         // control comes before the composite's model, so record the newest composite now: the edit
@@ -6606,7 +6612,6 @@ class ClientSession(
           compositeLifetime,
           liveComposites,
         )
-        editorStrips.follow(compositeId, compositeLifetime)
         (compositeId.fileId as? RdFileIdNew)
           ?.let { documentPaths[it.backendId] }
           ?.let { path ->
@@ -6676,6 +6681,7 @@ class ClientSession(
             if (selectedEditorId == guessed) selectedEditorId = real
             editSessions.values.forEach { it.fileEditorArrived(real) }
           }
+          selectOtherComposite(selectedEditorId?.compositeId)
           val selected = selectedEditorId?.takeIf { it.compositeId == compositeId }
           composite.visible.set(selected != null)
           // The selection sent when the file opened can come before the backend made this editor,
@@ -7746,6 +7752,18 @@ class ClientSession(
   }
 
   /**
+   * The shown tab's file has another composite than the selected one, [from]: a second one came or
+   * the second one ended. The edit session has gone over to it, and the backend runs actions, e.g.
+   * Backspace, only in the selected composite's editor (traced, docs/plans/editor-splits.md).
+   */
+  private fun selectOtherComposite(from: RdFileEditorCompositeId?) {
+    if (from == null || selectedEditorId?.compositeId != from) return
+    val path = mutableState.value.selectedEditor ?: return
+    val other = compositeIds[path] ?: return
+    if (other != from && other.fileId == from.fileId) showEditor(path)
+  }
+
+  /**
    * `FrontendFileEditorHost`: opens the composite's file with the request's `requestFocus` and
    * `selectAsCurrent`. A click in the Structure window the backend paints sends `requestFocus`
    * false, a double click true (traced). The tabs restored at connect have it true with
@@ -8199,8 +8217,8 @@ class ClientSession(
     // The composite's model may have come before this text control: take its id now.
     identity.fileEditorId?.compositeId?.let(textEditorIds::get)?.let(identity::fileEditorArrived)
     // The file is open in another editor already. The backend sends the text once per document, so
-    // a session of its own would never get it, and the backend cancels every action update sent
-    // from there (issue 508). The newest editor is the one used ([newestComposites]).
+    // a session of its own would never get it, and every action update sent from there would come
+    // back cancelled (issue 508). The newest editor is the one used ([newestComposites]).
     val open = editSessions[documentId]
     if (
       open != null &&

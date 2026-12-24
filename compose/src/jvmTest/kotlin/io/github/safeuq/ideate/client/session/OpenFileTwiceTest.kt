@@ -22,8 +22,9 @@ class OpenFileTwiceTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/508
    *
    * After a reconnect a debugger's pause opened the file the tabs were just being reopened for. The
-   * backend made two editors for it and cancelled every action update from then on: the main
-   * toolbar kept its buttons from before, and Debug did nothing.
+   * backend made two editors for it, and the edit session of the second had no text, so every
+   * action update came back cancelled: the main toolbar kept its buttons from before, and Debug did
+   * nothing.
    */
   @Test
   fun aFileBeingOpenedIsAskedForOnce() {

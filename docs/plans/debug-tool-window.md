@@ -907,3 +907,13 @@ Left out: values of a second program that is paused in the same file, while its 
 - Checked in the running app on the desktop (22:58 and 23:35 IST): dragging a value and selected text, a click in the
   selection, the watches while the program runs, New Watch… there (`1 + 2` shows ` = 3` at the next stop), the run icon's
   menu at a breakpoint. Not checked: Edit and Remove while the program runs, by touch.
+
+## Addendum (2026-12-24, 23:12 IST): why the buttons stopped after a reconnect (issue 508)
+
+Above it says that the backend made two editors for a file and cancelled every action update from then on. The first half is
+right; the cause was ours. JetBrains Client has two editors of one file with every Split Right, and the backend answers the
+updates of both. Ideate let the second text control replace the file's edit session. The backend sends a document's text
+once, so the new session never got a text or versions, and each update sent with its data came back cancelled.
+
+A second editor joins the file's edit session now (issue 737, `EditSession.addEditor`). `ClientSession.openFile` still asks only
+once for a file that is on its way. The traces are in [editor-splits.md](editor-splits.md), section 4.

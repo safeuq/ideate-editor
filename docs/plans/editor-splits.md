@@ -132,6 +132,42 @@ A diff side of a file with a tab could later use way 1 too. Not part of this iss
 
 If 1 turns out to be the backend's doing after all, work stops there and the trace goes to intellij-head.
 
+**Answers** (two traces, 2026-12-24, scratch backend; `EditorTab#1` and `EditorTab#2` are the two editors of Main.java):
+
+1. No. With both composites there, the updates of Go to Declaration and Reformat Code came back enabled for both editors.
+   The cancelled updates of issue 508 came from us: the second text control replaced the edit session. The backend sends a
+   document's text once, so the new session had no text and no versions, and every update sent with its data was cancelled.
+2. Yes: `EditorTab#2` on the same document id. Only its caret comes (`RdCaretStateSnapshot`, version −1 → 0), no text.
+3. Yes, by two. The answer to a letter typed in `EditorTab#2` is
+   `[command, caret, caret, text, caret, caret, command]`; it expects `#2 0, document 2, #1 4` and gives
+   `#2 2, #1 6, document 3`. So `EditSession.edit` raises the other editors' versions by two as well.
+   Our own patch names only the editor typed in, and the backend took it every time. What JetBrains Client puts into its
+   patch wasn't looked at.
+
+**The first letter in the second editor** came back at once and without a cancelled update or a lost step. The trouble in the
+first trace came from the trace: it asked for `getEditorStates` by itself, which raised the document's version without
+telling the session.
+
+**Backspace in the second editor** did nothing at first: a letter is a request of its own (`RdTypeKeyRequest`), but Backspace
+is an action, and the backend runs actions only in the editor of the selected composite.
+
+| What the backend was told about `EditorTab#2` | Letter | Backspace |
+|---|---|---|
+| nothing (hidden) | comes back | empty answer, text unchanged |
+| text control visible (`visibleChangedFromFrontend`) | comes back | empty answer |
+| text control focused too (`focusChangedFromFrontend`) | comes back | empty answer |
+| its composite selected (`fileEditorsModel.selectionChanged`) and visible | comes back | works; Enter too |
+
+After going back to `EditorTab#1` without a new `selectionChanged`, letter and Backspace worked there: both editors were
+known as visible then. We don't rely on this.
+
+**So every change of the current editor sends `selectionChanged`**, also when the file stays the same. `showEditor` did so only
+for another tab. `ClientSession.selectOtherComposite` does it now when a second composite comes for the shown tab, and when
+the second one ends. Push 2 sends it for every change of window.
+
+**Time of one keystroke** with one editor, a 100 kB file, the median of each of five rounds in µs: before 14.38, 6.04, 5.83, 5.38,
+5.25; with the caret models 13.96, 6.29, 6.04, 5.54, 5.33. The same within noise.
+
 ## 5. The parts to build it from
 
 - **`session/EditorsSplitters.kt`** (new, KDoc names IntelliJ's class): `EditorWindow(id, paths, selected)`,

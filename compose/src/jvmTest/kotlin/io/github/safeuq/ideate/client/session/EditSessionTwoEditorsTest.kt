@@ -21,6 +21,7 @@ import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.RdTextModificationKind
 import com.jetbrains.rd.ide.model.RdTypeKeyRequest
+import com.jetbrains.rd.ide.model.RdUndoRedoRequest
 import com.jetbrains.rd.ide.model.TextControlLocation
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -287,5 +288,25 @@ class EditSessionTwoEditorsTest {
     assertEquals("xone two", session.text)
     assertEquals(left, session.editorId)
     assertEquals(right, (sent[1] as RdTypeKeyRequest).editorId)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Undo names the editor the user is in, not the one the file was opened with.
+   */
+  @Test
+  fun undoRunsInTheEditorTheUserIsIn() {
+    open()
+    moveCaret(right, 0)
+    moveCaret(left, 7)
+    session.select(right)
+    session.type('x')
+    session.response(2, typed(right, "x"))
+    session.response(3, marker)
+    assertEquals(8, caretIn(left))
+    session.undo()
+    val request = sent.filterIsInstance<RdUndoRedoRequest>().single()
+    assertEquals(composite(2), checkNotNull(request.fileEditorId?.id).compositeId)
   }
 }
