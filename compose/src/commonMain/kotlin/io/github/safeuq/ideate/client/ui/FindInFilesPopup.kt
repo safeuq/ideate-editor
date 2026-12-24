@@ -428,6 +428,7 @@ internal fun FindInFilesPopup(
         placeholder = "",
         undecorated = true,
         onSubmit = ::submit,
+        selectAllAtStart = true,
         newLines = true,
         trailing = { TextToggles(options) { options = it } },
       )

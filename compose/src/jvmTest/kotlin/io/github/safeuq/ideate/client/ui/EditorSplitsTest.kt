@@ -23,6 +23,7 @@ import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
@@ -562,6 +563,15 @@ class EditorSplitsTest {
     onNode(hasSetTextAction()).assertIsFocused()
     type(Key.Y)
     assertEquals(before, textOf(two))
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/798 — `FindPopupPanel.showUI`. */
+  @Test
+  fun typingReplacesFindInFilesFirstText() = screen {
+    findInFiles = FindInFilesOpen("int", false)
+    settle()
+    onNode(hasSetTextAction()).performTextInput("er")
+    onNode(hasSetTextAction()).assertTextEquals("er")
   }
 
   /**
