@@ -17,6 +17,7 @@ import com.jetbrains.rd.ide.model.BeDiffSplitter
 import com.jetbrains.rd.ide.model.BeOneSideDiffViewer
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
+import com.jetbrains.rd.ide.model.IconModel
 
 /**
  * Reads a `DiffBeFileEditorModel.content` BeControl tree (docs/plans/diff-viewer.md, 04:40
@@ -26,7 +27,11 @@ import com.jetbrains.rd.ide.model.BeUnifiedDiffViewer
  * else `fallbackTitles`. [BeUnifiedDiffViewer] gives one pane, its `editorId`.
  */
 object DiffViewerTree {
-  fun read(content: BeControl, log: (String) -> Unit): DiffTab {
+  fun read(
+    content: BeControl,
+    iconPath: (IconModel) -> String? = { null },
+    log: (String) -> Unit,
+  ): DiffTab {
     val viewer =
       walk(content).firstOrNull {
         it is BeSideBySideDiffViewer || it is BeOneSideDiffViewer || it is BeUnifiedDiffViewer
@@ -61,15 +66,25 @@ object DiffViewerTree {
             "Diff pane $index title: ${controls.map { it::class.simpleName }}" +
               " texts ${texts.map { "\"$it\"" }}",
           )
-          texts.joinToString("  ").ifBlank { null }
+          PaneTitle(
+            texts.joinToString("  ").ifBlank { null },
+            controls.filterIsInstance<BeRichText>().firstNotNullOfOrNull {
+              it.icon.value?.let(iconPath)
+            },
+            controls.filterIsInstance<BeDiffFilePathLabel>().firstOrNull()?.displayedPath?.ifBlank {
+              null
+            },
+          )
         }
         .toList()
     return DiffTab(
       ids.mapIndexed { index, id ->
         DiffSide(
-          titles.getOrNull(index) ?: fallbackTitles[index],
+          titles.getOrNull(index)?.text ?: fallbackTitles[index],
           embeddedEditorKey(id),
           editorId = id,
+          titleIcon = titles.getOrNull(index)?.icon,
+          path = titles.getOrNull(index)?.path,
         )
       },
       changes =
@@ -93,6 +108,8 @@ object DiffViewerTree {
           ?.let { DiffFolding(it.contextRange, it.isExpandByDefault) },
     )
   }
+
+  private class PaneTitle(val text: String?, val icon: String?, val path: String?)
 
   /** The two-side viewers in [content]: [read] runs again when their `mapping` changes. */
   fun sideBySideViewers(content: BeControl): List<BeSideBySideDiffViewer> =

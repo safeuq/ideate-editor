@@ -126,6 +126,40 @@ internal object DiffFolds {
 
   data class Joined(val id: Long, val left: Int, val right: Int)
 
+  /**
+   * The states of [blocks] that the [old] ones give them (`FoldingModelSupport.ExpandSuggester`): a
+   * fold inside lines that were collapsed is collapsed, one inside lines that were expanded is
+   * expanded, and one neither side knows, or the sides differ on, is left out.
+   *
+   * shortcut: the old lines are not moved by the edit, as IntelliJ's fold regions are. The side
+   * that wasn't edited still knows its lines; a Unified pane has no such side, so folds below an
+   * edit there start again. Move them with the text's changes if that is a bother.
+   */
+  fun carried(
+    old: List<Block>,
+    isExpanded: (Long) -> Boolean,
+    blocks: List<Block>,
+  ): Map<Long, Boolean> {
+    // FoldedGroupState: in each group the longest expanded and the longest collapsed fold.
+    val groups = old.groupBy { it.group }.values
+    fun stateOf(lines: Lines, side: Int): Boolean? = groups.firstNotNullOfOrNull { group ->
+      fun holds(expanded: Boolean) =
+        group
+          .firstOrNull { it.sides[side] != null && isExpanded(it.id) == expanded }
+          ?.sides
+          ?.get(side)
+          ?.let { it.start <= lines.start && it.end >= lines.end } == true
+      if (holds(false)) false else if (holds(true)) true else null
+    }
+    return blocks
+      .mapNotNull { block ->
+        val states =
+          block.sides.mapIndexedNotNull { side, lines -> lines?.let { stateOf(it, side) } }
+        states.distinct().singleOrNull()?.let { block.id to it }
+      }
+      .toMap()
+  }
+
   /** Where a line is, e.g. "ChangedC > method2()", whose first line is [anchorLine] (-1: none). */
   data class Description(val text: String, val anchorLine: Int)
 
@@ -155,8 +189,11 @@ internal object DiffFolds {
  * (`FoldingModelSupport.MySeparatorPresentation`).
  */
 class FoldSeparators(
-  /** The left side: its wave meets the divider at the right edge. */
-  internal val isMirrored: Boolean,
+  /**
+   * The left side: its wave meets the divider at the right edge, this many px (its [DiffGutter])
+   * right of the text. Null for the right side.
+   */
+  internal val mirroredGutter: Float?,
   /** The fold under the mouse pointer, on either side. */
   private val hovered: () -> Long?,
   internal val hover: (Long?) -> Unit,
@@ -167,6 +204,8 @@ class FoldSeparators(
   private val labels = mutableStateMapOf<Pair<Int, Int>, String>()
 
   internal fun isHovered(region: FoldRegion) = hovered() == region.id
+
+  internal fun isAnyHovered() = hovered() != null
 
   internal fun label(row: VisualLines.Row): String? = labels[row.firstLine to row.lastLine]
 
@@ -194,6 +233,8 @@ internal fun SeparatorRow(
   height: Float,
   textLeft: () -> Float,
   gutterWidth: Float,
+  /** Where the wave starts, px. */
+  waveLeft: Float,
 ) {
   LaunchedEffect(separators, region) { separators.load(row) }
   val text = separators.label(row)?.let(label)
@@ -220,14 +261,17 @@ internal fun SeparatorRow(
   ) {
     val color = Color(waveColor(scheme))
     val stroke = waveStroke(separators.isHovered(region))
-    val wave = wave(separators.isMirrored)
-    if (text == null) return@Canvas drawPath(wave, color, style = stroke)
+    val wave = wave(separators.mirroredGutter)
+    if (text == null)
+      return@Canvas clipRect(left = waveLeft) { drawPath(wave, color, style = stroke) }
     val (layout, background) = text
     // drawWithDescription: 5 after the text's start; HintRenderer: 7 on each side of the text, the
     // box 2 inside that.
     val left = textLeft() + 5.dp.toPx()
     val width = layout.size.width + 14.dp.toPx()
-    clipRect(right = maxOf(left, gutterWidth)) { drawPath(wave, color, style = stroke) }
+    clipRect(left = waveLeft, right = maxOf(left, gutterWidth)) {
+      drawPath(wave, color, style = stroke)
+    }
     clipRect(left = maxOf(left + width, gutterWidth)) { drawPath(wave, color, style = stroke) }
     clipRect(left = gutterWidth) {
       background?.let {
@@ -247,6 +291,13 @@ internal fun SeparatorRow(
   }
 }
 
+/** The separator's wave in the left side's own gutter, up to the divider. */
+internal fun DrawScope.drawSeparatorWave(
+  isHovered: Boolean,
+  height: Float,
+  scheme: EditorScheme,
+) = drawPath(wave(0f, height), Color(waveColor(scheme)), style = waveStroke(isHovered))
+
 /** `getStepSize`: a quarter of a wave, a sixth of the divider's width. */
 private const val WAVE_STEP = 4
 
@@ -264,12 +315,14 @@ private fun DrawScope.waveStroke(isHovered: Boolean) = Stroke((if (isHovered) 2 
  * step apart. At the divider it is in the middle, on its way up from the right side's left edge and
  * down to the left side's right edge, where the connector goes on ([separatorConnector]).
  */
-private fun DrawScope.wave(isMirrored: Boolean): Path {
+private fun DrawScope.wave(mirroredGutter: Float?, rowHeight: Float = size.height): Path {
   val step = WAVE_STEP.dp.toPx()
   val height = WAVE_HEIGHT.dp.toPx()
-  val middle = size.height / 2
+  val middle = rowHeight / 2
   // Where a high point is: three steps before the left edge, or one before the right edge.
-  val high = if (isMirrored) (size.width - step) % (4 * step) - 4 * step else -3 * step
+  val high =
+    if (mirroredGutter == null) -3 * step
+    else (size.width + mirroredGutter - step) % (4 * step) - 4 * step
   return Path().apply {
     moveTo(high, middle - height)
     var x = high

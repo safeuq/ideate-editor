@@ -1,7 +1,10 @@
 package io.github.safeuq.ideate.client.ui
 
 import io.github.safeuq.ideate.client.session.DiffChange
+import io.github.safeuq.ideate.client.session.DiffFolding
 import io.github.safeuq.ideate.client.session.DocumentLines
+import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.ui.DiffFolds.Description
@@ -95,5 +98,70 @@ class DiffFoldsTest {
     assertEquals("ChangedC > method2()", DiffFolds.label(14, method, method))
     assertEquals(null, DiffFolds.label(15, method, method))
     assertEquals(null, DiffFolds.label(0, method, null))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/643
+   *
+   * A fold the user opened stays open when an edit makes another change: the parts inside the old
+   * one's lines take its state, by the side whose lines the edit didn't move. The parts they were
+   * not in follow the setting, as all do once that is switched.
+   */
+  @Test
+  fun anOpenedFoldStaysOpenAfterAnEdit() {
+    val place = DiffPlace(listOf("left", "right"))
+    val folding = DiffFolding(contextRange = 4, isExpanded = false)
+    fun show(changes: List<DiffChange>, rightLines: Int, folding: DiffFolding) =
+      DiffFolds.blocks(changes, listOf(100, rightLines), folding.contextRange).also {
+        place.showBlocks(it, folding)
+      }
+    fun expanded(blocks: List<DiffFolds.Block>) =
+      blocks.filter { place.isExpanded(it.id) }.mapNotNull { it.sides[0] }
+
+    val first = show(listOf(DiffChange(50, 51, 50, 51)), 100, folding)
+    // Lines 0 to 46, with the ones inside.
+    first.filter { it.group == 0 }.forEach { place.foldStates[it.id] = true }
+    // A line added after line 20.
+    val second = show(listOf(DiffChange(20, 20, 20, 21), DiffChange(50, 51, 51, 52)), 101, folding)
+    assertEquals(
+      listOf(Lines(0, 16), Lines(0, 12), Lines(0, 4), Lines(24, 46), Lines(28, 42)),
+      expanded(second),
+    )
+    assertEquals(emptyList(), expanded(second).filter { it.start > 50 })
+    val third =
+      show(
+        listOf(DiffChange(20, 20, 20, 21), DiffChange(50, 51, 51, 52)),
+        101,
+        folding.copy(isExpanded = true),
+      )
+    assertEquals(third.size, expanded(third).size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/635
+   *
+   * The divider paints a change as the side that has lines of it does, also a deleted and an added
+   * one.
+   */
+  @Test
+  fun aChangeIsPaintedAsItsBlock() {
+    val starts = listOf(intArrayOf(0, 10, 20, 30), intArrayOf(0, 10, 20, 30))
+    fun block(id: Long, start: Int, end: Int, isEmpty: Boolean = false) =
+      Highlight(id, start, end, 0, TextStyle(), wholeLines = true, emptyBlock = isEmpty)
+    val deleted = block(1, 10, 19)
+    val added = block(2, 20, 29)
+    val highlights =
+      listOf(
+        listOf(deleted, block(3, 20, 20, isEmpty = true)),
+        listOf(block(4, 10, 10, isEmpty = true), added, block(5, 20, 20, isEmpty = true)),
+      )
+    assertEquals(
+      listOf(deleted, added, null),
+      changeBlocks(
+        listOf(DiffChange(1, 2, 1, 1), DiffChange(2, 2, 2, 3), DiffChange(3, 4, 3, 4)),
+        highlights,
+        starts,
+      ),
+    )
   }
 }

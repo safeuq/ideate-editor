@@ -2016,7 +2016,10 @@ private fun EditorIsland(
         diff,
         scheme,
         session::diffFoldLabel,
+        session::moveDiffCaret,
+        session::diffSideFocused,
         editorFocus,
+        editorPlaces.ofDiff(selected.path, diff.sides.map { it.key }),
         Modifier.fillMaxWidth().weight(1f),
       )
     } else if (selected != null && scheme != null) {
@@ -2549,6 +2552,8 @@ internal fun fileIconPath(state: SessionState, path: String) =
   // `getTabPresentationFlow`: the Terminal window's icon.
   terminalIdOf(path)?.let { ToolWindow.TERMINAL.icon }
     ?: state.tabIcons[path]
+    // DiffFileType: AllIcons.Actions.Diff.
+    ?: "expui/vcs/diff.svg".takeIf { path in state.diffs }
     ?: state.tree.nodes.values.firstOrNull { it.path == path }?.iconPaths?.firstOrNull()
     ?: "expui/fileTypes/text.svg"
 

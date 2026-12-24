@@ -707,3 +707,29 @@ The Unified viewer's one pane shows a document the backend builds from both side
 Without a session Ideate never asked for a text that had come before the pane (⌘D showed an empty diff), and got no later edits. `EditorIdentity.fileId` is now null for such a document, and what goes to the backend with a file id (`RdDocGroupId`, the file's timestamps) is left out.
 
 The limit noted under 637 (next difference in the second of two diffs of one file) is issue 651.
+
+## Addendum 2026-12-24 13:00 IST: issues 635, 643, 647 and 651, the look of the panes and the way between changes
+
+Measured in JetBrains Client (Islands Dark, the changes list's preview, in dp), and what Ideate has now:
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| title row | 37 high, insets 6, 6, 7, 6; lock 24 × 21, the text 8 from the top | the same |
+| title texts | revision in the text colour, two spaces, the path in grey | the same |
+| left pane | error stripe 18 wide at the far left, text, gutter at the divider | the same (`DiffGutter`) |
+| left gutter | 62 wide with the check box's column, else 60; border line 2 to 3 from its left; numbers end 8 before the divider | the same without the check boxes |
+| right gutter | numbers end at 22, border line 2 to 3 from its right | the same |
+| divider | 24 | 24 |
+| gutter of a change that isn't included | the paler colour with 1 dp lines in the full colour inside top and bottom | the same, also in the divider |
+| no lines on one side | a 2 dp line, centred on the row's edge | the same |
+| caret's line | no row colour, only the number is brighter | the same |
+| tab icon | the diff arrows (`DiffFileType`) | the same |
+
+- 643: the folds' states and the scroll position belong to the open tab (`DiffPlace` in `EditorPlaces`). After an edit, `DiffFolds.carried` gives the new folds the old ones' states (`FoldingModelSupport.ExpandSuggester`).
+- 647: F7 and Shift+F7 run here (`DiffGeometry.nextDifference`, from `PrevNextDifferenceIterableBase`), from the caret of the side with the focus. Both sides' carets go to the change, as the backend moves them for the toolbar's arrows.
+- 651: the backend moves the carets of each diff's own text controls. A side without the file's edit session now follows them, too (`SessionState.diffCarets`).
+- The toolbar's arrows start at the caret of `BeSideBySideDiffViewer.activeSide`. JetBrains Client sets it when a side gets the focus (`SideBySideHighlightingTracker.MyActiveEditorSideListener`), and so does Ideate now. The caret goes to the backend, too.
+
+Limit: a side without the edit session doesn't tell the backend its caret, so after F7 in the second of two diffs of one file the toolbar goes on from its own last place.
+
+Looked at in Islands Dark and Islands Light on the desktop. Not there yet: the check boxes and the revert arrows (issues 649 and 650), the status icon over the error stripe.

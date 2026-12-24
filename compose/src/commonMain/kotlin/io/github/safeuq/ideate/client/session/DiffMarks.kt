@@ -17,6 +17,9 @@ data class DiffMark(
   val block: Boolean,
   val emptyRange: Boolean = false,
   val background: BackgroundType? = null,
+  /** The gutter's fill, and whether it has lines at the block's top and bottom (`PaintMode`). */
+  val gutterBackground: BackgroundType = BackgroundType.DEFAULT,
+  val hasGutterBorder: Boolean = false,
 )
 
 /**
@@ -111,6 +114,17 @@ object DiffMarks {
         errorStripeColor = keyStyle.errorStripeColor,
         wholeLines = mark.block,
         emptyBlock = mark.block && mark.emptyRange,
+        gutterBackground =
+          if (mark.block)
+            blockColor(
+              mark.gutterBackground,
+              hasInnerMark,
+              fullColor,
+              keyStyle.foreground,
+              scheme.background,
+            )
+          else null,
+        gutterBorder = fullColor.takeIf { mark.block && mark.hasGutterBorder },
       )
     }
   }

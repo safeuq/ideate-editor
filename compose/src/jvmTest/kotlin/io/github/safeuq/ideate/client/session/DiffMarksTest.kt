@@ -202,4 +202,30 @@ class DiffMarksTest {
     assertEquals(ignored, color(null, hasInnerMark = true))
     assertEquals(inserted, color(null, hasInnerMark = false))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/635
+   *
+   * In the gutter a block has the full colour, also when its text has the ignored one. A change
+   * that isn't ticked for the commit has the ignored colour there, between two full lines.
+   */
+  @Test
+  fun theGutterShowsWhetherAChangeIsIncluded() {
+    val inner = raw(2, 5, 9, DiffMark(DiffMarkerType.MODIFIED, block = false))
+    val included = raw(1, 0, 20, DiffMark(DiffMarkerType.MODIFIED, block = true))
+    val excluded =
+      included.copy(
+        diffMark =
+          included.diffMark?.copy(
+            gutterBackground = BackgroundType.IGNORED,
+            hasGutterBorder = true,
+          ),
+      )
+    val shown = DiffMarks.toHighlights(listOf(included, inner), scheme).first()
+    assertEquals(modified, shown.gutterBackground)
+    assertEquals(null, shown.gutterBorder)
+    val left = DiffMarks.toHighlights(listOf(excluded, inner), scheme).first()
+    assertEquals(0xFF252B39, left.gutterBackground)
+    assertEquals(modified, left.gutterBorder)
+  }
 }

@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.Key
@@ -259,9 +260,12 @@ internal const val GUTTER_ICON_SIZE = 14
 internal const val GUTTER_ICON_GAP = 3
 
 /** The folding column: 11 dp (the 9 dp fold icon + 2) before the gutter's last 6 dp. */
-private const val FOLDING_AREA_FROM_RIGHT = 17
+internal const val FOLDING_AREA_FROM_RIGHT = 17
 private const val FOLDING_AREA_WIDTH = 11
-private const val FOLD_ICON_SIZE = 9
+internal const val FOLD_ICON_SIZE = 9
+
+/** `getWhitespaceSeparatorOffset`: the gutter's border line, 3 dp before its right edge. */
+internal const val GUTTER_BORDER_FROM_RIGHT = 3
 
 /**
  * The folding column's width: the fold icon's 9 dp plus the 2 dp gap when the outline is shown
@@ -516,6 +520,8 @@ class EditorActions(
   val codeVisionClicked: (Highlight, IntOffset, actionId: String?) -> Unit = { _, _, _ -> },
   /** The tooltip text of a hint that came without one; null for none. */
   val hintTooltip: (InlineHint, Long, (String?) -> Unit) -> Unit = { _, _, found -> found(null) },
+  /** To the next (true) or previous change of a diff; false when there is none. */
+  val nextDifference: (forward: Boolean) -> Boolean = { false },
 )
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
@@ -571,6 +577,11 @@ fun EditorView(
   /** A diff side: its collapsed folds are separators, not placeholders. */
   foldSeparators: FoldSeparators? = null,
   /**
+   * A diff's left side (`EditorEx.VERTICAL_SCROLLBAR_LEFT`): its marks are at the left edge and its
+   * gutter, [DiffGutter], is not in here but right of it.
+   */
+  isMirrored: Boolean = false,
+  /**
    * Drawn over the text's top right corner, under the find bar (the inspections widget): in
    * IntelliJ it is inside the editor's scroll pane, which starts below `SearchReplaceComponent`.
    */
@@ -617,7 +628,8 @@ fun EditorView(
   val hintColor = Islands.textSecondary
   // A console and an embedded editor (the commit message box) have no line numbers or icons.
   val showGutter =
-    kind == EditorKind.MAIN_EDITOR || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW
+    !isMirrored &&
+      (kind == EditorKind.MAIN_EDITOR || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW)
   // "Show line numbers" off (EditorSettingsExternalizable.java:84) hides the numbers and narrows
   // the gutter; consoles and embedded editors show none either way.
   val showLineNumbers = showGutter && editorShown.lineNumbers
@@ -775,7 +787,8 @@ fun EditorView(
             editorShown.foldingOutline,
             isConsole,
             kind == EditorKind.EMBEDDED,
-            Islands.gutterGap.toPx(),
+            // getGapAfterIconsArea: only an editor of a file tab (isRealEditor) has it.
+            if (kind == EditorKind.DIFF_SIDE) 0f else Islands.gutterGap.toPx(),
             density.density,
           )
         EditorMetrics(
@@ -784,7 +797,8 @@ fun EditorView(
           caretTop = pixels(line.caretTop),
           caretHeight = pixels(line.caretHeight),
           charWidth = sample.size.width / 100f,
-          gutterWidth = gutterRight.gutterWidth,
+          gutterWidth =
+            if (isMirrored) ErrorStripe.THICKNESS.dp.toPx() else gutterRight.gutterWidth,
           lineNumbersRight = lineNumbersRight,
           additionalLineNumbersRight = additionalLineNumbersRight,
           // Icons area (17 px) after the line numbers and their gap.
@@ -2308,6 +2322,8 @@ fun EditorView(
       "Replace" -> openFind(replace = file.editable && !readOnly)
       "FindNext" -> findStep(forward = true)
       "FindPrevious" -> findStep(forward = false)
+      "NextDiff" -> return actions.nextDifference(true)
+      "PreviousDiff" -> return actions.nextDifference(false)
       else -> {
         if (readOnly) return false
         val editable = file.editable
@@ -3132,7 +3148,7 @@ fun EditorView(
           remember(scheme) { scheme.style(listOf(listOf("BREAKPOINT_ATTRIBUTES"))).background }
         val caretRowShown = kind != EditorKind.EMBEDDED
         // Whether the rows show the caret's row at all.
-        val caretInRows = !readOnly || kind == EditorKind.PREVIEW
+        val caretInRows = !readOnly || kind == EditorKind.PREVIEW || kind == EditorKind.DIFF_SIDE
         // By line, for the wrapped lines in the view: one long line can have 20,000 highlights, too
         // many for each of its rows to go through.
         val highlightsOfRows =
@@ -3167,7 +3183,13 @@ fun EditorView(
                       height = metrics.lineHeight,
                       highlights = rowHighlights(item.index),
                       caretRowColor =
-                        if (caretRowShown && caretInRows && item.index == caretRow)
+                        // DiffUtil turns the diff editors' caret row off.
+                        if (
+                          caretRowShown &&
+                            kind != EditorKind.DIFF_SIDE &&
+                            caretInRows &&
+                            item.index == caretRow
+                        )
                           scheme.color("CARET_ROW_COLOR")
                         else null,
                       // None for a disabled breakpoint or one that does not suspend.
@@ -3180,6 +3202,9 @@ fun EditorView(
                             showGutter && breakpoint != null && Breakpoints.paintsLine(breakpoint)
                           },
                       gutterWidth = metrics.gutterWidth,
+                      left = if (isMirrored) metrics.gutterWidth else 0f,
+                      hasGutter = showGutter,
+                      row = visualRow,
                     )
                   }
                 }
@@ -3191,12 +3216,19 @@ fun EditorView(
                     topLeft = Offset(metrics.gutterWidth, metrics.caretTop),
                     style = textStyle.copy(color = hintColor),
                   )
+                if (isMirrored)
+                  scale(scaleX = -1f, scaleY = 1f) {
+                    drawErrorStripe(
+                      errorStripeSpots(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()),
+                    )
+                  }
                 if (!showGutter) return@drawWithContent
                 // The gutter's border line, the editor's full height (New UI,
                 // EditorGutterComponentImpl.paint): 1 px in the scheme's INDENT_GUIDE color at
                 // getWhitespaceSeparatorOffset() = gutter width - 3, over the caret row.
                 scheme.color("INDENT_GUIDE")?.let { separatorColor ->
-                  val separatorX = metrics.gutterWidth - 3.dp.toPx() + 0.5.dp.toPx()
+                  val separatorX =
+                    metrics.gutterWidth - GUTTER_BORDER_FROM_RIGHT.dp.toPx() + 0.5.dp.toPx()
                   drawLine(
                     Color(separatorColor),
                     Offset(separatorX, 0f),
@@ -3655,6 +3687,7 @@ fun EditorView(
                 metrics.lineHeight,
                 textLeft = { metrics.gutterWidth - scroll.x },
                 gutterWidth = metrics.gutterWidth,
+                waveLeft = if (isMirrored) metrics.gutterWidth else 0f,
               )
               return@items
             }
@@ -4449,6 +4482,11 @@ private fun DrawScope.drawRowBackgrounds(
   caretRowColor: Long? = null,
   breakpointColor: Long? = null,
   gutterWidth: Float = 0f,
+  /** Where the blocks start: right of a mirrored side's marks. */
+  left: Float = 0f,
+  hasGutter: Boolean = false,
+  /** The row, for a block's first and last line. */
+  row: VisualLines.Row? = null,
 ) {
   caretRowColor?.let { drawRect(Color(it), Offset(0f, top), Size(size.width, height)) }
   // A breakpoint's line (XBreakpointVisualRepresentation): BREAKPOINT_ATTRIBUTES' background over
@@ -4456,16 +4494,27 @@ private fun DrawScope.drawRowBackgrounds(
   breakpointColor?.let {
     drawRect(Color(it), Offset(gutterWidth, top), Size(size.width - gutterWidth, height))
   }
-  // A diff block, and an empty diff block's 1 dp line: at the top of line 0, else at the bottom of
-  // the line before it (bucketByLine).
+  // A diff block, and an empty diff block's 2 dp line: at the top of line 0, else on the bottom
+  // edge of the line before it (bucketByLine, DiffDrawUtil.getGutterMarkerPaintRange).
   for (highlight in highlights) {
     if (!highlight.wholeLines) continue
     val background = Color(highlight.style.background ?: continue)
-    if (!highlight.emptyBlock) drawRect(background, Offset(0f, top), Size(size.width, height))
-    else {
-      val thickness = 1.dp.toPx()
-      val lineTop = if (highlight.start == 0) top else top + height - thickness
-      drawRect(background, Offset(0f, lineTop), Size(size.width, thickness))
+    if (!highlight.emptyBlock) {
+      // DiffLineMarkerRenderer.paint: up to the gutter's border line in the gutter's own colours.
+      val textLeft = if (hasGutter) gutterWidth - GUTTER_BORDER_FROM_RIGHT.dp.toPx() else left
+      drawRect(background, Offset(textLeft, top), Size(size.width - textLeft, height))
+      if (hasGutter)
+        drawGutterBlock(
+          highlight,
+          Offset(0f, top),
+          Size(textLeft, height),
+          hasTop = row == null || highlight.start >= row.start,
+          hasBottom = row == null || highlight.end <= row.end,
+        )
+    } else {
+      val half = 1.dp.toPx()
+      val lineTop = if (highlight.start == 0) top else top + height - half
+      drawRect(background, Offset(left, lineTop), Size(size.width - left, 2 * half))
     }
   }
 }

@@ -86,4 +86,27 @@ class DiffGeometryTest {
     )
     assertEquals(Offset(24f, 160f), DiffGeometry.middleCurve(24f, 140f, 140f, 140f, 180f).last())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/647
+   *
+   * F7 goes to the first change below the caret's line, Shift+F7 to the last one that ends above
+   * it, and nowhere past the ends. Line 7 has a deletion's empty range.
+   */
+  @Test
+  fun nextDifferenceStartsAtTheCaret() {
+    val ranges = listOf(2..<4, 7..<7, 9..<10)
+    fun go(line: Int, forward: Boolean) =
+      DiffGeometry.nextDifference(ranges, line, 20, forward)?.let { ranges[it].first }
+    assertEquals(listOf(2, 7, 7, 9, null), listOf(0, 2, 6, 7, 9).map { go(it, forward = true) })
+    assertEquals(
+      null,
+      DiffGeometry.nextDifference(listOf(3..<3), 1, 2, forward = true),
+      "last line",
+    )
+    assertEquals(
+      listOf(null, null, null, 2, 2, 7, 9),
+      listOf(0, 2, 3, 4, 7, 8, 19).map { go(it, forward = false) },
+    )
+  }
 }

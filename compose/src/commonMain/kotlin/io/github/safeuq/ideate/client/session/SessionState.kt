@@ -156,10 +156,14 @@ data class Highlight(
    */
   val wholeLines: Boolean = false,
   /**
-   * A diff block with no lines on this side: a 1 dp line in [style]'s background at the bottom of
+   * A diff block with no lines on this side: a 2 dp line in [style]'s background at the bottom of
    * the line before [start], or at the top of line 0.
    */
   val emptyBlock: Boolean = false,
+  /** A diff block's background in the gutter (`DiffLineMarkerRenderer`'s gutter mode). */
+  val gutterBackground: Long? = null,
+  /** The lines at a diff block's top and bottom in the gutter, of a change that isn't included. */
+  val gutterBorder: Long? = null,
   /**
    * From the editor's own markup (the identifier under the caret and the like), not the document's
    * project markup that holds the code analysis results.
@@ -461,6 +465,10 @@ data class DiffSide(
   val filePath: String? = null,
   /** The side's text control, for asking the backend about its lines. */
   val editorId: TextControlId? = null,
+  /** Before the title, e.g. the lock of a side that can't be edited. */
+  val titleIcon: String? = null,
+  /** The file's path in [title], shown in grey (`DiffFilePathLabel`). */
+  val path: String? = null,
 )
 
 /**
@@ -574,6 +582,11 @@ data class SessionState(
    * tab's own highlights.
    */
   val diffMarks: Map<String, List<Highlight>> = emptyMap(),
+  /**
+   * Where the backend put the caret of a diff side that shows another control's text (a tab's or
+   * another diff's), by side key.
+   */
+  val diffCarets: Map<String, DiffCaret> = emptyMap(),
   /**
    * The files of the usage previews (`UsagePreviewPanel` in the Find window) and diff sides, by the
    * [embeddedEditorKey] of their text control: a file with a tab has no entry in [embeddedEditors].
@@ -890,3 +903,6 @@ data class AddedLogpointBox(val key: String, val serial: Int) {
       (after - before).firstOrNull()?.let { AddedLogpointBox(it, (last?.serial ?: 0) + 1) } ?: last
   }
 }
+
+/** [moves] goes up with each move, as [EditorFile.caretToShow] does. */
+data class DiffCaret(val offset: Int, val moves: Int)

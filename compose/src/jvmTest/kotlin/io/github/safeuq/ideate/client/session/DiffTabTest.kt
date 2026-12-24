@@ -4,13 +4,24 @@ import com.jetbrains.ide.model.uiautomation.BeControlWithConstraints
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridBagLayoutPanel
 import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeRichText
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.ide.model.ActionReferenceModel
 import com.jetbrains.rd.ide.model.BeDiffContentPanel
+import com.jetbrains.rd.ide.model.BeDiffFilePathLabel
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
+import com.jetbrains.rd.ide.model.ChangeReason
 import com.jetbrains.rd.ide.model.DiffExtensionData
+import com.jetbrains.rd.ide.model.DiffSide as DiffSideModel
+import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
+import com.jetbrains.rd.ide.model.ImageIconModel
+import com.jetbrains.rd.ide.model.ImageIconModelId
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.RdAbstractDocumentId
+import com.jetbrains.rd.ide.model.RdCaret
+import com.jetbrains.rd.ide.model.RdCaretId
+import com.jetbrains.rd.ide.model.RdCaretState
+import com.jetbrains.rd.ide.model.RdCaretStateChange
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdDocumentVersion
@@ -19,8 +30,10 @@ import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdPatch
 import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
+import com.jetbrains.rd.ide.model.RdPatchWithMetadata
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
+import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.requestResponseModel
@@ -145,6 +158,51 @@ class DiffTabTest {
       )
     val diff = DiffViewerTree.read(viewer) {}
     assertEquals(listOf("a1b2c3 Main.java", "Main.java"), diff.sides.map { it.title })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/635
+   *
+   * The changes list's diff titles its left side with a lock, the revision and the path; the lock
+   * and the path are told apart, as they have their own look.
+   */
+  @Test
+  fun aPaneTitleHasItsLockAndItsPath() {
+    val project = RdProjectId("p-demo")
+    val lock =
+      BeRichText(false).apply {
+        icon.set(ImageIconModel(ImageIconModelId(1, "lock", "", ""), 16, 16, 0, null))
+      }
+    val path = BeDiffFilePathLabel("src/Main.java", "/home/demo/src/Main.java")
+    val title =
+      BeGridBagLayoutPanel().apply {
+        items.set(
+          listOf(lock, BeLabel(false).apply { text.set("a1b2c3") }, path).map {
+            BeControlWithConstraints("", it)
+          },
+        )
+      }
+    val pane =
+      BeDiffContentPanel(
+        title = title,
+        content = BeLabel(false),
+        topBreadcrumbs = BeLabel(false),
+        bottomBreadcrumbs = BeLabel(false),
+      )
+    val viewer =
+      BeSideBySideDiffViewer(
+        diffGrid(pane),
+        control("left", 0, project),
+        ActionReferenceModel("Diff.Left"),
+        control("right", 1, project),
+        ActionReferenceModel("Diff.Right"),
+        DiffExtensionData("", emptyList(), emptyList()),
+      )
+    val side = DiffViewerTree.read(viewer, { "lock.svg" }) {}.sides.first()
+    assertEquals(
+      listOf("lock.svg", "a1b2c3  src/Main.java", "src/Main.java"),
+      listOf(side.titleIcon, side.title, side.path),
+    )
   }
 
   /**
@@ -279,6 +337,89 @@ class DiffTabTest {
     fakeBackend.settle()
     assertEquals(null, textOf("first"), "closed")
     assertEquals(edited, textOf("second"), "after the first one closed")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/651
+   *
+   * The toolbar's next difference moves the caret of the diff's own text control. A second diff of
+   * the same file has no edit session, and follows its caret all the same.
+   */
+  @Test
+  fun aSecondDiffFollowsItsOwnCaret() {
+    val project = RdProjectId("p-demo")
+    lateinit var documentId: RdDocumentId
+    fun side(name: String) =
+      KernelAwareTextControlId(name, documentId, 0, TextControlLocation.Diff, "c", project)
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      documentId =
+        protocol.openDocument(
+          project,
+          "/home/demo/Main.java",
+          "class Main {}\n",
+          kind = TextControlLocation.Diff,
+          controlName = "first",
+        )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun moveCaret(name: String, offset: Int) {
+      val id = RdCaretId(true, 1)
+      val position = DocOffsetAndVirtualModel(offset, 0, false)
+      val caret = RdCaret(id, position, RdSelection(position, position))
+      val state = RdCaretState(id, listOf(caret), RdDocumentVersion(1, 0))
+      val patch =
+        RdPatch(
+          listOf(RdCaretStateChange(state, state, side(name))),
+          emptyList(),
+          emptyList(),
+          emptyList(),
+        )
+      fakeBackend.backend { protocol ->
+        protocol.documentsOperationModel.requestResponseModel.backendPatches.fire(
+          RdPatchWithMetadata(patch, ChangeReason.INIT, "", 0),
+        )
+      }
+      fakeBackend.settle()
+    }
+    fun caretOf(name: String) = session.state.value.diffCarets["kernel:$name"]
+    moveCaret("second", 6)
+    assertEquals(DiffCaret(6, moves = 1), caretOf("second"))
+    moveCaret("second", 6)
+    assertEquals(DiffCaret(6, moves = 2), caretOf("second"), "moved again")
+    assertEquals(null, caretOf("first"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/651
+   *
+   * The toolbar's next difference starts at the caret of the viewer's active side: the one that has
+   * the focus here.
+   */
+  @Test
+  fun theFocusedSideIsTheActiveOne() {
+    val project = RdProjectId("p-demo")
+    val left = control("left", 0, project)
+    val right = control("right", 1, project)
+    val viewer = sideBySideViewer(left, right)
+    fakeBackend.backend { it.addSolution(1, "/home/demo") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.showDiffTab(
+        RdFileEditorCompositeId(RdFileIdOld("diff", "d"), "c", 5, project),
+        diffGrid(viewer),
+      )
+    }
+    fakeBackend.settle()
+    for ((side, active) in listOf(right to DiffSideModel.RIGHT, left to DiffSideModel.LEFT)) {
+      session.diffSideFocused(embeddedEditorKey(side))
+      fakeBackend.settle()
+      assertEquals(active, viewer.activeSide.valueOrNull)
+    }
   }
 
   /**

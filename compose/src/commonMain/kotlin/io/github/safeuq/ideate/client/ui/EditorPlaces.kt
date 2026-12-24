@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.mutableStateMapOf
+import io.github.safeuq.ideate.client.session.DiffFolding
 import io.github.safeuq.ideate.client.session.VisualLines
 
 /**
@@ -11,12 +13,18 @@ import io.github.safeuq.ideate.client.session.VisualLines
  */
 class EditorPlaces {
   private val byPath = mutableMapOf<String, EditorPlace>()
+  private val diffs = mutableMapOf<String, DiffPlace>()
 
   internal fun of(path: String): EditorPlace = byPath.getOrPut(path) { EditorPlace() }
+
+  /** The diff tab at [path] while it shows the sides [sideKeys]; another file starts anew. */
+  internal fun ofDiff(path: String, sideKeys: List<String>): DiffPlace =
+    diffs[path]?.takeIf { it.sideKeys == sideKeys } ?: DiffPlace(sideKeys).also { diffs[path] = it }
 
   /** Forgets the files that aren't [open] any more. */
   fun keep(open: Set<String>) {
     byPath.keys.retainAll(open)
+    diffs.keys.retainAll(open)
   }
 }
 
@@ -36,3 +44,33 @@ internal class EditorPlace {
 internal class ShownRows(val text: String, val visual: VisualLines, val isWrapped: Boolean)
 
 internal data class FollowedCaret(val row: Int, val offset: Int, val isBeforeWrap: Boolean)
+
+/** The same for a diff tab, whose viewer IntelliJ also keeps while the tab is open. */
+internal class DiffPlace(val sideKeys: List<String>) {
+  val listStates = sideKeys.map { LazyListState() }
+
+  /** The folds the user opened or closed, or that took their state from the ones before. */
+  val foldStates = mutableStateMapOf<Long, Boolean>()
+  private var blocks = emptyList<DiffFolds.Block>()
+  private var folding: DiffFolding? = null
+
+  fun isExpanded(id: Long): Boolean = foldStates[id] ?: (folding?.isExpanded != false)
+
+  /**
+   * New [blocks], e.g. after an edit made another change. Their states come from the old ones
+   * ([DiffFolds.carried]), or from the setting when that has changed
+   * (`FoldingModelSupport.updateContext`, called before each `install`).
+   */
+  fun showBlocks(blocks: List<DiffFolds.Block>, folding: DiffFolding?) {
+    // "do not rewrite cache by initial state": none while a side's text is missing.
+    if (blocks.isEmpty() || (blocks == this.blocks && folding == this.folding)) return
+    val states =
+      if (folding?.isExpanded == this.folding?.isExpanded)
+        DiffFolds.carried(this.blocks, ::isExpanded, blocks)
+      else emptyMap()
+    foldStates.clear()
+    foldStates.putAll(states)
+    this.blocks = blocks
+    this.folding = folding
+  }
+}

@@ -46,9 +46,11 @@ import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BackendDaemonStateEnum
+import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.BadgeIconModel
 import com.jetbrains.rd.ide.model.BeActionMenu
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
+import com.jetbrains.rd.ide.model.BorderType
 import com.jetbrains.rd.ide.model.BrowseMode
 import com.jetbrains.rd.ide.model.ClickInfo
 import com.jetbrains.rd.ide.model.ClipboardContent
@@ -79,6 +81,7 @@ import com.jetbrains.rd.ide.model.DiffFoldingDescriptionRequest
 import com.jetbrains.rd.ide.model.DiffInnerMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffLineMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffMarkHighlighterModel
+import com.jetbrains.rd.ide.model.DiffSide as RdDiffSide
 import com.jetbrains.rd.ide.model.DiffSideBySideChangeMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DoProviderActionData
 import com.jetbrains.rd.ide.model.DocumentPositionInfo
@@ -125,6 +128,7 @@ import com.jetbrains.rd.ide.model.ProjectFileIconModel
 import com.jetbrains.rd.ide.model.ProjectTimestampModel
 import com.jetbrains.rd.ide.model.ProjectViewTimestampModel
 import com.jetbrains.rd.ide.model.RdActiveToolWindow
+import com.jetbrains.rd.ide.model.RdCaretStateChange
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
 import com.jetbrains.rd.ide.model.RdContentTabName
 import com.jetbrains.rd.ide.model.RdDocumentChangeBase
@@ -4064,9 +4068,7 @@ class ClientSession(
 
   /** Puts a recent expression's [text] into the expression editor shown under [key]. */
   fun replaceExpression(key: String, text: String) = onRd {
-    val session =
-      embeddedKeys.entries.firstOrNull { it.value == key }?.let { editSessions[it.key] }
-        ?: return@onRd log("No expression editor $key")
+    val session = embeddedSession(key) ?: return@onRd log("No expression editor $key")
     if (session.text != text)
       session.replace(0, session.text, text, text.length, wholeTextReplaced = true)
   }
@@ -4754,9 +4756,12 @@ class ClientSession(
 
   fun closeReadOnlyHint() = onRd { mutableState.update { it.copy(readOnlyHint = null) } }
 
+  private fun embeddedSession(key: String): EditSession? =
+    embeddedKeys.entries.firstOrNull { it.value == key }?.let { editSessions[it.key] }
+
   private fun selectedEditSession(): EditSession? {
     focusedEmbedded?.let { key ->
-      return embeddedKeys.entries.firstOrNull { it.value == key }?.let { editSessions[it.key] }
+      return embeddedSession(key)
     }
     val path = mutableState.value.selectedEditor ?: return null
     return editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
@@ -4907,6 +4912,7 @@ class ClientSession(
       consoles.apply(patch).forEach(::publishDocument)
       val handled = editSessions.values.filter { it.concerns(patch) }
       handled.forEach { it.backendPatch(patch) }
+      followDiffCarets(patch)
       // Kept for a document whose edit session doesn't exist yet, and replayed into it
       // (createEditSession). That includes a caret-only patch: a new diff's sides get their caret
       // on the first change before their sessions exist (row 106).
@@ -6433,7 +6439,7 @@ class ClientSession(
     }
     // Reads the viewer again whenever a dynamic container in the tree gets its controls.
     fun refresh() {
-      val diff = DiffViewerTree.read(model.content, ::logOnce)
+      val diff = DiffViewerTree.read(model.content, { iconPaths(it).firstOrNull() }, ::logOnce)
       DiffViewerTree.luxView(model.content)?.let { view ->
         if (diffToolbars[path]?.surface?.id == view.luxId) return@let
         val panel = luxProtocol?.luxModel?.components?.get(view.luxId) as? LxPanel
@@ -6462,6 +6468,12 @@ class ClientSession(
     fun watch(control: BeControl) {
       for (viewer in DiffViewerTree.sideBySideViewers(control)) {
         viewer.mapping.advise(compositeLifetime) { refresh() }
+        val sides = mapOf(viewer.editorId1 to RdDiffSide.LEFT, viewer.editorId2 to RdDiffSide.RIGHT)
+        for ((editorId, side) in sides) {
+          val key = embeddedEditorKey(editorId)
+          activateDiffSide[key] = { viewer.activeSide.set(side) }
+          compositeLifetime.onTermination { activateDiffSide -= key }
+        }
         viewer.foldingSettings.advise(compositeLifetime) { refresh() }
       }
       // Row 96 logging: what the unified viewer's state holds, for the two-column gutter later.
@@ -6553,6 +6565,8 @@ class ClientSession(
     val key = embeddedEditorKey(controlId)
     log("Diff side $key: edit session for document $documentId")
     embeddedKeys[documentId] = key
+    // From here on the session has this side's caret.
+    mutableState.update { it.copy(diffCarets = it.diffCarets - key) }
     createEditSession(controlLifetime, documentId, controlId)
     showDiffSideFile(key, pathOf(documentId))
     publishDocument(documentId)
@@ -6565,11 +6579,47 @@ class ClientSession(
    * The usage previews and the diff sides of each file by key, with what gives them an edit session
    * of their own. A document has one edit session: while one of them has it, the others show its
    * text ([publishDocument]); when that one closes, the next takes over.
-   *
-   * shortcut: only the one with the session follows the backend's caret, so "Next Difference" in a
-   * second diff of the same file scrolls nothing; give each text control its own caret when needed.
    */
   private val sideClaims = mutableMapOf<RdDocumentId, MutableMap<String, () -> Unit>>()
+
+  /**
+   * The diff toolbar's next and previous difference run in the backend: it moves the caret of that
+   * diff's own text control. A side with the edit session follows it there, the others here.
+   */
+  private fun followDiffCarets(patch: RdPatch) {
+    for (change in patch.changes) {
+      if (change !is RdCaretStateChange) continue
+      val controlId = change.editorId as? KernelAwareTextControlId ?: continue
+      val key = embeddedEditorKey(controlId)
+      if (controlId.kind != TextControlLocation.Diff || key in embeddedKeys.values) continue
+      val caret =
+        change.newState.carets.find { it.id == change.newState.primaryCaretId } ?: continue
+      mutableState.update {
+        val moves = (it.diffCarets[key]?.moves ?: 0) + 1
+        it.copy(diffCarets = it.diffCarets + (key to DiffCaret(caret.offset.offset, moves)))
+      }
+    }
+  }
+
+  /** What makes a diff side the viewer's active one, by side key. */
+  private val activateDiffSide = mutableMapOf<String, () -> Unit>()
+
+  /**
+   * The diff side [key] took the focus
+   * (`SideBySideHighlightingTracker.MyActiveEditorSideListener`): the toolbar's actions then use
+   * that side's caret.
+   */
+  fun diffSideFocused(key: String) = onRd { activateDiffSide[key]?.invoke() }
+
+  /**
+   * The user moved the caret in the diff side [key]: the toolbar's next difference starts there.
+   *
+   * shortcut: a side without the edit session tells the backend nothing, so there the toolbar goes
+   * on from its own last place; give each text control its own caret when that matters.
+   */
+  fun moveDiffCaret(key: String, offset: Int, anchor: Int) = onRd {
+    embeddedSession(key)?.moveCaret(offset, anchor)
+  }
 
   /** Gives a preview or diff side of [documentId] its own edit session, if the file has no tab. */
   private fun claimForSide(documentId: RdDocumentId) {
@@ -6624,6 +6674,7 @@ class ClientSession(
       mutableState.update {
         it.copy(
           previewFiles = it.previewFiles - key,
+          diffCarets = it.diffCarets - key,
           embeddedEditors = it.embeddedEditors - key,
         )
       }
@@ -7527,7 +7578,15 @@ class ClientSession(
         (model as? CustomStyleHighlighterModel)?.darkAttributes?.toStyle(dark = true),
         when (model) {
           is DiffSideBySideChangeMarkHighlighterModel ->
-            DiffMark(model.type, block = true, emptyRange = model.isEmptyRange)
+            DiffMark(
+              model.type,
+              block = true,
+              emptyRange = model.isEmptyRange,
+              // PaintMode.EXCLUDED_GUTTER: a change that isn't ticked for the commit.
+              gutterBackground =
+                if (model.isExcluded) BackgroundType.IGNORED else BackgroundType.DEFAULT,
+              hasGutterBorder = model.isExcluded,
+            )
           is DiffInnerMarkHighlighterModel -> DiffMark(model.type, block = false)
           is DiffLineMarkHighlighterModel ->
             DiffMark(
@@ -7535,6 +7594,8 @@ class ClientSession(
               block = true,
               emptyRange = model.isEmptyRange,
               background = model.editorMode.backgroundType,
+              gutterBackground = model.gutterMode.backgroundType,
+              hasGutterBorder = model.gutterMode.borderType != BorderType.NONE,
             )
           else -> null
         },

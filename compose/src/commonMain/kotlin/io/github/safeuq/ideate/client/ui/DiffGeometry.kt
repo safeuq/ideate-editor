@@ -41,6 +41,16 @@ object DiffGeometry {
   }
 
   /**
+   * The index of the change to go to from the caret's [line], or null
+   * (`PrevNextDifferenceIterableBase`): the next one starts below the caret; the previous one
+   * starts above it and has ended there. [ranges] are the changes' lines on the caret's side.
+   */
+  fun nextDifference(ranges: List<IntRange>, line: Int, lineCount: Int, forward: Boolean): Int? =
+    if (forward)
+      ranges.indices.firstOrNull { ranges[it].first > line }.takeIf { line < lineCount - 1 }
+    else ranges.indices.lastOrNull { ranges[it].last < line && ranges[it].first < line }
+
+  /**
    * The y of [line]'s top in a side, from its first visible line ([firstIndex] at [firstOffset]
    * px): every line has the same height, so lines off screen are counted on from it. It does not go
    * through [EditorCoordinateMapper] because diff sides get no block inlays.
