@@ -1283,3 +1283,10 @@ Checked live on macOS: a range by dragging and with Shift+click, ⌘+click, two 
 - Checked live with a connection delayed by 0.15 s each way: typing and "Replace" right after it with and without a tab, Enter, Tab, Undo, letters typed while the connection was cut followed by Escape (there after the reconnect and saved), a match at line 2903 of a Java file, ⌘Enter. A read-only file asks "Clear Read-Only Status"; the popup comes back after it.
 - After a cut the backend saves by itself and takes the spaces off a line that has nothing else, so a new line's indent can be gone. The same happens in a tab.
 - Not checked live: the popup open while the backend restarts; typing by touch.
+
+## Addendum (2026-12-25, 11:38 IST): Go To ▸ Test is shown (`#878`)
+
+A click or tap on a row of a chooser popup now chooses it (docs/lux-protocol.md, "Chooser popups"), so `GotoTest` left
+`UNSHOWN_ACTIONS`. Live on macOS: ⇧⌘T in a class without a test, one click on "Create New Test…" opened the backend's
+dialog "No Test Roots Found", which was cancelled. Not tried: a list with several tests, a device. Tests:
+`ChooserPopupTest`.

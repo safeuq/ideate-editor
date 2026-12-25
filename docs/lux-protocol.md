@@ -486,6 +486,8 @@ Its colors are `ValidationTooltip.errorBackground` / `errorBorderColor`, which `
 
 **New ▸ Java Class** wraps the name field in a `BeGrid` (its `items` are `BeGridElement(content)`), next to a `BeTreeGrid` listing the kinds (Class, Interface, Enum, …). Ideate shows both. Each kind is a `BeTreeGridLine` under the grid's `fakeRoot`, made of `BeStyleControl` → `BeGrid` [`BeIcon(expui/nodes/class.svg)`, `BeLabel("Class")`], with an `isSelected` property (Class starts selected).
 
+**Chooser popups** (`PopupChooserBuilder`, e.g. Go To ▸ Test's "Choose Test for **Main** (0 found)") are a `DefaultPopupContent` whose only item is a `BeTreeGrid`, with `closeOnEnter = true` and no `BeShortcutListener` for Enter. Choosing a row is the row's `isSelected = true`, then what Enter sends: `accept` and `result = OK`. As in `PopupChooserBuilder.mouseReleased`, a click chooses at the mouse release, in lists that allow several selected rows too; with Shift, Ctrl or Meta held it only selects. The kinds under New ▸ Java Class's name field are only selected by a click (`NewItemWithTemplatesPopupPanel`).
+
 | Input | What happens |
 |---|---|
 | Up / Down (also Ctrl+P / Ctrl+N) in the name field | the name field has `BeShortcutListener`s for `pressed UP` and `pressed DOWN`; Ideate fires them and the backend moves `isSelected` |

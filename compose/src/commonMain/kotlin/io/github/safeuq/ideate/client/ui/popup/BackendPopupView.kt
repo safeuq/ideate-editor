@@ -61,6 +61,9 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInParent
@@ -239,6 +242,8 @@ private fun BackendPopupView(
         closedByPress(newer)?.let(session::popupCancel)
       },
     )
+  // `UIUtil.isSelectionButtonDown` at the last press or release: such a click doesn't choose.
+  var onlySelects by remember { mutableStateOf(false) }
   val text = LocalClientFonts.current.label()
   // A popup without a text field (a list popup: More Actions, the project widget's) takes the
   // keyboard itself, as IntelliJ focuses its list (`isFocused`); otherwise Escape and the arrow
@@ -262,6 +267,8 @@ private fun BackendPopupView(
         awaitPointerEventScope {
           while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
+            val keys = event.keyboardModifiers
+            onlySelects = keys.isShiftPressed || keys.isCtrlPressed || keys.isMetaPressed
             if (event.type == PointerEventType.Press) onPress()
           }
         }
@@ -352,7 +359,7 @@ private fun BackendPopupView(
               (if (fieldTakesKeys) Modifier.focusRequester(popupFocus) else Modifier)
                 .onFocusChanged { isTypingInField = it.isFocused },
           ) { row ->
-            session.popupSelect(item, row)
+            session.popupSelect(item, row, onlySelects)
           }
         is PopupTextField -> {
           val focus = remember { FocusRequester() }

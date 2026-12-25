@@ -338,6 +338,16 @@ class BackendPopup(
 ) {
   var title by mutableStateOf(title)
 
+  /**
+   * [list] is what the popup is there for, as in Go To > Test's "Choose Test for Square": a click
+   * on a row chooses it. Not the kinds under New > Java Class's name field, where IntelliJ's
+   * `NewItemWithTemplatesPopupPanel` only selects on a click.
+   */
+  internal fun isChooser(list: PopupList) = list in items && items.none { it is PopupTextField }
+
+  /** A click chose a row and closes the popup: a double click's second one chooses nothing. */
+  internal var isChosen = false
+
   /** The panel the backend paints when the popup holds nothing else: it fills the popup's frame. */
   val onlyPanel
     get() = (items.singleOrNull() as? PopupLux)?.takeIf { title.isEmpty() }
@@ -801,11 +811,20 @@ internal class BackendPopups(
     field.box.revalidate.fire(ValidationTrigger.ValueChanged)
   }
 
-  /** A tap on [row]: it becomes the list's selected row, as a click selects it in IntelliJ. */
-  fun select(list: PopupList, row: PopupRow) {
+  /**
+   * A tap on [row]: it becomes the list's selected row, as a click selects it in IntelliJ. In a
+   * chooser popup that also chooses it, the way Enter does (`PopupChooserBuilder`'s
+   * `mouseReleased`), unless [onlySelect]: Shift, Ctrl or Meta was held.
+   */
+  fun select(list: PopupList, row: PopupRow, onlySelect: Boolean = false) {
     if (list.listPopup) return choose(list, list.wizard, row)
     list.rows.forEach { each -> if (each !== row) each.line?.isSelected?.set(false) }
     row.line?.isSelected?.set(true)
+    val popup = shown.values.firstOrNull { it.isChooser(list) } ?: return
+    if (onlySelect || popup.isChosen) return
+    popup.isChosen = popup.model.settings.closeOnEnter
+    log("Backend popup ${popup.id}: a click chose row ${list.rows.indexOf(row)}")
+    enter(popup)
   }
 
   /**

@@ -5442,9 +5442,9 @@ class ClientSession(
     }
   }
 
-  /** A tap on [row] of [list] in a backend popup. */
-  fun popupSelect(list: PopupList, row: PopupRow) {
-    val onChoose = row.onChoose ?: return onRd { backendPopups?.select(list, row) }
+  /** A tap on [row] of [list] in a backend popup; [onlySelect] as in [BackendPopups.select]. */
+  fun popupSelect(list: PopupList, row: PopupRow, onlySelect: Boolean = false) {
+    val onChoose = row.onChoose ?: return onRd { backendPopups?.select(list, row, onlySelect) }
     // The client's own row: the backend only learns that its popup was closed.
     state.value.backendPopups.firstOrNull { list in it.items }?.let(::popupCancel)
     onChoose()

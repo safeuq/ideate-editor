@@ -1134,6 +1134,8 @@ internal fun IProtocol.showBackendPopup(
   focused: Boolean = true,
   /** False for the balloon at a wrong value (`ComponentValidator`). */
   cancelOnClickOutside: Boolean = true,
+  /** True for a chooser popup: Enter also closes it. */
+  closeOnEnter: Boolean = false,
 ): BeAbstractPopup =
   showPopup(
     id,
@@ -1142,6 +1144,7 @@ internal fun IProtocol.showBackendPopup(
     position,
     focused,
     cancelOnClickOutside,
+    closeOnEnter = closeOnEnter,
   )
 
 /**
@@ -1180,6 +1183,7 @@ private fun IProtocol.showPopup(
   focused: Boolean = true,
   cancelOnClickOutside: Boolean = true,
   searchHint: String? = null,
+  closeOnEnter: Boolean = false,
 ): BeAbstractPopup {
   val settings =
     BeAbstractPopupSettings(
@@ -1187,7 +1191,7 @@ private fun IProtocol.showPopup(
       focused,
       false,
       false,
-      false,
+      closeOnEnter,
       true,
       true,
       cancelOnClickOutside,

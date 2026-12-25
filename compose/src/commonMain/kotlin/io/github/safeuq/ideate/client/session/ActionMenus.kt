@@ -557,10 +557,9 @@ internal class ActionMenus(
         "CompareTwoFiles",
         "CompareFileWithEditor",
         "CompareClipboardWithSelection",
-        // Go To items that open a chooser popup (Related Symbol, Test), a data or DDL editor, the
+        // Go To items that open a chooser popup (Related Symbol), a data or DDL editor, the
         // Database tool window or the grid's Row dialog (LangActions.xml, DatabaseTools, grid).
         "GotoRelated",
-        "GotoTest",
         "Jdbc.OpenEditor.Data",
         "Jdbc.OpenEditor.DDL",
         "GotoRow",
