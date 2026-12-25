@@ -8,6 +8,7 @@ import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.AsyncActionsModel
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
+import com.jetbrains.rd.ide.model.GroupModel
 import com.jetbrains.rd.ide.model.KeyStrokeModel
 import com.jetbrains.rd.ide.model.KeyboardShortcutModel
 import com.jetbrains.rd.ide.model.KeymapShortcutsModel
@@ -18,6 +19,7 @@ import com.jetbrains.rd.ide.model.ToggleActionModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,6 +80,55 @@ class ActionMenusTest {
       ),
     )
     return tree.entries("Group", inUnshownGroup = false).filterIsInstance<MenuItem>()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/856
+   *
+   * Helm and Open in Browser were greyed out for a file they have nothing for. IntelliJ leaves such
+   * a submenu out (`Presentation.isHideGroupIfEmpty`); one without the flag stays, disabled.
+   */
+  @Test
+  fun aSubmenuThatHidesWhenEmptyIsLeftOut() {
+    val tree =
+      MenuTree("ProjectViewPopup", ActionTimestampSetModel(emptyList()), { null }, {}) { _, _ -> }
+    fun group(id: String, flags: Int) =
+      GroupModel(
+        false,
+        PresentationModel(flags, id, null, null, emptyList(), false),
+        emptyList(),
+        OwnerAccessRequirementsModel(),
+        ActionBehaviourSpecificationModel.BackendOnly,
+        false,
+        false,
+        false,
+        id,
+      )
+    tree.add(
+      AsyncActionGroupExpandResponse(
+        emptyList(),
+        listOf(
+          GroupIdAndChildrenModel(
+            "Menu",
+            listOf(
+              group("Helm", 0x8d2),
+              group("Bookmarks", 0x892),
+              group("Diagrams", 0x8d3),
+              group("NotAnswered", 0x8d3),
+            ),
+          ),
+          GroupIdAndChildrenModel("Helm", listOf(group("Lint", 0x880))),
+          GroupIdAndChildrenModel("Bookmarks", listOf(group("Edit", 0x880))),
+          GroupIdAndChildrenModel("Diagrams", listOf(saveAll)),
+        ),
+        emptyList(),
+      ),
+    )
+    val menus = tree.entries("Menu", inUnshownGroup = false).filterIsInstance<SubMenu>()
+    assertEquals(
+      listOf("Bookmarks" to false, "Diagrams" to true, "NotAnswered" to false),
+      menus.map { it.label to it.enabled },
+    )
   }
 
   /**

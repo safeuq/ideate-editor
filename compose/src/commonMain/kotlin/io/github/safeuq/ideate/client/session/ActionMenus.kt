@@ -776,6 +776,9 @@ internal class MenuTree(
           !presentation.isPopup -> entries(child.actionId, unshown)
           else -> {
             val items = ActionMenus.tidy(entries(child.actionId, unshown))
+            // As ActionUpdater.expandGroupChild; a group that was never answered isn't empty.
+            if (items.isEmpty() && presentation.isHideIfEmpty && child.actionId in children)
+              return emptyList()
             listOf(
               SubMenu(
                 ActionMenus.label(presentation),
@@ -850,13 +853,15 @@ internal class MenuTree(
 internal const val ALL_CONFIGURATIONS_TOGGLE = "AllRunConfigurationsToggle"
 
 // PresentationModel.flags: IntelliJ's `Presentation.myFlags` as they are (ActionsKt in
-// intellij.rd.platform.jar), so the bits are Presentation's IS_ENABLED, IS_VISIBLE, IS_POPUP_GROUP
-// and IS_PERFORM_GROUP. A run configuration's row in the run widget's popup is 0x8b3: a popup group
+// intellij.rd.platform.jar), so the bits are Presentation's IS_ENABLED, IS_VISIBLE, IS_POPUP_GROUP,
+// IS_PERFORM_GROUP and IS_HIDE_GROUP_IF_EMPTY. A run configuration's row in the run widget's popup
+// is 0x8b3: a popup group
 // that is also performed when chosen.
 private const val ENABLED = 0x1
 private const val VISIBLE = 0x2
 private const val POPUP_GROUP = 0x10
 private const val PERFORM_GROUP = 0x20
+private const val HIDE_GROUP_IF_EMPTY = 0x40
 
 internal val PresentationModel.isEnabled
   get() = flags and ENABLED != 0
@@ -869,6 +874,9 @@ internal val PresentationModel.isPopup
 
 private val PresentationModel.isPerformGroup
   get() = flags and PERFORM_GROUP != 0
+
+private val PresentationModel.isHideIfEmpty
+  get() = flags and HIDE_GROUP_IF_EMPTY != 0
 
 /**
  * [action]'s state in the context the backend answered for: [updated] by action id, merged over the
