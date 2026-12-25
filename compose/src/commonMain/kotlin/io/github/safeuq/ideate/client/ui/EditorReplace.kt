@@ -409,6 +409,16 @@ fun trimmedChange(text: String, start: Int, end: Int, replacement: String): Text
   )
 }
 
+/**
+ * What the find bar's Replace All asks for: the matches of [text] with their replacements, and the
+ * selection (start and end) when only that was searched: it stays around the new text.
+ */
+class ReplaceAll(
+  val text: String,
+  val replacements: List<Pair<IntRange, String>>,
+  val selection: Pair<Int, Int>?,
+)
+
 /** Replace All's outcome: the new text, the caret after the shift, and how many were replaced. */
 data class ReplaceAllResult(val text: String, val caret: Int, val count: Int)
 

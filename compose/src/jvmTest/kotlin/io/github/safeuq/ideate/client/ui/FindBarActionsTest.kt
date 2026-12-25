@@ -252,8 +252,7 @@ class FindBarActionsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/586
    *
-   * Replace All tells how many it replaced, without the excluded match, and also when the
-   * replacement is the text that was there.
+   * Replace All takes every match but the excluded one.
    */
   @Test
   fun replaceAllTellsTheCount() {
@@ -265,7 +264,6 @@ class FindBarActionsTest {
         EditorFile("/a.txt", "one two one\none", emptyList(), emptyList(), editable = true),
       )
     val counts = mutableListOf<Int>()
-    var changes = 0
     val actions =
       EditorActions(
         type = {},
@@ -280,8 +278,7 @@ class FindBarActionsTest {
         },
         undo = {},
         redo = {},
-        replaceText = { _, _, _ -> changes++ },
-        replacedAll = { counts += it },
+        replaceAll = { counts += it.replacements.size },
       )
     showUi(
       900,
@@ -300,7 +297,7 @@ class FindBarActionsTest {
       waitUntil(timeoutMillis = 5_000) { file.selectionStart < file.selectionEnd }
       onNodeWithText("Replace All").performClick()
       waitForIdle()
-      assertEquals(listOf(3) to 1, counts.toList() to changes)
+      assertEquals(listOf(3), counts.toList())
       onNodeWithText("Exclude").performClick()
       waitForIdle()
       onNodeWithText("Replace All").performClick()
@@ -337,7 +334,7 @@ class FindBarActionsTest {
         moveCaret = ::moveTo,
         undo = {},
         redo = {},
-        replaceText = { change, caret, _ ->
+        replaceText = { change, caret ->
           file =
             file.copy(
               text =

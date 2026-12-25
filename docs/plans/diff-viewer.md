@@ -1035,3 +1035,17 @@ The last case showed a fault every editor had: docs/edit-protocol.md, "Gboard co
 | Typing afterwards | works, at the right line |
 
 After loading, the title the backend sends has one more button, drawn as a lock before the revision. The file still takes text. Whether JetBrains Client shows the same lock was not compared. Keep Memory Changes and Show Difference were not tried.
+
+**Addendum (2026-12-25, 09:35 IST): Replace All around deleted lines (issue 824, deviation D101).** This replaces the point "Replace All with a match in a deleted line is refused whole" above. JetBrains Client was measured with its own backend, Unified, `ChangedA.java`; the deleted line `int field11 = 11;` lies between the matches.
+
+| Replace All | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| `0;` by `0L;`: matches above and below the deleted line, none in it | all five are replaced, and the deleted line is in the file afterwards (seen in the next comparison and on disk) | nothing changes, but "5 occurrences replaced" is shown | the five are replaced, the line stays deleted |
+| the only matches are in deleted lines | nothing changed after 6 seconds | nothing changes, but a count is shown | nothing changes, no count |
+| matches in both kinds of lines | not measured | nothing changes, but a count is shown | only those in the file's lines are replaced and counted |
+
+From the source one expects a refusal: `FindUtil.doReplace` sets the whole text at once, `DocumentImpl` cuts that to one change from the first match to the last, and `GuardedBlocksImpl.getRangeGuard` refuses a range with a deleted line in it. The client did the change anyway; why wasn't looked for. Whether one Undo takes it back there wasn't measured either: Undo did nothing, but the window had no focus.
+
+Ideate sends each match as its own change in one command, so the lines between them aren't touched and one Undo takes back all (`EditSession.replaceAll`). A file without a comparison still gets the one change of the whole text, as before.
+
+Live on the desktop with the same file: "5 occurrences replaced", after Save the file on disk differs in these five lines only, a second Replace All (only deleted lines match then) changed nothing, and one Undo took back all five. Matches in both kinds of lines at once were only checked by the test.

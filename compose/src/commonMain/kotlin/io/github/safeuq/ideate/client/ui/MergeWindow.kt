@@ -676,11 +676,12 @@ private fun ResultPane(
         cloneCarets = { above, times, repeated ->
           editor.act { cloneCarets(above, times, repeated) }
         },
-        replaceText = { change, caretAfter, wholeText ->
+        replaceText = { change, caretAfter ->
           editor.act {
-            replace(change.offset, change.oldText, change.newText, caretAfter, wholeText)
+            replace(change.offset, change.oldText, change.newText, caretAfter, false)
           }
         },
+        replaceAll = { editor.act { replaceAll(it) } },
         gutterAction = { actionId, point -> iconActions.run("", actionId, point) },
         gutterTooltip = iconActions.tooltip,
         nextDifference = round::nextDifference,

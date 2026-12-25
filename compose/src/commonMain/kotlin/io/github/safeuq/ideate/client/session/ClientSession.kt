@@ -283,8 +283,10 @@ import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.OPEN_IN_RIGHT_SPLIT
+import io.github.safeuq.ideate.client.ui.ReplaceAll
 import io.github.safeuq.ideate.client.ui.SPLIT_ICON
 import io.github.safeuq.ideate.client.ui.SubMenu
+import io.github.safeuq.ideate.client.ui.TextChange
 import io.github.safeuq.ideate.client.ui.ToolWindowAction
 import io.github.safeuq.ideate.client.ui.caretAfterChange
 import io.github.safeuq.ideate.client.ui.joinedRanges
@@ -2806,16 +2808,16 @@ class ClientSession(
     selectedEditSession()?.drop(drop)
   }
 
-  /** The find bar's Replace and Replace All ([EditSession.replace]); the completion hides first. */
-  fun replaceText(
-    offset: Int,
-    oldText: String,
-    newText: String,
-    caretAfter: Int,
-    wholeTextReplaced: Boolean,
-  ) = onRd {
+  /** The find bar's Replace ([EditSession.replace]); the completion hides first. */
+  fun replaceText(change: TextChange, caretAfter: Int) = onRd {
     completion?.cancel()
-    selectedEditSession()?.replace(offset, oldText, newText, caretAfter, wholeTextReplaced)
+    selectedEditSession()?.replace(change.offset, change.oldText, change.newText, caretAfter, false)
+  }
+
+  /** The find bar's Replace All in the selected file, and how many it replaced. */
+  fun replaceAll(request: ReplaceAll) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.replaceAll(request, ::showReplaced)
   }
 
   /** Duplicates the caret's line in the selected file; the completion hides first. */
@@ -6797,7 +6799,7 @@ class ClientSession(
   /**
    * `ReplaceInProjectManager.reportNumberReplacedOccurrences`, after the find bar's Replace All.
    */
-  fun showReplaced(count: Int) = showNotice(IdeateBundle.message("find.replaced", count))
+  private fun showReplaced(count: Int) = showNotice(IdeateBundle.message("find.replaced", count))
 
   internal fun showNotice(text: String) = mutableState.update {
     it.copy(notice = Notice(text, (it.notice?.serial ?: 0) + 1))

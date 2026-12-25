@@ -60,12 +60,15 @@ import com.jetbrains.rd.ide.model.TextControlId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.VirtualFileArrayTimestampModel
 import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
+import io.github.safeuq.ideate.client.ui.ReplaceAll
 import io.github.safeuq.ideate.client.ui.TextChange as TextReplacement
 import io.github.safeuq.ideate.client.ui.deleteToWordRange
 import io.github.safeuq.ideate.client.ui.deletedLines
 import io.github.safeuq.ideate.client.ui.duplicatedLine
+import io.github.safeuq.ideate.client.ui.replaceAll
 import io.github.safeuq.ideate.client.ui.splitLineInsert
 import io.github.safeuq.ideate.client.ui.startNewLineInsert
+import io.github.safeuq.ideate.client.ui.trimmedChange
 
 private const val MAX_CARETS_NOTIFY_INTERVAL_MS = 10_000
 
@@ -1830,9 +1833,9 @@ class EditSession(
   }
 
   /**
-   * The find bar's Replace and Replace All: a frontend command with no name sent as
-   * RdApplyPatchRequest (feature-parity-plan.md, "what Replace sends"). [answered] runs once the
-   * backend has taken or refused it, more than once if the edit was replayed.
+   * The find bar's Replace: a frontend command with no name sent as RdApplyPatchRequest
+   * (feature-parity-plan.md, "what Replace sends"). [answered] runs once the backend has taken or
+   * refused it, more than once if the edit was replayed.
    *
    * The answer to an RdApplyPatchRequest is success even when the document didn't take the change
    * (docs/edit-protocol-backend.md 1.6), so an empty command that expects the version after the
@@ -1852,6 +1855,68 @@ class EditSession(
     later: List<TextReplacement> = emptyList(),
     answered: (() -> Unit)? = null,
   ) = perform {
+    makeReplacement(offset, oldText, newText, caretAfter, wholeTextReplaced, later)
+    answered?.let(::afterPendingEdits)
+  }
+
+  /**
+   * The find bar's Replace All (`FindUtil.doReplace`): one change of the whole text, one Undo.
+   * [replaced] gets the count, also when the text stays the same
+   * (`reportNumberReplacedOccurrences`).
+   *
+   * In a Unified diff only the matches in the file's own lines are replaced, each as its own change
+   * of the one command, and only they count (D101): one change over all of them would write the
+   * deleted lines between them into the file, as it does in JetBrains Client.
+   */
+  fun replaceAll(request: ReplaceAll, replaced: (count: Int) -> Unit = {}) {
+    val asked = request.text
+    if (text != asked) return
+    val all = replaceAll(asked, request.replacements, caret)
+    val whole = trimmedChange(asked, 0, asked.length, all.text)
+    var isTold = false
+    fun tell(count: Int) {
+      // Not again when the backend makes the edit run again.
+      if (count > 0 && !isTold) replaced(count)
+      isTold = true
+    }
+    perform {
+      if (comparison == null) {
+        if (whole != null)
+          with(whole) { makeReplacement(offset, oldText, newText, all.caret, true) }
+        return@perform tell(all.count)
+      }
+      if (text != asked) return@perform
+      val guards = guardedBlocks()
+      val taken =
+        request.replacements.filter { (match, _) ->
+          guards?.refuses(match.first, match.last + 1) != true
+        }
+      val changes =
+        taken
+          .mapNotNull { (match, replacement) ->
+            trimmedChange(asked, match.first, match.last + 1, replacement)
+          }
+          .sortedBy { it.offset }
+      val first = changes.firstOrNull()
+      val caretAfter = replaceAll(asked, taken, caret).caret
+      if (first != null)
+        with(first) {
+          makeReplacement(offset, oldText, newText, caretAfter, false, changes.drop(1))
+        }
+      tell(taken.size)
+    }
+    val (start, end) = request.selection ?: return
+    moveCaret(end + text.length - asked.length, start)
+  }
+
+  private fun makeReplacement(
+    offset: Int,
+    oldText: String,
+    newText: String,
+    caretAfter: Int,
+    wholeTextReplaced: Boolean,
+    later: List<TextReplacement> = emptyList(),
+  ) {
     val edited =
       edit(
         "#",
@@ -1869,7 +1934,6 @@ class EditSession(
         RdApplyPatchRequest(patch)
       }
     if (edited) sendTransparentMarker(checksEdit = true)
-    answered?.let(::afterPendingEdits)
   }
 
   /**

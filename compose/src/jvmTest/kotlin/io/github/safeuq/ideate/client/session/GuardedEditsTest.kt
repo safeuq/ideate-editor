@@ -24,6 +24,7 @@ import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.RdTypeKeyRequest
 import com.jetbrains.rd.ide.model.TextControlLocation
+import io.github.safeuq.ideate.client.ui.ReplaceAll
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -338,6 +339,87 @@ class GuardedEditsTest {
     val kept = assertNotNull(session.unconfirmed("/work/Cursors.java", "hash", "/work"))
     assertEquals(null, kept.project)
     assertEquals(listOf("x", "x"), kept.edits.map { it.text })
+  }
+
+  /** Replace All of every [found]; answers the counts that were told. */
+  private fun replaceEvery(found: String, replacement: String): List<Int> {
+    val counts = mutableListOf<Int>()
+    val matches =
+      Regex.fromLiteral(found).findAll(session.text).map { it.range to replacement }.toList()
+    session.replaceAll(ReplaceAll(session.text, matches, selection = null)) { counts += it }
+    return counts
+  }
+
+  /** The document changes of each command that was sent: one Undo takes back one command. */
+  private fun sentCommands(): List<List<RdDocumentChange>> =
+    sent
+      .map { assertIs<RdApplyPatchRequest>(it).patch.changes }
+      .map { it.filterIsInstance<RdDocumentChange>() }
+      .filter { it.isNotEmpty() }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/824
+   *
+   * Deviation D101: the deleted line between two matches has none itself. Replace All was refused,
+   * and the count was told all the same. The line stays deleted and doesn't get into the file.
+   */
+  @Test
+  fun `Replace All goes around a deleted line between two matches`() {
+    val compared = "int a = 0;\nint b;\nint c = 0;\n"
+    open(compared, caret(1, 0))
+    session.compared(version(0, compared), listOf(DiffChange(0, 1, 0, 1), DiffChange(2, 3, 1, 2)))
+    assertEquals(listOf(2), replaceEvery("0;", "0L;"))
+    assertEquals("int a = 0L;\nint b;\nint c = 0L;\n", session.text)
+    assertEquals(listOf(2), sentCommands().map { it.size }, "changes of the one command")
+    val kept = assertNotNull(session.unconfirmed("/work/Cursors.java", "hash", "/work"))
+    assertEquals("int a = 0L;\nint c = 0L;", kept.result, "the file's text")
+    session.moveCaret(compared.indexOf("int b") + 3)
+    session.type('x')
+    assertEquals("int a = 0L;\nint b;\nint c = 0L;\n", session.text, "typed in the deleted line")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/824
+   *
+   * Deviation D101: the match in the deleted line stays and isn't counted.
+   */
+  @Test
+  fun `Replace All leaves the matches in deleted lines`() {
+    openCompared(caret(1, 0))
+    assertEquals(listOf(3), replaceEvery("int", "long"))
+    assertEquals("long a;\nint b = 10;\nlong b = 100;\nlong d;\n", session.text)
+    assertEquals(listOf(3), sentCommands().map { it.size }, "changes of the one command")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/824
+   *
+   * Nothing changes and no count is told.
+   */
+  @Test
+  fun `Replace All with matches in deleted lines only does nothing`() {
+    openCompared(caret(1, 0))
+    assertEquals(emptyList(), replaceEvery("= 10;", "= 11;"))
+    assertEquals(text, session.text)
+    assertEquals(emptyList(), sent)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/824
+   *
+   * The new text came a moment before its lines: the deleted line's match is put back as soon as
+   * they are known, before anything is sent.
+   */
+  @Test
+  fun `Replace All before the new text's lines waits for them`() {
+    openCompared(caret(1, 0))
+    comparison(twice, 0)
+    sent.clear()
+    replaceEvery("int a", "long a")
+    assertEquals(emptyList(), sent, "sent before the lines are known")
+    session.compared(version(9, twice), listOf(DiffChange(1, 4, 0, 3)))
+    assertEquals("int a;\nlong a;\nint b = 100;\nint d;\n", session.text)
+    assertEquals(listOf(listOf(7)), sentCommands().map { changes -> changes.map { it.offset } })
   }
 
   private fun letterUnderComparison(linesFirst: Boolean) {

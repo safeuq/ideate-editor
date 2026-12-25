@@ -25,6 +25,7 @@ import com.jetbrains.rd.ide.model.RdRequest
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.TextControlLocation
+import io.github.safeuq.ideate.client.ui.ReplaceAll
 import io.github.safeuq.ideate.client.ui.TextChange as TextReplacement
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -440,5 +441,31 @@ class EditReplaceTest {
     assertEquals(1, refusals)
     assertEquals("foo bar", session.text)
     assertEquals(sentBefore, sent.size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * Replace All in a file is one change of the whole text, and tells the count also when the
+   * replacement is the text that was there. A selection that was searched stays around the text.
+   */
+  @Test
+  fun `Replace All tells the count`() {
+    val counts = mutableListOf<Int>()
+    fun replaceEvery(replacement: String) =
+      session.replaceAll(ReplaceAll("foo bar", listOf(4..6 to replacement), 0 to 7)) {
+        counts += it
+      }
+    replaceEvery("bar")
+    assertEquals(listOf(1) to "foo bar", counts.toList() to session.text)
+    replaceEvery("barn")
+    assertEquals(listOf(1, 1) to "foo barn", counts.toList() to session.text)
+    assertEquals(0 to 8, session.selectionStart to session.selectionEnd)
+    val changes =
+      sent
+        .filterIsInstance<RdApplyPatchRequest>()
+        .flatMap { it.patch.changes }
+        .filterIsInstance<RdDocumentChange>()
+    assertEquals(listOf(true), changes.map { it.isWholeTextReplaced })
   }
 }

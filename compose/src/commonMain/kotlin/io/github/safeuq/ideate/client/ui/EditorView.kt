@@ -518,13 +518,10 @@ class EditorActions(
   val focusEmbedded: (editorKey: String?) -> Unit = {},
   /** A click on a link of the text ([Highlight.link]), by id; null: such links do nothing. */
   val followLink: ((Long) -> Unit)? = null,
-  /**
-   * The find bar's Replace or Replace All: the change, the caret after it, and whether the whole
-   * text was replaced (Replace All).
-   */
-  val replaceText: (TextChange, caretAfter: Int, wholeText: Boolean) -> Unit = { _, _, _ -> },
-  /** Replace All replaced this many matches, for the status bar. */
-  val replacedAll: (count: Int) -> Unit = {},
+  /** The find bar's Replace: the change and the caret after it. */
+  val replaceText: (TextChange, caretAfter: Int) -> Unit = { _, _ -> },
+  /** The find bar's Replace All. */
+  val replaceAll: (ReplaceAll) -> Unit = {},
   /** Keeps Scroll to Results During Typing for the next start. */
   val saveScrollToResults: (Boolean) -> Unit = {},
   /** Shows the file's matches in the Find window (ClientSession.openInFindWindow), else null. */
@@ -2026,15 +2023,15 @@ fun EditorView(
     find.origin = end
     find.searched = null
     actions.moveCaret(range.last + 1, range.last + 1)
-    actions.replaceText(change, end, false)
+    actions.replaceText(change, end)
     find.current = null
     if (find.inSelection)
       actions.moveCaret(high + replacement.length - (range.last + 1 - range.first), low)
   }
 
   /**
-   * Replace All: FindUtil.doReplace over every match that isn't excluded, as one change. The count
-   * is told also when the text stays the same (`reportNumberReplacedOccurrences`).
+   * Replace All over every match that isn't excluded. The session makes the changes: only it knows
+   * the lines of a Unified diff that take none.
    */
   fun replaceEvery() {
     val now = latest.file
@@ -2054,15 +2051,11 @@ fun EditorView(
           }
         }
       }
-    val result = replaceAll(now.text, replacements, now.caret)
-    if (result.count > 0) actions.replacedAll(result.count)
-    val change = trimmedChange(now.text, 0, now.text.length, result.text) ?: return
-    actions.replaceText(change, result.caret, true)
-    if (find.inSelection)
-      actions.moveCaret(
-        maxOf(now.selectionStart, now.selectionEnd) + result.text.length - now.text.length,
-        minOf(now.selectionStart, now.selectionEnd),
-      )
+    val low = minOf(now.selectionStart, now.selectionEnd)
+    val high = maxOf(now.selectionStart, now.selectionEnd)
+    actions.replaceAll(
+      ReplaceAll(now.text, replacements, if (find.inSelection) low to high else null),
+    )
   }
 
   /** ExcludeAction.onClick: excludes the current match, or takes it back in, and goes on. */

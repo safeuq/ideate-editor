@@ -555,7 +555,7 @@ internal fun DiffSideEditor(
       toggleColumnMode = typing.toggleColumnMode,
       cloneCarets = typing.cloneCarets,
       replaceText = typing.replaceText,
-      replacedAll = typing.replacedAll,
+      replaceAll = typing.replaceAll,
       nextDifference = nextDifference,
       setFoldsExpanded = setFoldsExpanded,
       gutterAction = { actionId, point -> iconActions.run(key, actionId, point) },
@@ -610,10 +610,8 @@ internal fun typingActions(session: ClientSession) =
     toggleInsertMode = session::toggleInsertMode,
     cloneCarets = session::cloneCarets,
     focusEmbedded = session::focusEmbedded,
-    replaceText = { change, caretAfter, wholeText ->
-      session.replaceText(change.offset, change.oldText, change.newText, caretAfter, wholeText)
-    },
-    replacedAll = session::showReplaced,
+    replaceText = session::replaceText,
+    replaceAll = session::replaceAll,
   )
 
 /**

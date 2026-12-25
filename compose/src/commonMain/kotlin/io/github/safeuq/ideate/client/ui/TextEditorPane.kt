@@ -342,16 +342,8 @@ private fun editorActions(session: ClientSession, path: String, window: Int) =
     recentExpressions = session::recentExpressions,
     replaceExpression = session::replaceExpression,
     focusEmbedded = session::focusEmbedded,
-    replaceText = { change, caretAfter, wholeText ->
-      session.replaceText(
-        change.offset,
-        change.oldText,
-        change.newText,
-        caretAfter,
-        wholeText,
-      )
-    },
-    replacedAll = session::showReplaced,
+    replaceText = session::replaceText,
+    replaceAll = session::replaceAll,
     saveScrollToResults = session::saveScrollToResults,
     openInFindWindow =
       if ('/' !in path) null
