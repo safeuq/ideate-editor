@@ -23,6 +23,7 @@ import com.jetbrains.rd.ide.model.LxDrawOperation
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxFrame
 import com.jetbrains.rd.ide.model.LxFrameInfo
+import com.jetbrains.rd.ide.model.LxKeyEvent
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
@@ -45,6 +46,7 @@ import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** `Cursor.TEXT_CURSOR`. */
 private const val TEXT_CURSOR = 2
@@ -145,6 +147,12 @@ class LuxDialog(
   val diffBase = LuxDiffBase()
   /** The thumbs painted in it, which a finger drags; see [LuxHandles]. */
   val handles = LuxHandles()
+
+  /**
+   * The keys sent to a panel that nothing in it used (`LxPanel.unprocessedKeyEvents`), e.g. Escape
+   * with no cell being edited: they are for the window the panel is in.
+   */
+  internal val unusedKeys = MutableSharedFlow<LxKeyEvent>(extraBufferCapacity = 16)
 
   /** The next batch to paint, oldest first; null when all are painted. */
   fun nextBatch(): List<LxDrawOperation>? = batches.poll()

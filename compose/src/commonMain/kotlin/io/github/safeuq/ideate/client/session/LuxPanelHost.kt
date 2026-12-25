@@ -108,6 +108,7 @@ internal class LuxPanelHost(
     }
     panel.inputLocation.advise(lifetime) { surface.caret = it }
     panel.cursor.advise(lifetime) { surface.cursor = it }
+    panel.unprocessedKeyEvents.advise(lifetime) { surface.unusedKeys.tryEmit(it) }
     panel.graphics.drawOperations.advise(lifetime) { operations ->
       surface.batches += operations
       surface.version++

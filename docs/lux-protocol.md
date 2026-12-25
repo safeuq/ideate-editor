@@ -913,3 +913,22 @@ the same clip, and sends a change if the frame needs another one.
 
 Seen on the desktop, dark theme: System Settings and Notifications come back right. Not looked at: Android, tool windows
 and popups by themselves; they use the same painter and state.
+
+## Addendum 2026-12-25 08:00 IST: the keys a page has no use for (issue 846)
+
+A page the backend paints gets every key first. `LuxContentPaneWrapper.processKeyBinding` sits around the page's content; a
+key that reaches it was used by nothing inside, and `LuxComponentAdapter.receiveEvent` sends it back in
+`LxPanel.unprocessedKeyEvents`. JetBrains Client (`LuxEventSynchronizer.attachPanel`) then runs it through its own key
+bindings, where the dialog's Escape and default button are.
+
+Ideate didn't listen to that signal, so Escape and Enter were lost while the focus was in such a Settings page. Now
+`LuxPanelHost` hands these keys on (`LuxDialog.unusedKeys`), and the Settings window takes two of them:
+
+| Key sent back | What happens |
+|---|---|
+| Escape, with a text in the search field | the field is emptied (`SettingsEditor.cancel`) |
+| Escape otherwise | the window closes as with Cancel |
+| Enter | the default button, OK |
+
+The first row holds wherever the focus is in the window, as in IntelliJ. JetBrains Client's order is read from its code,
+not tried. Tool windows the backend paints don't use the keys sent back yet.

@@ -99,8 +99,11 @@ import io.github.safeuq.ideate.client.ui.dialog.DialogWindow
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
+import io.github.safeuq.ideate.client.ui.dialog.runDefault
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
+import io.github.safeuq.ideate.client.ui.lux.KEY_ENTER
+import io.github.safeuq.ideate.client.ui.lux.KEY_ESCAPE
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.lux.PopupOwner
 import io.github.safeuq.ideate.client.ui.lux.dialogPopup
@@ -260,6 +263,8 @@ fun SettingsWindow(
     }
 
   fun close(ok: Boolean) {
+    // A held key may come back from the page more than once.
+    if (closed[0]) return
     // The window stays open with its changes, as IntelliJ's does on a ConfigurationException.
     if (ok && !applyKeymaps()) return
     if (ok) {
@@ -271,6 +276,14 @@ fun SettingsWindow(
     session.closeSettings(ok)
     onClose()
   }
+
+  fun search(text: String) {
+    query = text
+    queryTyped = true
+  }
+
+  /** `SettingsEditor.cancel`: with a text in the search field, Escape only empties that. */
+  fun escape() = if (query.isNotEmpty()) search("") else close(ok = false)
 
   val actions =
     listOf(
@@ -319,7 +332,7 @@ fun SettingsWindow(
       } ?: IdeateBundle.message("settings.title")
   DialogWindow(
     actions,
-    onCancel = { close(ok = false) },
+    onCancel = ::escape,
     focusFrame = false,
     popup = dialogPopup(state, session, PopupOwner.SETTINGS),
   ) {
@@ -344,10 +357,7 @@ fun SettingsWindow(
             Box(Modifier.padding(SettingsLook.searchPadding)) {
               SettingsSearchField(
                 query,
-                {
-                  query = it
-                  queryTyped = true
-                },
+                ::search,
                 isLoading = optionsLoading,
                 nothingFound = nothingFound,
                 onMove = { step ->
@@ -421,7 +431,18 @@ fun SettingsWindow(
                     open.option,
                   )
                 else ->
-                  PageBody(page, state, session) { event ->
+                  PageBody(
+                    page,
+                    state,
+                    session,
+                    onUnusedKey = { key ->
+                      if (key.type == LxKeyEventType.Pressed && key.modifiers == 0)
+                        when (key.keyCode) {
+                          KEY_ESCAPE -> escape()
+                          KEY_ENTER -> actions.runDefault()
+                        }
+                    },
+                  ) { event ->
                     if (rechecksPage(event)) recheck.queue(selected.id)
                   }
               }
@@ -856,16 +877,21 @@ private fun PageLinks(node: SettingsNode, onSelect: (String) -> Unit) {
 
 /**
  * A backend page: its Lux panel as tool windows draw theirs, under ThinClientRemoteConfigurable's
- * JBLoadingPanel while the content loads. [onInput] sees each event sent to the page.
+ * JBLoadingPanel while the content loads. [onInput] sees each event sent to the page. [onUnusedKey]
+ * gets the keys the page had no use for, as `LuxEventSynchronizer.attachPanel` gives them to the
+ * dialog's own shortcuts: the page's open popup or edited cell takes Escape first.
  */
 @Composable
 private fun PageBody(
   page: OpenPage?,
   state: SessionState,
   session: ClientSession,
+  onUnusedKey: (LxKeyEvent) -> Unit,
   onInput: (LxEvent) -> Unit,
 ) {
   val surface = page?.surface
+  val currentOnUnusedKey by rememberUpdatedState(onUnusedKey)
+  LaunchedEffect(surface) { surface?.unusedKeys?.collect { currentOnUnusedKey(it) } }
   Box(Modifier.fillMaxSize()) {
     if (page != null && surface != null)
       LuxPaneView(

@@ -176,6 +176,10 @@ internal fun DialogTitleBar(title: String, height: Dp = DialogLook.titleHeight) 
   }
 }
 
+/** Enter in a dialog: its first, default action when that is enabled. */
+internal fun List<DialogAction>.runDefault() =
+  firstOrNull()?.takeIf { it.enabled }?.onClick?.invoke()
+
 /**
  * The dialog window both [DialogWrapper] and [MessageDialog] use: Escape and Android's Back cancel;
  * a click outside does nothing, as for IntelliJ's modal dialogs (`AlertDialog` too). Enter runs the
@@ -215,7 +219,7 @@ internal fun DialogWindow(
           if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
           when (event.key) {
             Key.Enter,
-            Key.NumPadEnter -> actions.firstOrNull()?.takeIf { it.enabled }?.onClick?.invoke()
+            Key.NumPadEnter -> actions.runDefault()
             Key.Escape -> onCancel()
             else -> return@onKeyEvent IdeScale.onKey(event)
           }

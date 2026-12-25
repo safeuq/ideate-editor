@@ -1213,8 +1213,8 @@ private val KEY_CODES: Map<Key, Int> =
     .toMap()
 
 // java.awt.event.KeyEvent / InputEvent values (the backend turns these into AWT events).
-private const val KEY_ENTER = 10
-private const val KEY_ESCAPE = 27
+internal const val KEY_ENTER = 10
+internal const val KEY_ESCAPE = 27
 private const val KEY_BACKSPACE = 8
 private const val KEY_DELETE = 127
 private const val UNDEFINED_CHAR = '￿'
