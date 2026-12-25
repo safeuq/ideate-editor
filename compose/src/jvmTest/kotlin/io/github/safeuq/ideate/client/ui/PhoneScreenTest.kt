@@ -46,6 +46,9 @@ import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.PopupHost
+import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -491,6 +494,51 @@ class PhoneScreenTest {
   @Test
   fun `the backend's focus request opens no keyboard for a finger`() {
     assertFalse(editorFocusedAfterDoubleClick(finger = true, byBackend = true))
+  }
+
+  private object DesktopPopups : PopupHost by WindowLayerPopupHost {
+    override val framesPopups = true
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/861
+   *
+   * Go to File by keys right after the start: with no press yet, the desktop's editor takes the
+   * focus. A phone's doesn't, as its keyboard would open.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun `before any press the backend's focus request is followed on a desktop only`() {
+    val session = session(listOf("Main.java"))
+    for (isDesktop in listOf(true, false)) {
+      var backendRequests by mutableStateOf(0)
+      showUi(
+        1200,
+        800,
+        {
+          CompositionLocalProvider(
+            LocalClientFonts provides testFonts,
+            LocalPopupHost provides if (isDesktop) DesktopPopups else WindowLayerPopupHost,
+          ) {
+            val state = session.state.collectAsState().value
+            ClientScreen(state.copy(editorFocusRequests = backendRequests), session)
+          }
+        },
+      ) {
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        backendRequests++
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        // The window's root starts at 0.
+        val focused =
+          onRoot().fetchSemanticsNode().all().any {
+            it.config.getOrNull(SemanticsProperties.Focused) == true && it.boundsInRoot.left > 0
+          }
+        assertEquals(isDesktop, focused, "desktop $isDesktop")
+      }
+    }
   }
 
   /**
