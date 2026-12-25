@@ -6,7 +6,7 @@ Status (2026-12-25): planned, not started.
 
 ## Decided by the user (2026-12-25)
 
-- Search Everywhere, completion, Quick Documentation and dialogs dock.
+- Search Everywhere, Find in Files, completion, Quick Documentation and dialogs dock.
 - While docked documentation is open, the whole line it belongs to is highlighted in the editor, because
   the popup's place no longer shows it. The colour is the scheme's background of
   `IDENTIFIER_UNDER_CARET_ATTRIBUTES` (Islands Dark `#373b39`, light `#edebfc`); a blue would look like a
@@ -18,6 +18,9 @@ Status (2026-12-25): planned, not started.
   keeps its order.
 - Docked Search Everywhere also turns its parts round, from top to bottom: results, search field, tabs,
   status bar. It is only as high as its results, with no empty room above them.
+- Find in Files and Replace in Files (`FindInFilesPopup`), docked, from top to bottom: title with the count
+  and the file mask, results (first match lowest), search field, scope, buttons. The preview, which shows
+  only without the keyboard, goes between the title and the results.
 - What was rejected is kept at the end of this file.
 
 ## Step 1: the shared part (one push, nothing changes for the user yet)
@@ -41,7 +44,7 @@ Status (2026-12-25): planned, not started.
 
 ## Step 3: one kind at a time, in this order
 
-1. Completion (`LookupPopup`) and Search Everywhere (`SearchEverywherePopup`).
+1. Completion (`LookupPopup`), Search Everywhere (`SearchEverywherePopup`), then Find in Files.
    Docked lists use `reverseLayout`, and are only as high as their rows, up to the limit in step 1.
    The first entry stays selected at the start. Up and Down follow what is seen: Up goes to the next, less
    close match. `SearchEverywherePopup` also places its parts in the other order.
@@ -77,9 +80,6 @@ Status (2026-12-25): planned, not started.
 ## Open, with the recommendation
 
 - Parameter info, tooltips and the loading spinner: stay at their place.
-- Find in Files and Replace in Files (`FindInFilesPopup`): dock. From top to bottom: title with the count
-  and the file mask, results (first match lowest), search field, scope, buttons. The preview, which shows
-  only without the keyboard, goes between the title and the results.
 - Values while debugging (`InlineValuePopup`, `FullValuePopup`): dock, with the line highlighted. The tip
   that shows only while the pointer rests on a name (`QuickValueTips`) stays, like the tooltips.
 - Panels that open from a button (`ConnectionWidget`, `ProcessesPopup`): don't dock, like the lists from
@@ -92,7 +92,7 @@ Status (2026-12-25): planned, not started.
 | Pattern | Popups | Docks |
 |---|---|---|
 | Search with results | Search Everywhere | yes |
-| | Find in Files, Replace in Files | open, recommended |
+| | Find in Files, Replace in Files | yes |
 | List at the caret | completion, usages, Alt+Enter's list | yes |
 | Text for a word | Quick Documentation, problems | yes, line highlighted |
 | Dialog | questions, breakpoints, Evaluate, the backend's dialogs | yes |
