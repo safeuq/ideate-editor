@@ -212,3 +212,20 @@ over the bar's lower edge.
   high that it reaches them.
 - Tests: `PhoneScreenTest.nothingOfTheBarsShowsOverALowDockedList` has both heights, without and
   with the keyboard; `DockedPopupTest.onlyABarThePopupCutsIsBlank` has a bar high over the popup.
+
+## Addendum (2026-12-25, 12:40 IST): Search Everywhere (step 3.1) built
+
+On the branch only, until the user has accepted pictures from a real phone.
+
+- `LayerPopup` has `docks` as well. On a phone it goes through the same code as `AppPopup`; on the
+  desktop, where popups are windows of their own, nothing docks, also in a narrow window.
+- Docked, the popup has the same parts laid out from the bottom up (`BottomUp` in
+  `SearchEverywherePopup.kt`): tabs, line, search field, line, results. The search field therefore
+  keeps its place whatever the number of results. The Actions tab's line about the selected action
+  stays lowest.
+- The results use `reverseLayout` and are only as high as their rows, up to the main toolbar or
+  IntelliJ's 600 dp. "Nothing found." is over the search field.
+- Up and Down follow what is seen. This happens in the popup; `SearchEverywhere.key` doesn't know
+  how the list shows.
+- Turning the phone keeps the search and its focus.
+- Test: `SearchEverywhereDockedTest`.

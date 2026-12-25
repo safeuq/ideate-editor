@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -93,6 +95,7 @@ import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LayerPopup
 import io.github.safeuq.ideate.client.ui.component.Link
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.SpinningProgress
@@ -115,6 +118,9 @@ import kotlin.math.roundToInt
  * it. 700 wide (`search.everywhere.new.minimum.width`), narrower when the window is; placed as
  * `SeFrontendService.calcPopupPositionAndShow` places it: centred, its middle at a quarter of the
  * window's height, and kept clear of [top] (the main toolbar).
+ *
+ * Docked ([LocalDock], deviation D100) it has the same parts the other way round: the results with
+ * the closest one lowest, the search field, the tabs.
  */
 @Composable
 internal fun SearchEverywherePopup(
@@ -165,185 +171,199 @@ internal fun SearchEverywherePopup(
   LayerPopup(
     position = remember(top, density) { SearchPosition(with(density) { top.roundToPx() }) },
     onDismissRequest = search::close,
+    docks = true,
   ) {
+    val isDocked = LocalDock.current != null
     Column(
-      Modifier.widthIn(max = Looks.width)
-        .fillMaxWidth()
-        .padding(horizontal = Looks.windowMargin)
+      (if (isDocked) Modifier.fillMaxWidth()
+        else
+          Modifier.widthIn(max = Looks.width)
+            .fillMaxWidth()
+            .padding(horizontal = Looks.windowMargin))
         .popupContainer(Looks.radius),
     ) {
-      SearchHeaderRow(
-        Modifier.fillMaxWidth()
-          .padding(start = Looks.headerStart, end = Looks.headerEnd, top = Looks.headerTop)
-          // The header is as high as its tabs (TabbedPane.tabHeight).
-          .height(TABBED_PANE_TAB_HEIGHT),
-        tabCount = SearchTab.entries.size,
-        selected = popup.tab.ordinal,
-        tab = { index ->
-          // SePopupHeaderPane's tabbedPaneHeader().
-          val tab = SearchTab.entries[index]
-          TabbedPaneHeaderTab(
-            tab.title,
-            isSelected = tab == popup.tab,
-            // The search field keeps the focus, as SePopupContentPane's does.
-            onSelect = {
-              search.tab(tab)
-              focus.requestFocus()
-            },
-          )
-        },
+      // Docked, the same parts from the bottom up, so the search field doesn't move with the
+      // results.
+      Column(
+        if (isDocked) Modifier.weight(1f, fill = false) else Modifier,
+        if (isDocked) BottomUp else Arrangement.Top,
       ) {
-        // SeActionsTab's filter: the
-        // "Include disabled actions" check box at the
-        // header's end,
-        // ticked
-        // by itself when nothing enabled matched (SeActionsFilter.isAutoTogglePossible).
-        // SeTextFilterEditor.getHeaderActions: the scope chooser and the type filter.
-        if (popup.tab == SearchTab.TEXT) {
-          TextHeaderFilters(popup, onType = search::textOptions) {
-            search.textOptions(it)
-            focus.requestFocus()
-          }
-        }
-        // SeTargetsFilterEditor.getHeaderActions: the scope chooser and the type filter.
-        popup.targets[popup.tab]?.let { target ->
-          TargetHeaderFilters(popup, target) {
-            search.targetFilter(popup.tab, it)
-            focus.requestFocus()
-          }
-        }
-        // SeAllFilterEditor's CheckBoxSearchEverywhereToggleAction.
-        if (popup.tab.isAllTab) {
-          CheckboxRow(
-            IdeateBundle.message("search.everywhere.include.non.project.items"),
-            popup.everywhere,
-          ) {
-            search.everywhere(it)
-            focus.requestFocus()
-          }
-          // SeAllFilterEditor.getFilterTypesAction: the providers, by name.
-          FilterFunnel(
-            popup.providers.map { (id, name) -> FilterChoice(id, name) },
-            popup.disabledProviders,
-            search::disabledProviders,
-          )
-        }
-        if (popup.tab == SearchTab.ACTIONS) {
-          CheckboxRow(
-            IdeateBundle.message("search.everywhere.include.disabled.actions"),
-            popup.includeDisabled,
-          ) {
-            search.includeDisabled(it)
-            focus.requestFocus()
-          }
-        }
-      }
-      Separator()
-      SearchTextField(
-        popup.query,
-        search::query,
-        Modifier.focusRequester(focus)
-          .onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            // SePopupContentPane: SearchEverywhere.NextTab and PrevTab, Tab and Shift+Tab in the
-            // keymaps.
-            val keyActions = keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty()
-            val tabAction = keyActions.firstOrNull {
-              it == "SearchEverywhere.NextTab" || it == "SearchEverywhere.PrevTab"
-            }
-            if (
-              ASSIGN_SHORTCUT_KEY_ACTION in keyActions &&
-                search.assignShortcut(popup.rows.getOrNull(popup.selected))
+        SearchHeaderRow(
+          Modifier.fillMaxWidth()
+            .padding(start = Looks.headerStart, end = Looks.headerEnd, top = Looks.headerTop)
+            // The header is as high as its tabs (TabbedPane.tabHeight).
+            .height(TABBED_PANE_TAB_HEIGHT),
+          tabCount = SearchTab.entries.size,
+          selected = popup.tab.ordinal,
+          tab = { index ->
+            // SePopupHeaderPane's tabbedPaneHeader().
+            val tab = SearchTab.entries[index]
+            TabbedPaneHeaderTab(
+              tab.title,
+              isSelected = tab == popup.tab,
+              // The search field keeps the focus, as SePopupContentPane's does.
+              onSelect = {
+                search.tab(tab)
+                focus.requestFocus()
+              },
             )
-              return@onPreviewKeyEvent true
-            // SePopupContentPane.registerMnemonicShortcut: the Text toggles' mnemonics, Alt+C,
-            // Alt+W and Alt+X (KeymapUtil.getShortcutsForMnemonicCode, see isTextToggleMnemonic).
-            if (
-              popup.tab == SearchTab.TEXT &&
-                isTextToggleMnemonic(
-                  alt = event.isAltPressed,
-                  ctrl = event.isCtrlPressed,
-                  shift = event.isShiftPressed,
-                  meta = event.isMetaPressed,
-                )
+          },
+        ) {
+          // SeActionsTab's filter: the
+          // "Include disabled actions" check box at the
+          // header's end,
+          // ticked
+          // by itself when nothing enabled matched (SeActionsFilter.isAutoTogglePossible).
+          // SeTextFilterEditor.getHeaderActions: the scope chooser and the type filter.
+          if (popup.tab == SearchTab.TEXT) {
+            TextHeaderFilters(popup, onType = search::textOptions) {
+              search.textOptions(it)
+              focus.requestFocus()
+            }
+          }
+          // SeTargetsFilterEditor.getHeaderActions: the scope chooser and the type filter.
+          popup.targets[popup.tab]?.let { target ->
+            TargetHeaderFilters(popup, target) {
+              search.targetFilter(popup.tab, it)
+              focus.requestFocus()
+            }
+          }
+          // SeAllFilterEditor's CheckBoxSearchEverywhereToggleAction.
+          if (popup.tab.isAllTab) {
+            CheckboxRow(
+              IdeateBundle.message("search.everywhere.include.non.project.items"),
+              popup.everywhere,
             ) {
-              textToggleFor(event.key, popup.textOptions)?.let {
-                search.textOptions(it)
+              search.everywhere(it)
+              focus.requestFocus()
+            }
+            // SeAllFilterEditor.getFilterTypesAction: the providers, by name.
+            FilterFunnel(
+              popup.providers.map { (id, name) -> FilterChoice(id, name) },
+              popup.disabledProviders,
+              search::disabledProviders,
+            )
+          }
+          if (popup.tab == SearchTab.ACTIONS) {
+            CheckboxRow(
+              IdeateBundle.message("search.everywhere.include.disabled.actions"),
+              popup.includeDisabled,
+            ) {
+              search.includeDisabled(it)
+              focus.requestFocus()
+            }
+          }
+        }
+        Separator()
+        SearchTextField(
+          popup.query,
+          search::query,
+          Modifier.focusRequester(focus)
+            .onPreviewKeyEvent { event ->
+              if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+              // SePopupContentPane: SearchEverywhere.NextTab and PrevTab, Tab and Shift+Tab in the
+              // keymaps.
+              val keyActions = keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty()
+              val tabAction = keyActions.firstOrNull {
+                it == "SearchEverywhere.NextTab" || it == "SearchEverywhere.PrevTab"
+              }
+              if (
+                ASSIGN_SHORTCUT_KEY_ACTION in keyActions &&
+                  search.assignShortcut(popup.rows.getOrNull(popup.selected))
+              )
+                return@onPreviewKeyEvent true
+              // SePopupContentPane.registerMnemonicShortcut: the Text toggles' mnemonics, Alt+C,
+              // Alt+W and Alt+X (KeymapUtil.getShortcutsForMnemonicCode, see isTextToggleMnemonic).
+              if (
+                popup.tab == SearchTab.TEXT &&
+                  isTextToggleMnemonic(
+                    alt = event.isAltPressed,
+                    ctrl = event.isCtrlPressed,
+                    shift = event.isShiftPressed,
+                    meta = event.isMetaPressed,
+                  )
+              ) {
+                textToggleFor(event.key, popup.textOptions)?.let {
+                  search.textOptions(it)
+                  return@onPreviewKeyEvent true
+                }
+              }
+              if (tabAction != null) {
+                if (tabAction == "SearchEverywhere.PrevTab") search.selectPreviousTab(popup)
+                else search.selectNextTab(popup)
                 return@onPreviewKeyEvent true
               }
+              val key =
+                when (event.key) {
+                  // The arrows go the way the rows are seen.
+                  Key.DirectionUp -> if (isDocked) LookupKey.DOWN else LookupKey.UP
+                  Key.DirectionDown -> if (isDocked) LookupKey.UP else LookupKey.DOWN
+                  Key.Enter,
+                  Key.NumPadEnter -> LookupKey.ACCEPT
+                  Key.Escape -> LookupKey.CANCEL
+                  else -> return@onPreviewKeyEvent false
+                }
+              // registerSelectItemAction: Enter with each modifier, which the backend looks at.
+              if (key == LookupKey.ACCEPT)
+                popup.rows.getOrNull(popup.selected)?.let { choose(it, modifiersOf(event)) }
+              else search.key(key, popup)
+              true
             }
-            if (tabAction != null) {
-              if (tabAction == "SearchEverywhere.PrevTab") search.selectPreviousTab(popup)
-              else search.selectNextTab(popup)
-              return@onPreviewKeyEvent true
-            }
-            val key =
-              when (event.key) {
-                Key.DirectionUp -> LookupKey.UP
-                Key.DirectionDown -> LookupKey.DOWN
-                Key.Enter,
-                Key.NumPadEnter -> LookupKey.ACCEPT
-                Key.Escape -> LookupKey.CANCEL
-                else -> return@onPreviewKeyEvent false
-              }
-            // registerSelectItemAction: Enter with each modifier, which the backend looks at.
-            if (key == LookupKey.ACCEPT)
-              popup.rows.getOrNull(popup.selected)?.let { choose(it, modifiersOf(event)) }
-            else search.key(key, popup)
-            true
-          }
-          .padding(horizontal = Looks.fieldPadding, vertical = Looks.fieldVerticalPadding),
-        placeholder = "",
-        undecorated = true,
-        // SePopupContentPane.addHistoryExtensionToTextField: the search-with-history icon, a 6 gap;
-        // a click lists the tab's earlier searches.
-        history = history,
-        iconGap = 6.dp,
-        // The soft keyboard's action key, as Enter: opens the selected row (the first one
-        // unless the arrows moved it).
-        onSubmit = { popup.rows.getOrNull(popup.selected)?.let { choose(it) } },
-        trailing =
-          if (popup.tab != SearchTab.TEXT) null
-          else {
-            { TextToggles(popup.textOptions, search::textOptions) }
-          },
-      )
-      if (popup.rows.isNotEmpty() || (popup.query.isNotBlank() && !popup.searching)) Separator()
-      if (popup.rows.isEmpty() && popup.query.isNotBlank() && !popup.searching) {
-        // SeEmptyResultInfo's text when nothing matched in the tab.
-        BasicText(
-          if (popup.unavailable)
-            IdeateBundle.message("search.everywhere.unavailable", popup.tab.title.lowercase())
-          else IdeateBundle.message("search.everywhere.nothing.found"),
-          style = fonts.uiWrappedText(color = Islands.textSecondary),
-          modifier = Modifier.padding(horizontal = Looks.rowInset * 2, vertical = 12.dp),
+            .padding(horizontal = Looks.fieldPadding, vertical = Looks.fieldVerticalPadding),
+          placeholder = "",
+          undecorated = true,
+          // SePopupContentPane.addHistoryExtensionToTextField: the search-with-history icon, a 6
+          // gap;
+          // a click lists the tab's earlier searches.
+          history = history,
+          iconGap = 6.dp,
+          // The soft keyboard's action key, as Enter: opens the selected row (the first one
+          // unless the arrows moved it).
+          onSubmit = { popup.rows.getOrNull(popup.selected)?.let { choose(it) } },
+          trailing =
+            if (popup.tab != SearchTab.TEXT) null
+            else {
+              { TextToggles(popup.textOptions, search::textOptions) }
+            },
         )
-      }
-      LazyColumn(
-        state = listState,
-        modifier =
-          Modifier.fillMaxWidth()
-            .heightIn(max = minOf(Looks.maxListHeight, maxHeight))
-            .padding(vertical = if (popup.rows.isEmpty()) 0.dp else Looks.listVerticalPadding),
-      ) {
-        // No keys: as a JList it keeps its place, not the row there, when a closer match comes.
-        items(popup.rows.size) { position ->
-          ResultRow(popup.rows[position], position == popup.selected, popup.query.trim()) {
-            choose(popup.rows[position])
-          }
+        if (popup.rows.isNotEmpty() || (popup.query.isNotBlank() && !popup.searching)) Separator()
+        if (popup.rows.isEmpty() && popup.query.isNotBlank() && !popup.searching) {
+          // SeEmptyResultInfo's text when nothing matched in the tab.
+          BasicText(
+            if (popup.unavailable)
+              IdeateBundle.message("search.everywhere.unavailable", popup.tab.title.lowercase())
+            else IdeateBundle.message("search.everywhere.nothing.found"),
+            style = fonts.uiWrappedText(color = Islands.textSecondary),
+            modifier = Modifier.padding(horizontal = Looks.rowInset * 2, vertical = 12.dp),
+          )
         }
-        if (popup.moreRow)
-          item {
-            // SeDefaultListItemRenderer: `icon(AnimatedIcon.Default.INSTANCE)` and no text.
-            Row(
-              Modifier.fillMaxWidth()
-                .height(Looks.rowHeight)
-                .padding(horizontal = Looks.rowInset * 2),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              SpinningProgress(16.dp)
+        LazyColumn(
+          state = listState,
+          reverseLayout = isDocked,
+          modifier =
+            (if (isDocked) Modifier.weight(1f, fill = false).heightIn(max = Looks.maxListHeight)
+              else Modifier.heightIn(max = minOf(Looks.maxListHeight, maxHeight)))
+              .fillMaxWidth()
+              .padding(vertical = if (popup.rows.isEmpty()) 0.dp else Looks.listVerticalPadding),
+        ) {
+          items(popup.rows.size, key = { popup.rows[it].uuid }) { position ->
+            ResultRow(popup.rows[position], position == popup.selected, popup.query.trim()) {
+              choose(popup.rows[position])
             }
           }
+          if (popup.moreRow)
+            item(key = "more") {
+              // SeDefaultListItemRenderer: `icon(AnimatedIcon.Default.INSTANCE)` and no text.
+              Row(
+                Modifier.fillMaxWidth()
+                  .height(Looks.rowHeight)
+                  .padding(horizontal = Looks.rowInset * 2),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                SpinningProgress(16.dp)
+              }
+            }
+        }
       }
       if (popup.tab == SearchTab.ACTIONS)
         ActionFooter(
@@ -375,6 +395,17 @@ private fun ActionFooter(description: String?, onAssignShortcut: (() -> Unit)?) 
       )
     }
   }
+
+/** The first child lowest, the next ones over it. */
+private object BottomUp : Arrangement.Vertical {
+  override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+    var top = totalSize
+    sizes.forEachIndexed { index, size ->
+      top -= size
+      outPositions[index] = top
+    }
+  }
+}
 
 /** `AssignShortcutAction` has Show Context Actions' shortcut, ⌥↩. */
 private const val ASSIGN_SHORTCUT_KEY_ACTION = "ShowIntentionActions"

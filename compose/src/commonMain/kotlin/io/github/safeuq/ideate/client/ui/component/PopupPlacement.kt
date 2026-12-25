@@ -290,16 +290,25 @@ fun AppPopup(
   content: @Composable () -> Unit,
 ) = LocalPopupHost.current.Show(position, onDismissRequest, focusable, frame, docks, content)
 
-/** A focusable popup drawn inside the window on every platform, with [AppPopup]s of its own. */
+/**
+ * A focusable popup drawn inside the window on every platform, with [AppPopup]s of its own. One
+ * that [docks] does so where an [AppPopup] would, so not on the desktop.
+ */
 @Composable
 fun LayerPopup(
   position: PopupPositionProvider,
   onDismissRequest: () -> Unit,
+  docks: Boolean = false,
   content: @Composable () -> Unit,
-) =
-  Popup(position, onDismissRequest, PopupProperties(focusable = true)) {
-    ZoomedLayer { LocalPopupHost.current.Content(content) }
-  }
+) {
+  val host = LocalPopupHost.current
+  if (docks && host === WindowLayerPopupHost)
+    host.Show(position, onDismissRequest, focusable = true, frame = null, docks = true, content)
+  else
+    Popup(position, onDismissRequest, PopupProperties(focusable = true)) {
+      ZoomedLayer { host.Content(content) }
+    }
+}
 
 /**
  * [x], [y] moved so a popup of [size] stays inside this area (its top left wins if it can't fit).
