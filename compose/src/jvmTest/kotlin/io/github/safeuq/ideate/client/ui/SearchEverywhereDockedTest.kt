@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -247,6 +249,29 @@ class SearchEverywhereDockedTest {
         assertTrue(tabs.top - whole.top in 0.dp..20.dp, "tabs $tabs highest in $whole")
         assertTrue(tabs.bottom <= field.top && field.bottom <= first.top)
         assertEquals(ROW, boundsOfText("row1").top - first.top)
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A closer match can come after the first ones. Until the user moves, it is the selected row, so
+   * it must be in view too; the list stayed at the row that was first before.
+   */
+  @Test
+  fun aCloserMatchThatComesLaterIsInView() {
+    for (window in listOf(PHONE, WIDE)) {
+      size = window
+      popup = results(40)
+      search(window) {
+        waitForIdle()
+        val first = boundsOfText("row0")
+        val late = TargetRow("late", null, "late", emptyList(), null, null, null, emptyMap(), emptyMap())
+        popup = popup?.let { it.copy(rows = listOf(late) + it.rows) }
+        waitForIdle()
+        assertEquals(first.top, boundsOfText("late").top, "$window")
+        onNodeWithText("row0").assertIsDisplayed()
       }
     }
   }
