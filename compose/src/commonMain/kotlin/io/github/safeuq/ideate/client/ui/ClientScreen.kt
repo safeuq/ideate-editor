@@ -2453,6 +2453,7 @@ private fun EditorWindowView(
             session::paste,
             session::pasteSimple,
             session::insert,
+            session::correct,
             session::copied,
             session::editorMenu,
             session::runEditorAction,

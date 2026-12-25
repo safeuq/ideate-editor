@@ -512,6 +512,27 @@ keyboard starts anew 0.2 s later, as for a composed word (issue 783); when the t
 Unified diff), after a second. With that the same keys give a space and delete nothing, also after a tap elsewhere. A
 space within those 0.2 s still corrects at the wrong place.
 
+**Addendum (2026-12-25 05:48 IST, issue 823): a correction deletes only the keyboard's own word.** Those 0.2 s are normal for
+a fast typist. Measured on the tablet with the state before this fix, in `abcde dfghjk mnopq`: `fgh` typed before the
+`d`, the Right arrow, a space 0.05 s or 0.1 s later. The file's `d` was deleted (`abcde fggh fghjk mnopq`), and one Undo
+didn't bring it back: the first removed only `ggh` and the space, the second gave the deleted letters back.
+
+`KeyboardText` now hands a correction to the editor with the word it is for (`EditorTextTarget.correct`), and
+`EditSession.correct` looks for that word before the caret when it is the correction's turn in the queue of edits, so
+after every caret move before it. Checking earlier isn't enough: the text on the screen is a frame or more behind.
+
+| Before every caret | What happens |
+|---|---|
+| the word | corrected, as before |
+| something else, or a selection | nothing is deleted; of the new text only what follows the word is typed: the space |
+
+- Gboard hands letters typed fast over as one text (`commitText("fgh")`), so such a text counts as the word too.
+- A shell and a backend dialog don't know their text; there a correction is written as it comes.
+- A Backspace after a correction comes as a plain key and deletes one character; Gboard doesn't take the correction back.
+
+Seen with Gboard on the tablet: the space 0.02 to 0.3 s after the arrow (11 gaps), and 0.07 s after a tap in the next
+line. No letter of the file was deleted; where the word was still before the caret it was corrected.
+
 ## 14. Android: words from the keyboard are no paste (2026-12-25 03:49 IST, issue 808)
 
 Until now everything longer than one character went through the backend's paste ("Pasting from the Android soft keyboard"). A swiped word or a picked suggestion comes that way too, so it was written into `ClipboardModel.content` first and replaced what the user had copied there; the backend could also reformat it or add imports.

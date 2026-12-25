@@ -2463,9 +2463,12 @@ class ClientSession(
   // by the backend.
 
   fun type(character: Char) = onRd {
-    val session = selectedEditSession() ?: return@onRd
+    selectedEditSession()?.let { typeIn(it, character) }
+  }
+
+  private fun typeIn(session: EditSession, character: Char) {
     // Refused there with the hint; no completion for a character that isn't in the text.
-    if (!session.isWritable()) return@onRd session.type(character)
+    if (!session.isWritable()) return session.type(character)
     val editedFile =
       if (focusedEmbedded == null) mutableState.value.selectedEditor
       else sideOf(focusedEmbedded)?.let { pathOf(it.first) }
@@ -2474,7 +2477,7 @@ class ClientSession(
     // list.
     if (!session.insertMode) {
       completion?.cancel()
-      return@onRd session.type(character)
+      return session.type(character)
     }
     // While the completion popup is open, identifier letters narrow it down.
     if (completion?.typed(session, character) != true) {
@@ -2492,7 +2495,7 @@ class ClientSession(
         completion?.cancel()
         session.enter()
       }
-      EditorKey.BACKSPACE -> if (completion?.backspace(session) != true) session.backspace()
+      EditorKey.BACKSPACE -> backspaceIn(session)
       EditorKey.DELETE -> {
         completion?.cancel()
         session.delete()
@@ -2632,6 +2635,19 @@ class ClientSession(
       }
     }
     selectedEditSession()?.paste(normalized, actionId)
+  }
+
+  private fun backspaceIn(session: EditSession) {
+    if (completion?.backspace(session) != true) session.backspace()
+  }
+
+  /**
+   * A correction of the soft keyboard ([EditSession.correct]), as one step after the caret moves
+   * before it.
+   */
+  fun correct(typed: String, deleted: Int, text: String) = onRd {
+    val session = selectedEditSession() ?: return@onRd
+    session.correct(typed, deleted, text, { typeIn(session, it) }, { backspaceIn(session) })
   }
 
   /** Text the soft keyboard hands over in one piece ([EditSession.insert]); no paste. */

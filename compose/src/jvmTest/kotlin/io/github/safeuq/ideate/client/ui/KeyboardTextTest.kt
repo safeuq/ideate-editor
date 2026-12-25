@@ -158,6 +158,40 @@ class KeyboardTextTest {
     assertEquals("fgh⌫ ", recorder.edits.toString())
   }
 
+  /**
+   * The editor gets the word with the correction, to look for it where the caret is by then.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/823
+   */
+  @Test
+  fun `a correction names the word it is for`() {
+    val corrections = mutableListOf<String>()
+    val editor =
+      object : EditorTextTarget by recorder {
+        override fun correct(typed: String, deleted: Int, text: String) {
+          corrections += "$typed-$deleted+$text"
+        }
+      }
+    val keyboard = KeyboardText { editor }
+    "fgh".forEach { keyboard.commit("$it") }
+    keyboard.deleteBefore(3)
+    keyboard.commit("ggh ")
+    keyboard.setComposing("help")
+    keyboard.setComposing("hello")
+    assertEquals(listOf("fgh-3+", "-0+ggh ", "help-1+lo"), corrections)
+    keyboard.finishComposing()
+    corrections.clear()
+    // Letters typed fast come as one text.
+    keyboard.commit("fgh")
+    keyboard.deleteBefore(3)
+    keyboard.commit("ggh ")
+    assertEquals(listOf("fgh-3+", "-0+ggh "), corrections)
+    corrections.clear()
+    keyboard.deleteBefore(1)
+    keyboard.commit("word")
+    assertEquals(emptyList(), corrections, "a Backspace for the text, and a swiped word")
+  }
+
   @Test
   fun `new composing text that doesn't continue the word before the caret is typed`() {
     recorder.before = "sy "

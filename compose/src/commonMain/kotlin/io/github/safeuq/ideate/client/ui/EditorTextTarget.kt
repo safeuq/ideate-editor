@@ -21,6 +21,16 @@ interface EditorTextTarget {
   /** A word or other text of one line that the keyboard hands over at once; not a paste. */
   fun insert(text: String) = paste(text)
 
+  /**
+   * The keyboard corrects the word [typed], which it wrote itself: [deleted] characters go, [text]
+   * comes. An editor does it only where that word still is ([EditSession.correct]); a shell or a
+   * dialog doesn't know its text. [typed] is empty in the second of two calls for one correction.
+   */
+  fun correct(typed: String, deleted: Int, text: String) {
+    repeat(deleted) { backspace() }
+    if (text.length == 1) type(text[0]) else if (text.isNotEmpty()) insert(text)
+  }
+
   /** The system clipboard through the backend's paste: the keyboard's Paste button. */
   fun pasteClipboard()
 
@@ -67,10 +77,15 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
   private var composing = ""
 
   /**
-   * The letters of the last word that came one by one. Gboard may still correct them at the next
-   * space: "fgh" by three deletions and "ggh ", wherever the caret is then.
+   * The letters of the last word, also when fast ones came as one text. Gboard may still correct
+   * them at the next space: "fgh" by three deletions and "ggh ", wherever the caret is then.
    */
   private var typedWord = ""
+
+  /**
+   * The keyboard's last call deleted letters of [typedWord]: a longer text now is their new form.
+   */
+  private var isCorrecting = false
 
   /**
    * The text before the caret isn't the word the keyboard works on any more: the caret moved, or
@@ -90,19 +105,24 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
       composing = ""
       return
     }
-    typedWord = if (text.singleOrNull()?.isLetterOrDigit() == true) typedWord + text else ""
-    add(text)
+    typedWord = if (text.all(Char::isLetterOrDigit)) typedWord + text else ""
+    val corrects = isCorrecting && text.length > 1 && text.none { it == '\n' || it == '\r' }
+    isCorrecting = false
+    if (corrects) target().correct("", 0, text) else add(text)
   }
 
   /** The keyboard deletes [count] characters before the caret. */
   fun deleteBefore(count: Int) {
+    isCorrecting = typedWord.isNotEmpty()
+    if (isCorrecting) target().correct(typedWord, count, "")
+    else repeat(count) { target().backspace() }
     typedWord = typedWord.dropLast(count)
-    repeat(count) { target().backspace() }
   }
 
   fun setComposing(text: String) {
     if (composing.isEmpty()) composing = resumedWord(text)
     typedWord = ""
+    isCorrecting = false
     replaceComposing(text)
     composing = text
   }
@@ -113,8 +133,11 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
 
   private fun replaceComposing(replacement: String) {
     val kept = composing.commonPrefixWith(replacement).length
-    repeat(composing.length - kept) { target().backspace() }
-    add(replacement.substring(kept))
+    val added = replacement.substring(kept)
+    val isClip = '\n' in added || '\r' in added
+    if (kept < composing.length)
+      target().correct(composing, composing.length - kept, if (isClip) "" else added)
+    if (kept == composing.length || isClip) add(added)
   }
 
   private fun add(text: String) =

@@ -404,6 +404,8 @@ class EditorActions(
   val pasteSimple: (String) -> Unit = {},
   /** Put this text of one line at the carets as it is; the backend's clipboard stays. */
   val insert: (String) -> Unit = {},
+  /** The soft keyboard corrects a word it typed ([EditSession.correct]). */
+  val correct: (typed: String, deleted: Int, text: String) -> Unit = { _, _, _ -> },
   /** Text Ideate just copied, for the backend's clipboard. */
   val copied: (String) -> Unit = {},
   /** Ask the backend for the editor's context menu (the caret is already at the click). */
@@ -1839,6 +1841,10 @@ fun EditorView(
         if (!latest.file.editable) return
         if (text.all { it.isLetterOrDigit() || it == '_' || it == ' ' }) text.forEach(actions.type)
         else actions.insert(text)
+      }
+
+      override fun correct(typed: String, deleted: Int, text: String) {
+        if (latest.file.editable) actions.correct(typed, deleted, text)
       }
 
       override fun pasteClipboard() {

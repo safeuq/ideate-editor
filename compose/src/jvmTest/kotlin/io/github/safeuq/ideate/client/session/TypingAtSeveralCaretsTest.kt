@@ -522,6 +522,35 @@ class TypingAtSeveralCaretsTest {
     assertEquals(999 * 3 + 1, session.primary.offset)
   }
 
+  /**
+   * Gboard corrects "fgh" at the space, by its own copy of the text: three deletions, then "ggh ".
+   * The caret left the word just before, so they took the file's own letters.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/823
+   */
+  @Test
+  fun aCorrectionDeletesOnlyTheKeyboardsOwnWord() {
+    fun corrected(move: EditSession.() -> Unit): String {
+      val editor = OwnTextEditor("a = fgh dfghjk", {})
+      editor.act { moveCaret(7) }
+      editor.act(move)
+      editor.act { correct("fgh", 3, "") }
+      editor.act { correct("", 0, "ggh ") }
+      return editor.session.text
+    }
+    assertEquals("a = ggh  dfghjk", corrected {})
+    assertEquals("a = fgh  dfghjk", corrected { moveCaret(8) }, "only the space is typed")
+    assertEquals("a = f gh dfghjk", corrected { moveCaret(5) })
+    assertEquals(" a = fgh dfghjk", corrected { moveCaret(0) })
+    assertEquals("a =   dfghjk", corrected { moveCaret(7, 4) }, "a selection is typed over")
+    open("fgh = fgh dfg", caret(1, 3), caret(2, 13))
+    session.correct("fgh", 2, "xy")
+    assertEquals("fgh = fgh dfg", session.text, "one caret isn't behind the word")
+    session.moveCaret(9)
+    session.correct("fgh", 1, "k")
+    assertEquals("fgh = fgk dfg", session.text, "an older refusal is over")
+  }
+
   private companion object {
     val CURSORS =
       """

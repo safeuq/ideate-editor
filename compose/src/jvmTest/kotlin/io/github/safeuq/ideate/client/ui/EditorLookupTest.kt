@@ -22,7 +22,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.EditSession
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
@@ -159,21 +161,26 @@ class EditorLookupTest {
         caret = editor.session.caret,
       )
     var shownFile by mutableStateOf(shown())
+    fun EditSession.letter(character: Char) {
+      edits += "$character"
+      type(character)
+    }
+    fun EditSession.back() {
+      edits += "${EditorKey.BACKSPACE}"
+      backspace()
+    }
     val typing =
       EditorActions(
-        type = {
-          edits += "$it"
-          editor.act { type(it) }
-        },
-        key = {
-          edits += "$it"
-          editor.act { backspace() }
-        },
+        type = { editor.act { letter(it) } },
+        key = { editor.act { back() } },
         moveCaret = { _, _ -> },
         undo = {},
         redo = {},
         paste = { edits += "paste" },
         insert = { edits += "insert" },
+        correct = { typed, deleted, text ->
+          editor.act { correct(typed, deleted, text, { letter(it) }, { back() }) }
+        },
       )
     lateinit var target: EditorTextTarget
     showUi(

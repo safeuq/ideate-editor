@@ -1478,6 +1478,7 @@ private fun PanelLocalView(
             paste = session::paste,
             pasteSimple = session::pasteSimple,
             insert = session::insert,
+            correct = session::correct,
             copied = session::copied,
             deleteToWord = session::deleteToWord,
           ),

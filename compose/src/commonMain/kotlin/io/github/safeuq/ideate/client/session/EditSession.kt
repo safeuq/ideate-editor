@@ -908,6 +908,33 @@ class EditSession(
       }
     }
 
+  /** The last [correct] found another text before a caret: its word isn't deleted. */
+  private var correctionRefused = false
+
+  /**
+   * A soft keyboard corrects a word it typed: [deleted] characters go, [text] comes. It may do both
+   * in two calls; the second one has no [typed]. The keyboard doesn't know where the caret is now,
+   * so without [typed] before every caret nothing is deleted, and of [text] only what follows the
+   * word is typed: the space that made the keyboard correct it.
+   */
+  fun correct(
+    typed: String,
+    deleted: Int,
+    text: String,
+    type: (Char) -> Unit = ::type,
+    backspace: () -> Unit = ::backspace,
+  ) {
+    if (typed.isNotEmpty())
+      correctionRefused =
+        !carets.all {
+          !it.hasSelection && it.past == 0 && this.text.substring(0, it.offset).endsWith(typed)
+        }
+    if (!correctionRefused) repeat(deleted) { backspace() }
+    val written = if (correctionRefused) text.takeLastWhile { !it.isLetterOrDigit() } else text
+    if (written.all { it.isLetterOrDigit() || it == '_' || it == ' ' }) written.forEach(type)
+    else insert(written)
+  }
+
   /**
    * Cut at several carets, after the copy (`CutAction.Handler`): what [copiedRanges] gives goes,
    * and nothing at a caret without a selection when another has one. Sent as [replace] is.

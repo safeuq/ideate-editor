@@ -538,6 +538,7 @@ internal fun DiffSideEditor(
       paste = typing.paste,
       pasteSimple = typing.pasteSimple,
       insert = typing.insert,
+      correct = typing.correct,
       copied = typing.copied,
       runAction = typing.runAction,
       deleteToWord = typing.deleteToWord,
@@ -589,6 +590,7 @@ internal fun typingActions(session: ClientSession) =
     session::paste,
     session::pasteSimple,
     session::insert,
+    session::correct,
     session::copied,
     runAction = session::runEditorAction,
     deleteToWord = { actionId, toStart, camelWords ->
