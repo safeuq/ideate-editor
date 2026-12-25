@@ -132,6 +132,37 @@ class ActionMenusTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/856
+   *
+   * Find Usages stayed grey in context menus after the Find window that shows its result worked.
+   */
+  @Test
+  fun findUsagesIsOn() {
+    val tree =
+      MenuTree("ProjectViewPopup", ActionTimestampSetModel(emptyList()), { null }, {}) { _, _ -> }
+    val findUsages =
+      ActionModel(
+        PresentationModel(0xa83, "Find Usages", null, null, emptyList(), false),
+        emptyList(),
+        OwnerAccessRequirementsModel(),
+        ActionBehaviourSpecificationModel.BackendOnly,
+        false,
+        false,
+        false,
+        "FindUsages",
+      )
+    tree.add(
+      AsyncActionGroupExpandResponse(
+        emptyList(),
+        listOf(GroupIdAndChildrenModel("Menu", listOf(findUsages))),
+        emptyList(),
+      ),
+    )
+    val item = tree.entries("Menu", inUnshownGroup = false).filterIsInstance<MenuItem>().single()
+    assertEquals(true, item.enabled)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/153
    *
    * A toggle that is on is checked.
