@@ -43,7 +43,10 @@ fun DefaultButton(
   onClick: () -> Unit,
 ) = Button(text, onClick, modifier, enabled, default = true)
 
-/** IntelliJ's ordinary button: outlined, transparent (Jewel's `OutlinedButton`). */
+/**
+ * IntelliJ's ordinary button: outlined, filled with `Button.startBackground` (`DarculaButtonUI`),
+ * which is white in the light themes and transparent in Islands Dark.
+ */
 @Composable
 fun OutlinedButton(
   text: String,
@@ -67,7 +70,14 @@ private fun Button(
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
   val shape = RoundedCornerShape(ButtonLook.radius)
-  val background = if (enabled && default) Islands.controlBrandBackground else Color.Transparent
+  val background =
+    when {
+      !enabled -> Color.Transparent
+      default -> Islands.controlBrandBackground
+      // shortcut: the small button keeps no fill, until IntelliJ's is measured.
+      small -> Color.Transparent
+      else -> Islands.color("Button.startBackground")
+    }
   val border =
     when {
       !enabled -> ButtonLook.disabledBorder

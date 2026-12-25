@@ -465,3 +465,30 @@ Title-bar rows for the four dialogs' tables above, Mac, in pt (strip + line):
 | Item | Client | Ideate before | Ideate after | Same or difference |
 |---|---|---|---|---|
 | Lux backend dialog title bar (Mac, strip + line) | 29 | 33 | 29 | same |
+
+## Addendum (2026-12-25 10:29 IST): the background of a dialog (issue 864)
+
+Dialogs were filled with `ToolWindow.background`. In Islands Dark that is the panels' colour, but in
+Islands Light it is white, and IntelliJ's dialogs are not. The values, from the theme files; the dialog
+and its tree were also measured on JetBrains Client in Islands Light (`#F7F8F9`):
+
+| What | Key | Islands Light | Islands Dark |
+|---|---|---|---|
+| Dialog, title bar, button row | `Panel.background` | `#F7F8F9` | `#191A1C` |
+| Tree, list, table in a dialog | `Tree.background`, `List.background`, `Table.background` | `#F7F8F9` | `#191A1C` |
+| Text field, combo box | `TextField.background`, `ComboBox.background` | `#FFFFFF` | `#191A1C`, `#26282C` |
+| Ordinary button | `Button.startBackground` | `#FFFFFF` | transparent |
+| Question (`AlertDialog` in `AlertMessagesManager.kt`) | `AlertDialog.background`, else `Panel.background` | not set, so `#F7F8F9` | `#26282C` |
+| Popup, Find in Files and Replace in Files | `Popup.background` | `#FFFFFF` | `#26282C` |
+| Line beside the tree in Settings (`OnePixelSplitter`) | `Borders.color` | `#E9EAEE` | `#26282C` |
+
+- `dialogFrame` now takes `Islands.dialogBackground`, `MessageDialog` takes `Islands.alertBackground`,
+  and the popups the backend sends (`LuxDialogView`) keep the colour they had.
+- Ordinary buttons are filled, as `DarculaButtonUI` does. A small button stays transparent; IntelliJ
+  fills it with `ComboBoxButton.background`, or the panel's colour if that is not set.
+- The line in Settings was `Island.borderColor`: white in light, and not visible in dark. In dark it
+  is now a faint line, as in IntelliJ.
+- Seen in the running app in Islands Light: Evaluate, Breakpoints, a question, Settings with Ideate's
+  Keymap page and the backend's System Settings page (both the same colour), and Replace in Files. In
+  Islands Dark, Evaluate and the question were compared with pictures from before.
+- Not seen: the new line in Settings, the other themes, and Android.

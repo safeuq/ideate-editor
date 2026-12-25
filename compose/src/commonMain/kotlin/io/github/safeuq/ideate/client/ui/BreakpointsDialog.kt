@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -244,7 +245,7 @@ internal fun BreakpointsDialog(
         proportion,
         { proportion = it },
         gap = 7.dp,
-        gapColor = Islands.islandBackground,
+        gapColor = Color.Unspecified,
         first = {
           Column(Modifier.fillMaxSize()) {
             Row(Modifier.height(24.dp).padding(horizontal = 2.dp), Arrangement.spacedBy(4.dp)) {

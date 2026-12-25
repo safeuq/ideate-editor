@@ -620,7 +620,7 @@ internal fun SettingsPanes(
       modifier = modifier,
       // OnePixelSplitter (SettingsEditor.java line 383).
       gap = 1.dp,
-      gapColor = Islands.panelLineColor,
+      gapColor = Islands.borders,
       firstLeast = treeLeast,
       first = { treeState.SaveableStateProvider("tree") { tree() } },
       second = movablePage,

@@ -284,7 +284,7 @@ internal fun DialogButtons(
 
 /** The dialog's own frame: background, rounded corners, also cut from the content, and outline. */
 internal fun Modifier.dialogFrame(
-  background: Color = Islands.islandBackground,
+  background: Color = Islands.dialogBackground,
   outline: Color = DialogLook.outline,
 ) = clip(DialogLook.shape).background(background).border(1.dp, outline, DialogLook.shape)
 

@@ -76,8 +76,8 @@ fun MessageDialog(
   DialogWindow(actions, onCancel, focusFrame = focused == null && details == null) {
     Row(
       Modifier.width(width)
-        // AlertDialog.background = popup-bg; its PopupBorder in popup-border.
-        .dialogFrame(Islands.popupBackground, Islands.popupBorder)
+        // Its PopupBorder in popup-border.
+        .dialogFrame(Islands.alertBackground, Islands.popupBorder)
         .padding(20.dp), // createContentPaneBorder: 20 all round
       horizontalArrangement = Arrangement.spacedBy(12.dp), // the icon panel's hgap
     ) {

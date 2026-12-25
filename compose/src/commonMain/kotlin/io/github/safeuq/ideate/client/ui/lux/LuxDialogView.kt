@@ -278,7 +278,7 @@ private fun LuxPopupInWindow(popup: LuxDialog, session: ClientSession) {
       Modifier.offset {
           IntOffset((popup.x * density).roundToInt(), (popup.y * density).roundToInt())
         }
-        .dialogFrame(),
+        .dialogFrame(Islands.islandBackground),
     ) {
       LuxSurface(popup, session, 1f, ::send, softKeyboard = false)
     }
@@ -316,7 +316,9 @@ private fun LuxOwnerlessPopup(popup: LuxDialog, session: ClientSession) {
     onDismissRequest = if (popup.focusableWindowState) ({ closeWindow(::send) }) else null,
     focusable = popup.focusableWindowState,
   ) {
-    Box(Modifier.dialogFrame()) { LuxSurface(popup, session, 1f, ::send, softKeyboard = false) }
+    Box(Modifier.dialogFrame(Islands.islandBackground)) {
+      LuxSurface(popup, session, 1f, ::send, softKeyboard = false)
+    }
   }
 }
 
@@ -361,7 +363,10 @@ private fun LuxDialogWindow(
         !dialog.popup && clipped((screenShortSide.value - 16f) / factor, dialog.width, least),
       )
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
-      Column(Modifier.width((min(dialog.width * fit, room) * factor).dp).dialogFrame()) {
+      val background = if (dialog.popup) Islands.islandBackground else Islands.dialogBackground
+      Column(
+        Modifier.width((min(dialog.width * fit, room) * factor).dp).dialogFrame(background),
+      ) {
         if (!dialog.popup && !dialog.undecorated) DialogTitleBar(dialog.title)
         // A finger pans the dialog only while that is wider or taller than its room, e.g. over the
         // soft keyboard: else its drag is the backend's, as a mouse's always is.
@@ -430,7 +435,9 @@ private fun LuxPopup(popup: LuxDialog, owner: LuxDialog, fit: Float, session: Cl
     properties = PopupProperties(focusable = popup.focusableWindowState),
   ) {
     ZoomedLayer {
-      Box(Modifier.dialogFrame()) { LuxSurface(popup, session, fit, ::send, softKeyboard = false) }
+      Box(Modifier.dialogFrame(Islands.islandBackground)) {
+        LuxSurface(popup, session, fit, ::send, softKeyboard = false)
+      }
     }
   }
 }

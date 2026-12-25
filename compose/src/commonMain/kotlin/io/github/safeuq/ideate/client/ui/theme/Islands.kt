@@ -353,6 +353,14 @@ object Islands {
   val islandBackground
     get() = color("ToolWindow.background") // layer-0-bg: tool windows and editor
 
+  /** The background of a dialog, and of the trees and lists in it (`UIUtil.getPanelBackground`). */
+  val dialogBackground
+    get() = color("Panel.background")
+
+  /** `AlertDialog.background`, which Islands Light doesn't set (`AlertMessagesManager`). */
+  val alertBackground
+    get() = color("AlertDialog.background") { dialogBackground }
+
   /** Whether the current theme draws islands ([UiTheme.isIslands]). */
   val isIslands
     get() = LafManager.currentTheme.isIslands
