@@ -12,6 +12,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +25,7 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.EvaluateDialogState
+import io.github.safeuq.ideate.client.session.EvaluationMode
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.ValueTree
@@ -51,7 +53,7 @@ class EvaluateDialogTest {
   private val actions =
     EditorActions(
       type = {},
-      key = { if (it == EditorKey.ENTER) done += "evaluate" },
+      key = { if (it == EditorKey.ENTER) done += "enter" },
       moveCaret = { _, _ -> },
       undo = {},
       redo = {},
@@ -59,6 +61,7 @@ class EvaluateDialogTest {
     )
 
   private val windowFocus = WindowFocus()
+  private val replaced = mutableListOf<String>()
 
   private fun show(width: Int = 1000, height: Int = 700, test: ComposeUiTest.() -> Unit) =
     showUi(
@@ -83,12 +86,19 @@ class EvaluateDialogTest {
             )
           EvaluateDialog(
             dialog,
-            expressionField(dialog.editor, state, actions, { emptyList() }, { _, _ -> }),
+            expressionField(
+              dialog.editor,
+              state,
+              actions,
+              { listOf("newest", "older") },
+              { _, text -> replaced += text },
+            ),
             scheme,
             { emptyFlow() },
             evaluate = { done += "evaluate" },
             addToWatches = { done += "watch" },
             close = { done += "close" },
+            switchMode = { done += "switch" },
           )
         }
       },
@@ -125,8 +135,8 @@ class EvaluateDialogTest {
   }
 
   /**
-   * Enter evaluates, ⇧⌘⏎ only adds a watch, Escape closes. A plain Enter counts once, though the
-   * dialog's default button is Evaluate too.
+   * Enter goes to the field alone, which evaluates, and not to the default button too; ⇧⌘⏎ only
+   * adds a watch, Escape closes.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/755
    */
@@ -137,15 +147,15 @@ class EvaluateDialogTest {
       waitForIdle()
       val field = onNodeWithTag("evaluateDialogField")
       field.performKeyInput { pressKey(Key.Enter) }
-      assertEquals(listOf("evaluate"), done)
+      assertEquals(listOf("enter"), done)
       field.performKeyInput {
         withKeyDown(if (IS_MAC) Key.MetaLeft else Key.CtrlLeft) {
           withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) }
         }
       }
-      assertEquals(listOf("evaluate", "watch"), done)
+      assertEquals(listOf("enter", "watch"), done)
       field.performKeyInput { pressKey(Key.Escape) }
-      assertEquals(listOf("evaluate", "watch", "close"), done)
+      assertEquals(listOf("enter", "watch", "close"), done)
     }
   }
 
@@ -184,6 +194,75 @@ class EvaluateDialogTest {
       val tree = onNodeWithTag("evaluateDialogResult").fetchSemanticsNode().size
       assert(tree.height > 500) { "the result is ${tree.height} high" }
       assert(tree.width > 380) { "the result is ${tree.width} wide" }
+    }
+  }
+
+  /**
+   * In a code fragment Enter is for the text, Ctrl+Enter evaluates, Alt+Down and Alt+Up go through
+   * the history, and Alt+M is the way back to an expression.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun theKeysOfACodeFragment() {
+    dialog = dialog.copy(editor = "first", mode = EvaluationMode.CODE_FRAGMENT)
+    show {
+      waitForIdle()
+      onNodeWithText("Code fragment:").assertExists()
+      assertEquals("first", focused.last())
+      val field = onNodeWithTag("evaluateDialogField")
+      field.performKeyInput { pressKey(Key.Enter) }
+      assertEquals(listOf("enter"), done)
+      done.clear()
+      field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+      assertEquals(listOf("evaluate"), done)
+      field.performKeyInput {
+        withKeyDown(Key.AltLeft) {
+          pressKey(Key.DirectionDown)
+          pressKey(Key.DirectionDown)
+          pressKey(Key.DirectionDown)
+          pressKey(Key.DirectionUp)
+        }
+      }
+      assertEquals(listOf("newest", "older", "newest"), replaced)
+      field.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.M) } }
+      assertEquals(listOf("evaluate", "switch"), done)
+    }
+  }
+
+  /**
+   * The expand icon of an expression opens it as a code fragment, not in a popup.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun theExpandIconSwitchesTheMode() {
+    dialog = dialog.copy(editor = "first")
+    show {
+      waitForIdle()
+      onNodeWithContentDescription("Expand").performClick()
+      assertEquals(listOf("switch"), done)
+      onNodeWithTag("expandedField").assertDoesNotExist()
+    }
+  }
+
+  /**
+   * Changing the mode while a value's children are on their way doesn't ask for them again: they
+   * were in the tree twice.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun changingTheModeLoadsTheResultOnce() {
+    var loads = 0
+    val tree = ValueTree(DebugVariables(JsonNull).evaluatingInDialog()) { _, _ -> loads++ }
+    dialog = dialog.copy(editor = "first", result = tree)
+    show {
+      waitForIdle()
+      dialog = dialog.copy(mode = EvaluationMode.CODE_FRAGMENT)
+      waitForIdle()
+      onNodeWithText("Code fragment:").assertExists()
+      assertEquals(1, loads)
     }
   }
 }

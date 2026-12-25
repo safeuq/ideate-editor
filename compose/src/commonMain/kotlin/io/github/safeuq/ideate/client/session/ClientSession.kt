@@ -1319,27 +1319,40 @@ class ClientSession(
           get() = mutableState.value.evaluateDialog
           set(value) = mutableState.update { it.copy(evaluateDialog = value) }
 
+        override var keptMode: EvaluationMode
+          get() = savedEditors?.evaluationMode() ?: EvaluationMode.EXPRESSION
+          set(value) {
+            savedEditors?.saveEvaluationMode(value)
+          }
+
         override fun expression(editor: String) = fieldExpression(editor)
 
         override fun openEditor(
           id: String,
           position: DebugPosition?,
           expression: JsonObject,
+          mode: EvaluationMode,
           onShown: (editor: String) -> Unit,
-        ) = openDebugField("the Evaluate dialog", id, position, expression, onShown)
+        ) = openDebugField("the Evaluate dialog", id, position, expression, mode, onShown)
 
         override fun closeEditor(editor: String) = closeExpressionEditor(editor)
 
         // Queued: the editor gets its edit session right after it shows.
         override fun selectAll(editor: String) = onRd { selectAllOnceShown(editor) }
 
+        override fun caret(editor: String) = mutableState.value.embeddedEditors[editor]?.caret ?: 0
+
+        override fun moveCaret(editor: String, offset: Int) = onRd {
+          selectOnceShown(editor) { text -> minOf(offset, text.length).let { it to it } }
+        }
+
         override fun clearSelection(editor: String) {
           embeddedSession(editor)?.let { it.moveCaret(it.caret, it.caret) }
         }
 
-        override fun addToHistory(expression: JsonObject) =
+        override fun addToHistory(expression: JsonObject, mode: EvaluationMode) =
           saveRecentExpression(
-            EVALUATE_HISTORY,
+            mode.historyId,
             expression.getValue("expression").jsonPrimitive.content,
             expression,
           )
@@ -1378,6 +1391,16 @@ class ClientSession(
   fun addDialogToWatches() = onRd { evaluateDialog.addToWatches() }
 
   fun closeEvaluateDialog() = onRd { evaluateDialog.close() }
+
+  fun switchEvaluationMode() = onRd { evaluateDialog.switchMode() }
+
+  fun recentEvaluations(mode: EvaluationMode) = recentExpressions(mode.historyId)
+
+  /** The field's part of the Evaluate dialog with a code fragment. */
+  fun evaluateDialogProportion(): Float? = savedEditors?.evaluateDialogProportion()
+
+  fun saveEvaluateDialogProportion(proportion: Float) =
+    savedEditors?.saveEvaluateDialogProportion(proportion)
 
   private val mutableQuickEvaluations =
     MutableSharedFlow<Pair<String, Int>>(extraBufferCapacity = 1)
@@ -1446,6 +1469,7 @@ class ClientSession(
     id: String,
     position: DebugPosition?,
     expression: JsonObject,
+    mode: EvaluationMode = EvaluationMode.EXPRESSION,
     onShown: (key: String) -> Unit,
   ) {
     val sessions = debugSessions ?: return
@@ -1458,7 +1482,7 @@ class ClientSession(
       { fileId?.let { documentPaths[it.backendId] } },
       onShown,
     ) { onReply ->
-      sessions.createDocument(id, frontendDocumentId, expression, position, onReply)
+      sessions.createDocument(id, frontendDocumentId, expression, position, mode, onReply)
     }
   }
 
@@ -1488,13 +1512,16 @@ class ClientSession(
     }
   }
 
-  /** Selects the whole text of the new editor [key]; the text comes a little after the editor. */
-  private fun selectAllOnceShown(key: String) {
+  /** Selects the whole text of the new editor [key]. */
+  private fun selectAllOnceShown(key: String) = selectOnceShown(key) { it.length to 0 }
+
+  /** Puts the caret and the selection's other end; the text comes a little after the editor. */
+  private fun selectOnceShown(key: String, place: (text: String) -> Pair<Int, Int>) {
     val documentId =
       embeddedKeys.entries.firstOrNull { it.value == key }?.key
         ?: return log("No edit session to select the text of $key")
     val path = pathOf(documentId)
-    caretsToRestore[path] = { text -> text.length to 0 }
+    caretsToRestore[path] = place
     editSessions[documentId]?.let { restoreCaret(path, it) }
   }
 
@@ -11741,7 +11768,7 @@ internal fun onIdentifier(text: String, offset: Int): Int {
   return if (!isIdentifier(offset) && isIdentifier(offset - 1)) offset - 1 else offset
 }
 
-private const val EVALUATE_HISTORY = "evaluateExpression"
+private val EVALUATE_HISTORY = EvaluationMode.EXPRESSION.historyId
 
 /** The history of the field in a watch's row (`WatchInplaceEditor`). */
 private const val WATCH_HISTORY = "watch"

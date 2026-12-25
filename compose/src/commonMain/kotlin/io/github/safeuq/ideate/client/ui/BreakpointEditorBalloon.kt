@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -317,10 +318,13 @@ internal fun ExpressionComboBox(
   width: Dp = COMBO_WIDTH,
   /** The expand icon and Shift+Enter; a tree's row editor has none. */
   expands: Boolean = true,
+  /** What the expand icon and its key do instead of the popup. */
+  onExpand: (() -> Unit)? = null,
   /** Told before the list of recent expressions takes the focus, and once it is back. */
   onRecentShown: (Boolean) -> Unit = {},
 ) {
   var expanded by remember { mutableStateOf(false) }
+  val expand = onExpand ?: { expanded = true }
   var recent by remember { mutableStateOf<PopupList?>(null) }
   // The field takes the keys back from a popup that closed.
   val popupShown = expanded || recent != null
@@ -340,7 +344,7 @@ internal fun ExpressionComboBox(
       .onPreviewKeyEvent { event ->
         val expandKey =
           expands && event.key == Key.Enter && event.isShiftPressed && !editor.lookupShown
-        if (expandKey && event.type == KeyEventType.KeyDown) expanded = true
+        if (expandKey && event.type == KeyEventType.KeyDown) expand()
         expandKey
       },
   ) {
@@ -358,7 +362,7 @@ internal fun ExpressionComboBox(
           )
       }
       if (expands) {
-        ExpandIcon("expand", IdeateBundle.message("expression.expand")) { expanded = true }
+        ExpandIcon("expand", IdeateBundle.message("expression.expand"), expand)
         Spacer(Modifier.width(6.dp))
       }
       Box(Modifier.width(1.dp).fillMaxHeight().background(Islands.controlBorder))
@@ -457,7 +461,7 @@ private fun ExpandedExpression(
 ) {
   val focus = remember { FocusRequester() }
   LaunchedEffect(Unit) { focus.requestFocus() }
-  var historyIndex by remember { mutableStateOf(-1) }
+  val historyKey = rememberHistoryKey(editor)
   val background = Islands.color("TextField.background")
   Column(
     Modifier.width(width).popupContainer(8.dp).padding(1.dp).onPreviewKeyEvent { event ->
@@ -472,17 +476,7 @@ private fun ExpandedExpression(
               onDone()
             }
           }
-          event.isAltPressed &&
-            (event.key == Key.DirectionDown || event.key == Key.DirectionUp) -> {
-            {
-              val next = historyIndex + if (event.key == Key.DirectionDown) 1 else -1
-              editor.recentExpressions().getOrNull(next)?.let {
-                historyIndex = next
-                editor.replaceText(it)
-              }
-            }
-          }
-          else -> null
+          else -> historyKey(event)
         }
       if (event.type == KeyEventType.KeyDown) action?.invoke()
       action != null
@@ -498,19 +492,51 @@ private fun ExpandedExpression(
         ExpandIcon("collapse", IdeateBundle.message("expression.collapse"), collapse)
       }
     }
-    PopupAdText(
-      IdeateBundle.message(
-        "expression.history.ad",
-        if (IS_MAC) "⌥↓" else "Alt+Down",
-        if (IS_MAC) "⌥↑" else "Alt+Up",
-      ),
-    )
+    PopupAdText(historyKeysHint())
+  }
+}
+
+/** `XDebuggerEditorBase.getAdText`. */
+@Composable
+internal fun historyKeysHint() =
+  IdeateBundle.message(
+    "expression.history.ad",
+    if (IS_MAC) "⌥↓" else "Alt+Down",
+    if (IS_MAC) "⌥↑" else "Alt+Up",
+  )
+
+/**
+ * `XDebuggerEditorBase.goBackward` and `goForward`: what Alt+Down (the older expression) and Alt+Up
+ * (the newer one) do in [editor]; null for any other key. Other [keys] start at the newest again.
+ */
+@Composable
+internal fun rememberHistoryKey(
+  editor: BreakpointFieldEditor?,
+  vararg keys: Any?,
+): (KeyEvent) -> (() -> Unit)? {
+  var index by remember(*keys) { mutableStateOf(-1) }
+  return { event ->
+    val step =
+      when (event.key) {
+        Key.DirectionDown -> 1
+        Key.DirectionUp -> -1
+        else -> 0
+      }
+    if (step == 0 || !event.isAltPressed || editor == null) null
+    else {
+      {
+        editor.recentExpressions().getOrNull(index + step)?.let {
+          index += step
+          editor.replaceText(it)
+        }
+      }
+    }
   }
 }
 
 /** `AllIcons.General.ExpandComponent` or its collapse twin: 16 with 3 on either side. */
 @Composable
-private fun ExpandIcon(icon: String, tooltip: String, onClick: () -> Unit) {
+internal fun ExpandIcon(icon: String, tooltip: String, onClick: () -> Unit) {
   HelpTooltip(tooltip, TooltipAlignment.BOTTOM, shortcut = if (IS_MAC) "⇧⏎" else "Shift+Enter") {
     LocalIcons.current.painter("expui/inline/$icon.svg")?.let {
       Image(

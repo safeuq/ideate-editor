@@ -1297,6 +1297,7 @@ internal class DebugSessions(
     frontendDocumentId: String,
     expression: JsonObject,
     position: DebugPosition?,
+    mode: EvaluationMode = EvaluationMode.EXPRESSION,
     onReply: (JsonWithFlows?) -> Unit,
   ) {
     val session = handles.value[id] ?: return onReply(null)
@@ -1309,7 +1310,7 @@ internal class DebugSessions(
             session.sessionId,
             expression,
             position?.let(::sourcePositionJson) ?: JsonNull,
-            JsonPrimitive("EXPRESSION"),
+            JsonPrimitive(mode.name),
           ) as JsonWithFlows?
         } catch (failure: Exception) {
           ensureActive()

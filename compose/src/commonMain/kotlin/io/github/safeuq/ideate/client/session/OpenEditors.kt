@@ -152,6 +152,20 @@ class OpenEditors(
       override fun saveDebugFramesProportion(proportion: Float) =
         uiChoices.choose(DEBUG_FRAMES_PROPORTION, proportion.toString())
 
+      override fun evaluationMode() =
+        uiChoices.choices()[EVALUATION_MODE]?.let { kept ->
+          EvaluationMode.entries.firstOrNull { it.name == kept }
+        }
+
+      override fun saveEvaluationMode(mode: EvaluationMode) =
+        uiChoices.choose(EVALUATION_MODE, mode.name)
+
+      override fun evaluateDialogProportion() =
+        uiChoices.choices()[EVALUATE_PROPORTION]?.toFloatOrNull()
+
+      override fun saveEvaluateDialogProportion(proportion: Float) =
+        uiChoices.choose(EVALUATE_PROPORTION, proportion.toString())
+
       override fun previewDefaults(): PreviewDefaults {
         val chosen = uiChoices.choices()
         val none = TabPreview()
@@ -332,6 +346,16 @@ class OpenEditors(
 
     fun saveDebugFramesProportion(proportion: Float) {}
 
+    /** The Evaluate dialog's mode, kept here and not in IntelliJ's settings; null: never chosen. */
+    fun evaluationMode(): EvaluationMode? = null
+
+    fun saveEvaluationMode(mode: EvaluationMode) {}
+
+    /** The Evaluate dialog's divider; null until it is moved. */
+    fun evaluateDialogProportion(): Float? = null
+
+    fun saveEvaluateDialogProportion(proportion: Float) {}
+
     /** What a file with a preview starts with. */
     fun previewDefaults(): PreviewDefaults = PreviewDefaults()
 
@@ -422,4 +446,7 @@ class OpenEditors(
 
 /** The layout of a narrow window, which IntelliJ doesn't have. */
 private const val NARROW = ".narrow"
+/** `XDebuggerGeneralSettings`' tag, and `XDebuggerEvaluationDialog`'s splitter key. */
+private const val EVALUATION_MODE = "evaluation-dialog-mode"
+private const val EVALUATE_PROPORTION = "#xdebugger.evaluate.splitter"
 private const val PREVIEW_PROPORTION = "TextEditorWithPreview.SplitterProportionKey"

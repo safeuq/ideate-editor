@@ -986,3 +986,29 @@ Measured in JetBrains Client 263.7307 (dark theme, macOS, 25 Dec, about 08:16 IS
   clicked or activated tells the session. The fields of the Breakpoints window had the same fault.
 - **Left out:** the Help button (Ideate's dialogs have none), Alt+R for the tree, and the selected variable of the Debug
   window as the expression.
+
+## Addendum (2026-12-25 09:21 IST): code fragments in the Evaluate dialog
+
+Measured in JetBrains Client 263.7307, in a dialog of 500 × 350:
+
+| Part | IntelliJ | Ideate |
+|---|---|---|
+| Label "Code fragment:" | 17 high | the same |
+| Editor | 476 × 92 with a border of 1, collapse icon at its top right | the same |
+| Hint "Use ⌥↓ and ⌥↑ to navigate through the history" | 11 pt, at the right, 14 high | the same |
+| Splitter | 0.5, divider 7, saved as `#xdebugger.evaluate.splitter` | the same; a pane keeps 60 dp at least, so in a small dialog the ends are nearer than IntelliJ's 20 % |
+
+- `XDebuggerEvaluationDialog.switchToMode`: the expand and collapse icons, Shift+Enter in the
+  fragment and Alt+M change the mode. Text, caret and result stay. The mode the user chose last is
+  kept, in Ideate's own settings. A selection with a line break opens as a code fragment whatever the
+  kept mode is, and doesn't change it.
+- Enter is a new line in a fragment, Ctrl+Enter evaluates. In IntelliJ Ctrl+Enter comes from the
+  dialog's default button; that is read in the sources, not tried.
+- Fragments have a history of their own (`evaluateCodeFragment`). ⌥↓ goes to the older one, ⌥↑ back.
+- An empty expression is sent as IntelliJ does; the Java debugger answers "undefined".
+- The size of the dialog is kept, `DialogWrapper.getDimensionServiceKey` is `#xdebugger.evaluate`.
+- The result was loaded by the part that shows it. Each mode has its own, so a change of the mode
+  while the children were on their way listed them twice. The dialog loads it now.
+- The result has no background of its own: in IntelliJ dialog and tree are both `#F7F8F9` in Islands
+  Light, but Ideate's dialogs are white there, and a grey tree stood out.
+- The Debug window's own field shows line breaks when it is expanded; they stayed folded.

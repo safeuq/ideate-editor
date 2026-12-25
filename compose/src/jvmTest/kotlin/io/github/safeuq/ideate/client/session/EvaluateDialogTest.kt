@@ -17,7 +17,13 @@ class EvaluateDialogTest {
   private val opening = mutableListOf<() -> Unit>()
   private val places = mutableListOf<DebugPosition?>()
   private val history = mutableListOf<String>()
+  private val fragments = mutableListOf<String>()
+  /** The modes the fields were asked for with. */
+  private val modes = mutableListOf<EvaluationMode>()
+  private val carets = mutableMapOf<String, Int>()
+  private var kept = EvaluationMode.EXPRESSION
   private val evaluated = mutableListOf<String>()
+  private val evaluatedModes = mutableListOf<String>()
   private val watched = mutableListOf<String>()
   private val selected = mutableListOf<String>()
   private var dropped = 0
@@ -31,6 +37,7 @@ class EvaluateDialogTest {
     EvaluateDialog(
       object : EvaluateDialog.Parts {
         override var shown: EvaluateDialogState? by ::state
+        override var keptMode: EvaluationMode by ::kept
 
         override fun expression(editor: String) = texts[editor]?.let { expressionJson(it) }
 
@@ -38,9 +45,12 @@ class EvaluateDialogTest {
           id: String,
           position: DebugPosition?,
           expression: JsonObject,
+          mode: EvaluationMode,
           onShown: (editor: String) -> Unit,
         ) {
           places += position
+          modes += mode
+          assertEquals(mode.name, expression.getValue("mode").jsonPrimitive.content)
           val editor = "field${++fields}"
           opening += {
             texts[editor] = expression.text
@@ -56,16 +66,23 @@ class EvaluateDialogTest {
           selected += editor
         }
 
+        override fun caret(editor: String) = carets[editor] ?: 0
+
+        override fun moveCaret(editor: String, offset: Int) {
+          carets[editor] = offset
+        }
+
         override fun clearSelection(editor: String) {
           selected -= editor
         }
 
-        override fun addToHistory(expression: JsonObject) {
-          history += expression.text
+        override fun addToHistory(expression: JsonObject, mode: EvaluationMode) {
+          (if (mode == EvaluationMode.EXPRESSION) history else fragments) += expression.text
         }
 
         override fun evaluate(id: String, expression: JsonObject): ValueTree {
           evaluated += expression.text
+          evaluatedModes += expression.getValue("mode").jsonPrimitive.content
           return ValueTree(DebugVariables(JsonNull).evaluatingInDialog()) { _, _ -> }
         }
 
@@ -224,5 +241,57 @@ class EvaluateDialogTest {
     fieldsCome()
     assertEquals(emptyMap(), texts)
     assertNull(state)
+  }
+
+  /**
+   * The other mode keeps the text, the caret and the result, and the next dialog opens in it. A
+   * code fragment goes out as one, has a history of its own and is no watch.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun aCodeFragmentIsEvaluatedAsOne() {
+    open("names")
+    dialog.evaluate()
+    val result = assertNotNull(state?.result)
+    carets[assertNotNull(state?.editor)] = 3
+    dialog.switchMode()
+    fieldsCome()
+    val editor = assertNotNull(state?.editor)
+    assertEquals(EvaluationMode.CODE_FRAGMENT, state?.mode)
+    assertEquals("names", texts[editor])
+    assertEquals(3, carets[editor])
+    assertSame(result, state?.result)
+    assertEquals(emptyList(), fragments)
+
+    type("int two = 2;\ntwo * 2")
+    dialog.evaluate()
+    dialog.addToWatches()
+    assertEquals(listOf("EXPRESSION", "CODE_FRAGMENT"), evaluatedModes)
+    assertEquals(listOf("names"), history)
+    assertEquals(listOf("int two = 2;\ntwo * 2"), fragments)
+    assertEquals(emptyList(), watched)
+
+    dialog.close()
+    open("total")
+    assertEquals(EvaluationMode.CODE_FRAGMENT, state?.mode)
+    assertEquals(emptyList(), selected)
+  }
+
+  /**
+   * Several selected lines open as a code fragment, which isn't the user's choice: the next
+   * expression changes the open dialog back.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun severalLinesAreACodeFragment() {
+    open("int two = 2;\ntwo")
+    assertEquals(EvaluationMode.CODE_FRAGMENT, state?.mode)
+    assertEquals(EvaluationMode.EXPRESSION, kept)
+    open("names")
+    assertEquals(EvaluationMode.EXPRESSION, state?.mode)
+    assertEquals(listOf("int two = 2;\ntwo"), fragments)
+    assertEquals(EvaluationMode.entries.reversed(), modes)
   }
 }

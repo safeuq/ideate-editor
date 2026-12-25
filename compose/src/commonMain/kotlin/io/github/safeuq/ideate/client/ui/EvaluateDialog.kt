@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -27,24 +28,39 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.EvaluateDialogState
+import io.github.safeuq.ideate.client.session.EvaluationMode
 import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.FullValue
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.DialogStyle
@@ -73,14 +89,22 @@ internal fun EvaluateDialog(
       toFront = dialog.asked,
       keys,
     )
+  val isFragment = dialog.mode == EvaluationMode.CODE_FRAGMENT
   val editorActions =
-    remember(session) { expressionActions(session, onEnter = session::evaluateInDialog) }
+    remember(session, isFragment) {
+      expressionActions(session) {
+        if (isFragment) session.key(EditorKey.ENTER) else session.evaluateInDialog()
+      }
+    }
+  var proportion by remember {
+    mutableStateOf(session.evaluateDialogProportion() ?: FIELD_PROPORTION)
+  }
   val editor =
     expressionField(
       dialog.editor,
       state,
       editorActions,
-      session::recentEvaluations,
+      { session.recentEvaluations(dialog.mode) },
       session::replaceExpression,
       fieldName = "evaluateDialog",
     )
@@ -93,6 +117,12 @@ internal fun EvaluateDialog(
     addToWatches = session::addDialogToWatches,
     close = session::closeEvaluateDialog,
     window,
+    switchMode = session::switchEvaluationMode,
+    proportion,
+    onProportion = {
+      proportion = it
+      session.saveEvaluateDialogProportion(it)
+    },
   )
 }
 
@@ -112,7 +142,14 @@ internal fun EvaluateDialog(
   addToWatches: () -> Unit,
   close: () -> Unit,
   window: DialogFrame? = null,
+  switchMode: () -> Unit = {},
+  /** The field's part of the dialog, for a code fragment. */
+  proportion: Float = FIELD_PROPORTION,
+  onProportion: (Float) -> Unit = {},
 ) {
+  // Only the children of what is open: the expression itself isn't evaluated by being shown. Not
+  // in the result, which each mode has its own of: a second load would add the children again.
+  dialog.result?.let { tree -> LaunchedEffect(tree) { tree.load() } }
   val focus = remember { FocusRequester() }
   val isFramed = window != null && LocalPopupHost.current.framesPopups
   val screen =
@@ -136,46 +173,138 @@ internal fun EvaluateDialog(
     style = DialogStyle.NO_STYLE,
     ownWindow = window,
   ) {
-    Column(
+    val content =
       Modifier.fillMaxSize()
         .padding(start = 12.dp, top = 8.dp, end = 12.dp)
-        .addWatchKey(addToWatches),
-    ) {
-      val fonts = LocalClientFonts.current
-      Label(IdeateBundle.message("debug.evaluate.dialog.expression"))
-      BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp).height(34.dp).padding(3.dp)) {
-        var focused by remember { mutableStateOf(false) }
-        // Made anew for each document: only an editor that gets the focus tells the session so.
-        if (editor != null)
-          key(editor.key) {
-            ExpressionComboBox(
-              editor,
-              focused,
-              focus,
-              Modifier.testTag("evaluateDialogField").focusRequester(focus).onFocusChanged {
-                focused = it.hasFocus
-              },
-              onDone = evaluate,
-              width = maxWidth,
-            )
-          }
-        // Back to the field, also from the button (`requestFocusInEditor`), and with a new
-        // document.
-        LaunchedEffect(editor?.key, dialog.result, dialog.asked) {
-          if (editor != null) focus.requestFocus()
+        .addWatchKey(addToWatches)
+        .onPreviewKeyEvent { event ->
+          val switches = event.key == Key.M && event.isAltPressed
+          if (switches && event.type == KeyEventType.KeyDown) switchMode()
+          switches
         }
+    if (dialog.mode == EvaluationMode.EXPRESSION)
+      Column(content) {
+        Label(IdeateBundle.message("debug.evaluate.dialog.expression"))
+        BoxWithConstraints(
+          Modifier.fillMaxWidth().padding(top = 5.dp).height(34.dp).padding(3.dp),
+        ) {
+          var focused by remember { mutableStateOf(false) }
+          // Made anew for each document: only an editor that gets the focus tells the session so.
+          if (editor != null)
+            key(editor.key) {
+              ExpressionComboBox(
+                editor,
+                focused,
+                focus,
+                Modifier.testTag("evaluateDialogField").focusRequester(focus).onFocusChanged {
+                  focused = it.hasFocus
+                },
+                onDone = evaluate,
+                width = maxWidth,
+                onExpand = switchMode,
+              )
+            }
+          FieldFocus(dialog, editor, focus)
+        }
+        Hint(IdeateBundle.message("debug.evaluate.dialog.add.watch", ADD_WATCH_KEY), 22.dp, 2.dp)
+        Label(IdeateBundle.message("debug.evaluate.dialog.result"))
+        Result(dialog.result, scheme, fullText)
       }
-      BasicText(
-        IdeateBundle.message("debug.evaluate.dialog.add.watch", ADD_WATCH_KEY),
-        Modifier.align(Alignment.End).height(22.dp).padding(top = 2.dp),
-        style = fonts.label(Islands.textSecondary).copy(fontSize = 11.sp),
-        maxLines = 1,
+    else
+      SplitPane(
+        stacked = true,
+        proportion,
+        onProportion = { onProportion(it.coerceIn(LEAST_FIELD, MOST_FIELD)) },
+        content,
+        gap = 7.dp,
+        gapColor = Color.Unspecified,
+        first = {
+          Column(Modifier.fillMaxSize()) {
+            Label(IdeateBundle.message("debug.evaluate.dialog.code.fragment"))
+            FragmentField(dialog, editor, focus, evaluate, switchMode)
+            Hint(historyKeysHint(), 14.dp)
+          }
+        },
+        second = {
+          Column(Modifier.fillMaxSize()) {
+            Label(IdeateBundle.message("debug.evaluate.dialog.result"))
+            Result(dialog.result, scheme, fullText)
+          }
+        },
       )
-      Label(IdeateBundle.message("debug.evaluate.dialog.result"))
-      Result(dialog.result, scheme, fullText)
+  }
+}
+
+/** Back to the field, also from the button (`requestFocusInEditor`), and with a new document. */
+@Composable
+private fun FieldFocus(
+  dialog: EvaluateDialogState,
+  editor: BreakpointFieldEditor?,
+  focus: FocusRequester,
+) =
+  LaunchedEffect(editor?.key, dialog.result, dialog.asked) {
+    if (editor != null) focus.requestFocus()
+  }
+
+/**
+ * `CodeFragmentInputComponent`: Enter starts a line; Ctrl+Enter, which presses the default button
+ * of a Swing dialog, evaluates.
+ */
+@Composable
+private fun ColumnScope.FragmentField(
+  dialog: EvaluateDialogState,
+  editor: BreakpointFieldEditor?,
+  focus: FocusRequester,
+  evaluate: () -> Unit,
+  collapse: () -> Unit,
+) {
+  val historyKey = rememberHistoryKey(editor, dialog.result)
+  val background = Islands.color("TextField.background")
+  Box(
+    Modifier.fillMaxWidth()
+      .padding(top = 5.dp)
+      .weight(1f)
+      .background(background)
+      .border(1.dp, Islands.controlBorder)
+      .padding(1.dp)
+      .onPreviewKeyEvent { event ->
+        val action =
+          when {
+            editor?.lookupShown == true -> null
+            event.key == Key.Enter && event.isCtrlPressed && !event.isShiftPressed -> evaluate
+            event.key == Key.Enter && event.isShiftPressed && !event.isMetaPressed -> collapse
+            else -> historyKey(event)
+          }
+        if (event.type == KeyEventType.KeyDown) action?.invoke()
+        action != null
+      },
+  ) {
+    if (editor != null)
+      key(editor.key) {
+        editor.content(
+          Modifier.fillMaxSize()
+            .padding(end = 22.dp)
+            .testTag("evaluateDialogField")
+            .focusRequester(focus),
+          background.toArgb().toLong() and 0xFFFFFFFF,
+          true,
+        )
+      }
+    FieldFocus(dialog, editor, focus)
+    Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 2.dp)) {
+      ExpandIcon("collapse", IdeateBundle.message("expression.collapse"), collapse)
     }
   }
 }
+
+@Composable
+private fun ColumnScope.Hint(text: String, height: Dp, top: Dp = 0.dp) =
+  BasicText(
+    text,
+    Modifier.align(Alignment.End).height(height).padding(top = top),
+    style = LocalClientFonts.current.label(Islands.textSecondary).copy(fontSize = 11.sp),
+    maxLines = 1,
+  )
 
 @Composable
 private fun Label(text: String) =
@@ -192,7 +321,7 @@ private fun ColumnScope.Result(
   scheme: EditorScheme?,
   fullText: (FullValue) -> Flow<FullText>,
 ) =
-  Box(Modifier.fillMaxWidth().weight(1f).background(Islands.color("Tree.background"))) {
+  Box(Modifier.fillMaxWidth().weight(1f)) {
     if (tree == null)
       BasicText(
         IdeateBundle.message("popup.list.empty.text"),
@@ -209,8 +338,6 @@ private fun ResultTree(
   scheme: EditorScheme?,
   fullText: (FullValue) -> Flow<FullText>,
 ) {
-  // Only the children of what is open: the expression itself isn't evaluated by being shown.
-  LaunchedEffect(tree) { tree.load() }
   val variables by tree.variables.collectAsState()
   val shown = remember(variables, scheme) { variables.asTree(scheme) }
   val scope = rememberCoroutineScope()
@@ -236,6 +363,11 @@ private fun ResultTree(
 
 /** `XDebuggerEvaluationDialog.getDimensionServiceKey`. */
 private const val DIMENSION_KEY = "#xdebugger.evaluate"
+
+/** `CodeFragmentInputComponent`'s splitter: its start, and how far it goes. */
+private const val FIELD_PROPORTION = 0.5f
+private const val LEAST_FIELD = 0.2f
+private const val MOST_FIELD = 0.7f
 
 /** Higher than any phone. */
 private val PAGE_HEIGHT = 2_000.dp

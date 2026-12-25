@@ -117,10 +117,10 @@ internal fun expressionField(
     lineHeight = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing).lineHeight.dp,
     recentExpressions = recentExpressions,
     replaceText = { replaceExpression(key, it) },
-  ) { modifier, background, _ ->
+  ) { modifier, background, expanded ->
     ExpressionEditor(
       key,
-      document.copy(foldRegions = foldNewLines(document.text)),
+      if (expanded) document else document.copy(foldRegions = foldNewLines(document.text)),
       remember(scheme) { scheme.withPlainFolds() },
       actions,
       state.lookup,

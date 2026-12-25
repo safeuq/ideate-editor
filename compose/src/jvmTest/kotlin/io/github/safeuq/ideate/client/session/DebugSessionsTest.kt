@@ -1164,11 +1164,14 @@ class DebugSessionsTest {
     var replies = 0
     debug.createDocument(tab().id, "front", expressionJson("to"), pause().position!!) { replies++ }
     assertEquals("session.createDocument \"EXPRESSION\"", calls.last())
+    val mode = EvaluationMode.CODE_FRAGMENT
+    debug.createDocument(tab().id, "front", expressionJson("to"), null, mode) { replies++ }
+    assertEquals("session.createDocument \"CODE_FRAGMENT\"", calls.last())
     debug.createDocument("gone", "front", expressionJson("to"), pause().position!!) {
       assertNull(it)
       replies++
     }
-    assertEquals(2, replies)
+    assertEquals(3, replies)
   }
 
   private fun watch(text: String) = debug.addWatch(tab().id, RecentExpression(text, "JAVA"))
