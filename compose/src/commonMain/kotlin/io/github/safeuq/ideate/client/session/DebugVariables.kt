@@ -462,6 +462,15 @@ data class DebugVariables(
     return with(row.copy(text = row.nameAndSeparator + message, raw = null, hasChildren = false))
   }
 
+  /**
+   * The result [before] was set, and nothing newer has come for it: it isn't asked for again, as
+   * the others are.
+   */
+  fun modified(before: DebugValue): DebugVariables {
+    val row = rows[before.id]?.takeIf { it.place in RESULTS } ?: return this
+    return if (row.text.lastOrNull()?.style == ValueStyle.MODIFYING) with(before) else this
+  }
+
   /** With [row] in place of the one with its id, if there still is one. */
   fun with(row: DebugValue) = if (row.id in rows) copy(rows = rows + (row.id to row)) else this
 
@@ -595,6 +604,15 @@ data class DebugVariables(
       expanded = expanded - gone,
       selected = if (selected in gone) row.id else selected,
     )
+  }
+
+  /**
+   * `EvaluatingExpressionRootNode.rebuild`: the dialog's result stays, what is in it is asked for
+   * again, and what was open or selected is so again.
+   */
+  fun rebuilt(): DebugVariables {
+    val container = rows[ROOT]?.container ?: return this
+    return renewing(container).copy(selected = selected.takeIf { it == ROOT })
   }
 
   /** [DebugValue.renewed] of a row that can be open; null for one without children. */

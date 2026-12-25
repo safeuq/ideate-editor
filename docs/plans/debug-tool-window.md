@@ -1012,3 +1012,19 @@ Measured in JetBrains Client 263.7307, in a dialog of 500 × 350:
 - The result has no background of its own: in IntelliJ dialog and tree are both `#F7F8F9` in Islands
   Light, but Ideate's dialogs are white there, and a grey tree stood out.
 - The Debug window's own field shows line breaks when it is expanded; they stayed folded.
+
+## Addendum (2026-12-25 09:55 IST): the menu of a value in the Evaluate dialog's result
+
+- The result has the menu and the keys of the Debug window's variables, as in IntelliJ, where
+  `XDebugger.Evaluation.Dialog.Tree.Popup` holds only `XDebugger.ValueGroup`. Both use
+  `ValueActions`. Add to Watches is part of that group, so the variables' menu has it now too.
+- After a Set Value anywhere, the result is not evaluated again; only what is in it is asked for
+  again (`EvaluatingExpressionRootNode.rebuild`). So `total` set to 50 on the result's own row still
+  shows the old 3 there, while the Debug window shows 50. IntelliJ creates the result with
+  `contextSet = true` (`JavaDebuggerEvaluator`), and `JavaValue.computePresentation` then keeps the
+  value it has. Read in the sources, not tried in IntelliJ.
+- The backend sends no new text for a result that did not change, so Ideate puts the old one back
+  in place of "Modifying value...".
+- An error from Set Value shows in the main window; the Evaluate dialog is hidden until OK, then it is back.
+- Entries of `XDebugger.ValueGroup` that are still missing: issue 863.
+- The white background of Ideate's dialogs in Islands Light: issue 864.

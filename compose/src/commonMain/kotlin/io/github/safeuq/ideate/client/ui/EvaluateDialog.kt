@@ -41,9 +41,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -108,6 +110,31 @@ internal fun EvaluateDialog(
       session::replaceExpression,
       fieldName = "evaluateDialog",
     )
+  val tab = state.debug.tabs.firstOrNull { it.id == dialog.id }
+  val clipboard = LocalClipboardManager.current
+  val scope = rememberCoroutineScope()
+  val valueActions =
+    remember(dialog.result, tab, state) {
+      val tree = dialog.result
+      if (tab == null || tree == null) ValueActions()
+      else
+        ValueActions(
+          edit = { session.editDebugValue(tab.id, it, tree) },
+          copy = { row ->
+            scope.launch {
+              session.debugValueToCopy(tab.id, row, tree)?.let {
+                clipboard.setText(AnnotatedString(it))
+              }
+            }
+          },
+          watch = { session.watchDebugValue(tab.id, it, tree) },
+          jump = { row, type -> session.jumpToDebugSource(tab.id, row, type, tree) },
+          createRenderer = { session.createRenderer(tab.id, it, tree) },
+          setRenderer = { row, renderer -> session.setRenderer(tab.id, row, renderer, tree) },
+        ) { row, at, width, onClosed ->
+          RowField(row, at, tab, state, session, width, tree, onClosed)
+        }
+    }
   EvaluateDialog(
     dialog,
     editor,
@@ -123,6 +150,7 @@ internal fun EvaluateDialog(
       proportion = it
       session.saveEvaluateDialogProportion(it)
     },
+    valueActions,
   )
 }
 
@@ -146,6 +174,7 @@ internal fun EvaluateDialog(
   /** The field's part of the dialog, for a code fragment. */
   proportion: Float = FIELD_PROPORTION,
   onProportion: (Float) -> Unit = {},
+  valueActions: ValueActions = ValueActions(),
 ) {
   // Only the children of what is open: the expression itself isn't evaluated by being shown. Not
   // in the result, which each mode has its own of: a second load would add the children again.
@@ -208,7 +237,7 @@ internal fun EvaluateDialog(
         }
         Hint(IdeateBundle.message("debug.evaluate.dialog.add.watch", ADD_WATCH_KEY), 22.dp, 2.dp)
         Label(IdeateBundle.message("debug.evaluate.dialog.result"))
-        Result(dialog.result, scheme, fullText)
+        Result(dialog.result, scheme, fullText, valueActions)
       }
     else
       SplitPane(
@@ -228,7 +257,7 @@ internal fun EvaluateDialog(
         second = {
           Column(Modifier.fillMaxSize()) {
             Label(IdeateBundle.message("debug.evaluate.dialog.result"))
-            Result(dialog.result, scheme, fullText)
+            Result(dialog.result, scheme, fullText, valueActions)
           }
         },
       )
@@ -320,6 +349,7 @@ private fun ColumnScope.Result(
   tree: ValueTree?,
   scheme: EditorScheme?,
   fullText: (FullValue) -> Flow<FullText>,
+  actions: ValueActions,
 ) =
   Box(Modifier.fillMaxWidth().weight(1f)) {
     if (tree == null)
@@ -329,7 +359,7 @@ private fun ColumnScope.Result(
         Modifier.align(BiasAlignment(0f, -1 / 3f)),
         style = LocalClientFonts.current.label(Islands.textSecondary),
       )
-    else key(tree) { ResultTree(tree, scheme, fullText) }
+    else key(tree) { ResultTree(tree, scheme, fullText, actions) }
   }
 
 @Composable
@@ -337,26 +367,55 @@ private fun ResultTree(
   tree: ValueTree,
   scheme: EditorScheme?,
   fullText: (FullValue) -> Flow<FullText>,
+  actions: ValueActions,
 ) {
   val variables by tree.variables.collectAsState()
   val shown = remember(variables, scheme) { variables.asTree(scheme) }
   val scope = rememberCoroutineScope()
   var origin by remember { mutableStateOf(Offset.Zero) }
   var reading by remember { mutableStateOf<Pair<Flow<FullText>, Offset>?>(null) }
-  Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
+  var menuRow by remember { mutableStateOf(0) }
+  val editing = variables.editing?.takeIf { it in variables.rows }
+  /** The edited row's middle, and where its field starts. */
+  var editedAt by remember(editing) { mutableStateOf<Offset?>(null) }
+  val focus = remember { FocusRequester() }
+  val density = LocalDensity.current
+  BoxWithConstraints(
+    Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() },
+  ) {
     ProjectTreeView(
       shown,
       onToggle = { tree.toggle(it.id) },
       onSelect = { tree.select(it.id) },
       onOpen = { tree.more(it.id) },
-      Modifier.fillMaxSize().testTag("evaluateDialogResult"),
+      Modifier.fillMaxSize()
+        .testTag("evaluateDialogResult")
+        .focusRequester(focus)
+        .onPreviewKeyEvent { event ->
+          val action = actions.ofKey(event, variables.selected?.let(variables.rows::get))
+          if (event.type == KeyEventType.KeyDown) action?.invoke()
+          action != null
+        },
+      onMenu = { menuRow = it.id },
+      menuEntries = { actions.entries(variables.rows[menuRow]) },
       onTrailingLink = { node, place ->
         variables.rows[node.id]?.fullValue?.let { value ->
           if (value.popup) reading = fullText(value) to place.center - origin
           else scope.launch { fullText(value).collect {} }
         }
       },
+      placedRow = editing ?: shown.selected,
+      onRowPlaced =
+        editing?.let {
+          { row, rendererX ->
+            val top = row.positionInWindow() - origin
+            editedAt = Offset(with(density) { rendererX.toPx() }, top.y + row.size.height / 2)
+          }
+        },
     )
+    val at = editedAt
+    if (editing != null && at != null)
+      actions.field(variables.rows.getValue(editing), at, maxWidth) { focus.requestFocus() }
     reading?.let { (text, at) -> FullValuePopup(text, at, scheme) { reading = null } }
   }
 }

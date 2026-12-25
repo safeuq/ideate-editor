@@ -980,8 +980,8 @@ internal class DebugSessions(
   }
 
   /** `DebuggerUIUtil.addToWatches`: a value dropped on the variables, below the other watches. */
-  fun watchValue(id: String, row: Int) {
-    val value = pauseOf(id)?.variables?.rows?.get(row) ?: return
+  fun watchValue(id: String, row: Int, tree: ValueTree? = null) {
+    val value = variablesIn(id, tree)?.rows?.get(row) ?: return
     value.watch?.let {
       return addWatch(id, it.expression)
     }
@@ -1116,6 +1116,8 @@ internal class DebugSessions(
         change { it.with(before) }
         state.update { it.copy(valueError = ValueError(error, errorTitle)) }
       }
+      // The backend tells only a new text of a result.
+      change { it.modified(before) }
       rebuilds.emit(Unit)
     }
   }
@@ -1182,7 +1184,10 @@ internal class DebugSessions(
       answered.await()
       // `evaluationDone`: also after an error, which can come after a change.
       rebuilds.emit(Unit)
+      // `EvaluatingExpressionRootNode.rebuild`, not for the dialog's own evaluation.
+      val renewal = launch { rebuilds.collect { tree.change(DebugVariables::rebuilt) } }
       dialogResult.first { it !== tree }
+      renewal.cancel()
       evaluation.cancel()
     }
     return tree
@@ -1395,8 +1400,8 @@ internal class DebugSessions(
   /**
    * `XJumpToSourceAction`, and `XJumpToTypeSourceAction` with [type]: the backend opens the file.
    */
-  fun jumpToSource(id: String, row: Int, type: Boolean) {
-    val value = variablesIn(id, null)?.rows?.get(row) ?: return
+  fun jumpToSource(id: String, row: Int, type: Boolean, tree: ValueTree? = null) {
+    val value = variablesIn(id, tree)?.rows?.get(row) ?: return
     if (!(if (type) value.hasTypeSource else value.hasSource)) return
     launch {
       try {
@@ -1423,12 +1428,13 @@ internal class DebugSessions(
   }
 
   /** `ViewAsGroup.setRendererForNodes`: shows a Java value with [renderer], or null for Auto. */
-  fun setRenderer(id: String, row: Int, renderer: JavaRenderer?) {
-    val value = variablesIn(id, null)?.rows?.get(row) ?: return
+  fun setRenderer(id: String, row: Int, renderer: JavaRenderer?, tree: ValueTree? = null) {
+    val value = variablesIn(id, tree)?.rows?.get(row) ?: return
+    val change = changeIn(id, tree) ?: return
     launch {
       try {
         apis.javaSession.call("setRenderer", renderer?.id, JsonArray(listOf(value.valueId)))
-        onVariables(id) { it.renewing(value.container) }
+        change { it.renewing(value.container) }
       } catch (failure: Exception) {
         currentCoroutineContext().ensureActive()
         log("Debug: a renderer wasn't set, ${failure::class.simpleName}")
@@ -1484,8 +1490,8 @@ internal class DebugSessions(
    * What Copy Value copies (`AbstractXFetchValueAction`), also the backend's words for a failure;
    * null when the row has no value yet.
    */
-  suspend fun textToCopy(id: String, row: Int): String? {
-    val value = pauseOf(id)?.variables?.rows?.get(row) ?: return null
+  suspend fun textToCopy(id: String, row: Int, tree: ValueTree? = null): String? {
+    val value = variablesIn(id, tree)?.rows?.get(row) ?: return null
     val full = value.fullValue?.takeIf { it.popup }
     val text =
       if (full == null) value.raw else value.raw?.let { fullText(full).firstOrNull()?.text }

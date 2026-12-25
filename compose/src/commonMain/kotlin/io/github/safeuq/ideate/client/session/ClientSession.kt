@@ -1658,12 +1658,12 @@ class ClientSession(
     debugSessions?.editValue(id, row, tree)
   }
 
-  fun jumpToDebugSource(id: String, row: Int, type: Boolean) = onRd {
-    debugSessions?.jumpToSource(id, row, type)
+  fun jumpToDebugSource(id: String, row: Int, type: Boolean, tree: ValueTree? = null) = onRd {
+    debugSessions?.jumpToSource(id, row, type, tree)
   }
 
-  fun setRenderer(id: String, row: Int, renderer: JavaRenderer?) = onRd {
-    debugSessions?.setRenderer(id, row, renderer)
+  fun setRenderer(id: String, row: Int, renderer: JavaRenderer?, tree: ValueTree? = null) = onRd {
+    debugSessions?.setRenderer(id, row, renderer, tree)
   }
 
   fun createRenderer(id: String, row: Int, tree: ValueTree? = null) = onRd {
@@ -1738,7 +1738,9 @@ class ClientSession(
   fun duplicateWatch(id: String, row: Int) = onRd { debugSessions?.duplicateWatch(id, row) }
 
   /** A value of the variables dropped on them. */
-  fun watchDebugValue(id: String, row: Int) = onRd { debugSessions?.watchValue(id, row) }
+  fun watchDebugValue(id: String, row: Int, tree: ValueTree? = null) = onRd {
+    debugSessions?.watchValue(id, row, tree)
+  }
 
   /** Text dropped on the variables (`XWatchesViewImpl.drop`). */
   fun watchText(id: String, text: String) = onRd {
@@ -1751,7 +1753,8 @@ class ClientSession(
   /** The expressions evaluated before, newest first. */
   fun recentEvaluations() = recentExpressions(EVALUATE_HISTORY)
 
-  suspend fun debugValueToCopy(id: String, row: Int) = debugSessions?.textToCopy(id, row)
+  suspend fun debugValueToCopy(id: String, row: Int, tree: ValueTree? = null) =
+    debugSessions?.textToCopy(id, row, tree)
 
   fun fullDebugValue(value: FullValue) = debugSessions?.fullText(value) ?: emptyFlow()
 

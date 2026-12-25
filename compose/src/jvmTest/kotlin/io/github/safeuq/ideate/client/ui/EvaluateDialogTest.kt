@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +18,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.DebugVariables
@@ -99,6 +102,13 @@ class EvaluateDialogTest {
             addToWatches = { done += "watch" },
             close = { done += "close" },
             switchMode = { done += "switch" },
+            valueActions =
+              ValueActions(
+                edit = { row -> dialog.result?.change { it.editingValue(row, "3") } },
+                copy = { done += "copy $it" },
+              ) { row, _, _, _ ->
+                BasicText("field of ${row.name}")
+              },
           )
         }
       },
@@ -263,6 +273,34 @@ class EvaluateDialogTest {
       waitForIdle()
       onNodeWithText("Code fragment:").assertExists()
       assertEquals(1, loads)
+    }
+  }
+
+  /**
+   * The menu of the variables is there for the result too; F2 opens the field in the row, and the
+   * keys don't go to the dialog.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun theResultHasTheMenuOfAValue() {
+    val variables = DebugVariables(JsonNull).evaluatingInDialog()
+    val root = variables.rows.getValue(DebugVariables.ROOT)
+    val value = root.copy(raw = "3", canBeModified = true, waiting = false)
+    dialog = dialog.copy(editor = "first", result = ValueTree(variables.with(value)) { _, _ -> })
+    show {
+      waitForIdle()
+      val row = onNodeWithText("Evaluating…", substring = true)
+      row.performMouseInput { rightClick() }
+      onNodeWithText("Set Value…").assertExists()
+      onNodeWithText("Add to Watches").assertExists()
+      onNodeWithText("Copy Value").performClick()
+      assertEquals(listOf("copy 0"), done)
+      row.performClick()
+      onNodeWithTag("evaluateDialogResult").performKeyInput { pressKey(Key.F2) }
+      waitForIdle()
+      onNodeWithText("field of result").assertExists()
+      assertEquals(listOf("copy 0"), done)
     }
   }
 }

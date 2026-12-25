@@ -1090,6 +1090,58 @@ class DebugSessionsTest {
   }
 
   /**
+   * Set Value, Copy Value and the other actions work on the values of the dialog's result too. When
+   * a value was set anywhere, what is in the result is asked for again; the expression isn't
+   * evaluated again, and what was open or selected is so afterwards.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun aValueInTheDialogsResultCanBeSet() {
+    pausedWithTotal()
+    val id = tab().id
+    fun asked() = calls.count { it.startsWith("value.computeChildren") && "\"uid\":41" in it }
+    fun success(call: Int) =
+      valueAnswers[call].complete(
+        Json.parseToJsonElement("""{"type":"$RPC.SetValueResult.Success"}"""),
+      )
+    val tree = debug.evaluateInDialog(id, expressionJson("order()"))
+    val loading = scope.launch { tree.load() }
+    answers.single().complete(evaluated(41))
+    presentResult(part("NumericValue", "3"), hasChildren = true)
+    addValues(41, 42 to "field", modifiable = true, source = true)
+    present(41, 42, part("NumericValue", "1"))
+    assertEquals(1, asked(), "asked again after its own evaluation")
+    fun field() = tree.variables.value.rows.values.single { it.name == "field" }
+    tree.select(field().id)
+    assertEquals("1", runBlocking { debug.textToCopy(id, field().id, tree) })
+    debug.jumpToSource(id, field().id, type = false, tree)
+    assertContains(calls.last(), "navigateToXValue")
+    assertContains(calls.last(), "\"uid\":42")
+
+    debug.editValue(id, field().id, tree)
+    debug.finishValue(id, field().id, expressionJson("8"), tree)
+    assertEquals("""modifier.setValue {"uid":42} ${expressionJson("8")}""", calls.last())
+    success(0)
+    assertEquals(2, asked())
+    addValues(41, 43 to "field", modifiable = true)
+    present(41, 43, part("NumericValue", "8"))
+    assertEquals(listOf("result = 3", "field = 8"), tree.rows())
+    assertEquals(field().id, tree.variables.value.selected)
+    assertEquals(1, answers.size, "evaluated a second time")
+
+    // The backend sends no new text for the same value.
+    val root = tree.variables.value.rows.getValue(DebugVariables.ROOT)
+    tree.change { it.with(root.copy(canBeModified = true)) }
+    debug.editValue(id, root.id, tree)
+    debug.finishValue(id, root.id, expressionJson("3"), tree)
+    assertEquals("result = Modifying value…", tree.rows().first())
+    success(1)
+    assertEquals("result = 3", tree.rows().first())
+    loading.cancel()
+  }
+
+  /**
    * An answer to an expression that another one took the place of shows nowhere, but its changes to
    * the variables do. An error is a row of its own, also when the program goes on meanwhile or runs
    * already.

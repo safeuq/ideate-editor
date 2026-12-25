@@ -316,11 +316,21 @@ private fun VariablesView(
   val watchDrag = LocalWatchDrag.current
   val currentTab by rememberUpdatedState(tab.id)
   DisposableEffect(watchDrag) { onDispose { watchDrag.target = null } }
-  fun copyValue(row: Int) {
-    scope.launch {
-      session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
+  val actions =
+    remember(session, tab.id) {
+      ValueActions(
+        edit = { session.editDebugValue(tab.id, it) },
+        copy = { row ->
+          scope.launch {
+            session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
+          }
+        },
+        watch = { session.watchDebugValue(tab.id, it) },
+        jump = { row, type -> session.jumpToDebugSource(tab.id, row, type) },
+        createRenderer = { session.createRenderer(tab.id, it) },
+        setRenderer = { row, renderer -> session.setRenderer(tab.id, row, renderer) },
+      )
     }
-  }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
   BoxWithConstraints(
     modifier.onGloballyPositioned { view ->
@@ -345,43 +355,32 @@ private fun VariablesView(
           val selected = shown?.selected?.let(shown.rows::get)
           val row = selected?.id?.takeIf { selected.watch != null }
           val action: (() -> Unit)? =
-            when {
-              event.key == Key.Insert && !event.hasModifiers() -> {
-                { session.newWatch(tab.id) }
+            actions.ofKey(event, selected)
+              ?: when {
+                event.key == Key.Insert && !event.hasModifiers() -> {
+                  { session.newWatch(tab.id) }
+                }
+                shown != null && event.isMenuKey(Key.V) -> {
+                  { clipboard.getText()?.let { session.pasteWatch(tab.id, it.text) } }
+                }
+                selected != null && event.isMenuKey(Key.D) -> {
+                  { session.duplicateWatch(tab.id, selected.id) }
+                }
+                row == null -> null
+                event.isMoveLine(Key.DirectionUp) -> {
+                  { session.moveWatch(tab.id, row, -1) }
+                }
+                event.isMoveLine(Key.DirectionDown) -> {
+                  { session.moveWatch(tab.id, row, 1) }
+                }
+                event.isDelete() -> {
+                  { session.removeWatch(tab.id, row) }
+                }
+                event.key == Key.F2 && !event.hasModifiers() -> {
+                  { session.editWatch(tab.id, row) }
+                }
+                else -> null
               }
-              selected?.canBeModified == true && event.key == Key.F2 && !event.hasModifiers() -> {
-                { session.editDebugValue(tab.id, selected.id) }
-              }
-              selected?.hasSource == true && event.isEditSource() -> {
-                { session.jumpToDebugSource(tab.id, selected.id, type = false) }
-              }
-              selected?.hasTypeSource == true && event.isTypeSource() -> {
-                { session.jumpToDebugSource(tab.id, selected.id, type = true) }
-              }
-              selected != null && event.isMenuKey(Key.C) -> {
-                { copyValue(selected.id) }
-              }
-              shown != null && event.isMenuKey(Key.V) -> {
-                { clipboard.getText()?.let { session.pasteWatch(tab.id, it.text) } }
-              }
-              selected != null && event.isMenuKey(Key.D) -> {
-                { session.duplicateWatch(tab.id, selected.id) }
-              }
-              row == null -> null
-              event.isMoveLine(Key.DirectionUp) -> {
-                { session.moveWatch(tab.id, row, -1) }
-              }
-              event.isMoveLine(Key.DirectionDown) -> {
-                { session.moveWatch(tab.id, row, 1) }
-              }
-              event.isDelete() -> {
-                { session.removeWatch(tab.id, row) }
-              }
-              event.key == Key.F2 && !event.hasModifiers() -> {
-                { session.editWatch(tab.id, row) }
-              }
-              else -> null
-            }
           if (event.type == KeyEventType.KeyDown) action?.invoke()
           action != null
         },
@@ -396,12 +395,6 @@ private fun VariablesView(
             it.watch?.canBePaused == true && it.watch.place == null
           }
         val paused = pausable?.watch?.paused == true
-        val viewAs =
-          viewAs(
-            shown?.rows?.get(menuRow),
-            onCreate = { session.createRenderer(tab.id, it) },
-            onRenderer = { row, renderer -> session.setRenderer(tab.id, row, renderer) },
-          )
         listOfNotNull(
           // XDebugger.Watches.Tree.Popup.
           MenuItem(IdeateBundle.message("debug.watch.new"), enabled = shown != null) {
@@ -429,38 +422,7 @@ private fun VariablesView(
             }
           },
           MenuSeparator,
-          MenuItem(
-              IdeateBundle.message("debug.set.value"),
-              enabled = shown?.rows?.get(menuRow)?.canBeModified == true,
-            ) {
-              session.editDebugValue(tab.id, menuRow)
-            }
-            .takeIf { shown?.rows?.get(menuRow)?.isWatch != true },
-          MenuItem(
-            IdeateBundle.message("debug.copy.value"),
-            shortcut = shortcut("⌘C", "Ctrl+C"),
-            enabled = shown?.rows?.get(menuRow)?.raw != null,
-          ) {
-            copyValue(menuRow)
-          },
-          MenuSeparator,
-          MenuItem(
-            IdeateBundle.message("debug.jump.to.source"),
-            shortcut = shortcut("⌘↓", "F4"),
-            enabled = shown?.rows?.get(menuRow)?.hasSource == true,
-          ) {
-            session.jumpToDebugSource(tab.id, menuRow, type = false)
-          },
-          MenuItem(
-            IdeateBundle.message("debug.jump.to.type.source"),
-            shortcut = shortcut("⇧F4", "Shift+F4"),
-            enabled = shown?.rows?.get(menuRow)?.hasTypeSource == true,
-          ) {
-            session.jumpToDebugSource(tab.id, menuRow, type = true)
-          },
-          MenuSeparator.takeIf { viewAs != null },
-          viewAs,
-        )
+        ) + actions.entries(shown?.rows?.get(menuRow))
       },
       onTrailingLink = { node, place ->
         val row = shown?.rows?.get(node.id)
@@ -742,7 +704,7 @@ internal fun FrameList(
 internal fun KeyEvent.isDelete() =
   !hasModifiers() && (key == Key.Delete || IS_MAC && key == Key.Backspace)
 
-private fun KeyEvent.hasModifiers() =
+internal fun KeyEvent.hasModifiers() =
   isAltPressed || isCtrlPressed || isMetaPressed || isShiftPressed
 
 @Composable
@@ -1009,7 +971,7 @@ internal fun debugToolbar(
 }
 
 /** [key] with ⌘ on a Mac, with Ctrl elsewhere. */
-private fun KeyEvent.isMenuKey(key: Key) =
+internal fun KeyEvent.isMenuKey(key: Key) =
   this.key == key &&
     isMetaPressed == IS_MAC &&
     isCtrlPressed != IS_MAC &&
@@ -1051,11 +1013,3 @@ internal fun viewAs(
     enabled = renderers.isNotEmpty(),
   )
 }
-
-/** `EditSource`'s keys: F4, and on a Mac also ⌘↓. */
-private fun KeyEvent.isEditSource() =
-  key == Key.F4 && !hasModifiers() ||
-    IS_MAC && key == Key.DirectionDown && isMetaPressed && !isShiftPressed && !isAltPressed
-
-private fun KeyEvent.isTypeSource() =
-  key == Key.F4 && isShiftPressed && !isMetaPressed && !isCtrlPressed && !isAltPressed
