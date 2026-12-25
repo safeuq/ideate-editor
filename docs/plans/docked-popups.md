@@ -7,7 +7,7 @@ Status (2026-12-25): planned, not started.
 ## Decided by the user (2026-12-25)
 
 - Search Everywhere, Find in Files, completion, Quick Documentation, values while
-  debugging and dialogs dock.
+  debugging, balloons that point at a place, and dialogs dock.
 - While docked documentation is open, the whole line it belongs to is highlighted in the editor, because
   the popup's place no longer shows it. The colour is the scheme's background of
   `IDENTIFIER_UNDER_CARET_ATTRIBUTES` (Islands Dark `#373b39`, light `#edebfc`); a blue would look like a
@@ -25,6 +25,9 @@ Status (2026-12-25): planned, not started.
 - Values while debugging (`InlineValuePopup`, `FullValuePopup`) highlight their line like documentation. The
   tree keeps its order, parents above their children. The tip that shows only while the pointer rests on a
   name (`QuickValueTips`) stays at its place, like the tooltips.
+- Balloons (`BreakpointEditorBalloon`, `ChangeMarkerPopup`, `TerminalRenameBalloon`, the shortcut field of
+  the Keymap page) lose their tip when docked. The breakpoint's line, or the changed lines, are highlighted
+  instead; the other two have no line in an editor and dock without a highlight.
 - What was rejected is kept at the end of this file.
 
 ## Step 1: the shared part (one push, nothing changes for the user yet)
@@ -54,8 +57,8 @@ Status (2026-12-25): planned, not started.
    close match. `SearchEverywherePopup` also places its parts in the other order.
    Docked, it needs no fixed height: its search field is at the lower end and doesn't move when the number
    of results changes. Undocked it keeps its height as today.
-2. Quick Documentation, usages, problem and quick fix popups, and the values while debugging, each with its
-   line highlighted
+2. Quick Documentation, usages, problem and quick fix popups, the values while debugging, then the
+   balloons, each with its line highlighted
 3. Dialogs: Ideate's own (`DialogWindow`), then the backend's (`LuxDialogView`). Settings already
    fills a phone's window and doesn't change. The backend's lists and menus (`BackendPopupView`) don't dock,
    except the ones placed at the caret (Alt+Enter's list, `caretPopup` in `EditorView.kt`)
@@ -77,7 +80,7 @@ Status (2026-12-25): planned, not started.
 - The highlighted line: there while the popup is docked and open, gone when it closes, not there undocked;
   on the word's line when the popup belongs to a word away from the caret.
 - Turning the phone while a popup is open: it goes back to its usual place, and docks again upright.
-- Unchanged: context menus, lists from buttons, Recent Files and its like, sideways
+- Unchanged: context menus, lists and panels from buttons, Recent Files and its like, sideways
   phones, windows of 600 dp and wider, the desktop.
 - Live on a real phone; a narrow window on a tablet covers only part of it.
 - The deviation from JetBrains Client gets the entry D100 in `docs/deviations.md` with step 3.1.
@@ -85,10 +88,6 @@ Status (2026-12-25): planned, not started.
 ## Open, with the recommendation
 
 - Parameter info, tooltips and the loading spinner: stay at their place.
-- Panels that open from a button (`ConnectionWidget`, `ProcessesPopup`): don't dock, like the lists from
-  buttons.
-- Balloons that point at a place (`BreakpointEditorBalloon`, `ChangeMarkerPopup`, `TerminalRenameBalloon`,
-  the shortcut field of the Keymap page): don't dock.
 
 ## Every popup, by pattern (checked in the code on 2026-12-25)
 
@@ -100,8 +99,8 @@ Status (2026-12-25): planned, not started.
 | Text for a word | Quick Documentation, problems | yes, line highlighted |
 | Dialog | questions, breakpoints, Evaluate, the backend's dialogs | yes |
 | Values | value tree, full value | yes, line highlighted |
-| Panel from a button | connection, running tasks | open, recommended: no |
-| Balloon with a tip | breakpoint, changed line, renaming a terminal tab, shortcut field | open, recommended: no |
+| Panel from a button | connection, running tasks | no |
+| Balloon with a tip | breakpoint, changed line, renaming a terminal tab, shortcut field | yes, line highlighted where there is one |
 | Small hint | parameter info, tooltips, error stripe, quick values | open, recommended: no |
 | Window in the middle | Recent Files, Recent Locations, File Structure, schemes | no |
 | List from a button | run configurations, project, menus, combo boxes, tab lists, breadcrumbs, search history | no |
@@ -121,3 +120,5 @@ These stay as they are today. The entries are kept, so that a later proposal sta
    they hang from their button. Rejected: docked to the bottom.
 4. Recent Files (2026-12-25, "for now"): it stays in the middle of the window. Rejected: docked to the
    bottom. Recent Locations, File Structure and the quick list of schemes are treated the same.
+5. Panels that open from a button: connection details, running tasks (2026-12-25): they stay at their
+   button. Rejected: docked to the bottom.
