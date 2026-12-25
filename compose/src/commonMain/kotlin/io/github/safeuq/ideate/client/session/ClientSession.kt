@@ -10180,15 +10180,15 @@ class ClientSession(
         layer,
         style,
         info,
-        // HighlightInfo.getErrorStripeMarkColor: the key's stripe color, else the severity's. The
-        // backend sets that color on its own highlighter, but does not send it.
+        // FrontendDefaultHighlighterModelHandler.initialize: a problem's mark has its severity's
+        // stripe color, e.g. a "never used" the warnings' orange, not its own key's yellow.
         changeType?.let { type ->
           ChangeMarkers.stripeKey(type)?.let { scheme.style(listOf(listOf(it))).errorStripeColor }
         }
-          ?: style.errorStripeColor
           ?: SEVERITY_ATTRIBUTES[info?.severityId]?.let {
             scheme.style(listOf(listOf(it))).errorStripeColor
-          },
+          }
+          ?: style.errorStripeColor,
         thinErrorStripeMark,
         editorMarkup = editorMarkup,
         link = link,

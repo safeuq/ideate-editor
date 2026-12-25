@@ -130,4 +130,46 @@ class ErrorStripeTest {
       HighlightInfo("ERROR", 400, "x", null, null, null, false, suppressOnErrorStripe = true)
     assertEquals(emptyList(), spots(10, highlight(5, 0xFFFF0000).copy(info = info)))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/820
+   *
+   * A "never used" warning's mark has the warnings' color, though its own key has one too; without
+   * a severity the key's color stays.
+   */
+  @Test
+  fun aProblemsMarkHasItsSeveritysColor() {
+    val orange = 0xFFF2BF57
+    val yellow = 0xFFEBC700
+    val scheme =
+      EditorScheme(
+        "Test",
+        listOf(
+          mapOf(
+            "TEXT" to TextStyle(foreground = 0xFF000000, background = 0xFFFFFFFF),
+            "WARNING_ATTRIBUTES" to TextStyle(errorStripeColor = orange),
+            "NOT_USED_ELEMENT_ATTRIBUTES" to TextStyle(errorStripeColor = yellow),
+          ),
+        ),
+        listOf(emptyMap()),
+        emptyMap(),
+      )
+    fun color(info: HighlightInfo?) =
+      ClientSession.RawHighlight(
+          1,
+          0,
+          3,
+          4000,
+          listOf(listOf("NOT_USED_ELEMENT_ATTRIBUTES")),
+          emptyList(),
+          info,
+          false,
+          "DefaultHighlighterModel",
+        )
+        .toHighlight(scheme)
+        .errorStripeColor
+    val warning = HighlightInfo("WARNING", 400, "never used", null, null, null, false, false)
+    assertEquals(orange, color(warning))
+    assertEquals(yellow, color(null))
+  }
 }

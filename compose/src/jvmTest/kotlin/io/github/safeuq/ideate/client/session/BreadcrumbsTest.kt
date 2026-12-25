@@ -108,4 +108,20 @@ class BreadcrumbsTest {
     assertEquals(null, session.state.value.selectedEditor)
     assertEquals(listOf("demo"), session.state.value.shownBreadcrumbs.map { it.text })
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/819
+   *
+   * A diff has no path: only the project is left of the tab selected before, as in JetBrains
+   * Client.
+   */
+  @Test
+  fun aDiffShowsOnlyTheProject() {
+    val crumbs =
+      listOf("demo", "Main.java").map { Crumb(1, it, null, canNavigate = true, inFile = false) }
+    val file = SessionState(selectedEditor = "/home/demo/Main.java", breadcrumbs = crumbs)
+    assertEquals(crumbs, file.shownBreadcrumbs)
+    val diff = file.copy(selectedEditor = "diff:1:a", diffs = mapOf("diff:1:a" to DiffTab()))
+    assertEquals(crumbs.take(1), diff.shownBreadcrumbs)
+  }
 }

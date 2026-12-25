@@ -170,3 +170,10 @@ the background.
 
 Checked with a Mac backend: a list of two rows is 102 × 52, one row 31 high. Left out: the right-click menu, and other keys
 than these if the keymap changes them. Not checked: a click outside the list, because the test app never has the focus.
+
+## Addendum (2026-12-25, 05:30 IST): issue 819, a diff tab
+
+A selected diff leaves only the project in the bar, as in JetBrains Client: `project`, not
+`project › src › Main › main` of the tab selected before (`SessionState.shownBreadcrumbs`). The backend has no path for a
+diff, and an empty answer keeps the old crumbs. The File tab of Problems counts a diff as no file
+(`HighlightingPanel.findSelectedFile`) and says "Open file in editor to see problems".

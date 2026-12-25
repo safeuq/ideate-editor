@@ -841,7 +841,10 @@ data class SessionState(
     get() =
       selectedTerminalEditor?.let {
         listOf(Crumb(NO_CRUMB_NODE, it.name, null, canNavigate = false, inFile = false))
-      } ?: crumbBar?.crumbs ?: if (selectedEditor == null) breadcrumbs.take(1) else breadcrumbs
+      }
+        ?: crumbBar?.crumbs
+        ?: if (selectedEditor == null || selectedEditor in diffs) breadcrumbs.take(1)
+        else breadcrumbs
 
   /**
    * The status bar's widgets: without the file's own (its caret, encoding, …) while a terminal is

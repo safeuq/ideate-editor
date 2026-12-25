@@ -1426,3 +1426,18 @@ screen (IntelliJ's default, not 1200 × 800 any more). See `docs/plans/window-bo
   comes twice, at 1000 and 3000, so its box stays visible on the caret's row.
 - The light bulb is drawn inside the editor, not as a popup: on a phone a popup stayed over the tool window that covers
   the editor.
+
+## Addendum (2026-12-25, 05:30 IST): a problem's mark has its severity's color
+
+The rule above ("the stripe color of the highlighter's text attributes, else the severity's") was the wrong way
+round for problems (issue 820). JetBrains Client 263.7307.200 sets the color in
+`FrontendDefaultHighlighterModelHandler.initialize`: for a `HighlightInfo` above `INFORMATION` it is the
+severity's (`HighlightersUtilKt.getErrorStripeColor`), and the highlighter's own key counts only without one.
+
+| Mark in Islands Light | Its key's color | Its severity's color | Shown |
+|---|---|---|---|
+| "Private field 'a' is never used", `NOT_USED_ELEMENT_ATTRIBUTES`, `WARNING` | `#EBC700` yellow | orange | orange |
+| identifier under the caret, no severity | the key's | none | the key's |
+
+Seen in JetBrains Client in Islands Light, a class with about 60 unused fields: every mark orange. Ideate mixed orange and
+yellow, because each field has two highlighters on one layer that arrive in changing order.

@@ -76,7 +76,9 @@ fun ProblemsToolWindow(
     ProjectErrorsPanel(state, session, onNavigated, modifier, scroll)
     return
   }
-  val file = state.editors.firstOrNull { it.path == state.selectedEditor }
+  // HighlightingPanel.findSelectedFile: a diff has no document, so it counts as no file.
+  val file =
+    state.editors.firstOrNull { it.path == state.selectedEditor && it.path !in state.diffs }
   val problems =
     remember(file?.text, file?.highlights) {
       if (file == null) emptyList()
