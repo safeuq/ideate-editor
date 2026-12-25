@@ -37,7 +37,7 @@ class SplitWire(
   private val resume: (received: Int) -> Connection,
   private val onClosed: (Throwable?) -> Unit,
 ) : WireBase() {
-  private val messages = ServiceMessageProcessor()
+  private val messages = FrameBacklog()
 
   /** Counted down when the wire is closed, which also ends the wait for the next try. */
   private val closing = CountDownLatch(1)

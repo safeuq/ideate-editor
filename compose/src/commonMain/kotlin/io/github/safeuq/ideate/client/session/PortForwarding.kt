@@ -66,17 +66,17 @@ data class RefusedPort(val port: Int, val reason: Reason) {
  * com.jetbrains.thinclient.portForwarding) with the dispatch of its
  * `PortForwardingConnectionRouter`: the ports the backend forwards to this machine
  * (`PortForwardingModel`, a root ext of the protocol). For each `DIRECT` port the client listens on
- * 127.0.0.1 ([ServerSocketWrapper]) and carries every connection's bytes through the model. The
+ * 127.0.0.1 ([BackendPortForward]) and carries every connection's bytes through the model. The
  * backend forwards its IJent port this way (docs/plans/ijent.md, step 1): `ports` Add
  * `{NON_USER_TCP, DIRECT, 64019}` → listening on 64023.
  *
  * For a `REVERSED` port the backend listens and the client connects to its own port
- * ([SocketWrapperForPort]), but only after the user's yes. JetBrains Client leaves the check to the
+ * ([DevicePortForward]), but only after the user's yes. JetBrains Client leaves the check to the
  * backend; here a port without a yes isn't connected to (Deviation D58, docs/deviations.md).
  */
-internal class ThinClientPortForwardingManager(private val log: (String) -> Unit) {
-  private val directPorts = ConcurrentHashMap<RdPortId, ServerSocketWrapper>()
-  private val reversePorts = ConcurrentHashMap<RdPortId, SocketWrapperForPort>()
+internal class PortForwards(private val log: (String) -> Unit) {
+  private val directPorts = ConcurrentHashMap<RdPortId, BackendPortForward>()
+  private val reversePorts = ConcurrentHashMap<RdPortId, DevicePortForward>()
 
   private val mutableQuestions = MutableStateFlow(emptyList<ReverseForwardingQuestion>())
   /** Questions waiting for the user, oldest first. */
@@ -192,18 +192,18 @@ internal class ThinClientPortForwardingManager(private val log: (String) -> Unit
       "Port Forwarding. Received new direct forwarding request for address: <${descriptor.desiredSocketAddress}>",
     )
     val portId = descriptor.portId
-    val wrapper =
-      ServerSocketWrapper(portLifetime, descriptor, model, log) { state ->
+    val forward =
+      BackendPortForward(portLifetime, descriptor, model, log) { state ->
         portLifetime.executeIfAlive { model.frontendPortStates[portId] = state }
       }
-    directPorts[portId] = wrapper
+    directPorts[portId] = forward
     portLifetime.onTermination {
-      directPorts.remove(portId, wrapper)
+      directPorts.remove(portId, forward)
       model.frontendPortStates.remove(portId)
     }
     thread(isDaemon = true, name = "port forwarding start ${descriptor.portNumber}") {
       try {
-        wrapper.start()
+        forward.start()
       } catch (failure: Throwable) {
         val message =
           "Failed to process direct port forwarding on frontend. Failed with messages: ${failure.message}"
@@ -233,10 +233,10 @@ internal class ThinClientPortForwardingManager(private val log: (String) -> Unit
     // The backend listens already and shows the port as forwarded: only Ideate can say it isn't.
     reason?.let { refuse(port, it) }
     val portId = descriptor.portId
-    val wrapper = SocketWrapperForPort(portLifetime, descriptor, model, reason == null, log)
-    reversePorts[portId] = wrapper
-    portLifetime.onTermination { reversePorts.remove(portId, wrapper) }
-    wrapper.start()
+    val forward = DevicePortForward(portLifetime, descriptor, model, reason == null, log)
+    reversePorts[portId] = forward
+    portLifetime.onTermination { reversePorts.remove(portId, forward) }
+    forward.start()
   }
 }
 
@@ -261,7 +261,7 @@ private fun loopbackAddress(networkInterface: String): InetAddress? =
  * `RdConnectionReady` and carries the bytes. Without [allowed] it ends each connection at once, so
  * that the program there doesn't wait.
  */
-internal class SocketWrapperForPort(
+internal class DevicePortForward(
   private val lifetime: Lifetime,
   private val descriptor: RdForwardedPortDescriptor,
   private val model: PortForwardingModel,
@@ -275,10 +275,10 @@ internal class SocketWrapperForPort(
     )
   private val connections = ConcurrentHashMap<String, Connection>()
 
-  /** Local ports of this wrapper's own sockets: a connection from one of them is a loop. */
+  /** Local ports of this port's own sockets: a connection from one of them is a loop. */
   private val ownDestinationPorts: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
-  fun enqueue(action: (SocketWrapperForPort) -> Unit) = scheduler.queue { action(this) }
+  fun enqueue(action: (DevicePortForward) -> Unit) = scheduler.queue { action(this) }
 
   /** The backend announces the connections opened before this again. */
   fun start() = model.connectionEvents.fire(RdPortDestinationAttached(key("")))
@@ -403,7 +403,7 @@ internal class SocketWrapperForPort(
  * its bytes go out as numbered `trafficToDestination` chunks, and `trafficToListener` chunks are
  * written back to it.
  */
-internal class ServerSocketWrapper(
+internal class BackendPortForward(
   private val lifetime: Lifetime,
   val descriptor: RdForwardedPortDescriptor,
   private val model: PortForwardingModel,
@@ -427,7 +427,7 @@ internal class ServerSocketWrapper(
   var currentState: RdPortState? = null
     private set
 
-  fun enqueue(action: (ServerSocketWrapper) -> Unit) = scheduler.queue { action(this) }
+  fun enqueue(action: (BackendPortForward) -> Unit) = scheduler.queue { action(this) }
 
   fun start() {
     val socket = createListeningSocket()

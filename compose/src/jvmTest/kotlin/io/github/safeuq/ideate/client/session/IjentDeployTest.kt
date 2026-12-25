@@ -9,7 +9,7 @@ import com.intellij.platform.ijent.impl.proto.Pid
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import io.github.safeuq.ideate.client.kernel.IjentConnectionResult
 import io.github.safeuq.ideate.client.kernel.IjentTlsServerBootstrap
-import io.github.safeuq.ideate.client.session.MutualTlsCertificatesFactory.KeyType
+import io.github.safeuq.ideate.client.session.ConnectionCertificates.KeyType
 import io.grpc.ConnectivityState
 import io.grpc.Server
 import io.grpc.StatusRuntimeException
@@ -71,7 +71,7 @@ class IjentDeployTest {
    */
   @Test
   fun anUnreadableKeyLeavesTheClassicTerminal() {
-    val good = MutualTlsCertificatesFactory.generateCertificates()
+    val good = ConnectionCertificates.generateCertificates()
     val unreadable =
       MutualTlsCertificates(
         good.authority,
@@ -82,7 +82,7 @@ class IjentDeployTest {
         "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
       )
     val log = CopyOnWriteArrayList<String>()
-    val machine = RdProtocolEelMachine(LifetimeDefinition(), log::add) { unreadable }
+    val machine = BackendMachine(LifetimeDefinition(), log::add) { unreadable }
     machine.connect(IjentConnectionResult(1, "linux", "arm64", 1))
     assertNull(machine.outcome.get(1, TimeUnit.SECONDS))
     assertEquals(
@@ -113,7 +113,7 @@ class IjentDeployTest {
    */
   @Test
   fun aLongSilenceKeepsTheChannel() {
-    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    val certificates = ConnectionCertificates.generateCertificates()
     val server = fakeIjent(certificates, IJENT_PROTOCOL_HASH, LinkedBlockingQueue())
     val passing = Semaphore(1)
     val forwarded = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
@@ -157,7 +157,7 @@ class IjentDeployTest {
   }
 
   private fun handshakeOverMutualTls(keyType: KeyType) {
-    val certificates = MutualTlsCertificatesFactory.generateCertificates(keyType)
+    val certificates = ConnectionCertificates.generateCertificates(keyType)
     assertEquals("localhost", certificates.authority)
     assertEquals(
       keyType.keyAlgorithm.replace("Ed25519", "EdDSA"),
@@ -187,7 +187,7 @@ class IjentDeployTest {
    */
   @Test
   fun aClientWithoutTheCertificateOrAnotherIjentIsRefused() {
-    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    val certificates = ConnectionCertificates.generateCertificates()
     val watched = LinkedBlockingQueue<Long>()
     val server = fakeIjent(certificates, IJENT_PROTOCOL_HASH, watched)
     val anonymous =
@@ -226,7 +226,7 @@ class IjentDeployTest {
    */
   @Test
   fun theDeployCallHasTheBackendsShape() {
-    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    val certificates = ConnectionCertificates.generateCertificates()
     val bootstrap = IjentTlsServerBootstrap(certificates.serverBootstrapPem())
     val json = Json.encodeToJsonElement(IjentTlsServerBootstrap.serializer(), bootstrap).jsonObject
     assertEquals(setOf("pem"), json.keys)
@@ -246,9 +246,9 @@ class IjentDeployTest {
    * backend starts IJent with it), requiring a client certificate signed by their CA.
    */
   /**
-   * A new tab waits for [RdProtocolEelMachine.outcome] with no timer, as JetBrains Client waits for
-   * its machine, so each way the deploy ends must end the wait: connected gives the machine;
-   * another IJent (a failed handshake), no kernel, and the session closing give null.
+   * A new tab waits for [BackendMachine.outcome] with no timer, as JetBrains Client waits for its
+   * machine, so each way the deploy ends must end the wait: connected gives the machine; another
+   * IJent (a failed handshake), no kernel, and the session closing give null.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    */
@@ -257,7 +257,7 @@ class IjentDeployTest {
     val lifetime = LifetimeDefinition()
     val log = LinkedBlockingQueue<String>()
     try {
-      val connected = RdProtocolEelMachine(lifetime, log::add)
+      val connected = BackendMachine(lifetime, log::add)
       val server = fakeIjent(connected.tlsCertificates, IJENT_PROTOCOL_HASH, LinkedBlockingQueue())
       try {
         connected.connect(IjentConnectionResult(server.port, "darwin", "arm64", 52257))
@@ -266,7 +266,7 @@ class IjentDeployTest {
         server.shutdownNow()
       }
 
-      val refused = RdProtocolEelMachine(lifetime, log::add)
+      val refused = BackendMachine(lifetime, log::add)
       val other = fakeIjent(refused.tlsCertificates, "another build", LinkedBlockingQueue())
       try {
         refused.connect(IjentConnectionResult(other.port, "darwin", "arm64", 52257))
@@ -275,18 +275,18 @@ class IjentDeployTest {
         other.shutdownNow()
       }
 
-      val noKernel = RdProtocolEelMachine(lifetime, log::add)
+      val noKernel = BackendMachine(lifetime, log::add)
       noKernel.unavailable("the project has no kernel id")
       assertNull(noKernel.outcome.get(1, TimeUnit.SECONDS))
       assertTrue(
         "IJent: the project has no kernel id, the terminal keeps its classic session" in log,
       )
 
-      val closing = RdProtocolEelMachine(lifetime, log::add)
+      val closing = BackendMachine(lifetime, log::add)
       assertFalse(closing.outcome.isDone)
       lifetime.terminate()
       assertNull(closing.outcome.get(1, TimeUnit.SECONDS))
-      assertNull(RdProtocolEelMachine(lifetime, log::add).outcome.get(1, TimeUnit.SECONDS))
+      assertNull(BackendMachine(lifetime, log::add).outcome.get(1, TimeUnit.SECONDS))
     } finally {
       lifetime.terminate()
     }

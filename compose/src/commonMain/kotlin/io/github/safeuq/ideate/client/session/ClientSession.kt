@@ -549,7 +549,7 @@ class ClientSession(
   private val backendViews: BackendToolWindowViews =
     BackendToolWindowViews(
       { icon -> iconPaths(icon).firstOrNull() },
-      { actions -> connection.actionRegistrar.registerActions(actions) },
+      { actions -> connection.backendActionIds.registerActions(actions) },
       loadToolbar = { windowId, groupId, place, timestamps ->
         val serial = menuSerials.incrementAndGet()
         toolbarSerials[serial] = windowId
@@ -668,8 +668,8 @@ class ClientSession(
   private var saveScheduled = false
   private val editSessions = mutableMapOf<RdDocumentId, EditSession>()
   private val savedTexts = SavedTexts { path, onRead -> readFile(path) { onRead(it?.text) } }
-  private val disconnectedRequests =
-    FrontendDisconnectedRequestListener(
+  private val offlineEditNotice =
+    OfflineEditNotice(
       later = { delayMillis, action ->
         markupTimer.schedule({ onRd(action) }, delayMillis, TimeUnit.MILLISECONDS)
       },
@@ -3311,7 +3311,7 @@ class ClientSession(
   private suspend fun isFolder(path: String) =
     withContext(Dispatchers.IO) {
       try {
-        connection.eelMachine.outcome.get(IJENT_SECONDS, TimeUnit.SECONDS)?.isDirectory(path) ==
+        connection.backendMachine.outcome.get(IJENT_SECONDS, TimeUnit.SECONDS)?.isDirectory(path) ==
           true
       } catch (failure: StatusRuntimeException) {
         log("$path can't be looked at: ${failure.status.code}")
@@ -3350,7 +3350,7 @@ class ClientSession(
       withContext(Dispatchers.IO) {
         try {
           val machine =
-            connection.eelMachine.outcome.get(IJENT_SECONDS, TimeUnit.SECONDS)
+            connection.backendMachine.outcome.get(IJENT_SECONDS, TimeUnit.SECONDS)
               ?: return@withContext CreatedFile.FAILED
           when (val inTheWay = machine.createFile(path, path.startsWith("$project/"))) {
             null -> CreatedFile.THERE
@@ -3708,7 +3708,7 @@ class ClientSession(
   internal fun openOnBackend(hostPath: String, onResult: (Boolean) -> Unit) {
     thread(name = "Open project", isDaemon = true) {
       val opened = runCatching {
-        val machine = checkNotNull(connection.eelMachine.outcome.get()) { "No IJent" }
+        val machine = checkNotNull(connection.backendMachine.outcome.get()) { "No IJent" }
         openOnBackend(
           hostPath,
           machine.ijentPid,
@@ -6753,13 +6753,13 @@ class ClientSession(
 
   private fun createModels(protocol: IProtocol) {
     luxProtocol = protocol
-    NotificationsHost(
+    BackendNotifications(
         connection,
         balloons,
         notifications,
         isShownProject = { it == null || it == projectId },
         iconPath = { icon -> iconPaths(icon).firstOrNull() },
-        registerActions = connection.actionRegistrar::registerActions,
+        registerActions = connection.backendActionIds::registerActions,
         runAction = ::runNotificationAction,
         onRd = ::onRd,
         log = ::log,
@@ -6767,7 +6767,7 @@ class ClientSession(
       .bind(lifetime, protocol.newNotificationsModel)
     connection.disconnected.advise(lifetime) { disconnected ->
       mutableState.update { it.copy(disconnected = disconnected) }
-      disconnectedRequests.connectionChanged(disconnected)
+      offlineEditNotice.connectionChanged(disconnected)
       actionSearch.disconnected = disconnected
     }
     connection.unconfirmedEdits(lifetime) {
@@ -6879,7 +6879,7 @@ class ClientSession(
         ::sendRequest,
         ::onRd,
         { icon -> iconPaths(icon).firstOrNull() },
-        connection.actionRegistrar::registerActions,
+        connection.backendActionIds::registerActions,
         ::log,
         publish = publish@{ serial, entries ->
             if (serial == changesToolbarSerial) {
@@ -7354,7 +7354,7 @@ class ClientSession(
     val kernelProjectId = description?.kernelProjectId
     if (kernelProjectId == null) {
       log("Project has no kernel id; no completion")
-      connection.eelMachine.unavailable("the project has no kernel id")
+      connection.backendMachine.unavailable("the project has no kernel id")
     } else {
       completion =
         Completion(
@@ -7390,7 +7390,7 @@ class ClientSession(
           ::log,
         )
       findKernel = kernel
-      connection.eelMachine.deploy(kernel)
+      connection.backendMachine.deploy(kernel)
       startBreakpoints(kernel)
       startDebugSessions(kernel, newSolution.projectId.value, solutionLifetime)
       followDebugConsoles(newSolution, solutionLifetime)
@@ -7610,7 +7610,7 @@ class ClientSession(
     runToolbar =
       RunToolbar(
           protocol.asyncActionsModel,
-          connection.actionRegistrar::registerActions,
+          connection.backendActionIds::registerActions,
           { icon -> iconPaths(icon).firstOrNull() },
           ::actionContext,
           { buttons -> mutableState.update { it.copy(runButtons = buttons) } },
@@ -7648,7 +7648,7 @@ class ClientSession(
         { icon -> iconPaths(icon).firstOrNull() },
         { look -> mutableState.update { it.copy(connectionWidget = look) } },
         { mutableConnectionDetails.value = it },
-        connection.actionRegistrar::registerActions,
+        connection.backendActionIds::registerActions,
       )
       .bind(solutionLifetime, newSolution.gatewayCustomizationModel)
     breadcrumbs.bind(solutionLifetime, newSolution.navigationBarModel, ::refreshBreadcrumbs)
@@ -7689,7 +7689,7 @@ class ClientSession(
         linksSession = { input, clicks, hovers, onOutput, onSession ->
           findKernel?.terminalHyperlinks(input, clicks, hovers, onOutput, onSession)
         },
-        ijentMachine = { connection.eelMachine.outcome },
+        ijentMachine = { connection.backendMachine.outcome },
         tabsStorage = terminalTabsStorage(newSolution.projectId.value) { rdMachineId },
         rdMachineId = { rdMachineId },
         editorTabsChanged = { onRd { saveEditorsSoon() } },
@@ -9706,7 +9706,7 @@ class ClientSession(
             moveInlineWatches(documentId, edits)
             // The backend can't be the one who edits then.
             val compared = editSessions[documentId]?.let(::comparedPathOf)
-            disconnectedRequests.edited(compared ?: pathOf(documentId))
+            offlineEditNotice.edited(compared ?: pathOf(documentId))
             filePathOf(documentId)?.let(savedTexts::edited)
             if (!documentTexts[documentId].isNullOrEmpty())
               recentPlaces.textChanged(pathOf(documentId), edits)

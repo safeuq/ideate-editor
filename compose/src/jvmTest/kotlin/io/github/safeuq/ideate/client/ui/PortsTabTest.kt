@@ -339,7 +339,7 @@ class PortsTabTest {
   fun theBackendHearsThatAddIsInUse() = ports {
     var update: ActionRegistrationUpdate? = null
     fakeBackend.client {
-      update = fakeBackend.connection.actionRegistrar.drainDynamicActionUpdates()
+      update = fakeBackend.connection.backendActionIds.drainDynamicActionUpdates()
     }
     assertEquals(listOf(ADD), update?.added)
   }

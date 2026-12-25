@@ -93,7 +93,7 @@ class BalloonLayout {
  * `NotificationsManagerImpl.showNotificationInner` for which of them get a balloon. Called on the
  * protocol thread. Titles and messages never go to the log.
  */
-internal class NotificationsHost(
+internal class BackendNotifications(
   /** This connection; a reconnect makes another. */
   private val connection: Any,
   private val layout: BalloonLayout,
@@ -101,7 +101,7 @@ internal class NotificationsHost(
   /** Whether a notification of this project (null: of none) belongs to this session. */
   private val isShownProject: (projectId: Any?) -> Boolean,
   private val iconPath: (IconModel) -> String?,
-  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  /** Keeps the backend's made-up ids alive ([BackendActionIds.registerActions]). */
   private val registerActions: (List<ActionRegistrationModel>) -> Unit,
   /** `NotificationTimestampModelProvider`: the action finds its notification by the id. */
   private val runAction: (actionId: String, notificationId: Int) -> Unit,

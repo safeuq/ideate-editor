@@ -8,7 +8,7 @@ import java.io.IOException
  * confirmed it, so that a new connection can send the rest again (`resendUnconfirmedFrames`); and
  * tells which received frames are new.
  */
-internal class ServiceMessageProcessor {
+internal class FrameBacklog {
   private var sent = 0
   private val unconfirmed = ArrayDeque<Frame.Message>()
 

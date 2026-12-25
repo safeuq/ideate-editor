@@ -2,7 +2,7 @@ package io.github.safeuq.ideate.client.connect
 
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.session.ClientSession
-import io.github.safeuq.ideate.client.session.MutualTlsCertificatesFactory
+import io.github.safeuq.ideate.client.session.ConnectionCertificates
 import io.github.safeuq.ideate.client.session.keyManagers
 import io.github.safeuq.ideate.client.ssh.HostStatus
 import io.github.safeuq.ideate.client.ssh.RecentProject
@@ -34,7 +34,7 @@ class ReturnAfterRestartTest {
    */
   @Test
   fun aProjectOpenedOnAHostComesBackAfterARestart() {
-    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    val certificates = ConnectionCertificates.generateCertificates()
     val restarted =
       SSLContext.getInstance("TLSv1.3")
         .apply {

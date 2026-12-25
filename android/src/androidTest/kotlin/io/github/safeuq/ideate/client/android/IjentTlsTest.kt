@@ -7,8 +7,8 @@ import com.intellij.platform.ijent.impl.proto.IjentInfoResponse
 import com.intellij.platform.ijent.impl.proto.Nothing as ProtoNothing
 import com.intellij.platform.ijent.impl.proto.ParentProcessToWatch
 import com.intellij.platform.ijent.impl.proto.Pid
+import io.github.safeuq.ideate.client.session.ConnectionCertificates
 import io.github.safeuq.ideate.client.session.IJENT_PROTOCOL_HASH
-import io.github.safeuq.ideate.client.session.MutualTlsCertificatesFactory
 import io.github.safeuq.ideate.client.session.handshake
 import io.github.safeuq.ideate.client.session.keyManagers
 import io.github.safeuq.ideate.client.session.legacyTcpChannelBuilder
@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
 class IjentTlsTest {
   @Test
   fun theChannelHandshakesOverMutualTls() {
-    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    val certificates = ConnectionCertificates.generateCertificates()
     val watched = LinkedBlockingQueue<Long>()
     val credentials =
       TlsServerCredentials.newBuilder()

@@ -545,7 +545,7 @@ class IjentTerminalTest {
   fun theShellEndsBeforeTheConnection() {
     val connection = FakeBackend().connection
     val machine = IjentMachine(channel, "darwin")
-    connection.eelMachine.outcome.complete(machine)
+    connection.backendMachine.outcome.complete(machine)
     val events = CopyOnWriteArrayList<String>()
     connection.lifetime.onTermination { events += "connection ended, ${tabs.get().size} tab" }
     ijent.beforeHangup = {
@@ -569,7 +569,7 @@ class IjentTerminalTest {
   fun aLostConnectionEndsWithoutWaitingForTheShell() {
     val connection = FakeBackend().connection
     val machine = IjentMachine(channel, "darwin")
-    connection.eelMachine.outcome.complete(machine)
+    connection.backendMachine.outcome.complete(machine)
     ijent.silent = true
     sessions.openIjent(channel, lifetime, options, shells = machine.shells)
     connection.disconnected.set(true)

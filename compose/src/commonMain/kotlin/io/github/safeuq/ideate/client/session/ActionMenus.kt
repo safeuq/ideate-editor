@@ -53,7 +53,7 @@ internal class ActionMenus(
   private val sendRequest: (RdRequest) -> Long,
   private val onRd: (() -> Unit) -> Unit,
   private val iconPath: (IconModel) -> String?,
-  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  /** Keeps the backend's made-up ids alive ([BackendActionIds.registerActions]). */
   private val registerActions: (List<ActionRegistrationModel>) -> Unit,
   private val log: (String) -> Unit,
   /** The finished menu, for the menu opened as number [serial]. */

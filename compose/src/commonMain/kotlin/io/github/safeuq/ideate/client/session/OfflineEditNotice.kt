@@ -6,7 +6,7 @@ package io.github.safeuq.ideate.client.session
  * connection, from [DELAY_MILLIS] after the drop until the connection is back. Used on the rd
  * thread only.
  */
-internal class FrontendDisconnectedRequestListener(
+internal class OfflineEditNotice(
   /** Runs the action after so many milliseconds, on the rd thread. */
   private val later: (Long, () -> Unit) -> Unit,
   private val show: (paths: Set<String>) -> Unit,

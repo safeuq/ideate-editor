@@ -1,6 +1,6 @@
 package io.github.safeuq.ideate.client.connection
 
-import io.github.safeuq.ideate.client.session.MutualTlsCertificatesFactory
+import io.github.safeuq.ideate.client.session.ConnectionCertificates
 import io.github.safeuq.ideate.client.session.certificateFromPem
 import io.github.safeuq.ideate.client.session.keyManagers
 import java.net.InetAddress
@@ -16,7 +16,7 @@ import kotlin.test.assertFailsWith
 
 /** [Connection.open] to a backend that closes the first connections, as the real one does. */
 class HandshakeRetryTest {
-  private val certificates = MutualTlsCertificatesFactory.generateCertificates()
+  private val certificates = ConnectionCertificates.generateCertificates()
   private val server =
     SSLContext.getInstance("TLSv1.3")
       .apply {

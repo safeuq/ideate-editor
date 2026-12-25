@@ -91,7 +91,7 @@ class CreateFileTest {
       val project = protocol.addSolution(1, "/work/demo").projectId
       protocol.answerFileOpen(project, path, 7, 1)
     }
-    fakeBackend.connection.eelMachine.outcome.complete(IjentMachine(channel, "darwin"))
+    fakeBackend.connection.backendMachine.outcome.complete(IjentMachine(channel, "darwin"))
     fakeBackend.settle()
     return fakeBackend.session("/work/demo").also { fakeBackend.settle() }
   }

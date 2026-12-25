@@ -1,7 +1,7 @@
 package io.github.safeuq.ideate.client.connection
 
+import io.github.safeuq.ideate.client.session.ConnectionCertificates
 import io.github.safeuq.ideate.client.session.MutualTlsCertificates
-import io.github.safeuq.ideate.client.session.MutualTlsCertificatesFactory
 import io.github.safeuq.ideate.client.session.keyManagers
 import io.github.safeuq.ideate.client.session.trustManagers
 import java.net.InetAddress
@@ -22,7 +22,7 @@ class ConnectionCloseTest {
    */
   @Test
   fun closingDoesNotWaitForTheBackend() {
-    val certificates = MutualTlsCertificatesFactory.generateCertificates()
+    val certificates = ConnectionCertificates.generateCertificates()
     val server =
       tls(certificates, certificates.serverCertificatePem, certificates.serverPrivateKeyPem)
         .serverSocketFactory

@@ -43,7 +43,7 @@ internal class TerminalSessions(
   measured: TermSize?,
   /** Each tab's links session; null without a project kernel. */
   private val linksSession: TerminalLinksSession? = null,
-  /** How IJent's deploy ends (`RdProtocolEelMachine.outcome`): its machine, or null. */
+  /** How IJent's deploy ends (`BackendMachine.outcome`): its machine, or null. */
   private val ijentMachine: () -> CompletableFuture<IjentMachine?> = {
     CompletableFuture.completedFuture(null)
   },

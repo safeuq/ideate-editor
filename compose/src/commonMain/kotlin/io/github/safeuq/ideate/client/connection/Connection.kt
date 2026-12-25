@@ -172,7 +172,7 @@ class Connection(
 
       // Both sides then say which of the other's frames they already have, so either can resend the
       // rest
-      // (ServiceMessageProcessor.attach). A new wire has received nothing: 0.
+      // (FrameBacklog.attach). A new wire has received nothing: 0.
       frames.writeSystem(
         WireStatus.CURRENT_CONFIRMED_FRAME_ACK,
         ByteBuffer.allocate(4).putInt(received ?: 0).array(),

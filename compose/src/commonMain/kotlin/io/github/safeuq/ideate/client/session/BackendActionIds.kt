@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference
  *
  * One for a connection: several projects can hold the same id. Touched only on the rd thread.
  */
-internal class FrontendRegistrar {
+internal class BackendActionIds {
   /** By id, every string with it that came from the backend: an answer brings a new one. */
   private val dynamicActions = mutableMapOf<String, MutableList<WeakReference<String>>>()
   private val confirmed = mutableSetOf<String>()

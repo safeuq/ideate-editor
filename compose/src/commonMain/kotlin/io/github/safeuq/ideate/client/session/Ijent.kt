@@ -63,11 +63,11 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
  * it fails: the terminal then keeps its classic session, and the log says why. The channel closes
  * with [lifetime].
  */
-internal class RdProtocolEelMachine(
+internal class BackendMachine(
   private val lifetime: Lifetime,
   private val log: (String) -> Unit,
   certificates: () -> MutualTlsCertificates = {
-    MutualTlsCertificatesFactory.generateCertificates()
+    ConnectionCertificates.generateCertificates()
   },
 ) {
   private val started = AtomicBoolean()
@@ -260,7 +260,7 @@ class MutualTlsCertificates(
  * [keyType], valid from a day ago for 90 days. Keys and signatures come from BouncyCastle's
  * provider.
  */
-object MutualTlsCertificatesFactory {
+object ConnectionCertificates {
   private val bouncyCastle = BouncyCastleProvider()
   private val random = SecureRandom()
 

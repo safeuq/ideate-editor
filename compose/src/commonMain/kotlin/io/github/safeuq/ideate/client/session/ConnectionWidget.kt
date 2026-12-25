@@ -171,7 +171,7 @@ internal class ConnectionWidget(
   private val iconPath: (IconModel) -> String?,
   private val publishLook: (ConnectionWidgetLook) -> Unit,
   private val publishDetails: (ConnectionDetails) -> Unit,
-  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  /** Keeps the backend's made-up ids alive ([BackendActionIds.registerActions]). */
   private val registerActions: (List<ActionRegistrationModel>) -> Unit,
 ) {
   private var binding = false

@@ -107,7 +107,7 @@ internal fun tabNames(tabs: List<BeTab>) = tabs.map { it.tabName.text.value }
  */
 internal class BackendToolWindowViews(
   private val iconPath: (IconModel) -> String?,
-  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  /** Keeps the backend's made-up ids alive ([BackendActionIds.registerActions]). */
   private val registerActions: (List<ActionRegistrationModel>) -> Unit,
   /**
    * Asks the backend for a toolbar's actions, as for a menu; the answer comes to [toolbarLoaded].

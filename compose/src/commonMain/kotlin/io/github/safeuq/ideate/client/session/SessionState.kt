@@ -573,9 +573,7 @@ data class SessionState(
   val disconnected: Boolean = false,
   /** Where Code Vision entries go in every editor. */
   val codeVision: CodeVisionLayout = CodeVisionLayout(),
-  /**
-   * The files whose editors warn that edits might be lost ([FrontendDisconnectedRequestListener]).
-   */
+  /** The files whose editors warn that edits might be lost ([OfflineEditNotice]). */
   val editedWhileDisconnected: Set<String> = emptySet(),
   /**
    * A start-up step failed (ClientSession.runStartStep), e.g. `createModels:

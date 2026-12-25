@@ -63,7 +63,7 @@ private const val EXECUTOR_ACTION_STATUS = "EXECUTOR_ACTION_STATUS"
  */
 internal class RunToolbar(
   private val model: AsyncActionsModel,
-  /** Keeps the backend's made-up ids alive ([FrontendRegistrar.registerActions]). */
+  /** Keeps the backend's made-up ids alive ([BackendActionIds.registerActions]). */
   private val registerActions: (List<ActionRegistrationModel>) -> Unit,
   private val iconPath: (IconModel) -> String?,
   /** The selected editor's action context with the project; null while no project is open. */

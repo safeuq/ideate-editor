@@ -21,8 +21,8 @@ import kotlin.test.assertNull
 import kotlin.test.fail
 
 /** Which dynamic action ids the backend is told to keep, and when they are given back. */
-class FrontendRegistrarTest {
-  private val registrar = FrontendRegistrar()
+class BackendActionIdsTest {
+  private val backendActionIds = BackendActionIds()
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/615
@@ -33,13 +33,13 @@ class FrontendRegistrarTest {
   @Test
   fun aDynamicIdIsConfirmedOnce() {
     val actions = listOf(action("d@:253:Forward"), action("CloseContent"))
-    registrar.registerActions(actions)
-    val update = assertNotNull(registrar.drainDynamicActionUpdates())
+    backendActionIds.registerActions(actions)
+    val update = assertNotNull(backendActionIds.drainDynamicActionUpdates())
     assertEquals(listOf("d@:253:Forward"), update.added)
     assertEquals(emptyList(), update.removed)
     // The next answer brings the same id again.
-    registrar.registerActions(listOf(action("d@:253:Forward")))
-    assertNull(registrar.drainDynamicActionUpdates())
+    backendActionIds.registerActions(listOf(action("d@:253:Forward")))
+    assertNull(backendActionIds.drainDynamicActionUpdates())
     assertEquals(2, actions.size) // Holds the actions until here.
   }
 
@@ -53,16 +53,16 @@ class FrontendRegistrarTest {
   fun anIdGoesBackWhenNothingHoldsIt() {
     // In a list: a local variable can keep its object until the test returns.
     val holders = MutableList(2) { action("d@:253:Forward") }
-    registrar.registerActions(holders)
-    assertEquals("d@:253:Forward", registrar.drainDynamicActionUpdates()?.added?.single())
+    backendActionIds.registerActions(holders)
+    assertEquals("d@:253:Forward", backendActionIds.drainDynamicActionUpdates()?.added?.single())
 
     holders.removeFirst()
     collectGarbage()
-    assertNull(registrar.drainDynamicActionUpdates())
+    assertNull(backendActionIds.drainDynamicActionUpdates())
 
     holders.clear()
     collectGarbage()
-    val update = registrar.drainDynamicActionUpdates()
+    val update = backendActionIds.drainDynamicActionUpdates()
     assertEquals(listOf("d@:253:Forward"), update?.removed)
     assertEquals(emptyList(), update?.added)
   }
@@ -98,7 +98,7 @@ class FrontendRegistrarTest {
       fakeBackend.settle()
       var update: ActionRegistrationUpdate? = null
       fakeBackend.client {
-        update = fakeBackend.connection.actionRegistrar.drainDynamicActionUpdates()
+        update = fakeBackend.connection.backendActionIds.drainDynamicActionUpdates()
       }
       assertEquals(listOf("d@:1:New", "d@:2:Run"), update?.added?.sorted())
     }

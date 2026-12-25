@@ -144,7 +144,7 @@ class BackendConnection(
       }
 
   /** The backend's dynamic action ids in use, by all projects shown here. */
-  internal val actionRegistrar = FrontendRegistrar()
+  internal val backendActionIds = BackendActionIds()
 
   /** The options on the backend's Settings pages, for its searches. */
   internal val searchableOptions =
@@ -155,10 +155,10 @@ class BackendConnection(
     )
 
   /** The ports the backend forwards to this machine, for the connection. */
-  internal val portForwarding = ThinClientPortForwardingManager(log)
+  internal val portForwarding = PortForwards(log)
 
   /** IJent on the backend's machine, deployed once per connection. */
-  internal val eelMachine = RdProtocolEelMachine(lifetime, log)
+  internal val backendMachine = BackendMachine(lifetime, log)
 
   private var fleet: FleetRpc? = null
 
@@ -305,9 +305,9 @@ class BackendConnection(
   private fun sendActionUpdates(protocol: IProtocol, rdScheduler: IScheduler) {
     val registered = protocol.asyncActionsModel.syncRegisteredActions
     val timer =
-      timer("dynamic actions", daemon = true, period = FrontendRegistrar.UPDATE_MILLIS) {
+      timer("dynamic actions", daemon = true, period = BackendActionIds.UPDATE_MILLIS) {
         rdScheduler.queueUnlessStopped(log) {
-          actionRegistrar.drainDynamicActionUpdates()?.let(registered::fire)
+          backendActionIds.drainDynamicActionUpdates()?.let(registered::fire)
         }
       }
     lifetime.onTermination { timer.cancel() }
@@ -366,7 +366,7 @@ class BackendConnection(
   fun close() {
     thread(name = "client-session-stop", isDaemon = true) {
       finishQueued()
-      if (!disconnected.value) eelMachine.outcome.getNow(null)?.shells?.end()
+      if (!disconnected.value) backendMachine.outcome.getNow(null)?.shells?.end()
       lifetimeDefinition.terminate()
     }
   }
