@@ -1,28 +1,46 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalPlatformWindowInsets
+import androidx.compose.ui.platform.PlatformInsets
+import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -46,14 +64,17 @@ import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupHost
+import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -65,6 +86,11 @@ class PhoneScreenTest {
   private val fakeBackend = FakeBackend()
 
   @AfterTest fun closeBackend() = fakeBackend.close()
+
+  private companion object {
+    /** A docked list with one entry: lower than the bars under the editor. */
+    const val LIST_HEIGHT = 36
+  }
 
   /** A session on "/home/demo" with [files] open, e.g. "Main.java"; [crumbs] answer breadcrumbs. */
   private fun session(
@@ -181,6 +207,73 @@ class PhoneScreenTest {
         crumb.top >= island.top && crumb.bottom <= island.bottom,
         "crumb $crumb outside the editor island $island",
       )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A docked list of one entry is lower than the bars under the editor. What it leaves of them is
+   * the editor's background and takes no clicks; when the list closes, the bars are back.
+   */
+  @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+  @Test
+  fun nothingOfTheBarsShowsOverALowDockedList() {
+    val session = session(listOf("Main.java"), "demo", "Crumb.java")
+    var isListOpen by mutableStateOf(false)
+    var keyboard by mutableStateOf(0)
+    val insets =
+      object : PlatformWindowInsets {
+        override val ime
+          get() = PlatformInsets(bottom = keyboard)
+      }
+    showUi(
+      411,
+      800,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalPlatformWindowInsets provides insets,
+        ) {
+          Box(Modifier.padding(bottom = keyboard.dp)) {
+            ClientScreen(session.state.collectAsState().value, session)
+          }
+          if (isListOpen)
+            AppPopup(PopupPlacement(IntOffset(40, 50), 0), focusable = false, docks = true) {
+              Box(Modifier.fillMaxWidth().height(LIST_HEIGHT.dp).background(Color.Green))
+            }
+        }
+      },
+    ) {
+      waitUntil(timeoutMillis = 5_000) { session.state.value.breadcrumbs.isNotEmpty() }
+      val background = Color(checkNotNull(session.state.value.scheme).background).toArgb()
+      // The focus in the editor brings Undo and Redo over the keyboard.
+      onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(200f, 300f)) }
+      for (height in listOf(0, 300)) {
+        keyboard = height
+        isListOpen = false
+        waitForIdle()
+        // The bars from the breadcrumbs down to where the list will start, without the editor's
+        // frame, which goes on at both sides.
+        val crumb = onNodeWithText("Crumb.java").fetchSemanticsNode().boundsInRoot
+        val rows = crumb.top.toInt() until 800 - height - LIST_HEIGHT
+        fun colours() =
+          onAllNodes(isRoot()).onFirst().captureToImage().toPixelMap().let { pixels ->
+            rows.flatMap { y -> (1 until 410).map { x -> pixels[x, y].toArgb() } }.toSet()
+          }
+        val before = colours()
+        assertTrue(before.size > 1, "keyboard $height: the bars show in $rows")
+        isListOpen = true
+        waitForIdle()
+        assertEquals(setOf(background), colours(), "keyboard $height")
+        onAllNodes(isRoot()).onFirst().performTouchInput { click(crumb.center) }
+        waitForIdle()
+        fakeBackend.settle()
+        assertNull(session.state.value.crumbBar, "keyboard $height: a tap went through")
+        isListOpen = false
+        waitForIdle()
+        assertEquals(before, colours(), "keyboard $height: the bars are back")
+      }
     }
   }
 

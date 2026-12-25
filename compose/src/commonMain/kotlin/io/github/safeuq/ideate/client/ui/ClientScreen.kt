@@ -141,6 +141,7 @@ import io.github.safeuq.ideate.client.ui.component.SplitTreeView
 import io.github.safeuq.ideate.client.ui.component.ThreePanes
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.allowedPaneSize
+import io.github.safeuq.ideate.client.ui.component.blankUnderDock
 import io.github.safeuq.ideate.client.ui.component.paneGap
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
@@ -1408,6 +1409,11 @@ fun ClientScreen(
       val keyboardDocked =
         WindowInsets.ime.exclude(WindowInsets.navigationBars).getBottom(density) >=
           with(density) { 100.dp.roundToPx() }
+      val underEditor =
+        Modifier.blankUnderDock(
+          state.scheme?.let { Color(it.background) } ?: Islands.windowBackground,
+          above = 1.dp,
+        )
       when (layout) {
         ScreenLayout.PORTRAIT -> {
           // Only the window the drag started on: Project over Structure each scroll on their own.
@@ -1479,14 +1485,14 @@ fun ClientScreen(
           // A docked keyboard leaves little height, so the bar and the status bar give way to the
           // keyboard bar; a floating keyboard changes nothing.
           if (!keyboardDocked) {
-            PanelLine(vertical = false)
+            PanelLine(vertical = false, underEditor)
             ToolWindowBar(
               buttons,
               shown,
               ::barClick,
               vertical = false,
               windowInfo.isWindowFocused,
-              Modifier.fillMaxWidth(),
+              underEditor.fillMaxWidth(),
               active = focus.activeWindow,
               badges = badges,
               drag = drag,
@@ -1614,7 +1620,13 @@ fun ClientScreen(
           terminal != null -> TerminalKeyBar(terminal)
           editor != null -> {
             LaunchedEffect(editor.path) { session.askUndo() }
-            EditorKeyBar(editor.canUndo, editor.canRedo, session::undo, session::redo)
+            EditorKeyBar(
+              editor.canUndo,
+              editor.canRedo,
+              session::undo,
+              session::redo,
+              underEditor,
+            )
           }
         }
       }
@@ -1629,6 +1641,7 @@ fun ClientScreen(
           infoIsNotice = frame.notice != null,
           narrow = layout == ScreenLayout.PORTRAIT,
           windowFocused = windowInfo.isWindowFocused,
+          modifier = underEditor,
         )
     }
     SystemShortcutsNotice(session)
@@ -1883,11 +1896,11 @@ private fun Modifier.island(radius: Dp) = drawBehind {
  * islands.
  */
 @Composable
-internal fun PanelLine(vertical: Boolean) {
+internal fun PanelLine(vertical: Boolean, modifier: Modifier = Modifier) {
   if (Islands.panelLine == 0.dp) return
   val width = Islands.panelLineWidth()
   Box(
-    (if (vertical) Modifier.fillMaxHeight().width(width) else Modifier.fillMaxWidth().height(width))
+    (if (vertical) modifier.fillMaxHeight().width(width) else modifier.fillMaxWidth().height(width))
       .background(Islands.panelLineColor),
   )
 }

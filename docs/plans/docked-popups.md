@@ -179,3 +179,21 @@ Pictures of the real list at 412 dp showed an entry without its name: `toar` has
 `LookupCellRenderer`: the name takes its width first, then the type text (cut with an ellipsis), and
 the tail gets what is left. This holds for the list at the caret too; there it only shows when a row
 is wider than the list may be.
+
+## Addendum (2026-12-25, 12:30 IST): nothing of the bars shows over a low list
+
+A docked list of one or two entries is lower than the bars between the text and the window's lower
+edge: the breadcrumbs, the tool window bar, the keyboard's Undo and Redo, and the status bar. It cut
+through them, and the upper parts of their icons showed over the list.
+
+- `WindowLayerPopupHost` counts the popups that are docked now (`openDocks`), so every kind that
+  docks has this, not only completion.
+- Each of those bars has `Modifier.blankUnderDock` (both in `ui/component/PopupPlacement.kt`). While
+  a popup is docked, the bar is only the editor's background and takes no taps. The bar in
+  `ClientScreen` also covers the lower line of the editor's frame, 1 dp over it. The text seems to
+  end at the popup's line. Nothing is laid out again, so nothing moves while the list gets longer or
+  shorter.
+- With two editors one over the other, the upper one's breadcrumbs are blank too while its list is
+  docked, although the lower editor is between them and the list.
+- Test: `PhoneScreenTest.nothingOfTheBarsShowsOverALowDockedList`, the whole screen with a list 36 dp
+  high, without and with the keyboard.

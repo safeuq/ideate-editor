@@ -43,6 +43,7 @@ import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.session.stripsIn
+import io.github.safeuq.ideate.client.ui.component.blankUnderDock
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlinx.coroutines.flow.map
@@ -266,6 +267,7 @@ internal fun ColumnScope.TextEditorPane(
       // EditorColors.BREADCRUMBS_BORDER_COLOR falls back to INDENT_GUIDE_COLOR.
       (scheme.color("BREADCRUMBS_BORDER_COLOR") ?: scheme.color("INDENT_GUIDE"))?.let(::Color)
         ?: Islands.popupBorder,
+      Modifier.blankUnderDock(Color(scheme.background)),
     )
 }
 

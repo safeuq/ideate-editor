@@ -185,9 +185,14 @@ fun StatusBar(
  * (`insetsTop(1)` in the scheme's `BREADCRUMBS_BORDER_COLOR`).
  */
 @Composable
-fun EditorBreadcrumbs(state: SessionState, session: ClientSession, borderColor: Color) {
+fun EditorBreadcrumbs(
+  state: SessionState,
+  session: ClientSession,
+  borderColor: Color,
+  modifier: Modifier = Modifier,
+) {
   if (state.shownBreadcrumbs.isEmpty()) return
-  Column(Modifier.fillMaxWidth()) {
+  Column(modifier.fillMaxWidth()) {
     EditorBorder(borderColor)
     Box(
       Modifier.fillMaxWidth().height(Look.footerHeight).padding(horizontal = Look.footerInset),
