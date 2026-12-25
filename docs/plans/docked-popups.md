@@ -2,7 +2,7 @@
 
 Goal: on a phone held upright, popups sit flush against the left, right and bottom edges of the window.
 Each kind of popup is accepted or rejected by the user on its own; a rejected one stays as it is.
-Status (2026-12-25): planned, not started.
+Status (2026-12-25): design final, every kind decided by the user; building not started.
 
 ## Decided by the user (2026-12-25)
 
@@ -28,6 +28,8 @@ Status (2026-12-25): planned, not started.
 - Balloons (`BreakpointEditorBalloon`, `ChangeMarkerPopup`, `TerminalRenameBalloon`, the shortcut field of
   the Keymap page) lose their tip when docked. The breakpoint's line, or the changed lines, are highlighted
   instead; the other two have no line in an editor and dock without a highlight.
+- Small screen: the window is narrower than 600 dp and taller than wide.
+- Small hints (parameter info, tooltips, the loading spinner) stay at their place.
 - What was rejected is kept at the end of this file.
 
 ## Step 1: the shared part (one push, nothing changes for the user yet)
@@ -85,10 +87,6 @@ Status (2026-12-25): planned, not started.
 - Live on a real phone; a narrow window on a tablet covers only part of it.
 - The deviation from JetBrains Client gets the entry D100 in `docs/deviations.md` with step 3.1.
 
-## Open, with the recommendation
-
-- Parameter info, tooltips and the loading spinner: stay at their place.
-
 ## Every popup, by pattern (checked in the code on 2026-12-25)
 
 | Pattern | Popups | Docks |
@@ -101,7 +99,7 @@ Status (2026-12-25): planned, not started.
 | Values | value tree, full value | yes, line highlighted |
 | Panel from a button | connection, running tasks | no |
 | Balloon with a tip | breakpoint, changed line, renaming a terminal tab, shortcut field | yes, line highlighted where there is one |
-| Small hint | parameter info, tooltips, error stripe, quick values | open, recommended: no |
+| Small hint | parameter info, tooltips, error stripe, quick values | no |
 | Window in the middle | Recent Files, Recent Locations, File Structure, schemes | no |
 | List from a button | run configurations, project, menus, combo boxes, tab lists, breadcrumbs, search history | no |
 | Context menu | long press, right click, submenus | no |
