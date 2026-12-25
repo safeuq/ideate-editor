@@ -80,6 +80,12 @@ val LocalWindowBounds = staticCompositionLocalOf<WindowBoundsStore?> { null }
  */
 val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
 
+/**
+ * Whether any window of Ideate has the focus, where the platform knows: a menu, a dialog or a
+ * window with editors has it for the whole app. Null: the window asked about is the only one.
+ */
+val LocalAppHasFocus = staticCompositionLocalOf<(() -> Boolean)?> { null }
+
 val LocalEditorTextInput = staticCompositionLocalOf<(EditorTextTarget) -> Modifier> { { Modifier } }
 
 /**

@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.awt.AWTEvent
 import java.awt.Toolkit
 import java.awt.event.AWTEventListener
@@ -11,13 +14,16 @@ import java.awt.event.WindowEvent
  * over. A popup or a dialog of Ideate's own doesn't count.
  */
 internal class ApplicationDeactivation(private val deactivated: () -> Unit) : AWTEventListener {
+  /** Whether a window of the app is the active one. */
+  var isActive by mutableStateOf(false)
+    private set
+
   override fun eventDispatched(event: AWTEvent) {
-    if (
-      event is WindowEvent &&
-        event.id == WindowEvent.WINDOW_DEACTIVATED &&
-        event.oppositeWindow == null
-    )
-      deactivated()
+    if (event !is WindowEvent) return
+    if (event.id == WindowEvent.WINDOW_ACTIVATED) isActive = true
+    if (event.id != WindowEvent.WINDOW_DEACTIVATED || event.oppositeWindow != null) return
+    isActive = false
+    deactivated()
   }
 
   /** For every window of the app, until it ends. */

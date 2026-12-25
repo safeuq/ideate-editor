@@ -25,4 +25,23 @@ class ApplicationDeactivationTest {
     deactivation.eventDispatched(WindowEvent(window, WindowEvent.WINDOW_DEACTIVATED))
     assertEquals(1, count)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The backend was told that Ideate lost the focus while a second window of Ideate had it.
+   */
+  @Test
+  fun theAppIsActiveInAnyOfItsWindows() {
+    if (GraphicsEnvironment.isHeadless()) return
+    val deactivation = ApplicationDeactivation {}
+    val (window, dock) = JFrame() to JFrame()
+    assertEquals(false, deactivation.isActive)
+    deactivation.eventDispatched(WindowEvent(window, WindowEvent.WINDOW_ACTIVATED))
+    deactivation.eventDispatched(WindowEvent(window, WindowEvent.WINDOW_DEACTIVATED, dock))
+    assertEquals(true, deactivation.isActive)
+    deactivation.eventDispatched(WindowEvent(dock, WindowEvent.WINDOW_ACTIVATED))
+    deactivation.eventDispatched(WindowEvent(dock, WindowEvent.WINDOW_DEACTIVATED))
+    assertEquals(false, deactivation.isActive)
+  }
 }

@@ -55,6 +55,7 @@ import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
+import io.github.safeuq.ideate.client.ui.LocalAppHasFocus
 import io.github.safeuq.ideate.client.ui.LocalWindowBounds
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcutDialogs
 import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
@@ -249,7 +250,7 @@ fun main(arguments: Array<String>) {
     }
   }
   val windowBounds = WindowBoundsStore(FileText(dataFolder.resolve("window-bounds.json")))
-  ApplicationDeactivation(controller::saveAllDocuments).install()
+  val deactivation = ApplicationDeactivation(controller::saveAllDocuments).apply { install() }
   application {
     // Cmd+Q and the app menu's Quit, as MacOSApplicationProvider: macOS's own quit is cancelled and
     // the app exits by itself, after the exit question. Without it AWT ends the process at once.
@@ -300,7 +301,10 @@ fun main(arguments: Array<String>) {
         KeepsItsPlace(window, place, session) { shown ->
           shown.state.map { ShownProject(it.projectId, it.shownProject) }
         }
-        CompositionLocalProvider(LocalWindowBounds provides windowBounds) {
+        CompositionLocalProvider(
+          LocalWindowBounds provides windowBounds,
+          LocalAppHasFocus provides { deactivation.isActive },
+        ) {
           EditorApp(
             controller,
             session,

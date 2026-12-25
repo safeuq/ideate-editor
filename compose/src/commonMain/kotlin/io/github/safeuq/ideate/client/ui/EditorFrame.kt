@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -144,8 +145,7 @@ internal fun frameKeys(
   LaunchedEffect(state.notice) { state.notice?.let { frame.notice = it.text } }
   // The window's focus, for the backend's frame, as JetBrains Client sends its frame's. No size:
   // deviation D1 (docs/deviations.md).
-  val windowInfo = LocalWindowInfo.current
-  LaunchedEffect(windowInfo.isWindowFocused) { session.setFrameFocused(windowInfo.isWindowFocused) }
+  ReportAppFocus(session::setFrameFocused)
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -260,6 +260,23 @@ internal fun frameKeys(
   LaunchedEffect(frame.hasFocus) { if (!frame.hasFocus) frame.root.requestFocus() }
   return FrameKeys(rootKeys, windowKeys, onGestureKey)
 }
+
+/**
+ * Tells [report] when Ideate gets or loses the focus, once each. Between two of its windows none
+ * has it for a moment, so a loss counts only after [FOCUS_SETTLES_MS].
+ */
+@Composable
+internal fun ReportAppFocus(report: (focused: Boolean) -> Unit) {
+  val hasFocus = LocalAppHasFocus.current?.invoke() ?: LocalWindowInfo.current.isWindowFocused
+  var reported by remember { mutableStateOf<Boolean?>(null) }
+  LaunchedEffect(hasFocus) {
+    if (!hasFocus) delay(FOCUS_SETTLES_MS)
+    if (hasFocus != reported) report(hasFocus)
+    reported = hasFocus
+  }
+}
+
+internal const val FOCUS_SETTLES_MS = 100L
 
 /**
  * The root of [frame]: its keys, its focus and where the pointer is. [onEscape] gets Escape before
