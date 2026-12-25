@@ -689,3 +689,19 @@ then closes the field.
 
 Not there: `FullyExpandTreeNode` (* of the number pad), ⌘A for all matches (Ideate's trees select one row,
 issue 842), the search in lists such as Debug's frames.
+
+## Addendum (2026-12-25, 09:36 IST): the field opened from ⋮ closed at once (issue 857)
+
+With the focus in the tree, as after a tap on a row, Speed Search in ⋮ opened the field and closed it again.
+The search ends when the focus leaves the tree, and Compose reports to the tree's box:
+
+| Step | `hasFocus` of the tree's box |
+|---|---|
+| The rows have the focus | true |
+| The field asks for it, inside the same box | false, then true |
+
+Now the search ends only if the focus is still away when the box is composed again. A view outside the tree
+that takes the focus also keeps it; before, the closing search gave it back to the tree.
+
+On Android a `clickable` can't have the focus after a touch, only a `focusable`. So a popup's list, opened
+by a finger, is `focusable` itself; without that a hardware keyboard's Escape and ↓ did nothing (issue 855).

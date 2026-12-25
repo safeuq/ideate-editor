@@ -92,6 +92,11 @@ class TreeSpeedSearch(
 
   fun close() {
     if (takesFocus && text != null) focusTree()
+    focusLeft()
+  }
+
+  /** The focus went to another view, which keeps it. */
+  internal fun focusLeft() {
     text = null
     takesFocus = false
   }
@@ -327,7 +332,7 @@ private fun FocusedText(
     { if (it.text != text) search.search(it.text) },
     Modifier.focusRequester(focus).onFocusChanged {
       // A tap on a row gives the tree the keyboard and ends the search.
-      if (hadFocus && !it.isFocused) search.close()
+      if (hadFocus && !it.isFocused) search.focusLeft()
       hadFocus = it.isFocused
     },
     textStyle = style,

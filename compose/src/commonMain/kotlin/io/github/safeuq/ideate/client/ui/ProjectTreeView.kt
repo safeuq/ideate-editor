@@ -206,6 +206,9 @@ fun ProjectTreeView(
   LaunchedEffect(contentWidth, viewportWidth) { scroll.fit(contentWidth, viewportWidth) }
   val focusRequester = remember { FocusRequester() }
   var focused by remember { mutableStateOf(false) }
+  // Not in onFocusChanged: when the search's field takes the focus from the rows, that reports no
+  // focus for a moment (issue 857).
+  LaunchedEffect(focused) { if (!focused) speedSearch?.focusLeft() }
   val listState = rememberLazyListState()
   ReportHeaderScrolled(listState)
 
@@ -286,10 +289,7 @@ fun ProjectTreeView(
   Box(
     searchKeys
       .then(modifier)
-      .onFocusChanged {
-        if (focused && !it.hasFocus) speedSearch?.close()
-        focused = it.hasFocus
-      }
+      .onFocusChanged { focused = it.hasFocus }
       .onPreviewKeyEvent { event -> event.type == KeyEventType.KeyDown && onKey(event) },
     propagateMinConstraints = true,
   ) {

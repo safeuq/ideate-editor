@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -17,11 +20,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
@@ -48,6 +54,7 @@ class TreeSpeedSearchTest {
 
   /** Keys the search let through to the window, and those that got to the caller's own keys. */
   private val left = mutableListOf<Key>()
+  private val otherView = FocusRequester()
   private val callers = mutableListOf<Key>()
 
   /** Rows from 1 on; `src` can be opened. A name's part after `|` is grey. */
@@ -85,6 +92,7 @@ class TreeSpeedSearchTest {
               false
             },
           ) {
+            Box(Modifier.testTag(OTHER_VIEW).focusRequester(otherView).focusable())
             ProjectTreeView(
               tree,
               onToggle = { toggled += it.id },
@@ -303,6 +311,28 @@ class TreeSpeedSearchTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/857
+   *
+   * The menu's field stays open when the tree had the focus before, as after a tap on a row.
+   * Another view that takes the focus keeps it, and the search ends.
+   */
+  @Test
+  fun theMenusFieldStaysOpenAfterATapOnARow() = showTree {
+    focusTree()
+    (speedSearchRow(searches).first() as MenuItem).onClick()
+    waitForIdle()
+    assertEquals("", search.text)
+    onNode(isFocused() and hasSetTextAction()).performTextInput("gr")
+    waitForIdle()
+    assertEquals(3, tree.selected)
+
+    runOnIdle { otherView.requestFocus() }
+    waitForIdle()
+    assertNull(search.text)
+    onNodeWithTag(OTHER_VIEW).assertIsFocused()
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/837
    *
    * The found parts are marked, over several fragments too, and the grey text is left out.
@@ -318,3 +348,5 @@ class TreeSpeedSearchTest {
     assertEquals("Alpha.iml", search.marked(split, search.matcher()!!).joinToString("") { it.text })
   }
 }
+
+private const val OTHER_VIEW = "other view"
