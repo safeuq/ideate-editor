@@ -187,6 +187,15 @@ internal data class Cell(val row: Int, val column: Int) : Comparable<Cell> {
   override fun compareTo(other: Cell) = compareValuesBy(this, other, { it.row }, { it.column })
 }
 
+/** Where a terminal is scrolled to, for as long as its tab is open, also while it isn't shown. */
+class TerminalPlace {
+  /** How far the view is scrolled up from the end, in px; 0 follows the newest line. */
+  var distanceFromBottom by mutableFloatStateOf(0f)
+
+  /** The lines there were when it was last shown; null before that. */
+  var knownLines: Int? = null
+}
+
 /**
  * One terminal (spec 2.3 to 2.7), drawn from [tab]'s snapshot with a small renderer of its own: a
  * cell grid in the editor font, 6 dp of space above the first line and below the last, 13 dp before
@@ -220,6 +229,7 @@ fun TerminalView(
   modifier: Modifier = Modifier,
   /** Whether the terminal takes the keyboard focus when it comes on screen. */
   takesFocus: Boolean = true,
+  place: TerminalPlace = remember { TerminalPlace() },
 ) {
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
@@ -259,8 +269,6 @@ fun TerminalView(
   var focused by remember { mutableStateOf(false) }
   var blinkOn by remember { mutableStateOf(true) }
   var selection by remember { mutableStateOf<Pair<Cell, Cell>?>(null) }
-  // How far the view is scrolled up from the end, in px; 0 follows the newest line.
-  var distanceFromBottom by remember { mutableFloatStateOf(0f) }
   val focusRequester = remember { FocusRequester() }
 
   fun contentHeight() =
@@ -268,16 +276,16 @@ fun TerminalView(
 
   fun maxTop() = (contentHeight() - viewport.height).coerceAtLeast(0f)
 
-  fun top() = if (screen.alternate) 0f else (maxTop() - distanceFromBottom).coerceAtLeast(0f)
+  fun top() = if (screen.alternate) 0f else (maxTop() - place.distanceFromBottom).coerceAtLeast(0f)
 
   fun topInset() = if (screen.alternate) 0f else inset
 
   // New lines under a view scrolled up must not move what it shows.
-  var knownLines by remember { mutableStateOf(screen.lines.size) }
   LaunchedEffect(screen.lines.size) {
-    if (distanceFromBottom > 0f && screen.lines.size > knownLines)
-      distanceFromBottom += (screen.lines.size - knownLines) * metrics.lineHeight
-    knownLines = screen.lines.size
+    val added = screen.lines.size - (place.knownLines ?: screen.lines.size)
+    if (place.distanceFromBottom > 0f && added > 0)
+      place.distanceFromBottom += added * metrics.lineHeight
+    place.knownLines = screen.lines.size
   }
 
   // The grid follows the size: width ÷ cell width columns, height ÷ line height rows. The same grid
@@ -420,7 +428,7 @@ fun TerminalView(
     val lineTop = topInset() + match.row * metrics.lineHeight
     val newTop =
       terminalTopToShow(top(), lineTop, metrics.lineHeight, viewport.height.toFloat(), maxTop())
-    if (!screen.alternate) distanceFromBottom = maxTop() - newTop
+    if (!screen.alternate) place.distanceFromBottom = maxTop() - newTop
   }
 
   fun findStep(forward: Boolean) {
@@ -459,7 +467,7 @@ fun TerminalView(
 
   // Typing brings the view back to the end (spec 2.6).
   fun typed(send: () -> Unit) {
-    distanceFromBottom = 0f
+    place.distanceFromBottom = 0f
     selection = null
     send()
   }
@@ -519,7 +527,7 @@ fun TerminalView(
 
   fun scrollByLines(lines: Int) {
     val newTop = terminalTopAfterLines(top(), lines, topInset(), metrics.lineHeight, maxTop())
-    distanceFromBottom = maxTop() - newTop
+    place.distanceFromBottom = maxTop() - newTop
   }
 
   /**
@@ -620,9 +628,9 @@ fun TerminalView(
   val scrollState = rememberScrollableState { delta ->
     // HintManager.HIDE_BY_SCROLLING.
     closeLinkHint()
-    val before = distanceFromBottom
-    distanceFromBottom = (distanceFromBottom + delta).coerceIn(0f, maxTop())
-    distanceFromBottom - before
+    val before = place.distanceFromBottom
+    place.distanceFromBottom = (place.distanceFromBottom + delta).coerceIn(0f, maxTop())
+    place.distanceFromBottom - before
   }
 
   Box(modifier.fillMaxSize()) {

@@ -64,9 +64,13 @@ sealed interface SplitTree<P : Any> {
       else -> this
     }
 
-  /** [new] after [part], half and half. */
-  fun split(part: P, new: P, stacked: Boolean): SplitTree<P> =
-    replace(Part(part), Split(stacked, Part(part), Part(new)))
+  /** [new] after [part], or before it with [newFirst]; half and half. */
+  fun split(part: P, new: P, stacked: Boolean, newFirst: Boolean = false): SplitTree<P> =
+    replace(
+      Part(part),
+      if (newFirst) Split(stacked, Part(new), Part(part))
+      else Split(stacked, Part(part), Part(new)),
+    )
 
   /** [part] goes and its sibling takes the room; the only part stays. */
   fun remove(part: P): SplitTree<P> {

@@ -537,3 +537,47 @@ tab:
 Not measured: whether JetBrains Client's Structure window follows here, and whether its breadcrumbs keep
 the old name after a file is renamed, as Ideate's do. It changes the half only when its window has the
 focus, and the test windows stay in the background.
+
+## Addendum (2026-12-25, 06:14 IST): dragging a tab (issue 764)
+
+Measured in JetBrains Client 263.7307.200 on macOS (Islands Dark). The rules without a measurement are
+from the sources named.
+
+| Case | JetBrains Client |
+|---|---|
+| Start | 7 from the press, primary button, not on the × (`MouseDragHelper`) |
+| Along the row | the tab follows the pointer inside the row; a neighbour changes places once the tab has moved its width ÷ 1.3 (`DragHelper.processDrag`) |
+| Out of the row | a tenth of the row's height up or down, or past the row's ends; then it stays out until the release (`SingleRowLayoutStrategy.isDragOut`) |
+| While out | the tab leaves its row; a picture with icon and name, without ×, 101 × 39 for `Main.java`, centred on the pointer |
+| Over an edge | a fifth of the part on each side (`TabsUtil.getDropSideFor`): the half below the row is filled with `DragAndDrop.areaBackground`; the release splits there |
+| Over the middle | everything below the row is filled; the tab goes after the selected one |
+| Over a tab of a row | a rounded gap opens in front of it, nothing else is filled; the row counts 15 above and below as well |
+| Over the blank part of a row | the upper edge |
+| The only tab over its own part | the whole part is filled, its blank row twice; the release changes nothing |
+| The only tab elsewhere | its blank row stays filled; the emptied part goes on the release |
+| ⌘ held (Ctrl elsewhere) | the file stays in its old part too; Ctrl on a Mac is a normal move |
+| A terminal | the same, its session goes on; with ⌘ it is in both parts and the old one goes blank (D97) |
+| Its own editor meanwhile | the neighbour's file is shown (D98) |
+| Escape | the tab is back |
+
+Not measured: along the row, Escape, and a release outside the editor area.
+
+**Parts.** `EditorTabDrag` holds the drag and the places, `ClientSession.dropTab` →
+`EditorsSplitters.drop` does the drop. The gesture (`followDrag`) and the finger's rule are the ones of
+the tool windows' buttons (D37). A release outside every part puts the tab back until tabs can have a
+window of their own (#738); so does one over the Terminal tool window, which JetBrains Client takes
+(#833).
+
+**A terminal's scroll place.** `EditorPlaces.ofTerminal` keeps a terminal tab's `TerminalPlace`, and
+`EditorWindowStates.settle` takes it along to the tab's new part, as it does a file's. The first live
+run showed why: a terminal held at its lines 37 to 50 jumped to its last line after the drop. The place
+also outlives a change to another tab and back. The selection and the find bar don't move along.
+
+**Checked live** against a real backend. On the Mac: to an edge, along the row, onto another part's row,
+a copy with ⌘, a terminal with a running command (rows 77 to 103 in view before and after). On the
+tablet (Android 14, Galaxy Tab S6 Lite) by finger: the long press's menu closes as the finger moves on;
+the picture hangs above the finger; the edge splits; the row is reordered; a release outside every part
+and the app going to the background put the tab back. With the soft keyboard open the menu hides it, as
+every menu does, and it is back when the drag starts. The editor's height changes with it, so
+`EditorWindowState.bounds` is state: a resting finger's filled half would keep its old size otherwise.
+The second finger is covered by tests only.

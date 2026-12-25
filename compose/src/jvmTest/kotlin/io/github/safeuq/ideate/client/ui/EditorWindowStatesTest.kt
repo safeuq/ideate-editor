@@ -58,4 +58,20 @@ class EditorWindowStatesTest {
     states.settle(splitters.rename("two", "newer"), listOf("two" to "new", "new" to "newer"))
     for ((window, place) in places) assertSame(place, states.of(window).places.of("newer"))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * A terminal whose tab moves to another window stays where it is scrolled to.
+   */
+  @Test
+  fun aTerminalKeepsItsScrollPlace() {
+    val states = EditorWindowStates()
+    var splitters = EditorsSplitters().open("one").open("terminal")
+    states.settle(splitters)
+    val place = states.of(0).places.ofTerminal("terminal")
+    splitters = splitters.splitAndMove(0, "terminal", stacked = false)
+    states.settle(splitters)
+    assertSame(place, states.of(splitters.currentId).places.ofTerminal("terminal"))
+  }
 }

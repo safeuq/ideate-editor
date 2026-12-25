@@ -81,6 +81,7 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -316,10 +317,17 @@ fun ClientScreen(
       }
   }
   val drag = remember { ToolWindowDrag() }
+  val tabDrag = remember { EditorTabDrag(editorWindows) }
+  tabDrag.onDrop = { tab, target, copy ->
+    if (target != null) session.dropTab(tab.window, tab.path, target, copy)
+  }
   BoxWithConstraints(
     Modifier.fillMaxSize()
       .editorFrame(frame, keys, state, session, shared) {
-        drag.isActive.also { if (it) drag.cancel() }
+        val isDragging = drag.isActive || tabDrag.dragged != null
+        drag.cancel()
+        tabDrag.cancel()
+        isDragging
       }
       .background(Islands.windowBackground)
       .drawBehind {
@@ -1214,6 +1222,7 @@ fun ClientScreen(
         state,
         session,
         editorWindows,
+        tabDrag,
         isPhoneWidth = phoneWidth,
         breadcrumbsFooter = layout == ScreenLayout.PORTRAIT,
         stripsScroll = phoneWidth || layout == ScreenLayout.COMPACT,
@@ -1354,15 +1363,16 @@ fun ClientScreen(
             // A sideways swipe scrolls the page's content (the editor's text, its tab row or a
             // tool window's tree, SidewaysScroll.canScroll) unless it is already at that edge.
             canSlide = { down, dragX ->
-              !when (manager.page) {
-                Page.LEFT -> scrolls(Side.LEFT, dragX, down)
-                Page.MIDDLE ->
-                  when {
-                    bottomShown -> scrolls(Side.BOTTOM, dragX, down)
-                    else -> editorWindows.scrollsAt(down, dragX)
-                  }
-                Page.RIGHT -> scrolls(Side.RIGHT, dragX, down)
-              }
+              !tabDrag.isHeld &&
+                !when (manager.page) {
+                  Page.LEFT -> scrolls(Side.LEFT, dragX, down)
+                  Page.MIDDLE ->
+                    when {
+                      bottomShown -> scrolls(Side.BOTTOM, dragX, down)
+                      else -> editorWindows.scrollsAt(down, dragX)
+                    }
+                  Page.RIGHT -> scrolls(Side.RIGHT, dragX, down)
+                }
             },
             modifier =
               Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
@@ -1561,6 +1571,7 @@ fun ClientScreen(
     )
     IdeScaleIndicator()
     ToolWindowDragOverlay(drag)
+    EditorTabDragOverlay(tabDrag)
     FocusEditorAfterPopup(state, frame, shared)
     // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
     // Here, over the screen, because a focusable popup with no dialog is drawn in the window on
@@ -2027,6 +2038,7 @@ private fun EditorIsland(
   state: SessionState,
   session: ClientSession,
   editorWindows: EditorWindowStates,
+  tabDrag: EditorTabDrag,
   /** No room for two editors side by side: they are drawn one above the other. */
   isPhoneWidth: Boolean,
   /** A phone held upright: the breadcrumbs under the editor, not in the status bar. */
@@ -2053,6 +2065,8 @@ private fun EditorIsland(
     state.splitters.currentId.takeIf {
       isPhoneWidth && keyboardOpen && height < TWO_EDITORS_HEIGHT
     }
+  tabDrag.splitters = state.splitters
+  tabDrag.shown = only?.let(::listOf) ?: state.splitters.root.parts()
   SideEffect { editorWindows.only = only }
   SplitTreeView(
     state.splitters.root,
@@ -2070,6 +2084,7 @@ private fun EditorIsland(
       EditorWindowView(
         state.splitters.window(id),
         windowState,
+        tabDrag,
         state,
         session,
         isPhoneWidth,
@@ -2119,6 +2134,7 @@ private fun Modifier.onPressBelow(top: Dp, onPress: () -> Unit) =
 private fun EditorWindowView(
   window: EditorWindow,
   windowState: EditorWindowState,
+  tabDrag: EditorTabDrag,
   state: SessionState,
   session: ClientSession,
   isPhoneWidth: Boolean,
@@ -2141,6 +2157,7 @@ private fun EditorWindowView(
   val select = remember(session, window.id) { { session.selectWindow(window.id) } }
   Column(
     modifier
+      .onGloballyPositioned { windowState.bounds = it.boundsInRoot() }
       .onFocusChanged {
         if (it.hasFocus && !focused) select()
         focused = it.hasFocus
@@ -2148,7 +2165,7 @@ private fun EditorWindowView(
       }
       .onPressBelow(if (window.paths.isEmpty()) 0.dp else Islands.tabRowHeight, select),
   ) {
-    EditorTabs(window, state, session, windowState.tabRow, focused, isPhoneWidth, selectIn)
+    EditorTabs(window, state, session, windowState, tabDrag, focused, isPhoneWidth, selectIn)
     // JBEditorTabsBorder in the new UI: a line under the tab row in
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
@@ -2177,6 +2194,7 @@ private fun EditorWindowView(
             terminalFocus,
             Modifier.weight(1f).focusRequester(editorFocus),
             closeTab = { session.closeEditor(selected.path, window.id) },
+            place = editorPlaces.ofTerminal(selected.path),
           )
         }
     } else if (diff != null && scheme != null) {
@@ -2553,7 +2571,8 @@ private fun EditorTabs(
   window: EditorWindow,
   state: SessionState,
   session: ClientSession,
-  tabRow: TabRowScroll,
+  windowState: EditorWindowState,
+  tabDrag: EditorTabDrag,
   /** The focus is in this editor window: the selected tab in its active colours. */
   focused: Boolean,
   isPhoneWidth: Boolean,
@@ -2561,6 +2580,7 @@ private fun EditorTabs(
 ) {
   val editors = window.paths.mapNotNull { state.editorIn(window.id, it) }
   if (editors.isEmpty()) return
+  val tabRow = windowState.tabRow
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
   val clipboard = LocalClipboardManager.current
@@ -2665,8 +2685,7 @@ private fun EditorTabs(
       tabRow.bounds = Rect.Zero
     }
   }
-  // Each tab's left edge and width in the scrolling row, in px.
-  val placed = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
+  val placed = windowState.tabs
   var viewport by remember { mutableIntStateOf(0) }
   fun shown(path: String): Boolean {
     val (left, width) = placed[path] ?: return true
@@ -2675,6 +2694,7 @@ private fun EditorTabs(
   // The selected tab scrolls into view, as JBTabsImpl does on selection.
   LaunchedEffect(window.selected, placed[window.selected], viewport) {
     val (left, width) = placed[window.selected] ?: return@LaunchedEffect
+    if (tabDrag.dragged != null) return@LaunchedEffect
     when {
       left < scroll.value -> scroll.animateScrollTo(left)
       left + width > scroll.value + viewport -> scroll.animateScrollTo(left + width - viewport)
@@ -2699,134 +2719,164 @@ private fun EditorTabs(
         .padding(start = 4.dp, end = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      for (editor in editors) {
-        val selected = editor.path == window.selected
-        val iconPath = fileIconPath(state, editor.path)
-        val pill = RoundedCornerShape(Islands.tabRadius)
-        val interaction = remember { MutableInteractionSource() }
-        val hovered by interaction.collectIsHoveredAsState()
-        // EditorTabbedContainer.paintDimmed: an unselected tab that isn't hovered is dimmed.
-        val dimmed = !selected && !hovered
-        // Measured on this wrapper: the row is its parent.
-        Box(
-          Modifier.onPlaced { coordinates ->
-              placed[editor.path] =
-                coordinates.positionInParent().x.toInt() to coordinates.size.width
-            }
-            .then(
-              if (islands) Modifier.align(Alignment.Top).padding(top = Islands.editorTabShapeTop)
-              else Modifier,
-            ),
-        ) {
-          val terminalId = terminalIdOf(editor.path)
-          if (terminalId != null && terminalId == renaming) {
-            val close = { renaming = null }
-            AppPopup(BelowAnchorCentre, onDismissRequest = close) {
-              TerminalRenameBalloon(
-                editor.name,
-                onRename = { session.renameTerminal(terminalId, it) },
-                onClose = close,
-                below = true,
-              )
-            }
-          }
-          ContextMenuArea(entries = { tabMenu(editor.path, editor.name) }) {
-            Box(
-              Modifier.then(
-                  if (islands) Modifier.height(Islands.editorTabShapeHeight).clip(pill)
-                  else Modifier.height(Islands.tabRowHeight),
-                )
-                .then(
-                  when {
-                    // The selected editor tab follows the editor's focus:
-                    // IslandsTabPainterAdapter.paintBackground (platform-impl …/islands/
-                    // IslandsTabPainter.kt:49-62) passes `active = tabs.isActiveTabs(info)`, which
-                    // EditorTabbedContainer (line 747) answers with whether the focus is in that
-                    // editor window; IslandsTabPainter.getColors (lines 253-261) then picks
-                    // underlinedTabBackground / underlinedBorderColor, else
-                    // inactiveUnderlinedTabBackground / inactiveUnderlinedTabBorderColor. The
-                    // border is RectanglePainter2D.DRAW's 1-unit stroke (line 195). With Islands
-                    // themes every tab gets its pill, not only the selected one.
-                    islands ->
-                      Islands.headerTabColors(
-                          selected = selected,
-                          active = focused,
-                          hovered = hovered,
-                        )
-                        .let { (fill, border) ->
-                          Modifier.background(fill).border(1.dp, border, pill)
-                        }
-                    !selected -> Modifier
-                    else ->
-                      Modifier.background(Islands.tabSelectedBackground).drawBehind {
-                        val height = Islands.editorTabUnderlineHeight.toPx()
-                        val radius = Islands.editorTabUnderlineRadius.toPx()
-                        drawRoundRect(
-                          Islands.editorTabUnderline(focused),
-                          topLeft = Offset(0f, size.height - height),
-                          size = Size(size.width, height),
-                          cornerRadius = CornerRadius(radius, radius),
+      // A tab dragged out of the row stays composed, without a width: it has the pointer.
+      val away = window.paths.filter { tabDrag.isAway(window.id, it) }
+      // Nothing beside the key in the loop, or a tab that changes places is made anew.
+      for (path in tabDrag.rowOf(window.id) + away) {
+        key(path) {
+          if (path == null) TabDropGap(tabDrag)
+          editors
+            .firstOrNull { it.path == path }
+            ?.let { editor ->
+              val selected = editor.path == window.selected
+              val iconPath = fileIconPath(state, editor.path)
+              val pill = RoundedCornerShape(Islands.tabRadius)
+              val interaction = remember { MutableInteractionSource() }
+              val hovered by interaction.collectIsHoveredAsState()
+              // EditorTabbedContainer.paintDimmed: an unselected tab that isn't hovered is dimmed.
+              val dimmed = !selected && !hovered
+              val tab = EditorTab(window.id, editor.path)
+              val byMouse = DraggedTab(tab, editor.name, iconPath, byTouch = false)
+              val byFinger = DraggedTab(tab, editor.name, iconPath, byTouch = true)
+              val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+              // Measured on this wrapper: the row is its parent.
+              Box(
+                Modifier.onPlaced { coordinates ->
+                    placed[editor.path] =
+                      coordinates.positionInParent().x.toInt() to coordinates.size.width
+                  }
+                  .then(if (islands) Modifier.align(Alignment.Top) else Modifier)
+                  .draggedInRow(tabDrag, tab)
+                  .then(
+                    if (islands) Modifier.padding(top = Islands.editorTabShapeTop) else Modifier,
+                  ),
+              ) {
+                val terminalId = terminalIdOf(editor.path)
+                if (terminalId != null && terminalId == renaming) {
+                  val close = { renaming = null }
+                  AppPopup(BelowAnchorCentre, onDismissRequest = close) {
+                    TerminalRenameBalloon(
+                      editor.name,
+                      onRename = { session.renameTerminal(terminalId, it) },
+                      onClose = close,
+                      below = true,
+                    )
+                  }
+                }
+                ContextMenuArea(
+                  entries = { tabMenu(editor.path, editor.name) },
+                  Modifier.onGloballyPositioned { coordinates[0] = it },
+                  afterLongPress = { down, closeMenu ->
+                    followTab(tabDrag, byFinger, down, { coordinates[0] }, closeMenu)
+                  },
+                ) {
+                  Box(
+                    Modifier.then(
+                        if (islands) Modifier.height(Islands.editorTabShapeHeight).clip(pill)
+                        else Modifier.height(Islands.tabRowHeight),
+                      )
+                      .then(
+                        when {
+                          // The selected editor tab follows the editor's focus:
+                          // IslandsTabPainterAdapter.paintBackground (platform-impl …/islands/
+                          // IslandsTabPainter.kt:49-62) passes `active = tabs.isActiveTabs(info)`,
+                          // which
+                          // EditorTabbedContainer (line 747) answers with whether the focus is in
+                          // that
+                          // editor window; IslandsTabPainter.getColors (lines 253-261) then picks
+                          // underlinedTabBackground / underlinedBorderColor, else
+                          // inactiveUnderlinedTabBackground / inactiveUnderlinedTabBorderColor. The
+                          // border is RectanglePainter2D.DRAW's 1-unit stroke (line 195). With
+                          // Islands
+                          // themes every tab gets its pill, not only the selected one.
+                          islands ->
+                            Islands.headerTabColors(
+                                selected = selected,
+                                active = focused,
+                                hovered = hovered,
+                              )
+                              .let { (fill, border) ->
+                                Modifier.background(fill).border(1.dp, border, pill)
+                              }
+                          !selected -> Modifier
+                          else ->
+                            Modifier.background(Islands.tabSelectedBackground).drawBehind {
+                              val height = Islands.editorTabUnderlineHeight.toPx()
+                              val radius = Islands.editorTabUnderlineRadius.toPx()
+                              drawRoundRect(
+                                Islands.editorTabUnderline(focused),
+                                topLeft = Offset(0f, size.height - height),
+                                size = Size(size.width, height),
+                                cornerRadius = CornerRadius(radius, radius),
+                              )
+                            }
+                        },
+                      )
+                      .hoverable(interaction)
+                      .onCloseClick { others ->
+                        val paths = if (others) window.paths - editor.path else listOf(editor.path)
+                        session.closeEditors(paths, window.id)
+                      }
+                      // The tab's editor takes the focus, not the tab.
+                      .focusProperties { canFocus = false }
+                      .clickable {
+                        session.selectEditor(editor.path, window.id, requestFocus = true)
+                      }
+                      .dragsTab(tabDrag, byMouse)
+                      // Measured on JetBrains Client (row 189): icon box 8 (compact 4) in from the
+                      // shape,
+                      // close box 4 (compact 2) from its right edge; TabCloseButton's box is 2
+                      // wider on
+                      // each side than its icon. Compact end is 0: with 1 the tab measured 199 px
+                      // wide
+                      // against the client's 196 (scale 2); with 0 it is 197.
+                      .padding(
+                        start = Islands.byDensity(8.dp, 4.dp),
+                        end = Islands.byDensity(2.dp, 0.dp),
+                      ),
+                  ) {
+                    Row(
+                      Modifier.align(Alignment.Center),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      icons.painter(iconPath)?.let {
+                        Image(
+                          it,
+                          null,
+                          Modifier.size(16.dp),
+                          alpha = if (dimmed) Islands.editorTabUnselectedAlpha else 1f,
                         )
                       }
-                  },
-                )
-                .hoverable(interaction)
-                .onCloseClick { others ->
-                  val paths = if (others) window.paths - editor.path else listOf(editor.path)
-                  session.closeEditors(paths, window.id)
-                }
-                // The tab's editor takes the focus, not the tab.
-                .focusProperties { canFocus = false }
-                .clickable { session.selectEditor(editor.path, window.id, requestFocus = true) }
-                // Measured on JetBrains Client (row 189): icon box 8 (compact 4) in from the shape,
-                // close box 4 (compact 2) from its right edge; TabCloseButton's box is 2 wider on
-                // each side than its icon. Compact end is 0: with 1 the tab measured 199 px wide
-                // against the client's 196 (scale 2); with 0 it is 197.
-                .padding(
-                  start = Islands.byDensity(8.dp, 4.dp),
-                  end = Islands.byDensity(2.dp, 0.dp),
-                ),
-            ) {
-              Row(
-                Modifier.align(Alignment.Center),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                icons.painter(iconPath)?.let {
-                  Image(
-                    it,
-                    null,
-                    Modifier.size(16.dp),
-                    alpha = if (dimmed) Islands.editorTabUnselectedAlpha else 1f,
-                  )
-                }
-                Spacer(Modifier.width(5.dp))
-                BasicText(
-                  editor.name,
-                  style =
-                    fonts
-                      .label(
-                        if (dimmed)
-                          Islands.blendColorsInRgb(
-                            Islands.color("EditorTabs.background"),
-                            Islands.text,
-                            Islands.editorTabUnselectedBlend,
-                          )
-                        else if (islands && selected)
-                          if (focused) Islands.editorTabSelectedForeground
-                          else Islands.editorTabSelectedInactiveForeground
-                        else Islands.text,
+                      Spacer(Modifier.width(5.dp))
+                      BasicText(
+                        editor.name,
+                        style =
+                          fonts
+                            .label(
+                              if (dimmed)
+                                Islands.blendColorsInRgb(
+                                  Islands.color("EditorTabs.background"),
+                                  Islands.text,
+                                  Islands.editorTabUnselectedBlend,
+                                )
+                              else if (islands && selected)
+                                if (focused) Islands.editorTabSelectedForeground
+                                else Islands.editorTabSelectedInactiveForeground
+                              else Islands.text,
+                            )
+                            .copy(fontSize = Islands.editorTabFontSize.sp),
+                        maxLines = 1,
+                        softWrap = false,
                       )
-                      .copy(fontSize = Islands.editorTabFontSize.sp),
-                  maxLines = 1,
-                  softWrap = false,
-                )
-                Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
-                if (editorTabShowsClose(selected, hovered))
-                  TabCloseButton(editor.name) { session.closeEditor(editor.path, window.id) }
-                else Spacer(Modifier.size(20.dp))
+                      Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
+                      if (editorTabShowsClose(selected, hovered))
+                        TabCloseButton(editor.name) { session.closeEditor(editor.path, window.id) }
+                      else Spacer(Modifier.size(20.dp))
+                    }
+                  }
+                }
               }
             }
-          }
         }
       }
     }

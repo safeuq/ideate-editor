@@ -1,0 +1,441 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import io.github.safeuq.ideate.client.session.DropSide
+import io.github.safeuq.ideate.client.session.EditorTab
+import io.github.safeuq.ideate.client.session.EditorsSplitters
+import io.github.safeuq.ideate.client.session.TabDrop
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.label
+import kotlin.math.abs
+
+/** The tab on its way, and how it looks. */
+internal class DraggedTab(
+  val tab: EditorTab,
+  val name: String,
+  val iconPath: String,
+  val byTouch: Boolean,
+)
+
+/**
+ * Dragging an editor tab, as IntelliJ's `DragHelper` (in its row) and `DockManagerImpl`'s drag
+ * session with `DockableEditorTabbedContainer` (out of it). In its row the tab follows the pointer
+ * and the others make room. A little up or down it leaves the row for good: a picture follows the
+ * pointer, and [drop] is the place it would land. Everything that ends the drag without a release
+ * puts the tab back. All positions are px from the root. shortcut: a row doesn't scroll by itself
+ * while a tab is dragged along it, so only the tabs in view can change places; add it when long
+ * rows are sorted by hand.
+ */
+internal class EditorTabDrag(private val windows: EditorWindowStates) {
+  var dragged by mutableStateOf<DraggedTab?>(null)
+    private set
+
+  var pointer by mutableStateOf(Offset.Zero)
+    private set
+
+  /** Where the tab would land; null: outside the editor windows. */
+  var drop by mutableStateOf<TabDrop?>(null)
+    private set
+
+  /** The tab has left its row. */
+  var isOut by mutableStateOf(false)
+    private set
+
+  /** A finger holds a tab, from its long press on: the page under it doesn't slide. */
+  var isHeld = false
+
+  /** Let go over [drop], or outside every window (null). With `copy` the tab stays too. */
+  var onDrop: (EditorTab, TabDrop?, copy: Boolean) -> Unit = { _, _, _ -> }
+  var splitters = EditorsSplitters()
+  /** The editor windows on screen: a phone with the keyboard open shows only one. */
+  var shown: List<Int> = emptyList()
+
+  private var density = Density(1f)
+  /** The pointer at the start, and its place in the tab. */
+  private var pressed = Offset.Zero
+  private var grab = Offset.Zero
+  /** The dragged tab's width; its row draws it with none once it is out. */
+  var width = 0
+    private set
+
+  /** Where the row's first tab starts: the row's padding. */
+  private var rowStart = 0
+
+  private fun paths(window: Int) = splitters.windows[window]?.paths.orEmpty()
+
+  private fun others(window: Int): List<String> {
+    val tab = dragged?.tab ?: return paths(window)
+    return if (tab.window == window) paths(window) - tab.path else paths(window)
+  }
+
+  private fun widthOf(window: Int, path: String) = windows.of(window).tabs[path]?.second ?: 0
+
+  /** From the root into the scrolling row of [window]. */
+  private fun inRow(window: Int, x: Float): Float =
+    with(windows.of(window).tabRow) { x - bounds.left + (scroll?.value ?: 0) }
+
+  fun start(tab: DraggedTab, position: Offset, density: Density) {
+    val window = tab.tab.window
+    val (left, width) = windows.of(window).tabs[tab.tab.path] ?: return
+    this.density = density
+    this.width = width
+    pressed = position
+    pointer = position
+    grab = Offset(inRow(window, position.x) - left, 0f)
+    rowStart = paths(window).firstNotNullOfOrNull { windows.of(window).tabs[it]?.first } ?: 0
+    isOut = false
+    drop = TabDrop(window, index = paths(window).indexOf(tab.tab.path))
+    dragged = tab
+  }
+
+  fun move(position: Offset) {
+    val tab = dragged?.tab ?: return
+    pointer = position
+    if (!isOut) isOut = leavesRow(tab)
+    drop = if (isOut) dropAt(position) else TabDrop(tab.window, index = placeInRow(tab))
+  }
+
+  /** Lets go; with the copy key the tab stays where it was as well. */
+  fun finish(modifiers: PointerKeyboardModifiers) {
+    val tab = dragged?.tab ?: return
+    val target = drop
+    // UIUtil.isControlKeyDown: ⌘ on a Mac.
+    val copy = isOut && if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed
+    cancel()
+    onDrop(tab, target, copy)
+  }
+
+  /** Escape, a second finger, or the tab is gone: nothing changes. */
+  fun cancel() {
+    dragged = null
+    drop = null
+    isOut = false
+  }
+
+  // SingleRowLayoutStrategy.Horizontal.isDragOut: a tab cut off at the row's end is out at once.
+  private fun leavesRow(tab: EditorTab): Boolean {
+    val row = windows.of(tab.window).tabRow.bounds
+    val height = with(density) { Islands.tabRowHeight.toPx() }
+    val right = pressed.x - grab.x + width
+    return right + pointer.x - pressed.x < row.left ||
+      right > row.right ||
+      abs(pointer.y - pressed.y) > height * DRAG_OUT_RATIO
+  }
+
+  /** The dragged tab's left edge in the scrolling row, never outside the row. */
+  private fun leftInRow(window: Int): Float {
+    val row = windows.of(window).tabRow.bounds
+    val left = (pointer.x - grab.x).coerceIn(row.left, maxOf(row.left, row.right - width))
+    return inRow(window, left).coerceAtLeast(rowStart.toFloat())
+  }
+
+  private fun placeInRow(tab: EditorTab): Int {
+    val widths = others(tab.window).map { widthOf(tab.window, it) }
+    return reorder(drop?.index ?: 0, leftInRow(tab.window) - rowStart, widths)
+  }
+
+  /** How far the dragged tab is drawn from its place in the row. */
+  fun shiftInRow(): Float {
+    val window = dragged?.tab?.window ?: return 0f
+    val before = others(window).take(drop?.index ?: 0).sumOf { widthOf(window, it) }
+    return leftInRow(window) - rowStart - before
+  }
+
+  /** `DockableEditorTabbedContainer.processDropOver`. */
+  private fun dropAt(position: Offset): TabDrop? {
+    val id = shown.firstOrNull { windows.of(it).bounds.contains(position) } ?: return null
+    // No other tab there: the whole window, whichever side.
+    if (others(id).isEmpty()) return TabDrop(id)
+    val index = indexInRow(id, position)
+    if (index != null) return TabDrop(id, index)
+    return TabDrop(id, side = dropSide(windows.of(id).bounds, position))
+  }
+
+  /**
+   * `SingleRowLayout.getDropIndexFor`: before the tab under the pointer; over the gap it stays. Not
+   * over a tab: null.
+   */
+  private fun indexInRow(window: Int, position: Offset): Int? {
+    val state = windows.of(window)
+    val row = state.tabRow.bounds
+    val tolerance = with(density) { ROW_TOLERANCE.dp.toPx() }
+    if (position.x < row.left || position.x >= row.right) return null
+    if (position.y < row.top - tolerance || position.y > row.bottom + tolerance) return null
+    val x = inRow(window, position.x)
+    val lefts = others(window).map { state.tabs[it] ?: return null }
+    val under = lefts.indexOfFirst { (left, width) -> x >= left && x < left + width }
+    if (under >= 0) return under
+    val current = drop?.takeIf { it.window == window }?.index ?: return null
+    return current.takeIf { x < lefts.last().let { (left, width) -> left + width } }
+  }
+
+  /** What the row of [window] draws, in order; null is the gap for the dragged tab. */
+  fun rowOf(window: Int): List<String?> {
+    val tab = dragged?.tab
+    val index = drop?.takeIf { it.window == window }?.index
+    if (tab == null) return paths(window)
+    val others = others(window)
+    if (index == null) return others
+    val place = index.coerceAtMost(others.size)
+    return others.take(place) + (if (isOut) null else tab.path) + others.drop(place)
+  }
+
+  fun isAway(window: Int, path: String) = isOut && dragged?.tab == EditorTab(window, path)
+
+  /** The filled parts of the screen: where the tab would land, and the row it left empty. */
+  fun areas(): List<Rect> {
+    val tab = dragged?.tab
+    if (tab == null || !isOut) return emptyList()
+    val rowHeight = with(density) { Islands.tabRowHeight.toPx() }
+    val emptied =
+      windows
+        .of(tab.window)
+        .bounds
+        .takeIf { others(tab.window).isEmpty() }
+        ?.let { it.copy(bottom = it.top + rowHeight) }
+    val target = drop?.takeIf { it.index == null }
+    val area = target?.let {
+      val bounds = windows.of(it.window).bounds
+      if (others(it.window).isEmpty()) bounds
+      else bounds.copy(top = bounds.top + rowHeight).half(it.side)
+    }
+    return listOfNotNull(emptied, area)
+  }
+}
+
+/**
+ * `DragHelper.processDrag`: a neighbour changes places with the dragged tab once the tab has moved
+ * [ROOM_FACTOR] of the neighbour's width off its place. [index] is its place among the others,
+ * whose widths are [widths]; [left] is where it is drawn, from the first tab's left edge.
+ */
+internal fun reorder(index: Int, left: Float, widths: List<Int>): Int {
+  var place = index.coerceIn(0, widths.size)
+  var start = widths.take(place).sum()
+  while (place < widths.size && (left - start) * ROOM_FACTOR >= widths[place]) start +=
+    widths[place++]
+  while (place > 0 && (start - left) * ROOM_FACTOR >= widths[place - 1]) start -= widths[--place]
+  return place
+}
+
+/**
+ * `TabsUtil.getDropSideFor`: the side whose trapezoid, a fifth of [bounds] deep, holds [position];
+ * null in the middle. Between two of them the earlier in the order right, left, bottom, top wins.
+ */
+internal fun dropSide(bounds: Rect, position: Offset): DropSide? {
+  val x = (position.x - bounds.left) / bounds.width
+  val y = (position.y - bounds.top) / bounds.height
+  val distances =
+    listOf(
+      DropSide.RIGHT to 1 - x,
+      DropSide.LEFT to x,
+      DropSide.BOTTOM to 1 - y,
+      DropSide.TOP to y,
+    )
+  return distances.minBy { it.second }.takeIf { it.second < SPLIT_RATIO }?.first
+}
+
+/** `TabsUtil.updateBoundsWithDropSide`. */
+private fun Rect.half(side: DropSide?): Rect =
+  when (side) {
+    DropSide.LEFT -> copy(right = center.x)
+    DropSide.RIGHT -> copy(left = center.x)
+    DropSide.TOP -> copy(bottom = center.y)
+    DropSide.BOTTOM -> copy(top = center.y)
+    null -> this
+  }
+
+/** Follows the pointer that went [down] on [tab]; [coordinates] are the element's own. */
+internal suspend fun AwaitPointerEventScope.followTab(
+  drag: EditorTabDrag,
+  tab: DraggedTab,
+  down: PointerInputChange,
+  coordinates: () -> LayoutCoordinates?,
+  onStart: () -> Unit = {},
+) {
+  // The tab's row scrolls and the tab moves in it, so each position is turned at once.
+  fun inRoot(position: Offset) =
+    coordinates()?.takeIf { it.isAttached }?.localToRoot(position) ?: drag.pointer
+  val density: Density = this
+  drag.isHeld = tab.byTouch
+  try {
+    followDrag(
+      down,
+      start = {
+        onStart()
+        drag.start(tab, inRoot(down.position), density)
+      },
+      move = { drag.move(inRoot(it)) },
+      finish = drag::finish,
+      cancel = drag::cancel,
+    )
+  } finally {
+    drag.isHeld = false
+  }
+}
+
+/** Drags [tab] with the mouse. Inside the tab's `clickable`: a press on its × starts no drag. */
+internal fun Modifier.dragsTab(drag: EditorTabDrag, tab: DraggedTab): Modifier = composed {
+  val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+  onGloballyPositioned { coordinates[0] = it }
+    .pointerInput(drag, tab.tab) {
+      awaitEachGesture {
+        val down = awaitFirstDown()
+        if (down.type == PointerType.Mouse && currentEvent.buttons.isPrimaryPressed)
+          followTab(drag, tab, down, { coordinates[0] })
+      }
+    }
+}
+
+/** A dragged tab in its row: shifted to the pointer, or without any width once it has left. */
+internal fun Modifier.draggedInRow(drag: EditorTabDrag, tab: EditorTab): Modifier =
+  if (drag.dragged?.tab != tab) this
+  else
+    layout { measurable, constraints ->
+      val placeable = measurable.measure(constraints)
+      layout(if (drag.isOut) 0 else placeable.width, placeable.height) {
+        placeable.placeWithLayer(0, 0, zIndex = 1f) {
+          if (drag.isOut) alpha = 0f else translationX = drag.shiftInRow()
+        }
+      }
+    }
+
+/** `TabLabel.paint` of a drop place: the tab's shape in the area's colour. */
+@Composable
+internal fun TabDropGap(drag: EditorTabDrag) {
+  val width = with(LocalDensity.current) { drag.width.toDp() }
+  val shape =
+    if (Islands.isIslands)
+      Modifier.padding(top = Islands.editorTabShapeTop)
+        .height(Islands.editorTabShapeHeight)
+        .background(
+          Islands.color(AREA_BACKGROUND),
+          RoundedCornerShape(Islands.tabRadius),
+        )
+    else Modifier.height(Islands.tabRowHeight).background(Islands.color(AREA_BACKGROUND))
+  Spacer(shape.width(width))
+}
+
+/** Over the editor windows while a tab is dragged: the area it would take, and its picture. */
+@Composable
+internal fun EditorTabDragOverlay(drag: EditorTabDrag) {
+  val dragged = drag.dragged ?: return
+  var origin by remember { mutableStateOf(Offset.Zero) }
+  Box(
+    Modifier.fillMaxSize()
+      .onGloballyPositioned { origin = it.positionInRoot() }
+      // The dragging pointer went down on the tab: a press here is a second finger's.
+      .pointerInput(drag) {
+        awaitEachGesture {
+          awaitFirstDown().consume()
+          drag.cancel()
+        }
+      },
+  ) {
+    if (!drag.isOut) return@Box
+    val density = LocalDensity.current
+    for (area in drag.areas()) with(density) {
+      Box(
+        Modifier.offset { (area.topLeft - origin).round() }
+          .size(area.width.toDp(), area.height.toDp())
+          .background(Islands.color(AREA_BACKGROUND)),
+      )
+    }
+    TabPicture(
+      dragged,
+      Modifier.layout { measurable, constraints ->
+        val picture = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+          val at = drag.pointer - origin
+          val gap = FINGER_GAP.dp.toPx()
+          val above = at.y - gap - picture.height
+          // Centred on the mouse; a finger would cover it there.
+          val top =
+            when {
+              !dragged.byTouch -> at.y - picture.height / 2f
+              above >= 0 -> above
+              else -> at.y + gap
+            }
+          picture.place(Offset(at.x - picture.width / 2f, top).round())
+        }
+      },
+    )
+  }
+}
+
+/** `JBTabsImpl.startDropOver`: the tab's icon and name, without its ×. */
+@Composable
+private fun TabPicture(dragged: DraggedTab, modifier: Modifier) =
+  Row(
+    modifier
+      .height(Islands.tabRowHeight - 1.dp)
+      .background(Islands.color("Label.background"))
+      .padding(horizontal = 11.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    LocalIcons.current.painter(dragged.iconPath)?.let { Image(it, null, Modifier.size(16.dp)) }
+    Spacer(Modifier.width(5.dp))
+    BasicText(
+      dragged.name,
+      style = LocalClientFonts.current.label(),
+      maxLines = 1,
+      softWrap = false,
+    )
+  }
+
+private const val AREA_BACKGROUND = "DragAndDrop.areaBackground"
+
+/** `ide.tabbedPane.dragOutMultiplier`. */
+private const val DRAG_OUT_RATIO = .1f
+
+/** `ide.tabbedPane.dragToSplitRatio`. */
+private const val SPLIT_RATIO = .2f
+
+/** `TabsUtil.UNSCALED_DROP_TOLERANCE`: this far above or below the row still counts as in it. */
+private const val ROW_TOLERANCE = 15
+
+/** `DragHelper.processDrag`: a neighbour gives way a little before the tab covers it. */
+private const val ROOM_FACTOR = 1.3f
+
+/** From a finger's middle to the picture. */
+private const val FINGER_GAP = 32

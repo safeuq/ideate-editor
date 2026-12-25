@@ -428,6 +428,7 @@ internal fun TerminalTabContent(
   openInEditor: ((String) -> Unit)? = null,
   splitAction: (String) -> Boolean = { false },
   takesFocus: Boolean = true,
+  place: TerminalPlace? = null,
 ) {
   val scheme = state.scheme ?: return
   val ready by rememberUpdatedState(state.terminalsReady)
@@ -469,7 +470,16 @@ internal fun TerminalTabContent(
           session::forwardTerminalPort,
           session::stopTerminalPort,
         )
-        TerminalView(tab, scheme, input, actions, focus, Modifier.weight(1f), takesFocus)
+        TerminalView(
+          tab,
+          scheme,
+          input,
+          actions,
+          focus,
+          Modifier.weight(1f),
+          takesFocus,
+          place ?: remember { TerminalPlace() },
+        )
       }
     }
   }

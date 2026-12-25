@@ -49,6 +49,45 @@ class EditorsSplittersTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * A tab dropped on a side of an editor window gets a new window there and leaves its old one.
+   */
+  @Test
+  fun aTabDroppedOnASideSplitsThere() {
+    fun dropped(side: DropSide, copy: Boolean = false) =
+      oneTwo.drop(0, "two", TabDrop(0, side = side), copy).shown()
+    assertEquals("[(*two) | *one]", dropped(DropSide.LEFT))
+    assertEquals("[*one | (*two)]", dropped(DropSide.RIGHT))
+    assertEquals("[(*two) / *one]", dropped(DropSide.TOP))
+    assertEquals("[*one / (*two)]", dropped(DropSide.BOTTOM))
+    assertEquals("[one *two / (*two)]", dropped(DropSide.BOTTOM, copy = true))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * A tab dropped on a row goes to that place; a window left without tabs goes. The only tab
+   * dropped on its own window stays, and a file that is already there gets no second tab.
+   */
+  @Test
+  fun aTabDroppedOnARowGoesToThatPlace() {
+    val three = oneTwo.open("three")
+    assertEquals("(*three one two)", three.drop(0, "three", TabDrop(0, index = 0)).shown())
+    assertEquals("(two three *one)", three.drop(0, "one", TabDrop(0, index = 2)).shown())
+    val split = three.splitAndMove(0, "three", stacked = false)
+    assertEquals("(*three one two)", split.drop(1, "three", TabDrop(0, index = 0)).shown())
+    assertEquals("(one two *three)", split.drop(1, "three", TabDrop(0)).shown())
+    assertEquals("[*two | (*one three)]", split.drop(0, "one", TabDrop(1, index = 0)).shown())
+    for (side in DropSide.entries + null) assertEquals(
+      split,
+      split.drop(1, "three", TabDrop(1, side = side)),
+    )
+    val both = oneTwo.split(0, "two", stacked = false)
+    assertEquals("[*one | (*two)]", both.drop(0, "two", TabDrop(1, index = 0)).shown())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *
    * The opposite window is the only other one of the same split; the turned split keeps its tabs.

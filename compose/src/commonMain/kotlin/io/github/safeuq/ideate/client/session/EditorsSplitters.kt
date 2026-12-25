@@ -9,6 +9,21 @@ import kotlinx.serialization.Serializable
 /** The tab of [path] in the [EditorWindow] with the id [window]. */
 @Serializable data class EditorTab(val window: Int, val path: String)
 
+/** The side of an editor window that a dragged tab splits (`TabsUtil.getDropSideFor`). */
+enum class DropSide {
+  LEFT,
+  TOP,
+  RIGHT,
+  BOTTOM,
+}
+
+/**
+ * Where a dragged tab lands in the editor window [window]: in a new one on its [side], or in its
+ * tab row before the tab at [index], not counting the dragged one; with neither after the selected
+ * tab.
+ */
+data class TabDrop(val window: Int, val index: Int? = null, val side: DropSide? = null)
+
 /** One part of the editor area, from IntelliJ's `EditorWindow`: its tabs, the [selected] one. */
 @Serializable
 data class EditorWindow(
@@ -16,12 +31,15 @@ data class EditorWindow(
   val paths: List<String> = emptyList(),
   val selected: String? = null,
 ) {
-  /** `addComposite`: a new tab goes right after the selected one. */
-  fun add(path: String, select: Boolean = true): EditorWindow =
+  /** `addComposite`: a new tab goes to [index], or right after the selected one. */
+  fun add(path: String, select: Boolean = true, index: Int? = null): EditorWindow =
     copy(
       paths =
         if (path in paths) paths
-        else paths.toMutableList().apply { add(indexForNewTab(paths, selected), path) },
+        else
+          paths.toMutableList().apply {
+            add(index?.coerceIn(0, size) ?: indexForNewTab(paths, selected), path)
+          },
       selected = if (select || selected == null) path else selected,
     )
 
@@ -100,15 +118,24 @@ data class EditorsSplitters(
     path: String,
     id: Int = windowToOpen(path).id,
     select: Boolean = true,
+    index: Int? = null,
   ): EditorsSplitters {
-    val opened = update(window(id).add(path, select))
+    val opened = update(window(id).add(path, select, index))
     return if (select) opened.setCurrentWindow(id) else opened
   }
 
-  /** `split`: a new window after [id] with only [path]; it is the current one. */
-  fun split(id: Int, path: String, stacked: Boolean): EditorsSplitters {
+  /**
+   * `split`: a new window after [id], or before it with [newFirst], with only [path]; it is the
+   * current one.
+   */
+  fun split(
+    id: Int,
+    path: String,
+    stacked: Boolean,
+    newFirst: Boolean = false,
+  ): EditorsSplitters {
     check(window(id).paths.isNotEmpty()) { "An empty editor window can't be split" }
-    return withTree(id, treeOf(id).split(id, nextId, stacked)).withNewWindow(path)
+    return withTree(id, treeOf(id).split(id, nextId, stacked, newFirst)).withNewWindow(path)
   }
 
   /** `openFileInNewWindow`: a dock with only [path], which stays where it is open too. */
@@ -126,6 +153,22 @@ data class EditorsSplitters(
   fun splitAndMove(id: Int, path: String, stacked: Boolean): EditorsSplitters {
     check(window(id).paths.size > 1) { "The window's only tab can't leave it" }
     return update(window(id).remove(path)).split(id, path, stacked)
+  }
+
+  /**
+   * `DockableEditorTabbedContainer.add`: the dragged tab of [path] leaves window [from] for
+   * [target]; with [copy] it stays there too. The only tab dropped on its own window stays.
+   */
+  fun drop(from: Int, path: String, target: TabDrop, copy: Boolean = false): EditorsSplitters {
+    if (target.window == from && window(from).paths.size == 1) return this
+    val left = if (copy) this else closeTab(from, path)
+    val side = target.side ?: return left.open(path, target.window, index = target.index)
+    return left.split(
+      target.window,
+      path,
+      stacked = side == DropSide.TOP || side == DropSide.BOTTOM,
+      newFirst = side == DropSide.LEFT || side == DropSide.TOP,
+    )
   }
 
   /** `openInRightSplit`: the window right of the current one, or a new one there. */

@@ -1,9 +1,14 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import io.github.safeuq.ideate.client.session.EditorsSplitters
 
 /** What the view of one `EditorWindow` keeps: where its tabs are scrolled to, and its focus. */
@@ -11,6 +16,12 @@ internal class EditorWindowState {
   val scroll = SidewaysScroll()
   val places = EditorPlaces()
   val tabRow = TabRowScroll()
+
+  /** Each tab's left edge and width in the scrolling row, in px. */
+  val tabs = mutableStateMapOf<String, Pair<Int, Int>>()
+
+  /** The whole window with its tab row, in px from the root ([EditorTabDrag]). */
+  var bounds by mutableStateOf(Rect.Zero)
 
   /** Set by the window's editor. */
   val shownEditor = ShownEditor()

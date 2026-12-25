@@ -1,0 +1,251 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.DropSide
+import io.github.safeuq.ideate.client.session.EditorTab
+import io.github.safeuq.ideate.client.session.EditorsSplitters
+import io.github.safeuq.ideate.client.session.TabDrop
+import io.github.safeuq.ideate.client.testing.showUi
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/764
+ *
+ * Tabs could not be dragged. The places are the ones measured in JetBrains Client
+ * (docs/plans/editor-splits.md): two windows of 500 x 400 side by side; the left one has the tabs
+ * One, Two and Three, 100 wide each, the right one has Other.
+ */
+@OptIn(ExperimentalTestApi::class)
+class EditorTabDragTest {
+  private val states = EditorWindowStates()
+  private val drag = EditorTabDrag(states)
+  private val drops = mutableListOf<Triple<EditorTab, TabDrop?, Boolean>>()
+  private val right: Int
+
+  init {
+    val three = EditorsSplitters().open("One").open("Two").open("Three")
+    val both = three.split(0, "Other", stacked = false)
+    right = both.currentId
+    drag.splitters = both
+    drag.shown = both.root.parts()
+    drag.onDrop = { tab, target, copy -> drops += Triple(tab, target, copy) }
+    place(0, 0f)
+    place(right, 500f)
+  }
+
+  private fun place(window: Int, left: Float) {
+    val state = states.of(window)
+    state.bounds = Rect(left, 0f, left + 500f, 400f)
+    state.tabRow.bounds = Rect(left, 0f, left + 460f, 40f)
+    drag.splitters.window(window).paths.forEachIndexed { index, path ->
+      state.tabs[path] = index * 100 to 100
+    }
+  }
+
+  private fun start(path: String, window: Int = 0) {
+    val left = states.of(window).tabs.getValue(path).first + states.of(window).bounds.left
+    drag.start(DraggedTab(EditorTab(window, path), path, "", false), at(left + 50, 20), Density(1f))
+  }
+
+  private fun at(x: Number, y: Number) = Offset(x.toFloat(), y.toFloat())
+
+  @Test
+  fun aNeighbourMakesRoomBeforeTheTabCoversIt() {
+    val widths = listOf(100, 100)
+    assertEquals(0, reorder(0, left = 76f, widths))
+    assertEquals(1, reorder(0, left = 77f, widths))
+    // Counted from the new place: no jumping back and forth.
+    assertEquals(1, reorder(1, left = 77f, widths))
+    assertEquals(0, reorder(1, left = 23f, widths))
+    assertEquals(2, reorder(0, left = 200f, widths))
+    assertEquals(0, reorder(2, left = 0f, widths))
+  }
+
+  @Test
+  fun theNearestEdgeWithinAFifthIsTheSide() {
+    val bounds = Rect(500f, 100f, 1000f, 500f)
+    assertEquals(DropSide.LEFT, dropSide(bounds, at(599, 300)))
+    assertEquals(null, dropSide(bounds, at(601, 300)))
+    assertEquals(DropSide.RIGHT, dropSide(bounds, at(950, 300)))
+    assertEquals(DropSide.TOP, dropSide(bounds, at(750, 170)))
+    assertEquals(DropSide.BOTTOM, dropSide(bounds, at(750, 430)))
+    // In a corner the nearer edge, by its share of the size.
+    assertEquals(DropSide.TOP, dropSide(bounds, at(560, 110)))
+    assertEquals(DropSide.LEFT, dropSide(bounds, at(510, 160)))
+  }
+
+  @Test
+  fun inItsRowTheTabChangesPlaces() {
+    start("One")
+    drag.move(at(140, 21))
+    assertEquals(false, drag.isOut)
+    assertEquals(listOf<String?>("Two", "One", "Three"), drag.rowOf(0))
+    // One is drawn at 90, its place starts at 100.
+    assertEquals(-10f, drag.shiftInRow())
+    drag.finish(PointerKeyboardModifiers())
+    assertEquals(listOf(Triple(EditorTab(0, "One"), TabDrop(0, 1), false)), drops.toList<Any>())
+    assertEquals(null, drag.dragged)
+  }
+
+  /** The soft keyboard comes back while the finger rests: the filled half ends above it at once. */
+  @Test
+  fun theFilledHalfFollowsTheWindowsSize() {
+    var drawn = emptyList<Rect>()
+    showUi(1000, 400, content = { drawn = drag.areas() }) {
+      start("Two")
+      drag.move(at(980, 200))
+      waitForIdle()
+      assertEquals(listOf(400f), drawn.map { it.bottom })
+      states.of(right).bounds = Rect(500f, 0f, 1000f, 300f)
+      waitForIdle()
+      assertEquals(listOf(300f), drawn.map { it.bottom })
+    }
+  }
+
+  @Test
+  fun aLittleDownwardsTakesTheTabOut() {
+    start("Two")
+    drag.move(at(150, 30))
+    assertEquals(true, drag.isOut)
+    // Back over its row: before the tab under the pointer, the gap in its place.
+    drag.move(at(150, 20))
+    assertEquals(listOf("One", null, "Three"), drag.rowOf(0))
+    drag.move(at(20, 20))
+    assertEquals(listOf(null, "One", "Three"), drag.rowOf(0))
+  }
+
+  @Test
+  fun anEdgeSplitsAndTheMiddleTakesTheTab() {
+    start("One")
+    drag.move(at(510, 200))
+    assertEquals(TabDrop(right, side = DropSide.LEFT), drag.drop)
+    val halves = drag.areas()
+    assertEquals(500f to 750f, halves.single().left to halves.single().right)
+    assertEquals(400f, halves.single().bottom)
+    drag.move(at(750, 200))
+    assertEquals(TabDrop(right), drag.drop)
+    // The blank part of the row, right of the last tab, is the upper edge.
+    drag.move(at(800, 20))
+    assertEquals(TabDrop(right, side = DropSide.TOP), drag.drop)
+    drag.move(at(520, 20))
+    assertEquals(TabDrop(right, index = 0), drag.drop)
+    assertEquals(emptyList(), drag.areas())
+  }
+
+  @Test
+  fun theOnlyTabOnItsOwnWindowFillsItWhole() {
+    start("Other", right)
+    drag.move(at(510, 200))
+    assertEquals(TabDrop(right), drag.drop)
+    assertEquals(Rect(500f, 0f, 1000f, 400f), drag.areas().last())
+    // Elsewhere only its empty row stays filled.
+    drag.move(at(10, 200))
+    assertEquals(500f, drag.areas().first().left)
+    assertEquals(TabDrop(0, side = DropSide.LEFT), drag.drop)
+  }
+
+  @Test
+  fun outsideAndHiddenWindowsAreNoTarget() {
+    start("One")
+    drag.move(at(200, 600))
+    assertEquals(null, drag.drop)
+    drag.shown = listOf(0)
+    drag.move(at(750, 200))
+    assertEquals(null, drag.drop)
+  }
+
+  @Test
+  fun aCancelledDragDropsNothing() {
+    start("One")
+    drag.move(at(750, 200))
+    drag.cancel()
+    drag.move(at(760, 200))
+    drag.finish(PointerKeyboardModifiers())
+    assertEquals(emptyList(), drops.toList())
+    assertEquals(listOf<String?>("One", "Two", "Three"), drag.rowOf(0))
+  }
+
+  /**
+   * A finger's long press opens the menu; moved on, the menu closes and the tab is dragged. A
+   * second finger puts it back.
+   */
+  @Test
+  fun aFingerDragsAfterALongPress() {
+    var closedMenus = 0
+    showUi(
+      1000,
+      400,
+      {
+        // No menu: the test scene would give it the finger's moves. On Android it is another
+        // window.
+        val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+        ContextMenuArea(
+          entries = { emptyList() },
+          Modifier.size(100.dp, 40.dp).onGloballyPositioned { coordinates[0] = it },
+          afterLongPress = { down, closeMenu ->
+            followTab(
+              drag,
+              DraggedTab(EditorTab(0, "One"), "One", "", byTouch = true),
+              down,
+              { coordinates[0] },
+              onStart = {
+                closedMenus++
+                closeMenu()
+              },
+            )
+          },
+        ) {}
+        EditorTabDragOverlay(drag)
+      },
+    ) {
+      fun hold() {
+        onAllNodes(isRoot())[0].performTouchInput {
+          down(Offset(50f, 20f))
+          advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+          move()
+        }
+        waitForIdle()
+      }
+      fun finger(action: TouchInjectionScope.() -> Unit) {
+        onAllNodes(isRoot())[0].performTouchInput(action)
+        waitForIdle()
+      }
+      hold()
+      assertEquals(0, closedMenus)
+      assertEquals(true, drag.isHeld)
+      finger { moveTo(Offset(950f, 200f)) }
+      assertEquals(1, closedMenus)
+      assertEquals(TabDrop(right, side = DropSide.RIGHT), drag.drop)
+      finger { down(1, Offset(600f, 200f)) }
+      assertEquals(null, drag.dragged)
+      finger {
+        up(1)
+        up()
+      }
+      assertEquals(emptyList(), drops)
+      assertEquals(false, drag.isHeld)
+
+      hold()
+      finger { moveTo(Offset(950f, 200f)) }
+      finger { up() }
+      assertEquals(
+        listOf(Triple(EditorTab(0, "One"), TabDrop(right, side = DropSide.RIGHT), false)),
+        drops.toList<Any>(),
+      )
+    }
+  }
+}

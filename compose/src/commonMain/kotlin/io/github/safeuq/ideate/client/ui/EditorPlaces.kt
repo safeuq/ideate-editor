@@ -12,6 +12,7 @@ import io.github.safeuq.ideate.client.session.DiffFolding
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.VisualLines
+import io.github.safeuq.ideate.client.ui.terminal.TerminalPlace
 
 /**
  * Where each open file's editor is scrolled to. In IntelliJ that belongs to the file's `Editor`
@@ -34,6 +35,11 @@ class EditorPlaces {
 
   internal fun ofPicture(path: String): PicturePlace = pictures.getOrPut(path) { PicturePlace() }
 
+  private val terminals = mutableMapOf<String, TerminalPlace>()
+
+  internal fun ofTerminal(path: String): TerminalPlace =
+    terminals.getOrPut(path) { TerminalPlace() }
+
   internal fun of(path: String): EditorPlace = byPath.getOrPut(path) { EditorPlace() }
 
   /** The diff tab at [path] while it shows the sides [sideKeys]; another file starts anew. */
@@ -51,7 +57,7 @@ class EditorPlaces {
    * place from now on (`EditorWindow.split`). A diff, a picture and a terminal only move.
    */
   internal fun takeFrom(other: EditorPlaces, path: String, isCopy: Boolean) {
-    if (path in byPath || path in diffs || path in pictures) return
+    if (path in byPath || path in diffs || path in pictures || path in terminals) return
     if (isCopy) {
       other.byPath[path]?.let { byPath[path] = it.copy() }
       return
@@ -59,6 +65,7 @@ class EditorPlaces {
     other.byPath.remove(path)?.let { byPath[path] = it }
     other.diffs.remove(path)?.let { diffs[path] = it }
     other.pictures.remove(path)?.let { pictures[path] = it }
+    other.terminals.remove(path)?.let { terminals[path] = it }
   }
 
   /** The file [old] has the path [new] now and stays where it is scrolled to. */
@@ -72,6 +79,7 @@ class EditorPlaces {
     byPath.keys.retainAll(open)
     diffs.keys.retainAll(open)
     pictures.keys.retainAll(open)
+    terminals.keys.retainAll(open)
   }
 }
 

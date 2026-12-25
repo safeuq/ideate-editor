@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
@@ -492,6 +494,123 @@ class EditorSplitsTest {
     assertEquals("(*One Two)", shown())
     type(Key.X)
     assertTrue('x' in textOf(one))
+  }
+
+  private fun ComposeUiTest.tab(name: String) =
+    onAllNodesWithText(name).onFirst().fetchSemanticsNode().boundsInRoot
+
+  /** The share of the editor area with both tabs: Project takes the first third. */
+  private fun ComposeUiTest.editorPoint(x: Float, y: Float): Offset {
+    val root = onAllNodes(isRoot()).onLast().fetchSemanticsNode().boundsInRoot
+    val left = tab("One.java").left
+    return Offset(left + (root.right - left) * x, root.bottom * y)
+  }
+
+  /** The mouse takes [name]'s tab through [to] and stays there. */
+  private fun ComposeUiTest.dragTab(name: String, to: Offset) {
+    val from = tab(name).center
+    onAllNodes(isRoot()).onLast().performMouseInput {
+      moveTo(from)
+      press()
+      moveTo(from + Offset(10f, 0f))
+      moveTo((from + to) / 2f)
+      moveTo(to)
+    }
+    waitForIdle()
+  }
+
+  private fun ComposeUiTest.letGo() {
+    onAllNodes(isRoot()).onLast().performMouseInput { release() }
+    settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * A tab dragged along its row changes places with its neighbour, before it is let go.
+   */
+  @Test
+  fun aTabMovesInItsRow() = screen {
+    val two = tab("Two.java")
+    dragTab("One.java", two.center)
+    assertTrue(tab("Two.java").left < two.left - 50, "Two.java makes room")
+    assertEquals("(One *Two)", shown(), "not yet")
+    letGo()
+    assertEquals("(Two *One)", shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * Let go near the editor's right edge, the tab goes into a new window there, with the keyboard.
+   * The half it takes is filled meanwhile, and the tab hangs at the pointer.
+   */
+  @Test
+  fun aTabLetGoAtAnEdgeSplits() = screen {
+    statusText = "Status"
+    clickEditor(0.8f)
+    dragTab("Two.java", editorPoint(0.93f, 0.5f))
+    assertScreenshot("editor-tab-drag")
+    letGo()
+    assertEquals("*One | (*Two)", shown())
+    type(Key.X)
+    assertTrue('x' in textOf(two))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * Escape puts the tab back, and so does a release outside the editor windows.
+   */
+  @Test
+  fun aTabGoesBackToItsPlace() = screen {
+    dragTab("Two.java", editorPoint(0.93f, 0.5f))
+    press(Key.Escape)
+    letGo()
+    assertEquals("(One *Two)", shown(), "after Escape")
+    dragTab("Two.java", Offset(5f, 300f))
+    letGo()
+    assertEquals("(One *Two)", shown(), "over the Project window")
+    assertTrue(tab("Two.java").left >= tab("One.java").right)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * The file is closed while its tab is dragged: the drag ends and nothing is left of it.
+   */
+  @Test
+  fun aFileClosedMeanwhileEndsTheDrag() = screen {
+    dragTab("Two.java", editorPoint(0.93f, 0.5f))
+    session.closeEditor(two)
+    settle()
+    onAllNodesWithText("Two.java").assertCountEquals(0)
+    letGo()
+    assertEquals("(*One)", shown())
+  }
+
+  private fun ComposeUiTest.isMenuOpen() =
+    onAllNodesWithText("Split and Move Right").fetchSemanticsNodes().isNotEmpty()
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * A finger's long press opens the tab's menu, which stays when the finger lifts.
+   */
+  @Test
+  fun aLongPressOnATabKeepsItsMenu() = screen {
+    val from = tab("Two.java").center
+    onAllNodes(isRoot()).onLast().performTouchInput {
+      down(from)
+      advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+      move()
+    }
+    waitForIdle()
+    assertTrue(isMenuOpen())
+    onAllNodes(isRoot()).onFirst().performTouchInput { up() }
+    settle()
+    assertTrue(isMenuOpen())
+    assertEquals("(One *Two)", shown())
   }
 
   private fun ComposeUiTest.resize(newSize: DpSize) {

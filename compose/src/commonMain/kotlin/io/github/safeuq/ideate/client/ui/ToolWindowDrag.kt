@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -260,34 +261,51 @@ private suspend fun AwaitPointerEventScope.dragToolWindow(
   down: PointerInputChange,
   inRoot: (Offset) -> Offset,
   start: () -> Unit,
+) =
+  followDrag(
+    down,
+    start,
+    move = { drag.move(inRoot(it)) },
+    finish = { drag.finish() },
+    cancel = drag::cancel,
+  )
+
+/**
+ * The gesture of [dragToolWindow] for anything that is dragged; [move] gets the pointer in this
+ * element's pixels. [cancel] always comes last once [start] was called.
+ */
+internal suspend fun AwaitPointerEventScope.followDrag(
+  down: PointerInputChange,
+  start: () -> Unit,
+  move: (Offset) -> Unit,
+  finish: (PointerKeyboardModifiers) -> Unit,
+  cancel: () -> Unit,
 ) {
   val byTouch = down.type == PointerType.Touch
-  val deadZone = if (byTouch) viewConfiguration.touchSlop / density else DRAG_DEAD_ZONE
+  val deadZone = if (byTouch) viewConfiguration.touchSlop else DRAG_DEAD_ZONE * density
   var started = false
   try {
     while (true) {
-      val change =
-        awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
-          ?: break
+      val event = awaitPointerEvent(PointerEventPass.Initial)
+      val change = event.changes.firstOrNull { it.id == down.id } ?: break
       // Compose tells a cancelled touch as a release that is already consumed.
       if (!change.pressed && change.isConsumed) break
-      val position = inRoot(change.position)
-      if (!started && (position - inRoot(down.position)).getDistance() >= deadZone) {
+      if (!started && (change.position - down.position).getDistance() >= deadZone) {
         started = true
         start()
       }
       if (byTouch) change.consume()
       if (started) {
         change.consume()
-        drag.move(position)
+        move(change.position)
       }
       if (!change.pressed) {
-        if (started) drag.finish()
+        if (started) finish(event.keyboardModifiers)
         break
       }
     }
   } finally {
-    if (started) drag.cancel()
+    if (started) cancel()
   }
 }
 

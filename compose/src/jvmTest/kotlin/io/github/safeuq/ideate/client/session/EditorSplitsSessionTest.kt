@@ -16,6 +16,7 @@ import com.jetbrains.rd.ide.model.TopBottomComponentUpdateType
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.addComposite
@@ -515,6 +516,114 @@ class EditorSplitsSessionTest {
     val splitters = session.state.value.splitters
     assertEquals(listOf(listOf(path), listOf(other)), splitters.orderedWindows.map { it.paths })
     assertEquals(other, splitters.currentWindow.selected)
+  }
+
+  /** A second file in the current window, with an editor of its own. */
+  private fun openOther(): String {
+    val other = "/home/demo/Other.java"
+    lateinit var otherComposite: RdFileEditorCompositeId
+    fakeBackend.backend { otherComposite = it.answerFileOpen(project, other, 8, 26) }
+    session.open(other)
+    fakeBackend.settle()
+    fakeBackend.backend {
+      it.openDocument(project, other, "class Other {}", fileId = RdFileIdNew(8, 8, 0))
+      it.setCompositeEditor(otherComposite, 26)
+    }
+    fakeBackend.settle()
+    return other
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * A tab let go on an edge moves into a window of its own there, one dropped in its row changes
+   * places, and the order is kept for the next start.
+   */
+  @Test
+  fun aDraggedTabMoves() {
+    openFile()
+    val other = openOther()
+    val first = session.state.value.splitters.currentId
+    fun tabs() = session.state.value.splitters.orderedWindows.map { it.paths }
+    assertEquals(listOf(listOf(path, other)), tabs())
+
+    session.dropTab(first, other, TabDrop(first, index = 0), copy = false)
+    fakeBackend.settle()
+    assertEquals(listOf(listOf(other, path)), tabs())
+    assertEquals(listOf(other, path), session.state.value.editors.map { it.path })
+
+    session.dropTab(first, path, TabDrop(first, side = DropSide.LEFT), copy = false)
+    fakeBackend.settle()
+    assertEquals(listOf(listOf(path), listOf(other)), tabs())
+    assertEquals(path, session.state.value.splitters.currentWindow.selected)
+    // Its editor went along: typing works at once.
+    session.type('x')
+    fakeBackend.settle()
+    assertEquals("x$text", textIn(session.state.value.splitters.currentId))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * With the copy key the file is in both windows, with an editor of the backend for each.
+   */
+  @Test
+  fun aTabDraggedWithTheCopyKeyIsInBothWindows() {
+    openFile()
+    val first = session.state.value.splitters.currentId
+    openOther()
+    splitRight {
+      session.dropTab(first, path, TabDrop(first, side = DropSide.RIGHT), copy = true)
+    }
+    val second = session.state.value.splitters.currentId
+    assertEquals(
+      listOf(first, second),
+      session.state.value.splitters.windowsWith(path).map { it.id },
+    )
+    session.type('x')
+    fakeBackend.settle()
+    assertEquals("x$text", textIn(second))
+    assertEquals(1, caretIn(second))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * A terminal is one component: with the copy key it moves too, and no blank tab stays behind
+   * (deviation D97).
+   */
+  @Test
+  fun aTerminalDraggedWithTheCopyKeyMoves() {
+    openFile()
+    session.openTerminal()
+    fakeBackend.settle()
+    val id = session.state.value.terminals.single().id
+    session.moveTerminalToEditor(id)
+    fakeBackend.settle()
+    val first = session.state.value.splitters.currentId
+    val terminal = terminalEditorPath(id)
+    session.dropTab(first, terminal, TabDrop(first, side = DropSide.RIGHT), copy = true)
+    fakeBackend.settle()
+    assertEquals(
+      listOf(listOf(path), listOf(terminal)),
+      session.state.value.splitters.orderedWindows.map { it.paths },
+    )
+    assertEquals(id, session.state.value.terminals.single().id)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/764
+   *
+   * The backend closed the file, or a window went away, while the tab was dragged.
+   */
+  @Test
+  fun aTabDroppedTooLateChangesNothing() {
+    openFile()
+    val before = session.state.value.splitters
+    session.dropTab(before.currentId, "/home/demo/Gone.java", TabDrop(before.currentId), false)
+    session.dropTab(before.currentId, path, TabDrop(99, side = DropSide.LEFT), false)
+    fakeBackend.settle()
+    assertEquals(before, session.state.value.splitters)
   }
 
   /**

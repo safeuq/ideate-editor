@@ -109,7 +109,8 @@ data class MenuHeading(val label: String) : MenuEntry
  * press position in [content]'s coordinates first (the editor moves its caret there, as IntelliJ
  * does on a right click), and whether a finger's long press opened it. [opensMenu] false for a
  * press position: [onOpen] runs, but no menu shows (a gutter icon's right-click action that is not
- * a menu).
+ * a menu). [afterLongPress] follows the finger that opened the menu, e.g. for a drag, until it is
+ * up.
  */
 @Composable
 fun ContextMenuArea(
@@ -117,6 +118,11 @@ fun ContextMenuArea(
   modifier: Modifier = Modifier,
   onOpen: (Offset, byTouch: Boolean) -> Unit = { _, _ -> },
   opensMenu: (Offset) -> Boolean = { true },
+  afterLongPress:
+    suspend AwaitPointerEventScope.(down: PointerInputChange, closeMenu: () -> Unit) -> Unit =
+    { _, _ ->
+      consumeUntilUp()
+    },
   content: @Composable BoxScope.() -> Unit,
 ) {
   var open by remember { mutableStateOf<OpenMenu?>(null) }
@@ -124,6 +130,7 @@ fun ContextMenuArea(
   // current state (the editor's gutter icons arrive after the first composition).
   val currentOnOpen by rememberUpdatedState(onOpen)
   val currentOpensMenu by rememberUpdatedState(opensMenu)
+  val currentAfterLongPress by rememberUpdatedState(afterLongPress)
   val windowSize = LocalWindowInfo.current.containerSize
   val density = LocalDensity.current
 
@@ -150,7 +157,7 @@ fun ContextMenuArea(
         if (down.type != PointerType.Touch) return@awaitEachGesture
         if (!isLongPress(down)) return@awaitEachGesture
         show(down.position, byTouch = true)
-        consumeUntilUp()
+        currentAfterLongPress(down) { open = null }
       }
     },
   ) {

@@ -8753,6 +8753,20 @@ class ClientSession(
     requestWindowEditor(path)
   }
 
+  /**
+   * A dragged tab was let go over [target]. With [copy] (⌘ on a Mac, Ctrl elsewhere) it stays in
+   * window [from] too; a terminal or a diff moves all the same (deviation D97). Nothing happens
+   * when the tab or the window is gone by now.
+   */
+  fun dropTab(from: Int, path: String, target: TabDrop, copy: Boolean) = onRd {
+    val state = mutableState.value
+    val windows = state.splitters.windows
+    if (path !in windows[from]?.paths.orEmpty() || target.window !in windows) return@onRd
+    changeWindows { it.drop(from, path, target, copy && state.canSplit(path)) }
+    requestWindowEditor(path)
+    focusEditor()
+  }
+
   private fun openInOpposite(window: Int, path: String, closeSource: Boolean) = onRd {
     val opposite = mutableState.value.splitters.siblings(window).singleOrNull() ?: return@onRd
     if (path !in mutableState.value.splitters.window(window).paths) return@onRd
