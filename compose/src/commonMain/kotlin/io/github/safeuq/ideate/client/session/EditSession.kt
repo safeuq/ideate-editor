@@ -795,6 +795,10 @@ class EditSession(
     )
   }
 
+  /** Whether the backend has yet to answer anything sent for this document. */
+  val hasPending
+    get() = pending.isNotEmpty()
+
   /** Whether the backend has yet to answer a change of the text. */
   fun hasPending(requestId: Long) = pending.any { it.requestId == requestId }
 

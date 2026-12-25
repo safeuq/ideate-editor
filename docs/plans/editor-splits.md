@@ -683,3 +683,38 @@ values that differ from the default:
 - **Found with it**: a file open in two parts has two editors on the backend, and Go to File names
   one of them. Ideate knew the path only for the one used last and did nothing for the other, also
   with the default settings. It now looks through the editors of all parts.
+
+## Addendum (2026-12-25, 10:01 IST): the tab limit (issue 847)
+
+**Settings > Editor > General > Editor Tabs > Tab limit** (`EDITOR_TAB_LIMIT` in `ui.lnf.xml`, 30 without
+it) counts for each editor window, as in `EditorWindow.trimToSize`. The client's own value is used.
+
+| When | What closes |
+|---|---|
+| A file gets a new tab, also by a split, a drop or a dock | `getTabClosingOrder`: files not in Recent Files, then the one not used for the longest time, the selected tab last |
+| A project is reopened with more saved tabs | the first ones, as in `UiBuilder.process`; a tab pinned in JetBrains Client stays |
+
+Example with a limit of 3: `picture.png`, `notes.md` and `circle.svg` are open and `circle.svg` was used
+least recently. Opening `swap-two.txt` closes `circle.svg`.
+
+Never closed: the file that just opened, terminals (they don't count either), and a file with letters the
+backend hasn't confirmed; it can go when the next tab opens.
+
+`SettledState` tells of each new tab, because every way to open one ends there.
+
+Not done: "Close non-modified files first" (off by default), pins set while Ideate runs (it has none), and
+the limit of 1 in Distraction Free Mode. A lower limit counts from the next new tab or start.
+
+Checked live on the Mac with a limit of 3: 14 saved tabs came back as the last 3; four files opened one after
+the other each closed the oldest tab; text typed into a file that was then closed was there when it was
+opened again, and ⌘S saved it.
+
+Compared with JetBrains Client, also with a limit of 3:
+
+| Step | JetBrains Client |
+|---|---|
+| `latin.txt`, `swap-one.txt`, `swap-two.txt` opened, back to `latin.txt`, then `tick.sh` opened | `swap-one.txt` closes |
+| `swap-two.txt` changed and not saved, later the one used least recently | closes; the letters are there when it is opened again |
+| `swap-one.txt` pinned and used least recently | stays; `latin.txt`, the next one, closes |
+
+Reopening a project with more saved tabs than the limit was compared with IntelliJ's sources only.

@@ -419,6 +419,7 @@ class ClientSession(
           previewDefaults = savedEditors?.previewDefaults() ?: PreviewDefaults(),
         ),
       ),
+      onNewTabs = { paths -> onRd { closeTabsOverLimit(paths) } },
     )
   val state: StateFlow<SessionState> = mutableState
   private val mutableLogLines = MutableStateFlow(emptyList<String>())
@@ -8538,9 +8539,12 @@ class ClientSession(
     var nextId = 0
     val savedDocks = slot.readDocks(id)
     val noTabs = SplitTree.Part(WorkspaceWindow(emptyList()))
+    val limit = slot.tabLimit(id)
     val windows =
-      (slot.readTabs(id) ?: noTabs.takeIf { savedDocks.isNotEmpty() })?.map { nextId++ to it }
-    val docks = savedDocks.map { dock -> dock.tabs.map { nextId++ to it } }
+      (slot.readTabs(id) ?: noTabs.takeIf { savedDocks.isNotEmpty() })?.map {
+        nextId++ to it.trimmed(limit)
+      }
+    val docks = savedDocks.map { dock -> dock.tabs.map { nextId++ to it.trimmed(limit) } }
     val parts = (listOfNotNull(windows) + docks).flatMap { it.parts() }
     // With no tab in the main window it is the first dock's, as the one with the focus.
     val current =
@@ -8864,6 +8868,44 @@ class ClientSession(
     saveEditors()
     markLoaded()
   }
+
+  /**
+   * `EditorWindow.trimToSize`: closes the tabs an editor window has over the limit, but not
+   * [opened], the ones that just came. A tab with letters the backend hasn't confirmed stays.
+   *
+   * shortcut: "Close non-modified files first" (off by default) and pins are ignored; when Ideate
+   * knows which files aren't saved yet, and has pinned tabs.
+   */
+  private fun closeTabsOverLimit(opened: Set<String>) {
+    val state = mutableState.value
+    val limit = tabLimit()
+    val windows = state.splitters.windows.values
+    if (windows.none { it.paths.size > limit }) return
+    val used = state.recentFiles.byKind[RecentFileKind.RECENTLY_OPENED].orEmpty().map { it.id }
+    val open = state.editors.map { it.path }.toSet()
+    val recent =
+      open
+        .associateBy { used.indexOf(recentFileId(it)?.backendId) }
+        .filterKeys { it >= 0 }
+        .toSortedMap()
+        .values
+        .toList()
+    for (window in windows) {
+      val closing =
+        window.tabsOverLimit(
+          limit,
+          recent,
+          // `TerminalViewEditorAutoClosingHandler`
+          isCounted = { terminalIdOf(it) == null },
+          canClose = { it !in opened && it in open && sessionOf(it)?.hasPending != true },
+        )
+      if (closing.isNotEmpty()) log("Tab limit $limit: closing ${closing.size} tabs")
+      for (path in closing) closeNow(path, window.id)
+    }
+  }
+
+  private fun tabLimit(): Int =
+    projectId?.value?.let { savedEditors?.tabLimit(it) } ?: DEFAULT_TAB_LIMIT
 
   /**
    * The remembered selected tab can be of a file that is gone: the first tab takes its place, as in

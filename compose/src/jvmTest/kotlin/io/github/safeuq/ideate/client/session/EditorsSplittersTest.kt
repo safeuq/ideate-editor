@@ -491,4 +491,31 @@ class EditorsSplittersTest {
       oneTwo.split(0, "two", stacked = false).stretched(0, DropSide.TOP) { 500f },
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/847
+   *
+   * Files not used lately go first, then the one not used for the longest time; the selected tab
+   * goes last. A terminal stays and doesn't count.
+   */
+  @Test
+  fun theTabsOverTheLimitAreTheOldestOnes() {
+    val window = EditorWindow(0, listOf("a", "terminal", "b", "c", "d"), selected = "a")
+    fun closing(limit: Int, kept: String? = null) =
+      window.tabsOverLimit(
+        limit,
+        recent = listOf("d", "b", "c", "a"),
+        isCounted = { it != "terminal" },
+        canClose = { it != kept },
+      )
+    assertEquals(emptyList(), closing(4))
+    assertEquals(listOf("c"), closing(3))
+    assertEquals(listOf("c", "b", "d"), closing(1))
+    assertEquals(listOf("b", "d"), closing(2, kept = "c"))
+    assertEquals(
+      listOf("b", "c"),
+      window.tabsOverLimit(2, listOf("a", "d"), { it != "terminal" }, { true }),
+      "not in the recent files",
+    )
+  }
 }

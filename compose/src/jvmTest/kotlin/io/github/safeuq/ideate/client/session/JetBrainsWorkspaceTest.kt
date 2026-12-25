@@ -2575,4 +2575,36 @@ class JetBrainsWorkspaceTest {
     workspace.saveDocks(projectId, emptyList())
     assertEquals(before.replace(" />", "/>"), kept().replace(" />", "/>"))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/847
+   *
+   * The tab limit is the client's own `UISettings.editorTabLimit`; 30 without the option.
+   */
+  @Test
+  fun readsTheTabLimit() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(30, workspace.tabLimit(projectId))
+    File(root, "options").mkdirs()
+    File(root, "options/ui.lnf.xml")
+      .writeText(
+        """<application><component name="UISettings"><option name="EDITOR_TAB_LIMIT" value="2" /></component></application>""",
+      )
+    assertEquals(2, workspace.tabLimit(projectId))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/847
+   *
+   * Of too many saved tabs the first ones don't come back; a pinned one does.
+   */
+  @Test
+  fun tooManySavedTabsAreTrimmedFromTheStart() {
+    val pinned = WorkspaceTab("/a", pinned = true)
+    val tabs = listOf(pinned) + listOf("/b", "/c", "/d").map { WorkspaceTab(it) }
+    val window = WorkspaceWindow(tabs)
+    assertEquals(tabs, window.trimmed(4).tabs)
+    assertEquals(listOf("/a", "/d"), window.trimmed(2).tabs.map { it.path })
+  }
 }

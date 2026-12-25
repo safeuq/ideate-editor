@@ -81,7 +81,13 @@ data class WorkspaceTab(
 )
 
 /** One part of the editor area; [isCurrent]: the user worked in it last. */
-data class WorkspaceWindow(val tabs: List<WorkspaceTab>, val isCurrent: Boolean = false)
+data class WorkspaceWindow(val tabs: List<WorkspaceTab>, val isCurrent: Boolean = false) {
+  /** `EditorsSplitters.UiBuilder.process`: the first tabs over [limit] don't come back. */
+  fun trimmed(limit: Int): WorkspaceWindow {
+    val over = (tabs.count { it.terminal == null } - limit).coerceAtLeast(0)
+    return copy(tabs = tabs - tabs.filter { it.terminal == null && !it.pinned }.take(over).toSet())
+  }
+}
 
 /**
  * A window of the system with only editors (`DockWindow`). [id] is the file's name for it, e.g.
@@ -1401,6 +1407,15 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    */
   fun rememberSizeForEachToolWindow(projectId: String): Boolean =
     optionIsTrue(projectId, "ui.lnf.xml", "UISettings", "REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI")
+
+  /**
+   * Editor Tabs > Tab limit (`UISettings.editorTabLimit`), from the same component. The client's
+   * own value counts, not the backend's.
+   */
+  fun tabLimit(projectId: String): Int =
+    optionValue(projectId, "ui.lnf.xml", "UISettings", "EDITOR_TAB_LIMIT")
+      ?.toIntOrNull()
+      ?.coerceAtLeast(1) ?: DEFAULT_TAB_LIMIT
 
   /** Show Tool Window Names and the bars' widths, from the same component. */
   fun stripeNames(projectId: String): StripeNames = StripeNames.of {

@@ -1143,4 +1143,57 @@ class EditorSplitsSessionTest {
     fakeBackend.backend { it.setCompositeEditor(second, 25) }
     fakeBackend.settle()
   }
+
+  /** With a limit of 2, the tabs left after opening two more files; [change] runs in between. */
+  private fun tabsAfterTwoMore(change: () -> Unit): List<String> {
+    openFile(
+      savedEditors =
+        object : OpenEditors.Slot by slot {
+          override fun tabLimit(projectId: String) = 2
+        },
+    )
+    change()
+    for (id in 31..32) {
+      val another = "/home/demo/File$id.java"
+      lateinit var opened: RdFileEditorCompositeId
+      fakeBackend.backend { opened = it.answerFileOpen(project, another, id, id) }
+      session.open(another)
+      fakeBackend.settle()
+      fakeBackend.backend { protocol ->
+        protocol.openDocument(project, another, "class A {}", fileId = RdFileIdNew(id, id, 0))
+        protocol.setCompositeEditor(opened, id)
+      }
+      fakeBackend.settle()
+    }
+    return session.state.value.splitters.currentWindow.paths
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/847
+   *
+   * A new tab over the limit closes the oldest one, on the backend too.
+   */
+  @Test
+  fun aNewTabOverTheLimitClosesTheOldestOne() {
+    val left = tabsAfterTwoMore {}
+    assertEquals(listOf("/home/demo/File31.java", "/home/demo/File32.java"), left)
+    fakeBackend.backend { protocol ->
+      val composites = protocol.solutionFor(project).fileEditorsModel.backendDeferredComposites
+      val files = composites.keys.map { (it.fileId as RdFileIdNew).backendId }
+      assertEquals(setOf(31, 32), files.toSet())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/847
+   *
+   * The tab limit must not lose letters: a file the backend hasn't confirmed yet stays open.
+   */
+  @Test
+  fun theTabLimitKeepsAFileWithUnconfirmedLetters() {
+    assertEquals(
+      listOf(path, "/home/demo/File32.java"),
+      tabsAfterTwoMore { session.type('x') },
+    )
+  }
 }

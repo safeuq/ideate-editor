@@ -66,6 +66,25 @@ data class EditorWindow(
       selected =
         if (selected == path) tabToSelectAfterClose(paths, paths.indexOf(path)) else selected,
     )
+
+  /**
+   * `EditorWindow.doTrimSize` and `getTabClosingOrder`: the tabs to close so that at most [limit]
+   * stay. First the files that aren't in [recent] (the last used one first), then the ones not used
+   * for the longest time, the selected tab last. The tabs [isCounted] leaves out stay and don't
+   * count; the ones [canClose] refuses stay, but count.
+   */
+  fun tabsOverLimit(
+    limit: Int,
+    recent: List<String>,
+    isCounted: (path: String) -> Boolean,
+    canClose: (path: String) -> Boolean,
+  ): List<String> {
+    val counted = paths.filter(isCounted)
+    val order = (counted - recent.toSet()) + recent.asReversed().filter { it in counted }
+    return (order.filter { it != selected } + order.filter { it == selected })
+      .filter(canClose)
+      .take((counted.size - limit).coerceAtLeast(0))
+  }
 }
 
 /** IntelliJ's advanced settings for splits, with its defaults. */
@@ -465,7 +484,7 @@ data class EditorsSplitters(
   }
 
   companion object {
-    /** shortcut: IntelliJ's default tab limit, read the setting when Ideate has one (`#847`). */
+    /** shortcut: IntelliJ keeps as many as the tab limit; when someone misses older ones. */
     private const val CLOSED_TABS = 10
 
     /** The saved [windows], split as they were, and those of each of the [docks]. */
@@ -619,16 +638,24 @@ internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionSta
  * each change, so none of them has to know of the windows.
  */
 @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-internal class SettledState(private val flow: MutableStateFlow<SessionState>) :
-  MutableStateFlow<SessionState> by flow {
+internal class SettledState(
+  private val flow: MutableStateFlow<SessionState>,
+  /** Files got a new tab in a window; called once the change is in. */
+  private val onNewTabs: (paths: Set<String>) -> Unit = {},
+) : MutableStateFlow<SessionState> by flow {
   override var value: SessionState
     get() = flow.value
     set(value) {
-      flow.value = settle(flow.value, value)
+      val before = flow.value
+      val settled = settle(before, value)
+      flow.value = settled
+      tellNewTabs(before, settled)
     }
 
   override fun compareAndSet(expect: SessionState, update: SessionState): Boolean =
-    flow.compareAndSet(expect, settle(expect, update))
+    settle(expect, update).let { settled ->
+      flow.compareAndSet(expect, settled).also { if (it) tellNewTabs(expect, settled) }
+    }
 
   override fun tryEmit(value: SessionState): Boolean {
     this.value = value
@@ -637,6 +664,15 @@ internal class SettledState(private val flow: MutableStateFlow<SessionState>) :
 
   override suspend fun emit(value: SessionState) {
     this.value = value
+  }
+
+  private fun tellNewTabs(before: SessionState, after: SessionState) {
+    if (after.splitters === before.splitters) return
+    val new =
+      after.splitters.windows.flatMap { (id, window) ->
+        window.paths - before.splitters.windows[id]?.paths.orEmpty().toSet()
+      }
+    if (new.isNotEmpty()) onNewTabs(new.toSet())
   }
 
   /** Most changes touch neither, e.g. a console's text. */

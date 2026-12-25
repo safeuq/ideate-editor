@@ -24,6 +24,9 @@ data class SavedEditors(
   val carets: Map<String, Int> = emptyMap(),
 )
 
+/** `UISettingsState.editorTabLimit`. */
+internal const val DEFAULT_TAB_LIMIT = 30
+
 /**
  * The editors open in each project, and the sizes of its tool window panes, kept on this device so
  * the next connection reopens them, as JetBrains Client keeps its own `FileEditorManager` state
@@ -109,6 +112,8 @@ class OpenEditors(
 
       override fun rememberSizeForEachToolWindow(projectId: String) =
         workspace.rememberSizeForEachToolWindow(projectId)
+
+      override fun tabLimit(projectId: String) = workspace.tabLimit(projectId)
 
       override fun stripeNames(projectId: String): StripeNames {
         val chosen = uiChoices.choices()
@@ -307,6 +312,9 @@ class OpenEditors(
 
     /** IntelliJ's "Remember size for each tool window" for the project's JetBrains folder. */
     fun rememberSizeForEachToolWindow(projectId: String): Boolean
+
+    /** How many tabs an editor window keeps open ([JetBrainsWorkspace.tabLimit]). */
+    fun tabLimit(projectId: String): Int = DEFAULT_TAB_LIMIT
 
     /** The names under the tool windows' icons ([JetBrainsWorkspace.stripeNames]). */
     fun stripeNames(projectId: String): StripeNames = StripeNames()
