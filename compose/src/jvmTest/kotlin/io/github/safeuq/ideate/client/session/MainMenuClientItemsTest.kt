@@ -201,6 +201,14 @@ class MainMenuClientItemsTest {
     )
   }
 
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/854 */
+  @Test
+  fun `Window goes before Help when the VCS menu is called Git`() {
+    val bar = listOf("Tools", "Git", "Help").map { SubMenu(it, emptyList()) }
+    val merged = MainMenuClientItems.merge(bar).map { it.label }
+    assertEquals(listOf("Git", "Window", "Help"), merged.takeLast(3))
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/785
    *

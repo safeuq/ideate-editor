@@ -1212,7 +1212,12 @@ internal object MainMenuClientItems {
       }
     val at =
       if (row.after.isEmpty()) 0
-      else indexAfter(row.after) ?: indexAfter(previousLabel) ?: entries.size
+      else
+        indexAfter(row.after)
+          ?: indexAfter(previousLabel)
+          // The menu bar's own: "VCS" is called "Git" in a Git project, and Help is always last.
+          ?: entries.indexOfFirst { row.menu.isEmpty() && labelOf(it) == "Help" }.takeIf { it >= 0 }
+          ?: entries.size
     return entries.take(at) + entry + entries.drop(at)
   }
 
