@@ -653,3 +653,22 @@ the sources and fits what was seen. `MenuTree` counts the same two ways (`isOpen
 
 The first row wasn't looked at live in Ideate, only in the test. One difference is left: JetBrains Client shows a
 globe icon at Browser, Ideate none.
+
+## Addendum (2026-12-25, 11:25 IST): items Ideate greyed out itself, tried again (issue 870)
+
+Tried with the backend 263.7307.200 on macOS, with `UNSHOWN_ACTIONS` and `UNSHOWN_GROUPS` switched off. Issue 870
+has the result of every row. Taken off the lists, for context menus and the main menu:
+
+| Item | What opens in Ideate |
+|---|---|
+| Run, Debug, More Run/Debug (`RunContextPopupGroup`, `RunContextGroupMore`) | the Run, Debug and Coverage windows; Profile: the Run window, then the Profiler window with its flame graph; Modify Run Configuration: its dialog. The Run window keeps the title of its first run, as the backend sends no other (#889) |
+| Local History: Show History, for Selection, Project History | the dialog with the versions and the diff; its title bar is empty (#882) |
+| Recent Changes | the Local History window, tab Recent |
+| Compare With… (`CompareTwoFiles`), Compare File with Editor | a file chooser, then a diff tab; a diff tab |
+
+This replaces the reasons of November (section 3 and "Greyed out") for these items. The hierarchies work too, but
+stay grey in context menus until #880. The lists in `ActionMenus` say for each id that is left why it stays.
+
+A shortcut doesn't look at the lists: it asks the backend and runs the first enabled action, so these items' keys
+ran before too. ⌘D on a changed file opens the diff against Git, not Compare With…, although the menu shows ⌘D there:
+IntelliJ orders the two the same way (`VcsActionPromoter`).

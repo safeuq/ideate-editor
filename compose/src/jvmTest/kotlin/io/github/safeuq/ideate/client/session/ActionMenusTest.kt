@@ -163,6 +163,86 @@ class ActionMenusTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/870
+   *
+   * Items stayed grey in menus after Ideate could show their result. They are on when the backend
+   * sends them enabled, and grey when it sends them disabled.
+   */
+  @Test
+  fun itemsWhoseResultIsShownFollowTheBackend() {
+    val shown =
+      listOf(
+        "RecentChanges",
+        "LocalHistory.ShowHistory",
+        "LocalHistory.ShowSelectionHistory",
+        "LocalHistory.ShowProjectHistory",
+        "CompareTwoFiles",
+        "CompareFileWithEditor",
+      )
+    assertEquals(shown.map { it to true }, enabledItems("Menu", shown, flags = 0xa83))
+    assertEquals(shown.map { it to false }, enabledItems("Menu", shown, flags = 0xa82))
+    val run = listOf("RunClass")
+    for (group in listOf("RunContextPopupGroup", "RunContextGroupMore")) {
+      assertEquals(listOf("RunClass" to true), enabledItems(group, run, flags = 0xa83), group)
+      assertEquals(listOf("RunClass" to false), enabledItems(group, run, flags = 0xa82), group)
+    }
+    // The other groups and items stay grey.
+    assertEquals(listOf("Any" to false), enabledItems("FoldingGroup", listOf("Any"), flags = 0xa83))
+    assertEquals(
+      listOf("TypeHierarchy" to false),
+      enabledItems("Menu", listOf("TypeHierarchy"), flags = 0xa83),
+    )
+  }
+
+  /** The items [ids] of the submenu [groupId], each with whether it is on. */
+  private fun enabledItems(
+    groupId: String,
+    ids: List<String>,
+    flags: Int,
+  ): List<Pair<String?, Boolean>> {
+    val tree =
+      MenuTree("EditorPopup", ActionTimestampSetModel(emptyList()), { null }, {}) { _, _ -> }
+    fun presentation(text: String, flags: Int) =
+      PresentationModel(flags, text, null, null, emptyList(), false)
+    val group =
+      GroupModel(
+        false,
+        presentation(groupId, 0x893),
+        emptyList(),
+        OwnerAccessRequirementsModel(),
+        ActionBehaviourSpecificationModel.BackendOnly,
+        false,
+        false,
+        false,
+        groupId,
+      )
+    val actions = ids.map { id ->
+      ActionModel(
+        presentation(id, flags),
+        emptyList(),
+        OwnerAccessRequirementsModel(),
+        ActionBehaviourSpecificationModel.BackendOnly,
+        false,
+        false,
+        false,
+        id,
+      )
+    }
+    tree.add(
+      AsyncActionGroupExpandResponse(
+        emptyList(),
+        listOf(
+          GroupIdAndChildrenModel("Root", listOf(group)),
+          GroupIdAndChildrenModel(groupId, actions),
+        ),
+        emptyList(),
+      ),
+    )
+    val menu = tree.entries("Root", inUnshownGroup = false).filterIsInstance<SubMenu>().single()
+    return menu.entries.filterIsInstance<MenuItem>().map { it.id to it.enabled }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/153
    *
    * A toggle that is on is checked.

@@ -527,53 +527,45 @@ internal class ActionMenus(
     /** Bounds the submenu requests for one menu. */
     const val MAX_REQUESTS = 40
 
-    /** Groups whose items open what Ideate doesn't show yet. */
+    /** Groups whose items open what Ideate doesn't show yet, as tried for issue 870. */
     val UNSHOWN_GROUPS =
       setOf(
-        // The editor's menu: Diagrams open popups, Analyze fills tool windows, Run and Debug run
-        // the program with its output in a backend tool window, and Folding changes folds Ideate
-        // doesn't draw yet. Go To's navigation runs (ClientSession follows the backend's editor
-        // selection); its items that open a chooser popup are in UNSHOWN_ACTIONS.
+        // Diagrams, in the editor: Show Diagram opens a backend editor Ideate shows no tab for, and
+        // Show Diagram Popup draws its picture too narrow (issue 883).
         "UML.EditorGroup",
+        // Inspect Code's result doesn't show. Dependencies and Data Flow from Here do work.
         "AnalyzeMenu",
-        "RunContextPopupGroup",
-        "RunContextGroupMore",
+        // The folds of the editor don't change.
         "FoldingGroup",
       )
 
     /**
-     * Actions that open a popup window, a frame or a tool window, which Ideate doesn't show yet
-     * (dialogs it does). Seen with CLIENT_MENU_DUMP on 263.7307.200: Recent Changes fills a popup,
-     * Show History and the Compare actions open frames. (Show Context Actions was here until its
-     * list, a backend list popup, was drawn at the caret: pending row 102.)
+     * Actions whose result Ideate doesn't show yet (dialogs and most tool windows it does). Each
+     * was tried for issue 870, unless its comment says otherwise.
      */
     val UNSHOWN_ACTIONS =
       setOf(
+        // Ideate can't receive a file (issue 869).
         "DownloadBackendFileToClient",
-        "RecentChanges",
-        "LocalHistory.ShowHistory",
-        "LocalHistory.ShowSelectionHistory",
-        "LocalHistory.ShowProjectHistory",
-        "CompareTwoFiles",
-        "CompareFileWithEditor",
+        // Not tried: it reads the clipboard.
         "CompareClipboardWithSelection",
-        // Go To items that open a chooser popup (Related Symbol), a data or DDL editor, the
-        // Database tool window or the grid's Row dialog (LangActions.xml, DatabaseTools, grid).
+        // Without a result nothing is shown (issue 884); not tried with one.
         "GotoRelated",
+        // Not tried: a data or DDL editor, the grid's Row dialog and the Database tool window.
         "Jdbc.OpenEditor.Data",
         "Jdbc.OpenEditor.DDL",
         "GotoRow",
         "sql.SelectInDatabaseView",
-        // Main menu (2026-11-26, 263.7307.200): hint popups the backend draws itself, which reach
-        // the client neither as a Lux window nor as an activePopups list (Quick Definition logged
-        // "not shown inside: BeDynamicControlContainer"; the others ran with nothing to see), and
-        // the Hierarchy and Bytecode tool windows, which Ideate doesn't draw.
+        // The popup has only a label, no source.
         "QuickImplementations",
+        // Not tried again since 2026-11-26, when nothing was seen.
         "QuickTypeDefinition",
         "ShowSiblings",
+        "BytecodeViewer",
+        // They run, but nothing is shown.
         "ExpressionTypeInfo",
         "EditorContextInfo",
-        "BytecodeViewer",
+        // They work, but the Hierarchy window sometimes closes when it is already open (issue 880).
         "TypeHierarchy",
         "MethodHierarchy",
         "CallHierarchy",
@@ -806,8 +798,7 @@ internal class MenuTree(
         if (!presentation.isVisible) emptyList()
         else {
           val text = ActionMenus.label(presentation)
-          // Backend dialogs show (LuxDialogs); popups, frames and tool windows don't yet, so
-          // the items that open those stay greyed out.
+          // Items whose result Ideate doesn't show yet stay greyed out.
           val unshown =
             inUnshownGroup ||
               (child.actionId in ActionMenus.UNSHOWN_ACTIONS && child.actionId !in shownActions)
