@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -253,8 +254,13 @@ private fun BackendPopupView(
           }
         }
       }
-      // Taps inside the popup stay there.
-      .clickable(remember { MutableInteractionSource() }, indication = null) {}
+      // Taps inside the popup stay there. A click on its title or edge leaves the focus in its text
+      // field, as in IntelliJ; without one the popup itself takes the focus.
+      .then(
+        if (popup.items.any { it is PopupTextField })
+          Modifier.pointerInput(Unit) { detectTapGestures {} }
+        else Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
+      )
       .onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         // A list popup's keys stay in the client, as in IntelliJ's ListPopupImpl: its selection
@@ -272,9 +278,11 @@ private fun BackendPopupView(
           // The backend moves the list's selection (New ▸ Java Class's kinds).
           Key.DirectionUp -> session.popupKey(popup, "pressed UP")
           Key.DirectionDown -> session.popupKey(popup, "pressed DOWN")
+          // The newest goes, also when an older one has the focus
+          // (`StackingPopupDispatcherImpl.dispatchKeyEvent`).
           Key.Escape,
           Key.Back -> {
-            session.popupCancel(popup)
+            session.popupCancel(all.lastOrNull { it.model.settings.cancelKeyEnabled } ?: popup)
             true
           }
           else -> false

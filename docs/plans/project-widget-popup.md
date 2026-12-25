@@ -891,3 +891,14 @@ is inside one or one stays open on a press outside (`isCancelOnClickOutside`). I
 
 `closedByPress` picks the oldest popup to cancel; `BackendPopups.cancel` takes the later ones along. Left as it was: a press
 beside a dialog cancels only the newest popup over it, as the dialog reports that press and Android's Back in the same way.
+
+## Addendum 2026-12-25 08:45 IST: Escape and the focus with several popups open (issue 845)
+
+Seen in the live check, New > Kotlin Script with the name `a//b` and its red hint:
+
+| Input | IntelliJ | Ideate before | Ideate now |
+|---|---|---|---|
+| Escape, the focus is in the name popup | the hint closes (`StackingPopupDispatcherImpl.dispatchKeyEvent` takes the newest popup) | both close | the hint closes |
+| click on the popup's title | the field keeps the focus | the field loses the focus, typing is lost | the field keeps the focus |
+
+IntelliJ's column is read from its code for Escape; the focus is Swing's rule that a label takes none.

@@ -4,13 +4,22 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BeTextBox
+import com.jetbrains.ide.model.uiautomation.BeTextBoxSettings
 import com.jetbrains.ide.model.uiautomation.DialogResult
+import com.jetbrains.ide.model.uiautomation.UpdateSourceTrigger
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -56,8 +65,50 @@ class PopupStackPressTest {
   @Test
   fun aPopupThatStaysKeepsThoseBeforeIt() = assertEquals(setOf(9), cancelledBy(null, staysOpen = 8))
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/845
+   *
+   * Escape closes the newest, also when an older one has the focus.
+   */
+  @Test
+  fun escapeClosesOnlyTheNewest() {
+    val cancelled = cancelledBy(focused = 7) { onRoot().performKeyInput { pressKey(Key.Escape) } }
+    assertEquals(setOf(9), cancelled)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/845
+   *
+   * A click beside the text field of a popup leaves the focus in the field.
+   */
+  @Test
+  fun aClickBesideTheFieldKeepsItsFocus() {
+    val field =
+      BeTextBox(BeTextBoxSettings(UpdateSourceTrigger.TextChanged)).also { it.text.set("name") }
+    cancelledBy(first = field) {
+      onNodeWithText("name").performMouseInput { click() }
+      waitForIdle()
+      onNodeWithText("name").assertIsFocused()
+      onNodeWithText("name").performMouseInput { click(Offset(width / 2f, -6f)) }
+      waitForIdle()
+      onNodeWithText("name").assertIsFocused()
+    }
+  }
+
   /** The popups of 7, 8 and 9 that a press on [text], or outside with null, cancels. */
-  private fun cancelledBy(text: String?, staysOpen: Int? = null): Set<Int> {
+  private fun cancelledBy(text: String?, staysOpen: Int? = null): Set<Int> =
+    cancelledBy(staysOpen = staysOpen) {
+      if (text == null) onRoot().performMouseInput { click(Offset(5f, 5f)) }
+      else onNodeWithText(text).performMouseInput { click() }
+    }
+
+  /** The popups of 7 (with [first] in it), 8 and 9 that [act] cancels; [focused] null: all are. */
+  private fun cancelledBy(
+    staysOpen: Int? = null,
+    focused: Int? = null,
+    first: BeControl = BeLabel(false).also { it.text.set("popup 7") },
+    act: ComposeUiTest.() -> Unit,
+  ): Set<Int> {
     val cancelled = CopyOnWriteArraySet<Int>()
     fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
     fakeBackend.settle()
@@ -70,8 +121,9 @@ class PopupStackPressTest {
           protocol.showBackendPopup(
             id,
             protocol.addSolution(id, "/work/project$id").projectId,
-            BeLabel(false).also { it.text.set("popup $id") },
+            if (id == 7) first else BeLabel(false).also { it.text.set("popup $id") },
             null,
+            focused = focused == null || focused == id,
             cancelOnClickOutside = id != staysOpen,
           )
         popup.result.advise(Lifetime.Eternal) { if (it == DialogResult.CANCEL) cancelled += id }
@@ -92,8 +144,7 @@ class PopupStackPressTest {
     ) {
       waitUntil { session.state.value.backendPopups.size == 3 }
       waitForIdle()
-      if (text == null) onRoot().performMouseInput { click(Offset(5f, 5f)) }
-      else onNodeWithText(text).performMouseInput { click() }
+      act()
       waitForIdle()
       fakeBackend.settle()
     }
