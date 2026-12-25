@@ -105,7 +105,7 @@ class FindResultFileTest {
       assertEquals(path, session.findPreview(row)?.path)
       assertEquals(
         FileReplacement.ReadOnly,
-        session.replaceInFile(row, FindInFilesQuery("text", replacement = "new")),
+        session.replaceInFile(listOf(row), FindInFilesQuery("text", replacement = "new")),
       )
     }
     session.openFindResult(row)

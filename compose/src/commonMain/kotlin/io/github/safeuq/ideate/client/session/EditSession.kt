@@ -60,6 +60,7 @@ import com.jetbrains.rd.ide.model.TextControlId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.VirtualFileArrayTimestampModel
 import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
+import io.github.safeuq.ideate.client.ui.TextChange as TextReplacement
 import io.github.safeuq.ideate.client.ui.deleteToWordRange
 import io.github.safeuq.ideate.client.ui.deletedLines
 import io.github.safeuq.ideate.client.ui.duplicatedLine
@@ -1838,6 +1839,9 @@ class EditSession(
    * change follows it. The backend asks for that one again when its own version is another; when it
    * does so twice, the change is lost ([editLost]). A typed key or an editor action needs no such
    * check: its answer says what the backend did.
+   *
+   * [later]: changes further down in the text, made before this one from the last to the first, so
+   * none moves another; one Undo takes all back. [caretAfter] is the place after all of them.
    */
   fun replace(
     offset: Int,
@@ -1845,6 +1849,7 @@ class EditSession(
     newText: String,
     caretAfter: Int,
     wholeTextReplaced: Boolean,
+    later: List<TextReplacement> = emptyList(),
     answered: (() -> Unit)? = null,
   ) = perform {
     val edited =
@@ -1856,6 +1861,10 @@ class EditSession(
         splitReplacement = false,
         wholeTextReplaced = wholeTextReplaced,
         at = { CaretEdit(offset, oldText, newText, caretAfter) },
+        elsewhere =
+          later
+            .sortedByDescending { it.offset }
+            .map { CaretEdit(it.offset, it.oldText, it.newText) },
       ) { patch ->
         RdApplyPatchRequest(patch)
       }

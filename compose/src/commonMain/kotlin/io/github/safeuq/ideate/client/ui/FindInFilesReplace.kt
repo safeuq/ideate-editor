@@ -4,11 +4,17 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 
-/** What Replace in Files did with one match. */
+/** What Replace in Files did with one match, or with the chosen matches of one file. */
 sealed interface FileReplacement {
   /** [change] is made, or is to be made; null when the text stays the same. */
   data class Change(val change: TextChange?, val oldText: String, val newText: String) :
     FileReplacement
+
+  /**
+   * Each match of the file with its change, from the first in the text to the last. Their places
+   * are the ones before any of them is made.
+   */
+  data class Changes(val made: List<Pair<FindInFilesRow, Change>>) : FileReplacement
 
   /** The replacement can't be built from the match, e.g. "No group 2". */
   data class Malformed(val message: String) : FileReplacement
@@ -18,6 +24,9 @@ sealed interface FileReplacement {
 
   /** The file didn't open. */
   data object NotOpened : FileReplacement
+
+  /** The backend didn't answer in time, e.g. since the connection is gone. */
+  data object NoAnswer : FileReplacement
 
   /** The file is read-only: it isn't opened or changed. */
   data object ReadOnly : FileReplacement
@@ -52,6 +61,22 @@ fun replacementInFile(text: String, row: FindInFilesRow, query: FindInFilesQuery
   }
 }
 
+/** [replacementInFile] for each of [rows], or what is wrong with the first that has none. */
+fun replacementsInFile(
+  text: String,
+  rows: List<FindInFilesRow>,
+  query: FindInFilesQuery,
+): FileReplacement {
+  val made =
+    rows
+      .sortedBy { it.navigationOffset }
+      .map { row ->
+        val replacement = replacementInFile(text, row, query)
+        row to (replacement as? FileReplacement.Change ?: return replacement)
+      }
+  return FileReplacement.Changes(made)
+}
+
 /**
  * Where [caret] is after [change]: before it, it stays; inside or after, it moves with the text.
  */
@@ -82,6 +107,47 @@ fun rowsAfterReplace(
           mergedOffsets = it.mergedOffsets.map { start -> start + moved },
         )
     }
+}
+
+/** What is left to say after a Replace: a wrong replacement text, or what wasn't replaced. */
+data class ReplaceOutcome(val malformed: String? = null, val problem: String? = null)
+
+/**
+ * `myReplaceSelectedButton`'s loop: [rows] file by file, from the last to the first. [replaceIn]
+ * does one file; [onReplaced] hears of each that is done. A file that can't be changed doesn't keep
+ * the others from it, but a wrong replacement text and a backend that doesn't answer end it.
+ */
+suspend fun replaceInFiles(
+  rows: List<FindInFilesRow>,
+  replaceIn: suspend (List<FindInFilesRow>) -> FileReplacement,
+  onReplaced: (FileReplacement.Changes) -> Unit,
+): ReplaceOutcome {
+  var replaced = 0
+  var problem: String? = null
+  for (ofFile in rows.groupBy { it.fileId }.values.reversed()) {
+    val path = ofFile.first().shortenPresentablePath
+    val done = replaceIn(ofFile)
+    when (done) {
+      is FileReplacement.Changes -> {
+        replaced += done.made.size
+        onReplaced(done)
+      }
+      is FileReplacement.Malformed -> return ReplaceOutcome(malformed = done.message)
+      is FileReplacement.Change -> error("replaceIn answers for a file, not for a match")
+      FileReplacement.Moved -> problem = IdeateBundle.message("find.in.files.replace.moved", path)
+      FileReplacement.ReadOnly ->
+        problem = IdeateBundle.message("find.in.files.replace.read.only", path)
+      FileReplacement.Refused ->
+        problem = IdeateBundle.message("find.in.files.replace.refused", path)
+      FileReplacement.NotOpened,
+      FileReplacement.NoAnswer ->
+        problem = IdeateBundle.message("find.in.files.replace.not.opened", path)
+    }
+    if (done == FileReplacement.NoAnswer) break
+  }
+  if (problem != null && rows.size > 1)
+    problem = IdeateBundle.message("find.in.files.replace.partly", replaced, rows.size, problem)
+  return ReplaceOutcome(problem = problem)
 }
 
 /**

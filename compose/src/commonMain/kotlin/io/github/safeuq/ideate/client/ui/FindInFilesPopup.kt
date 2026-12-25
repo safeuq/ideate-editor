@@ -3,7 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +31,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,11 +113,14 @@ import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -202,7 +204,7 @@ internal fun FindInFilesPopup(
   var replacing by remember { mutableStateOf(false) }
   val scopeOfReplace = rememberCoroutineScope()
   val rows = remember { mutableStateListOf<FindInFilesRow>() }
-  var selected by remember { mutableIntStateOf(0) }
+  var selection by remember { mutableStateOf(RowSelection()) }
   var searching by remember { mutableStateOf(false) }
   val listState = rememberLazyListState()
   val paging = remember { FindInFilesPaging(FindInFilesPaging.PAGE_SIZE) }
@@ -234,7 +236,7 @@ internal fun FindInFilesPopup(
     noDirectory = false
     notReplaced = null
     rows.clear()
-    selected = 0
+    selection = RowSelection()
     paging.resetForFreshSearch()
     countText = ""
     if (!searchable || maskProblem != null || noScope)
@@ -273,7 +275,9 @@ internal fun FindInFilesPopup(
         try {
           for (row in arrived) {
             if (row == null || occurrences >= maxUsages) break
-            paging.addRow(rows, row, occurrences++)
+            val at = paging.addRow(rows, row, occurrences++)
+            // Until another is chosen, it is the first row, whichever that is.
+            if (at != null && selection != RowSelection()) selection = selection.afterInsert(at)
             updateCount(incomplete = false)
           }
         } finally {
@@ -299,45 +303,52 @@ internal fun FindInFilesPopup(
       searching = false
     }
   }
-  LaunchedEffect(selected) {
+  LaunchedEffect(selection) {
     val visible = listState.layoutInfo.visibleItemsInfo
-    if (visible.isNotEmpty() && selected !in visible.first().index..visible.last().index)
-      listState.scrollToItem(selected)
+    if (visible.isEmpty()) return@LaunchedEffect
+    if (selection.lead < visible.first().index) listState.scrollToItem(selection.lead)
+    if (selection.lead > visible.last().index)
+      listState.scrollBy(((selection.lead - visible.last().index) * visible.last().size).toFloat())
   }
   fun choose(row: FindInFilesRow, inRightSplit: Boolean = false) {
     if (pinned) popupHost.focusOwner() else session.closeFindInFiles()
     session.openFindResult(row, inRightSplit)
     onChosen()
   }
-  /** `myReplaceSelectedButton`: the selected match, then the next one is selected. */
+  /** `getSelectedUsages`, from the first to the last. */
+  val chosen = selection.rows.sorted().mapNotNull(rows::getOrNull)
+  /** `myReplaceSelectedButton`: the chosen matches, then the row after them is selected. */
   fun replaceSelected() {
-    val row = rows.getOrNull(selected) ?: return
-    if (replacing) return
+    if (replacing || chosen.isEmpty()) return
     replacing = true
     notReplaced = null
+    val next = selection.rows.min()
+    val replaceQuery = findQuery(replacement)
     scopeOfReplace.launch {
+      val popup = coroutineContext.job
       try {
-        when (val done = session.replaceInFile(row, findQuery(replacement))) {
-          is FileReplacement.Change -> {
-            val left = rowsAfterReplace(rows.toList(), row, done)
-            rows.clear()
-            rows.addAll(left)
-            paging.rowsMoved(rows)
-            selected = selected.coerceIn(0, maxOf(rows.lastIndex, 0))
-          }
-          is FileReplacement.Malformed -> replaceError = done.message
-          FileReplacement.Moved ->
-            notReplaced =
-              IdeateBundle.message("find.in.files.replace.moved", row.shortenPresentablePath)
-          FileReplacement.NotOpened ->
-            notReplaced =
-              IdeateBundle.message("find.in.files.replace.not.opened", row.shortenPresentablePath)
-          FileReplacement.ReadOnly ->
-            notReplaced =
-              IdeateBundle.message("find.in.files.replace.read.only", row.shortenPresentablePath)
-          FileReplacement.Refused ->
-            notReplaced =
-              IdeateBundle.message("find.in.files.replace.refused", row.shortenPresentablePath)
+        // Closing the popup must not leave a part of the files without the change.
+        withContext(NonCancellable) {
+          val outcome =
+            replaceInFiles(chosen, { session.replaceInFile(it, replaceQuery) }) { changes ->
+              // Not when another search's rows are here now.
+              if (rows.none { row -> changes.made.any { it.first === row } }) return@replaceInFiles
+              val left =
+                changes.made.asReversed().fold(rows.toList()) { all, (row, change) ->
+                  rowsAfterReplace(all, row, change)
+                }
+              // The ones still to do stay chosen.
+              val stillChosen = left.indices.filter { at -> chosen.any { it === left[at] } }
+              rows.clear()
+              rows.addAll(left)
+              paging.rowsMoved(rows)
+              selection =
+                if (stillChosen.isEmpty()) RowSelection(next.coerceIn(0, maxOf(rows.lastIndex, 0)))
+                else RowSelection(stillChosen.first(), rows = stillChosen.toSet())
+            }
+          replaceError = outcome.malformed
+          notReplaced = outcome.problem
+          if (!popup.isActive) (outcome.malformed ?: outcome.problem)?.let(session::showNotice)
         }
       } finally {
         replacing = false
@@ -374,14 +385,15 @@ internal fun FindInFilesPopup(
     minOf(screenHeight - top - otherRows - FindLooks.listHeight, FindLooks.previewHeight)
   // A low window, or a phone with the keyboard up, has the list alone.
   val previewFits = framed || previewHeight >= FindLooks.lowestPreview
-  val selectedRow = rows.getOrNull(selected)
+  val selectedRow = chosen.firstOrNull()
+  val inOneFile = chosen.all { it.fileId == selectedRow?.fileId }
   var preview by remember { mutableStateOf<EditorFile?>(null) }
   /** The [FindInFilesRow.fileId] of [preview]. */
   var previewFileId by remember { mutableStateOf<JsonElement?>(null) }
   var previewUnavailable by remember { mutableStateOf(false) }
-  LaunchedEffect(selectedRow, previewFits) {
+  LaunchedEffect(selectedRow, previewFits, inOneFile) {
     previewUnavailable = false
-    if (selectedRow == null || !previewFits) preview = null
+    if (selectedRow == null || !previewFits || !inOneFile) preview = null
     else {
       preview = session.findPreview(selectedRow)
       previewFileId = selectedRow.fileId
@@ -389,7 +401,8 @@ internal fun FindInFilesPopup(
     }
   }
   fun submit(inRightSplit: Boolean = false) {
-    if (replace) replaceSelected() else rows.getOrNull(selected)?.let { choose(it, inRightSplit) }
+    // `navigateToSelectedUsage` opens the last one of several.
+    if (replace) replaceSelected() else chosen.lastOrNull()?.let { choose(it, inRightSplit) }
   }
   val modeKeys =
     object : KeyContext {
@@ -407,8 +420,9 @@ internal fun FindInFilesPopup(
     if (event.type != KeyEventType.KeyDown || isNewLineStroke(event)) return false
     if (KeymapDispatcher.dispatch(event, modeKeys) { it in FIND_MODE_ACTIONS }) return true
     when (event.key) {
-      Key.DirectionUp -> selected = (selected - 1).coerceAtLeast(0)
-      Key.DirectionDown -> selected = (selected + 1).coerceAtMost(maxOf(rows.lastIndex, 0))
+      Key.DirectionUp -> selection = RowSelection((selection.lead - 1).coerceAtLeast(0))
+      Key.DirectionDown ->
+        selection = RowSelection((selection.lead + 1).coerceAtMost(maxOf(rows.lastIndex, 0)))
       Key.Enter,
       Key.NumPadEnter ->
         when {
@@ -434,15 +448,20 @@ internal fun FindInFilesPopup(
       else -> null
     }
   val list: @Composable (Modifier) -> Unit = { modifier ->
-    LazyColumn(state = listState, modifier = modifier.fillMaxWidth()) {
+    LazyColumn(
+      state = listState,
+      modifier =
+        modifier.fillMaxWidth().selectsRows(listState, rows.size, { selection }) { selection = it },
+    ) {
       items(rows.size) { position ->
         ResultRow(
           rows[position],
-          position == selected,
+          position in selection.rows,
           // A click shows the match in the preview or chooses the one to replace; without a
           // preview it opens the match.
           onClick = {
-            if (replace || previewFits) selected = position else choose(rows[position])
+            if (replace || previewFits) selection = RowSelection(position)
+            else choose(rows[position])
           },
           onDoubleClick = { choose(rows[position]) }.takeIf { previewFits },
           Modifier.opensInRightSplit { choose(rows[position], inRightSplit = true) },
@@ -455,7 +474,7 @@ internal fun FindInFilesPopup(
     if (selectedRow != null)
       FindInFilesPreview(
         preview?.takeIf { previewFileId == selectedRow.fileId },
-        selectedRow,
+        chosen,
         scheme,
         modifier,
         previewUnavailable,
@@ -615,8 +634,8 @@ internal fun FindInFilesPopup(
             onClick = ::replaceAll,
           )
           DefaultButton(
-            IdeateBundle.message("find.replace"),
-            enabled = rows.isNotEmpty() && !replacing,
+            IdeateBundle.message("find.in.files.replace.selected", chosen.size),
+            enabled = chosen.isNotEmpty() && !replacing,
             onClick = ::replaceSelected,
           )
         }
@@ -976,7 +995,7 @@ private fun ResultRow(
         if (selected) Islands.selectionBackground else Color.Transparent,
         RoundedCornerShape(4.dp),
       )
-      .combinedClickable(onDoubleClick = onDoubleClick, onClick = onClick)
+      .clicksAtOnce(row, onDoubleClick, onClick)
       .padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {

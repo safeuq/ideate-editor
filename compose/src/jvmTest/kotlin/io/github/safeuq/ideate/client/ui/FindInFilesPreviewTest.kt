@@ -44,7 +44,7 @@ class FindInFilesPreviewTest {
   fun theMatchIsMarkedInItsFile() {
     val row = FindInFilesRow(emptyList(), 0, 2, 3, JsonPrimitive("a"), "src/A", "A", null)
     fun preview(text: String) =
-      previewOf(EditorFile("/p/src/A", text, emptyList(), emptyList()), row, scheme)
+      previewOf(EditorFile("/p/src/A", text, emptyList(), emptyList()), listOf(row), scheme)
     val shown = preview("a one")
     assertEquals(listOf(2 to 5), shown.highlights.map { it.start to it.end })
     assertEquals(5, shown.caret)
@@ -63,8 +63,27 @@ class FindInFilesPreviewTest {
     val row =
       FindInFilesRow(emptyList(), 0, 2, 3, JsonPrimitive("a"), "src/A", "A", null, listOf(2, 6))
     val shown =
-      previewOf(EditorFile("/p/src/A", "a one one", emptyList(), emptyList()), row, scheme)
+      previewOf(EditorFile("/p/src/A", "a one one", emptyList(), emptyList()), listOf(row), scheme)
     assertEquals(listOf(2 to 5, 6 to 9), shown.highlights.map { it.start to it.end })
+    assertEquals(5, shown.caret)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * Several chosen rows of a file are all marked, whichever was chosen first; the caret is at the
+   * end of the first one in the text.
+   */
+  @Test
+  fun everyChosenRowIsMarked() {
+    fun row(line: Int, offset: Int) =
+      FindInFilesRow(emptyList(), line, offset, 3, JsonPrimitive("a"), "src/A", "A", null)
+    val file = EditorFile("/p/src/A", "a one\none\none", emptyList(), emptyList())
+    val shown = previewOf(file, listOf(row(2, 10), row(0, 2)), scheme)
+    assertEquals(
+      listOf(2 to 5, 10 to 13),
+      shown.highlights.map { it.start to it.end }.sortedBy { it.first },
+    )
     assertEquals(5, shown.caret)
   }
 

@@ -65,9 +65,9 @@ internal class FindInFilesPaging(private val pageSize: Int) {
   /**
    * `handleIncomingRow`: puts [row], the pass's [ordinal]-th result (0-based), into [rows]. Rows
    * before [frozenRowCount] keep their place; a row already there (by key) is skipped; others go
-   * sorted into the rest.
+   * sorted into the rest. Answers where a new row is now, else null.
    */
-  fun addRow(rows: MutableList<FindInFilesRow>, row: FindInFilesRow, ordinal: Int) {
+  fun addRow(rows: MutableList<FindInFilesRow>, row: FindInFilesRow, ordinal: Int): Int? {
     filePaths += row.presentablePath
     if (ordinal >= countedBeforePass) matchCount++
     val key = rowKey(row)
@@ -75,23 +75,25 @@ internal class FindInFilesPaging(private val pageSize: Int) {
       rows += row
       firstResultPath = row.presentablePath
       rowKeys += key
-      return
+      return 0
     }
     val frozen = frozenRowCount
     if (frozen > 0 && frozen <= rows.size) {
-      if (key in rowKeys) return
+      if (key in rowKeys) return null
       val at = rows.subList(frozen, rows.size).binarySearch(row, rowComparator)
-      if (at < 0) {
-        rows.add(frozen - (at + 1), row)
-        rowKeys += key
-      }
-      return
+      if (at >= 0) return null
+      rows.add(frozen - (at + 1), row)
+      rowKeys += key
+      return frozen - (at + 1)
     }
     val at = rows.binarySearch(row, rowComparator)
-    if (at < 0) {
-      rows.add(-(at + 1), row)
-      rowKeys += key
-    } else rows[at] = row
+    if (at >= 0) {
+      rows[at] = row
+      return null
+    }
+    rows.add(-(at + 1), row)
+    rowKeys += key
+    return -(at + 1)
   }
 
   /** Replace took a row away and moved others: [rows] are the ones to know again when more load. */

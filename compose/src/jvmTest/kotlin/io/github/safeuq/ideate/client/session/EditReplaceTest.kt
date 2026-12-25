@@ -25,6 +25,7 @@ import com.jetbrains.rd.ide.model.RdRequest
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.TextControlLocation
+import io.github.safeuq.ideate.client.ui.TextChange as TextReplacement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -175,6 +176,31 @@ class EditReplaceTest {
     writable = true
     session.type('x')
     assertEquals("foo bxar", session.text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * Several matches of a file are one command, from the last to the first, so one Undo takes all
+   * back, and a refusal brings the whole text back.
+   */
+  @Test
+  fun severalReplacementsAreOneCommand() {
+    session.replace(0, "foo", "food", 4, false, later = listOf(TextReplacement(4, "bar", "bath")))
+    assertEquals("food bath", session.text)
+    assertEquals(4, session.caret)
+    val request = assertIs<RdApplyPatchRequest>(sent.first())
+    assertEquals(
+      listOf(4 to "bath", 0 to "food"),
+      request.patch.changes.filterIsInstance<RdDocumentChange>().map { it.offset to it.newText },
+    )
+    assertEquals(
+      1,
+      request.patch.changes.count { (it as? RdCmdItem)?.descriptor is RdPatchCmdStart },
+    )
+    session.failure(1)
+    session.response(2, noChange)
+    assertEquals("foo bar", session.text)
   }
 
   /**

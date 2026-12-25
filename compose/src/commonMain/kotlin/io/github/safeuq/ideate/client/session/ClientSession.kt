@@ -290,8 +290,8 @@ import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
 import io.github.safeuq.ideate.client.ui.placeInFile
-import io.github.safeuq.ideate.client.ui.replacementInFile
 import io.github.safeuq.ideate.client.ui.replacementRefused
+import io.github.safeuq.ideate.client.ui.replacementsInFile
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
@@ -641,7 +641,6 @@ class ClientSession(
    * offset and the selection's other end (equal when nothing is selected) in the file's text.
    */
   private val caretsToRestore = mutableMapOf<String, (String) -> Pair<Int, Int>>()
-  private val afterCaretRestored = mutableMapOf<String, (EditSession) -> Unit>()
   /** Runs once the file's edit session has its text, and its saved caret if there is one. */
   private val whenEditable = mutableMapOf<String, (EditSession) -> Unit>()
   /** Saved scroll of those files: dp from the view's top to the caret line's top. */
@@ -2417,13 +2416,10 @@ class ClientSession(
     inRightSplit: Boolean = false,
     /** Scrolls only when the caret's line isn't on the screen, instead of centring it. */
     makeVisible: Boolean = false,
-    /** Runs once the caret is there. */
-    then: ((EditSession) -> Unit)? = null,
     caretAndAnchor: (String) -> Pair<Int, Int>,
   ) = onRd {
     if (inRightSplit) showInRightSplit(path)
     caretsToRestore[path] = caretAndAnchor
-    if (then == null) afterCaretRestored -= path else afterCaretRestored[path] = then
     if (makeVisible) caretsToMakeVisible += path else caretsToMakeVisible -= path
     scrollsToRestore.remove(path)
     if (mutableState.value.editors.any { it.path == path }) {
@@ -3450,49 +3446,43 @@ class ClientSession(
   }
 
   /**
-   * Replace in Files' Replace: opens [row]'s file in a tab and replaces the match as the find bar
-   * does, so Undo there takes it back (docs/deviations.md D48). A file that is open already is
-   * changed where it is: its tab isn't selected and its caret stays, as in JetBrains Client.
+   * Replace in Files' Replace for the chosen [rows] of one file: all of them or, when one can't be
+   * replaced, none. A file that isn't open is opened in a tab that isn't selected, unless there is
+   * no other, so Undo there takes it back (docs/deviations.md D48); one that is open keeps its
+   * caret, as in JetBrains Client.
    */
-  suspend fun replaceInFile(row: FindInFilesRow, query: FindInFilesQuery): FileReplacement {
+  suspend fun replaceInFile(rows: List<FindInFilesRow>, query: FindInFilesQuery): FileReplacement {
     val done = CompletableDeferred<FileReplacement>()
-    val path = findResultPath(row) ?: return FileReplacement.NotOpened
+    val path = findResultPath(rows.first()) ?: return FileReplacement.NotOpened
     // Made here and not answered in time: it stays, as a typed character does.
     var made: FileReplacement? = null
-    fun replaceIn(editor: EditSession, caret: Int) {
+    fun replaceIn(editor: EditSession, isNew: Boolean) {
       // Not when the wait below ended: the text would change with nothing on the screen saying so.
       if (!done.isActive) return
-      val replacement = replacementInFile(editor.text, row, query)
-      val change = (replacement as? FileReplacement.Change)?.change
-      if (change == null) {
+      val replacement = replacementsInFile(editor.text, rows, query)
+      val changes = (replacement as? FileReplacement.Changes)?.made.orEmpty()
+      val textChanges = changes.mapNotNull { it.second.change }
+      if (textChanges.isEmpty()) {
         done.complete(replacement)
         return
       }
       completion?.cancel()
       made = replacement
+      val first = textChanges.first()
+      val caret = if (isNew) first.offset + first.oldText.length else editor.caret
       editor.replace(
-        change.offset,
-        change.oldText,
-        change.newText,
-        caretAfterChange(caret, change),
+        first.offset,
+        first.oldText,
+        first.newText,
+        // From the last to the first, as they are made.
+        textChanges.asReversed().fold(caret, ::caretAfterChange),
         wholeTextReplaced = false,
+        later = textChanges.drop(1),
       ) {
-        val refused = replacementRefused(editor.text, row, query, replacement)
+        // One command: refused for one is refused for all, and none before the first moves it.
+        val (row, change) = changes.first { it.second.change != null }
+        val refused = replacementRefused(editor.text, row, query, change)
         done.complete(if (refused) FileReplacement.Refused else replacement)
-      }
-    }
-    fun replaceInEditor() {
-      val open = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
-      if (open != null && open.isReady && path !in caretsToRestore)
-        return replaceIn(open, open.caret)
-      val end = row.navigationOffset + row.length
-      openAt(
-        path,
-        onMissing = { done.complete(FileReplacement.NotOpened) },
-        // The editor's own caret is still at the start: its move can wait for the file editor's id.
-        then = { replaceIn(it, end) },
-      ) {
-        end to row.navigationOffset
       }
     }
     onRd {
@@ -3501,17 +3491,27 @@ class ClientSession(
       val files = vfs ?: return@onRd done.complete(FileReplacement.NotOpened).let {}
       files.findFile.start(lifetime, findFileParams(path, tabUrls[path])).result.advise(lifetime) {
         val properties = runCatching { it.unwrap() }.getOrNull()?.properties
+        val open = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
         when {
           properties == null -> done.complete(FileReplacement.NotOpened)
           !properties.isWritable -> done.complete(FileReplacement.ReadOnly)
-          else -> replaceInEditor()
+          open != null && open.isReady && path !in caretsToRestore -> replaceIn(open, isNew = false)
+          else -> {
+            val isNew = path !in caretsToRestore
+            whenEditable[path] = { replaceIn(it, isNew) }
+            openFile(
+              path,
+              select = mutableState.value.selectedEditor == null,
+              onMissing = { done.complete(FileReplacement.NotOpened) },
+            )
+          }
         }
       }
     }
     try {
       return withTimeoutOrNull(OPEN_TO_REPLACE_MS) { done.await() }
         ?: made
-        ?: FileReplacement.NotOpened
+        ?: FileReplacement.NoAnswer
     } finally {
       done.cancel()
     }
@@ -6541,7 +6541,7 @@ class ClientSession(
    */
   fun showReplaced(count: Int) = showNotice(IdeateBundle.message("find.replaced", count))
 
-  private fun showNotice(text: String) = mutableState.update {
+  internal fun showNotice(text: String) = mutableState.update {
     it.copy(notice = Notice(text, (it.notice?.serial ?: 0) + 1))
   }
 
@@ -8334,7 +8334,6 @@ class ClientSession(
     val offsetIn = caretsToRestore.remove(path) ?: return
     val makeVisible = caretsToMakeVisible.remove(path)
     putCaret(path, session, offsetIn, scrollsToRestore.remove(path), makeVisible)
-    afterCaretRestored.remove(path)?.invoke(session)
   }
 
   /** The saved carets of [path]'s editors in its other windows, each once its editor is there. */
@@ -10346,7 +10345,6 @@ class ClientSession(
     compositeIds.rename(old, new)
     pictureEditorIds.rename(old, new)
     caretsToRestore.rename(old, new)
-    afterCaretRestored.rename(old, new)
     whenEditable.rename(old, new)
     scrollsToRestore.rename(old, new)
     caretsRestored.rename(old, new)

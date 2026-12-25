@@ -6,6 +6,7 @@ import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 
 class FindInFilesReplaceTest {
@@ -185,5 +186,118 @@ class FindInFilesReplaceTest {
     )
     val long = replaceAllQuestion(query.copy(replacement = "z".repeat(9999)), "2", "2")
     assertEquals(400, long.count { it == 'z' || it == '…' })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * Two matches of one line and one below: each is replaced at its own place, and the matches that
+   * aren't chosen stay, with their new places.
+   */
+  @Test
+  fun onlyTheChosenMatchesAreReplaced() {
+    val text = "one one one\none"
+    val rows = listOf(row(0, 0), row(4, 0), row(8, 0), row(12, 1), row(12, 1, file = "b"))
+    val query = FindInFilesQuery("one", replacement = "three")
+    val chosen = listOf(rows[3], rows[0], rows[1])
+    val done = assertIs<FileReplacement.Changes>(replacementsInFile(text, chosen, query))
+    assertEquals(listOf(rows[0], rows[1], rows[3]), done.made.map { it.first })
+    val after =
+      done.made.asReversed().fold(text) { now, (_, made) ->
+        val change = requireNotNull(made.change)
+        now.replaceRange(change.offset, change.offset + change.oldText.length, change.newText)
+      }
+    assertEquals("three three one\nthree", after)
+    val left =
+      done.made.asReversed().fold(rows) { all, (row, made) -> rowsAfterReplace(all, row, made) }
+    assertEquals(listOf(row(12, 0), row(12, 1, file = "b")), left)
+    assertIs<FileReplacement.Change>(replacementInFile(after, left.first(), query))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * A file changed since the search: when one of the chosen matches isn't at its place any more,
+   * none in the file is replaced.
+   */
+  @Test
+  fun aChangedFileGetsNoneOfTheReplacements() {
+    val query = FindInFilesQuery("one", replacement = "six")
+    val rows = listOf(row(0, 0), row(4, 1))
+    assertIs<FileReplacement.Changes>(replacementsInFile("one\none", rows, query))
+    assertEquals(FileReplacement.Moved, replacementsInFile("one\nx one", rows, query))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * JetBrains Client takes every chosen row away and changes one file. Here each file is changed,
+   * and what couldn't be is told with the number that was replaced.
+   */
+  @Test
+  fun eachFileIsReplacedAndTheOthersAreTold(): Unit = runBlocking {
+    val rows = (1..40).map { row(0, 0, file = "f$it") }
+    val asked = mutableListOf<String>()
+    val done = mutableListOf<FindInFilesRow>()
+    suspend fun replace(answer: (String) -> FileReplacement?): ReplaceOutcome {
+      asked.clear()
+      done.clear()
+      return replaceInFiles(
+        rows,
+        { ofFile ->
+          val file = ofFile.first().shortenPresentablePath
+          asked += file
+          answer(file)
+            ?: FileReplacement.Changes(
+              ofFile.map { it to FileReplacement.Change(null, "one", "one") },
+            )
+        },
+      ) { changes ->
+        done += changes.made.map { it.first }
+      }
+    }
+    assertEquals(ReplaceOutcome(), replace { null })
+    assertEquals(rows.asReversed(), done)
+    val partly = replace {
+      when (it) {
+        "f3" -> FileReplacement.Moved
+        "f5" -> FileReplacement.ReadOnly
+        else -> null
+      }
+    }
+    assertEquals(40, asked.size)
+    assertEquals(38, done.size)
+    assertEquals(
+      "38 of 40 occurrences replaced. f3 has changed since the search; nothing was replaced in it",
+      partly.problem,
+    )
+    // The connection is gone: the files before it are changed, and the others aren't waited for.
+    val cut = replace { file -> FileReplacement.NoAnswer.takeIf { file == "f38" } }
+    assertEquals(listOf("f40", "f39", "f38"), asked)
+    assertEquals(
+      "2 of 40 occurrences replaced. f38 could not be opened; nothing was replaced in it",
+      cut.problem,
+    )
+    // A wrong replacement text is wrong in every file.
+    assertEquals("No group 4", replace { FileReplacement.Malformed("No group 4") }.malformed)
+    assertEquals(1, asked.size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * The rows are chosen as in a table: Shift from the anchor, ⌘ or Ctrl one by one. A row that
+   * comes in above them doesn't make another one chosen.
+   */
+  @Test
+  fun rowsAreChosenAsInATable() {
+    val from = RowSelection(3)
+    assertEquals(setOf(3, 4, 5), from.upTo(5).rows)
+    assertEquals(setOf(1, 2, 3), from.upTo(5).upTo(1).rows)
+    assertEquals(setOf(3, 7), from.toggled(7).rows)
+    assertEquals(RowSelection(3, 3, setOf(7)), from.toggled(7).toggled(3))
+    assertEquals(RowSelection(8, 8, setOf(3, 8)), from.toggled(7).afterInsert(5))
+    assertEquals(setOf(3, 8), from.toggled(7).afterInsert(4).rows)
+    assertEquals(setOf(4, 8), from.toggled(7).afterInsert(3).rows)
   }
 }

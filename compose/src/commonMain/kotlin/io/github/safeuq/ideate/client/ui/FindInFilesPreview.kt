@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,19 +27,29 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 
 /**
- * `FindPopupPanel`'s `UsagePreviewPanel`: the file's name and folder, then the file with [row]'s
- * match marked and its line in the middle. [file] is null until its text is here, and when it is
- * [unavailable].
+ * `FindPopupPanel`'s `UsagePreviewPanel`: the file's name and folder, then the file with the
+ * matches of [rows] marked and the first one's line in the middle. [file] is null until its text is
+ * here, and when it is [unavailable]. Rows of several files have no preview.
  */
 @Composable
 internal fun FindInFilesPreview(
   file: EditorFile?,
-  row: FindInFilesRow,
+  rows: List<FindInFilesRow>,
   scheme: EditorScheme?,
   modifier: Modifier,
   unavailable: Boolean = false,
 ) {
   val fonts = LocalClientFonts.current
+  val row = rows.firstOrNull() ?: return Spacer(modifier)
+  if (rows.any { it.fileId != row.fileId })
+    // StatusText: the first line, and the second in grey.
+    return Column(modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
+      BasicText(IdeateBundle.message("find.in.files.several"), style = fonts.label(Islands.text))
+      BasicText(
+        IdeateBundle.message("find.in.files.several.hint"),
+        style = fonts.label(Islands.textSecondary),
+      )
+    }
   Column(modifier.fillMaxWidth()) {
     Row(
       Modifier.fillMaxWidth().height(TITLE_HEIGHT).padding(horizontal = 16.dp),
@@ -59,7 +70,7 @@ internal fun FindInFilesPreview(
     }
     if (unavailable) UnavailableFile(Modifier.weight(1f).fillMaxWidth())
     if (file == null || scheme == null) return@Column
-    val previewed = previewOf(file, row, scheme)
+    val previewed = previewOf(file, rows, scheme)
     // A file of its own: the last one's scroll position must not stay.
     key(previewed.path) {
       PreviewEditor(previewed, scheme, Modifier.weight(1f).fillMaxWidth())
@@ -90,17 +101,22 @@ internal fun PreviewEditor(file: EditorFile, scheme: EditorScheme, modifier: Mod
   )
 
 /**
- * [file] with [row]'s matches marked and the caret at the first one's end
+ * [file] with the matches of [rows] marked and the caret at the first one's end
  * (`UsagePreviewPanel.highlight`).
  */
-internal fun previewOf(file: EditorFile, row: FindInFilesRow, scheme: EditorScheme): EditorFile {
+internal fun previewOf(
+  file: EditorFile,
+  rows: List<FindInFilesRow>,
+  scheme: EditorScheme,
+): EditorFile {
   val style = scheme.style(listOf(listOf("SEARCH_RESULT_ATTRIBUTES")))
   val matches =
-    row.mergedOffsets
+    rows
+      .flatMap { row -> row.mergedOffsets.map { it to it + row.length } }
       // A file changed since the search may be shorter now.
-      .filter { it + row.length <= file.text.length }
-      .mapIndexed { index, start ->
-        Highlight(-2L - index, start, start + row.length, Int.MAX_VALUE - 1, style)
+      .filter { (_, end) -> end <= file.text.length }
+      .mapIndexed { index, (start, end) ->
+        Highlight(-2L - index, start, end, Int.MAX_VALUE - 1, style)
       }
   return file.previewAt(file.highlights + matches, matches.minOfOrNull { it.end } ?: 0)
 }

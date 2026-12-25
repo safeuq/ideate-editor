@@ -1240,3 +1240,27 @@ Measured in JetBrains Client 263.7307.200, main window 1400 × 1000:
 - **Colours** of a file without a tab: Java and Kotlin only (issue 836). The backend sends none.
 
 Checked live on macOS: pin, moving, opening a match, a new query from the main window, Escape, the mask without text, the folder list, the title in the Find window, a file in ISO-8859-1. In tests only: closing with a click into the main window, and staying open for another app, because the test windows never get the real focus.
+
+## Addendum (2026-12-25, 06:49 IST): Find in Files: several rows, "Replace N Occurrences" (issue 609, third part)
+
+Measured in JetBrains Client 263.7307.200 with two small files; the counts and texts from `FindPopupPanel` and `UsagePreviewPanel`:
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| Choosing rows | drag; Shift+click for a range; ⌘+click or Ctrl+click one by one; an arrow key goes back to one row | the same with a mouse; a finger chooses one row |
+| Button | "Replace", "Replace 2 Occurrences"; off without a chosen row | the same |
+| Preview, rows of one file | all of them marked, the caret at the first | the same |
+| Preview, rows of several files | "Several files selected." and in grey "Select occurrences from one file to preview.", in the middle, no title | the same |
+| Two rows of one file | both replaced; one Undo brings both back | the same |
+| Rows of two files | both rows leave the list, one file is changed, no message | both files are changed, each with its own Undo (D48) |
+| Afterwards | the row at the first chosen one's place is chosen | the same |
+| Enter or double click with several rows | opens the last one | Enter the same; a double click opens the clicked row |
+
+- **Order:** the files from the last to the first, and in a file the matches from the last to the first, so none moves another. A file's matches are one command.
+- **A file changed since the search:** if one of its chosen matches isn't at its place any more, none in that file is replaced.
+- **What wasn't replaced** stays in the list and stays chosen; the line below says "38 of 40 occurrences replaced." and why.
+- **Tabs:** files that aren't open open behind the current tab.
+- **Connection lost:** files done before stay changed. Ideate waits at the current file and goes on once the connection is back. If that file's answer never comes, it doesn't start the others.
+- **Clicks:** the first click of a double click chooses its row at once, so a ⌘+click right after it adds to that row.
+
+Checked live on macOS: a range by dragging and with Shift+click, ⌘+click, two matches of one line, their Undo, 40 rows in 40 files with two files changed since the search (38 replaced, about 8 s, the current tab stayed), and 40 files with the connection cut for 6 s in the middle: all 40 replaced, each once. In tests only: an answer that never comes. Ideate has no limit on open tabs, so none is closed.
