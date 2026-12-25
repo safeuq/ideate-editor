@@ -813,7 +813,17 @@ private fun LuxSurface(panel: PopupLux, session: ClientSession) {
     painted++
   }
   Canvas(
-    Modifier.size(surface.width.dp, surface.height.dp)
+    Modifier.layout { measurable, constraints ->
+        // At least 1: a panel of no height isn't drawn, so it would never hear of more room.
+        if (constraints.hasBoundedHeight)
+          session.popupRoom(
+            panel,
+            (constraints.maxHeight / density.density).toInt().coerceAtLeast(1),
+          )
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+      }
+      .size(surface.width.dp, surface.height.dp)
       .onGloballyPositioned {
         val place = it.positionInWindow() / density.density
         session.popupMoved(panel, place.x.roundToInt(), place.y.roundToInt())

@@ -5357,6 +5357,9 @@ class ClientSession(
     panelMouse.toSend(event)?.let { luxDialogs?.send(dialogId, it) }
   }
 
+  /** The backend's popup window [popup] can be [height] high at most, in backend pixels. */
+  internal fun luxPopupRoom(popup: LuxDialog, height: Int) = onRd { popup.room.set(height) }
+
   /** The pointer in a backend popup's painted [panel]. */
   internal fun popupEvent(panel: PopupLux, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {
     panelMouse.toSend(event)?.let { panel.event(it) }
@@ -5364,6 +5367,9 @@ class ClientSession(
 
   /** A backend popup's painted [panel] is at ([x], [y]) in the window, in backend pixels. */
   internal fun popupMoved(panel: PopupLux, x: Int, y: Int) = onRd { panel.moved(x, y) }
+
+  /** A backend popup's painted [panel] can be [height] high at most, in backend pixels. */
+  internal fun popupRoom(panel: PopupLux, height: Int) = onRd { panel.giveRoom(height) }
 
   /** The user typed [text] into a backend popup's [field]. */
   fun popupType(field: PopupTextField, text: String) {

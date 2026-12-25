@@ -2,9 +2,13 @@ package io.github.safeuq.ideate.client.ui.popup
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -131,6 +135,66 @@ class PaintedPopupTest {
       val tooltip = boundsOfText("Next Difference")
       assertTrue(tooltip.left >= (place.x + 150).dp, "$tooltip")
       assertTrue(tooltip.top >= (place.y + 34).dp, "$tooltip")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/865
+   *
+   * "Add New Configuration" is 539 high. In a window 480 high the backend is told 480, so its list
+   * scrolls to the last row; in a higher window the popup keeps its size and its place.
+   */
+  @Test
+  fun aPopupHigherThanTheWindowGetsTheWindowsHeight() {
+    lateinit var list: LxPanel
+    lateinit var popup: BeAbstractPopup
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/work/alpha").projectId
+      protocol.addLuxPanel(3).position.set(LxPoint(0.0, 0.0))
+      list = protocol.addLuxPanel(9)
+      popup =
+        protocol.showBackendPopup(
+          7,
+          project,
+          BeneluxView(9),
+          BePopupPositionDirectTransferContext(3, 20, 40, BePosition.BOTTOM),
+          focused = false,
+        )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    fakeBackend.backend {
+      list.preferredSize.set(LxSize(252, 539))
+      popup.loaded.fire(Unit)
+    }
+    fakeBackend.settle()
+    var windowHeight by mutableStateOf(800)
+    showUi(
+      600,
+      800,
+      {
+        val state by session.state.collectAsState()
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.fillMaxWidth().height(windowHeight.dp)) {
+            BackendOverlays(state, session, Modifier.fillMaxSize())
+          }
+        }
+      },
+    ) {
+      fun sizeAndTop(height: Int): Triple<Int, Int, Double> {
+        windowHeight = height
+        repeat(2) {
+          waitForIdle()
+          fakeBackend.settle()
+        }
+        val size = list.size.valueOrNull!!
+        return Triple(size.width, size.height, list.position.valueOrNull!!.y)
+      }
+      assertEquals(Triple(252, 539, 40.0), sizeAndTop(800))
+      assertEquals(Triple(252, 480, 0.0), sizeAndTop(480))
+      assertEquals(Triple(252, 390, 0.0), sizeAndTop(390), "a phone held sideways")
+      assertEquals(Triple(252, 539, 40.0), sizeAndTop(800), "the window is higher again")
     }
   }
 }

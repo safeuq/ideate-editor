@@ -932,3 +932,29 @@ Ideate didn't listen to that signal, so Escape and Enter were lost while the foc
 
 The first row holds wherever the focus is in the window, as in IntelliJ. JetBrains Client's order is read from its code,
 not tried. Tool windows the backend paints don't use the keys sent back yet.
+
+## Addendum (2026-12-25, 10:14 IST): a popup is laid out no higher than Ideate's window (issue 865)
+
+The backend takes a smaller size for a popup it paints, the same way as for a dialog: the client writes
+`LxPanel.size`, the backend lays its window out at that size, and its own list scrolls. There are two kinds:
+
+| Popup | Example | Where Ideate writes the size |
+|---|---|---|
+| a window of its own, `LxWindow` in `luxModel.components` | Run/Debug Configurations, "Add New Configuration" (252 × 539) | `LuxDialogs`, `fit()` |
+| a panel in a `BeAbstractPopup` | Settings > Live Templates, "+" (180 × 63) | `PopupLux.fit()` |
+
+JetBrains Client fits both to the screen (`ScreenUtil.fitToScreen`), as its popups are windows on that screen. On
+the desktop Ideate tells the backend a screen of 1920 × 1200, but draws these popups inside its own window, so the
+window's height is the limit there. Before, 539 dp in a window 480 dp high lost its lower 59 dp and the last row
+could not be reached.
+
+Seen live on the desktop with "Add New Configuration":
+
+| Window | Size told | Result |
+|---|---|---|
+| 1300 × 480 | 252 × 480 | scrolls to its last row, "utPLSQL Test" |
+| 850 × 390, as a phone held sideways | 252 × 390 | the same |
+| 1300 × 800, made higher while the list is open | 252 × 539 | whole, and under its "+" again |
+
+The "+" list of Live Templates was laid out again at 48 dp in a window 48 dp high. Not limited: a popup that is a
+desktop window of its own (`LuxOwnerlessPopup`), which may reach over the main window. Not looked at on Android.

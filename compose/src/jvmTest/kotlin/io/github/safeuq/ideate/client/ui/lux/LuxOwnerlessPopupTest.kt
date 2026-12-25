@@ -12,11 +12,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindow
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.luxModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.showLuxDialog
 import io.github.safeuq.ideate.client.testing.showLuxPopup
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -112,6 +114,54 @@ class LuxOwnerlessPopupTest {
       onNodeWithTag("under").performTouchInput { up() }
       waitForIdle()
       assertEquals(1, clicks.get())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/865
+   *
+   * "Add New Configuration" asks for 252 × 539 over its dialog. In a lower window the backend is
+   * told the window's height, so its list scrolls to the last row; a popup that fits keeps its
+   * size.
+   */
+  @Test
+  fun aPopupHigherThanTheWindowGetsTheWindowsHeight() {
+    assertEquals(LxSize(252, 480), sizeInWindow(480, withDialog = true))
+    assertEquals(LxSize(252, 390), sizeInWindow(390, withDialog = true), "a phone held sideways")
+    assertEquals(LxSize(252, 539), sizeInWindow(800, withDialog = true), "a higher window")
+    assertEquals(LxSize(252, 480), sizeInWindow(480, withDialog = false))
+  }
+
+  /** The size the backend is told for a popup of 252 × 539 in a window [height] high. */
+  private fun sizeInWindow(height: Int, withDialog: Boolean): LxSize? {
+    val backend = FakeBackend()
+    try {
+      backend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+      backend.settle()
+      val session = backend.session("/work/alpha")
+      backend.settle()
+      lateinit var popup: LxWindow
+      backend.backend { protocol ->
+        if (withDialog) protocol.showLuxDialog(2, LxSize(300, 200))
+        popup = protocol.showLuxPopup(3, LxSize(252, 539))
+      }
+      backend.settle()
+      showUi(
+        600,
+        height,
+        content = {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            val state by session.state.collectAsState()
+            LuxDialogs(state, session) {}
+          }
+        },
+      ) {
+        waitForIdle()
+        backend.settle()
+      }
+      return popup.size.valueOrNull
+    } finally {
+      backend.close()
     }
   }
 }

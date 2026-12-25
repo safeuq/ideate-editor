@@ -32,6 +32,7 @@ import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import com.jetbrains.rd.util.reactive.Property
 import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
@@ -135,6 +136,11 @@ class LuxDialog(
   var preferredWidth by mutableIntStateOf(0)
   /** `LxPanel.focusableOnFrontend`: false for a panel that a press leaves without the focus. */
   var focusable by mutableStateOf(true)
+  /**
+   * The height Ideate has for a popup it draws in its own window, in backend pixels; null until it
+   * is drawn there. Touched on the rd thread, see [ClientSession.luxPopupRoom].
+   */
+  internal val room = Property<Int?>(null)
   /** Bumped when [batches] gets more; the UI drains the queue then. */
   var version by mutableIntStateOf(0)
   internal val batches = ConcurrentLinkedQueue<List<LxDrawOperation>>()
@@ -297,7 +303,13 @@ internal class LuxDialogs(
       // backend caps the minimum at the 393 dp phone, it is 393 × 201.
       fun fit() {
         val preferred = component.preferredSize.valueOrNull ?: return
-        val fitted = fitToScreen(preferred)
+        // For a popup drawn in Ideate's window that window is the screen (issue 865): "Add New
+        // Configuration" asks for 252 × 539 and gets 252 × 480 in a window 480 high, so the
+        // backend's list scrolls to its last row.
+        val fitted =
+          fitToScreen(preferred).let {
+            LxSize(it.width, minOf(it.height, dialog.room.value ?: it.height))
+          }
         val minimum = component.minimumSize.valueOrNull
         dialog.width = maxOf(fitted.width, minimum?.width ?: 0)
         dialog.height = maxOf(fitted.height, minimum?.height ?: 0)
@@ -305,6 +317,7 @@ internal class LuxDialogs(
       }
       component.preferredSize.advise(componentLifetime) { fit() }
       component.minimumSize.advise(componentLifetime) { fit() }
+      dialog.room.advise(componentLifetime) { fit() }
       component.graphics.drawOperations.advise(componentLifetime) { operations ->
         dialog.batches += operations
         dialog.version++

@@ -264,6 +264,7 @@ private fun LuxPopupInWindow(popup: LuxDialog, session: ClientSession) {
   val density = luxDensity(LocalDensity.current).density
   fun send(event: LxEvent) = session.luxEvent(popup.id, event)
   LocalBackHandler.current(true) { closeWindow(::send) }
+  KeepInWindow(popup, density, session)
   Box(Modifier.fillMaxSize()) {
     Box(
       Modifier.offset {
@@ -407,6 +408,7 @@ internal const val LEAST_FIT = 0.75f
 private fun LuxPopup(popup: LuxDialog, owner: LuxDialog, fit: Float, session: ClientSession) {
   val density = luxDensity(LocalDensity.current).density
   fun send(event: LxEvent) = session.luxEvent(popup.id, event)
+  KeepInWindow(popup, fit * density, session)
   Popup(
     offset =
       IntOffset(
@@ -420,6 +422,13 @@ private fun LuxPopup(popup: LuxDialog, owner: LuxDialog, fit: Float, session: Cl
       Box(Modifier.dialogFrame()) { LuxSurface(popup, session, fit, ::send, softKeyboard = false) }
     }
   }
+}
+
+/** Has the backend lay [popup] out no higher than the window; [scale] px are a backend pixel. */
+@Composable
+private fun KeepInWindow(popup: LuxDialog, scale: Float, session: ClientSession) {
+  val height = (LocalWindowInfo.current.containerSize.height / scale).toInt()
+  LaunchedEffect(popup, height) { if (height > 0) session.luxPopupRoom(popup, height) }
 }
 
 /** The window's close button: Swing gets WINDOW_CLOSING and the dialog its Cancel; Escape too. */
