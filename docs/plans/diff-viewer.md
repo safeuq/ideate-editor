@@ -1024,3 +1024,14 @@ Seen on a Samsung tablet with Gboard's floating keyboard, Ideate in a window 413
 | An arrow key into the deleted line with the keyboard open, `fgh` | the text takes nothing; about a second later the keyboard starts anew. Back in the file's line a space is only a space |
 
 The last case showed a fault every editor had: docs/edit-protocol.md, "Gboard corrects a word it typed letter by letter".
+
+**Addendum (2026-12-25, 08:45 IST): the file changed by another program during a cut.** Live on the desktop, Unified, `ChangedA.java`. The connection was cut, ` // mine` typed at the end of a line, and two lines were added near the top of the file on disk. Then the connection came back.
+
+| Step | Result |
+|---|---|
+| Connected again | the typed text is in the file's text on the backend, and the comparison shows it as a difference. The backend had not looked at the disk yet |
+| Save | the backend's dialog "File Cache Conflict" with Keep Memory Changes, Show Difference and Load File System Changes. The file on disk stays as the other program wrote it until one is chosen |
+| Load File System Changes | the two lines are there, ` // mine` is gone as chosen, the line numbers are right |
+| Typing afterwards | works, at the right line |
+
+After loading, the title the backend sends has one more button, drawn as a lock before the revision. The file still takes text. Whether JetBrains Client shows the same lock was not compared. Keep Memory Changes and Show Difference were not tried.
