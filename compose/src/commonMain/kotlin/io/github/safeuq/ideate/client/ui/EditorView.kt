@@ -526,6 +526,8 @@ class EditorActions(
   val replacedAll: (count: Int) -> Unit = {},
   /** Keeps Scroll to Results During Typing for the next start. */
   val saveScrollToResults: (Boolean) -> Unit = {},
+  /** Shows the file's matches in the Find window (ClientSession.openInFindWindow), else null. */
+  val openInFindWindow: ((FindOptions) -> Unit)? = null,
   /** A click is about to move the caret to this offset (ClientSession.leavesFor). */
   val leavesFor: (Int) -> Unit = {},
   /** Every caret's new place, for an editor that can have several; null for one with one caret. */
@@ -3362,6 +3364,7 @@ fun EditorView(
         onToggleInSelection = ::toggleInSelection,
         onScrollToResults = actions.saveScrollToResults,
         onSelectAll = actions.selectRanges?.let { select -> { selectAllMatches(select) } },
+        onOpenInWindow = actions.openInFindWindow?.let { open -> { open(find.options) } },
         noSelection = find.inSelection && selectionLow == selectionHigh,
         manyLinesSelected =
           file.text.indexOf('\n', selectionLow).let { it in selectionLow until selectionHigh },

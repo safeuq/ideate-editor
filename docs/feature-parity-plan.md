@@ -1192,3 +1192,24 @@ and ⇧⌘Enter, which opened the Find window before. A match over a line's end 
 ## Addendum (2026-12-25, 01:17 IST): the balloon's shadow
 
 The missing soft shadow round the replacement preview is issue 788.
+
+## Addendum (2026-12-25, 06:07 IST): Find in Files: recent folders and masks; the find bar's results in the Find window (issue 609, first part)
+
+Measured in JetBrains Client 263.7307.200, dark theme:
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| Folder list | newest first, at most 8 rows visible; rows 24 high, text at 16, 8 above and below; the selected row blue, 8 from the sides; as wide as the longest path + 56 | the same, but the longest path + 32 |
+| Where it opens | under the field, its text in line with the field's | the same |
+| An empty folder in the list | kept, a blank row | left out |
+| Mask list | the last used first, then the languages' masks | the same |
+| For the next opening | the scope, the folder and the mask's tick stay | the folder and the tick stay; the scope starts with In Project |
+| No search text, but a mask | lists the first line of each matching file | searches nothing yet (issue 609, next part) |
+| Find bar ⋮, "Open Results in Find Window" (⌥F7) | tab "Occurrences of 'names'", target "… in File 'Renderers.java'"; the bar stays open | the same, but the target ends in "with mask 'Renderers.java'" |
+
+- **Where they are kept:** folders in the project's workspace file, component `FindInProjectRecents`, as `FindInProjectSettingsBase` does it (at most 300, the newest last). Everything else in that file stays, and a file that can't be read is left alone. Masks are in Ideate's own search settings, as JetBrains Client keeps them for all projects.
+- **Limit:** a folder that JetBrains Client saved with a path macro (`$PROJECT_DIR$/…`, `$USER_HOME$/…`) isn't offered, since those macros stand for folders on this device.
+- **One file as a scope:** the backend's search has no such scope, so Ideate searches the file's folder, not its subfolders, with the file's name as the mask. That is where the title's "with mask" comes from.
+- **The Module and Scope lists** are the same plain list now, instead of a menu with check marks.
+
+Checked live on macOS: all four lists, choosing by click and by key, Escape (first the list, then the popup), folders still there after a restart, ⌥F7 with 2 results in one file. Not checked: a phone or tablet, a workspace file written by JetBrains Client with macros (in a test only).

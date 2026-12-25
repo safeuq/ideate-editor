@@ -225,6 +225,12 @@ class OpenEditors(
         expression: RecentExpression,
       ) = workspace.addRecentExpression(projectId, id, expression)
 
+      override fun readRecentDirectories(projectId: String) =
+        workspace.readRecentDirectories(projectId)
+
+      override fun addRecentDirectory(projectId: String, directory: String) =
+        workspace.addRecentDirectory(projectId, directory)
+
       override fun readWatches(projectId: String) = workspace.readWatches(projectId)
 
       override fun saveWatches(
@@ -357,6 +363,11 @@ class OpenEditors(
     fun readRecentExpressions(projectId: String, id: String): List<String> = emptyList()
 
     fun addRecentExpression(projectId: String, id: String, expression: RecentExpression) {}
+
+    /** Find in Files' recent folders ([JetBrainsWorkspace.readRecentDirectories]). */
+    fun readRecentDirectories(projectId: String): List<String> = emptyList()
+
+    fun addRecentDirectory(projectId: String, directory: String) {}
 
     /** The Debug window's watches ([JetBrainsWorkspace.readWatches]). */
     fun readWatches(projectId: String): Map<String, List<DebugWatch>> = emptyMap()

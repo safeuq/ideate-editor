@@ -3320,11 +3320,28 @@ class ClientSession(
     }
   }
 
-  /** The Directory scope's first folder: the selected file's, else the project's. */
-  fun findDirectory(): String {
+  /**
+   * The Directory scope's folders, newest first: the selected file's, which counts as used from now
+   * (`FindInProjectUtil.setScope`), then the ones searched before; the project's when there is
+   * none.
+   */
+  fun findDirectories(): List<String> {
     val file = mutableState.value.selectedEditor?.takeIf { it.startsWith("/") }
-    return file?.substringBeforeLast('/')?.ifEmpty { "/" } ?: findProjectPath.orEmpty()
+    file?.substringBeforeLast('/')?.ifEmpty { "/" }?.let(::keepFindDirectory)
+    val recent = projectId?.value?.let { savedEditors?.readRecentDirectories(it) }.orEmpty()
+    return recent.ifEmpty { listOfNotNull(findProjectPath) }
   }
+
+  /** Keeps the folder a search was in, for the next Find in Files. */
+  fun keepFindDirectory(directory: String) {
+    savedEditors?.addRecentDirectory(projectId?.value ?: return, directory)
+  }
+
+  /** The file masks for the project's languages ([fileMasks]), on a background thread. */
+  fun languageFileMasks(onMasks: (List<String>) -> Unit): kotlinx.coroutines.Job? =
+    findKernel?.primaryExtensions { extensions ->
+      extensions?.let { onMasks(fileMasks(it)) }
+    }
 
   /** Opens a Find in Files match with its text selected. */
   fun openFindResult(row: FindInFilesRow, inRightSplit: Boolean = false) = onRd {

@@ -69,9 +69,13 @@ import io.github.safeuq.ideate.client.kernel.FindInFilesScope
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.PopupRow
+import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextScope
 import io.github.safeuq.ideate.client.session.iconPath
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.FieldLook
@@ -90,6 +94,7 @@ import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -125,7 +130,17 @@ internal fun FindInFilesPopup(
   var options by remember { mutableStateOf(TextOptions()) }
   var context by remember { mutableStateOf(lastFindFilter.context) }
   var masked by remember { mutableStateOf(lastFindFilter.masked) }
-  var mask by remember { mutableStateOf(lastFindFilter.mask) }
+  // FindSettings.recentFileMasks, else the language masks, which the backend knows.
+  var languageMasks by remember { mutableStateOf(emptyList<String>()) }
+  val recentMasks = remember { SearchSettings.recentFileMasks?.reversed() }
+  val masks = recentMasks ?: languageMasks
+  var typedMask by remember { mutableStateOf<String?>(null) }
+  val mask = typedMask ?: masks.firstOrNull().orEmpty()
+  DisposableEffect(Unit) {
+    val job = session.languageFileMasks { languageMasks = it }
+    onDispose { job?.cancel() }
+  }
+  val directories = remember { session.findDirectories() }
   var scope by remember { mutableStateOf<FindInFilesScope>(FindInFilesScope.Project) }
   var modules by remember { mutableStateOf(emptyList<String>()) }
   DisposableEffect(Unit) {
@@ -142,7 +157,18 @@ internal fun FindInFilesPopup(
     (scope as? FindInFilesScope.Custom)?.let { custom -> scopes?.none { it.id == custom.id } }
       ?: false
   var newTab by remember { mutableStateOf(lastFindFilter.newTab) }
-  SideEffect { lastFindFilter = FindFilter(context, masked, mask, newTab) }
+  SideEffect { lastFindFilter = FindFilter(context, masked, newTab) }
+  // FindUIHelper.updateFindSettings, whatever closes the popup. It reads the states themselves: the
+  // last key can come in the frame that closes it.
+  DisposableEffect(Unit) {
+    onDispose {
+      val used = typedMask ?: (recentMasks ?: languageMasks).firstOrNull()
+      // Without the language masks the list would stay at this one mask.
+      if (masked && !used.isNullOrBlank() && (recentMasks ?: languageMasks).isNotEmpty())
+        SearchSettings.addRecentFileMask(used, languageMasks)
+      (scope as? FindInFilesScope.Directory)?.let { session.keepFindDirectory(it.path) }
+    }
+  }
   // FindPopupPanel.getValidationInfo: nothing is searched while one of these is wrong.
   val maskProblem = if (masked) fileMaskProblem(mask) else null
   var noDirectory by remember { mutableStateOf(false) }
@@ -405,11 +431,12 @@ internal fun FindInFilesPopup(
         Spacer(Modifier.width(6.dp))
         ChoiceField(
           mask,
-          choices(FILE_MASKS, mask) { mask = it },
+          masks.map { PopupRow(null, it) },
+          { typedMask = it.text },
           Modifier.width(FindLooks.maskWidth),
           enabled = masked,
           error = maskProblem != null,
-          onType = { mask = it },
+          onType = { typedMask = it },
         )
         Spacer(Modifier.width(12.dp))
         FindMenu(
@@ -448,7 +475,7 @@ internal fun FindInFilesPopup(
             }
           },
         )
-      ScopeRow(scope, modules, scopes.orEmpty(), session::findDirectory) { scope = it }
+      ScopeRow(scope, modules, scopes.orEmpty(), directories) { scope = it }
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
       LazyColumn(
         state = listState,
@@ -577,7 +604,7 @@ private fun ScopeRow(
   scope: FindInFilesScope,
   modules: List<String>,
   scopes: List<TextScope>,
-  firstDirectory: () -> String,
+  directories: List<String>,
   onScope: (FindInFilesScope) -> Unit,
 ) {
   // Back on a scope chosen before, its module or folder is still there.
@@ -612,7 +639,7 @@ private fun ScopeRow(
       IdeateBundle.message("find.in.files.directory"),
       scope is FindInFilesScope.Directory,
     ) {
-      choose(directory ?: FindInFilesScope.Directory(firstDirectory()))
+      choose(directory ?: FindInFilesScope.Directory(directories.firstOrNull().orEmpty()))
     }
     // shortcut: without the scopes that ask for a class or a list first; they need
     // `ScopeModelApi.performScopeSelection`.
@@ -628,30 +655,39 @@ private fun ScopeRow(
     }
     Spacer(Modifier.width(8.dp))
     when (scope) {
-      FindInFilesScope.Project -> {}
+      FindInFilesScope.Project,
+      is FindInFilesScope.File -> {}
       is FindInFilesScope.Module ->
         ChoiceField(
           scope.name,
-          choices(modules, scope.name) { choose(FindInFilesScope.Module(it)) },
+          modules.map { PopupRow(null, it) },
+          { choose(FindInFilesScope.Module(it.text)) },
           Modifier.width(FindLooks.scopeWidth),
         )
-      is FindInFilesScope.Custom ->
+      is FindInFilesScope.Custom -> {
+        // A separator is the heading of the row after it.
+        val rows = offered.zip(listOf(null) + offered).filter { !it.first.separator }
+        val choices = rows.map { (entry, before) ->
+          PopupRow(null, entry.name, header = before?.takeIf { it.separator }?.name)
+        }
         ChoiceField(
           scope.name,
-          offered.map {
-            if (it.separator) MenuHeading(it.name)
-            else
-              MenuItem(it.name, checked = it.id == scope.id) {
-                choose(FindInFilesScope.Custom(it.id, it.name))
-              }
+          choices,
+          { row ->
+            val entry = rows[choices.indexOf(row)].first
+            choose(FindInFilesScope.Custom(entry.id, entry.name))
           },
           Modifier.width(FindLooks.scopeWidth),
         )
+      }
       is FindInFilesScope.Directory -> {
-        TextField(
+        ChoiceField(
           scope.path,
-          { choose(scope.copy(path = it)) },
-          Modifier.width(FindLooks.scopeWidth).testTag(FIND_DIRECTORY_TAG),
+          directories.map { PopupRow(null, it) },
+          { choose(scope.copy(path = it.text)) },
+          Modifier.width(FindLooks.scopeWidth),
+          onType = { choose(scope.copy(path = it)) },
+          tag = FIND_DIRECTORY_TAG,
         )
         Spacer(Modifier.width(4.dp))
         HelpTooltip(IdeateBundle.message("find.in.files.recursive"), TooltipAlignment.BOTTOM) {
@@ -667,19 +703,17 @@ private fun ScopeRow(
   }
 }
 
-private fun choices(names: List<String>, value: String, onChoose: (String) -> Unit) = names.map {
-  MenuItem(it, checked = it == value) { onChoose(it) }
-}
-
-/** A combo box: [value], and an arrow with the list of [entries]; editable with [onType]. */
+/** A combo box: [value], and an arrow with the list of [rows]; editable with [onType]. */
 @Composable
 private fun ChoiceField(
   value: String,
-  entries: List<MenuEntry>,
+  rows: List<PopupRow>,
+  onChoose: (PopupRow) -> Unit,
   modifier: Modifier,
   enabled: Boolean = true,
   error: Boolean = false,
   onType: ((String) -> Unit)? = null,
+  tag: String = "",
 ) {
   var open by remember { mutableStateOf(false) }
   var focused by remember { mutableStateOf(false) }
@@ -706,7 +740,7 @@ private fun ChoiceField(
         TextField(
           value,
           onType,
-          Modifier.weight(1f).padding(start = FieldLook.horizontalPadding),
+          Modifier.weight(1f).padding(start = FieldLook.horizontalPadding).testTag(tag),
           enabled = enabled,
           undecorated = true,
         )
@@ -724,28 +758,40 @@ private fun ChoiceField(
         }
       }
     }
-    if (open) DropDownMenu(entries, beside = false) { open = false }
+    if (open) {
+      val list = remember {
+        PopupList(rows, listPopup = true).also { list ->
+          list.selected = rows.indexOfFirst { it.text == value }
+        }
+      }
+      val offset = with(LocalDensity.current) { -FindLooks.listOffset.roundToPx() }
+      AppPopup(DropDownPosition(beside = false, offsetX = offset), { open = false }) {
+        ClientListPopupView(
+          list,
+          onChoose = {
+            open = false
+            onChoose(it)
+          },
+          onCancel = { open = false },
+          maximumRows = FindLooks.listRows,
+        )
+      }
+    }
   }
 }
 
-/** `LangFindSettingsImpl.loadFileMasks`' list for a Java project, the first as the mask shown. */
-// shortcut: fixed; IntelliJ puts the project's languages first and adds the masks typed before.
-private val FILE_MASKS =
-  listOf("*.java", "*.kt", "*.properties", "*.jsp", "*.xml", "*.html", "*.css", "*.py", "*.js")
-
 /**
- * The mask, the filter and the new tab choice of the last Find in Files, for the next one
- * (`FindSettings`).
+ * Whether there is a mask, the filter and the new tab choice of the last Find in Files, for the
+ * next one (`FindSettings`).
  */
 // shortcut: for this run only, as the find bar's options; save it with them.
 private data class FindFilter(
   val context: SearchContext,
   val masked: Boolean,
-  val mask: String,
   val newTab: Boolean,
 )
 
-private var lastFindFilter = FindFilter(SearchContext.ANYWHERE, false, FILE_MASKS.first(), false)
+private var lastFindFilter = FindFilter(SearchContext.ANYWHERE, false, false)
 
 /** What is wrong with the file mask [mask] (`FindPopupPanel.getValidationInfo`), else null. */
 internal fun fileMaskProblem(mask: String): String? =
@@ -830,6 +876,14 @@ private object FindLooks {
   val maskWidth = 79.dp
   val scopeWidth = 294.dp
   val arrowWidth = 24.dp
+
+  /**
+   * A combo box's list starts this far left of its frame: the rows line up with the field's text.
+   */
+  val listOffset = 7.dp
+
+  /** `FindPopupDirectoryChooser`'s `setMaximumRowCount`, also `JComboBox`'s default. */
+  const val listRows = 8
   val listHeight = 238.dp
 
   /** The preview with its title: 37 and 455. */

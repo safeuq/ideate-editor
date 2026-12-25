@@ -1821,6 +1821,48 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * Find in Files' folders are kept where JetBrains Client keeps them, the newest last, at most 300
+   * and each once. Its search texts there and everything else stay as they were.
+   */
+  @Test
+  fun recentDirectoriesAreKeptWithTheSearchTextsBesideThem() {
+    val root = rootWithSample()
+    val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    // One save first, so the file is in the writer's own layout.
+    workspace.saveStructureTab(projectId, "Physical")
+    fun component(vararg directories: String) =
+      """
+      |  <component name="FindInProjectRecents">
+      |    <findStrings>
+      |      <find>a &lt; b</find>
+      |    </findStrings>
+      |    <replaceStrings>
+      |      <replace>c</replace>
+      |    </replaceStrings>
+      |    <dirStrings>
+      |${directories.joinToString("\n") { "      <dir>$it</dir>" }}
+      |    </dirStrings>
+      |  </component>
+      |</project>"""
+        .trimMargin()
+        .trimStart('\n')
+    val before = file.readText()
+    fun whole(vararg directories: String) = before.replace("</project>", component(*directories))
+    assertEquals(emptyList(), workspace.readRecentDirectories(projectId))
+    file.writeText(whole("/p/a", "\$PROJECT_DIR\$/../p", "", "/p/b"))
+    assertEquals(listOf("/p/b", "/p/a"), workspace.readRecentDirectories(projectId))
+    file.writeText(whole("/p/a", "/p/b"))
+
+    listOf("/p/a", "/p/a", " ", "\u0001").forEach { workspace.addRecentDirectory(projectId, it) }
+    assertEquals(whole("/p/b", "/p/a"), file.readText())
+    (1..305).forEach { workspace.addRecentDirectory(projectId, "/$it") }
+    assertEquals((305 downTo 6).map { "/$it" }, workspace.readRecentDirectories(projectId))
+  }
+
+  /**
    * Inline watches were lost with the program's end. JetBrains Client's own are read and written;
    * one without a line or of another kind of file is left out.
    *
@@ -2229,6 +2271,7 @@ class JetBrainsWorkspaceTest {
     assertEquals(emptyList(), workspace.readTerminalTabs(projectId))
     workspace.save(projectId, tabs)
     workspace.saveTerminalTabs(projectId, listOf(TerminalSessionPersistedTab("Remote")))
+    workspace.addRecentDirectory(projectId, "/p")
     assertEquals(cutOff, file.readText())
     for (readable in listOf(whole, "")) {
       file.writeText(readable)

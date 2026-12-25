@@ -5,6 +5,7 @@ import fleet.rpc.RemoteApi
 import fleet.rpc.RemoteApiDescriptor
 import fleet.rpc.RemoteKind
 import fleet.rpc.RpcSignature
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.SearchContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.builtins.serializer
@@ -54,13 +55,20 @@ data class FindInFilesQuery(
         put("directoryName", scope.path)
         if (!scope.recursive) put("isWithSubdirectories", false)
       }
+      is FindInFilesScope.File -> {
+        put("directoryName", scope.path.substringBeforeLast('/').ifEmpty { "/" })
+        put("isWithSubdirectories", false)
+        // The Find window's title; without isCustomScope it chooses no files.
+        put("customScopeName", IdeateBundle.message("find.in.files.file.scope", scope.name))
+      }
       is FindInFilesScope.Custom -> {
         put("isCustomScope", true)
         put("customScopeName", scope.name)
         put("customScopeId", scope.id)
       }
     }
-    fileMask?.let { put("fileFilter", it) }
+    val filter = (scope as? FindInFilesScope.File)?.mask ?: fileMask
+    filter?.let { put("fileFilter", it) }
     if (context != SearchContext.ANYWHERE) put("searchContext", context.findModelName)
     if (replacement != null) {
       put("isReplaceState", true)
@@ -79,6 +87,21 @@ sealed interface FindInFilesScope {
   data class Module(val name: String) : FindInFilesScope
 
   data class Directory(val path: String, val recursive: Boolean = true) : FindInFilesScope
+
+  /**
+   * One file, as `FindUtil.findAllAndShow` searches it. No scope for that can be sent, so it is its
+   * folder with its name as the mask.
+   */
+  data class File(val path: String) : FindInFilesScope {
+    val name: String
+      get() = path.substringAfterLast('/')
+
+    /**
+     * [name] with what a mask reads as a sign (`FindInProjectUtil.createFileMaskCondition`) as ?.
+     */
+    val mask: String
+      get() = name.replace(',', '?').replaceFirst(Regex("^!"), "?")
+  }
 
   /** A scope of the backend's list, e.g. "Project Production Files"; [id] is the backend's. */
   data class Custom(val id: String, val name: String) : FindInFilesScope

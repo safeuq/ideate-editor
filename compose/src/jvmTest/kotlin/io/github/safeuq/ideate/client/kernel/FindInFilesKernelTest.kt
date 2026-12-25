@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.kernel
 
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.ui.FindOptions
 import io.github.safeuq.ideate.client.ui.SearchContext
 import io.github.safeuq.ideate.client.ui.fileMaskProblem
 import kotlin.test.Test
@@ -60,6 +61,30 @@ class FindInFilesKernelTest {
     assertEquals(
       """$start"isCustomScope":true,"customScopeName":"Open Files","customScopeId":"7",$end""",
       model(FindInFilesScope.Custom("7", "Open Files")),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * The find bar's Open Results in Find Window searches its file only: the folder without its sub
+   * folders, and the name as the mask, also with a comma or a ! in it.
+   */
+  @Test
+  fun oneFileIsItsFolderWithItsNameAsTheMask() {
+    fun model(path: String) = FindOptions("a").inFile(path).toFindModel().toString()
+    val start = """{"myStringToFind":"a","isMultipleFiles":true,"isProjectScope":false,"""
+    assertEquals(
+      start +
+        """"directoryName":"/p/src","isWithSubdirectories":false,""" +
+        """"customScopeName":"File 'Main.java'","fileFilter":"Main.java"}""",
+      model("/p/src/Main.java"),
+    )
+    assertEquals(
+      start +
+        """"directoryName":"/","isWithSubdirectories":false,""" +
+        """"customScopeName":"File '!a,b.txt'","fileFilter":"?a?b.txt"}""",
+      model("/!a,b.txt"),
     )
   }
 

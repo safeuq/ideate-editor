@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
+import io.github.safeuq.ideate.client.kernel.FindInFilesScope
 import io.github.safeuq.ideate.client.session.VisualLines
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
@@ -11,7 +13,18 @@ data class FindOptions(
   val wholeWords: Boolean = false,
   val regex: Boolean = false,
   val context: SearchContext = SearchContext.ANYWHERE,
-)
+) {
+  /** The same search in the file at [path] for the Find window; it ignores Search In Selection. */
+  fun inFile(path: String) =
+    FindInFilesQuery(
+      query,
+      matchCase,
+      wholeWords,
+      regex,
+      context,
+      scope = FindInFilesScope.File(path),
+    )
+}
 
 /** The filter menu's Search Scope, with its name in `FindModel.SearchContext`. */
 enum class SearchContext(val findModelName: String) {

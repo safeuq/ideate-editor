@@ -2523,6 +2523,11 @@ private fun EditorWindowView(
             },
             replacedAll = session::showReplaced,
             saveScrollToResults = session::saveScrollToResults,
+            openInFindWindow =
+              if ('/' !in selected.path) null
+              else {
+                { options -> session.openInFindWindow(options.inFile(selected.path), false) }
+              },
           )
         }
       if (selected.path in state.editedWhileDisconnected)

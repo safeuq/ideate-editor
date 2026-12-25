@@ -576,6 +576,57 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   }
 
   /**
+   * The folders [projectId]'s Find in Files searched, newest first
+   * (`FindInProjectSettings.getRecentDirectories`); empty when none were saved.
+   *
+   * shortcut: a folder JetBrains Client wrote with a path macro (`$PROJECT_DIR$`, `$USER_HOME$`) is
+   * left out, since those are folders on this device; read them when the client's are known.
+   */
+  fun readRecentDirectories(projectId: String): List<String> {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return emptyList())
+    if (!workspaceFile.isFile) return emptyList()
+    return parse(workspaceFile)
+      .documentElement
+      .component(FIND_RECENTS)
+      ?.children(DIRECTORIES)
+      ?.firstOrNull()
+      ?.children(DIRECTORY)
+      .orEmpty()
+      .map { it.textContent }
+      .filterNot { it.isBlank() || it.startsWith('$') }
+      .reversed()
+  }
+
+  /**
+   * Puts [directory] last in the project's `FindInProjectRecents`, as
+   * `FindInProjectSettingsBase.addRecentStringToList` does: an equal older one removed, at most
+   * [MAX_RECENT_DIRECTORIES] kept. The recent search texts there stay. A path with a character XML
+   * can't hold isn't kept.
+   */
+  @Synchronized
+  fun addRecentDirectory(projectId: String, directory: String) {
+    if (directory.isBlank() || NOT_IN_XML.containsMatchIn(directory)) return
+    val root = rootFor(projectId)
+    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
+    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    val component =
+      document.documentElement.component(FIND_RECENTS)
+        ?: document.documentElement.append(document.createElement("component")).apply {
+          setAttribute("name", FIND_RECENTS)
+        }
+    val list =
+      component.children(DIRECTORIES).firstOrNull()
+        ?: component.append(document.createElement(DIRECTORIES))
+    if (list.children(DIRECTORY).lastOrNull()?.textContent == directory) return
+    list.children(DIRECTORY).filter { it.textContent == directory }.forEach(list::removeChild)
+    list.children(DIRECTORY).dropLast(MAX_RECENT_DIRECTORIES - 1).forEach(list::removeChild)
+    list.append(document.createElement(DIRECTORY)).append(document.createTextNode(directory))
+    write(workspaceFile, document)
+  }
+
+  /**
    * The project's watches by configuration name, e.g. `Application` (`WatchesManagerState`, saved
    * by JetBrains Client's `XDebuggerManagerImpl`): `<watches-manager><configuration
    * name="Application"><watch expression="total" language="JAVA"
@@ -2016,6 +2067,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val SHOW_PREVIEW = "showPreview"
     const val PROJECT_ID = "ProjectId"
     const val DEBUGGER_HISTORY = "debuggerHistoryManager"
+    const val FIND_RECENTS = "FindInProjectRecents"
+    const val DIRECTORIES = "dirStrings"
+    const val DIRECTORY = "dir"
+
+    /** `FindInProjectSettingsBase.MAX_RECENT_SIZE`. */
+    const val MAX_RECENT_DIRECTORIES = 300
     const val EXPRESSIONS = "expressions"
     const val EXPRESSION = "expression"
     const val DEBUGGER_MANAGER = "XDebuggerManager"

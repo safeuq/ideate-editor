@@ -74,7 +74,7 @@ class FindBarActionsTest {
     assertEquals(own, inSelection())
     find.replaceOpen = true
     assertEquals(assertNotNull(ActionMenus.shortcutText("Replace")), inSelection())
-    val more = moreEntries(null) {}.filterIsInstance<MenuItem>()
+    val more = moreEntries(null, null) {}.filterIsInstance<MenuItem>()
     assertEquals(
       listOf("FindUsages", "SelectAllOccurrences").map {
         assertNotNull(ActionMenus.shortcutText(it))
@@ -130,6 +130,51 @@ class FindBarActionsTest {
       assertEquals(2, toggled)
       controlAltE()
       assertEquals(2, toggled)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * Open Results in Find Window was always grey. Its item and the shortcut of Find Usages run it
+   * from the bar, as long as something is found (`FindAllAction.update`).
+   */
+  @Test
+  fun theResultsOpenInTheFindWindow() {
+    val find = FindBarState().apply { options = FindOptions("local") }
+    var matches by mutableStateOf(0)
+    var opened = 0
+    fun item(open: (() -> Unit)?) = moreEntries(null, open) {}.first() as MenuItem
+    assertFalse(item(null).enabled)
+    item { opened++ }.also { assertEquals(true, it.enabled) }.onClick()
+    assertEquals(1, opened)
+    showUi(
+      1000,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          FindBar(
+            find,
+            matches,
+            0,
+            {},
+            {},
+            onToggleInSelection = {},
+            onOpenInWindow = { opened++ },
+          )
+        }
+      },
+    ) {
+      onNode(hasSetTextAction()).performClick()
+      waitForIdle()
+      fun findUsages() =
+        onNode(isFocused()).performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.F7) } }
+      findUsages()
+      assertEquals(1, opened)
+      matches = 3
+      waitForIdle()
+      findUsages()
+      assertEquals(2, opened)
     }
   }
 

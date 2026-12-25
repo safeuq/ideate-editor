@@ -176,6 +176,8 @@ internal fun FindBar(
   onScrollToResults: (Boolean) -> Unit = {},
   /** Select All Occurrences; null in an editor with one caret. */
   onSelectAll: (() -> Unit)? = null,
+  /** Open Results in Find Window (`FindAllAction`); null where the backend has no such file. */
+  onOpenInWindow: (() -> Unit)? = null,
   /** [FindBarState.inSelection] with nothing selected: the status says so. */
   noSelection: Boolean = false,
   /** The editor's selection has a line break: the empty field tells how to search for it. */
@@ -218,13 +220,14 @@ internal fun FindBar(
   Row(
     modifier
       .fillMaxWidth()
-      // SelectAllAction.getShortcut: the action's own and ⌥Enter.
+      // SelectAllAction.getShortcut: the action's own and ⌥Enter; FindAllAction's is Find Usages'.
       .onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val actionIds = keyStrokeOf(event)?.let { KeymapShortcuts.actionIdsFor(it) }.orEmpty()
         val run =
           if ((event.key == Key.Enter && event.isAltPressed) || SELECT_ALL in actionIds)
             onSelectAll.takeIf { matchCount > 0 }
+          else if (FIND_USAGES in actionIds) onOpenInWindow.takeIf { matchCount > 0 }
           else onToggleInSelection.takeIf { inSelectionAction(state.replaceOpen) in actionIds }
         run?.invoke()
         run != null
@@ -296,7 +299,11 @@ internal fun FindBar(
             FindMenu(
               "expui/general/moreVertical.svg",
               IdeateBundle.message("find.more"),
-              moreEntries(onSelectAll.takeIf { matchCount > 0 }, onScrollToResults),
+              moreEntries(
+                onSelectAll.takeIf { matchCount > 0 },
+                onOpenInWindow.takeIf { matchCount > 0 },
+                onScrollToResults,
+              ),
             )
           }
         }
@@ -596,18 +603,20 @@ internal fun contextEntries(
 }
 
 /**
- * EditorSearchSession.createMoreGroup; what Ideate can't do yet is grey. The first item has the
+ * EditorSearchSession.createMoreGroup; what can't be done now is grey. The first item has the
  * shortcut of Find Usages (`FindAllAction.getShortcut`).
  */
 internal fun moreEntries(
   onSelectAll: (() -> Unit)?,
+  onOpenInWindow: (() -> Unit)?,
   onScrollToResults: (Boolean) -> Unit,
 ): List<MenuEntry> =
   listOf(
     MenuItem(
       IdeateBundle.message("find.open.in.window"),
-      ActionMenus.shortcutText("FindUsages"),
-      enabled = false,
+      ActionMenus.shortcutText(FIND_USAGES),
+      enabled = onOpenInWindow != null,
+      onClick = onOpenInWindow ?: {},
     ),
     MenuHeading(IdeateBundle.message("find.multiple.cursors")),
     MenuItem(
@@ -632,6 +641,7 @@ internal fun scrollToResultsItem(save: (Boolean) -> Unit) =
   }
 
 private const val SELECT_ALL = "SelectAllOccurrences"
+private const val FIND_USAGES = "FindUsages"
 
 private object FindBarLook {
   /** Between the find row and the replace row: rows of 34 with fields of 28 (JetBrains Client). */
