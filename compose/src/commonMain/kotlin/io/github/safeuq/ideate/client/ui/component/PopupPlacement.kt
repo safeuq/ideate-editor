@@ -1,7 +1,17 @@
 package io.github.safeuq.ideate.client.ui.component
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.isAltPressed
@@ -10,6 +20,8 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -20,6 +32,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.connect.WindowBounds
+import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
+import io.github.safeuq.ideate.client.ui.PHONE_SMALLEST_SIDE
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 
 /**
@@ -33,12 +48,14 @@ interface PopupHost {
   val framesPopups: Boolean
     get() = false
 
+  /** [docks] as in [AppPopup]; a host that gives the popup a window of its own ignores it. */
   @Composable
   fun Show(
     position: PopupPositionProvider,
     onDismissRequest: (() -> Unit)?,
     focusable: Boolean,
     frame: PopupFrame?,
+    docks: Boolean,
     content: @Composable () -> Unit,
   )
 
@@ -105,24 +122,112 @@ object WindowLayerPopupHost : PopupHost {
     onDismissRequest: (() -> Unit)?,
     focusable: Boolean,
     frame: PopupFrame?,
+    docks: Boolean,
     content: @Composable () -> Unit,
-  ) =
-    Popup(position, onDismissRequest, PopupProperties(focusable = focusable)) {
-      ZoomedLayer(content)
+  ) {
+    if (!docks)
+      return Popup(position, onDismissRequest, PopupProperties(focusable = focusable)) {
+        ZoomedLayer(content)
+      }
+    // One Popup for both places, so the content keeps its state when the phone is turned.
+    val place = dockPlace()
+    Popup(
+      place ?: position,
+      onDismissRequest,
+      // Android keeps a clipped popup out of the navigation bar's area.
+      PopupProperties(focusable = focusable, clippingEnabled = place == null),
+    ) {
+      ZoomedLayer {
+        CompositionLocalProvider(LocalDock provides place?.dock) {
+          Box(
+            if (place == null) Modifier
+            else
+              with(LocalDensity.current) {
+                Modifier.width(place.width.toDp()).heightIn(max = place.mostHeight.toDp())
+              },
+            propagateMinConstraints = true,
+          ) {
+            content()
+          }
+        }
+      }
     }
+  }
+}
+
+/**
+ * What a docked popup's frame leaves free under its last row: [bottomBar] px, the navigation bar's
+ * height, or 0 over the soft keyboard.
+ */
+data class Dock(val bottomBar: Int)
+
+/**
+ * Set in a popup that is docked: flush against the left, right and lower edge of a small screen
+ * (docs/plans/docked-popups.md). Null in every other popup, also in one a docked popup opens.
+ */
+val LocalDock = compositionLocalOf<Dock?> { null }
+
+/** Where a docked popup goes, in px of the main window: over [bottom], as wide as the window. */
+private data class DockPlace(
+  val width: Int,
+  val bottom: Int,
+  val mostHeight: Int,
+  val dock: Dock,
+) : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ) = IntOffset(0, bottom - popupContentSize.height)
+}
+
+/**
+ * The [DockPlace] in this window, or null when it isn't a small screen: narrower than a phone's 600
+ * dp and taller than wide. The soft keyboard doesn't change the window's size, so opening it
+ * undocks nothing. To be called in the window itself: an Android popup gets no insets.
+ */
+@Composable
+private fun dockPlace(): DockPlace? {
+  val window = LocalWindowInfo.current.containerSize
+  val density = LocalDensity.current
+  val isSmall =
+    with(density) { window.width.toDp() } < PHONE_SMALLEST_SIDE && window.height > window.width
+  if (!isSmall) return null
+  val navigationBar = WindowInsets.navigationBars.getBottom(density)
+  // A floating keyboard's inset is the navigation bar's, or a strip a little higher.
+  val keyboard = WindowInsets.ime.getBottom(density).takeIf { it > navigationBar } ?: 0
+  val bottom = window.height - keyboard
+  // The main toolbar's lower edge; it draws into the title bar's area where there is one.
+  val titleBar = LocalTitleBarArea.current
+  val toolbarBottom =
+    with(density) {
+      if (titleBar != null) maxOf(titleBar.height, Islands.toolbarHeight).roundToPx()
+      else WindowInsets.safeDrawing.getTop(density) + Islands.toolbarHeight.roundToPx()
+    }
+  return DockPlace(
+    window.width,
+    bottom,
+    (bottom - toolbarBottom).coerceAtLeast(0),
+    Dock(if (keyboard > 0) 0 else navigationBar),
+  )
 }
 
 val LocalPopupHost = staticCompositionLocalOf<PopupHost> { WindowLayerPopupHost }
 
-/** A popup through [LocalPopupHost]; use it instead of [Popup] for the app's menus and popups. */
+/**
+ * A popup through [LocalPopupHost]; use it instead of [Popup] for the app's menus and popups. One
+ * that [docks] leaves its [position] on a small screen and sits at the lower edge ([LocalDock]).
+ */
 @Composable
 fun AppPopup(
   position: PopupPositionProvider,
   onDismissRequest: (() -> Unit)? = null,
   focusable: Boolean = true,
   frame: PopupFrame? = null,
+  docks: Boolean = false,
   content: @Composable () -> Unit,
-) = LocalPopupHost.current.Show(position, onDismissRequest, focusable, frame, content)
+) = LocalPopupHost.current.Show(position, onDismissRequest, focusable, frame, docks, content)
 
 /** A focusable popup drawn inside the window on every platform, with [AppPopup]s of its own. */
 @Composable

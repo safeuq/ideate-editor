@@ -12,6 +12,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.lux.zoomLuxScreen
@@ -117,12 +118,14 @@ fun ZoomedWindow(content: @Composable () -> Unit) {
 
 /**
  * [content] of a `Popup` or `Dialog` at its window's zoom. Android starts these with the device's
- * density again; on the desktop they have the zoomed one already, and this changes nothing.
+ * density again; on the desktop they have the zoomed one already, and this changes nothing. A layer
+ * a docked popup opens isn't docked itself ([LocalDock]).
  */
 @Composable
 fun ZoomedLayer(content: @Composable () -> Unit) =
   CompositionLocalProvider(
     LocalDensity provides (LocalZoomedDensity.current ?: LocalDensity.current),
+    LocalDock provides null,
   ) {
     KeepMeasureReads()
     content()

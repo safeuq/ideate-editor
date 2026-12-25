@@ -46,6 +46,7 @@ class PopupEscapeInputTest {
           onDismissRequest = { dismissed.incrementAndGet() },
           focusable = true,
           frame = null,
+          docks = false,
         ) {
           Box(Modifier.size(80.dp))
         }

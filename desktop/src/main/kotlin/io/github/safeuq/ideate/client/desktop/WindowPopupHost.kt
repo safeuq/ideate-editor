@@ -182,6 +182,7 @@ class WindowPopupHost(
     onDismissRequest: (() -> Unit)?,
     focusable: Boolean,
     frame: PopupFrame?,
+    docks: Boolean,
     content: @Composable () -> Unit,
   ) {
     // Taken again at another zoom only: new ones compose the whole popup again.

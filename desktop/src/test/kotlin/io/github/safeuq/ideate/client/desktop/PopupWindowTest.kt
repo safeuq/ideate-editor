@@ -92,7 +92,13 @@ class PopupWindowTest {
       frame.bounds = Rectangle(100, 100, 300, 200)
       frame.setContent {
         ZoomedWindow {
-          WindowPopupHost(frame).Show(PopupPlacement(IntOffset(0, 0), 0), null, false, null) {
+          WindowPopupHost(frame).Show(
+            PopupPlacement(IntOffset(0, 0), 0),
+            null,
+            false,
+            null,
+            false,
+          ) {
             Box(Modifier.size(100.dp))
           }
         }

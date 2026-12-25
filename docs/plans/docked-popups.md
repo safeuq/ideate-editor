@@ -120,3 +120,36 @@ These stay as they are today. The entries are kept, so that a later proposal sta
    bottom. Recent Locations, File Structure and the quick list of schemes are treated the same.
 5. Panels that open from a button: connection details, running tasks (2026-12-25): they stay at their
    button. Rejected: docked to the bottom.
+
+## Addendum (2026-12-25, 12:02 IST): the keyboard measured, and step 1 built
+
+Measured on a Samsung tablet (Android 14, 2000 x 1200 px, held sideways, Ideate filling the screen) with a
+test screen that opened one popup after another, with and without the keyboard, the focus and
+`clippingEnabled`:
+
+| | In the main window | In the popup's window |
+|---|---|---|
+| Keyboard (`WindowInsets.ime`) | there, also while a popup has the focus and its field uses the keyboard | always 0 |
+| Navigation bar, status bar | 72 px, 36 px | always 0 |
+
+- An ordinary popup gets 2000 x 1092 px as its `windowSize`: the bars are left out, so it can't reach the
+  window's lower edge. With `clippingEnabled = false` it gets all 2000 x 1200 and lands where it is placed.
+- So `dockPlace` in `PopupPlacement.kt` runs in the main window. It takes the window's size and the insets
+  from there, and the popup isn't clipped.
+- A popup that takes the focus and has no text field closes the keyboard. For Quick Documentation and the
+  values while debugging the highlighted line has to be brought into view after that, not before.
+
+Not measured: a keyboard fixed to the lower edge. The tablet has Gboard's floating keyboard, whose inset is
+only the navigation bar's 72 px. The place above a fixed keyboard is covered by `DockedPopupTest` and still
+has to be seen on a real phone, with the pictures for the user.
+
+Step 1 as built:
+
+- `AppPopup(docks = true)`; `LocalDock` is set in a docked popup and null in any other, also in one that a
+  docked popup opens (`ZoomedLayer` resets it).
+- The content keeps its state when the phone is turned: it is the same `Popup` with another place.
+- `popupContainer` and `dialogFrame` leave the navigation bar's height free under the last row
+  (`Dock.bottomBar`), and nothing over the keyboard.
+- No popup sets `docks` yet.
+- Known limit: `dockPlace` has to run in the main window. A popup opened from another popup or a dialog, such
+  as the Keymap page's shortcut field, needs the main window's insets handed down to it (step 3.2).

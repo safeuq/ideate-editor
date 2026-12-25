@@ -50,10 +50,12 @@ import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.DialogFrame
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
+import io.github.safeuq.ideate.client.ui.component.dockedFrame
 import io.github.safeuq.ideate.client.ui.lux.DialogPopup
 import io.github.safeuq.ideate.client.ui.lux.escapeCloses
 import io.github.safeuq.ideate.client.ui.lux.reachesPopup
@@ -283,11 +285,20 @@ internal fun DialogButtons(
   if (focused != null) LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 }
 
-/** The dialog's own frame: background, rounded corners, also cut from the content, and outline. */
+/**
+ * The dialog's own frame: background, rounded corners, also cut from the content, and outline.
+ * Docked ([LocalDock]) it is a [dockedFrame].
+ */
+@Composable
 internal fun Modifier.dialogFrame(
   background: Color = Islands.dialogBackground,
   outline: Color = DialogLook.outline,
-) = clip(DialogLook.shape).background(background).border(1.dp, outline, DialogLook.shape)
+): Modifier {
+  LocalDock.current?.let {
+    return dockedFrame(it, background, outline)
+  }
+  return clip(DialogLook.shape).background(background).border(1.dp, outline, DialogLook.shape)
+}
 
 /**
  * Measured on IntelliJ's "Open File or Project" dialog (Islands Dark, macOS, 2x screenshot), in dp

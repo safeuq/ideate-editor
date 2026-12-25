@@ -62,10 +62,11 @@ class FindInFilesWindowTest {
       onDismissRequest: (() -> Unit)?,
       focusable: Boolean,
       frame: PopupFrame?,
+      docks: Boolean,
       content: @Composable () -> Unit,
     ) {
       if (frame != null) this.frame = frame
-      WindowLayerPopupHost.Show(position, onDismissRequest, focusable, frame) {
+      WindowLayerPopupHost.Show(position, onDismissRequest, focusable, frame, docks) {
         Box(Modifier.size(frame?.size ?: DpSize(200.dp, 200.dp))) { content() }
       }
     }
