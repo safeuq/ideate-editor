@@ -206,7 +206,7 @@ private fun LookupRow(
   icons: IconProvider,
   onChoose: (String) -> Unit,
 ) {
-  val text = remember(item, prefix) { rowText(item, prefix) }
+  val name = remember(item, prefix) { nameText(item, prefix) }
   val selection =
     when {
       !selected -> Color.Transparent
@@ -232,21 +232,24 @@ private fun LookupRow(
       }
     }
     Spacer(Modifier.width(Lookups.iconGap))
+    // As LookupCellRenderer: the name takes its width first, then the type; the tail gets the rest.
+    val secondary = style.copy(color = Lookups.secondary)
+    BasicText(name, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
     BasicText(
-      text,
-      style = style,
+      item.tail,
+      style = secondary,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f, fill = true),
+      modifier = Modifier.weight(1f),
     )
     if (item.typeText.isNotEmpty()) {
       Spacer(Modifier.width(Lookups.typeGap))
-      BasicText(item.typeText, style = style.copy(color = Lookups.secondary), maxLines = 1)
+      BasicText(item.typeText, style = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
   }
 }
 
-private fun rowText(item: LookupItem, prefix: String): AnnotatedString {
+private fun nameText(item: LookupItem, prefix: String): AnnotatedString {
   val matched = matchedIndices(prefix, item.itemText).orEmpty()
   return buildAnnotatedString {
     val base =
@@ -259,7 +262,6 @@ private fun rowText(item: LookupItem, prefix: String): AnnotatedString {
         append(character)
       }
     }
-    withStyle(SpanStyle(color = Lookups.secondary)) { append(item.tail) }
   }
 }
 

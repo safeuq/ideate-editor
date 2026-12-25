@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Lookup
@@ -214,6 +216,24 @@ class EditorDockedLookupTest {
     waitForIdle()
     val order = listOf("Commands", "Commands1", "Commands0", "item1", "item0")
     assertEquals(order, order.sortedBy { boundsOfText(it).top })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A long type text left no room for the entry's name; the name goes first, the tail last.
+   */
+  @Test
+  fun aLongTypeTextLeavesTheNameItsWidth() = editor {
+    lookup = lookup(items(2))
+    waitForIdle()
+    // The row merges its texts, so the name's own node is only in the unmerged tree.
+    val name = onNodeWithText("item0", useUnmergedTree = true)
+    val width = name.getBoundsInRoot().width
+    val long = "Stores elements of java.util.Collection into array of the same type"
+    lookup = lookup(items(2).map { it.copy(typeText = long) })
+    waitForIdle()
+    assertEquals(width, name.getBoundsInRoot().width)
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */

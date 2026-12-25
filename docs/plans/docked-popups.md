@@ -171,3 +171,11 @@ On the branch only, until the user has accepted pictures from a real phone.
   them and the others.
 - The tip under the list ("Press ⌃. to …") stays under it, between the closest match and the keyboard.
 - Up and Down change places in the editor, not in `Completion.kt`, which doesn't know how the list shows.
+
+## Addendum (2026-12-25, 12:20 IST): a completion entry's name keeps its width
+
+Pictures of the real list at 412 dp showed an entry without its name: `toar` has the type text
+"Stores elements of java.util.Collection into array", and that took the whole row. It is now as in
+`LookupCellRenderer`: the name takes its width first, then the type text (cut with an ellipsis), and
+the tail gets what is left. This holds for the list at the caret too; there it only shows when a row
+is wider than the list may be.
