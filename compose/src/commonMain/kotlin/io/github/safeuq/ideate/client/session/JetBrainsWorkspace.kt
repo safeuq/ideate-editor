@@ -457,7 +457,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
             same.firstOrNull { it.current } ?: same[0]
           }
       for (tab in once) {
-        // What is stored in another part, e.g. the pinned state, goes along with a moved tab. A
+        // What is stored in another part, e.g. the provider's state, goes along with a moved tab. A
         // copy: a tab can be in two parts, and Android's DOM crashes on an element appended twice.
         val before =
           (files.getOrNull(own)?.get(tab.path) ?: files.firstNotNullOfOrNull { it[tab.path] })
@@ -1924,7 +1924,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   ): Element {
     val id = checkNotNull(terminalIdOf(tab.path)) { "Not a terminal's editor tab: ${tab.path}" }
     val file = stored ?: newTerminalFile(document)
-    if (tab.pinned) file.setAttribute("pinned", "true")
+    file.setPinned(tab)
     if (tab.current) file.setAttribute("current-in-tab", "true")
     else file.removeAttribute("current-in-tab")
     val entry = file.children("entry").first()
@@ -1988,9 +1988,14 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       File(root, "projects/${sha1(projectId)}").absoluteFile.invariantSeparatorsPath.hashCode(),
     )
 
-  /** [stored] with [tab]'s current flag and caret put in; a new `<file>` when there is none. */
+  private fun Element.setPinned(tab: WorkspaceTab) {
+    if (tab.pinned) setAttribute("pinned", "true") else removeAttribute("pinned")
+  }
+
+  /** [stored] with [tab]'s flags and caret put in; a new `<file>` when there is none. */
   private fun updated(document: Document, stored: Element?, tab: WorkspaceTab): Element {
     val file = stored ?: newFile(document, tab)
+    file.setPinned(tab)
     if (tab.current) file.setAttribute("current-in-tab", "true")
     else file.removeAttribute("current-in-tab")
     val entry = file.children("entry").first()
@@ -2031,7 +2036,6 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   private fun newFile(document: Document, tab: WorkspaceTab): Element {
     val file = document.createElement("file")
-    if (tab.pinned) file.setAttribute("pinned", "true")
     val entry = file.append(document.createElement("entry"))
     entry.setAttribute("file", URL_PREFIX + tab.path)
     if (tab.preview) entry.setAttribute("preview", "true")

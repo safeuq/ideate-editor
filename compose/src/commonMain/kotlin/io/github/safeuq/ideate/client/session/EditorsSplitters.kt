@@ -37,7 +37,7 @@ enum class DropSide {
 data class TabDrop(val window: Int, val index: Int? = null, val side: DropSide? = null)
 
 /** A closed tab and the place it had among its window's tabs. */
-data class ClosedTab(val path: String, val index: Int)
+data class ClosedTab(val path: String, val index: Int, val isPinned: Boolean = false)
 
 /** One part of the editor area, from IntelliJ's `EditorWindow`: its tabs, the [selected] one. */
 @Serializable
@@ -47,6 +47,8 @@ data class EditorWindow(
   val selected: String? = null,
   /** `removedTabs`: the tabs the user closed here, the last one at the end. */
   @Transient val closed: List<ClosedTab> = emptyList(),
+  /** `EditorComposite.isPinned`: the paths of the pinned tabs. */
+  val pinned: Set<String> = emptySet(),
 ) {
   /** `addComposite`: a new tab goes to [index], or right after the selected one. */
   fun add(path: String, select: Boolean = true, index: Int? = null): EditorWindow =
@@ -63,6 +65,7 @@ data class EditorWindow(
   fun remove(path: String): EditorWindow =
     copy(
       paths = paths - path,
+      pinned = pinned - path,
       selected =
         if (selected == path) tabToSelectAfterClose(paths, paths.indexOf(path)) else selected,
     )
@@ -71,7 +74,7 @@ data class EditorWindow(
    * `EditorWindow.doTrimSize` and `getTabClosingOrder`: the tabs to close so that at most [limit]
    * stay. First the files that aren't in [recent] (the last used one first), then the ones not used
    * for the longest time, the selected tab last. The tabs [isCounted] leaves out stay and don't
-   * count; the ones [canClose] refuses stay, but count.
+   * count; pinned ones and the ones [canClose] refuses stay, but count.
    */
   fun tabsOverLimit(
     limit: Int,
@@ -82,9 +85,41 @@ data class EditorWindow(
     val counted = paths.filter(isCounted)
     val order = (counted - recent.toSet()) + recent.asReversed().filter { it in counted }
     return (order.filter { it != selected } + order.filter { it == selected })
-      .filter(canClose)
+      .filter { it !in pinned && canClose(it) }
       .take((counted.size - limit).coerceAtLeast(0))
   }
+
+  /** `setFilePinned`; the tab is open here. */
+  fun withPin(path: String, isPinned: Boolean): EditorWindow {
+    require(path in paths) { "Not open in window $id: $path" }
+    return copy(pinned = if (isPinned) pinned + path else pinned - path)
+  }
+
+  /**
+   * `JBTabsImpl.groupPinnedFirst`: each pinned tab behind an unpinned one changes places with the
+   * first unpinned one, e.g. `a b C` is `C b a`. A tab that is unpinned stays where it is.
+   */
+  fun pinnedFirst(): EditorWindow {
+    if (pinned.isEmpty()) return this
+    val order = paths.toMutableList()
+    var firstUnpinned = order.indexOfFirst { it !in pinned }
+    if (firstUnpinned < 0) return this
+    for (index in firstUnpinned + 1..order.lastIndex) {
+      if (order[index] !in pinned) continue
+      order[index] = order[firstUnpinned].also { order[firstUnpinned] = order[index] }
+      firstUnpinned++
+    }
+    return copy(paths = order)
+  }
+
+  /** `CloseAllEditorsButActiveAction.closeAllExcept`: the tabs that close when [path] stays. */
+  fun othersToClose(path: String?): List<String> = unpinned.filter { it != path }
+
+  val isSelectedPinned: Boolean
+    get() = selected in pinned
+
+  val unpinned: List<String>
+    get() = paths.filter { it !in pinned }
 }
 
 /** IntelliJ's advanced settings for splits, with its defaults. */
@@ -158,7 +193,12 @@ data class EditorsSplitters(
 
   fun windowsWith(path: String): List<EditorWindow> = orderedWindows.filter { path in it.paths }
 
-  private fun update(window: EditorWindow) = copy(windows = windows + (window.id to window))
+  private fun update(window: EditorWindow) =
+    copy(windows = windows + (window.id to window.pinnedFirst()))
+
+  /** `EditorWindow.setFilePinned`: the tab of [path] in window [id]. */
+  fun withPin(id: Int, path: String, isPinned: Boolean): EditorsSplitters =
+    update(window(id).withPin(path, isPinned))
 
   fun setCurrentWindow(id: Int): EditorsSplitters =
     copy(currentId = window(id).id, lastIn = leaving())
@@ -197,17 +237,18 @@ data class EditorsSplitters(
 
   /**
    * `split`: a new window after [id], or before it with [newFirst], with only [path]; it is the
-   * current one.
+   * current one. The tab is pinned there if it is pinned in [id].
    */
   fun split(
     id: Int,
     path: String,
     stacked: Boolean,
     newFirst: Boolean = false,
+    isPinned: Boolean = path in window(id).pinned,
   ): EditorsSplitters {
     check(window(id).paths.isNotEmpty()) { "An empty editor window can't be split" }
     return withTree(id, treeOf(id).split(id, nextId, stacked, newFirst))
-      .withNewWindow(path)
+      .withNewWindow(path, isPinned)
       .equalizedAround(id)
   }
 
@@ -215,9 +256,17 @@ data class EditorsSplitters(
   fun openInDock(path: String): EditorsSplitters =
     copy(docked = docked + (nextId to SplitTree.Part(nextId))).withNewWindow(path)
 
-  private fun withNewWindow(path: String) =
+  private fun withNewWindow(path: String, isPinned: Boolean = false) =
     copy(
-      windows = windows + (nextId to EditorWindow(nextId, listOf(path), path)),
+      windows =
+        windows +
+          (nextId to
+            EditorWindow(
+              nextId,
+              listOf(path),
+              path,
+              pinned = setOfNotNull(path.takeIf { isPinned }),
+            )),
       currentId = nextId,
       nextId = nextId + 1,
       lastIn = leaving(),
@@ -226,22 +275,38 @@ data class EditorsSplitters(
   /** Split and Move: [path] leaves window [id], which keeps at least one tab. */
   fun splitAndMove(id: Int, path: String, stacked: Boolean): EditorsSplitters {
     check(window(id).paths.size > 1) { "The window's only tab can't leave it" }
-    return update(window(id).remove(path)).split(id, path, stacked)
+    val isPinned = path in window(id).pinned
+    return update(window(id).remove(path)).split(id, path, stacked, isPinned = isPinned)
   }
 
   /**
    * `DockableEditorTabbedContainer.add`: the dragged tab of [path] leaves window [from] for
    * [target]; with [copy] it stays there too. The only tab dropped on its own window stays.
+   *
+   * A pinned tab stays pinned, but not when it lands between unpinned ones of a row; one dropped
+   * before a pinned tab is pinned.
    */
   fun drop(from: Int, path: String, target: TabDrop, copy: Boolean = false): EditorsSplitters {
     if (target.window == from && window(from).paths.size == 1) return this
     val left = if (copy) this else closeTab(from, path)
-    val side = target.side ?: return left.open(path, target.window, index = target.index)
+    val wasPinned = path in window(from).pinned
+    val side = target.side
+    if (side == null) {
+      val row = left.window(target.window)
+      val isBeforePinned = target.index?.let(row.paths::getOrNull) in row.pinned
+      val isAfterPinned = target.index?.let { row.paths.getOrNull(it - 1) } in row.pinned
+      val isPinned =
+        if (target.index == null) wasPinned
+        else isBeforePinned || wasPinned && (target.index == 0 || isAfterPinned)
+      val dropped = left.open(path, target.window, index = target.index)
+      return if (isPinned) dropped.withPin(target.window, path, true) else dropped
+    }
     return left.split(
       target.window,
       path,
       stacked = side == DropSide.TOP || side == DropSide.BOTTOM,
       newFirst = side == DropSide.LEFT || side == DropSide.TOP,
+      isPinned = wasPinned,
     )
   }
 
@@ -324,7 +389,7 @@ data class EditorsSplitters(
   /** The user is about to close [path] in window [id]: Reopen Closed Tab brings it back. */
   fun rememberClosed(id: Int, path: String): EditorsSplitters {
     val window = window(id)
-    val tab = ClosedTab(path, window.paths.indexOf(path))
+    val tab = ClosedTab(path, window.paths.indexOf(path), path in window.pinned)
     return update(window.copy(closed = (window.closed + tab).takeLast(CLOSED_TABS)))
   }
 
@@ -334,6 +399,7 @@ data class EditorsSplitters(
     val tab = window.closed.last()
     return update(window.copy(closed = window.closed.dropLast(1)))
       .open(tab.path, id, select, tab.index)
+      .let { if (tab.isPinned) it.withPin(id, tab.path, true) else it }
   }
 
   /**
@@ -380,8 +446,12 @@ data class EditorsSplitters(
     val siblings = parent.parts() - id
     val merged =
       siblings
-        .flatMap { window(it).paths }
-        .fold(window(id)) { window, path -> window.add(path, select = false) }
+        .flatMap { other -> window(other).run { paths.map { it to (it in pinned) } } }
+        .fold(window(id)) { window, (path, isPinned) ->
+          if (path in window.paths) window
+          else window.add(path, select = false).run { if (isPinned) withPin(path, true) else this }
+        }
+        .pinnedFirst()
     return withTree(id, tree.replace(parent, SplitTree.Part(id)))
       .copy(windows = windows - siblings.toSet() + (id to merged), currentId = id)
       .equalizedAround(id)
@@ -455,6 +525,7 @@ data class EditorsSplitters(
             paths = window.paths.map { if (it == old) new else it },
             selected = if (window.selected == old) new else window.selected,
             closed = window.closed.map { if (it.path == old) it.copy(path = new) else it },
+            pinned = window.pinned.mapTo(LinkedHashSet()) { if (it == old) new else it },
           )
         },
     )
@@ -493,7 +564,8 @@ data class EditorsSplitters(
       currentId: Int,
       docks: List<SplitTree<EditorWindow>> = emptyList(),
     ): EditorsSplitters {
-      val byId = (listOf(windows) + docks).flatMap { it.parts() }.associateBy { it.id }
+      val byId =
+        (listOf(windows) + docks).flatMap { it.parts() }.associate { it.id to it.pinnedFirst() }
       return EditorsSplitters(
         windows.map { it.id },
         docks.associate { dock -> dock.parts()[0].id to dock.map { it.id } },

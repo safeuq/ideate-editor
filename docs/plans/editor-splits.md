@@ -718,3 +718,27 @@ Compared with JetBrains Client, also with a limit of 3:
 | `swap-one.txt` pinned and used least recently | stays; `latin.txt`, the next one, closes |
 
 Reopening a project with more saved tabs than the limit was compared with IntelliJ's sources only.
+
+## Addendum (2026-12-25, 10:27 IST): pinned tabs (issue 851)
+
+Pin Tab works in the tab's menu and in Window | Editor Tabs. A pin belongs to a tab in one part
+(`EditorComposite.isPinned`), so it is in `EditorWindow.pinned`: a file open in two parts can be pinned in
+one of them. The backend hears nothing of it.
+
+| What | How IntelliJ does it, and Ideate |
+|---|---|
+| Order | `JBTabsImpl.groupPinnedFirst`: a pinned tab changes places with the first unpinned one. Pin `c` in `a b c`: `c b a`. Unpin it: still `c b a`. |
+| The pin | In the place of the close button, also on a tab that is neither selected nor under the pointer. A click unpins, it doesn't close (`CloseTab`). |
+| Stay open | Close Other Tabs, Close All but Pinned, to the Left, to the Right, Read-Only, Alt+Shift+click. |
+| The tab limit (addendum above) | A pinned tab counts and stays open, also one pinned in Ideate. |
+| Close anyway | Close Tab, Close All Tabs, a middle click. |
+| Close All but Pinned in the tab's menu | Only with pinned and unpinned tabs in the part (`CloseAllUnpinnedEditorsAction`). |
+| The pin goes along | Split, Split and Move, Unsplit, a new file name, Reopen Closed Tab. Not with Move to Opposite Group. |
+| Drag | Dropped before a pinned tab: pinned. A pinned tab dropped behind an unpinned one: unpinned. |
+| Saved | `<file pinned="true">` in the project's workspace file, as JetBrains Client keeps it. |
+
+Seen in Ideate on the Mac: the menu, the order, the pin, the click on it and the saved file. Dragging and
+Window | Editor Tabs are covered by tests only.
+
+Left out: the advanced setting `editor.keep.pinned.tabs.on.left` (Ideate has its default, on), "Show pinned
+tabs in a separate row", and Keep Tab Open (`#835`).

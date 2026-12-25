@@ -11,8 +11,8 @@ data class ToolWindowFocus(val id: String, val tabs: Int = 0)
  * `CloseAllEditorsButActiveAction`, `ReopenClosedTabAction` and `TabListAction`.
  *
  * With the focus in a tool window ([SessionState.toolWindowFocus]) there is no editor window in
- * their context: the closing ones then count the tabs of all editor windows. Ideate has no pinned
- * tabs, so none is left out.
+ * their context: the closing ones then count the tabs of all editor windows. Pinned tabs close only
+ * with [CLOSE] and [CLOSE_ALL].
  */
 enum class EditorTabActions(
   val id: String,
@@ -22,6 +22,8 @@ enum class EditorTabActions(
 ) {
   NEXT("NextTab", IdeateBundle.message("terminal.tab.menu.next")),
   PREVIOUS("PreviousTab", IdeateBundle.message("terminal.tab.menu.previous")),
+  /** `PinActiveTabAction.EW`: the editor's tab, also with the focus in a tool window. */
+  PIN("PinActiveEditorTab", IdeateBundle.message("action.pin.tab")),
   CLOSE("CloseContent", IdeateBundle.message("terminal.menu.close.tab")),
   CLOSE_OTHERS("CloseAllEditorsButActive", IdeateBundle.message("editor.tabs.close.others")),
   CLOSE_ALL(
@@ -46,7 +48,9 @@ enum class EditorTabActions(
 
   /** The text in the menu now, e.g. "Close All Tabs In Group". */
   fun labelNow(state: SessionState): String =
-    if (state.toolWindowFocus == null && state.splitters.inSplitter()) labelInGroup else label
+    if (this == PIN && state.splitters.currentWindow.isSelectedPinned)
+      IdeateBundle.message("action.unpin.tab")
+    else if (state.toolWindowFocus == null && state.splitters.inSplitter()) labelInGroup else label
 
   fun isOn(state: SessionState): Boolean {
     val window = state.splitters.currentWindow
@@ -54,6 +58,9 @@ enum class EditorTabActions(
     return when (this) {
       NEXT,
       PREVIOUS -> (focus?.tabs ?: window.paths.size) > 1
+      PIN -> window.selected != null
+      // As IntelliJ, also with only pinned ones beside it.
+      CLOSE_OTHERS -> window.paths.size > 1
       CLOSE -> focus != null || window.selected != null
       REOPEN -> window.closed.isNotEmpty() || focus != null && lastOpenedFile(state) != null
       SHOW_HIDDEN -> focus == null && window.id in state.windowsWithHiddenTabs
@@ -70,12 +77,13 @@ enum class EditorTabActions(
     return windows.flatMap { window ->
       val paths = window.paths
       when (this) {
-        CLOSE_OTHERS -> paths.filter { it != window.selected }
-        CLOSE_ALL,
-        CLOSE_UNPINNED -> paths
-        CLOSE_LEFT -> paths.takeWhile { it != window.selected }
-        CLOSE_RIGHT -> paths.takeLastWhile { it != window.selected }
-        CLOSE_READ_ONLY -> paths.filter { state.editorIn(window.id, it)?.readOnly == true }
+        CLOSE_OTHERS -> window.othersToClose(window.selected)
+        CLOSE_ALL -> paths
+        CLOSE_UNPINNED -> window.unpinned
+        CLOSE_LEFT -> paths.takeWhile { it != window.selected } - window.pinned
+        CLOSE_RIGHT -> paths.takeLastWhile { it != window.selected } - window.pinned
+        CLOSE_READ_ONLY ->
+          window.unpinned.filter { state.editorIn(window.id, it)?.readOnly == true }
         else -> emptyList()
       }.map { EditorTab(window.id, it) }
     }

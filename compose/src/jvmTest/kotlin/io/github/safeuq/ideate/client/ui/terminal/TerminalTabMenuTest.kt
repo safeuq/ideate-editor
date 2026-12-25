@@ -4,6 +4,7 @@ import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
+import io.github.safeuq.ideate.client.ui.pinTabItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -197,6 +198,7 @@ class TerminalTabMenuTest {
         listOf(MenuItem("Close") {}),
         listOf(MenuItem("Split and Move Right") {}),
         rename = null,
+        pin = pinTabItem(false) {},
       ) {
         returned++
       }
@@ -209,7 +211,7 @@ class TerminalTabMenuTest {
         "-",
         "Split and Move Right",
         "-",
-        "Pin Tab (off)",
+        "Pin Tab",
         "Configure Editor Tabs… (off)",
       ),
       entries.map {

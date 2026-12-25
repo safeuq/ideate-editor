@@ -518,4 +518,80 @@ class EditorsSplittersTest {
       "not in the recent files",
     )
   }
+
+  private fun EditorsSplitters.pinned(id: Int = 0) = window(id).pinned
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/851
+   *
+   * A pinned tab changes places with the first unpinned one, and stays there without its pin. A new
+   * tab goes behind the pinned ones.
+   */
+  @Test
+  fun pinnedTabsComeFirst() {
+    val three = oneTwo.open("three")
+    val pinned = three.withPin(0, "three", true)
+    assertEquals("(*three two one)", pinned.shown())
+    assertEquals("(*three two one)", pinned.withPin(0, "three", false).shown())
+    val both = pinned.withPin(0, "one", true)
+    assertEquals("(*three one two)", both.shown())
+    assertEquals("(three one *new two)", both.open("new").shown())
+    val restored =
+      EditorsSplitters.of(
+        SplitTree.Part(EditorWindow(0, listOf("a", "b"), "a", pinned = setOf("b"))),
+        0,
+      )
+    assertEquals("(b *a)", restored.shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/851
+   *
+   * The pin goes along to a new window, with a merge, a rename and a reopened tab, and not to the
+   * opposite window.
+   */
+  @Test
+  fun aPinGoesWithItsTab() {
+    val pinned = oneTwo.withPin(0, "two", true)
+    val split = pinned.split(0, "two", stacked = false)
+    assertEquals(setOf("two"), split.pinned(1))
+    val moved = pinned.splitAndMove(0, "two", stacked = false)
+    assertEquals(emptySet<String>() to setOf("two"), moved.pinned() to moved.pinned(1))
+    val merged = moved.unsplit(0)
+    assertEquals("(two *one)" to setOf("two"), merged.shown() to merged.pinned())
+    assertEquals(
+      emptySet(),
+      oneTwo.withPin(0, "one", true).split(0, "two", false).moveToOpposite(0, "one").pinned(1),
+    )
+    assertEquals(setOf("new"), pinned.rename("two", "new").pinned())
+    val closed = pinned.rememberClosed(0, "two").closeTab(0, "two")
+    assertEquals(emptySet(), closed.pinned())
+    assertEquals(setOf("two"), closed.reopenClosed(0, select = true).pinned())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/851
+   *
+   * Dropped among the pinned tabs a tab is pinned, behind them it is not.
+   */
+  @Test
+  fun aTabDroppedAmongPinnedOnesIsPinned() {
+    val tabs = oneTwo.open("three").withPin(0, "one", true)
+    assertEquals(setOf("one", "three"), tabs.drop(0, "three", TabDrop(0, index = 0)).pinned())
+    assertEquals(setOf("one"), tabs.drop(0, "three", TabDrop(0, index = 1)).pinned())
+    assertEquals(emptySet(), tabs.drop(0, "one", TabDrop(0, index = 2)).pinned())
+    assertEquals(setOf("one"), tabs.drop(0, "one", TabDrop(0, index = 0)).pinned())
+    assertEquals(setOf("one"), tabs.drop(0, "one", TabDrop(0, side = DropSide.RIGHT)).pinned(1))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/851
+   *
+   * The tab limit leaves a pinned tab open, though it counts.
+   */
+  @Test
+  fun aPinnedTabStaysOverTheLimit() {
+    val window = EditorWindow(0, listOf("a", "b", "c"), selected = "c", pinned = setOf("a"))
+    assertEquals(listOf("b"), window.tabsOverLimit(2, listOf("c", "b", "a"), { true }, { true }))
+  }
 }

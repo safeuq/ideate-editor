@@ -1152,3 +1152,8 @@ background, in JetBrains Client as well.
 Ideate drew the backgrounds with their exact edges. Two neighbours each covered a part of the pixel between them, and the
 dark field showed through. Now `fillCells` in `TerminalView.kt` rounds as IntelliJ does, for the text's background, links,
 the selection and search matches.
+
+## Addendum (2026-12-25, 10:39 IST): Pin Tab on a terminal in the editor (issue 851)
+
+The row is no longer grey: a terminal's editor tab is pinned like a file's, see the addendum on pinned tabs
+in `editor-splits.md`.

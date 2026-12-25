@@ -192,9 +192,9 @@ class MainMenuClientItemsTest {
     val splits = SplitActions.entries - SplitActions.MOVE_OPPOSITE - SplitActions.OPEN_OPPOSITE
     val own = EditorTabActions.entries.map { it.label }
     assertEquals(
-      own.take(2) +
-        listOf("Pin Tab", "Keep Tab Open", "Show Hidden Tabs") +
-        own.drop(2).dropLast(1) +
+      own.take(3) +
+        listOf("Keep Tab Open", "Show Hidden Tabs") +
+        own.drop(3).dropLast(1) +
         splits.map { it.label } +
         "Configure Editor Tabs…",
       labels(tabs.entries),
@@ -250,5 +250,38 @@ class MainMenuClientItemsTest {
     assertTrue("Close All Tabs In Group" in shown(split))
     val hidden = shown(state.copy(windowsWithHiddenTabs = setOf(0)))
     assertTrue("Show Hidden Tabs" in hidden)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/851
+   *
+   * Only Close Tab and Close All Tabs close a pinned tab. The row for the pin has a check mark.
+   */
+  @Test
+  fun `Pinned tabs stay open`() {
+    val files =
+      listOf("/a", "/b", "/c", "/d").map {
+        EditorFile(it, "", emptyList(), emptyList(), readOnly = it != "/c")
+      }
+    val open = SessionState(editors = files, selectedEditor = "/c").settled()
+    fun SessionState.with(pinned: String) = copy(splitters = splitters.withPin(0, pinned, true))
+    val state = open.with("/a")
+    fun closed(action: EditorTabActions, state: SessionState) =
+      action.tabsToClose(state).joinToString("") { it.path }
+    assertEquals("/b/d", closed(EditorTabActions.CLOSE_OTHERS, state))
+    assertEquals("/a/b/c/d", closed(EditorTabActions.CLOSE_ALL, state))
+    assertEquals("/b/c/d", closed(EditorTabActions.CLOSE_UNPINNED, state))
+    assertEquals("/b", closed(EditorTabActions.CLOSE_LEFT, state))
+    assertEquals("/d", closed(EditorTabActions.CLOSE_RIGHT, state))
+    assertEquals("/b/d", closed(EditorTabActions.CLOSE_READ_ONLY, state))
+    val all = files.fold(open) { pinned, file -> pinned.with(file.path) }
+    assertFalse(EditorTabActions.CLOSE_UNPINNED.isOn(all) || EditorTabActions.CLOSE_LEFT.isOn(all))
+    assertTrue(EditorTabActions.CLOSE_OTHERS.isOn(all))
+    val row = MainMenuClientItems.ROWS.first { it.actionId == EditorTabActions.PIN.id }
+    fun shown(state: SessionState) =
+      MainMenuClientItems.label(row, state) to row.on?.isChecked?.invoke(state)
+    assertEquals("Pin Tab" to false, shown(state))
+    assertEquals("Unpin Tab" to true, shown(all))
+    assertFalse(EditorTabActions.PIN.isOn(SessionState()))
   }
 }

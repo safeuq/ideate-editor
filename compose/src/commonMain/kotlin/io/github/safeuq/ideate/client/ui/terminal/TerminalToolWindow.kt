@@ -590,6 +590,7 @@ internal fun terminalEditorTabMenu(
   closeGroup: List<MenuEntry>,
   splitGroup: List<MenuEntry>,
   rename: (() -> Unit)?,
+  pin: MenuItem,
   returnToToolWindow: () -> Unit,
 ): List<MenuEntry> {
   fun later(label: String) = MenuItem(label, enabled = false)
@@ -610,7 +611,7 @@ internal fun terminalEditorTabMenu(
     (if (splitGroup.isEmpty()) splitGroup else listOf(MenuSeparator) + splitGroup) +
     listOf(
       MenuSeparator,
-      later(IdeateBundle.message("editor.tabs.pin")),
+      pin,
       later(IdeateBundle.message("editor.tabs.configure")),
     )
 }

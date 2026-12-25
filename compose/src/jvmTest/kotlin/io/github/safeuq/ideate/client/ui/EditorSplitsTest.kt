@@ -37,6 +37,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -1171,5 +1172,37 @@ class EditorSplitsTest {
 
   private companion object {
     const val DOCK_WIDTH = 700
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/851
+   *
+   * Pin Tab in the tab's menu: the tab goes first and has a pin for its close button, which takes
+   * the pin away and leaves the tab open. Close Other Tabs leaves it open too.
+   */
+  @Test
+  fun aTabIsPinnedInItsMenu() = screen {
+    fun pins() = onAllNodesWithContentDescription("Unpin tab")
+    onAllNodesWithText("Two.java").onLast().performMouseInput { rightClick() }
+    settle()
+    onAllNodesWithText("Close All but Pinned").assertCountEquals(0)
+    onAllNodesWithText("Pin Tab").onLast().performMouseInput { click() }
+    settle()
+    assertEquals("(*Two One)", shown())
+    pins().assertCountEquals(1)
+    onAllNodesWithText("One.java").onLast().performMouseInput { rightClick() }
+    settle()
+    onAllNodesWithText("Close All but Pinned").assertCountEquals(1)
+    onAllNodesWithText("Close Other Tabs").onLast().performMouseInput { click() }
+    settle()
+    assertEquals("(Two *One)", shown())
+    pins().onLast().performMouseInput { click() }
+    settle()
+    assertEquals("(Two *One)", shown())
+    pins().assertCountEquals(0)
+    assertTrue(session.runTabAction(EditorTabActions.PIN.id))
+    settle()
+    assertEquals(setOf(one), splitters().currentWindow.pinned)
+    assertEquals(true, editorTabsRow("Unpin Tab")?.checked)
   }
 }

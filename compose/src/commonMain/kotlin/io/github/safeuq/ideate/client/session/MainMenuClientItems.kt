@@ -41,7 +41,12 @@ internal object MainMenuClientItems {
   )
 
   /** When IntelliJ enables an action, as its `update` says. */
-  enum class On(val test: (SessionState) -> Boolean, val isHiddenWhenOff: Boolean = false) {
+  enum class On(
+    val test: (SessionState) -> Boolean,
+    val isHiddenWhenOff: Boolean = false,
+    /** Whether the row has a check mark; null: it is no toggle. */
+    val isChecked: ((SessionState) -> Boolean)? = null,
+  ) {
     ALWAYS({ true }),
     PROJECT({ it.shownProject != null }),
     /** Search Everywhere can open. */
@@ -68,6 +73,11 @@ internal object MainMenuClientItems {
     STRETCH_RIGHT({ SplitActions.STRETCH_RIGHT.isOnNow(it) }),
     IN_SPLITTER({ it.splitters.inSplitter() }),
     NEXT_TAB({ EditorTabActions.NEXT.isOn(it) }),
+    PIN_TAB(
+      { EditorTabActions.PIN.isOn(it) },
+      isHiddenWhenOff = true,
+      isChecked = { it.splitters.currentWindow.isSelectedPinned },
+    ),
     CLOSE_TAB({ EditorTabActions.CLOSE.isOn(it) }),
     CLOSE_OTHER_TABS({ EditorTabActions.CLOSE_OTHERS.isOn(it) }),
     CLOSE_ALL_TABS({ EditorTabActions.CLOSE_ALL.isOn(it) }),
@@ -873,6 +883,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Select Previous Tab",
         "PinActiveEditorTab",
+        On.PIN_TAB,
       ),
       Row("Window", "Editor Tabs", "Keep Tab Open", Kind.ITEM, "Pin Tab", "KeepTabOpen"),
       Row(

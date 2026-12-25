@@ -397,18 +397,17 @@ internal fun closeTabItems(tabs: HeaderTabList, index: Int): List<MenuEntry> {
  */
 private fun pinTabItems(tabs: HeaderTabList, index: Int): List<MenuEntry> {
   val onPin = tabs.onPin ?: return emptyList()
-  val pinned = tabs.isPinned(index)
-  return listOf(
-    MenuItem(
-      if (pinned) IdeateBundle.message("action.unpin.tab")
-      else IdeateBundle.message("action.pin.tab"),
-      ActionMenus.shortcutText("PinActiveTab"),
-      checked = pinned,
-      onClick = { onPin(index, !pinned) },
-    ),
-    MenuSeparator,
-  )
+  return listOf(pinTabItem(tabs.isPinned(index)) { onPin(index, it) }, MenuSeparator)
 }
+
+internal fun pinTabItem(pinned: Boolean, onPin: (Boolean) -> Unit) =
+  MenuItem(
+    if (pinned) IdeateBundle.message("action.unpin.tab")
+    else IdeateBundle.message("action.pin.tab"),
+    ActionMenus.shortcutText("PinActiveTab"),
+    checked = pinned,
+    onClick = { onPin(!pinned) },
+  )
 
 /**
  * Select Next and Previous Tab from the [selected] one, wrapping (`TabNavigationActionBase`), and

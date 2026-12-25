@@ -518,7 +518,8 @@ caret to that point, unless it is inside the selection, as IntelliJ does.
 |---|---|
 | Close ⌘W, Close Other Tabs, Close All Tabs, Close Tabs to the Left, Close Tabs to the Right | work (each tab closes as with its close button); greyed out when there is no such tab |
 | Copy Absolute Path, Copy File Name | work |
-| Pin Tab, Split Right, Split Down, Split and Move Right, Split and Move Down, Select In…, Open In ▸, Configure Editor Tabs… | greyed out: no pinned tabs, split editors or settings in Ideate yet |
+| Pin Tab, Unpin Tab with a check mark, Close All but Pinned | work (`#851`, docs/plans/editor-splits.md) |
+| Split Right, Split Down, Split and Move Right, Split and Move Down, Select In…, Open In ▸, Configure Editor Tabs… | greyed out: no split editors or settings in Ideate yet |
 
 JetBrains Client probably fills these menus from the backend: the rd model has an actions protocol
 (`ActionPopupSession`, `ActionPopupContent`, `ActionExecuteRequest`, …). That would bring every greyed item at

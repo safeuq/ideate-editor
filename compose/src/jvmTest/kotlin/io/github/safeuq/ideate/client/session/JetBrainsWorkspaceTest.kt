@@ -2607,4 +2607,35 @@ class JetBrainsWorkspaceTest {
     assertEquals(tabs, window.trimmed(4).tabs)
     assertEquals(listOf("/a", "/d"), window.trimmed(2).tabs.map { it.path })
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/851
+   *
+   * A pin is saved, and goes from the file when the tab has none any more.
+   */
+  @Test
+  fun aPinIsSaved() {
+    val workspace = JetBrainsWorkspace(emptyList(), rootWithSample())
+    fun pinned() =
+      workspace
+        .read(projectId)
+        ?.parts()
+        .orEmpty()
+        .flatMap { it.tabs }
+        .filter { it.pinned }
+        .map { it.path }
+    val tabs = checkNotNull(workspace.read(projectId))
+    val path = tabs.parts()[0].tabs[1].path
+    fun saved(isPinned: Boolean) =
+      workspace.save(
+        projectId,
+        tabs.map { part ->
+          part.copy(tabs = part.tabs.map { it.copy(pinned = isPinned && it.path == path) })
+        },
+      )
+    saved(true)
+    assertEquals(listOf(path), pinned())
+    saved(false)
+    assertEquals(emptyList(), pinned())
+  }
 }

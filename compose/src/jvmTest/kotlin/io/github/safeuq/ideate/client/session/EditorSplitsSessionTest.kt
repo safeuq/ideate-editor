@@ -385,10 +385,16 @@ class EditorSplitsSessionTest {
     fakeBackend.settle()
   }
 
-  private fun window(caret: Int, isCurrent: Boolean, layout: TabPreview? = null): WorkspaceWindow {
+  private fun window(
+    caret: Int,
+    isCurrent: Boolean,
+    layout: TabPreview? = null,
+    pinned: Boolean = false,
+  ): WorkspaceWindow {
     val position = TextPosition(0, caret)
     val saved = WorkspaceCaret(position, position, position)
-    val tab = WorkspaceTab(path, current = true, caret = saved, previewLayout = layout)
+    val tab =
+      WorkspaceTab(path, current = true, caret = saved, pinned = pinned, previewLayout = layout)
     return WorkspaceWindow(listOf(tab), isCurrent)
   }
 
@@ -397,6 +403,10 @@ class EditorSplitsSessionTest {
    *
    * A saved split is there again before the file's text is, with the part used last and a caret in
    * each part. Before, everything came back in one part.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/851
+   *
+   * The tab is pinned only in the part it was pinned in.
    */
   @Test
   fun aSavedSplitComesBack() {
@@ -404,7 +414,7 @@ class EditorSplitsSessionTest {
       SplitTree.Split(
         stacked = true,
         SplitTree.Part(window(3, isCurrent = false)),
-        SplitTree.Part(window(10, isCurrent = true)),
+        SplitTree.Part(window(10, isCurrent = true, pinned = true)),
         0.3f,
       )
     slot.saveTabs("p-demo", saved)
@@ -430,6 +440,8 @@ class EditorSplitsSessionTest {
     assertEquals(true to 0.3f, root.stacked to root.proportion)
     assertEquals(root.parts()[1], early.splitters.currentId)
     assertEquals(setOf(path), early.awaited)
+    val pinned = early.splitters.orderedWindows.map { it.pinned }
+    assertEquals(listOf(emptySet(), setOf(path)), pinned)
 
     fakeBackend.backend { protocol ->
       documentId =

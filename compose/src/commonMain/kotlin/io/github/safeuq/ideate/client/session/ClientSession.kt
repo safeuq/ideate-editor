@@ -3068,6 +3068,7 @@ class ClientSession(
               enabled = on.test(state),
               iconPath = row.icon,
               id = actionId.takeIf { row in MainMenuClientItems.CHANGING_ROWS },
+              checked = on.isChecked?.invoke(state),
             ) {
               mutableState.update { it.copy(chosenAction = actionId) }
             }
@@ -8573,7 +8574,8 @@ class ClientSession(
       mutableState.update { state ->
         fun shown(tree: SplitTree<Pair<Int, WorkspaceWindow>>) = tree.map { (window, part) ->
           val shownTab = part.tabs.firstOrNull { it.current } ?: part.tabs.firstOrNull()
-          EditorWindow(window, part.tabs.map { it.path }, shownTab?.path)
+          val pinned = part.tabs.filter { it.pinned }.map { it.path }.toSet()
+          EditorWindow(window, part.tabs.map { it.path }, shownTab?.path, pinned = pinned)
         }
         val restored =
           EditorsSplitters.of(shown(windows), checkNotNull(current).first, docks.map(::shown))
@@ -8657,6 +8659,7 @@ class ClientSession(
       WorkspaceTab(
         path,
         current = path == selected,
+        pinned = path in state.splitters.windows[windowId]?.pinned.orEmpty(),
         caret = caretOf(tab),
         relativeCaretPosition = caretsFromTop[tab],
         url = tabUrls[path],
@@ -8867,8 +8870,8 @@ class ClientSession(
    * `EditorWindow.trimToSize`: closes the tabs an editor window has over the limit, but not
    * [opened], the ones that just came. A tab with letters the backend hasn't confirmed stays.
    *
-   * shortcut: "Close non-modified files first" (off by default) and pins are ignored; when Ideate
-   * knows which files aren't saved yet, and has pinned tabs.
+   * shortcut: "Close non-modified files first" (off by default) is ignored; when Ideate knows which
+   * files aren't saved yet.
    */
   private fun closeTabsOverLimit(opened: Set<String>) {
     val state = mutableState.value
@@ -9446,6 +9449,10 @@ class ClientSession(
         val next = (window.paths.indexOf(window.selected) + step).mod(window.paths.size)
         selectEditor(window.paths[next], window.id)
       }
+      EditorTabActions.PIN -> {
+        val window = state.splitters.currentWindow
+        pinTab(window.id, checkNotNull(window.selected), !window.isSelectedPinned)
+      }
       EditorTabActions.REOPEN -> reopenClosedTab()
       else -> {
         // One question for all terminals; each is in one window only.
@@ -9459,6 +9466,13 @@ class ClientSession(
     }
     if (isInEditor || action == EditorTabActions.REOPEN) focusEditor()
     return true
+  }
+
+  /** `EditorWindow.setFilePinned`, for the tab's menu and its pin; nothing if the tab is gone. */
+  fun pinTab(window: Int, path: String, isPinned: Boolean) = onRd {
+    if (path !in mutableState.value.splitters.windows[window]?.paths.orEmpty()) return@onRd
+    changeWindows { it.withPin(window, path, isPinned) }
+    saveEditors()
   }
 
   /** `ReopenClosedTabAction`: the current window's last closed tab, else the last opened file. */

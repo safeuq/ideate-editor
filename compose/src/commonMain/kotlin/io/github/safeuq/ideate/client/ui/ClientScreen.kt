@@ -2438,9 +2438,8 @@ internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boole
 /**
  * Editor tabs: file icon, name and a close button; the selected one is a rounded "pill" like
  * Islands Dark (measured on the real client). The close button shows only when the tab is selected
- * or hovered (`ActionPanel.paint` hides it on unselected, unhovered, non-modified, unpinned tabs;
- * Ideate has no modified/pinned state for editors). Tool window HeaderTabs keep their button
- * always.
+ * or hovered, a pinned tab's pin always (`ActionPanel.paint`; Ideate has no modified state for
+ * editors). Tool window HeaderTabs keep their button always.
  */
 @Composable
 private fun EditorTabs(
@@ -2468,25 +2467,32 @@ private fun EditorTabs(
   fun tabMenu(path: String, name: String): List<MenuEntry> {
     val paths = window.paths
     val index = paths.indexOf(path)
+    val left = paths.take(index) - window.pinned
+    val right = paths.drop(index + 1) - window.pinned
+    val unpinned = window.unpinned
+    val pin = pinTabItem(path in window.pinned) { session.pinTab(window.id, path, it) }
     fun close(targets: List<String>) = session.closeEditors(targets, window.id)
     val closeGroup =
-      listOf(
+      listOfNotNull(
         MenuItem(IdeateBundle.message("editor.tabs.close"), shortcut("⌘W", "Ctrl+F4")) {
           session.closeEditor(path, window.id)
         },
         MenuItem(IdeateBundle.message("editor.tabs.close.others"), enabled = paths.size > 1) {
           session.selectEditor(path, window.id)
-          close(paths - path)
+          close(window.othersToClose(path))
         },
         MenuItem(IdeateBundle.message("editor.tabs.close.all")) { close(paths) },
-        MenuItem(IdeateBundle.message("editor.tabs.close.left"), enabled = index > 0) {
-          close(paths.take(index))
+        // `CloseAllUnpinnedEditorsAction`: here only with both kinds.
+        MenuItem(IdeateBundle.message("editor.tabs.close.unpinned")) { close(unpinned) }
+          .takeIf { unpinned.size in 1..<paths.size },
+        MenuItem(IdeateBundle.message("editor.tabs.close.left"), enabled = left.isNotEmpty()) {
+          close(left)
         },
         MenuItem(
           IdeateBundle.message("editor.tabs.close.right"),
-          enabled = index < paths.size - 1,
+          enabled = right.isNotEmpty(),
         ) {
-          close(paths.drop(index + 1))
+          close(right)
         },
       )
     // Those that are off are hidden here (`SplitAction.update`, `SplitterAction.update`).
@@ -2512,6 +2518,7 @@ private fun EditorTabs(
         closeGroup,
         splitGroup,
         rename = { renaming = id }.takeIf { session.canRenameTerminal(id) },
+        pin = pin,
         returnToToolWindow = { session.moveTerminalToToolWindow(id) },
       )
     }
@@ -2541,11 +2548,7 @@ private fun EditorTabs(
       splitGroup +
       listOf(
         MenuSeparator,
-        MenuItem(
-          IdeateBundle.message("editor.tabs.pin"),
-          enabled = false,
-          iconPath = "expui/general/pin.svg",
-        ),
+        pin,
         MenuItem(
           IdeateBundle.message("action.EditSourceInNewWindow.text"),
           shortcut("⇧F4", "Shift+F4"),
@@ -2697,7 +2700,8 @@ private fun EditorTabs(
                       )
                       .hoverable(interaction)
                       .onCloseClick { others ->
-                        val paths = if (others) window.paths - editor.path else listOf(editor.path)
+                        val paths =
+                          if (others) window.othersToClose(editor.path) else listOf(editor.path)
                         session.closeEditors(paths, window.id)
                       }
                       // The tab's editor takes the focus, not the tab.
@@ -2752,8 +2756,12 @@ private fun EditorTabs(
                         softWrap = false,
                       )
                       Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
-                      if (editorTabShowsClose(selected, hovered))
-                        TabCloseButton(editor.name) { session.closeEditor(editor.path, window.id) }
+                      val isPinned = editor.path in window.pinned
+                      if (editorTabShowsClose(selected, hovered, isPinned))
+                        TabCloseButton(editor.name, isPinned) {
+                          if (isPinned) session.pinTab(window.id, editor.path, false)
+                          else session.closeEditor(editor.path, window.id)
+                        }
                       else Spacer(Modifier.size(20.dp))
                     }
                   }
@@ -2864,14 +2872,18 @@ internal fun fileIconPath(state: SessionState, path: String) =
  * Editor tab close button visibility: shown when the tab is selected or hovered, matching
  * IntelliJ's `ActionPanel.paint` which hides the close button on unselected, unhovered,
  * non-modified, unpinned tabs (platform-api …/ui/tabs/impl/ActionPanel.java:91-104). Ideate has no
- * modified/pinned state for editors.
+ * modified state for editors.
  */
-internal fun editorTabShowsClose(selected: Boolean, hovered: Boolean): Boolean = selected || hovered
+internal fun editorTabShowsClose(
+  selected: Boolean,
+  hovered: Boolean,
+  isPinned: Boolean = false,
+): Boolean = selected || hovered || isPinned
 
 /**
- * IntelliJ's tab close button: `closeSmall`, `closeSmallHovered` under the pointer. On a tool
- * window's pinned tab ([isPinned]) it is the pin, and a click takes the pin away
- * (`ContentTabLabel.CloseContentTabAction`).
+ * IntelliJ's tab close button: `closeSmall`, `closeSmallHovered` under the pointer. On a pinned tab
+ * ([isPinned]) it is the pin, and a click takes the pin away
+ * (`ContentTabLabel.CloseContentTabAction`, `CloseTab`).
  */
 @Composable
 internal fun TabCloseButton(fileName: String, isPinned: Boolean = false, onClose: () -> Unit) {
