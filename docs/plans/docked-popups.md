@@ -6,7 +6,8 @@ Status (2026-12-25): planned, not started.
 
 ## Decided by the user (2026-12-25)
 
-- Search Everywhere, Find in Files, completion, Quick Documentation and dialogs dock.
+- Search Everywhere, Find in Files, completion, Quick Documentation, values while
+  debugging and dialogs dock.
 - While docked documentation is open, the whole line it belongs to is highlighted in the editor, because
   the popup's place no longer shows it. The colour is the scheme's background of
   `IDENTIFIER_UNDER_CARET_ATTRIBUTES` (Islands Dark `#373b39`, light `#edebfc`); a blue would look like a
@@ -21,6 +22,9 @@ Status (2026-12-25): planned, not started.
 - Find in Files and Replace in Files (`FindInFilesPopup`), docked, from top to bottom: title with the count
   and the file mask, results (first match lowest), search field, scope, buttons. The preview, which shows
   only without the keyboard, goes between the title and the results.
+- Values while debugging (`InlineValuePopup`, `FullValuePopup`) highlight their line like documentation. The
+  tree keeps its order, parents above their children. The tip that shows only while the pointer rests on a
+  name (`QuickValueTips`) stays at its place, like the tooltips.
 - What was rejected is kept at the end of this file.
 
 ## Step 1: the shared part (one push, nothing changes for the user yet)
@@ -50,7 +54,8 @@ Status (2026-12-25): planned, not started.
    close match. `SearchEverywherePopup` also places its parts in the other order.
    Docked, it needs no fixed height: its search field is at the lower end and doesn't move when the number
    of results changes. Undocked it keeps its height as today.
-2. Quick Documentation, usages, problem and quick fix popups, each with its line highlighted
+2. Quick Documentation, usages, problem and quick fix popups, and the values while debugging, each with its
+   line highlighted
 3. Dialogs: Ideate's own (`DialogWindow`), then the backend's (`LuxDialogView`). Settings already
    fills a phone's window and doesn't change. The backend's lists and menus (`BackendPopupView`) don't dock,
    except the ones placed at the caret (Alt+Enter's list, `caretPopup` in `EditorView.kt`)
@@ -80,8 +85,6 @@ Status (2026-12-25): planned, not started.
 ## Open, with the recommendation
 
 - Parameter info, tooltips and the loading spinner: stay at their place.
-- Values while debugging (`InlineValuePopup`, `FullValuePopup`): dock, with the line highlighted. The tip
-  that shows only while the pointer rests on a name (`QuickValueTips`) stays, like the tooltips.
 - Panels that open from a button (`ConnectionWidget`, `ProcessesPopup`): don't dock, like the lists from
   buttons.
 - Balloons that point at a place (`BreakpointEditorBalloon`, `ChangeMarkerPopup`, `TerminalRenameBalloon`,
@@ -96,7 +99,7 @@ Status (2026-12-25): planned, not started.
 | List at the caret | completion, usages, Alt+Enter's list | yes |
 | Text for a word | Quick Documentation, problems | yes, line highlighted |
 | Dialog | questions, breakpoints, Evaluate, the backend's dialogs | yes |
-| Values | value tree, full value | open, recommended |
+| Values | value tree, full value | yes, line highlighted |
 | Panel from a button | connection, running tasks | open, recommended: no |
 | Balloon with a tip | breakpoint, changed line, renaming a terminal tab, shortcut field | open, recommended: no |
 | Small hint | parameter info, tooltips, error stripe, quick values | open, recommended: no |
