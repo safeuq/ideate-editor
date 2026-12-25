@@ -249,3 +249,42 @@ On the branch only, until the user has accepted pictures from a real phone.
   a `LazyColumn` with item keys holds on to the row at its edge. The keys are gone, so the list
   keeps its place as a `JList` does (`aCloserMatchThatComesLaterIsInView`).
 - Tests: `FindInFilesDockedTest`; at 700 dp and on a sideways phone the popup is as before.
+
+## Addendum (2026-12-25, 13:10 IST): two corrections, Quick Documentation, and where the work stands
+
+All of this is on the local branch only, except the late closer match of Search Everywhere, which is
+on main by itself (issue 904, `SearchEverywherePopupTest`).
+
+**Corrections in Find in Files and Replace in Files**
+
+- The two lines of buttons of Replace in Files had no gap. They now have 5 dp between them, as over
+  and under them. With one line, as at 700 dp, nothing changes.
+- Without the keyboard the popup's upper line cut 4 dp into the editor tabs. When its edge would be
+  inside a row of tabs, the results are that much lower, so it ends at the tabs' lower edge
+  (`uncutByDock` on the row, `uncutDockTop`; the height without the list is measured, so the
+  list's own height can't change the answer). Other docked popups don't use this yet.
+
+**Quick Documentation (step 3.2, the first kind with a highlighted line)**
+
+- It docks through `EditorView`'s `caretPopup`, only when `isCaretPopupText` is set: Alt+Enter's
+  list and Select In come through the same parameter and stay at the caret for now.
+- `CaretPopupContent` got `lines`, kept in `EditorCaretMemory.dockedPopupLines` while it is docked
+  and open. A row on one of these lines gets the background of
+  `IDENTIFIER_UNDER_CARET_ATTRIBUTES` instead of the caret row's, also over a breakpoint's colour;
+  the line where the debugger stands keeps its own.
+- The popup takes the focus, which closes the keyboard. The editor therefore follows the caret's line
+  also without the focus while a docked popup covers a part of it, so the line is in view before and
+  after the keyboard goes.
+- Tests: `EditorDockedLookupTest.theDocumentationsLineIsHighlightedAboveIt` and
+  `elsewhereTheDocumentationIsAtTheCaret` (700 dp, sideways, and upright again).
+- Seen at 412 x 915, light and dark, with and without the simulated keyboard. Not seen: a text longer
+  than the popup, a real phone, a real keyboard that closes.
+
+**Next, only after the user says so**
+
+1. Usages: full width, `reverseLayout`, turned arrow keys; the line is highlighted when a click asked
+   for it (`current.place`), not at the caret.
+2. Alt+Enter's list (`CaretBackendPopups`) and the popup for a problem or a word under the pointer.
+   `HintCloser` closes the latter on any scroll, so bringing its line into view would close it.
+3. `InlineValuePopup` and `FullValuePopup`, then the balloons, then the dialogs (steps 3.2, 3.3).
+4. Pictures from a real phone of every kind before anything goes to main.

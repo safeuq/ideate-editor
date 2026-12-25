@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,6 +18,10 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
 import androidx.compose.ui.platform.PlatformInsets
@@ -24,8 +29,12 @@ import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
@@ -35,10 +44,13 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import io.github.safeuq.ideate.client.session.DocumentationOptions
+import io.github.safeuq.ideate.client.session.DocumentationPage
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
+import io.github.safeuq.ideate.client.session.QuickDocumentation
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.boundsOfText
@@ -49,19 +61,29 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The completion popup docked at the lower edge of a small screen, and the editor above it. */
+/**
+ * Completion and Quick Documentation docked at the lower edge of a small screen, and the editor.
+ */
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class EditorDockedLookupTest {
   private var size by mutableStateOf(DpSize(412.dp, 915.dp))
   private var keyboard by mutableStateOf(0)
   private var caretRow by mutableStateOf(LAST_ROW)
   private var lookup by mutableStateOf<Lookup?>(null)
+  private var hasDocumentation by mutableStateOf(false)
+  private val outside = FocusRequester()
+  private var isText by mutableStateOf(true)
   private val keys = mutableListOf<String>()
   private val rows = LazyListState(LAST_ROW)
   private val scheme =
     EditorScheme(
       "Test",
-      listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+      listOf(
+        mapOf(
+          "TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22),
+          "IDENTIFIER_UNDER_CARET_ATTRIBUTES" to TextStyle(background = HIGHLIGHTED),
+        ),
+      ),
       listOf(emptyMap()),
       emptyMap(),
     )
@@ -84,6 +106,20 @@ class EditorDockedLookupTest {
   private fun lookup(items: List<LookupItem>, selected: Int = 0) =
     Lookup("/Main.java", items, selected, "", true, null)
 
+  private val documentation: @Composable () -> Unit = {
+    CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
+      QuickDocumentationPopup(
+        QuickDocumentation("/Main.java").opened(DocumentationPage("<p>about it</p>", "alpha")),
+        null,
+        {},
+        {},
+        DocumentationOptions(),
+        {},
+        {},
+      )
+    }
+  }
+
   /** 100 lines in a phone's window, 70 dp under its top; the caret is on [caretRow]. */
   private fun editor(check: ComposeUiTest.() -> Unit) =
     showUi(
@@ -101,7 +137,7 @@ class EditorDockedLookupTest {
           ResizableWindow(size) {
             val focus = remember { FocusRequester() }
             Column(Modifier.fillMaxSize().padding(bottom = keyboard.dp)) {
-              Spacer(Modifier.height(EDITOR_TOP))
+              Spacer(Modifier.height(EDITOR_TOP).focusRequester(outside).focusTarget())
               val caret = text.indexOf("line$caretRow")
               EditorView(
                 EditorFile(
@@ -116,6 +152,8 @@ class EditorDockedLookupTest {
                 actions,
                 Modifier.testTag("editor").weight(1f).focusRequester(focus),
                 lookup = lookup,
+                caretPopup = documentation.takeIf { hasDocumentation },
+                isCaretPopupText = isText,
                 sharedListState = rows,
               )
             }
@@ -271,6 +309,69 @@ class EditorDockedLookupTest {
     }
   }
 
+  /** The lines with the highlighted background, seen at the right, where there is no text. */
+  private fun ComposeUiTest.highlighted(): List<Int> {
+    waitForIdle()
+    val pixels = onAllNodes(isRoot()).onFirst().captureToImage().toPixelMap()
+    return rows.layoutInfo.visibleItemsInfo
+      .filter { row ->
+        val y = EDITOR_TOP.value.toInt() + row.offset + row.size / 2
+        y in 0 until pixels.height && pixels[300, y] == Color(HIGHLIGHTED)
+      }
+      .map { it.index }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Quick Documentation takes the focus, which closes the keyboard: its line is above it before and
+   * after that, highlighted until it closes.
+   */
+  @Test
+  fun theDocumentationsLineIsHighlightedAboveIt() = editor {
+    keyboard = 336
+    caretLine()
+    assertEquals(emptyList(), highlighted())
+    runOnIdle { outside.requestFocus() }
+    hasDocumentation = true
+    assertCaretIsAbove("about it")
+    assertEquals(listOf(LAST_ROW), highlighted())
+    keyboard = 0
+    assertCaretIsAbove("about it")
+    assertEquals(listOf(LAST_ROW), highlighted())
+    val popup = onNode(isPopup()).captureToImage().toPixelMap()
+    val left = boundsOfText("about it").top.value.toInt()
+    assertEquals(listOf(1f, 1f), listOf(popup[0, left].alpha, popup[411, left].alpha))
+    hasDocumentation = false
+    assertEquals(emptyList(), highlighted())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * From 600 dp on, sideways, and for a list at the caret: as before, at the caret, without a
+   * highlighted line. Turned upright again it docks.
+   */
+  @Test
+  fun elsewhereTheDocumentationIsAtTheCaret() = editor {
+    caretRow = 2
+    for (wide in listOf(DpSize(700.dp, 915.dp), DpSize(915.dp, 412.dp))) {
+      size = wide
+      hasDocumentation = false
+      val before = caretLine()
+      hasDocumentation = true
+      assertEquals(emptyList(), highlighted())
+      assertEquals(before, caretLine())
+      assertTrue(boundsOfText("about it").top - before.second in 0.dp..40.dp)
+    }
+    size = DpSize(412.dp, 915.dp)
+    assertEquals(listOf(2), highlighted())
+    assertTrue(boundsOfText("about it").top > 700.dp)
+    isText = false
+    assertEquals(emptyList(), highlighted())
+    assertTrue(boundsOfText("about it").top < 200.dp)
+  }
+
   private fun ComposeUiTest.press(key: Key) {
     onNodeWithTag("editor").performKeyInput { pressKey(key) }
     waitForIdle()
@@ -278,6 +379,7 @@ class EditorDockedLookupTest {
 
   private companion object {
     const val LAST_ROW = 99
+    const val HIGHLIGHTED = 0xFF373B39
     val EDITOR_TOP = 70.dp
   }
 }

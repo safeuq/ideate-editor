@@ -274,6 +274,9 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
 
   /** The upper edge, in px of the window, of the docked popup that belongs to the caret. */
   var dockedPopupTop by mutableStateOf<Int?>(null)
+
+  /** The lines a docked popup is about, highlighted because its place no longer shows them. */
+  var dockedPopupLines by mutableStateOf<IntRange?>(null)
 }
 
 /** The editor's focus, and what takes it or waits for it; kept when another file shows. */

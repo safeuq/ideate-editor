@@ -97,6 +97,7 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.QuickDocumentation
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.Slider
 import io.github.safeuq.ideate.client.ui.component.keep
@@ -236,7 +237,9 @@ private fun PopupPage(
       blocks,
       look,
       options.fontSize,
-      Modifier.heightIn(max = DocumentationLook.maximumHeight).width(width).verticalScroll(scroll),
+      Modifier.heightIn(max = DocumentationLook.maximumHeight)
+        .then(if (LocalDock.current != null) Modifier.fillMaxWidth() else Modifier.width(width))
+        .verticalScroll(scroll),
     )
     MoreButton(
       documentation,

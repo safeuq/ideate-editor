@@ -188,6 +188,10 @@ internal fun ColumnScope.TextEditorPane(
                     )
                   }
                 },
+        isCaretPopupText =
+          selectIn.list == null &&
+            state.quickDocumentation != null &&
+            state.backendPopups.none { it.atCaret },
         onCaretPopupDismiss = {
           // Not `state`: the editor would run again at every change.
           val popup = session.state.value.backendPopups.lastOrNull { it.atCaret }

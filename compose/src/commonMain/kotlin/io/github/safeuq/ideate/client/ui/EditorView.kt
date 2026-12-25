@@ -631,6 +631,8 @@ fun EditorView(
   places: EditorPlaces? = null,
   /** A popup that goes under the caret line (the backend's Alt+Enter list), and its dismissal. */
   caretPopup: (@Composable () -> Unit)? = null,
+  /** [caretPopup] is a text about the caret's line: it docks, and the line is highlighted. */
+  isCaretPopupText: Boolean = false,
   onCaretPopupDismiss: () -> Unit = {},
   /** The page of the symbol under the mouse, for the hover popup; `isJoint`: below problems. */
   hoverDocumentation: (@Composable (isJoint: Boolean) -> Unit)? = null,
@@ -1539,14 +1541,15 @@ fun EditorView(
   LaunchedEffect(followedRow, caret, isBeforeWrap, viewportHeight, focus.focused) {
     val caretNow = FollowedCaret(followedRow, caret, isBeforeWrap)
     if (place.caretFollowed == null) place.caretFollowed = caretNow
-    if (readOnly || !focus.focused || viewportHeight == 0) return@LaunchedEffect
+    // A docked popup may have taken the focus.
+    if (((readOnly || !focus.focused) && covered == 0) || viewportHeight == 0) return@LaunchedEffect
     if (caret == memory.caretLeftOutOfView) return@LaunchedEffect
     memory.caretLeftOutOfView = -1
     // The rows of a new width are laid out first, and the view is put back to its place first: this
     // effect can start before the SideEffect above. The list also can't scroll into the room for a
     // docked popup before that is laid out.
     if (isWrapped || place.rows?.visual !== visual || covered > 0) withFrameNanos {}
-    val heightBefore = memory.heightFollowed
+    val heightBefore = memory.heightFollowed.takeIf { it > 0 } ?: viewport.height
     memory.heightFollowed = viewportHeight
     val isMoved = place.caretFollowed != caretNow
     place.caretFollowed = caretNow
@@ -3539,21 +3542,36 @@ fun EditorView(
                     if (item.index >= visual.rowCount) continue
                     val visualRow = visual.row(item.index)
                     val breakpoint = breakpointsByLine[visualRow.firstLine]
+                    val isExecuted =
+                      executionPoint != null &&
+                        executionPoint.line in visualRow.firstLine..visualRow.lastLine
+                    val popupLineColor =
+                      memory.dockedPopupLines
+                        ?.takeIf {
+                          it.first <= visualRow.lastLine && it.last >= visualRow.firstLine
+                        }
+                        ?.let {
+                          scheme
+                            .style(listOf(listOf("IDENTIFIER_UNDER_CARET_ATTRIBUTES")))
+                            .background
+                        }
                     drawRowBackgrounds(
                       // The line is at the bottom of its item, under a logpoint's gap.
                       top = item.offset + item.size - metrics.lineHeight,
                       height = metrics.lineHeight,
                       highlights = rowHighlights(item.index),
                       caretRowColor =
-                        if (hasCaretBand(item.index)) scheme.color("CARET_ROW_COLOR") else null,
+                        popupLineColor
+                          ?: if (hasCaretBand(item.index)) scheme.color("CARET_ROW_COLOR")
+                          else null,
                       // None for a disabled breakpoint or one that does not suspend.
                       breakpointColor =
-                        executionStyle?.background?.takeIf {
-                          executionPoint != null &&
-                            executionPoint.line in visualRow.firstLine..visualRow.lastLine
-                        }
+                        executionStyle?.background?.takeIf { isExecuted }
                           ?: breakpointBackground.takeIf {
-                            showGutter && breakpoint != null && Breakpoints.paintsLine(breakpoint)
+                            popupLineColor == null &&
+                              showGutter &&
+                              breakpoint != null &&
+                              Breakpoints.paintsLine(breakpoint)
                           },
                       gutterWidth = metrics.gutterWidth,
                       left = if (isMirrored) metrics.gutterWidth else 0f,
@@ -4858,8 +4876,14 @@ fun EditorView(
               PopupPlacement(IntOffset(viewport.width / 3, viewport.height / 2), 0)
             else PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
             onDismissRequest = onCaretPopupDismiss,
+            docks = isCaretPopupText,
           ) {
-            content()
+            CaretPopupContent(
+              memory,
+              press.editorOrigin.y.roundToInt() + mapper.lineHeight,
+              if (isCaretPopupText) caretLine..caretLine else null,
+              content,
+            )
           }
         }
         // IntentionHintComponent.getPositionMultiLine: at the text area's left, 6 dp in (the
@@ -4953,12 +4977,13 @@ fun EditorView(
 /**
  * The [content] of a popup that belongs to the caret. Docked, it tells the editor through [memory]
  * where it starts, so that the caret's line is scrolled above it, and it ends below [highest] px of
- * the window, which leaves the editor one line to show.
+ * the window, which leaves the editor one line to show. [lines] are highlighted meanwhile.
  */
 @Composable
 private fun CaretPopupContent(
   memory: EditorCaretMemory,
   highest: Int,
+  lines: IntRange? = null,
   content: @Composable () -> Unit,
 ) {
   val dock = LocalDock.current
@@ -4967,6 +4992,11 @@ private fun CaretPopupContent(
     DisposableEffect(memory, dock, height) {
       memory.dockedPopupTop = dock.bottom - height
       onDispose { memory.dockedPopupTop = null }
+    }
+  if (dock != null && lines != null)
+    DisposableEffect(memory, lines) {
+      memory.dockedPopupLines = lines
+      onDispose { memory.dockedPopupLines = null }
     }
   Box(
     if (dock == null) Modifier
