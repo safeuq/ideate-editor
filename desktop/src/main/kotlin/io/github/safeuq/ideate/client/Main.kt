@@ -4,10 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.window.FrameWindowScope
@@ -26,6 +26,7 @@ import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
+import io.github.safeuq.ideate.client.desktop.AfterShown
 import io.github.safeuq.ideate.client.desktop.ApplicationDeactivation
 import io.github.safeuq.ideate.client.desktop.ComponentGallery
 import io.github.safeuq.ideate.client.desktop.DesktopOpenSshFiles
@@ -41,6 +42,7 @@ import io.github.safeuq.ideate.client.desktop.PlacedWindow
 import io.github.safeuq.ideate.client.desktop.ShownProject
 import io.github.safeuq.ideate.client.desktop.Snapshots
 import io.github.safeuq.ideate.client.desktop.defaultConnectionsBounds
+import io.github.safeuq.ideate.client.desktop.placeAround
 import io.github.safeuq.ideate.client.desktop.rememberEditorPlace
 import io.github.safeuq.ideate.client.desktop.screens
 import io.github.safeuq.ideate.client.session.ActionHistory
@@ -59,6 +61,7 @@ import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
+import io.github.safeuq.ideate.client.ui.EditorDockHost
 import io.github.safeuq.ideate.client.ui.LocalAppHasFocus
 import io.github.safeuq.ideate.client.ui.LocalBringToFront
 import io.github.safeuq.ideate.client.ui.LocalEditorDock
@@ -85,7 +88,6 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import org.jetbrains.skia.Image
 
@@ -315,18 +317,7 @@ fun main(arguments: Array<String>) {
           LocalWindowBounds provides windowBounds,
           LocalAppHasFocus provides { deactivation.isActive },
           LocalEditorDock provides
-            { title, savedPlace, onPlaced, onClose, content ->
-              EditorDockWindow(
-                window,
-                title,
-                savedPlace,
-                onPlaced,
-                clientLib,
-                fonts,
-                onClose,
-                content,
-              )
-            },
+            remember(window, clientLib, fonts) { EditorDockWindows(window, clientLib, fonts) },
         ) {
           EditorApp(
             controller,
@@ -370,37 +361,34 @@ private fun IdeateWindow(
   }
 }
 
-/**
- * `DockWindow`: at [savedPlace], or 1200 × 800 a little right of and below [main], where JetBrains
- * Client puts a new one.
- */
-@Composable
-private fun EditorDockWindow(
-  main: java.awt.Window,
-  title: String,
-  savedPlace: WindowBounds?,
-  onPlaced: (() -> DockPlace) -> Unit,
-  clientLib: File,
-  fonts: ClientFonts,
-  onClose: () -> Unit,
-  content: @Composable () -> Unit,
-) {
-  // After a restart it can be asked for before [main] is on screen, which would then cover it.
-  val isMainShown by
-    produceState(main.isShowing) {
-      while (!main.isShowing) delay(20)
-      value = true
+/** `DockWindow`s, opened from [main]. */
+private class EditorDockWindows(
+  private val main: java.awt.Window,
+  private val clientLib: File,
+  private val fonts: ClientFonts,
+) : EditorDockHost {
+  /** Without a [place] 1200 × 800 a little right of and below [main], as JetBrains Client. */
+  @Composable
+  override fun Window(
+    title: String,
+    place: WindowBounds?,
+    onPlaced: (() -> DockPlace) -> Unit,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+  ) =
+    AfterShown(main::isShowing) {
+      val placed = remember {
+        PlacedWindow(place, ::screens, { Rectangle(main.x + 100, main.y + 100, 1200, 800) }).also {
+          onPlaced(it::dockPlace)
+        }
+      }
+      IdeateWindow(placed.state, clientLib, fonts, onClose, title, isTitleMerged = false) {
+        KeepsItsPlace(window, placed) { placed.current() }
+        content()
+      }
     }
-  if (!isMainShown) return
-  val place = remember {
-    PlacedWindow(savedPlace, ::screens, { Rectangle(main.x + 100, main.y + 100, 1200, 800) }).also {
-      onPlaced(it::dockPlace)
-    }
-  }
-  IdeateWindow(place.state, clientLib, fonts, onClose, title, isTitleMerged = false) {
-    KeepsItsPlace(window, place) { place.current() }
-    content()
-  }
+
+  override fun placeAround(pointer: Offset, size: Size) = placeAround(pointer, size, screens())
 }
 
 /**

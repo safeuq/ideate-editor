@@ -46,6 +46,9 @@ internal class SharedByFrames(session: ClientSession) {
   /** One per editor window, each with its own scroll places and focus. */
   val editorWindows = EditorWindowStates()
 
+  /** The tab drag of each window on screen, by its dock; null is the main window. */
+  val tabDrags = mutableMapOf<Int?, EditorTabDrag>()
+
   /** Which window draws a dialog or popup. */
   val popups = PopupOwners()
 

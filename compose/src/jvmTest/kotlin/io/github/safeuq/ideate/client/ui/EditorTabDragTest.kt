@@ -32,7 +32,7 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class EditorTabDragTest {
   private val states = EditorWindowStates()
-  private val drag = EditorTabDrag(states)
+  private var drag = EditorTabDrag(states)
   private val drops = mutableListOf<Triple<EditorTab, TabDrop?, Boolean>>()
   private val right: Int
 
@@ -166,6 +166,71 @@ class EditorTabDragTest {
     drag.shown = listOf(0)
     drag.move(at(750, 200))
     assertEquals(null, drag.drop)
+  }
+
+  /** A window of the system at 2000, 100 on the screen; [drag]'s is at 0, 0. */
+  private fun otherWindow(): Pair<EditorTabDrag, Int> {
+    val docked = drag.splitters.openInDock("Docked")
+    val part = docked.currentId
+    val all = mutableListOf<EditorTabDrag>()
+    val other = EditorTabDrag(states, { all })
+    val main = EditorTabDrag(states, { all })
+    all += listOf(main, other)
+    for (each in all) {
+      each.splitters = docked
+      each.onDrop = { tab, target, copy -> drops += Triple(tab, target, copy) }
+    }
+    main.shown = docked.root.parts()
+    other.shown = listOf(part)
+    other.toScreen = { it + at(2000, 100) }
+    other.fromScreen = { it - at(2000, 100) }
+    drag = main
+    place(part, 0f)
+    return other to part
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * Over another window of the system that one shows the place, by its own coordinates, and the
+   * first one its places again when the pointer comes back.
+   */
+  @Test
+  fun anotherWindowShowsThePlaceWhileThePointerIsOverIt() {
+    val (other, part) = otherWindow()
+    start("One")
+    drag.move(at(2010, 300))
+    assertEquals(null, drag.drop)
+    assertEquals(TabDrop(part, side = DropSide.LEFT), other.drop)
+    assertEquals(listOf(Rect(0f, 30f, 250f, 400f)), other.areas())
+    assertEquals(true, other.isGuest)
+    drag.move(at(2020, 120))
+    assertEquals(listOf(null, "Docked"), other.rowOf(part))
+    drag.move(at(750, 200))
+    assertEquals(null, other.dragged)
+    assertEquals(TabDrop(right), drag.drop)
+    drag.move(at(2020, 120))
+    drag.finish(PointerKeyboardModifiers())
+    assertEquals(listOf(Triple(EditorTab(0, "One"), TabDrop(part, 0), false)), drops.toList<Any>())
+    assertEquals(listOf(null, null), listOf(drag.dragged, other.dragged))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * Escape in the window under the pointer, or in the one the tab came from, puts it back.
+   */
+  @Test
+  fun escapeInEitherWindowPutsTheTabBack() {
+    val (other, _) = otherWindow()
+    for (window in listOf(other, drag)) {
+      start("One")
+      drag.move(at(2250, 300))
+      window.cancel()
+      assertEquals(listOf(null, null), listOf(drag.dragged, other.dragged))
+      drag.finish(PointerKeyboardModifiers())
+    }
+    assertEquals(emptyList(), drops)
   }
 
   @Test

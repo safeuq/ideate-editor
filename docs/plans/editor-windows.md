@@ -106,7 +106,44 @@ last used editor window the current one (`currentIn`). From that follow:
 On Android `OpenEditors.opensWindows` is false, and so is `ClientSession.canOpenInNewWindow`: the
 action is off, and a file the backend wants in a new window opens as a tab.
 
+### Dragging between the windows
+
+`EditorTabDrag` is the one of issue 764 (`docs/plans/editor-splits.md`), one for each window. All of
+them stand in `SharedByFrames.tabDrags`, the main window's under null.
+
+**Finding the window under the mouse.** While a button is held, only the window of the press gets
+the mouse, also outside its edges, so that window's drag asks the others. Each one keeps
+`toScreen` and `fromScreen` from its root's `localToScreen`, in points of the screen without the
+IDE's zoom. Example: the main window's content starts at (164, 75) on the screen and a dock's at
+(0, 141). The pointer at (-100, 200) in the main window is at (64, 275) on the screen and at
+(64, 134) in the dock. The order is `DockManagerImpl.findContainerFor`'s: the window the drag began
+in, then the main one, then the docks. What lies in front isn't asked, there either, so where two
+windows overlap the first in this order takes the tab.
+
+- The window found (`over`) shows the place and does the drop. The drag in the window of the press
+  goes on holding the picture and the Escape key; Escape in either window puts the tab back.
+- The picture is a popup window on desktop, so it is seen outside Ideate's windows too.
+- No window with editors there: `ClientSession.dropTabOutside` opens one, as large as the editors the
+  tab left, its middle at the pointer, moved onto the screen (`createNewDockContainerFor`,
+  `placeAround`). That goes for a drop over a tool window too, as in JetBrains Client.
+- The last tab dragged out of a dock closes it. A file keeps its unconfirmed letters, a terminal its
+  process and scroll place. With the copy key a file stays in its old window as well; a terminal or
+  a diff moves (D97).
+- Android has no windows of this kind: a tab let go outside every part goes back.
+
+A window's title is the file's place, `~/demo/A.java`, or the name on the tab of a terminal or a diff
+(`PlatformFrameTitleBuilder.doGetFileTitle`).
+
+Checked live on 2026-12-25 with a scratch backend on macOS: out over the Project view, into a dock and
+back, the last tab, and a terminal with a running command. After a clean end and a restart of app and
+backend the terminal's window was back at its place with a new shell. Not checked live: Escape (tested), two
+screens, another zoom of the IDE while dragging.
+
 Known limit: with several projects in tabs, the docks of a project show only while its tab does.
+
+A pinned tab stays pinned in the new window: `DockableEditorTabbedContainer.add` takes
+`dockableEditor.isPinned` when there is no tab row under the drop. Over a row of tabs the neighbours
+decide, as in `EditorsSplitters.drop`.
 
 ## Steps
 
@@ -121,5 +158,5 @@ Known limit: with several projects in tabs, the docks of a project show only whi
 5. Android: an activity per dock, when the app is in a window. On a phone or in full screen the
    action is off, and saved windows stay in the file without being opened.
 6. Diff and terminal tabs move instead of staying.
-7. Dragging a tab from one window to another, and out of every window into a new one. Until then a
-   tab can be dragged only within its window, and let go outside it goes back.
+7. Done. Dragging a tab from one window to another, and out of every window into a new one. Terminals
+   and diffs move this way too, so step 6 is only about ⇧F4 and the menus.

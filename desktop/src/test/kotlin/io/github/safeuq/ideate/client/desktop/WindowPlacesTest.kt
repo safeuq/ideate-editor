@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.desktop
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
@@ -274,5 +276,26 @@ class WindowPlacesTest {
     assertTrue(place.window.arrived)
     now = 2001
     editor("/work/alpha").also { now += 2001 }.awaitPlace("alpha")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A tab let go outside gets its window around the pointer, on the pointer's screen, and all of it
+   * in view.
+   */
+  @Test
+  fun aTabLetGoOutsideGetsItsWindowAroundThePointer() {
+    fun around(x: Int, y: Int, width: Int = 1000, height: Int = 600) =
+      placeAround(
+          Offset(x.toFloat(), y.toFloat()),
+          Size(width.toFloat(), height.toFloat()),
+          screens,
+        )
+        .bounds
+    assertEquals(WindowBounds(300, 200, 1000, 660), around(800, 500))
+    assertEquals(WindowBounds(728, 457, 1000, 660), around(1700, 1100))
+    assertEquals(WindowBounds(1728, 25, 1000, 660), around(1800, 30))
+    assertEquals(WindowBounds(0, 33, 1728, 1084), around(800, 500, 3000, 2000))
   }
 }

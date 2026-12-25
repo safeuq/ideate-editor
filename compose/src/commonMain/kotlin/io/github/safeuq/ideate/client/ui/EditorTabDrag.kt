@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
@@ -34,18 +36,26 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorsSplitters
 import io.github.safeuq.ideate.client.session.TabDrop
+import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -64,18 +74,26 @@ internal class DraggedTab(
  * session with `DockableEditorTabbedContainer` (out of it). In its row the tab follows the pointer
  * and the others make room. A little up or down it leaves the row for good: a picture follows the
  * pointer, and [drop] is the place it would land. Everything that ends the drag without a release
- * puts the tab back. All positions are px from the root. shortcut: a row doesn't scroll by itself
- * while a tab is dragged along it, so only the tabs in view can change places; add it when long
- * rows are sorted by hand.
+ * puts the tab back. All positions are px from the root.
+ *
+ * Each window of the system has its own, and the gesture stays with the one it began in. Where that
+ * one has no place for the tab, it asks [all] the others, the main window first
+ * (`DockManagerImpl.findContainerFor`), with the pointer in the screen's points. The one that has a
+ * place shows it as the tab's guest until the pointer leaves. shortcut: a row doesn't scroll by
+ * itself while a tab is dragged along it, so only the tabs in view can change places; add it when
+ * long rows are sorted by hand.
  */
-internal class EditorTabDrag(private val windows: EditorWindowStates) {
+internal class EditorTabDrag(
+  private val windows: EditorWindowStates,
+  private val all: () -> Collection<EditorTabDrag> = { emptyList() },
+) {
   var dragged by mutableStateOf<DraggedTab?>(null)
     private set
 
   var pointer by mutableStateOf(Offset.Zero)
     private set
 
-  /** Where the tab would land; null: outside the editor windows. */
+  /** Where the tab would land in this window; null: outside its editor windows. */
   var drop by mutableStateOf<TabDrop?>(null)
     private set
 
@@ -86,13 +104,25 @@ internal class EditorTabDrag(private val windows: EditorWindowStates) {
   /** A finger holds a tab, from its long press on: the page under it doesn't slide. */
   var isHeld = false
 
-  /** Let go over [drop], or outside every window (null). With `copy` the tab stays too. */
+  /** From the root to the screen's points, and back. */
+  var toScreen: (Offset) -> Offset = { it }
+  var fromScreen: (Offset) -> Offset = { it }
+
+  /** The other window's drag that has a place for this one's tab. */
+  private var over: EditorTabDrag? = null
+
+  /** The other window's drag whose tab this one has a place for. */
+  private var host: EditorTabDrag? = null
+  val isGuest
+    get() = host != null
+
+  /** Let go over a [drop], or outside every window (null). With `copy` the tab stays too. */
   var onDrop: (EditorTab, TabDrop?, copy: Boolean) -> Unit = { _, _, _ -> }
   var splitters = EditorsSplitters()
   /** The editor windows on screen: a phone with the keyboard open shows only one. */
   var shown: List<Int> = emptyList()
 
-  private var density = Density(1f)
+  var density = Density(1f)
   /** The pointer at the start, and its place in the tab. */
   private var pressed = Offset.Zero
   private var grab = Offset.Zero
@@ -135,12 +165,33 @@ internal class EditorTabDrag(private val windows: EditorWindowStates) {
     pointer = position
     if (!isOut) isOut = leavesRow(tab)
     drop = if (isOut) dropAt(position) else TabDrop(tab.window, index = placeInRow(tab))
+    val others = if (isOut && drop == null) all().filter { it !== this } else emptyList()
+    val next = others.firstOrNull { it.dropAt(it.fromScreen(toScreen(position))) != null }
+    if (over !== next) over?.leave()
+    over = next
+    next?.show(this)
+  }
+
+  private fun show(from: EditorTabDrag) {
+    host = from
+    pointer = fromScreen(from.toScreen(from.pointer))
+    width = from.width
+    drop = dropAt(pointer)
+    isOut = true
+    dragged = from.dragged
+  }
+
+  private fun leave() {
+    host = null
+    dragged = null
+    drop = null
+    isOut = false
   }
 
   /** Lets go; with the copy key the tab stays where it was as well. */
   fun finish(modifiers: PointerKeyboardModifiers) {
     val tab = dragged?.tab ?: return
-    val target = drop
+    val target = over?.drop ?: drop
     // UIUtil.isControlKeyDown: ⌘ on a Mac.
     val copy = isOut && if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed
     cancel()
@@ -149,9 +200,12 @@ internal class EditorTabDrag(private val windows: EditorWindowStates) {
 
   /** Escape, a second finger, or the tab is gone: nothing changes. */
   fun cancel() {
-    dragged = null
-    drop = null
-    isOut = false
+    host?.let {
+      return it.cancel()
+    }
+    over?.leave()
+    over = null
+    leave()
   }
 
   // SingleRowLayoutStrategy.Horizontal.isDragOut: a tab cut off at the row's end is out at once.
@@ -233,7 +287,7 @@ internal class EditorTabDrag(private val windows: EditorWindowStates) {
       windows
         .of(tab.window)
         .bounds
-        .takeIf { others(tab.window).isEmpty() }
+        .takeIf { tab.window in shown && others(tab.window).isEmpty() }
         ?.let { it.copy(bottom = it.top + rowHeight) }
     val target = drop?.takeIf { it.index == null }
     val area = target?.let {
@@ -357,16 +411,47 @@ internal fun TabDropGap(drag: EditorTabDrag) {
   Spacer(shape.width(width))
 }
 
-/** The drag of one window of the system: the positions count from its own root. */
-// shortcut: a tab can't be dragged into another window of the system or out into a new one; the
-// drag needs places on the screen for that (docs/plans/editor-windows.md).
+/** The drag of the window [dock] (null: the main one). */
 @Composable
-internal fun rememberTabDrag(windows: EditorWindowStates, session: ClientSession): EditorTabDrag {
-  val drag = remember(windows) { EditorTabDrag(windows) }
+internal fun rememberTabDrag(
+  shared: SharedByFrames,
+  dock: Int?,
+  session: ClientSession,
+): EditorTabDrag {
+  val windows = shared.editorWindows
+  val drag = remember(shared) { EditorTabDrag(windows, shared.tabDrags::values) }
+  val docks = LocalEditorDock.current
+  drag.density = LocalDensity.current
   drag.onDrop = { tab, target, copy ->
     if (target != null) session.dropTab(tab.window, tab.path, target, copy)
+    else if (docks != null) {
+      val part = windows.of(tab.window).bounds
+      val topLeft = drag.toScreen(part.topLeft)
+      val size = (drag.toScreen(part.bottomRight) - topLeft).let { Size(it.x, it.y) }
+      val place = docks.placeAround(drag.toScreen(drag.pointer), size)
+      session.dropTabOutside(tab.window, tab.path, place, copy)
+    }
+  }
+  DisposableEffect(drag) {
+    shared.tabDrags[dock] = drag
+    onDispose {
+      drag.cancel()
+      shared.tabDrags.remove(dock)
+    }
   }
   return drag
+}
+
+/** On the root of [drag]'s window: tells it where that is on the screen. */
+@Composable
+internal fun Modifier.placesTabDrag(drag: EditorTabDrag): Modifier {
+  // A point of the screen isn't zoomed.
+  val scale = LocalDensity.current.density / IdeScale.factor
+  return onGloballyPositioned { coordinates ->
+    val root = coordinates.findRootCoordinates()
+    drag.toScreen = { root.localToScreen(it) / scale }
+    drag.fromScreen = { root.screenToLocal(it * scale) }
+  }
 }
 
 /** Over the editor windows while a tab is dragged: the area it would take, and its picture. */
@@ -394,6 +479,14 @@ internal fun EditorTabDragOverlay(drag: EditorTabDrag) {
           .background(Islands.color(AREA_BACKGROUND)),
       )
     }
+    if (drag.isGuest) return@Box
+    if (LocalEditorDock.current != null) {
+      // DragImageDialog: a window of its own, seen over the other windows and outside them.
+      AppPopup(CentredOn(drag.pointer - origin), focusable = false) {
+        TabPicture(dragged, Modifier)
+      }
+      return@Box
+    }
     TabPicture(
       dragged,
       Modifier.layout { measurable, constraints ->
@@ -414,6 +507,16 @@ internal fun EditorTabDragOverlay(drag: EditorTabDrag) {
       },
     )
   }
+}
+
+/** A popup's middle at [point] of its parent, wherever on the screen that is. */
+private class CentredOn(private val point: Offset) : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ) = anchorBounds.topLeft + point.round() - popupContentSize.center
 }
 
 /** `JBTabsImpl.startDropOver`: the tab's icon and name, without its ×. */

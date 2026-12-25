@@ -253,8 +253,15 @@ data class EditorsSplitters(
   }
 
   /** `openFileInNewWindow`: a dock with only [path], which stays where it is open too. */
-  fun openInDock(path: String): EditorsSplitters =
-    copy(docked = docked + (nextId to SplitTree.Part(nextId))).withNewWindow(path)
+  fun openInDock(path: String, isPinned: Boolean = false): EditorsSplitters =
+    copy(docked = docked + (nextId to SplitTree.Part(nextId))).withNewWindow(path, isPinned)
+
+  /**
+   * `DockManagerImpl.createNewDockContainerFor`: the dragged tab of [path] leaves window [from] for
+   * a dock of its own; with [copy] it stays there too. A pinned tab stays pinned.
+   */
+  fun dropInDock(from: Int, path: String, copy: Boolean): EditorsSplitters =
+    (if (copy) this else closeTab(from, path)).openInDock(path, path in window(from).pinned)
 
   private fun withNewWindow(path: String, isPinned: Boolean = false) =
     copy(

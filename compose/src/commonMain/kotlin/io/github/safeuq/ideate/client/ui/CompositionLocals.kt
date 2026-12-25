@@ -3,6 +3,8 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -88,24 +90,30 @@ val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
  */
 val LocalAppHasFocus = staticCompositionLocalOf<(() -> Boolean)?> { null }
 
-/**
- * A window of the system with only editors, given its title, the place it had (null: the default
- * one), what learns how to ask where it is, what its X does and its content. Null on Android: no
- * file opens in a window of its own (deviation D96).
- */
-val LocalEditorDock =
-  staticCompositionLocalOf<
-    (@Composable
-    (
-      title: String,
-      place: WindowBounds?,
-      onPlaced: (() -> DockPlace) -> Unit,
-      onClose: () -> Unit,
-      content: @Composable () -> Unit,
-    ) -> Unit)?,
-  > {
-    null
-  }
+/** Null on Android: no file opens in a window of its own (deviation D96). */
+val LocalEditorDock = staticCompositionLocalOf<EditorDockHost?> { null }
+
+/** Windows of the system with only editors. */
+interface EditorDockHost {
+  /**
+   * One window, at the [place] it had (null: the default one). [onPlaced] learns how to ask where
+   * it is, [onClose] is its X.
+   */
+  @Composable
+  fun Window(
+    title: String,
+    place: WindowBounds?,
+    onPlaced: (() -> DockPlace) -> Unit,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+  )
+
+  /**
+   * Where a tab let go at [pointer] gets its window: around it, for editors of [size], all on one
+   * screen. In the screen's points.
+   */
+  fun placeAround(pointer: Offset, size: Size): DockPlace
+}
 
 /** Puts the window this is in before another one of Ideate's that has the focus. */
 val LocalBringToFront = staticCompositionLocalOf<() -> Unit> { {} }

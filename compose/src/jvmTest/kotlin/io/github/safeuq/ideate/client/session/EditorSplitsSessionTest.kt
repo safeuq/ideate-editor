@@ -891,6 +891,84 @@ class EditorSplitsSessionTest {
     assertEquals("xy$text", checkNotNull(unconfirmed).single().result)
   }
 
+  private val somewhere = DockPlace(WindowBounds(10, 20, 700, 500), null)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The main window's only tab is dragged out while its letters aren't confirmed yet, and then back
+   * in: nothing typed is lost, and the empty window closes.
+   */
+  @Test
+  fun aTabDraggedOutAndBackKeepsUnconfirmedLetters() {
+    openFile()
+    val main = session.state.value.splitters.currentId
+    session.type('x')
+    session.type('y')
+    session.dropTabOutside(main, path, somewhere, copy = false)
+    fakeBackend.settle()
+    val out = session.state.value.splitters
+    assertEquals(listOf(emptyList(), listOf(path)), out.orderedWindows.map { it.paths })
+    assertEquals(somewhere, session.dockPlaces[out.docked.keys.single()]?.invoke())
+    assertEquals("xy$text", textIn(out.currentId))
+
+    session.dropTab(out.currentId, path, TabDrop(main), copy = false)
+    fakeBackend.settle()
+    val back = session.state.value.splitters
+    assertEquals(emptyMap(), back.docked)
+    assertEquals(listOf(path), back.window(main).paths)
+    var unconfirmed: List<UnconfirmedFile>? = null
+    fakeBackend.connection.askUnconfirmedEdits { unconfirmed = it }
+    fakeBackend.settle()
+    assertEquals("xy$text", checkNotNull(unconfirmed).single().result)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A pinned tab stays pinned in the window it is dragged out into, and back in the first one.
+   */
+  @Test
+  fun aPinnedTabDraggedOutStaysPinned() {
+    openFile()
+    val main = session.state.value.splitters.currentId
+    session.pinTab(main, path, true)
+    session.dropTabOutside(main, path, somewhere, copy = false)
+    fakeBackend.settle()
+    val out = session.state.value.splitters
+    assertEquals(listOf(emptySet(), setOf(path)), out.orderedWindows.map { it.pinned })
+
+    session.dropTab(out.currentId, path, TabDrop(main), copy = false)
+    fakeBackend.settle()
+    assertEquals(setOf(path), session.state.value.splitters.window(main).pinned)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * With the copy key a file stays in the window it is dragged out of; a terminal moves all the
+   * same (deviation D97) and goes on running.
+   */
+  @Test
+  fun theCopyKeyLeavesAFileButNoTerminal() {
+    openFile()
+    val main = session.state.value.splitters.currentId
+    session.openTerminal()
+    fakeBackend.settle()
+    val id = session.state.value.terminals.single().id
+    session.moveTerminalToEditor(id)
+    fakeBackend.settle()
+    val terminal = terminalEditorPath(id)
+    session.dropTabOutside(main, terminal, somewhere, copy = true)
+    fakeBackend.settle()
+    splitRight { session.dropTabOutside(main, path, somewhere, copy = true) }
+    assertEquals(
+      listOf(listOf(path), listOf(terminal), listOf(path)),
+      session.state.value.splitters.orderedWindows.map { it.paths },
+    )
+    assertEquals(id, session.state.value.terminals.single().id)
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/738
    *

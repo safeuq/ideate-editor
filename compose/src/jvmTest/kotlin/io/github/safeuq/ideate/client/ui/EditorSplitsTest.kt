@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
@@ -62,6 +63,7 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DockPlace
+import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorTabActions
 import io.github.safeuq.ideate.client.session.FindInFilesOpen
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -69,6 +71,7 @@ import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.ToolWindowFocus
+import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.ResizableWindow
@@ -143,22 +146,28 @@ class EditorSplitsTest {
   private var dockWidth = DOCK_WIDTH
 
   /** A dock is a part of the test's window, [dockWidth] wide, right of the main one. */
-  private val dockWindow:
-    @Composable
-    (
-      title: String,
-      place: WindowBounds?,
-      onPlaced: (() -> DockPlace) -> Unit,
-      onClose: () -> Unit,
-      content: @Composable () -> Unit,
-    ) -> Unit =
-    { title, _, _, onClose, content ->
-      SideEffect {
-        dockTitle = title
-        closeDock = onClose
+  private val dockWindow =
+    object : EditorDockHost {
+      @Composable
+      override fun Window(
+        title: String,
+        place: WindowBounds?,
+        onPlaced: (() -> DockPlace) -> Unit,
+        onClose: () -> Unit,
+        content: @Composable () -> Unit,
+      ) {
+        SideEffect {
+          dockTitle = title
+          closeDock = onClose
+          dockPlace = place
+        }
+        Box(Modifier.offset(x = size.width).size(dockWidth.dp, size.height)) { content() }
       }
-      Box(Modifier.offset(x = size.width).size(dockWidth.dp, size.height)) { content() }
+
+      override fun placeAround(pointer: Offset, size: Size) =
+        DockPlace(WindowBounds(pointer.x.toInt(), pointer.y.toInt(), size.width.toInt(), 1), null)
     }
+  private var dockPlace: WindowBounds? = null
 
   /** The status bar's text instead of the last log line, which has a time in it. */
   private var statusText: String? = null
@@ -1031,6 +1040,72 @@ class EditorSplitsTest {
       settle()
       assertEquals("One *Two | *Two | (*One)", shown())
     }
+
+  private fun ComposeUiTest.dragTabTo(name: String, inDock: Boolean, to: Offset) {
+    val tabs = onAllNodesWithText(name).fetchSemanticsNodes().map { it.boundsInRoot }
+    val from = tabs.first { it.left >= 1200 == inDock }.center
+    onAllNodes(isRoot()).onFirst().performMouseInput {
+      moveTo(from)
+      press()
+      moveTo(from + Offset(10f, 0f))
+      moveTo(to)
+      release()
+    }
+    settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A tab dragged into another window of the system went back to its row. It goes there, and a
+   * window whose last tab leaves closes.
+   */
+  @Test
+  fun aTabGoesFromWindowToWindow() =
+    screen(withDocks = true) {
+      openDock()
+      val inDock = Offset(1200f + DOCK_WIDTH * 0.5f, 300f)
+      val inMain = Offset(800f, 300f)
+      dragTabTo("One.java", inDock = false, inDock)
+      assertEquals("*Two | (Two *One)", shown())
+      dragTabTo("One.java", inDock = true, inMain)
+      assertEquals("(Two *One) | *Two", shown())
+      dragTabTo("Two.java", inDock = true, inMain)
+      assertEquals("(*Two One)", shown())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A tab let go outside every editor, here over the project tree, went back to its row. It gets a
+   * window of its own there, as large as the editors it left.
+   */
+  @Test
+  fun aTabLetGoOutsideGetsAWindow() =
+    screen(withDocks = true) {
+      val left = editorPoint(0f, 0f).x
+      dragTabTo("One.java", inDock = false, Offset(left - 60, 300f))
+      assertEquals("*Two | (*One)", shown())
+      val place = checkNotNull(dockPlace)
+      assertEquals(listOf(left.toInt() - 60, 300), listOf(place.x, place.y))
+      assertTrue(place.width in 300..1200, "as wide as the editors: ${place.width}")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A terminal dragged out had its internal path as the window's title.
+   */
+  @Test
+  fun aTerminalsWindowHasTheNameOnItsTab() {
+    val terminal =
+      EditorFile(terminalEditorPath("a-1"), "", emptyList(), emptyList(), title = "Local")
+    assertEquals("Local", dockTitle(terminal))
+    assertEquals(
+      "/home/demo/A.java",
+      dockTitle(terminal.copy(path = "/home/demo/A.java", title = null)),
+    )
+  }
 
   /** The color above the name in the tab of [name]. */
   private fun ComposeUiTest.tabColor(name: String, inDock: Boolean = false): Int {

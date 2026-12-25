@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.FILE_STATUS_WIDGETS
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.ui.terminal.TerminalFocus
@@ -26,10 +27,11 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
  */
 @Composable
 internal fun EditorDocks(state: SessionState, session: ClientSession, shared: SharedByFrames) {
-  val window = LocalEditorDock.current ?: return
+  val host = LocalEditorDock.current ?: return
   for (dock in state.splitters.docked.keys) key(dock) {
-    val shownFile = state.splitters.window(state.splitters.currentIn(dock)).selected
-    window(
+    val shownPath = state.splitters.window(state.splitters.currentIn(dock)).selected
+    val shownFile = state.editors.firstOrNull { it.path == shownPath }
+    host.Window(
       shownFile?.let(::dockTitle).orEmpty(),
       // Another project's tab hid the window, or the app was started again.
       remember { session.dockPlaces[dock]?.invoke()?.bounds },
@@ -41,8 +43,12 @@ internal fun EditorDocks(state: SessionState, session: ClientSession, shared: Sh
   }
 }
 
-/** `/Users/me/demo/A.java` → `~/demo/A.java`. */
-private fun dockTitle(path: String) = fileLocation(path) + "/" + path.substringAfterLast('/')
+/**
+ * `PlatformFrameTitleBuilder.doGetFileTitle`: `/Users/me/demo/A.java` → `~/demo/A.java`; a terminal
+ * or a diff has the name on its tab, e.g. `Local`.
+ */
+internal fun dockTitle(file: EditorFile) =
+  file.title ?: (fileLocation(file.path) + "/" + file.path.substringAfterLast('/'))
 
 /** `DockWindow`'s content: the editors and a status bar with only the file's widgets. */
 @Composable
@@ -61,12 +67,13 @@ private fun DockScreen(
   FocusRequestedEditor(frame, editor)
   KeepEditorFocus(state, frame, editor, rememberSoftKeyboard()) {}
   val terminalFocus = remember { TerminalFocus() }
-  val tabDrag = rememberTabDrag(shared.editorWindows, session)
+  val tabDrag = rememberTabDrag(shared, dock, session)
   BoxWithConstraints(
     Modifier.fillMaxSize()
       .editorFrame(frame, keys, state, session, shared) {
         (tabDrag.dragged != null).also { tabDrag.cancel() }
       }
+      .placesTabDrag(tabDrag)
       .background(Islands.windowBackground),
   ) {
     val isPhoneWidth = maxWidth < 600.dp

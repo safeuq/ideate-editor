@@ -9350,6 +9350,22 @@ class ClientSession(
     focusEditor()
   }
 
+  /**
+   * As [dropTab], outside every window with editors: the tab gets a window of its own at [place].
+   */
+  fun dropTabOutside(from: Int, path: String, place: DockPlace, copy: Boolean) = onRd {
+    val state = mutableState.value
+    if (!canOpenInNewWindow || path !in state.splitters.windows[from]?.paths.orEmpty()) return@onRd
+    changeWindows { splitters ->
+      splitters.dropInDock(from, path, copy && state.canSplit(path)).also {
+        // Before the screen draws the window, which asks for its place once.
+        dockPlaces[checkNotNull(it.activeDock)] = { place }
+      }
+    }
+    requestWindowEditor(path)
+    focusEditor()
+  }
+
   private fun openInOpposite(window: Int, path: String, closeSource: Boolean) = onRd {
     val opposite = mutableState.value.splitters.siblings(window).singleOrNull() ?: return@onRd
     if (path !in mutableState.value.splitters.window(window).paths) return@onRd

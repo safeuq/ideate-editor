@@ -564,9 +564,9 @@ Not measured: along the row, Escape, and a release outside the editor area.
 
 **Parts.** `EditorTabDrag` holds the drag and the places, `ClientSession.dropTab` →
 `EditorsSplitters.drop` does the drop. The gesture (`followDrag`) and the finger's rule are the ones of
-the tool windows' buttons (D37). A release outside every part puts the tab back until tabs can have a
-window of their own (#738); so does one over the Terminal tool window, which JetBrains Client takes
-(#833).
+the tool windows' buttons (D37). A release outside every part opens a
+window of its own on desktop (#738, `docs/plans/editor-windows.md`) and puts the tab back on Android;
+so far that goes for one over the Terminal tool window too, which JetBrains Client takes (#833).
 
 **A terminal's scroll place.** `EditorPlaces.ofTerminal` keeps a terminal tab's `TerminalPlace`, and
 `EditorWindowStates.settle` takes it along to the tab's new part, as it does a file's. The first live

@@ -347,7 +347,7 @@ fun ClientScreen(
       }
   }
   val drag = remember { ToolWindowDrag() }
-  val tabDrag = rememberTabDrag(editorWindows, session)
+  val tabDrag = rememberTabDrag(shared, dock = null, session)
   BoxWithConstraints(
     Modifier.fillMaxSize()
       .editorFrame(frame, keys, state, session, shared) {
@@ -356,6 +356,7 @@ fun ClientScreen(
         tabDrag.cancel()
         isDragging
       }
+      .placesTabDrag(tabDrag)
       .background(Islands.windowBackground)
       .drawBehind {
         val center = if (gradientCenter.isNaN()) 150.dp.toPx() else gradientCenter

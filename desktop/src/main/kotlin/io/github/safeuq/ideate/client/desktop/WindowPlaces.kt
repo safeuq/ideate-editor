@@ -3,9 +3,13 @@ package io.github.safeuq.ideate.client.desktop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
@@ -70,6 +74,28 @@ internal fun fitToScreen(saved: WindowBounds, screens: List<Screen>): Rectangle?
     min(bounds.height, screen.free.height + TOLERANCE),
   )
 }
+
+/**
+ * `DockManagerImpl.createNewDockContainerFor`: a window for editors of [size] with its middle at
+ * [pointer], moved and cut to fit the screen that is on.
+ */
+internal fun placeAround(pointer: Offset, size: Size, screens: List<Screen>): DockPlace {
+  val free =
+    (screens.firstOrNull { it.all.contains(pointer.x.toInt(), pointer.y.toInt()) }
+        ?: screens.first())
+      .free
+  val width = min(size.width.roundToInt(), free.width)
+  val height = min(size.height.roundToInt() + DOCK_FRAME_HEIGHT, free.height)
+  val x = (pointer.x - size.width / 2).roundToInt().coerceIn(free.x, free.x + free.width - width)
+  val y = (pointer.y - size.height / 2).roundToInt().coerceIn(free.y, free.y + free.height - height)
+  return DockPlace(
+    WindowBounds(x, y, width, height),
+    WindowBounds(free.x, free.y, free.width, free.height),
+  )
+}
+
+/** A dock's title bar, status bar and the gap above its editors, as measured on macOS. */
+private const val DOCK_FRAME_HEIGHT = 60
 
 /** The project window's size without a saved one (`IdeProjectFrameAllocator.setDefaultSize`). */
 private fun defaultEditorSize(screen: Screen) =
@@ -275,6 +301,20 @@ internal fun KeepsItsPlace(window: ComposeWindow, place: PlacedWindow, save: () 
       save()
     }
   }
+}
+
+/**
+ * [content] once the main window [isShown]. After a restart a dock's window is asked for before
+ * that; shown first, it would be behind the main one.
+ */
+@Composable
+internal fun AfterShown(isShown: () -> Boolean, content: @Composable () -> Unit) {
+  val shown by
+    produceState(isShown()) {
+      while (!isShown()) delay(20)
+      value = true
+    }
+  if (shown) content()
 }
 
 /** One place per window: a reconnect gives the window another session, not another place. */
