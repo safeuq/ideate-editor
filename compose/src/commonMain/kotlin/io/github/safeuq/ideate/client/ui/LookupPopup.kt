@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
 import io.github.safeuq.ideate.client.session.matchedIndices
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -61,15 +62,21 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
   val footerStyle = fonts.medium(Lookups.secondary)
   val headerStyle = fonts.label(Lookups.secondary).copy(fontWeight = FontWeight.SemiBold)
 
+  // Docked, the first entry is at the bottom, nearest to the thumb (D100).
+  val isInverted = LocalDock.current != null
   // One entry per row; a group's first item gets a separator and the group's header before it.
+  // Upside down the separator is still before it, and the header comes after the group's last item.
   val entries =
-    remember(lookup.items) {
+    remember(lookup.items, isInverted) {
       buildList {
-        var group: String? = null
         lookup.items.forEachIndexed { index, item ->
-          if (item.group != null && item.group != group) add(Entry.Header(item.group))
-          group = item.group
+          val group = item.group
+          if (group != null && group != lookup.items.getOrNull(index - 1)?.group) {
+            add(if (isInverted) Entry.Separator else Entry.Header(group))
+          }
           add(Entry.Item(index, item))
+          if (isInverted && group != null && group != lookup.items.getOrNull(index + 1)?.group)
+            add(Entry.Header(group))
         }
       }
     }
@@ -108,15 +115,27 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
     }
   }
   Column(
-    Modifier.width(width).popupContainer(Lookups.radius).padding(top = Lookups.verticalPadding),
+    (if (isInverted) Modifier.fillMaxWidth() else Modifier.width(width))
+      .popupContainer(Lookups.radius)
+      .padding(top = Lookups.verticalPadding),
   ) {
     LazyColumn(
       state = listState,
-      modifier = Modifier.fillMaxWidth().heightIn(max = Lookups.rowHeight * Lookups.maxRows),
+      reverseLayout = isInverted,
+      modifier =
+        // Docked, a small screen can have less room than all rows need.
+        (if (isInverted) Modifier.weight(1f, fill = false) else Modifier)
+          .fillMaxWidth()
+          .heightIn(max = Lookups.rowHeight * Lookups.maxRows),
     ) {
       items(entries.size) { position ->
         when (val entry = entries[position]) {
-          is Entry.Header -> GroupHeader(entry.name, headerStyle)
+          is Entry.Separator -> GroupSeparator()
+          is Entry.Header ->
+            Column {
+              if (!isInverted) GroupSeparator()
+              GroupHeader(entry.name, headerStyle)
+            }
           is Entry.Item ->
             LookupRow(
               entry.item,
@@ -151,29 +170,31 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
 }
 
 private sealed interface Entry {
+  data object Separator : Entry
+
   class Header(val name: String) : Entry
 
   class Item(val index: Int, val item: LookupItem) : Entry
 }
 
 @Composable
-private fun GroupHeader(name: String, style: TextStyle) {
-  Column {
-    Spacer(Modifier.height(Lookups.separatorGap))
-    Box(
-      Modifier.fillMaxWidth()
-        .padding(horizontal = Lookups.separatorInset)
-        .height(1.dp)
-        .background(Lookups.border),
-    )
-    Box(
-      Modifier.fillMaxWidth().height(Lookups.rowHeight).padding(start = Lookups.footerInset),
-      contentAlignment = Alignment.CenterStart,
-    ) {
-      BasicText(name, style = style, maxLines = 1)
-    }
+private fun GroupSeparator() =
+  Box(
+    Modifier.fillMaxWidth()
+      .padding(horizontal = Lookups.separatorInset)
+      .padding(top = Lookups.separatorGap)
+      .height(1.dp)
+      .background(Lookups.border),
+  )
+
+@Composable
+private fun GroupHeader(name: String, style: TextStyle) =
+  Box(
+    Modifier.fillMaxWidth().height(Lookups.rowHeight).padding(start = Lookups.footerInset),
+    contentAlignment = Alignment.CenterStart,
+  ) {
+    BasicText(name, style = style, maxLines = 1)
   }
-}
 
 @Composable
 private fun LookupRow(

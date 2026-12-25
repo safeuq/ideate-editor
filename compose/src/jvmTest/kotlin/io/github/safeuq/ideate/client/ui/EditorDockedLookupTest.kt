@@ -1,0 +1,263 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalPlatformWindowInsets
+import androidx.compose.ui.platform.PlatformInsets
+import androidx.compose.ui.platform.PlatformWindowInsets
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Lookup
+import io.github.safeuq.ideate.client.session.LookupItem
+import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.ResizableWindow
+import io.github.safeuq.ideate.client.testing.boundsOfText
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The completion popup docked at the lower edge of a small screen, and the editor above it. */
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+class EditorDockedLookupTest {
+  private var size by mutableStateOf(DpSize(412.dp, 915.dp))
+  private var keyboard by mutableStateOf(0)
+  private var caretRow by mutableStateOf(LAST_ROW)
+  private var lookup by mutableStateOf<Lookup?>(null)
+  private val keys = mutableListOf<String>()
+  private val rows = LazyListState(LAST_ROW)
+  private val scheme =
+    EditorScheme(
+      "Test",
+      listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+      listOf(emptyMap()),
+      emptyMap(),
+    )
+  private val actions =
+    EditorActions(
+      type = {},
+      key = {},
+      moveCaret = { _, _ -> },
+      undo = {},
+      redo = {},
+      lookupKey = { keys += "$it" },
+    )
+  private val text = (0..LAST_ROW).joinToString("\n") { "line$it" }
+
+  private fun items(count: Int, group: String? = null) =
+    List(count) {
+      LookupItem("$group$it", "e$it", "${group ?: "item"}$it", "", "", null, false, false, group)
+    }
+
+  private fun lookup(items: List<LookupItem>, selected: Int = 0) =
+    Lookup("/Main.java", items, selected, "", true, null)
+
+  /** 100 lines in a phone's window, 70 dp under its top; the caret is on [caretRow]. */
+  private fun editor(check: ComposeUiTest.() -> Unit) =
+    showUi(
+      1000,
+      1000,
+      {
+        val insets =
+          object : PlatformWindowInsets {
+            override val ime = PlatformInsets(bottom = keyboard)
+          }
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalPlatformWindowInsets provides insets,
+        ) {
+          ResizableWindow(size) {
+            val focus = remember { FocusRequester() }
+            Column(Modifier.fillMaxSize().padding(bottom = keyboard.dp)) {
+              Spacer(Modifier.height(EDITOR_TOP))
+              val caret = text.indexOf("line$caretRow")
+              EditorView(
+                EditorFile(
+                  "/Main.java",
+                  text,
+                  emptyList(),
+                  emptyList(),
+                  editable = true,
+                  caret = caret,
+                ),
+                scheme,
+                actions,
+                Modifier.testTag("editor").weight(1f).focusRequester(focus),
+                lookup = lookup,
+                sharedListState = rows,
+              )
+            }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+          }
+        }
+      },
+      check,
+    )
+
+  /** Upper and lower edge of the caret's line in the window; the editor draws its text itself. */
+  private fun ComposeUiTest.caretLine(): Pair<Dp, Dp> {
+    waitForIdle()
+    val row = rows.layoutInfo.visibleItemsInfo.single { it.index == caretRow }
+    return with(density) {
+      EDITOR_TOP + row.offset.toDp() to EDITOR_TOP + (row.offset + row.size).toDp()
+    }
+  }
+
+  private fun ComposeUiTest.assertCaretIsAbove(topItem: String) {
+    val (top, bottom) = caretLine()
+    assertTrue(top >= EDITOR_TOP, "caret's line from $top")
+    assertTrue(bottom <= boundsOfText(topItem).top, "caret's line to $bottom, over $topItem")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * The last line of a file goes above the list, also when that grows or the keyboard opens, and
+   * back when the list closes.
+   */
+  @Test
+  fun theCaretsLineStaysAboveTheList() = editor {
+    val before = caretLine()
+    lookup = lookup(items(2))
+    assertCaretIsAbove("item1")
+    lookup = lookup(items(8))
+    assertCaretIsAbove("item7")
+    keyboard = 336
+    assertCaretIsAbove("item7")
+    keyboard = 0
+    lookup = null
+    assertEquals(before, caretLine())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
+  @Test
+  fun aCaretThatIsAboveTheListScrollsNothing() = editor {
+    caretRow = 2
+    val before = caretLine()
+    lookup = lookup(items(8))
+    assertCaretIsAbove("item7")
+    assertEquals(before, caretLine())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Little height: the list gets shorter, so that one line of the editor is left.
+   */
+  @Test
+  fun aLongListLeavesTheCaretsLine() = editor {
+    size = DpSize(412.dp, 640.dp)
+    keyboard = 400
+    lookup = lookup(items(30))
+    val caretTop = caretLine().first
+    assertTrue(caretTop >= EDITOR_TOP, "caret's line from $caretTop")
+    val shown = (0 until 30).filter { onAllNodesWithText("item$it").fetchSemanticsNodes().any() }
+    assertCaretIsAbove("item${shown.last { boundsOfText("item$it").height >= 15.dp }}")
+    assertEquals(0, shown.first())
+    assertTrue(shown.size < 11, "$shown")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * The closest match is the lowest, over the whole width, and the arrows go the way they show.
+   */
+  @Test
+  fun theListIsUpsideDown() = editor {
+    lookup = lookup(items(3))
+    waitForIdle()
+    assertTrue(boundsOfText("item0").top > boundsOfText("item1").top)
+    assertTrue(boundsOfText("item1").top > boundsOfText("item2").top)
+    press(Key.DirectionUp)
+    press(Key.DirectionDown)
+    assertEquals(listOf("DOWN", "UP"), keys)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A group is above the other entries, with its header above its entries.
+   */
+  @Test
+  fun aGroupsHeaderIsAboveItsEntries() = editor {
+    lookup = lookup(items(2) + items(2, "Commands"))
+    waitForIdle()
+    val order = listOf("Commands", "Commands1", "Commands0", "item1", "item0")
+    assertEquals(order, order.sortedBy { boundsOfText(it).top })
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
+  @Test
+  fun aLongListShowsTheSelectedEntry() = editor {
+    lookup = lookup(items(30))
+    waitForIdle()
+    onNodeWithText("item0").assertExists()
+    lookup = lookup(items(30), selected = 20)
+    waitForIdle()
+    onNodeWithText("item20").assertExists()
+    onNodeWithText("item0").assertDoesNotExist()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * From 600 dp on and sideways: under the caret, the usual order and arrows, nothing scrolled.
+   */
+  @Test
+  fun aWideWindowShowsItAtTheCaret() = editor {
+    caretRow = 2
+    for (wide in listOf(DpSize(700.dp, 915.dp), DpSize(915.dp, 412.dp))) {
+      size = wide
+      lookup = null
+      keys.clear()
+      val before = caretLine()
+      lookup = lookup(items(3))
+      assertEquals(before, caretLine())
+      val first = boundsOfText("item0")
+      assertTrue(first.top >= before.second && first.top < before.second + 24.dp, "$first")
+      assertTrue(boundsOfText("item1").top > first.top)
+      press(Key.DirectionUp)
+      assertEquals(listOf("UP"), keys)
+    }
+  }
+
+  private fun ComposeUiTest.press(key: Key) {
+    onNodeWithTag("editor").performKeyInput { pressKey(key) }
+    waitForIdle()
+  }
+
+  private companion object {
+    const val LAST_ROW = 99
+    val EDITOR_TOP = 70.dp
+  }
+}

@@ -271,6 +271,9 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
   // The primary caret after the find bar's Select All Occurrences, which doesn't scroll to it.
   var caretLeftOutOfView by mutableIntStateOf(-1)
   var heightFollowed by mutableIntStateOf(0)
+
+  /** The upper edge, in px of the window, of the docked popup that belongs to the caret. */
+  var dockedPopupTop by mutableStateOf<Int?>(null)
 }
 
 /** The editor's focus, and what takes it or waits for it; kept when another file shows. */

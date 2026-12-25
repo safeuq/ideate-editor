@@ -107,7 +107,7 @@ class DockedPopupTest {
   fun onAPhoneItIsAtTheLowerEdge() = popup {
     assertEquals(rect(0.dp, 691.dp, 412.dp, 915.dp), bounds("popup"))
     assertEquals(rect(0.dp, 691.dp, 412.dp, 891.dp), bounds("content"))
-    assertEquals(Dock(NAVIGATION_BAR), dock)
+    assertEquals(Dock(NAVIGATION_BAR, 915), dock)
   }
 
   /**

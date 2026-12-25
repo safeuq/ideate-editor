@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -196,6 +198,7 @@ import io.github.safeuq.ideate.client.session.copiedRanges
 import io.github.safeuq.ideate.client.session.copiedText
 import io.github.safeuq.ideate.client.session.placeOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
@@ -1527,7 +1530,12 @@ fun EditorView(
   }
   // By the rows without soft wraps: a caret out of view isn't followed when only the wraps change.
   val followedRow = if (isWrapped) unwrapped.value.visualRowOf(caret) else caretRow
-  val viewportHeight = viewport.height
+  // What a docked popup of the caret covers of the editor doesn't count as view.
+  val covered =
+    memory.dockedPopupTop?.let {
+      (press.editorOrigin.y.roundToInt() + viewport.height - it).coerceIn(0, viewport.height)
+    } ?: 0
+  val viewportHeight = viewport.height - covered
   LaunchedEffect(followedRow, caret, isBeforeWrap, viewportHeight, focus.focused) {
     val caretNow = FollowedCaret(followedRow, caret, isBeforeWrap)
     if (place.caretFollowed == null) place.caretFollowed = caretNow
@@ -1535,8 +1543,9 @@ fun EditorView(
     if (caret == memory.caretLeftOutOfView) return@LaunchedEffect
     memory.caretLeftOutOfView = -1
     // The rows of a new width are laid out first, and the view is put back to its place first: this
-    // effect can start before the SideEffect above.
-    if (isWrapped || place.rows?.visual !== visual) withFrameNanos {}
+    // effect can start before the SideEffect above. The list also can't scroll into the room for a
+    // docked popup before that is laid out.
+    if (isWrapped || place.rows?.visual !== visual || covered > 0) withFrameNanos {}
     val heightBefore = memory.heightFollowed
     memory.heightFollowed = viewportHeight
     val isMoved = place.caretFollowed != caretNow
@@ -1563,12 +1572,14 @@ fun EditorView(
       item == null ->
         listState.scrollToItem(
           caretRow,
-          -(layout.viewportEndOffset - layout.viewportStartOffset - lineHeight),
+          -(layout.viewportEndOffset - covered - layout.viewportStartOffset - lineHeight),
         )
       item.offset < layout.viewportStartOffset ->
         listState.scrollBy((item.offset - layout.viewportStartOffset).toFloat())
-      item.offset + item.size > layout.viewportEndOffset ->
-        listState.scrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
+      item.offset + item.size > layout.viewportEndOffset - covered ->
+        listState.scrollBy(
+          (item.offset + item.size - layout.viewportEndOffset + covered).toFloat(),
+        )
     }
   }
 
@@ -2712,13 +2723,15 @@ fun EditorView(
       }
     }
     if (lookup?.isShown == true) {
+      // Docked, the list has its first entry at the bottom; the arrows go the way they show.
+      val isInverted = memory.dockedPopupTop != null
       when (key) {
         Key.DirectionUp -> {
-          actions.lookupKey(LookupKey.UP)
+          actions.lookupKey(if (isInverted) LookupKey.DOWN else LookupKey.UP)
           return true
         }
         Key.DirectionDown -> {
-          actions.lookupKey(LookupKey.DOWN)
+          actions.lookupKey(if (isInverted) LookupKey.UP else LookupKey.DOWN)
           return true
         }
         Key.Enter,
@@ -3513,6 +3526,8 @@ fun EditorView(
         }
         LazyColumn(
           state = listState,
+          // Room for the last line to go above a docked popup.
+          contentPadding = PaddingValues(bottom = with(density) { covered.toDp() }),
           modifier =
             Modifier.fillMaxSize()
               .touchPan(listState, scroll)
@@ -4476,8 +4491,11 @@ fun EditorView(
             AppPopup(
               PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
               focusable = false,
+              docks = true,
             ) {
-              LookupPopup(current, actions.chooseLookupItem)
+              CaretPopupContent(memory, press.editorOrigin.y.roundToInt() + mapper.lineHeight) {
+                LookupPopup(current, actions.chooseLookupItem)
+              }
             }
           }
         // Parameter Info sits above the line of the call's argument range, at its first column,
@@ -4929,6 +4947,37 @@ fun EditorView(
           topEndOverlay()
         }
     }
+  }
+}
+
+/**
+ * The [content] of a popup that belongs to the caret. Docked, it tells the editor through [memory]
+ * where it starts, so that the caret's line is scrolled above it, and it ends below [highest] px of
+ * the window, which leaves the editor one line to show.
+ */
+@Composable
+private fun CaretPopupContent(
+  memory: EditorCaretMemory,
+  highest: Int,
+  content: @Composable () -> Unit,
+) {
+  val dock = LocalDock.current
+  var height by remember { mutableIntStateOf(0) }
+  if (dock != null && height > 0)
+    DisposableEffect(memory, dock, height) {
+      memory.dockedPopupTop = dock.bottom - height
+      onDispose { memory.dockedPopupTop = null }
+    }
+  Box(
+    if (dock == null) Modifier
+    else
+      Modifier.heightIn(
+          max = with(LocalDensity.current) { (dock.bottom - highest).coerceAtLeast(0).toDp() },
+        )
+        .onSizeChanged { height = it.height },
+    propagateMinConstraints = true,
+  ) {
+    content()
   }
 }
 

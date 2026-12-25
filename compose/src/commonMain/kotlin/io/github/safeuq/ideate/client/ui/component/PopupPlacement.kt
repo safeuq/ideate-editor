@@ -156,10 +156,10 @@ object WindowLayerPopupHost : PopupHost {
 }
 
 /**
- * What a docked popup's frame leaves free under its last row: [bottomBar] px, the navigation bar's
- * height, or 0 over the soft keyboard.
+ * A docked popup's lower edge at [bottom] px of the main window, and what its frame leaves free
+ * under its last row: [bottomBar] px, the navigation bar's height, or 0 over the soft keyboard.
  */
-data class Dock(val bottomBar: Int)
+data class Dock(val bottomBar: Int, val bottom: Int)
 
 /**
  * Set in a popup that is docked: flush against the left, right and lower edge of a small screen
@@ -167,10 +167,11 @@ data class Dock(val bottomBar: Int)
  */
 val LocalDock = compositionLocalOf<Dock?> { null }
 
-/** Where a docked popup goes, in px of the main window: over [bottom], as wide as the window. */
+/**
+ * Where a docked popup goes, in px of the main window: over [Dock.bottom], as wide as the window.
+ */
 private data class DockPlace(
   val width: Int,
-  val bottom: Int,
   val mostHeight: Int,
   val dock: Dock,
 ) : PopupPositionProvider {
@@ -179,7 +180,7 @@ private data class DockPlace(
     windowSize: IntSize,
     layoutDirection: LayoutDirection,
     popupContentSize: IntSize,
-  ) = IntOffset(0, bottom - popupContentSize.height)
+  ) = IntOffset(0, dock.bottom - popupContentSize.height)
 }
 
 /**
@@ -207,9 +208,8 @@ private fun dockPlace(): DockPlace? {
     }
   return DockPlace(
     window.width,
-    bottom,
     (bottom - toolbarBottom).coerceAtLeast(0),
-    Dock(if (keyboard > 0) 0 else navigationBar),
+    Dock(if (keyboard > 0) 0 else navigationBar, bottom),
   )
 }
 

@@ -153,3 +153,21 @@ Step 1 as built:
 - No popup sets `docks` yet.
 - Known limit: `dockPlace` has to run in the main window. A popup opened from another popup or a dialog, such
   as the Keymap page's shortcut field, needs the main window's insets handed down to it (step 3.2).
+
+## Addendum (2026-12-25, 12:11 IST): the caret (step 2) and completion (step 3.1) built
+
+On the branch only, until the user has accepted pictures from a real phone.
+
+- `CaretPopupContent` in `EditorView.kt` goes around the content of a popup that belongs to the caret. Docked,
+  it tells the editor where the popup starts (`EditorCaretMemory.dockedPopupTop`). What is covered doesn't count
+  as view, so the rule that keeps the caret in view scrolls its line above the popup, and nothing more: a caret
+  that is above it already scrolls nothing. Usages and Alt+Enter's list use the same.
+- The editor has no empty room after a file's last line. It gets as much as the popup covers while that is open
+  (the list's `contentPadding`), and goes back when it closes.
+- Completion keeps IntelliJ's limit of 11 rows docked as well. Up to the toolbar, as the plan says for lists,
+  a long one would cover the caret's line. With little height it gets shorter still, down to one line of the
+  editor.
+- A group ("Commands") is above the other entries with its header above its own entries, and the line between
+  them and the others.
+- The tip under the list ("Press ⌃. to …") stays under it, between the closest match and the keyboard.
+- Up and Down change places in the editor, not in `Completion.kt`, which doesn't know how the list shows.
