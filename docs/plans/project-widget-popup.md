@@ -850,3 +850,30 @@ As `ListPopupImpl` does:
 
 Checked live with Settings > Editor > Live Templates, +: "Live Template" is selected, 2 opens "Create New Group",
 and a press beside Settings closes only the popup. Still open: the popup is cut at the dialog's edge (issue 583).
+
+## Addendum (2026-12-25, 07:44 IST): the red balloon at a wrong value (issue 834)
+
+The backend checks a field with `ComponentValidator`. Its balloon is a popup built with
+`setCancelOnClickOutside(false)` and `setFocusable(false)`: the dialog under it stays usable, and
+`StackingPopupDispatcherImpl` gives Escape to the balloon first. Ideate now does the same:
+
+- `PopupLayer` without `cancelOnClickOutside` lets a press through and keeps the popup. Before, the layer
+  took every press, so the dialog was blocked until the balloon was gone.
+- `dialogPopup` (it replaces `closeDialogPopup`) names the newest popup over a dialog. Escape and Back close
+  that popup and not the dialog (`escapeCloses`); a press beside the dialog closes it only when it has
+  `cancelOnClickOutside`.
+
+Checked live on the desktop, dark theme:
+
+| Dialog, wrong value | How the backend shows it | Result |
+|---|---|---|
+| Settings > Editor > General > Appearance, Caret blinking 50077 | balloon, a BeControl popup | the field and the search stay usable, Escape closes only the balloon |
+| Run/Debug Configurations, Remote JVM Debug, Port 500599 | balloon, a painted (Lux) popup | the field stays usable, Escape closes only the balloon |
+| Rename a folder to a/b | red text in the dialog | not affected |
+| New > File with the name of a file that exists | red hint under the popup, closes on a press outside | typing goes on, the next edit closes the hint |
+
+If the page is checked again while the balloon is closed, `ComponentValidator.updateInfo` shows it again; seen once
+after Escape. The balloon keeps its place when the page under it moves. Not looked at: Android, New Class.
+
+Still open: a press outside closes only the newest of two popups (issue 845), and Escape does nothing while the
+focus is in a page the backend paints (issue 846).

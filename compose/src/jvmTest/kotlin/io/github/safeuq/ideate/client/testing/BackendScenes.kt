@@ -1118,6 +1118,8 @@ internal fun IProtocol.showBackendPopup(
   position: BePopupPositionContext?,
   /** False for a tooltip. */
   focused: Boolean = true,
+  /** False for the balloon at a wrong value (`ComponentValidator`). */
+  cancelOnClickOutside: Boolean = true,
 ): BeAbstractPopup =
   showPopup(
     id,
@@ -1125,6 +1127,7 @@ internal fun IProtocol.showBackendPopup(
     DefaultPopupContent(content, BeControlSizeCustom(200, 100)),
     position,
     focused,
+    cancelOnClickOutside,
   )
 
 /**
@@ -1152,6 +1155,7 @@ private fun IProtocol.showPopup(
   popupContent: BePopupContent,
   position: BePopupPositionContext?,
   focused: Boolean = true,
+  cancelOnClickOutside: Boolean = true,
 ): BeAbstractPopup {
   val settings =
     BeAbstractPopupSettings(
@@ -1162,7 +1166,7 @@ private fun IProtocol.showPopup(
       false,
       true,
       true,
-      true,
+      cancelOnClickOutside,
       false,
       false,
       false,

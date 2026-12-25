@@ -51,6 +51,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -154,7 +155,7 @@ fun LuxDialogs(state: SessionState, session: ClientSession, overlays: @Composabl
   val windows = dialogs.filterNot { it.popup }
   val popups = dialogs.filter { it.popup }
   val top = windows.lastOrNull()
-  val closePopup = closeDialogPopup(state, session, PopupOwner.LUX_DIALOG)
+  val popup = dialogPopup(state, session, PopupOwner.LUX_DIALOG)
   for (dialog in windows) key(dialog.id) {
     val isTop = dialog === top
     // One call for both: another one would start with an empty picture as a second dialog opens or
@@ -163,7 +164,7 @@ fun LuxDialogs(state: SessionState, session: ClientSession, overlays: @Composabl
       dialog,
       session,
       if (isTop) popups else emptyList(),
-      closePopup.takeIf { isTop },
+      popup.takeIf { isTop },
     ) {
       if (isTop) overlays()
     }
@@ -205,19 +206,43 @@ internal fun topmostDialog(state: SessionState): PopupOwner? =
     else -> null
   }
 
+/** The newest backend popup over a dialog; [cancel] closes it. */
+internal class DialogPopup(
+  /** A press beside the dialog closes it too (issue 581). */
+  val cancelOnClickOutside: Boolean,
+  /** It has the keyboard, so Escape reaches it by itself. */
+  val isFocused: Boolean,
+  val cancel: () -> Unit,
+)
+
 /**
- * Closes the newest list popup that [dialog] draws, or null when it draws none that a press outside
- * closes. In IntelliJ a press beside the dialog closes the dialog's popup too (issue 581).
+ * The popup that Escape and Back close before [dialog], e.g. the red balloon at a wrong value; null
+ * when [dialog] draws none (issue 834).
  */
-internal fun closeDialogPopup(
+internal fun dialogPopup(
   state: SessionState,
   session: ClientSession,
   dialog: PopupOwner,
-): (() -> Unit)? {
+): DialogPopup? {
   if (topmostDialog(state) != dialog) return null
-  val popup = state.backendPopups.lastOrNull { !it.atCaret }?.takeIf { it.cancelOnClickOutside }
-  return popup?.let { { session.popupCancel(it) } }
+  val popup = state.backendPopups.lastOrNull { !it.atCaret } ?: return null
+  val settings = popup.model.settings
+  if (!settings.cancelKeyEnabled) return null
+  return DialogPopup(popup.cancelOnClickOutside, settings.isFocused) { session.popupCancel(popup) }
 }
+
+/**
+ * Escape closes [popup] and not the dialog under it, as `StackingPopupDispatcherImpl` gives the key
+ * to the popup first.
+ */
+internal fun Modifier.escapeCloses(popup: DialogPopup?): Modifier =
+  if (popup == null || popup.isFocused) this
+  else
+    onPreviewKeyEvent { event ->
+      val escape = event.key == Key.Escape && event.type == KeyEventType.KeyDown
+      if (escape) popup.cancel()
+      escape
+    }
 
 /**
  * The dialog that draws the backend's Lux popups: [topmostDialog] on Android, where a dialog is a
@@ -291,8 +316,8 @@ private fun LuxDialogWindow(
   dialog: LuxDialog,
   session: ClientSession,
   popups: List<LuxDialog>,
-  /** See [closeDialogPopup]. */
-  closePopup: (() -> Unit)?,
+  /** See [dialogPopup]. */
+  popup: DialogPopup?,
   overlays: @Composable () -> Unit,
 ) {
   fun send(event: LxEvent) = session.luxEvent(dialog.id, event)
@@ -300,13 +325,13 @@ private fun LuxDialogWindow(
   val screen = LocalWindowInfo.current.containerSize
   val screenShortSide = with(LocalDensity.current) { min(screen.width, screen.height).toDp() }
   LocalDialog.current(
-    closePopup ?: { closeWindow(::send) },
+    popup?.cancel ?: { closeWindow(::send) },
     DialogProperties(
       usePlatformDefaultWidth = false,
-      dismissOnClickOutside = closePopup != null || dialog.popup || !dialog.modal,
+      dismissOnClickOutside = popup?.cancelOnClickOutside ?: (dialog.popup || !dialog.modal),
     ),
   ) {
-    BoxWithConstraints {
+    BoxWithConstraints(Modifier.escapeCloses(popup)) {
       val luxDensity = luxDensity(LocalDensity.current).density
       val factor = luxDensity / LocalDensity.current.density
       val room = (maxWidth.value - 16f) / factor

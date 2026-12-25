@@ -816,7 +816,8 @@ internal fun Modifier.anchoredAt(x: Dp, y: Dp, above: Boolean = false): Modifier
  * too. The popup sits in its own holder above the layer instead; the popup's rows take the press,
  * and the holder, which shares nothing, keeps it from the layer and the screen.
  *
- * Without [cancelOnClickOutside] the layer is modal: the screen under it takes no presses.
+ * Without [cancelOnClickOutside] the popup stays, and the press goes on all the same: the balloon
+ * at a wrong value must not block the dialog under it (issue 834).
  *
  * Call it right beside the screen it covers, with [modifier] to fill the window from there: in a
  * box of its own the layer shares with nothing, so a panel's button whose tooltip opens is told
@@ -834,11 +835,7 @@ fun PopupLayer(
 ) {
   Box(
     if (cancelOnClickOutside) modifier.fillMaxSize().then(CancelOnPressElement(onCancel, button))
-    else
-      modifier.fillMaxSize().clickable(
-        remember { MutableInteractionSource() },
-        indication = null,
-      ) {},
+    else modifier.fillMaxSize(),
   )
   Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content() }
 }

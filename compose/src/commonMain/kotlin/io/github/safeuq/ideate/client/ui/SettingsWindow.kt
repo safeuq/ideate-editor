@@ -103,7 +103,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.lux.PopupOwner
-import io.github.safeuq.ideate.client.ui.lux.closeDialogPopup
+import io.github.safeuq.ideate.client.ui.lux.dialogPopup
 import io.github.safeuq.ideate.client.ui.lux.popupsInDialog
 import io.github.safeuq.ideate.client.ui.lux.topmostDialog
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -321,7 +321,7 @@ fun SettingsWindow(
     actions,
     onCancel = { close(ok = false) },
     focusFrame = false,
-    closePopup = closeDialogPopup(state, session, PopupOwner.SETTINGS),
+    popup = dialogPopup(state, session, PopupOwner.SETTINGS),
   ) {
     SettingsFrame(
       title,

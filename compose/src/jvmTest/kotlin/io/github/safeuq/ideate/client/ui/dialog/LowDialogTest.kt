@@ -31,6 +31,7 @@ import io.github.safeuq.ideate.client.testing.showLuxDialog
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.LocalDialog
+import io.github.safeuq.ideate.client.ui.lux.DialogPopup
 import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
@@ -158,7 +159,9 @@ class LowDialogTest {
           emptyList(),
           onCancel = { cancelled = true },
           focusFrame = false,
-          closePopup = { popupOpen = false }.takeIf { popupOpen },
+          popup =
+            DialogPopup(cancelOnClickOutside = true, isFocused = true) { popupOpen = false }
+              .takeIf { popupOpen },
         ) {
           Box(Modifier.size(100.dp))
         }

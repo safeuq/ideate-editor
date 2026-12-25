@@ -54,6 +54,8 @@ import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
+import io.github.safeuq.ideate.client.ui.lux.DialogPopup
+import io.github.safeuq.ideate.client.ui.lux.escapeCloses
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -186,8 +188,8 @@ internal fun DialogWindow(
   actions: List<DialogAction>,
   onCancel: () -> Unit,
   focusFrame: Boolean,
-  /** Closes the popup open over the dialog: a press outside the dialog and Back do only that. */
-  closePopup: (() -> Unit)? = null,
+  /** The popup open over the dialog: Escape and Back close only that. */
+  popup: DialogPopup? = null,
   /** Given for a dialog in a window of its own. */
   frame: PopupFrame? = null,
   content: @Composable () -> Unit,
@@ -197,10 +199,10 @@ internal fun DialogWindow(
     if (frame != null) AppPopup(CenteredInWindow, onCancel, frame = frame, content = framed)
     else
       LocalDialog.current(
-        closePopup ?: onCancel,
+        popup?.cancel ?: onCancel,
         DialogProperties(
           usePlatformDefaultWidth = false,
-          dismissOnClickOutside = closePopup != null,
+          dismissOnClickOutside = popup?.cancelOnClickOutside == true,
         ),
         framed,
       )
@@ -208,6 +210,7 @@ internal fun DialogWindow(
   window {
     Box(
       Modifier.then(if (focusFrame) Modifier.focusRequester(focus).focusable() else Modifier)
+        .escapeCloses(popup)
         .onKeyEvent { event ->
           if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
           when (event.key) {
