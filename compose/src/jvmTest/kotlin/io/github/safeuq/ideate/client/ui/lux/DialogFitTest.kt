@@ -41,4 +41,18 @@ class DialogFitTest {
   fun keepsUnsizedDialogsWhole() {
     assertEquals(1f, dialogFit(395f, 0))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/887
+   *
+   * A dialog that would be cut off even at the least scale gets the window's width; any other keeps
+   * the width it asks for.
+   */
+  @Test
+  fun onlyADialogThatWouldBeCutOffIsNarrowed() {
+    assertEquals(397, DialogWidths(397f, LEAST_FIT).widthFor(555))
+    assertEquals(344, DialogWidths(344f, LEAST_FIT).widthFor(555))
+    assertEquals(440, DialogWidths(397f, LEAST_FIT).widthFor(440))
+    assertEquals(555, DialogWidths(1384f, LEAST_FIT).widthFor(555))
+  }
 }

@@ -293,6 +293,7 @@ import io.github.safeuq.ideate.client.ui.caretAfterChange
 import io.github.safeuq.ideate.client.ui.joinedRanges
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
+import io.github.safeuq.ideate.client.ui.lux.DialogWidths
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
 import io.github.safeuq.ideate.client.ui.placeInFile
@@ -5388,6 +5389,11 @@ class ClientSession(
 
   /** The backend's popup window [popup] can be [height] high at most, in backend pixels. */
   internal fun luxPopupRoom(popup: LuxDialog, height: Int) = onRd { popup.room.set(height) }
+
+  /** The window's room for [dialog]; the backend lays it out again when it can't be drawn whole. */
+  internal fun luxDialogRoom(dialog: LuxDialog, widths: DialogWidths) = onRd {
+    dialog.widths.set(widths)
+  }
 
   /** The pointer in a backend popup's painted [panel]. */
   internal fun popupEvent(panel: PopupLux, event: com.jetbrains.rd.ide.model.LxEvent) = onRd {

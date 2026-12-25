@@ -36,6 +36,7 @@ import com.jetbrains.rd.util.reactive.Property
 import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.lux.DialogWidths
 import io.github.safeuq.ideate.client.ui.lux.LuxDiffBase
 import io.github.safeuq.ideate.client.ui.lux.LuxGraphicsState
 import io.github.safeuq.ideate.client.ui.lux.LuxHandles
@@ -141,6 +142,12 @@ class LuxDialog(
    * is drawn there. Touched on the rd thread, see [ClientSession.luxPopupRoom].
    */
   internal val room = Property<Int?>(null)
+
+  /**
+   * How wide a dialog may be in Ideate's window, null until it is drawn there. Touched on the rd
+   * thread, see [ClientSession.luxDialogRoom].
+   */
+  internal val widths = Property<DialogWidths?>(null)
   /** Bumped when [batches] gets more; the UI drains the queue then. */
   var version by mutableIntStateOf(0)
   internal val batches = ConcurrentLinkedQueue<List<LxDrawOperation>>()
@@ -306,9 +313,16 @@ internal class LuxDialogs(
         // For a popup drawn in Ideate's window that window is the screen (issue 865): "Add New
         // Configuration" asks for 252 × 539 and gets 252 × 480 in a window 480 high, so the
         // backend's list scrolls to its last row.
+        // A dialog too wide for the window is narrowed the same way (issue 887).
+        // shortcut: once narrowed, the backend asks for that width itself, so the dialog stays
+        // narrow
+        // when the window gets wider; remember the first width if that is ever missed.
         val fitted =
           fitToScreen(preferred).let {
-            LxSize(it.width, minOf(it.height, dialog.room.value ?: it.height))
+            LxSize(
+              dialog.widths.value?.widthFor(it.width) ?: it.width,
+              minOf(it.height, dialog.room.value ?: it.height),
+            )
           }
         val minimum = component.minimumSize.valueOrNull
         dialog.width = maxOf(fitted.width, minimum?.width ?: 0)
@@ -318,6 +332,7 @@ internal class LuxDialogs(
       component.preferredSize.advise(componentLifetime) { fit() }
       component.minimumSize.advise(componentLifetime) { fit() }
       dialog.room.advise(componentLifetime) { fit() }
+      dialog.widths.advise(componentLifetime) { fit() }
       component.graphics.drawOperations.advise(componentLifetime) { operations ->
         dialog.batches += operations
         dialog.version++

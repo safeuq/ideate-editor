@@ -992,3 +992,25 @@ without a move. The click takes the row under the pointer in both, as the press 
 |---|---|---|---|---|
 | tree of Live Templates | Groovy | HTML/XML | no mark on hover | HTML/XML |
 | "Project bytecode version" of Java Compiler | 25 | 24 | 25, the same without this change | 24 |
+
+## Addendum (2026-12-25, 11:46 IST): a dialog wider than the window (issue 887)
+
+A dialog the backend paints is scaled down to the window, to 0.75 at the least. One wider than that was cut off at the right and had to
+be panned. That holds for every such dialog, not only the decompiler's question, which asks for 555. The room is the window's width
+less 16:
+
+| Window | Room | Widest dialog that fits at 0.75 | The question at 0.75 | Size sent to the backend before | Now |
+|---|---|---|---|---|---|
+| 1400 | 1384 | 1845 | not scaled | 555 × 389 | 555 × 389 |
+| 413 | 397 | 529 | 416, cut off by 19 | 555 × 389 | 397 wide |
+| 360 | 344 | 458 | 416, cut off by 72 | 555 × 389 | 344 wide |
+
+`LuxDialogs` now treats the window as the screen for such a dialog, as it does for a popup's height (issue 865): it writes the room
+back as the dialog's width. The backend lays it out again, wraps the text and asks for a new height. Checked in a desktop window: at 413
+and at 360 dp the whole text and the three buttons are in the window.
+
+- A dialog that fits at 0.75 or more keeps its own width, e.g. 440 in a window of 413.
+- The backend's minimum still wins. A dialog whose minimum is wider than the room, e.g. a message that can't wrap, is panned as before.
+- A phone was not affected in full screen: the backend is told its width as the screen's.
+- Once narrowed, a dialog stays narrow when the window gets wider, because the backend then asks for the narrow width itself.
+- Ideate's own dialogs (`DialogWrapper`, `MessageDialog`) were inside the window at both widths already; `NarrowDialogTest` holds that.

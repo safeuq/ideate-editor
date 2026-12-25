@@ -356,6 +356,9 @@ private fun LuxDialogWindow(
       val room = (maxWidth.value - 16f) / factor
       val least = leastFit(IdeScale.factor)
       val fit = dialogFit(room, dialog.width, least)
+      LaunchedEffect(dialog, room, least) {
+        if (!dialog.popup && room >= 1) session.luxDialogRoom(dialog, DialogWidths(room, least))
+      }
       // Sideways while the dialog would be cut off on the screen's short side, so turning doesn't
       // change the answer. Example on a 393 dp wide phone: "Trust and Open Project" (637 dp, 478 dp
       // at the least scale) turns it; Rename (358 dp) doesn't.
@@ -404,6 +407,18 @@ internal fun dialogFit(room: Float, dialogWidth: Int, least: Float = LEAST_FIT):
 /** Whether a dialog [dialogWidth] dp wide is cut off in [room] dp even at [least]. */
 internal fun clipped(room: Float, dialogWidth: Int, least: Float): Boolean =
   dialogWidth * least > room
+
+/**
+ * How wide a dialog is laid out in a window with [room] backend pixels, drawn no smaller than at
+ * [least]. One that would still be cut off gets the window's width, as if that were the screen, so
+ * its text wraps. The backend's minimum still wins, e.g. for a message that can't wrap; that one
+ * pans. Example in a window 413 dp wide, with 397 of room: the decompiler's licence dialog asks for
+ * 555, 416 at the least scale, and gets 397; IntelliJ's alert keeps its 440 and is scaled.
+ */
+internal data class DialogWidths(val room: Float, val least: Float) {
+  fun widthFor(preferred: Int): Int =
+    if (clipped(room, preferred, least)) room.toInt() else preferred
+}
 
 /**
  * [LEAST_FIT] at Zoom IDE's [zoom]: the text is larger already, so it may shrink further and stay
