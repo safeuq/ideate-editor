@@ -41,6 +41,7 @@ import io.github.safeuq.ideate.client.ui.HeaderTabRow
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.SPLIT_ICON
 import io.github.safeuq.ideate.client.ui.TabListPopup
 import io.github.safeuq.ideate.client.ui.closeTabItems
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -560,7 +561,7 @@ internal fun terminalTabMenu(
     split(
       "TW.SplitRight",
       IdeateBundle.message("terminal.tab.menu.split.right"),
-      "expui/general/splitVertically.svg",
+      SPLIT_ICON,
     ),
     split("TW.SplitAndMoveRight", IdeateBundle.message("terminal.tab.menu.split.move.right"))
       .takeIf { tabIds.size > 1 },

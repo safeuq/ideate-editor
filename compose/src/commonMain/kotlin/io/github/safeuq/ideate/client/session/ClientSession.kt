@@ -282,6 +282,8 @@ import io.github.safeuq.ideate.client.ui.IconJar
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.OPEN_IN_RIGHT_SPLIT
+import io.github.safeuq.ideate.client.ui.SPLIT_ICON
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.ToolWindowAction
 import io.github.safeuq.ideate.client.ui.caretAfterChange
@@ -2092,7 +2094,7 @@ class ClientSession(
    */
   fun paneFocused(pane: FocusedPane) = onRd {
     if (pane == focusedPane) return@onRd
-    focusedPane = pane
+    mutableState.update { it.copy(focusedPane = pane) }
     refreshMainMenu()
     // `ide.autoscroll.from.source.on.focus.gained`
     if (pane == FocusedPane.EDITOR) followOpenedFileSoon()
@@ -2609,6 +2611,12 @@ class ClientSession(
     current.navigate.start(lifetime, RdProjectViewNavigation(listOf(nodeId), true, false))
   }
 
+  /** `OpenInRightSplitAction.actionPerformed` from a menu, for the Project tree's file [node]. */
+  private fun openInRightSplit(node: TreeNode) {
+    openNode(node.id, checkNotNull(node.path), inRightSplit = true)
+    focusEditor()
+  }
+
   /**
    * Shows [path]'s tab: the one in editor window [window], or in the current one. With
    * [requestFocus] its editor takes the focus (`JBTabsImpl.select`).
@@ -3024,6 +3032,7 @@ class ClientSession(
               MainMenuClientItems.label(row, state),
               ActionMenus.shortcutText(actionId),
               enabled = on.test(state),
+              iconPath = row.icon,
               id = actionId.takeIf { row in MainMenuClientItems.CHANGING_ROWS },
             ) {
               mutableState.update { it.copy(chosenAction = actionId) }
@@ -4243,8 +4252,9 @@ class ClientSession(
   /** The last main menu item that ran; rd thread only. */
   private var mainMenuRun: MainMenuRun? = null
 
-  /** The pane that had the focus last; rd thread only. */
-  private var focusedPane = FocusedPane.EDITOR
+  /** The pane that had the focus last; set on the rd thread only. */
+  private val focusedPane: FocusedPane
+    get() = mutableState.value.focusedPane
 
   /**
    * The main menu item that ran in the last few seconds, which what the backend opens now belongs
@@ -4396,6 +4406,10 @@ class ClientSession(
     // JetBrains Client's ThinClientCloseProject runs, also when the backend registers its own.
     if (actionId == CLOSE_PROJECT) {
       mutableState.value.shownProject?.let(::closeProject)
+      return@onRd
+    }
+    if (actionId == OPEN_IN_RIGHT_SPLIT) {
+      mutableState.value.tree.selectedFile?.let(::openInRightSplit)
       return@onRd
     }
     // A frontend-only row (greyed): JetBrains Client runs it on its side; Ideate has no handler.
@@ -5293,7 +5307,8 @@ class ClientSession(
 
   /**
    * A right click on Project view node [nodeId]: the backend's `ProjectViewPopupMenu` for it, in
-   * [SessionState.contextMenu]. The backend finds the node's file or folder from the node id.
+   * [SessionState.contextMenu]. The backend finds the node's file or folder from the node id. Open
+   * in Right Split, which it doesn't send, leads `SplitRevealGroup` for a file.
    */
   fun projectMenu(nodeId: Int) {
     val serial = startMenu()
@@ -5306,7 +5321,23 @@ class ClientSession(
             ProjectViewTimestampModel(PROJECT_PANE, listOf(nodeId)),
           ),
         )
-      actionMenus?.show(serial, "ProjectViewPopupMenu", "ProjectViewPopup", context)
+      val openInRightSplit =
+        mutableState.value.tree.file(nodeId)?.let { file ->
+          MenuItem(
+            IdeateBundle.message("editor.open.in.right.split"),
+            ActionMenus.shortcutText(OPEN_IN_RIGHT_SPLIT),
+            iconPath = SPLIT_ICON,
+            id = OPEN_IN_RIGHT_SPLIT,
+            onClick = { onRd { openInRightSplit(file) } },
+          )
+        }
+      actionMenus?.show(
+        serial,
+        "ProjectViewPopupMenu",
+        "ProjectViewPopup",
+        context,
+        clientItems = listOfNotNull(openInRightSplit).associateBy { "SplitRevealGroup" },
+      )
     }
   }
 

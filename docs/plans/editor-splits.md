@@ -638,3 +638,24 @@ the Problems pages without rows take it as IntelliJ's empty tree does, by a clic
 Checked live on the Mac against a real backend: both keys in the editor and in Problems, the menu in a
 split (its texts, grey rows and lines are those of JetBrains Client), Show Hidden Tabs, Close Tabs to the
 Left, Reopen Closed Tab. Not tried live: read-only files, Debug, Terminal.
+
+## Addendum (2026-12-25, 08:58 IST): Open in Right Split in the menus (issue 828)
+
+`OpenInRightSplitAction` runs only in the client, so the backend's menus don't have it and Ideate adds it.
+
+| Place | IntelliJ | Ideate |
+|---|---|---|
+| Project pane's menu | first in `SplitRevealGroup` | `ActionMenus.show(clientItems = …)` puts the item first in the backend's group of that id |
+| View menu, Find Action | after Jump to Source | a row of `MainMenuClientItems`, `On.PROJECT_FILE` |
+
+Both show the icon and ⇧⏎, and leave the item out without a selected file, e.g. for the folder `src`.
+The file opens in the right half and gets the focus.
+
+Measured in JetBrains Client: the Project pane has the item in both places. In the Packages pane the View
+menu for class `Three` has Jump to Source and Show Source but not this item, and running the action there
+does nothing. Ideate therefore adds nothing for Packages and Scopes. The lower end of the Packages pane's
+own menu was cut off and not seen.
+
+Checked in Ideate on the Mac: `Notes.md` through the Project menu and `project.iml` through Find Action
+opened in the half to the right; `src` has no item. The View menu itself, in the macOS menu bar, was not
+opened live; tests cover it.

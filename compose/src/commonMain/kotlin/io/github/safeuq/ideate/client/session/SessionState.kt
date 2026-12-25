@@ -82,6 +82,12 @@ data class ProjectTree(
   val expanded: Set<Int> = emptySet(),
   val selected: Int? = null,
 ) {
+  val selectedFile: TreeNode?
+    get() = selected?.let(::file)
+
+  /** [nodeId]'s row when it is a file. */
+  fun file(nodeId: Int): TreeNode? = nodes[nodeId]?.takeIf { it.path != null && !it.isDirectory }
+
   /** Children in display order. */
   fun children(parentId: Int?): List<TreeNode> =
     nodes.values.filter { it.parentId == parentId }.sortedWith(DISPLAY_ORDER)
@@ -813,6 +819,8 @@ data class SessionState(
   val toolWindows: List<BackendToolWindow> = emptyList(),
   /** The Project tool window's views (Project, Packages, scopes) and the current one. */
   val projectViews: ProjectViews = ProjectViews(),
+  /** The pane that had the focus last. */
+  val focusedPane: FocusedPane = FocusedPane.EDITOR,
   /**
    * The backend asked for a tool window to show (`BeToolWindow.state` went Active, e.g. Run when a
    * run starts); `serial` is new each time so the same window can be asked again.

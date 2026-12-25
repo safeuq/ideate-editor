@@ -2495,7 +2495,7 @@ private fun EditorTabs(
         .takeIf { action.isShownInTabMenu(state, window, path) }
     val splitGroup =
       listOfNotNull(
-        split(SplitActions.SPLIT_RIGHT, "expui/general/splitVertically.svg"),
+        split(SplitActions.SPLIT_RIGHT, SPLIT_ICON),
         split(SplitActions.MOVE_RIGHT),
         split(SplitActions.SPLIT_DOWN, "expui/general/splitHorizontally.svg"),
         split(SplitActions.MOVE_DOWN),

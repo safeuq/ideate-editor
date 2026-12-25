@@ -4,6 +4,8 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.OPEN_IN_RIGHT_SPLIT
+import io.github.safeuq.ideate.client.ui.SPLIT_ICON
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 
@@ -35,6 +37,7 @@ internal object MainMenuClientItems {
     val after: String,
     val actionId: String? = null,
     val on: On? = null,
+    val icon: String? = null,
   )
 
   /** When IntelliJ enables an action, as its `update` says. */
@@ -73,6 +76,11 @@ internal object MainMenuClientItems {
     CLOSE_READ_ONLY_TABS({ EditorTabActions.CLOSE_READ_ONLY.isOn(it) }),
     CLOSED_TAB({ EditorTabActions.REOPEN.isOn(it) }, isHiddenWhenOff = true),
     HIDDEN_TABS({ EditorTabActions.SHOW_HIDDEN.isOn(it) }, isHiddenWhenOff = true),
+    /** `OpenInRightSplitAction.update`: Project has the focus and a file is selected in it. */
+    PROJECT_FILE(
+      { it.focusedPane == FocusedPane.PROJECT && it.tree.selectedFile != null },
+      isHiddenWhenOff = true,
+    ),
   }
 
   /** The rows Ideate runs, by their ids. */
@@ -368,6 +376,16 @@ internal object MainMenuClientItems {
         "ShowBookmarks",
       ),
       Row("View", "", "Tool Windows", Kind.MENU, ""),
+      Row(
+        "View",
+        "",
+        IdeateBundle.message("editor.open.in.right.split"),
+        Kind.ITEM,
+        "Jump to Source",
+        OPEN_IN_RIGHT_SPLIT,
+        On.PROJECT_FILE,
+        SPLIT_ICON,
+      ),
       Row("View", "Appearance", "Enter Presentation Mode", Kind.ITEM, "", "TogglePresentationMode"),
       Row(
         "View",

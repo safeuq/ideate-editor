@@ -167,6 +167,9 @@ internal fun opensInNewWindow(event: KeyEvent): Boolean =
   event.type == KeyEventType.KeyDown &&
     keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty().contains(OPEN_IN_NEW_WINDOW)
 
+/** `AllIcons.Actions.SplitVertically`. */
+internal const val SPLIT_ICON = "expui/general/splitVertically.svg"
+
 /** `FileEditorManagerImpl.getOpenMode` for a key: ⇧Enter opens in the right split. */
 internal fun opensInRightSplit(event: KeyEvent): Boolean =
   keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty().contains(OPEN_IN_RIGHT_SPLIT)

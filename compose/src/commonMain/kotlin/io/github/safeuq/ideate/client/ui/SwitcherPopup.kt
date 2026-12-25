@@ -393,7 +393,7 @@ private fun SwitcherRow(
  */
 @Composable
 private fun RightSplitButton(isSelected: Boolean, isRowHovered: Boolean, open: () -> Unit) {
-  val icon = "expui/general/splitVertically.svg"
+  val icon = SPLIT_ICON
   val icons = LocalIcons.current
   val painter = if (isSelected) icons.darkPainter(icon) else icons.painter(icon)
   val interaction = remember { MutableInteractionSource() }
