@@ -946,3 +946,12 @@ So Alt+Enter's rows, which come with the same margins, keep them as sent: they a
 and one such row makes the whole list one of intentions, since its other rows ("Add to agent context") line up with them. The keys
 are no longer a part of the text: they stand at the row's right end, typing in the list doesn't look in them, and in a window
 too narrow for the row the text is cut and the keys stay.
+
+## Addendum 2026-12-25 11:25 IST: correction to the table of issue 874
+
+The table above gives a project's text as 46 "as sent, as before". 46 is JetBrains Client's; Ideate draws it at 44, and "IntelliJ
+IDEA Home" at 40 where JetBrains Client has 42. These two rows are unchanged by issue 874 and open as issue 877, together with
+the arrow at the end of Alt+Enter's rows, which wasn't seen in JetBrains Client.
+
+Seen in Ideate after the change: "+" 230 wide (JetBrains Client 231), the project widget 181 (its rows ask for 182), Alt+Enter 330
+as before, also in a window 360 wide. Not looked at on Android.
