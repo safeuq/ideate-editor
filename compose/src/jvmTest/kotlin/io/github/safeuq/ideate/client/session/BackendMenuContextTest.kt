@@ -84,6 +84,32 @@ class BackendMenuContextTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/856
+   *
+   * Bookmarks was greyed out in the Project tree's menu: without the tool window in the context the
+   * backend finds nothing to bookmark (`AnActionEvent.contextBookmark`).
+   */
+  @Test
+  fun theProjectTreesMenuSendsItsToolWindow() {
+    val sent = CopyOnWriteArrayList<String>()
+    lateinit var projectId: RdProjectId
+    fakeBackend.backend { protocol ->
+      projectId = protocol.addSolution(1, "/home/demo").projectId
+      protocol.asyncActionsModel.expandGroup.set { request ->
+        if (request.actionId == "ProjectViewPopupMenu") sent += "${request.timestampSetModel}"
+        error("only the request is checked")
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    session.projectMenu(7)
+    fakeBackend.settle()
+    val context = ClientSession.toolWindowContext(projectId, "Project", 7, null)
+    assertEquals(listOf("$context"), sent)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/758
    *
    * macOS shows the menu as last published, so the client's own rows follow the state without a new

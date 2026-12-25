@@ -592,3 +592,21 @@ The wait of up to 3 s for the first answer (D31) is unchanged.
 `BackendCallActionRequestProcessor` drops it (263.7307.200). So no client can know, and Ideate shows nothing, as
 JetBrains Client does (read in `FrontendAsyncActionHost`, not tried). When an action does nothing, look into the
 backend's log. Older notes in these docs still quote `… ran`.
+
+## Addendum (2026-12-25, 10:23 IST): the Project tree's menu beside JetBrains Client's (issue 856)
+
+Both sides with the same backend (263.7307.200), a right click on `Notes.md` and a wait of 10 s. The answer of
+`asyncActionsModel.expandGroup` is one answer to one request: no update follows it, so nothing was missed later.
+
+| Item | Ideate, before | JetBrains Client | Why, and what Ideate does now |
+|---|---|---|---|
+| Bookmarks | grey, empty | Add Bookmark F3 | Ideate's context left out the tool window; `contextBookmark` looks for `TOOL_WINDOW` = Project. `projectMenu` now sends `toolWindowContext`, as an action on the tree does |
+| Helm, Open in Browser | grey, empty | left out | Flags `0x8d2` hold `0x40`, `IS_HIDE_GROUP_IF_EMPTY`. `MenuTree` now leaves such a submenu out when it has no visible item, as `ActionUpdater.expandGroupChild` does, in every menu |
+| Find Usages | grey | on | It was in `UNSHOWN_ACTIONS`, though the Find window shows its result by now. Taken off the list, for every context menu |
+| Download File to Local Machine | grey | on | The backend sends it enabled (`0x883`), but Ideate can't receive a file: stays grey, #869 |
+| Open in Terminal | missing | on | An action of the client (`Terminal.OpenInReworkedTerminal`); the backend's own hides itself with the new terminal: #868 |
+| Add to Agent Context | missing | on | It belongs to JetBrains Client's own AI features, which Ideate doesn't have (D103) |
+| Inspect Code… | under Analyze | also in the menu itself | IntelliJ with Java shows it only under Analyze too. Ideate stays with that (D103) |
+
+A submenu with `0x892` (no `0x40`) and no visible item stays, disabled. Section 3 above is from November: what else
+of its list can be shown by now is #870.

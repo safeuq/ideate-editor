@@ -5453,13 +5453,7 @@ class ClientSession(
     val serial = startMenu()
     onRd {
       val id = projectId ?: return@onRd log("No project yet; no menu")
-      val context =
-        ActionTimestampSetModel(
-          listOf(
-            ProjectTimestampModel(id),
-            ProjectViewTimestampModel(PROJECT_PANE, listOf(nodeId)),
-          ),
-        )
+      val context = toolWindowContext(id, PROJECT_TOOL_WINDOW, nodeId, null) ?: return@onRd
       val openInRightSplit =
         mutableState.value.tree.file(nodeId)?.let { file ->
           MenuItem(
