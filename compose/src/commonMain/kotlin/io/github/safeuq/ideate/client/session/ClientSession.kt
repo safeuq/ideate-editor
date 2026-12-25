@@ -8520,6 +8520,8 @@ class ClientSession(
   private fun reopenEditors() {
     val id = projectId?.value ?: return
     val slot = savedEditors ?: return
+    val splitSettings = slot.splitSettings(id)
+    mutableState.update { it.copy(splitters = it.splitters.copy(settings = splitSettings)) }
     slot.readProblemsOptions(id)?.let { options ->
       mutableState.update { it.copy(problemsOptions = options) }
     }
@@ -8568,6 +8570,7 @@ class ClientSession(
         }
         val restored =
           EditorsSplitters.of(shown(windows), checkNotNull(current).first, docks.map(::shown))
+            .copy(settings = splitSettings)
         state.copy(
           awaited = saved.toSet(),
           splitters = restored,
@@ -9062,6 +9065,16 @@ class ClientSession(
    * `backendDeferredComposites[…].model.visible`).
    */
   private fun showEditor(path: String) {
+    val splitters = mutableState.value.splitters
+    if (
+      !splitters.settings.prefersOpenTab &&
+        path !in splitters.currentWindow.paths &&
+        splitters.windowsWith(path).isNotEmpty()
+    ) {
+      // The current window gets a tab too, and an editor of its own.
+      changeWindows { it.open(path) }
+      return requestWindowEditor(path)
+    }
     mutableState.update { it.copy(selectedEditor = path) }
     useWindowEditor(path)
     refreshBreadcrumbsSoon()
@@ -9590,7 +9603,10 @@ class ClientSession(
    */
   private fun followBackendSelection(editorId: RdFileEditorId?) {
     val compositeId = editorId?.compositeId ?: return
-    val path = compositeIds.entries.firstOrNull { it.value == compositeId }?.key
+    // A file open in two parts has an editor for each.
+    val path =
+      compositeIds.entries.firstOrNull { it.value == compositeId }?.key
+        ?: windowComposites.entries.firstOrNull { it.value == compositeId }?.key?.path
     if (path == null || mutableState.value.editors.none { it.path == path }) {
       pendingBackendSelection = editorId
       return

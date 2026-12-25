@@ -68,6 +68,16 @@ data class EditorWindow(
     )
 }
 
+/** IntelliJ's advanced settings for splits, with its defaults. */
+data class SplitSettings(
+  /**
+   * `editor.normalize.splits`: a split, a close and an unsplit give the parts in a row even room.
+   */
+  val equalizes: Boolean = false,
+  /** `editor.open.inactive.splitter`: a file open in another part is shown there. */
+  val prefersOpenTab: Boolean = true,
+)
+
 /**
  * The windows of the editor area and how they are split, from IntelliJ's `EditorsSplitters` and
  * `EditorWindow`. The client alone knows of them (docs/plans/editor-splits.md). There is always a
@@ -86,6 +96,7 @@ data class EditorsSplitters(
   private val nextId: Int = 1,
   /** The editor window last used in each dock the focus has left; null: in the main window. */
   private val lastIn: Map<Int?, Int> = emptyMap(),
+  val settings: SplitSettings = SplitSettings(),
 ) {
   /** `currentWindow`: the one that has the focus, or had it last. */
   val currentWindow: EditorWindow
@@ -136,10 +147,11 @@ data class EditorsSplitters(
   /**
    * `EditorsSplitters.getOrCreateCurrentWindow`: another window only when [path] is open there and
    * not here, and only one of the same tree. Open in a dock alone, a file opened from the main
-   * window gets a tab there too.
+   * window gets a tab there too. Without [SplitSettings.prefersOpenTab] it is always the current
+   * one.
    */
   fun windowToOpen(path: String): EditorWindow =
-    if (path in currentWindow.paths) currentWindow
+    if (!settings.prefersOpenTab || path in currentWindow.paths) currentWindow
     else treeOf(currentId).parts().map(::window).firstOrNull { path in it.paths } ?: currentWindow
 
   /**
@@ -175,7 +187,9 @@ data class EditorsSplitters(
     newFirst: Boolean = false,
   ): EditorsSplitters {
     check(window(id).paths.isNotEmpty()) { "An empty editor window can't be split" }
-    return withTree(id, treeOf(id).split(id, nextId, stacked, newFirst)).withNewWindow(path)
+    return withTree(id, treeOf(id).split(id, nextId, stacked, newFirst))
+      .withNewWindow(path)
+      .equalizedAround(id)
   }
 
   /** `openFileInNewWindow`: a dock with only [path], which stays where it is open too. */
@@ -244,13 +258,36 @@ data class EditorsSplitters(
     val closed = update(window(id).remove(path))
     if (closed.window(id).paths.isNotEmpty()) return closed
     val tree = treeOf(id)
-    val sibling = tree.siblingOf(id) ?: return dockOf(id)?.let(closed::withoutDock) ?: closed
-    return closed
-      .withTree(id, tree.remove(id))
-      .copy(
-        windows = closed.windows - id,
-        currentId = if (currentId == id) sibling.parts().first() else currentId,
-      )
+    val parent = tree.parentOf(id) ?: return dockOf(id)?.let(closed::withoutDock) ?: closed
+    val sibling = checkNotNull(tree.siblingOf(id))
+    val left =
+      closed
+        .withTree(id, tree.remove(id))
+        .copy(
+          windows = closed.windows - id,
+          currentId = if (currentId == id) sibling.parts().first() else currentId,
+        )
+    // As IntelliJ: not when the outermost divider goes.
+    return if (tree.parentOf(parent) == null) left else left.equalizedAround(left.currentId)
+  }
+
+  /**
+   * `EditorWindow.normalizeProportionsIfNeed`: the dividers around window [id], from the inside to
+   * the first one of the other direction, go where all parts in the row have the same room, e.g. to
+   * 0.5, then 1/3, then 1/4 for the last of four.
+   */
+  private fun equalizedAround(id: Int): EditorsSplitters {
+    if (!settings.equalizes) return this
+    val around = splitsAround(id).asReversed()
+    return around
+      .takeWhile { it.stacked == around.first().stacked }
+      .foldIndexed(this) { index, splitters, split ->
+        val share = 1f / (index + 2)
+        splitters.withProportion(
+          split.divider,
+          if (id in split.first.parts()) 1 - share else share,
+        )
+      }
   }
 
   private fun withoutDock(dock: Int): EditorsSplitters {
@@ -328,6 +365,7 @@ data class EditorsSplitters(
         .fold(window(id)) { window, path -> window.add(path, select = false) }
     return withTree(id, tree.replace(parent, SplitTree.Part(id)))
       .copy(windows = windows - siblings.toSet() + (id to merged), currentId = id)
+      .equalizedAround(id)
   }
 
   fun unsplitAll(id: Int): EditorsSplitters {

@@ -1659,21 +1659,30 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * IntelliJ writes only settings that differ from their default, so a missing file, entry, or a
    * value that is not a whole number gives -1.
    */
-  fun lineNumberFontSizeDelta(projectId: String): Int {
+  fun lineNumberFontSizeDelta(projectId: String): Int =
+    advancedSetting(projectId, "editor.gutter.linenumber.font.size.delta")?.toIntOrNull() ?: -1
+
+  /** The two advanced settings for editor splits, from the same map as the line-number size. */
+  fun splitSettings(projectId: String) =
+    SplitSettings(
+      equalizes = advancedSetting(projectId, "editor.normalize.splits") == "true",
+      prefersOpenTab = advancedSetting(projectId, "editor.open.inactive.splitter") != "false",
+    )
+
+  /** Null when the setting has its default. */
+  private fun advancedSetting(projectId: String, key: String): String? {
     val settings = File(rootFor(projectId), "options/advancedSettings.xml")
-    if (!settings.isFile) return -1
-    val component = parse(settings).documentElement.component("AdvancedSettings") ?: return -1
-    val map =
-      component
-        .children("option")
-        .firstOrNull { it.getAttribute("name") == "settings" }
-        ?.children("map")
-        ?.firstOrNull() ?: return -1
-    return map
-      .children("entry")
-      .firstOrNull { it.getAttribute("key") == "editor.gutter.linenumber.font.size.delta" }
+    if (!settings.isFile) return null
+    return parse(settings)
+      .documentElement
+      .component("AdvancedSettings")
+      ?.children("option")
+      ?.firstOrNull { it.getAttribute("name") == "settings" }
+      ?.children("map")
+      ?.firstOrNull()
+      ?.children("entry")
+      ?.firstOrNull { it.getAttribute("key") == key }
       ?.getAttribute("value")
-      ?.toIntOrNull() ?: -1
   }
 
   /**

@@ -545,6 +545,38 @@ class EditorSplitsSessionTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/763
+   *
+   * A file open in two parts, and a third one is current: whichever of the file's two editors the
+   * backend asks for, e.g. from Go to File, the file is shown. With one of them nothing happened.
+   */
+  @Test
+  fun theBackendShowsAFileOpenInTwoParts() {
+    openFile()
+    splitRight()
+    val other = openOther()
+    val current = session.state.value.splitters.currentId
+    session.dropTab(current, other, TabDrop(current, side = DropSide.RIGHT), copy = false)
+    fakeBackend.settle()
+    val third = session.state.value.splitters.currentId
+    assertEquals(listOf(other), session.state.value.splitters.currentWindow.paths)
+    for (asked in listOf(composite, composite.copyWithIndex(25))) {
+      session.selectWindow(third)
+      fakeBackend.settle()
+      fakeBackend.backend { protocol ->
+        val open = protocol.solutionFor(project).fileEditorsModel.backendDeferredComposites
+        open[asked]!!
+          .model
+          .valueOrNull!!
+          .openWithFocus
+          .set(OpenWithFocusRequest(asked.index, true, true, null, false, false, false))
+      }
+      fakeBackend.settle()
+      assertEquals(path, session.state.value.selectedEditor, "asked for editor ${asked.index}")
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/764
    *
    * A tab let go on an edge moves into a window of its own there, one dropped in its row changes

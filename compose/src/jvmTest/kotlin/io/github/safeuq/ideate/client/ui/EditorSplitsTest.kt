@@ -167,16 +167,28 @@ class EditorSplitsTest {
     width: Int = 1200,
     height: Int = 700,
     withDocks: Boolean = false,
+    advancedSettings: String? = null,
     check: ComposeUiTest.() -> Unit,
   ) {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
     lateinit var project: RdProjectId
     fakeBackend.backend { protocol ->
       protocol.expectEditorSchemes()
-      project = protocol.addSolution(1, "/home/demo").projectId
+      val solution = protocol.addSolution(1, "/home/demo")
+      project = solution.projectId
+      // The settings are read once the project is loaded.
+      if (advancedSettings != null) solution.isLoaded.set(true)
     }
     fakeBackend.settle()
-    val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
+    val folder = Files.createTempDirectory("ideate").toFile()
+    if (advancedSettings != null)
+      folder
+        .resolve("options/advancedSettings.xml")
+        .apply { parentFile.mkdirs() }
+        .writeText(
+          """<application><component name="AdvancedSettings"><option name="settings"><map>$advancedSettings</map></option></component></application>""",
+        )
+    val workspace = JetBrainsWorkspace(emptyList(), folder)
     val editors = OpenEditors(MemoryText(), workspace, opensWindows = withDocks)
     session = fakeBackend.session("/home/demo", savedEditors = editors.slot("link"))
     fakeBackend.settle()
@@ -347,6 +359,32 @@ class EditorSplitsTest {
     type(Key.Y)
     assertTrue('y' in textOf(two), "the keyboard stays in the editor")
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/763
+   *
+   * `editor.open.inactive.splitter` off: a file open in the other half opens in this one too, with
+   * an editor of its own that the keyboard is in.
+   */
+  @Test
+  fun anOpenFileOpensInThisHalfToo() =
+    screen(
+      advancedSettings = """<entry key="editor.open.inactive.splitter" value="false" />""",
+    ) {
+      clickEditor(0.5f)
+      run(SplitActions.MOVE_RIGHT)
+      assertEquals("*One | (*Two)", shown())
+      session.selectEditor(one, requestFocus = true)
+      settle()
+      assertEquals("*One | (Two *One)", shown())
+      assertEquals(1, asked, "one more editor for the second half")
+      type(Key.X)
+      assertEquals(1, textOf(one).count { it == 'x' })
+      clickEditor(0.5f)
+      assertEquals("(*One) | Two *One", shown())
+      type(Key.Y)
+      assertTrue('y' in textOf(one))
+    }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/778

@@ -167,6 +167,45 @@ class EditorsSplittersTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/763
+   *
+   * `editor.normalize.splits`: the parts in a row share its room evenly after a split, a close and
+   * an unsplit (`normalizeProportionsIfNeed`). A divider of the other direction ends the row, and
+   * without the setting every divider stays.
+   */
+  @Test
+  fun equalizedParts() {
+    fun EditorsSplitters.proportions() = root.splits().map { it.proportion }
+    val set = oneTwo.copy(settings = SplitSettings(equalizes = true))
+    val three = set.split(0, "two", stacked = false).split(1, "two", stacked = false)
+    assertEquals(listOf(1 / 3f, 0.5f), three.proportions())
+    assertEquals(listOf(1 / 4f, 1 / 3f, 0.5f), three.split(2, "two", stacked = false).proportions())
+    val leftwards = set.split(0, "one", stacked = false).split(0, "one", stacked = false)
+    assertEquals(listOf(1 - 1 / 3f, 0.5f), leftwards.proportions())
+    val row = three.withProportion(0 to 1, 0.8f)
+    assertEquals(listOf(0.8f, 0.5f), row.split(2, "two", stacked = true).proportions().take(2))
+    val four = three.split(2, "two", stacked = false)
+    assertEquals(listOf(1 / 3f, 0.5f), four.closeTab(3, "two").proportions())
+    assertEquals(listOf(1 / 3f, 0.5f), four.unsplit(3).proportions())
+    val plain = oneTwo.split(0, "two", stacked = false).split(1, "two", stacked = false)
+    assertEquals(listOf(0.5f, 0.5f), plain.proportions())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/763
+   *
+   * Without `editor.open.inactive.splitter` a file opens in the current window, although another
+   * one has it.
+   */
+  @Test
+  fun aFileOpensInTheCurrentWindow() {
+    val split = oneTwo.splitAndMove(0, "two", stacked = false)
+    assertEquals("[(*one) | *two]", split.open("one").shown())
+    val set = split.copy(settings = SplitSettings(prefersOpenTab = false))
+    assertEquals("[*one | (two *one)]", set.open("one").shown())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *
    * Next and Previous Splitter go round; Open in Right Split uses the window that is there.

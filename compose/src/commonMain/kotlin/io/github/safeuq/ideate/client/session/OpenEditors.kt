@@ -137,6 +137,8 @@ class OpenEditors(
       override fun lineNumberFontSizeDelta(projectId: String) =
         workspace.lineNumberFontSizeDelta(projectId)
 
+      override fun splitSettings(projectId: String) = workspace.splitSettings(projectId)
+
       override fun uiFontSize(projectId: String) = workspace.uiFontSize(projectId)
 
       override fun caretBlinking(projectId: String) = workspace.caretBlinking(projectId)
@@ -328,6 +330,9 @@ class OpenEditors(
 
     /** The line-number size delta ([JetBrainsWorkspace.lineNumberFontSizeDelta]). */
     fun lineNumberFontSizeDelta(projectId: String): Int = -1
+
+    /** The advanced settings for editor splits ([JetBrainsWorkspace.splitSettings]). */
+    fun splitSettings(projectId: String): SplitSettings = SplitSettings()
 
     /** The UI font size ([JetBrainsWorkspace.uiFontSize]). */
     fun uiFontSize(projectId: String): Float = 13f

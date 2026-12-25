@@ -659,3 +659,27 @@ own menu was cut off and not seen.
 Checked in Ideate on the Mac: `Notes.md` through the Project menu and `project.iml` through Find Action
 opened in the half to the right; `src` has no item. The View menu itself, in the macOS menu bar, was not
 opened live; tests cover it.
+
+## Addendum (2026-12-25, 09:12 IST): the two advanced settings for splits (issue 763)
+
+Both are settings of the client's side in IntelliJ, so they aren't asked of the backend. Ideate reads
+them from `options/advancedSettings.xml`, like the size of the line numbers. The file has only
+values that differ from the default:
+
+| Setting | Default | Entry when changed |
+|---|---|---|
+| "Equalize proportions in nested splits" | off | `<entry key="editor.normalize.splits" value="true" />` |
+| "When navigating to a file, prefer selecting existing tab in inactive split pane" | on | `<entry key="editor.open.inactive.splitter" value="false" />` |
+
+- **Equal parts** (`EditorWindow.normalizeProportionsIfNeed`, here `EditorsSplitters.equalizedAround`):
+  after a split, an unsplit and the close of a part, the dividers around the window are set from the
+  inside to the first divider of the other direction. Three parts in a row: 1/3 and 1/2 instead of
+  1/2 and 1/2. Nothing happens when the outermost divider goes, as in `removeFromSplitter`.
+- **Open in the current part** (`FileEditorManagerImpl`, `forceUseActiveSplitter`): with the setting
+  off, a file that is open in the other half gets a tab in this one too, with an editor of its own.
+  `ClientSession.showEditor` is where every way to an open file ends, so it does it there.
+- **Read once**, when the project has loaded. IntelliJ uses a change at once; in Ideate it needs a new
+  connection, as the other settings read from this file do.
+- **Found with it**: a file open in two parts has two editors on the backend, and Go to File names
+  one of them. Ideate knew the path only for the one used last and did nothing for the other, also
+  with the default settings. It now looks through the editors of all parts.

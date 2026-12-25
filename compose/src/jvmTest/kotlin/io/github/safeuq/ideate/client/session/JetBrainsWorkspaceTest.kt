@@ -1101,6 +1101,30 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/763
+   *
+   * The advanced settings for splits; the file has only those that differ from the default.
+   */
+  @Test
+  fun readsSplitSettings() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(SplitSettings(), workspace.splitSettings(projectId))
+    File(root, "options").mkdirs()
+    File(root, "options/advancedSettings.xml")
+      .writeText(
+        """<application><component name="AdvancedSettings"><option name="settings"><map>
+          <entry key="editor.normalize.splits" value="true" />
+          <entry key="editor.open.inactive.splitter" value="false" />
+          </map></option></component></application>""",
+      )
+    assertEquals(
+      SplitSettings(equalizes = true, prefersOpenTab = false),
+      workspace.splitSettings(projectId),
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/196
    *
    * Row 169: the advanced setting's line-number size delta, -1 unless a whole number is saved.
