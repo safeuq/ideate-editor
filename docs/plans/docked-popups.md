@@ -6,7 +6,11 @@ Status (2026-12-25): planned, not started.
 
 ## Decided by the user (2026-12-25)
 
-- Search Everywhere, completion and dialogs dock.
+- Search Everywhere, completion, Quick Documentation and dialogs dock.
+- While docked documentation is open, the whole line it belongs to is highlighted in the editor, because
+  the popup's place no longer shows it. The colour is the scheme's background of
+  `IDENTIFIER_UNDER_CARET_ATTRIBUTES` (Islands Dark `#373b39`, light `#edebfc`); a blue would look like a
+  changed line of a diff (`DIFF_MODIFIED`) or the debugger's line (`EXECUTIONPOINT_ATTRIBUTES`).
 - Docked: square corners, no side borders, only the line along the upper edge.
 - A docked popup never hides the caret.
 - What was rejected is kept at the end of this file.
@@ -33,7 +37,7 @@ Status (2026-12-25): planned, not started.
 ## Step 3: one kind at a time, in this order
 
 1. Completion (`LookupPopup`) and Search Everywhere (`SearchEverywherePopup`, one height while typing)
-2. Quick Documentation, usages, problem and quick fix popups
+2. Quick Documentation, usages, problem and quick fix popups, each with its line highlighted
 3. Dialogs: Ideate's own (`DialogWindow`), then the backend's (`LuxDialogView`). Settings already
    fills a phone's window and doesn't change. The backend's lists and menus (`BackendPopupView`) don't dock
 4. Last, after everything accepted: a new proposal for each rejected kind, or it stays as it is
@@ -47,6 +51,8 @@ Status (2026-12-25): planned, not started.
 ## Tests
 
 - Place with and without the keyboard, long lists, and a caret on the lowest visible line.
+- The highlighted line: there while the popup is docked and open, gone when it closes, not there undocked;
+  on the word's line when the popup belongs to a word away from the caret.
 - Turning the phone while a popup is open: it goes back to its usual place, and docks again upright.
 - Unchanged: context menus, lists from buttons, Recent Files and its like, sideways
   phones, windows of 600 dp and wider, the desktop.
