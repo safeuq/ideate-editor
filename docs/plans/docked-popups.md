@@ -34,10 +34,9 @@ Status (2026-12-25): planned, not started.
 
 1. Completion (`LookupPopup`) and Search Everywhere (`SearchEverywherePopup`, one height while typing)
 2. Quick Documentation, usages, problem and quick fix popups
-3. Recent Files, Recent Locations, File Structure, Find in Files
-4. Dialogs: Ideate's own (`DialogWindow`), then the backend's popups and dialogs (`BackendPopupView`,
+3. Dialogs: Ideate's own (`DialogWindow`), then the backend's popups and dialogs (`BackendPopupView`,
    `LuxDialogView`); Settings already fills a phone's window and doesn't change
-5. Last, after everything accepted: a new proposal for each rejected kind, or it stays as it is
+4. Last, after everything accepted: a new proposal for each rejected kind, or it stays as it is
 
 ## The user's check comes before each push
 
@@ -49,7 +48,7 @@ Status (2026-12-25): planned, not started.
 
 - Place with and without the keyboard, long lists, and a caret on the lowest visible line.
 - Turning the phone while a popup is open: it goes back to its usual place, and docks again upright.
-- Unchanged: context menus, lists from buttons, sideways phones, windows of 600 dp and wider, the desktop.
+- Unchanged: context menus, lists from buttons, Recent Files and its like, sideways phones, windows of 600 dp and wider, the desktop.
 - Live on a real phone; a narrow window on a tablet covers only part of it.
 - The deviation from JetBrains Client gets the entry D100 in `docs/deviations.md` with step 3.1.
 
@@ -67,3 +66,5 @@ These stay as they are today. The entries are kept, so that a later proposal sta
    width.
 3. Lists from buttons: run configurations, project, + and ⋮ menus, combo boxes (2026-12-25, "for now"):
    they hang from their button. Rejected: docked to the bottom.
+4. Recent Files (2026-12-25, "for now"): it stays in the middle of the window. Rejected: docked to the
+   bottom. Recent Locations, File Structure and Find in Files are treated the same.
