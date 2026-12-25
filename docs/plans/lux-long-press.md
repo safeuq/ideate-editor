@@ -68,3 +68,17 @@ Tried with Swing itself, a `JButton` and a `JTextArea` in a window that isn't sh
 | dragged there, then let go | no action | selected from its start to the press point |
 
 Ideate now does the second. The right click after it brings the pointer back over the button. By the code its tooltip (`HelpTooltip.mouseEntered`) then comes while the finger still rests. Not looked at on a device yet.
+
+## Addendum 2026-12-26 13:53 IST: issue 894, a swipe handled late was taken for a long press
+
+Quick swipes over "Add New Configuration" on the tablet added the configuration on which a swipe began.
+
+- The long press is a timer in `Modifier.luxPointer`. When the app is busy, the timer can run out while the finger's moves
+  still wait to be handled. Then a left press and a right click went out at the swipe's start.
+- That list is a `TreePopupImpl`, whose `mousePressed` chooses the row by the left press alone. `ListPopupImpl` chooses on
+  the release.
+- Now, when the timer runs out, `luxPointer` waits up to 32 ms more for an event and goes by the event's own time: before
+  the long press was due, it is handled as usual; after it, the long press goes first.
+- `LuxLateSwipeTest`: four swipes handled 500 ms late sent 8 presses before, none now; a finger held for 600 ms is still a
+  long press.
+- This is the likely cause, found by reading and with that test. The swipes haven't been repeated on the tablet with the fix.

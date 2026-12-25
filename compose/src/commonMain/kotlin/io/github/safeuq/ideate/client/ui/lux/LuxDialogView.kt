@@ -55,6 +55,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -662,6 +663,8 @@ internal fun Modifier.luxPointer(
     var pressDeadline: Long? = null
     var lastEventTime = 0L
     var longPressed = false
+    // An event that came just after the long press was due: handled after it.
+    var waiting: PointerEvent? = null
     try {
       awaitPointerEventScope {
         while (true) {
@@ -669,11 +672,21 @@ internal fun Modifier.luxPointer(
           // touch slop.
           val deadline = pressDeadline
           val event =
-            if (deadline == null) awaitPointerEvent(PointerEventPass.Final)
-            else
-              withTimeoutOrNull(maxOf(1L, deadline - lastEventTime)) {
-                awaitPointerEvent(PointerEventPass.Final)
-              }
+            waiting?.also { waiting = null }
+              ?: if (deadline == null) awaitPointerEvent(PointerEventPass.Final)
+              else
+                withTimeoutOrNull(maxOf(1L, deadline - lastEventTime)) {
+                  awaitPointerEvent(PointerEventPass.Final)
+                }
+                  // A busy device: the timer is up, but the finger's move may wait behind it. Its
+                  // own time says whether it came before the long press was due (issue 894).
+                  ?: withTimeoutOrNull(LATE_EVENT_MILLIS) {
+                      awaitPointerEvent(PointerEventPass.Final)
+                    }
+                    ?.let { late ->
+                      late.takeIf { it.changes.first().uptimeMillis < deadline }
+                        ?: null.also { waiting = late }
+                    }
           if (event == null) {
             // The long press: let go of the left press without a click (the row stays selected),
             // then right click at the press point. The left button is let go outside the window: a
@@ -1294,6 +1307,9 @@ private const val DOUBLE_CLICK_MILLIS = 500L
  * second tap; ask the backend at the press then.
  */
 private const val CURSOR_WAIT_MILLIS = 200L
+
+// Two frames, in which a late event of the finger comes.
+private const val LATE_EVENT_MILLIS = 32L
 
 // `TouchScrollUtil`'s scroll types.
 private const val TOUCH_BEGIN = 2
