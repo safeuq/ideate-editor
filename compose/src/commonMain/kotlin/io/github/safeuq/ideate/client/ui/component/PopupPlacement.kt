@@ -42,6 +42,9 @@ interface PopupHost {
     content: @Composable () -> Unit,
   )
 
+  /** Gives the focus to the window the popups belong to, from one that stays open. */
+  fun focusOwner() = Unit
+
   /**
    * [content] of a window, or of a layer in one (a `Popup`, a `Dialog`), with buttons that open
    * popups: a press on a button whose popup is open closes that popup and is not a click. Compose's
@@ -63,7 +66,7 @@ class PopupFrame(
   val minimum: DpSize,
   val size: DpSize?,
   val movable: Boolean = pinned,
-  /** Set for a dialog, which is pinned and has a window like any other. */
+  /** Set for a dialog, which has a window like any other and stays while another app is used. */
   val dialog: DialogFrame? = null,
   val onResized: (DpSize) -> Unit = {},
 )

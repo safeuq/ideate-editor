@@ -75,11 +75,14 @@ internal class FramedPopup(
     draggedSize = size
   }
 
-  /** The popup is placed when it opens and when it is unpinned; a new size leaves it there. */
+  /**
+   * The popup is placed when it opens; a new size leaves it there. One that only moves while it is
+   * pinned goes back when it is unpinned.
+   */
   fun staysInPlace(): Boolean {
     val before = wasPinned
     wasPinned = frame().pinned
-    return before != null && !(before && !frame().pinned)
+    return before != null && (frame().movable || !before)
   }
 
   suspend fun AwaitPointerEventScope.handleDrags() {

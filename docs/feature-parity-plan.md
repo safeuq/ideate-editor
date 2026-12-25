@@ -1213,3 +1213,30 @@ Measured in JetBrains Client 263.7307.200, dark theme:
 - **The Module and Scope lists** are the same plain list now, instead of a menu with check marks.
 
 Checked live on macOS: all four lists, choosing by click and by key, Escape (first the list, then the popup), folders still there after a restart, ⌥F7 with 2 results in one file. Not checked: a phone or tablet, a workspace file written by JetBrains Client with macros (in a test only).
+
+## Addendum (2026-12-25, 06:28 IST): Find in Files: a window of its own with a pin, every match marked (issue 609, second part)
+
+Measured in JetBrains Client 263.7307.200, main window 1400 × 1000:
+
+| Part | JetBrains Client | Ideate |
+|---|---|---|
+| Window | undecorated, moved by its title, resized at its edges; opens in the middle, 115 below the main window's top (135 with the navigation bar); size and place kept per project | the same on the desktop, always 115; on Android a layer inside the window, as before |
+| First size | 649 × 837 to 721 × 945, from the width of its fields | 721 × 945 |
+| Smallest size | 649 × 243 | the same |
+| Title row | 42 high; filter and pin 22 × 22, 28 apart | the same |
+| Pin | kept for all projects; pinned, the popup stays when a match is opened and when the main window is used | the same; no pin on Android (D60) |
+| Closes, pinned or not | Escape, Open in Find Window, Replace All | the same |
+| ⇧⌘F in the main window while it is pinned | the same window, with the selection as the new query, or an empty field | the same |
+| Another app gets the focus | stays open, pinned or not | the same |
+| List and preview | a divider at a third of the height; without a match only the list | the same; a moved divider isn't kept for the next popup |
+| Without rows | "Type search query to find in files" or "Nothing found" in the middle | the same; on Android "Nothing found" under the fields |
+| A line with several matches | one row; the preview marks all of them, the caret after the first | the same |
+| A file mask and no text | lists the first line of each matching file; not when replacing | the same |
+| Find bar ⋮, "Open Results in Find Window" | "… in File 'Renderers.java'" | the same |
+| Folder list | as wide as the longest path + 56 | the same |
+
+- **One file as a scope:** the backend's list of scopes has "Current File", its selected editor's file. Ideate asks for the list again for each search. When the scope isn't there, it searches the file's folder with the name as the mask, as before; a comma or a leading "!" in the name becomes "?" there, since a mask gives them a meaning.
+- **Encoding:** the preview's text is the backend's document, so a file in ISO-8859-1 is right.
+- **Colours** of a file without a tab: Java and Kotlin only (issue 836). The backend sends none.
+
+Checked live on macOS: pin, moving, opening a match, a new query from the main window, Escape, the mask without text, the folder list, the title in the Find window, a file in ISO-8859-1. In tests only: closing with a click into the main window, and staying open for another app, because the test windows never get the real focus.

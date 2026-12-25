@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.session.FindInFilesOpen
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SearchSettings
@@ -73,7 +74,7 @@ class FindInFilesRecentsTest {
       800,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          if (open) FindInFilesPopup("", false, session, null, 0.dp, 800.dp) {}
+          if (open) FindInFilesPopup(FindInFilesOpen("", false), session, null, 0.dp, 800.dp) {}
         }
       },
     ) {

@@ -32,9 +32,11 @@ import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import java.awt.GraphicsEnvironment
+import java.awt.Point
 import java.awt.Rectangle
 import java.awt.Window
 import java.awt.event.KeyEvent
+import java.awt.event.WindowEvent
 import javax.swing.SwingUtilities
 import kotlin.math.abs
 import kotlin.test.Test
@@ -49,6 +51,7 @@ class DialogWindowTest {
   private val open = mutableStateOf(true)
   private val blocking = mutableStateOf(false)
   private val blockingInDialog = mutableStateOf(false)
+  private val pinned = mutableStateOf(true)
   private val asked = mutableIntStateOf(0)
   private val closedAt = mutableListOf<WindowBounds>()
   private val keys = mutableListOf<Key>()
@@ -77,7 +80,8 @@ class DialogWindowTest {
                   { dismissed++ },
                   frame =
                     PopupFrame(
-                      pinned = true,
+                      pinned = pinned.value,
+                      movable = true,
                       titleHeight = 28.dp,
                       minimum = minimum,
                       size = androidx.compose.ui.unit.DpSize(300.dp, 200.dp),
@@ -239,6 +243,31 @@ class DialogWindowTest {
       press(KeyEvent.VK_ESCAPE)
       assertTrue(waitUntil { dismissed == 1 })
       assertNotEquals(Key.Escape, keys.last())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * Find in Files unpinned: unpinning leaves it where the user moved it, another app doesn't close
+   * it, and the main window does (`FindPopupPanel.canBeClosed`).
+   */
+  @Test
+  fun unpinnedItClosesWithTheFocusToTheMainWindowOnly() =
+    shows(null) { frame ->
+      val dialog = window(frame)
+      fun loseFocus(to: Window?) = set {
+        val event = WindowEvent(dialog, WindowEvent.WINDOW_LOST_FOCUS, to)
+        dialog.windowFocusListeners.forEach { it.windowLostFocus(event) }
+      }
+      val moved = Point(dialog.x + 30, dialog.y + 20)
+      set { dialog.location = moved }
+      set { pinned.value = false }
+      Thread.sleep(300)
+      assertEquals(moved, dialog.location)
+      loseFocus(null)
+      assertEquals(0, dismissed, "closed by another app")
+      loseFocus(frame)
+      assertEquals(1, dismissed)
     }
 
   private fun waitUntil(condition: () -> Boolean): Boolean {

@@ -335,8 +335,9 @@ internal fun ClientListPopupView(
   /** Left: a submenu closes back to its parent list (`ListPopupImpl`'s left key). */
   onLeft: (() -> Unit)? = null,
   minimumWidth: Dp = 0.dp,
-  /** The popup's width, e.g. its combo box's; null: as wide as its widest row. */
+  /** The popup's width, e.g. its combo box's; null: as wide as its widest row and [extraWidth]. */
   width: Dp? = null,
+  extraWidth: Dp = 0.dp,
   /** Shows at most this many rows and scrolls the rest (`JComboBox.setMaximumRowCount`). */
   maximumRows: Int = Int.MAX_VALUE,
   /** The popup's title, e.g. "Edit Shortcuts" on the Keymap page. */
@@ -365,7 +366,7 @@ internal fun ClientListPopupView(
       scroll.scrollTo(scroll.value.coerceIn(top - (maximumRows - 1) * rowPixels, top))
     }
   Column(
-    (if (width == null) Modifier.widthIn(min = minimumWidth).width(IntrinsicSize.Max)
+    (if (width == null) Modifier.widthIn(min = minimumWidth).widestRow(extraWidth)
       else Modifier.width(width))
       .popupContainer(Look.radius)
       .then(if (plainInset == null) Modifier else Modifier.clip(RoundedCornerShape(Look.radius)))
@@ -880,4 +881,12 @@ private class CancelOnPressNode(var onCancel: () -> Unit, var button: IntRect?) 
   override fun onCancelPointerInput() {}
 
   override fun sharePointerInputWithSiblings() = true
+}
+
+/** As wide as the widest row and [extra], where there is room. */
+private fun Modifier.widestRow(extra: Dp) = layout { measurable, constraints ->
+  val widest = measurable.maxIntrinsicWidth(constraints.maxHeight) + extra.roundToPx()
+  val width = widest.coerceIn(constraints.minWidth, constraints.maxWidth)
+  val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+  layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }

@@ -2945,14 +2945,10 @@ class ClientSession(
 
   /**
    * Opens the Find in Files popup (⇧⌘F, docs/feature-parity-plan.md section 4) with the selected
-   * editor's selection, if any, as its query; [replace] opens it as Replace in Files (⇧⌘R). An open
-   * popup changes to the other mode (`FindPopupPanel`'s own ⇧⌘F and ⇧⌘R).
+   * editor's selection, if any, as its query; [replace] opens it as Replace in Files (⇧⌘R). A
+   * pinned popup that is open gets the new query (`FindUIHelper.setModel`).
    */
   fun openFindInFiles(replace: Boolean = false) = onRd {
-    if (mutableState.value.findInFiles != null)
-      return@onRd mutableState.update {
-        it.copy(findInFiles = it.findInFiles?.copy(replace = replace))
-      }
     if (findKernel == null) return@onRd log("No project yet; Find in Files not opened")
     val selection =
       editSessions.entries
@@ -2962,7 +2958,15 @@ class ClientSession(
         // too.
         ?.let { it.text.substring(it.selectionStart, it.selectionEnd) }
         .orEmpty()
-    mutableState.update { it.copy(findInFiles = FindInFilesOpen(selection, replace)) }
+    mutableState.update {
+      val asked = (it.findInFiles?.asked ?: 0) + 1
+      it.copy(findInFiles = FindInFilesOpen(selection, replace, asked))
+    }
+  }
+
+  /** The popup's own ⇧⌘F and ⇧⌘R (`FindPopupPanel`): the other mode, with its query. */
+  fun setFindInFilesMode(replace: Boolean) = mutableState.update {
+    it.copy(findInFiles = it.findInFiles?.copy(replace = replace))
   }
 
   fun closeFindInFiles() = mutableState.update { it.copy(findInFiles = null) }

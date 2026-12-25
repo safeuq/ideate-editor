@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.safeuq.ideate.client.connect.StoredText
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -11,6 +14,7 @@ import kotlinx.serialization.json.Json
  * - [recentFileMasks]: the Text tab's used masks, oldest first, `FindSettings.recentFileMasks` (the
  *   client's `find.xml`), e.g. `["*.css", …, "*.java", "*.kt"]`. Null until the first one is kept;
  *   `LangFindSettingsImpl.noStateLoaded` fills it with the language masks then.
+ * - [pinFindInPath]: Find in Files' popup stays open (`UISettings.pinFindInPath`).
  *
  * Saved as `search-everywhere.json` after each change.
  */
@@ -22,9 +26,10 @@ object SearchSettings {
   private data class State(
     val disabledProviders: List<String> = emptyList(),
     val recentFileMasks: List<String>? = null,
+    val pinFindInPath: Boolean = false,
   )
 
-  private var state = State()
+  private var state by mutableStateOf(State())
   private val json = Json { ignoreUnknownKeys = true }
 
   val disabledProviders: List<String>
@@ -33,6 +38,15 @@ object SearchSettings {
   @Synchronized
   fun disabledProviders(ids: List<String>) {
     state = state.copy(disabledProviders = ids)
+    storage?.write(getState())
+  }
+
+  val pinFindInPath: Boolean
+    @Synchronized get() = state.pinFindInPath
+
+  @Synchronized
+  fun togglePinFindInPath() {
+    state = state.copy(pinFindInPath = !state.pinFindInPath)
     storage?.write(getState())
   }
 

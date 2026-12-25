@@ -54,6 +54,21 @@ class FindInFilesPreviewTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * A line with two matches has one row, and only its first match was marked.
+   */
+  @Test
+  fun everyMatchOfTheLineIsMarked() {
+    val row =
+      FindInFilesRow(emptyList(), 0, 2, 3, JsonPrimitive("a"), "src/A", "A", null, listOf(2, 6))
+    val shown =
+      previewOf(EditorFile("/p/src/A", "a one one", emptyList(), emptyList()), row, scheme)
+    assertEquals(listOf(2 to 5, 6 to 9), shown.highlights.map { it.start to it.end })
+    assertEquals(5, shown.caret)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/608
    *
    * The Find window previews a file that has a tab (its text comes from there) and one that has

@@ -287,8 +287,11 @@ data class GutterIcon(
 /** A short message for the status bar's notice (ClientScreen shows it for 3 seconds). */
 data class Notice(val text: String, val serial: Int)
 
-/** Find in Files' popup: its first [query], e.g. the editor's selection, and its [replace] mode. */
-data class FindInFilesOpen(val query: String, val replace: Boolean)
+/**
+ * Find in Files' popup: its first [query], e.g. the editor's selection, and its [replace] mode.
+ * Another [asked]: it was opened again while it is pinned.
+ */
+data class FindInFilesOpen(val query: String, val replace: Boolean, val asked: Int = 0)
 
 /**
  * The pane whose context the main menu uses, as JetBrains Client takes the focused component's data

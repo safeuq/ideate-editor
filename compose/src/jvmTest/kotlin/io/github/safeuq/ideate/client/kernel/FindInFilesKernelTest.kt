@@ -8,6 +8,7 @@ import io.github.safeuq.ideate.client.ui.fileMaskProblem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -85,6 +86,25 @@ class FindInFilesKernelTest {
         """"directoryName":"/","isWithSubdirectories":false,""" +
         """"customScopeName":"File '!a,b.txt'","fileFilter":"?a?b.txt"}""",
       model("/!a,b.txt"),
+    )
+    // The backend's mask reads brackets as they are.
+    assertTrue(""""fileFilter":"[id]+(1).kt"}""" in model("/p/[id]+(1).kt"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/609
+   *
+   * The Find window's title said "in 'src' with mask 'Main.java'". With the backend's scope for its
+   * selected file it is "in File 'Main.java'", and the name can hold any sign.
+   */
+  @Test
+  fun oneFileIsTheBackendsCurrentFileScope() {
+    val query = FindOptions("a").inFile("/p/!a,[b].txt")
+    val scope = (query.scope as FindInFilesScope.File).copy(currentFileId = "id1")
+    assertEquals(
+      """{"myStringToFind":"a","isMultipleFiles":true,"isProjectScope":false,""" +
+        """"isCustomScope":true,"customScopeName":"File '!a,[b].txt'","customScopeId":"id1"}""",
+      query.copy(scope = scope).toFindModel().toString(),
     )
   }
 

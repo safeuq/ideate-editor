@@ -79,15 +79,17 @@ import kotlin.math.roundToInt
  *
  * A popup opened from inside a popup (a submenu) is owned by that popup's window, so its anchor is
  * measured from there. [parentPopups] are the popup windows it was opened from, outermost first; a
- * click on one of them closes only this popup, a click anywhere else also runs [closeParents], as
- * IntelliJ's `WizardPopup` closes its parent chain.
+ * click on one of them closes only this popup, a click anywhere else also runs [closeParents] with
+ * the window that has the focus now, as IntelliJ's `WizardPopup` closes its parent chain.
  */
 class WindowPopupHost(
   private val owner: Window,
   private val parentPopups: List<Window> = emptyList(),
-  private val closeParents: () -> Unit = {},
+  private val closeParents: (focused: Window?) -> Unit = {},
 ) : PopupHost {
   override val framesPopups = true
+
+  override fun focusOwner() = owner.toFront()
 
   /** The open popups that belong to a button ([DropDownPosition]) of [owner]. */
   private val openPopups = mutableListOf<ButtonPopup>()
@@ -220,6 +222,9 @@ class WindowPopupHost(
       remember(dialog) {
         if (frame == null) null else FramedPopup(dialog, owner) { currentFrame!! }
       }
+    // FindPopupPanel.canBeClosed: a dialog stays when another app gets the focus.
+    fun closesFor(focused: Window?) =
+      currentFrame?.pinned != true && (focused != null || currentFrame?.dialog == null)
     fun isHidden() = currentFrame?.dialog != null && openDialogs > 0
     DisposableEffect(dialog) {
       dialog.setContent(
@@ -233,9 +238,9 @@ class WindowPopupHost(
         },
       ) {
         val childHost =
-          WindowPopupHost(dialog, parentPopups + dialog) {
-            if (currentFrame?.pinned != true) currentDismiss?.invoke()
-            closeParents()
+          WindowPopupHost(dialog, parentPopups + dialog) { focused ->
+            if (closesFor(focused)) currentDismiss?.invoke()
+            closeParents(focused)
           }
         childHost.ownerLocals = currentCompositionLocalContext
         CompositionLocalProvider(locals) {
@@ -269,11 +274,11 @@ class WindowPopupHost(
           override fun windowLostFocus(event: WindowEvent) {
             val opposite = event.oppositeWindow
             if (opposite != null && isOwnedBy(opposite, dialog)) return
-            if (currentFrame?.pinned == true) return
+            if (!closesFor(opposite)) return
             if (opposite === owner)
               closedByFocus = buttonPopup.button()?.let { it to System.currentTimeMillis() }
             currentDismiss?.invoke()
-            if (opposite == null || opposite !in parentPopups) closeParents()
+            if (opposite == null || opposite !in parentPopups) closeParents(opposite)
           }
         }
       dialog.addWindowFocusListener(focusListener)

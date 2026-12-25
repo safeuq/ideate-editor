@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,6 +29,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +64,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
@@ -69,6 +78,7 @@ import io.github.safeuq.ideate.client.kernel.FindInFilesScope
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.FindInFilesOpen
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.SearchSettings
@@ -78,16 +88,22 @@ import io.github.safeuq.ideate.client.session.iconPath
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
+import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LayerPopup
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
+import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
+import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.component.isNewLineStroke
+import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
@@ -111,22 +127,27 @@ import kotlinx.serialization.json.JsonElement
  * the scope row, a row per match, and the selected match in its file. Each change of the query or
  * options waits 100 ms, as `FindPopupPanel` reschedules, then starts a new `findByModel` in place
  * of the running one.
+ *
+ * On the desktop it is a window of its own that can be pinned beside the editor; elsewhere a layer
+ * over the window, which closes with each chosen match (deviation D60).
  */
 @Composable
 internal fun FindInFilesPopup(
-  initialQuery: String,
-  replace: Boolean,
+  opened: FindInFilesOpen,
   session: ClientSession,
   scheme: EditorScheme?,
   top: Dp,
   screenHeight: Dp,
   onChosen: () -> Unit,
 ) {
-  val fonts = LocalClientFonts.current
+  val replace = opened.replace
+  val popupHost = LocalPopupHost.current
+  val framed = popupHost.framesPopups
+  val pinned = framed && SearchSettings.pinFindInPath
   val density = LocalDensity.current
   val focus = remember { FocusRequester() }
-  LaunchedEffect(Unit) { focus.requestFocus() }
-  var query by remember { mutableStateOf(initialQuery) }
+  // Opened again while pinned: the new selection, or an empty field.
+  var query by remember(opened.asked) { mutableStateOf(opened.query) }
   var options by remember { mutableStateOf(TextOptions()) }
   var context by remember { mutableStateOf(lastFindFilter.context) }
   var masked by remember { mutableStateOf(lastFindFilter.masked) }
@@ -207,6 +228,8 @@ internal fun FindInFilesPopup(
         info.viewportEndOffset
     return nearListEnd(yetToScroll, info.viewportEndOffset - info.viewportStartOffset)
   }
+  // FindPopupPanel.canSearchThisString: without a text, the first line of each file of the mask.
+  val searchable = query.isNotEmpty() || !replace && masked && mask.isNotEmpty()
   LaunchedEffect(query, options, context, masked, mask.takeIf { masked }, scope, noScope, replace) {
     noDirectory = false
     notReplaced = null
@@ -214,7 +237,7 @@ internal fun FindInFilesPopup(
     selected = 0
     paging.resetForFreshSearch()
     countText = ""
-    if (query.isEmpty() || maskProblem != null || noScope)
+    if (!searchable || maskProblem != null || noScope)
       return@LaunchedEffect run { searching = false }
     // Searching from the first key, so "Nothing found" doesn't flash during the wait.
     searching = true
@@ -282,7 +305,7 @@ internal fun FindInFilesPopup(
       listState.scrollToItem(selected)
   }
   fun choose(row: FindInFilesRow, inRightSplit: Boolean = false) {
-    session.closeFindInFiles()
+    if (pinned) popupHost.focusOwner() else session.closeFindInFiles()
     session.openFindResult(row, inRightSplit)
     onChosen()
   }
@@ -334,7 +357,7 @@ internal fun FindInFilesPopup(
     if (rows.size > 1 && paging.fileCount != 1) replaceAllAsked = replaceQuery
     else replaceAllNow(replaceQuery)
   }
-  val canOpenInWindow = query.isNotEmpty() && maskProblem == null && !noDirectory && !noScope
+  val canOpenInWindow = searchable && maskProblem == null && !noDirectory && !noScope
   /** `myOKButton`: needs no match, as in JetBrains Client. */
   fun openInWindow() {
     if (!canOpenInWindow) return
@@ -350,7 +373,7 @@ internal fun FindInFilesPopup(
   val previewHeight =
     minOf(screenHeight - top - otherRows - FindLooks.listHeight, FindLooks.previewHeight)
   // A low window, or a phone with the keyboard up, has the list alone.
-  val previewFits = previewHeight >= FindLooks.lowestPreview
+  val previewFits = framed || previewHeight >= FindLooks.lowestPreview
   val selectedRow = rows.getOrNull(selected)
   var preview by remember { mutableStateOf<EditorFile?>(null) }
   /** The [FindInFilesRow.fileId] of [preview]. */
@@ -373,7 +396,7 @@ internal fun FindInFilesPopup(
       override val editableText = true
 
       override fun perform(actionId: String): Boolean {
-        session.openFindInFiles(replace = actionId == ClientSession.REPLACE_IN_PATH)
+        session.setFindInFilesMode(replace = actionId == ClientSession.REPLACE_IN_PATH)
         return true
       }
 
@@ -398,21 +421,56 @@ internal fun FindInFilesPopup(
     }
     return true
   }
-  LayerPopup(
-    position =
-      remember(top, density) {
-        with(density) { SearchPosition(top.roundToPx(), FindLooks.bottomGap.roundToPx()) }
-      },
-    onDismissRequest = session::closeFindInFiles,
-  ) {
-    Column(
-      Modifier.widthIn(max = FindLooks.width)
-        .fillMaxWidth()
-        .padding(horizontal = 8.dp)
-        .popupContainer(8.dp),
-    ) {
+  val problem =
+    maskProblem
+      ?: IdeateBundle.message("find.in.files.no.directory").takeIf { noDirectory }
+      ?: IdeateBundle.message("find.in.files.no.scope").takeIf { noScope }
+  val emptyText =
+    when {
+      searching -> null
+      problem != null && (query.isNotEmpty() || framed) -> problem
+      searchable -> "Nothing found"
+      framed && !masked -> IdeateBundle.message("find.in.files.empty")
+      else -> null
+    }
+  val list: @Composable (Modifier) -> Unit = { modifier ->
+    LazyColumn(state = listState, modifier = modifier.fillMaxWidth()) {
+      items(rows.size) { position ->
+        ResultRow(
+          rows[position],
+          position == selected,
+          // A click shows the match in the preview or chooses the one to replace; without a
+          // preview it opens the match.
+          onClick = {
+            if (replace || previewFits) selected = position else choose(rows[position])
+          },
+          onDoubleClick = { choose(rows[position]) }.takeIf { previewFits },
+          Modifier.opensInRightSplit { choose(rows[position], inRightSplit = true) },
+        )
+      }
+    }
+  }
+  val selectedPreview: @Composable (Modifier) -> Unit = { modifier ->
+    // Until the next file is here, the match isn't marked in the last one's text.
+    if (selectedRow != null)
+      FindInFilesPreview(
+        preview?.takeIf { previewFileId == selectedRow.fileId },
+        selectedRow,
+        scheme,
+        modifier,
+        previewUnavailable,
+      )
+  }
+  val fieldInset = if (framed) 8.dp else 14.dp
+  var listShare by remember { mutableFloatStateOf(FindLooks.LIST_SHARE) }
+  FindInFilesWindow(opened, session, top, ::onKey) { modifier ->
+    val fonts = LocalClientFonts.current
+    LaunchedEffect(opened.asked) { focus.requestFocus() }
+    Column(modifier) {
       Row(
-        Modifier.fillMaxWidth().height(FindLooks.rowHeight + 8.dp).padding(horizontal = 12.dp),
+        if (framed)
+          Modifier.fillMaxWidth().height(FindLooks.titleHeight).padding(start = 20.dp, end = 15.dp)
+        else Modifier.fillMaxWidth().height(FindLooks.rowHeight + 8.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         BasicText(
@@ -445,25 +503,39 @@ internal fun FindInFilesPopup(
           contextEntries(context) { context = it },
           badge = context != SearchContext.ANYWHERE,
         )
+        if (framed) {
+          Spacer(Modifier.width(6.dp))
+          HelpTooltip(IdeateBundle.message("find.in.files.pin"), TooltipAlignment.BOTTOM) {
+            IconButton(
+              "expui/general/pin.svg",
+              IdeateBundle.message("find.in.files.pin"),
+              SearchSettings::togglePinFindInPath,
+              selected = pinned,
+            )
+          }
+        }
       }
-      SearchTextField(
-        query,
-        { query = it },
-        Modifier.focusRequester(focus)
-          .onPreviewKeyEvent(::onKey)
-          .padding(horizontal = 14.dp, vertical = 2.dp),
-        placeholder = "",
-        undecorated = true,
-        onSubmit = { submit() },
-        selectAllAtStart = true,
-        newLines = true,
-        trailing = { TextToggles(options) { options = it } },
-      )
+      if (framed) Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+      key(opened.asked) {
+        SearchTextField(
+          query,
+          { query = it },
+          Modifier.focusRequester(focus)
+            .onPreviewKeyEvent(::onKey)
+            .padding(horizontal = fieldInset, vertical = 2.dp),
+          placeholder = "",
+          undecorated = true,
+          onSubmit = { submit() },
+          selectAllAtStart = true,
+          newLines = true,
+          trailing = { TextToggles(options) { options = it } },
+        )
+      }
       if (replace)
         SearchTextField(
           replacement,
           { replacement = it },
-          Modifier.onPreviewKeyEvent(::onKey).padding(horizontal = 14.dp, vertical = 2.dp),
+          Modifier.onPreviewKeyEvent(::onKey).padding(horizontal = fieldInset, vertical = 2.dp),
           placeholder = IdeateBundle.message("find.replace"),
           undecorated = true,
           history = recentReplacements,
@@ -477,54 +549,40 @@ internal fun FindInFilesPopup(
         )
       ScopeRow(scope, modules, scopes.orEmpty(), directories) { scope = it }
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
-      LazyColumn(
-        state = listState,
-        // The list keeps its height, so the preview and the buttons stay where they are.
-        modifier =
-          Modifier.fillMaxWidth()
-            .heightIn(
+      if (framed)
+        // FindPopupPanel's OnePixelSplitter: without a match the list's text has all the room.
+        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+          if (rows.isEmpty()) emptyText?.let { EmptyText(it, problem != null) }
+          else
+            SplitPane(
+              stacked = true,
+              listShare,
+              { listShare = it },
+              gap = 1.dp,
+              gapColor = Islands.popupBorder,
+              first = { list(Modifier.fillMaxSize().padding(bottom = 4.dp)) },
+              second = { selectedPreview(Modifier.fillMaxSize()) },
+            )
+        }
+      else {
+        list(
+          // The list keeps its height, so the preview and the buttons stay where they are.
+          Modifier.heightIn(
               min =
                 if (rows.isEmpty()) 0.dp
                 else minOf(FindLooks.listHeight, maxOf(screenHeight - top - otherRows, 0.dp)),
               max = if (previewFits) FindLooks.listHeight else screenHeight * 0.6f,
             )
             .padding(vertical = 4.dp),
-      ) {
-        items(rows.size) { position ->
-          ResultRow(
-            rows[position],
-            position == selected,
-            // A click shows the match in the preview or chooses the one to replace; without a
-            // preview it opens the match.
-            onClick = {
-              if (replace || previewFits) selected = position else choose(rows[position])
-            },
-            onDoubleClick = { choose(rows[position]) }.takeIf { previewFits },
-            Modifier.opensInRightSplit { choose(rows[position], inRightSplit = true) },
-          )
+        )
+        if (rows.isEmpty())
+          emptyText?.let {
+            EmptyText(it, problem != null, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+          }
+        if (previewFits && selectedRow != null) {
+          Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+          selectedPreview(Modifier.height(previewHeight))
         }
-      }
-      val problem =
-        maskProblem
-          ?: IdeateBundle.message("find.in.files.no.directory").takeIf { noDirectory }
-          ?: IdeateBundle.message("find.in.files.no.scope").takeIf { noScope }
-      if (rows.isEmpty() && query.isNotEmpty() && !searching)
-        BasicText(
-          problem ?: "Nothing found",
-          style = fonts.label(if (problem != null) Islands.textError else Islands.textSecondary),
-          modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-        )
-      if (previewFits && selectedRow != null) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
-        // Until the next file is here, the match isn't marked in the last one's text.
-        val file = preview?.takeIf { previewFileId == selectedRow.fileId }
-        FindInFilesPreview(
-          file,
-          selectedRow,
-          scheme,
-          Modifier.height(previewHeight),
-          previewUnavailable,
-        )
       }
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
       notReplaced?.let {
@@ -597,6 +655,88 @@ internal fun FindInFilesPopup(
     }
   }
 }
+
+/**
+ * What holds [content]: a window of its own where popups have one (`FindPopupPanel.showUI`), with
+ * its size and place kept per project; elsewhere a layer over the window, below [top].
+ */
+@Composable
+private fun FindInFilesWindow(
+  opened: FindInFilesOpen,
+  session: ClientSession,
+  top: Dp,
+  onKey: (KeyEvent) -> Boolean,
+  content: @Composable (Modifier) -> Unit,
+) {
+  val density = LocalDensity.current
+  if (!LocalPopupHost.current.framesPopups)
+    return LayerPopup(
+      position =
+        remember(top, density) {
+          with(density) { SearchPosition(top.roundToPx(), FindLooks.bottomGap.roundToPx()) }
+        },
+      onDismissRequest = session::closeFindInFiles,
+    ) {
+      content(
+        Modifier.widthIn(max = FindLooks.width)
+          .fillMaxWidth()
+          .padding(horizontal = 8.dp)
+          .popupContainer(FindLooks.radius),
+      )
+    }
+  val places = LocalWindowBounds.current
+  val project = session.state.value.projectId
+  val bounds = remember { project?.let { places?.dialog(it, DIMENSION_KEY) } }
+  Box(Modifier.fillMaxSize()) {
+    AppPopup(
+      remember(density) { BelowToolbar(with(density) { FindLooks.windowTop.roundToPx() }) },
+      onDismissRequest = session::closeFindInFiles,
+      frame =
+        PopupFrame(
+          pinned = SearchSettings.pinFindInPath,
+          titleHeight = FindLooks.titleHeight,
+          minimum = FindLooks.leastWindow,
+          size = FindLooks.window,
+          movable = true,
+          dialog =
+            DialogFrame(
+              FindLooks.leastWindow,
+              bounds,
+              onClosed = { if (project != null) places?.saveDialog(project, DIMENSION_KEY, it) },
+              toFront = opened.asked,
+              // The main window's shortcuts don't work in it (`ComponentInModalWindowLikeContext`).
+              keys = WindowKeys(preview = { false }, unhandled = onKey),
+            ),
+        ),
+    ) {
+      content(Modifier.fillMaxSize().popupContainer(FindLooks.radius))
+    }
+  }
+}
+
+/** Centred over the anchor, the main window, [top] px below its upper edge, on the screen. */
+internal class BelowToolbar(private val top: Int) : PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ): IntOffset =
+    windowSize.keep(
+      anchorBounds.center.x - popupContentSize.width / 2,
+      anchorBounds.top + top,
+      popupContentSize,
+    )
+}
+
+/** In place of the rows: [text] says why there are none. */
+@Composable
+private fun EmptyText(text: String, error: Boolean, modifier: Modifier = Modifier) =
+  BasicText(
+    text,
+    modifier,
+    style = LocalClientFonts.current.label(if (error) Islands.textError else Islands.textSecondary),
+  )
 
 /** `FindPopupScopeUIImpl`: the four scopes, then the selected one's own fields. */
 @Composable
@@ -688,6 +828,7 @@ private fun ScopeRow(
           Modifier.width(FindLooks.scopeWidth),
           onType = { choose(scope.copy(path = it)) },
           tag = FIND_DIRECTORY_TAG,
+          extraListWidth = FindLooks.folderListExtra,
         )
         Spacer(Modifier.width(4.dp))
         HelpTooltip(IdeateBundle.message("find.in.files.recursive"), TooltipAlignment.BOTTOM) {
@@ -714,6 +855,7 @@ private fun ChoiceField(
   error: Boolean = false,
   onType: ((String) -> Unit)? = null,
   tag: String = "",
+  extraListWidth: Dp = 0.dp,
 ) {
   var open by remember { mutableStateOf(false) }
   var focused by remember { mutableStateOf(false) }
@@ -774,6 +916,7 @@ private fun ChoiceField(
           },
           onCancel = { open = false },
           maximumRows = FindLooks.listRows,
+          extraWidth = extraListWidth,
         )
       }
     }
@@ -867,9 +1010,27 @@ private fun ResultRow(
 private const val DEBOUNCE_MS = 100L
 private const val DISABLED_SCOPE_ALPHA = 0.4f
 
+/** `FindPopupPanel.SERVICE_KEY`. */
+private const val DIMENSION_KEY = "find.popup"
+
 internal const val FIND_DIRECTORY_TAG = "find-directory"
 
 private object FindLooks {
+  // Measured in JetBrains Client 263.7307, as the sizes below.
+  val window = DpSize(721.dp, 945.dp)
+  val leastWindow = DpSize(649.dp, 243.dp)
+  /** Below the main window's upper edge. */
+  val windowTop = 115.dp
+  val titleHeight = 42.dp
+  val radius = 8.dp
+
+  // shortcut: a dragged divider is back here in the next popup; keep it per project
+  // (`SPLITTER_SERVICE_KEY`) once other dividers are kept.
+  const val LIST_SHARE = 0.33f
+
+  /** The folders' list is this much wider than its longest path needs. */
+  val folderListExtra = 24.dp
+
   val width = 700.dp
 
   // JetBrains Client: 85 and 300 with the 3 of the border on each side.

@@ -75,7 +75,12 @@ fun rowsAfterReplace(
     .filter { it !== replaced }
     .map {
       if (it.fileId != replaced.fileId || it.navigationOffset < replaced.navigationOffset) it
-      else it.copy(navigationOffset = it.navigationOffset + moved, line = it.line + lines)
+      else
+        it.copy(
+          navigationOffset = it.navigationOffset + moved,
+          line = it.line + lines,
+          mergedOffsets = it.mergedOffsets.map { start -> start + moved },
+        )
     }
 }
 

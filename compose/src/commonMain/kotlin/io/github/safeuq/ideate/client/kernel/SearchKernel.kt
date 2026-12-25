@@ -65,9 +65,11 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -452,8 +454,12 @@ private constructor(
   /** Shows every match of [query] in the backend's Find window (`FindAndReplaceServiceImpl`). */
   fun openInFindWindow(query: FindInFilesQuery, newTab: Boolean): Job =
     inKernel("Open in Find Window") {
+      val file = query.scope as? FindInFilesScope.File
+      val asked =
+        if (file == null) query
+        else query.copy(scope = file.copy(currentFileId = currentFileScope(it)))
       it.findInFiles.performFindAllOrReplaceAll(
-        query.toFindModel(inFindWindow = true),
+        asked.toFindModel(inFindWindow = true),
         newTab,
         projectId(),
       )
@@ -464,17 +470,30 @@ private constructor(
    * their model when the job is cancelled.
    */
   fun findScopes(onScopes: (List<TextScope>) -> Unit): Job =
-    inKernel("Scopes") {
-      @Suppress("UNCHECKED_CAST")
-      val updates =
-        it.scopes.call(
-          "createModelAndSubscribe",
-          projectId(),
-          FleetRpc.newUid(),
-          JsonPrimitive("FIND"),
-          JsonNull,
-        ) as Flow<JsonElement>? ?: return@inKernel
-      updates.collect { info -> onScopes(TextScopes.from(info)?.scopes.orEmpty()) }
+    inKernel("Scopes") { findScopes(it)?.collect(onScopes) }
+
+  private suspend fun findScopes(connected: Connected): Flow<List<TextScope>>? {
+    @Suppress("UNCHECKED_CAST")
+    val updates =
+      connected.scopes.call(
+        "createModelAndSubscribe",
+        projectId(),
+        FleetRpc.newUid(),
+        JsonPrimitive("FIND"),
+        JsonNull,
+      ) as Flow<JsonElement>?
+    return updates?.map { TextScopes.from(it)?.scopes.orEmpty() }
+  }
+
+  /**
+   * The id of the backend's selected file as a scope. It is that file at the time of the list, so
+   * the list is asked for each time.
+   */
+  // shortcut: known by its English name; with another language in the backend it isn't found, and
+  // the file is searched as its folder with a mask.
+  private suspend fun currentFileScope(connected: Connected): String? =
+    withTimeoutOrNull(SCOPES_WAIT_MS) {
+      findScopes(connected)?.first()?.firstOrNull { it.name == "Current File" }?.id
     }
 
   /** Replaces every match of [query], in the backend (`FindAndReplaceServiceImpl`). */
@@ -1062,6 +1081,7 @@ private constructor(
     /** The route JetBrains Client sends backend calls to; Ideate's FleetRpc uses the same. */
     private val BACKEND_ROUTE = UID.fromString("fleet")
     private const val CHUNK = 50
+    private const val SCOPES_WAIT_MS = 2000L
     private const val MOVE_RETRY_MS = 100L
     private const val MAX_MOVE_RETRY_MS = 2000L
 

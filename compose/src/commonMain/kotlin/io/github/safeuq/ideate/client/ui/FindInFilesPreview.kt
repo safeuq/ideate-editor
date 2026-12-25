@@ -89,21 +89,20 @@ internal fun PreviewEditor(file: EditorFile, scheme: EditorScheme, modifier: Mod
     kind = EditorKind.PREVIEW,
   )
 
-/** [file] with [row]'s match marked (`UsagePreviewPanel.highlight`) and the caret at its end. */
+/**
+ * [file] with [row]'s matches marked and the caret at the first one's end
+ * (`UsagePreviewPanel.highlight`).
+ */
 internal fun previewOf(file: EditorFile, row: FindInFilesRow, scheme: EditorScheme): EditorFile {
-  val end = row.navigationOffset + row.length
-  // A file changed since the search may be shorter now.
-  val marked = end <= file.text.length
-  val caret = if (marked) end else 0
-  val match =
-    Highlight(
-      -2,
-      row.navigationOffset,
-      end,
-      Int.MAX_VALUE - 1,
-      scheme.style(listOf(listOf("SEARCH_RESULT_ATTRIBUTES"))),
-    )
-  return file.previewAt(if (marked) file.highlights + match else file.highlights, caret)
+  val style = scheme.style(listOf(listOf("SEARCH_RESULT_ATTRIBUTES")))
+  val matches =
+    row.mergedOffsets
+      // A file changed since the search may be shorter now.
+      .filter { it + row.length <= file.text.length }
+      .mapIndexed { index, start ->
+        Highlight(-2L - index, start, start + row.length, Int.MAX_VALUE - 1, style)
+      }
+  return file.previewAt(file.highlights + matches, matches.minOfOrNull { it.end } ?: 0)
 }
 
 /** This file in a preview, with the line of [caret] in the middle. */

@@ -55,6 +55,11 @@ data class FindInFilesQuery(
         put("directoryName", scope.path)
         if (!scope.recursive) put("isWithSubdirectories", false)
       }
+      is FindInFilesScope.File if scope.currentFileId != null -> {
+        put("isCustomScope", true)
+        put("customScopeName", IdeateBundle.message("find.in.files.file.scope", scope.name))
+        put("customScopeId", scope.currentFileId)
+      }
       is FindInFilesScope.File -> {
         put("directoryName", scope.path.substringBeforeLast('/').ifEmpty { "/" })
         put("isWithSubdirectories", false)
@@ -67,7 +72,7 @@ data class FindInFilesQuery(
         put("customScopeId", scope.id)
       }
     }
-    val filter = (scope as? FindInFilesScope.File)?.mask ?: fileMask
+    val filter = if (scope is FindInFilesScope.File) scope.mask else fileMask
     filter?.let { put("fileFilter", it) }
     if (context != SearchContext.ANYWHERE) put("searchContext", context.findModelName)
     if (replacement != null) {
@@ -89,18 +94,21 @@ sealed interface FindInFilesScope {
   data class Directory(val path: String, val recursive: Boolean = true) : FindInFilesScope
 
   /**
-   * One file, as `FindUtil.findAllAndShow` searches it. No scope for that can be sent, so it is its
-   * folder with its name as the mask.
+   * One file, as `FindUtil.findAllAndShow` searches it: the backend's "Current File" scope, whose
+   * id is [currentFileId]. Null when it has none, e.g. for a file it can't parse; then it is the
+   * file's folder with its name as the mask, which the Find window's title shows too.
    */
-  data class File(val path: String) : FindInFilesScope {
+  data class File(val path: String, val currentFileId: String? = null) : FindInFilesScope {
     val name: String
       get() = path.substringAfterLast('/')
 
     /**
      * [name] with what a mask reads as a sign (`FindInProjectUtil.createFileMaskCondition`) as ?.
+     * Null: [currentFileId] needs none.
      */
-    val mask: String
-      get() = name.replace(',', '?').replaceFirst(Regex("^!"), "?")
+    val mask: String?
+      get() =
+        if (currentFileId != null) null else name.replace(',', '?').replaceFirst(Regex("^!"), "?")
   }
 
   /** A scope of the backend's list, e.g. "Project Production Files"; [id] is the backend's. */
@@ -125,6 +133,8 @@ data class FindInFilesRow(
   val shortenPresentablePath: String,
   /** Fleet icon id JSON, for `iconPath`. */
   val iconId: JsonElement?,
+  /** Where each match of this row starts: all of its line, one when replacing. */
+  val mergedOffsets: List<Int> = listOf(navigationOffset),
 ) {
   companion object {
     /** `java.awt.Font.BOLD`, the `fontType` of the matched text. */
@@ -148,6 +158,7 @@ data class FindInFilesRow(
         presentablePath = result.getValue("presentablePath").jsonPrimitive.content,
         shortenPresentablePath = result.getValue("shortenPresentablePath").jsonPrimitive.content,
         iconId = result["iconId"]?.takeUnless { it is kotlinx.serialization.json.JsonNull },
+        mergedOffsets = result.getValue("mergedOffsets").jsonArray.map { it.jsonPrimitive.int },
       )
   }
 }

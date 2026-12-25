@@ -1703,8 +1703,7 @@ private fun ScreenPopups(
   ToolWindowLayoutDialogs(layoutActions)
   state.findInFiles?.let { opened ->
     FindInFilesPopup(
-      opened.query,
-      opened.replace,
+      opened,
       session,
       state.scheme,
       top = Islands.toolbarHeight + Islands.islandGap,
