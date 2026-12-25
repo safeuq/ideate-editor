@@ -2296,4 +2296,61 @@ class JetBrainsWorkspaceTest {
     general("ASK")
     assertEquals(ProcessClose.ASK, workspace.processClose(projectId))
   }
+
+  /** As JetBrains Client 263.7307.200 writes them for a tab in a window of its own (⇧F4). */
+  private val extraWindow =
+    listOf(
+      """<component name="DockManager">
+    <window id="1" withNorthPanel="true" withToolWindowPane="true">
+      <content type="file-editors">
+        <state>
+          <leaf ideFingerprint="131mb43ccy5zh">
+            <file current-in-tab="true">
+              <entry file="cwm:///p/Fields.java" file-id="94144" managing-fs="1798136246361" protocol="file">
+                <provider editor-type-id="text-editor" selected="true" />
+              </entry>
+              <tab><![CDATA[{"tabTitle":"Fields.java","icon":[10,52]}]]></tab>
+            </file>
+          </leaf>
+        </state>
+      </content>
+    </window>
+  </component>""",
+      """<component name="WindowStateProjectService">
+    <state x="264" y="175" width="1200" height="800" key="dock-window-1" timestamp="1798157687577">
+      <screen x="0" y="33" width="1728" height="1084" />
+    </state>
+  </component>""",
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * JetBrains Client's extra editor windows and their places stay in the file, letter for letter,
+   * whatever Ideate saves there; their tabs aren't taken for the main window's.
+   */
+  @Test
+  fun savingKeepsTheExtraWindows() {
+    val root = rootWithSample()
+    val file = File(root, workspaceName)
+    val inFile = extraWindow.joinToString("\n  ", "  ", "\n")
+    file.writeText(file.readText().replace("</project>", "$inFile</project>"))
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val tabs = checkNotNull(workspace.read(projectId))
+    assertFalse(tabs.parts().any { window -> window.tabs.any { it.path == "/p/Fields.java" } })
+    fun assertKept(what: String) {
+      val saved = file.readText()
+      for (component in extraWindow) assertTrue(component in saved, "$what: $saved")
+    }
+    workspace.save(projectId, tabs)
+    assertKept("the tabs")
+    workspace.save(projectId, SplitTree.Part(WorkspaceWindow(emptyList())))
+    assertKept("no tabs")
+    workspace.saveProblemsOptions(projectId, ProblemsOptions())
+    workspace.saveStructureTab(projectId, "Logical")
+    workspace.saveTerminalTabs(projectId, listOf(TerminalSessionPersistedTab("new")))
+    workspace.saveProjectProperty(projectId, "key", "value")
+    workspace.saveInlineWatches(projectId, emptyList())
+    assertKept("the rest")
+  }
 }
