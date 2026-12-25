@@ -273,3 +273,29 @@ Addendum, 2026-12-25 02:38 IST (issues 660 and 652), read in IntelliJ's sources:
   with spaces.
 - **"Column"** in the status bar (`ColumnSelectionModePanel`): made in Ideate, left of the caret's position
   (`status-bar-widget-order.md`). The class has no click, so a click does nothing.
+
+## Addendum (2026-12-25, 11:28 IST): every move counts before it is drawn (issue 860)
+
+`SentMoves` (#620) keeps the caret moves that aren't drawn yet, so that a second quick key starts where the first one
+ends. Only the caret keys were entered in it. A click emptied it instead:
+
+| Input without a frame in between | Before | Now |
+|---|---|---|
+| click in line 3, Home | Home of the line the caret was in before the click | start of line 3 |
+| then the click is drawn, ⇧↓, ⇧End | selects from the place of the click | selects from the start of line 3 |
+| ⌘A, ⇧← | one letter from the old caret | all but the last letter |
+
+Now `select` in `EditorView` enters every move of the one caret: clicks, drags, Select All, matches, Escape, sticky
+lines. `caretsNow` and `caretNow` give the carets the next move starts from. They are counted in the view and not read
+from `EditSession.caret`: that one follows on the rd thread, so right after a click it can still be the old one.
+
+A second fault showed up, at any speed: ↓, then the caret put back to where it was (Back, or the backend), then →
+started from the row below, because the move already drawn still counted as on its way. Every file drawn now goes
+through `SentMoves.latest`, which drops the moves it shows.
+
+Page Up and Page Down move the caret at once (`CoroutineStart.UNDISPATCHED`), so that a key right behind can't pass them.
+
+Live on the Mac (263.7307.200), without a pause and at hand speed: right, also ↓ twice with the column kept, and →
+after Back. No late caret from the backend was seen between two keys. One that comes while moves are still undrawn would
+win, as before. Not changed: moves whose carets get their ids in the session (a caret added, a rectangle), and a key right
+after a letter or Copy and Cut right after a selecting key (#885).

@@ -267,14 +267,18 @@ class EditorMouseShortcutTest {
    * the caret here, at 0. With another modifier too, it is a plain click.
    */
   @Test
-  fun `Shift+click and Shift+drag extend the selection`() = showEditor {
+  fun `Shift+click extends the selection`() = showEditor {
     click(listOf(Key.ShiftLeft))
     click(listOf(Key.ShiftLeft, Key.MetaLeft))
     val (extended, plain) = carets
     assertEquals(0, extended.second)
     assertEquals(plain.first, plain.second)
     assertEquals(plain.first, extended.first)
-    carets.clear()
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/611 — so does Shift+drag. */
+  @Test
+  fun `Shift+drag extends the selection`() = showEditor {
     onNodeWithTag("editor").performMultiModalInput {
       key { keyDown(Key.ShiftLeft) }
       mouse {

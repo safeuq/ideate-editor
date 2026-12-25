@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.EditorCaret
+import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.VisualLines
 import kotlin.math.roundToInt
@@ -121,9 +122,15 @@ internal class KeptColumns {
   }
 }
 
+/** The carets that a move by [actions] moves: only the primary one in an editor for one caret. */
+internal fun EditorFile.movedCarets(actions: EditorActions): List<EditorCaret> =
+  if (actions.moveCarets == null) listOf(primaryCaret) else carets
+
 /**
  * Where the carets are once every move sent so far is done. The file the view draws follows a
- * moment later, and a second quick press of a key must start where the first one ends.
+ * moment later, and a second quick press of a key must start where the first one ends. Every file
+ * drawn goes through [latest] too: a move that was drawn is no longer on its way, also when the
+ * caret goes back to where it was before.
  */
 internal class SentMoves {
   private var text = ""

@@ -229,6 +229,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -1195,6 +1196,7 @@ fun EditorView(
   val carets = remember(file) { file.carets }
   val memory = remember(file.path) { EditorCaretMemory(addedLogpointBox) }
   memory.keptColumns.typedAt = file.typedAt
+  memory.sentMoves.latest(file.movedCarets(actions), file.text)
   // ParameterInfoController closes the hint when the caret leaves the call's argument range. The
   // backend widens the range as you type inside it; the wait lets that update arrive first.
   LaunchedEffect(caret, parameterInfo?.from, parameterInfo?.to) {
@@ -1696,21 +1698,36 @@ fun EditorView(
       stripeTop,
     )
 
+  /** Where the carets are for the next move: also after the moves that aren't drawn yet. */
+  fun caretsNow(): List<EditorCaret> =
+    memory.sentMoves.latest(latest.file.movedCarets(actions), latest.file.text)
+
+  /** The primary one of [caretsNow]. */
+  fun caretNow(): EditorCaret =
+    caretsNow().let { carets -> carets.find { it.id == latest.file.caretId } ?: carets.last() }
+
   /**
    * The end of the selection that stays when it is extended; the caret when nothing is selected.
    */
-  fun selectionAnchor(): Int = latest.file.primaryCaret.anchor
+  fun selectionAnchor(): Int = caretNow().anchor
+
+  /** Puts the primary caret, the only one left then, at [offset], with the text to [anchor]. */
+  fun select(offset: Int, anchor: Int = offset) {
+    val moved = EditorCaret(caretNow().id, offset, minOf(offset, anchor), maxOf(offset, anchor))
+    memory.sentMoves.sent(listOf(moved))
+    actions.moveCaret(offset, anchor)
+  }
 
   /** Moves the primary caret; it is the only one left then. */
   fun moveTo(move: CaretMove, anchor: Int?) {
-    memory.sentMoves.clear()
     memory.keptColumns.settle(latest.file.carets)
     val target = move.offset.coerceIn(0, latest.file.text.length)
     memory.keptColumns.moved(latest.file.primaryCaret.id, target, move)
     val placeCarets = actions.placeCarets
-    if (move.past > 0 && placeCarets != null)
+    if (move.past > 0 && placeCarets != null) {
+      memory.sentMoves.clear()
       placeCarets(listOf(CaretPlace(target, anchor ?: target, move.past)))
-    else actions.moveCaret(target, anchor ?: target)
+    } else select(target, anchor ?: target)
   }
 
   /** As a click does, which Recent Locations counts, unlike a key. */
@@ -1726,10 +1743,9 @@ fun EditorView(
   fun moveEach(extend: Boolean, move: (EditorCaret) -> CaretMove) {
     val now = latest.file
     val moveCarets = actions.moveCarets
-    val shown = if (moveCarets == null) listOf(now.primaryCaret) else now.carets
-    memory.keptColumns.settle(shown)
+    memory.keptColumns.settle(now.movedCarets(actions))
     val moved =
-      memory.sentMoves.latest(shown, now.text).map { caret ->
+      caretsNow().map { caret ->
         val to = move(caret)
         val target = to.offset.coerceIn(0, now.text.length)
         val anchor = if (extend) caret.anchor else target
@@ -1861,7 +1877,7 @@ fun EditorView(
         if (latest.file.editable) cutSelection()
       }
 
-      override fun selectAll() = actions.moveCaret(latest.file.text.length, 0)
+      override fun selectAll() = select(latest.file.text.length, 0)
 
       override fun undo() = actions.undo()
 
@@ -1893,7 +1909,7 @@ fun EditorView(
    */
   fun showMatch(range: IntRange) {
     find.current = range
-    if (!find.inSelection) actions.moveCaret(range.last + 1, range.first)
+    if (!find.inSelection) select(range.last + 1, range.first)
     val row = latest.visual.visualRowOf(range.first)
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == row }
@@ -2082,7 +2098,7 @@ fun EditorView(
     if (start != null && text.substring(start) == find.options.query)
       find.options = find.options.copy(query = "")
     val caret = find.origin.coerceIn(0, text.length)
-    actions.moveCaret(start?.let { it.last + 1 } ?: caret, start?.first ?: caret)
+    select(start?.let { it.last + 1 } ?: caret, start?.first ?: caret)
   }
 
   /**
@@ -2199,7 +2215,7 @@ fun EditorView(
     hover.changePopup = ChangePopupState(range, top)
     val offset =
       latest.lines.starts[latest.visual.lineOfRow(row).coerceAtMost(latest.lines.count - 1)]
-    actions.moveCaret(offset, offset)
+    select(offset)
     if (range.hasOldText) {
       actions.changeMarkerOldContent(range.marker.id) { text ->
         hover.changePopup = hover.changePopup?.takeIf { it.range == range }?.copy(oldText = text)
@@ -2296,7 +2312,7 @@ fun EditorView(
       }
     val line = lines.lineOf(caret)
     // Up and down go by visual rows: a collapsed region is one row.
-    val row = memory.keptColumns.rowOf(latest.file.primaryCaret, visual)
+    val row = memory.keptColumns.rowOf(caretNow(), visual)
     val geometry =
       RowGeometry(::caretX, { row, x -> columnAtTextX(row, x).roundToInt() }, ::hintsPassedAt)
     // Column selection mode has virtual space, so every column can be reached on every line and
@@ -2343,8 +2359,8 @@ fun EditorView(
       val pageRows = (layout.viewportEndOffset - layout.viewportStartOffset) / mapper.lineHeight
       val move = pageMove(row, visual.rowCount, listState.firstVisibleItemIndex, pageRows, down)
       // Scroll first, then move the caret, so the caret-follow effect finds the caret already
-      // shown.
-      stickyScroll.launch {
+      // shown. At once: the next key must not come before this one's move.
+      stickyScroll.launch(start = CoroutineStart.UNDISPATCHED) {
         listState.scrollToItem(move.firstVisibleRow)
         moveEach(extend) {
           val from = memory.keptColumns.rowOf(it, visual)
@@ -2492,17 +2508,19 @@ fun EditorView(
       // caret goes to the other end of the selection and the old caret becomes the anchor, so the
       // same range stays selected.
       "EditorSwapSelectionBoundaries" ->
-        swappedCaret(caret, latest.file.selectionStart, latest.file.selectionEnd)?.let {
-          actions.moveCaret(it, caret)
+        caretNow().let { now ->
+          swappedCaret(now.offset, now.selectionStart, now.selectionEnd)?.let {
+            select(it, now.offset)
+          }
         }
       // EditorEscape (EscapeAction.java:27-57): the selection drops and the caret stays; not an
       // edit, so it sits outside the editable check. null means no selection — the key goes on
       // to the backend. The change popup, usages, Parameter Info and the lookup take Escape
       // before the keymap; this branch only runs when none of those is open.
       "EditorEscape" ->
-        escapeCaret(caret, latest.file.selectionStart, latest.file.selectionEnd)?.let {
-          actions.moveCaret(it, it)
-        } ?: return false
+        caretNow()
+          .let { escapeCaret(it.offset, it.selectionStart, it.selectionEnd) }
+          ?.let { select(it) } ?: return false
       "EditorLineStart" -> lineStart(false)
       "EditorLineStartWithSelection" -> lineStart(true)
       "EditorLineEnd" -> lineEnd(false)
@@ -2551,7 +2569,7 @@ fun EditorView(
       "EditorTextEnd" -> moveTo(file.text.length, false)
       "EditorTextEndWithSelection" -> moveTo(file.text.length, true)
       "\$Copy" -> copy()
-      "\$SelectAll" -> actions.moveCaret(file.text.length, 0)
+      "\$SelectAll" -> select(file.text.length, 0)
       "Find" -> openFind(replace = false)
       "Replace" -> openFind(replace = file.editable && !readOnly)
       "FindNext" -> findNext(forward = true)
@@ -3976,7 +3994,7 @@ fun EditorView(
                           latest.lines.starts.asList(),
                           latest.file.text.length,
                         )
-                      actions.moveCaret(to, from)
+                      select(to, from)
                     }
                     // New UI with breakpoints over the line numbers (EditorImpl,
                     // clickOnBreakpointOverLineNumbers): the press selects nothing, a drag selects
@@ -4328,7 +4346,7 @@ fun EditorView(
                       // it into view, here just under the pinned lines above it.
                       detectTapGestures {
                         val target = pinned.scope.navigateOffset
-                        actions.moveCaret(target, target)
+                        select(target)
                         stickyScroll.launch {
                           listState.scrollToItem(maxOf(0, line - row))
                           // Focus only once the session has the new caret: gaining focus scrolls to
@@ -4563,12 +4581,12 @@ fun EditorView(
               fix,
               onFix = { actionId ->
                 hover.closePopup(actions)
-                actions.moveCaret(first.start, first.start)
+                select(first.start)
                 actions.runAction(actionId) { true }
               },
               onMoreActions = {
                 hover.closePopup(actions)
-                actions.moveCaret(first.start, first.start)
+                select(first.start)
                 actions.runAction("ShowIntentionActions") { true }
               },
               Modifier.hoverPopup(hover),

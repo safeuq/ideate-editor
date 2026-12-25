@@ -25,6 +25,7 @@ import com.jetbrains.rd.ide.model.RdCaretId
 import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
@@ -184,6 +185,156 @@ class MovingSeveralCaretsTest {
       waitForIdle()
       press(Key.DirectionDown)
       assertEquals(20, waiting.last().single().offset)
+    }
+
+  /** Where [keys] take [from] when each is drawn, and that they go there undrawn too. */
+  private fun ComposeUiTest.sameWithoutFrames(
+    from: List<EditorCaret>,
+    keys: ComposeUiTest.() -> Unit,
+  ): List<EditorCaret> {
+    slow = false
+    place(from)
+    waitForIdle()
+    keys()
+    val drawn = file.carets
+    place(from)
+    waitForIdle()
+    slow = true
+    waiting.clear()
+    keys()
+    assertEquals(from, file.carets, "nothing is drawn")
+    assertEquals(drawn, waiting.last())
+    // Every move is drawn in the end.
+    place(waiting.last())
+    waitForIdle()
+    return drawn
+  }
+
+  private fun ComposeUiTest.clickRow(row: Int) {
+    onNodeWithTag("editor").performMouseInput {
+      click(Offset(100.dp.toPx(), (row * 22 + 11).dp.toPx()))
+    }
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/860 — after a click not drawn yet, Home
+   * started from the caret before it, and once the click was drawn the next key from the click.
+   */
+  @Test
+  fun keysRightAfterAClickStartFromIt() =
+    showEditor("abcdef\nabcdef\nabcdef\nabcdef\nabcdef\n") {
+      place(listOf(caret(1, 1)))
+      waitForIdle()
+      slow = true
+      clickRow(2)
+      val clicked = waiting.last()
+      assertTrue(clicked.single().offset in 15..20, "$clicked")
+      press(Key.MoveHome)
+      assertEquals(listOf(caret(1, 14)), waiting.last())
+      place(clicked)
+      waitForIdle()
+      press(Key.DirectionDown, shift = true)
+      press(Key.MoveEnd, shift = true)
+      assertEquals(listOf(caret(1, 27, 14, 27)), waiting.last())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/860 — a caret put back to where it was
+   * before the last move was taken for a move not drawn yet, and the next key started from there.
+   */
+  @Test
+  fun aCaretPutBackIsNoMoveOnItsWay() =
+    showEditor("abcdef\nabcdef\nabcdef\n") {
+      place(listOf(caret(1, 1)))
+      waitForIdle()
+      press(Key.DirectionDown)
+      assertEquals(8, file.caret)
+      place(listOf(caret(1, 1)))
+      waitForIdle()
+      press(Key.DirectionRight)
+      assertEquals(2, file.caret)
+    }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/860 — every move counts, for all keys. */
+  @Test
+  fun everyMoveCountsWithoutFrames() =
+    showEditor((1..60).joinToString("\n") { "  word other$it end" }) {
+      val start = listOf(caret(1, 30))
+      val end = file.text.length
+      val all =
+        sameWithoutFrames(start) {
+          onNodeWithTag("editor").performKeyInput {
+            keyDown(Key.MetaLeft)
+            pressKey(Key.A)
+            keyUp(Key.MetaLeft)
+          }
+          waitForIdle()
+          press(Key.DirectionLeft, shift = true)
+        }
+      assertEquals(listOf(caret(1, end - 1, 0, end - 1)), all)
+      sameWithoutFrames(start) {
+        clickRow(3)
+        press(Key.MoveHome)
+        press(Key.MoveHome)
+        press(Key.DirectionDown, shift = true)
+        press(Key.MoveEnd, shift = true)
+      }
+      val escaped =
+        sameWithoutFrames(start) {
+          clickRow(3)
+          press(Key.MoveHome, shift = true)
+          press(Key.Escape)
+        }
+      assertTrue(!escaped.single().hasSelection, "$escaped")
+      sameWithoutFrames(start) {
+        press(Key.PageDown)
+        press(Key.PageDown, shift = true)
+        press(Key.MoveEnd, shift = true)
+        press(Key.PageUp, shift = true)
+      }
+    }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/860 — two carets, each from its own. */
+  @Test
+  fun severalCaretsCountWithoutFrames() =
+    showEditor("abcdef\nabcdef\nx\nabcdef\nabcdef\nabcdef\n") {
+      val moved =
+        sameWithoutFrames(listOf(caret(1, 3), caret(2, 19))) {
+          press(Key.DirectionDown)
+          press(Key.DirectionDown, shift = true)
+          press(Key.MoveEnd, shift = true)
+        }
+      assertEquals(listOf(caret(1, 15, 10, 15), caret(2, 36, 26, 36)), moved)
+    }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/860 — over a collapsed region. */
+  @Test
+  fun aCollapsedRegionIsOneRowWithoutFrames() =
+    showEditor("abcdef\nabcdef\nabcdef\nabcdef\nabcdef\n") {
+      file = file.copy(foldRegions = listOf(FoldRegion(1, 9, 18, "...", expanded = false)))
+      waitForIdle()
+      val moved =
+        sameWithoutFrames(listOf(caret(1, 1))) {
+          press(Key.DirectionDown)
+          press(Key.DirectionDown)
+        }
+      assertEquals(listOf(caret(1, 22)), moved)
+    }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/860 — by the rows of a wrapped line. */
+  @Test
+  fun aWrappedLineGoesByRowsWithoutFrames() =
+    showEditor("abcd ".repeat(40) + "\nabcdef\n") {
+      file = file.copy(softWrap = true)
+      waitForIdle()
+      val moved =
+        sameWithoutFrames(listOf(caret(1, 2))) {
+          press(Key.DirectionDown)
+          press(Key.DirectionDown)
+          press(Key.MoveEnd, shift = true)
+        }
+      assertTrue(moved.single().selectionEnd in 20..199, "$moved")
     }
 
   /**
