@@ -625,6 +625,11 @@ internal fun Modifier.luxPointer(
     var clicks = 0
     var downAt = Offset.Zero
     var inside = false
+    // The mouse's last place, in the panel's units. Compose repeats a move at the same place when
+    // something under the still pointer changes; AWT doesn't, and IntelliJ takes it for a new move:
+    // `HelpTooltip.mouseMoved` shows a button's tooltip again, over the list that the button's
+    // click just opened (issue 873).
+    var mouseAt: IntOffset? = null
     var panned = false
     // A finger's press isn't sent until it is a tap, a long press or a drag: a finger that scrolls
     // must not move the caret, which would open the keyboard (issue 698).
@@ -876,7 +881,8 @@ internal fun Modifier.luxPointer(
                     touchScroll(TOUCH_BEGIN, 1, sideways = true)
                   }
                 }
-              } else if (change.pressed) drag() else mouse(LxMouseEventType.Moved, 0, 0)
+              } else if (change.pressed) drag()
+              else if (mouseAt != IntOffset(x, y)) mouse(LxMouseEventType.Moved, 0, 0)
             PointerEventType.Scroll -> {
               val delta = change.scrollDelta.y
               if (delta != 0f) wheel(if (delta > 0) 1 else -1, delta.toDouble())
@@ -958,6 +964,11 @@ internal fun Modifier.luxPointer(
               }
             else -> Unit
           }
+          // The first move after the pointer came in is always sent.
+          mouseAt =
+            IntOffset(x, y).takeUnless {
+              event.type == PointerEventType.Enter || event.type == PointerEventType.Exit
+            }
           event.changes.forEach { it.consume() }
         }
       }

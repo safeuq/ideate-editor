@@ -958,3 +958,35 @@ Seen live on the desktop with "Add New Configuration":
 
 The "+" list of Live Templates was laid out again at 48 dp in a window 48 dp high. Not limited: a popup that is a
 desktop window of its own (`LuxOwnerlessPopup`), which may reach over the main window. Not looked at on Android.
+
+## Addendum 2026-12-25 11:03 IST: no move for a still mouse (issue 873)
+
+Compose repeats a move at the same place when something under the still pointer changes. AWT sends a move only when the mouse
+moved, so IntelliJ takes ours for a new one: `HelpTooltip.mouseMoved` shows a button's tooltip again. Example, Settings > Editor >
+Live Templates, a click on "+" with the pointer left there. Ideate sent this, times in ms after the click:
+
+| Time | Event | Place |
+|---|---|---|
+| 0 | Pressed, Released, Clicked | 30,64 |
+| 245, 257, 802 | Moved | 30,64 |
+
+What followed, against JetBrains Client 263.7307.200 on the same page:
+
+| Step | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| hover "+" | tooltip "Add" | the same | the same |
+| click it, pointer still | only the list | the list, 0.55 s later the tooltip over its first row | only the list |
+| Escape then | not tried | closes the tooltip, which comes back | closes the list, Settings stays |
+| move the pointer on the button while the list is open | the tooltip comes over the list | not tried | not tried |
+
+`Modifier.luxPointer` now leaves out a move to the place where the mouse already is, for everything the backend paints. The first
+move after the pointer came in is always sent. The last row is IntelliJ's own behaviour, so nothing holds the tooltip back there.
+By its code (`StackingPopupDispatcherImpl.findPopup`) Escape goes to the newest popup in its stack, as in Ideate.
+
+A list that scrolls under a still mouse, checked in Ideate at 11:12 IST with the wheel turned three notches and then a click
+without a move. The click takes the row under the pointer in both, as the press carries its own place:
+
+| List | Row under the pointer before the wheel | After it | Marked after the wheel | Chosen by the click |
+|---|---|---|---|---|
+| tree of Live Templates | Groovy | HTML/XML | no mark on hover | HTML/XML |
+| "Project bytecode version" of Java Compiler | 25 | 24 | 25, the same without this change | 24 |
