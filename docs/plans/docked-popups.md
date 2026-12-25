@@ -229,3 +229,23 @@ On the branch only, until the user has accepted pictures from a real phone.
   how the list shows.
 - Turning the phone keeps the search and its focus.
 - Test: `SearchEverywhereDockedTest`.
+
+## Addendum (2026-12-25, 12:56 IST): Find in Files and Replace in Files dock
+
+- Order from top to bottom: title with the count and the file mask, the preview (only when it has
+  room, so not with the keyboard open), the results with the first match lowest, the search field
+  (and the replacement), the scope with its folder or module row, the buttons. The scope row isn't
+  in the preview artifact; it came with issue 826.
+- `FindInFilesPopup` puts the parts between the title and the buttons in a `Column` with
+  `BottomUp`, which is now shared with Search Everywhere (`ui/component/PopupPlacement.kt`). The
+  order in the code, and with it the order of Tab, stays the same. The results use
+  `reverseLayout`; `selectsRows` turns the pointer's y round for that.
+- ↑ in a field goes to the row above, the next match, and ↓ back.
+- The list is only as high as its rows, up to the main toolbar, so the field and the buttons keep
+  their place while results come. With no text there is no list and only one line under the title.
+- Measured at 412 x 915 with a keyboard of 336 dp: 16 rows in Find in Files, 15 with the folder row,
+  13 in Replace in Files, whose buttons take two lines.
+- Search Everywhere: a closer match that came later was out of view, docked and not docked, because
+  a `LazyColumn` with item keys holds on to the row at its edge. The keys are gone, so the list
+  keeps its place as a `JList` does (`aCloserMatchThatComesLaterIsInView`).
+- Tests: `FindInFilesDockedTest`; at 700 dp and on a sideways phone the popup is as before.

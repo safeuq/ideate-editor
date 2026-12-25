@@ -55,17 +55,21 @@ internal fun Modifier.selectsRows(
   val rowCount by rememberUpdatedState(count)
   val current by rememberUpdatedState(selection)
   val select by rememberUpdatedState(onSelect)
+  /** From the list's start, which is its lower edge with `reverseLayout`. */
+  fun fromStart(y: Float) =
+    if (listState.layoutInfo.reverseLayout) listState.layoutInfo.viewportSize.height - y else y
   fun rowAt(y: Float): Int? {
     val visible = listState.layoutInfo.visibleItemsInfo
     if (visible.isEmpty()) return null
-    val place = y + listState.layoutInfo.viewportStartOffset
+    val place = fromStart(y) + listState.layoutInfo.viewportStartOffset
     return visible.firstOrNull { place >= it.offset && place < it.offset + it.size }?.index
   }
   /** Above or below the list, the next row there: choosing it scrolls the list. */
   fun rowNear(y: Float): Int? {
     val visible = listState.layoutInfo.visibleItemsInfo
     if (visible.isEmpty()) return null
-    val near = rowAt(y) ?: if (y <= 0f) visible.first().index - 1 else visible.last().index + 1
+    val near =
+      rowAt(y) ?: if (fromStart(y) <= 0f) visible.first().index - 1 else visible.last().index + 1
     return near.coerceIn(0, rowCount - 1)
   }
   pointerInput(listState) {

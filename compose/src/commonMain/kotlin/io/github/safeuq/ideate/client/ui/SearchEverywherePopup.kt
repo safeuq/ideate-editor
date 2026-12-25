@@ -63,7 +63,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -90,6 +89,7 @@ import io.github.safeuq.ideate.client.session.TextRow
 import io.github.safeuq.ideate.client.session.TextScopes
 import io.github.safeuq.ideate.client.session.canAssignShortcut
 import io.github.safeuq.ideate.client.session.fileMaskOf
+import io.github.safeuq.ideate.client.ui.component.BottomUp
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
@@ -396,17 +396,6 @@ private fun ActionFooter(description: String?, onAssignShortcut: (() -> Unit)?) 
       )
     }
   }
-
-/** The first child lowest, the next ones over it. */
-private object BottomUp : Arrangement.Vertical {
-  override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
-    var top = totalSize
-    sizes.forEachIndexed { index, size ->
-      top -= size
-      outPositions[index] = top
-    }
-  }
-}
 
 /** `AssignShortcutAction` has Show Context Actions' shortcut, ⌥↩. */
 private const val ASSIGN_SHORTCUT_KEY_ACTION = "ShowIntentionActions"

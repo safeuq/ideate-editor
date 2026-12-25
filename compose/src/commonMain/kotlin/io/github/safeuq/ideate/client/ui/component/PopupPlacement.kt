@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui.component
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
@@ -39,6 +40,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -193,6 +195,17 @@ data class Dock(val bottomBar: Int, val bottom: Int)
  * (docs/plans/docked-popups.md). Null in every other popup, also in one a docked popup opens.
  */
 val LocalDock = compositionLocalOf<Dock?> { null }
+
+/** The first child lowest, the next ones over it. */
+internal object BottomUp : Arrangement.Vertical {
+  override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+    var top = totalSize
+    sizes.forEachIndexed { index, size ->
+      top -= size
+      outPositions[index] = top
+    }
+  }
+}
 
 /**
  * The upper edge of each popup that is docked now, in px of the main window. shortcut: one list for

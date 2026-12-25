@@ -87,6 +87,7 @@ import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextScope
 import io.github.safeuq.ideate.client.session.iconPath
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.BottomUp
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.DialogFrame
@@ -95,6 +96,7 @@ import io.github.safeuq.ideate.client.ui.component.FixedSizeButton
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LayerPopup
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
@@ -136,6 +138,9 @@ import kotlinx.serialization.json.JsonElement
  *
  * On the desktop it is a window of its own that can be pinned beside the editor; elsewhere a layer
  * over the window, which closes with each chosen match (deviation D60).
+ *
+ * Docked ([LocalDock], deviation D100) its parts are, from top to bottom: the title, the preview,
+ * the results with the first match lowest, the fields, the scope, the buttons.
  */
 @Composable
 internal fun FindInFilesPopup(
@@ -453,14 +458,17 @@ internal fun FindInFilesPopup(
 
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
     }
-  fun onKey(event: KeyEvent): Boolean {
+  /** [down] rows further with Down: -1 when the first match is the lowest one. */
+  fun onKey(event: KeyEvent, down: Int = 1): Boolean {
     // The field's own key (SearchTextArea.NewLineAction).
     if (event.type != KeyEventType.KeyDown || isNewLineStroke(event)) return false
     if (KeymapDispatcher.dispatch(event, modeKeys) { it in FIND_MODE_ACTIONS }) return true
     when (event.key) {
-      Key.DirectionUp -> selection = RowSelection((selection.lead - 1).coerceAtLeast(0))
-      Key.DirectionDown ->
-        selection = RowSelection((selection.lead + 1).coerceAtMost(maxOf(rows.lastIndex, 0)))
+      Key.DirectionUp,
+      Key.DirectionDown -> {
+        val step = if (event.key == Key.DirectionDown) down else -down
+        selection = RowSelection((selection.lead + step).coerceIn(0, maxOf(rows.lastIndex, 0)))
+      }
       Key.Enter,
       Key.NumPadEnter ->
         when {
@@ -500,6 +508,7 @@ internal fun FindInFilesPopup(
   val list: @Composable (Modifier) -> Unit = { modifier ->
     LazyColumn(
       state = listState,
+      reverseLayout = LocalDock.current != null,
       modifier =
         modifier.fillMaxWidth().selectsRows(listState, rows.size, { selection }) { selection = it },
     ) {
@@ -533,7 +542,9 @@ internal fun FindInFilesPopup(
   }
   val fieldInset = if (framed) 8.dp else 14.dp
   var listShare by remember { mutableFloatStateOf(FindLooks.LIST_SHARE) }
-  FindInFilesWindow(opened, session, top, ::onKey) { modifier ->
+  FindInFilesWindow(opened, session, top, { onKey(it) }) { modifier ->
+    val isDocked = LocalDock.current != null
+    fun onFieldKey(event: KeyEvent) = onKey(event, if (isDocked) -1 else 1)
     val fonts = LocalClientFonts.current
     LaunchedEffect(opened.asked) { focus.requestFocus() }
     Column(modifier) {
@@ -585,92 +596,114 @@ internal fun FindInFilesPopup(
           }
         }
       }
-      if (framed) Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
-      key(opened.asked) {
-        SearchTextField(
-          query,
-          { query = it },
-          Modifier.focusRequester(focus)
-            .onFocusChanged { textFocus.search = it.hasFocus }
-            .onPreviewKeyEvent(::onKey)
-            .padding(horizontal = fieldInset, vertical = 2.dp),
-          placeholder = "",
-          undecorated = true,
-          onSubmit = { submit() },
-          selectAllAtStart = true,
-          newLines = true,
-          trailing = { TextToggles(options) { options = it } },
-        )
-      }
-      if (replace)
-        SearchTextField(
-          replacement,
-          { replacement = it },
-          Modifier.onFocusChanged { textFocus.replace = it.hasFocus }
-            .onPreviewKeyEvent(::onKey)
-            .padding(horizontal = fieldInset, vertical = 2.dp),
-          placeholder = IdeateBundle.message("find.replace"),
-          undecorated = true,
-          history = recentReplacements,
-          onSubmit = { submit() },
-          newLines = true,
-          trailing = {
-            FieldToggle("preserveCase", IdeateBundle.message("find.preserve.case"), preserveCase) {
-              preserveCase = !preserveCase
-            }
-          },
-        )
-      ScopeRow(
-        scope,
-        modules,
-        scopes.orEmpty(),
-        directories,
-        chooseDirectory = session::chooseDirectory,
-        editScopes = { session.editScopes(it, scopeModel) },
-        ask = { id ->
-          asked = id
-          session.performScopeSelection(id)
-          if (asked == id) asked = null
-        },
-        // `updateScopeDetailsPanel`: another scope's fields, and the focus is in a text field.
-        onTab = { if (!textFocus.search && !textFocus.replace) focus.requestFocus() },
+      if (framed || isDocked)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+      Column(
+        if (framed || isDocked) Modifier.weight(1f, fill = framed) else Modifier,
+        if (isDocked) BottomUp else Arrangement.Top,
       ) {
-        scope = it
-      }
-      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
-      if (framed)
-        // FindPopupPanel's OnePixelSplitter: without a match the list's text has all the room.
-        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-          if (rows.isEmpty()) emptyText?.let { EmptyText(it, problem != null) }
-          else
-            SplitPane(
-              stacked = true,
-              listShare,
-              { listShare = it },
-              gap = 1.dp,
-              gapColor = Islands.popupBorder,
-              first = { list(Modifier.fillMaxSize().padding(bottom = 4.dp)) },
-              second = { selectedPreview(Modifier.fillMaxSize()) },
+        Column {
+          key(opened.asked) {
+            SearchTextField(
+              query,
+              { query = it },
+              Modifier.focusRequester(focus)
+                .onFocusChanged { textFocus.search = it.hasFocus }
+                .onPreviewKeyEvent(::onFieldKey)
+                .padding(horizontal = fieldInset, vertical = 2.dp),
+              placeholder = "",
+              undecorated = true,
+              onSubmit = { submit() },
+              selectAllAtStart = true,
+              newLines = true,
+              trailing = { TextToggles(options) { options = it } },
             )
-        }
-      else {
-        list(
-          // The list keeps its height, so the preview and the buttons stay where they are.
-          Modifier.heightIn(
-              min =
-                if (rows.isEmpty()) 0.dp
-                else minOf(FindLooks.listHeight, maxOf(screenHeight - top - otherRows, 0.dp)),
-              max = if (previewFits) FindLooks.listHeight else screenHeight * 0.6f,
-            )
-            .padding(vertical = 4.dp),
-        )
-        if (rows.isEmpty())
-          emptyText?.let {
-            EmptyText(it, problem != null, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
           }
-        if (previewFits && selectedRow != null) {
+          if (replace)
+            SearchTextField(
+              replacement,
+              { replacement = it },
+              Modifier.onFocusChanged { textFocus.replace = it.hasFocus }
+                .onPreviewKeyEvent(::onFieldKey)
+                .padding(horizontal = fieldInset, vertical = 2.dp),
+              placeholder = IdeateBundle.message("find.replace"),
+              undecorated = true,
+              history = recentReplacements,
+              onSubmit = { submit() },
+              newLines = true,
+              trailing = {
+                FieldToggle(
+                  "preserveCase",
+                  IdeateBundle.message("find.preserve.case"),
+                  preserveCase,
+                ) {
+                  preserveCase = !preserveCase
+                }
+              },
+            )
+          ScopeRow(
+            scope,
+            modules,
+            scopes.orEmpty(),
+            directories,
+            chooseDirectory = session::chooseDirectory,
+            editScopes = { session.editScopes(it, scopeModel) },
+            ask = { id ->
+              asked = id
+              session.performScopeSelection(id)
+              if (asked == id) asked = null
+            },
+            // `updateScopeDetailsPanel`: another scope's fields, and the focus is in a text field.
+            onTab = { if (!textFocus.search && !textFocus.replace) focus.requestFocus() },
+          ) {
+            scope = it
+          }
+        }
+        // Docked with nothing to show, the line under the title is enough.
+        if (!isDocked || rows.isNotEmpty() || emptyText != null)
           Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
-          selectedPreview(Modifier.height(previewHeight))
+        if (framed)
+          // FindPopupPanel's OnePixelSplitter: without a match the list's text has all the room.
+          Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+            if (rows.isEmpty()) emptyText?.let { EmptyText(it, problem != null) }
+            else
+              SplitPane(
+                stacked = true,
+                listShare,
+                { listShare = it },
+                gap = 1.dp,
+                gapColor = Islands.popupBorder,
+                first = { list(Modifier.fillMaxSize().padding(bottom = 4.dp)) },
+                second = { selectedPreview(Modifier.fillMaxSize()) },
+              )
+          }
+        else {
+          if (!isDocked || rows.isNotEmpty())
+            list(
+              (if (isDocked) Modifier.weight(1f, fill = false) else Modifier)
+                .heightIn(
+                  // The list keeps its height, so the preview and the buttons stay where they are.
+                  // Docked, nothing under the list moves with it.
+                  min =
+                    if (rows.isEmpty() || isDocked) 0.dp
+                    else minOf(FindLooks.listHeight, maxOf(screenHeight - top - otherRows, 0.dp)),
+                  max =
+                    when {
+                      previewFits -> FindLooks.listHeight
+                      isDocked -> Dp.Unspecified
+                      else -> screenHeight * 0.6f
+                    },
+                )
+                .padding(vertical = 4.dp),
+            )
+          if (rows.isEmpty())
+            emptyText?.let {
+              EmptyText(it, problem != null, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            }
+          if (previewFits && selectedRow != null) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+            selectedPreview(Modifier.height(previewHeight))
+          }
         }
       }
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
@@ -765,11 +798,11 @@ private fun FindInFilesWindow(
           with(density) { SearchPosition(top.roundToPx(), FindLooks.bottomGap.roundToPx()) }
         },
       onDismissRequest = session::closeFindInFiles,
+      docks = true,
     ) {
       content(
-        Modifier.widthIn(max = FindLooks.width)
-          .fillMaxWidth()
-          .padding(horizontal = 8.dp)
+        (if (LocalDock.current != null) Modifier.fillMaxWidth()
+          else Modifier.widthIn(max = FindLooks.width).fillMaxWidth().padding(horizontal = 8.dp))
           .popupContainer(FindLooks.radius),
       )
     }

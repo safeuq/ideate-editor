@@ -1,0 +1,291 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalPlatformWindowInsets
+import androidx.compose.ui.platform.PlatformInsets
+import androidx.compose.ui.platform.PlatformWindowInsets
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import fleet.rpc.RemoteApi
+import fleet.rpc.RemoteApiDescriptor
+import fleet.rpc.client.proxy.ServiceProxy
+import fleet.rpc.core.InstanceId
+import fleet.util.UID
+import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.FindInFilesOpen
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.ResizableWindow
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.boundsOfText
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.serialization.json.Json
+
+/** Find in Files docked at the lower edge of a small screen. */
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+class FindInFilesDockedTest {
+  private val fakeBackend = FakeBackend()
+  private var size by mutableStateOf(PHONE)
+  private var keyboard by mutableStateOf(336)
+  private var opened by mutableStateOf(FindInFilesOpen("match", false))
+  private var matches = 3
+
+  private val services =
+    object : ServiceProxy {
+      override fun <A : RemoteApi<*>> proxy(
+        remoteApiDescriptor: RemoteApiDescriptor<A>,
+        route: UID,
+        instanceId: InstanceId,
+      ): A = remoteApiDescriptor.clientStub { method, _ ->
+        if (method != "findByModel") awaitCancellation()
+        List(matches, ::match).asFlow()
+      }
+    }
+
+  private fun match(index: Int) =
+    Json.parseToJsonElement(
+      """{"presentation":[{"text":"${index + 1}"},{"text":"match$index"}],"line":$index,
+        "navigationOffset":${index * 10},"length":5,"fileId":{"serializedValue":"a"},
+        "presentablePath":"src/One.java","shortenPresentablePath":"One.java",
+        "mergedOffsets":[${index * 10}]}""",
+    )
+
+  @AfterTest fun closeBackend() = fakeBackend.close()
+
+  private fun find(screen: DpSize = DpSize(1000.dp, 1000.dp), check: ComposeUiTest.() -> Unit) {
+    fakeBackend.backend { it.addSolution(1, "/home/demo") }
+    fakeBackend.settle()
+    val session: ClientSession = fakeBackend.session("/home/demo", services = services)
+    fakeBackend.settle()
+    showUi(
+      screen.width.value.toInt(),
+      screen.height.value.toInt(),
+      {
+        val insets =
+          object : PlatformWindowInsets {
+            override val ime = PlatformInsets(bottom = keyboard)
+          }
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalPlatformWindowInsets provides insets,
+        ) {
+          ResizableWindow(size) {
+            Box(Modifier.fillMaxSize()) {
+              FindInFilesPopup(opened, session, null, TOP, size.height - keyboard.dp) {}
+            }
+          }
+        }
+      },
+      check,
+    )
+  }
+
+  private fun ComposeUiTest.waitForMatches() = waitFor("match0")
+
+  private fun ComposeUiTest.waitFor(text: String) {
+    waitUntil(timeoutMillis = 10_000) {
+      onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+    }
+    waitForIdle()
+  }
+
+  private fun ComposeUiTest.field() = onAllNodes(hasSetTextAction()).onFirst()
+
+  /** The popup's node is as big as the window, so this is where it draws. */
+  private fun ComposeUiTest.popupRows(): ClosedRange<Dp> {
+    waitForIdle()
+    val pixels = onNode(isPopup()).captureToImage().toPixelMap()
+    val rows =
+      (0 until pixels.height).filter { y -> pixels[PHONE.width.value.toInt() / 2, y].alpha == 1f }
+    return rows.first().dp..rows.last().dp + 1.dp
+  }
+
+  private fun assertDownwards(vararg parts: Pair<String, DpRect>) =
+    parts.toList().zipWithNext { (above, first), (below, second) ->
+      assertTrue(first.bottom <= second.top, "$above $first above $below $second")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * From top to bottom: the title, the results with the first match lowest, the search field, the
+   * scope, the buttons, down to the keyboard. It is as wide as the window and as high as its parts.
+   */
+  @Test
+  fun dockedTheResultsAreOverTheField() = find {
+    waitForMatches()
+    val lowest = boundsOfText("match0")
+    assertDownwards(
+      "title" to boundsOfText("Find in Files"),
+      "match2" to boundsOfText("match2"),
+      "match1" to boundsOfText("match1"),
+      "match0" to lowest,
+      "field" to field().getBoundsInRoot(),
+      "scope" to boundsOfText("In Project"),
+      "buttons" to boundsOfText("Open in Find Window"),
+    )
+    assertEquals(ROW, lowest.top - boundsOfText("match1").top)
+    val whole = popupRows()
+    assertEquals(KEYBOARD_TOP, whole.endInclusive)
+    assertTrue(boundsOfText("Find in Files").top - whole.start < 16.dp, "$whole")
+    assertTrue(boundsOfText("match2").top - boundsOfText("Find in Files").bottom < 24.dp)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Many results end under the main toolbar, and the field is where it is with none.
+   */
+  @Test
+  fun dockedTheFieldStaysAtItsPlace() {
+    matches = 0
+    find {
+      waitFor("Nothing found")
+      val place = field().getBoundsInRoot()
+      matches = 90
+      opened = FindInFilesOpen("matc", false, asked = 1)
+      waitForMatches()
+      assertEquals(place, field().getBoundsInRoot())
+      assertEquals(Islands.toolbarHeight, popupRows().start)
+      onNodeWithText("match5").assertIsDisplayed()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * With no text there is one line between the title and the field, not two with a gap.
+   */
+  @Test
+  fun dockedWithoutATextThereIsOneLine() {
+    opened = FindInFilesOpen("", false)
+    find {
+      val x = PHONE.width.value.toInt() / 2
+      val from = boundsOfText("Find in Files").bottom.value.toInt()
+      val to = field().getBoundsInRoot().top.value.toInt()
+      val pixels = onNode(isPopup()).captureToImage().toPixelMap()
+      assertEquals(1, (from until to).count { y -> pixels[x, y] == Islands.popupBorder })
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Up goes to the match above, the next one, and Down back.
+   */
+  @Test
+  fun theArrowsFollowWhatIsSeen() = find {
+    waitForMatches()
+    keyboard = 0
+    waitForIdle()
+    field().performClick()
+    field().performKeyInput { repeat(2) { pressKey(Key.DirectionUp) } }
+    waitForIdle()
+    assertEquals(2, selectedRow())
+    field().performKeyInput { pressKey(Key.DirectionDown) }
+    waitForIdle()
+    assertEquals(1, selectedRow())
+  }
+
+  /** The match whose row has the selection's colour. */
+  private fun ComposeUiTest.selectedRow(): Int {
+    val pixels = onNode(isPopup()).captureToImage().toPixelMap()
+    return (0 until matches).single { index ->
+      val row = boundsOfText("match$index")
+      pixels[14, ((row.top + row.bottom) / 2).value.toInt()] == Islands.selectionBackground
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Without the keyboard the preview is between the title and the results.
+   */
+  @Test
+  fun dockedThePreviewIsOverTheResults() {
+    keyboard = 0
+    find {
+      waitForMatches()
+      waitFor("This file can't be shown")
+      assertDownwards(
+        "title" to boundsOfText("Find in Files"),
+        "preview" to boundsOfText("This file can't be shown"),
+        "match2" to boundsOfText("match2"),
+        "match0" to boundsOfText("match0"),
+        "field" to field().getBoundsInRoot(),
+      )
+      assertEquals(PHONE.height, popupRows().endInclusive)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A window of 700 dp and a sideways phone keep the popup of before: title, field, scope, results,
+   * buttons. Turning an upright phone keeps the field's text and focus.
+   */
+  @Test
+  fun elsewhereNothingChanges() = find {
+    waitForMatches()
+    field().performClick()
+    for (window in listOf(DpSize(700.dp, 915.dp), DpSize(916.dp, 412.dp))) {
+      keyboard = 0
+      size = window
+      waitForIdle()
+      assertDownwards(
+        "title" to boundsOfText("Find in Files"),
+        "field" to field().getBoundsInRoot(),
+        "scope" to boundsOfText("In Project"),
+        "match0" to boundsOfText("match0"),
+        "match1" to boundsOfText("match1"),
+        "buttons" to boundsOfText("Open in Find Window"),
+      )
+      field().assertIsFocused()
+    }
+    size = PHONE
+    waitForIdle()
+    assertTrue(boundsOfText("match0").top > boundsOfText("match1").top)
+    field().assertIsFocused()
+  }
+
+  private companion object {
+    val PHONE = DpSize(412.dp, 915.dp)
+    val KEYBOARD_TOP = 579.dp
+    val TOP = 46.dp
+    val ROW = 22.dp // List.rowHeight in the tests' density
+  }
+}

@@ -16,13 +16,13 @@ import androidx.compose.ui.platform.PlatformInsets
 import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -267,7 +267,8 @@ class SearchEverywhereDockedTest {
       search(window) {
         waitForIdle()
         val first = boundsOfText("row0")
-        val late = TargetRow("late", null, "late", emptyList(), null, null, null, emptyMap(), emptyMap())
+        val late =
+          TargetRow("late", null, "late", emptyList(), null, null, null, emptyMap(), emptyMap())
         popup = popup?.let { it.copy(rows = listOf(late) + it.rows) }
         waitForIdle()
         assertEquals(first.top, boundsOfText("late").top, "$window")
