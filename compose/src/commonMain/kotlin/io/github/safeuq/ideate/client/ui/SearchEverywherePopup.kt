@@ -326,13 +326,14 @@ internal fun SearchEverywherePopup(
             .heightIn(max = minOf(Looks.maxListHeight, maxHeight))
             .padding(vertical = if (popup.rows.isEmpty()) 0.dp else Looks.listVerticalPadding),
       ) {
-        items(popup.rows.size, key = { popup.rows[it].uuid }) { position ->
+        // No keys: as a JList it keeps its place, not the row there, when a closer match comes.
+        items(popup.rows.size) { position ->
           ResultRow(popup.rows[position], position == popup.selected, popup.query.trim()) {
             choose(popup.rows[position])
           }
         }
         if (popup.moreRow)
-          item(key = "more") {
+          item {
             // SeDefaultListItemRenderer: `icon(AnimatedIcon.Default.INSTANCE)` and no text.
             Row(
               Modifier.fillMaxWidth()
