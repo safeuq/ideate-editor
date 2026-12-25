@@ -167,25 +167,17 @@ fun ProblemsToolWindow(
         onOpen = ::goTo,
         modifier = Modifier.fillMaxSize(),
         scroll = scroll,
-        // ProblemsView.Frontend.TreePopup on a problem row: Show Quick-Fixes, Copy Problem
-        // Description, Jump to Source.
         onMenu = { node -> menuNode = node },
         menuEntries = {
           menuNode?.let { node ->
-            problemOf(node)?.let { problem ->
-              listOf(
-                quickFixes,
-                MenuItem(
-                  IdeateBundle.message("problems.menu.copy.description"),
-                  iconPath = "expui/general/copy.svg",
-                  onClick = { clipboard.setText(AnnotatedString(problem.description)) },
-                ),
-                MenuItem(
-                  IdeateBundle.message("problems.menu.jump.to.source"),
-                  onClick = { goTo(node) },
-                ),
-              )
-            }
+            val problem = problemOf(node)
+            problemsMenu(
+              problem,
+              quickFixes,
+              copy = { clipboard.setText(AnnotatedString(it)) },
+              // The file's own row: its editor is the shown one already, so only the focus moves.
+              jumpToSource = { if (problem == null) onNavigated() else goTo(node) },
+            )
           }
         },
       )
@@ -351,6 +343,29 @@ internal fun quickFixesEntry(
     iconPath = "expui/codeInsight/intentionBulb.svg",
   )
 }
+
+/**
+ * `ProblemsView.Frontend.TreePopup` on the row of [problem], or on the file's row (null): Show
+ * Quick-Fixes, there but disabled on a file; Copy Problem Description, on a problem only
+ * (`NodeAction.update` hides it without one); Jump to Source, on both (`FileNode.getNavigatable`).
+ */
+internal fun problemsMenu(
+  problem: HighlightingProblem?,
+  quickFixes: MenuEntry,
+  copy: (String) -> Unit,
+  jumpToSource: () -> Unit,
+): List<MenuEntry> =
+  listOfNotNull(
+    if (problem == null) quickFixesEntry(null, emptyList()) { _, _ -> } else quickFixes,
+    problem?.let {
+      MenuItem(
+        IdeateBundle.message("problems.menu.copy.description"),
+        iconPath = "expui/general/copy.svg",
+        onClick = { copy(it.description) },
+      )
+    },
+    MenuItem(IdeateBundle.message("problems.menu.jump.to.source"), onClick = jumpToSource),
+  )
 
 /** `HighlightSeverity.getDisplayCapitalizedName`: "weak warning" → "Weak Warning". */
 private fun capitalized(name: String) =

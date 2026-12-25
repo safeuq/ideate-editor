@@ -791,3 +791,18 @@ Each is its own commit, with a test that fails without it.
   counter its hover background but no `TrafficLightPopup`, also with the client in front, and no new window came.
   An accessibility press on More Actions opened no popup either, so no popup row height was read (row 120). Reading
   these needs a real pointer on the client.
+
+## Addendum 2026-12-25 05:18 IST: the menu on the file's row (issue 821)
+
+`ProblemsView.Frontend.TreePopup` comes on every row, not only on problems. Read in the sources of
+263.7307.200, not measured live:
+
+| Action | On a problem | On the file's row | Why |
+|---|---|---|---|
+| Show Quick-Fixes | enabled when it has fixes | there, disabled | `FrontendShowProblemsViewQuickFixesAction.update` sets visible by the panel, enabled by the `ProblemNode` |
+| Copy Problem Description | yes | hidden | `NodeAction.update`: `isEnabledAndVisible` only with data, and a `FileNode` gives none |
+| Jump to Source | to the problem | opens the file | `FileNode.getNavigatable` is an `OpenFileDescriptor` without a place |
+
+In the File tab the file is the shown one already, so Jump to Source only moves the focus to the
+editor. Ideate gave null for this row, which a menu takes as "still loading", so it showed the
+spinner for ever (`problemsMenu`, `ProblemsMenuTest`).
