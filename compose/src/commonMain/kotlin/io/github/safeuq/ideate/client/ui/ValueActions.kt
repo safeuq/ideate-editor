@@ -1,6 +1,15 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -9,9 +18,16 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.DebugValue
+import io.github.safeuq.ideate.client.session.EVALUATE_EXPRESSION
+import io.github.safeuq.ideate.client.session.FocusedValues
 import io.github.safeuq.ideate.client.session.JavaRenderer
 
 /**
@@ -23,7 +39,8 @@ internal class ValueActions(
   private val copy: (row: Int) -> Unit = {},
   private val copyName: (name: String) -> Unit = {},
   /** Opens the Evaluate dialog with a row's expression; null while nothing can be evaluated. */
-  private val evaluate: ((row: Int) -> Unit)? = null,
+  private val evaluate: ((row: Int?) -> Unit)? = null,
+  private val focused: FocusedValues = FocusedValues(),
   private val watch: (row: Int) -> Unit = {},
   private val jump: (row: Int, type: Boolean) -> Unit = { _, _ -> },
   private val createRenderer: (row: Int) -> Unit = {},
@@ -56,10 +73,9 @@ internal class ValueActions(
         copyName(checkNotNull(value).name)
       },
       MenuSeparator,
-      // shortcut: no key shown, as ⌥F8 takes the editor's expression here too (issue 863).
       item(
         IdeateBundle.message("debug.evaluate.expression"),
-        null,
+        ActionMenus.shortcutText(EVALUATE_EXPRESSION),
         value?.canBeWatched == true && evaluate != null,
       ) {
         evaluate?.invoke(it)
@@ -83,6 +99,43 @@ internal class ValueActions(
       MenuSeparator.takeIf { viewAs != null },
       viewAs,
     )
+  }
+
+  /**
+   * While the tree with this modifier has the focus, Evaluate Expression… takes [selected], from
+   * whichever key the keymap gives it: the window gets that key before the tree does. Each window
+   * keeps its own focus while another one is used, as with [reportsFocus].
+   */
+  @Composable
+  fun Modifier.evaluatesSelected(selected: DebugValue?): Modifier {
+    var hasFocus by remember { mutableStateOf(false) }
+    val evaluateSelected by rememberUpdatedState { evaluate?.invoke(selected?.id) }
+    val own: () -> Unit = remember { { evaluateSelected() } }
+    val windowFocus = LocalWindowFocus.current
+    fun take() {
+      windowFocus?.evaluateValue = own
+      focused.evaluate = own
+    }
+    fun leave() {
+      if (windowFocus?.evaluateValue === own) windowFocus.evaluateValue = null
+      if (focused.evaluate === own) focused.evaluate = null
+    }
+    DisposableEffect(windowFocus, focused) { onDispose { leave() } }
+    val isWindowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(isWindowFocused) { if (isWindowFocused && hasFocus) take() }
+    return onFocusChanged {
+        hasFocus = it.hasFocus
+        if (hasFocus) take() else leave()
+      }
+      .pointerInput(windowFocus, focused) {
+        awaitPointerEventScope {
+          // A click may come before the window has the focus.
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type == PointerEventType.Press && hasFocus) take()
+          }
+        }
+      }
   }
 
   /** What [event]'s key does with the selected [value]; null when it isn't one of these. */

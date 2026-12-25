@@ -1377,6 +1377,8 @@ class ClientSession(
       },
     )
 
+  internal val focusedValues = FocusedValues()
+
   /**
    * Evaluate Expression… (`XDebuggerEvaluateActionHandler`): the dialog with the selected text,
    * else the expression at the caret.
@@ -1393,8 +1395,8 @@ class ClientSession(
     evaluateDialog.open(id, tab?.pause?.position, expression)
   }
 
-  /** Evaluate Expression… of a value: the dialog with the value's own expression. */
-  fun evaluateDebugValue(id: String, row: Int, tree: ValueTree? = null) = onRd {
+  /** Evaluate Expression… of a row: the dialog with the value's own expression, if it has one. */
+  fun evaluateDebugValue(id: String, row: Int?, tree: ValueTree? = null) = onRd {
     debugSessions?.withExpression(id, row, tree) { onRd { openEvaluateDialog(id, it) } }
   }
 
@@ -1782,7 +1784,13 @@ class ClientSession(
       RUN_TO_CURSOR,
       FORCE_RUN_TO_CURSOR ->
         if (tab.canRunToCursor) runToCursor(tab.id, actionId == FORCE_RUN_TO_CURSOR)
-      EVALUATE_EXPRESSION -> evaluateFromEditor(tab.id)
+      // A dialog's field may have the keys while a tree keeps the main window's focus. On Rd, after
+      // the focus that a click just before the key has changed.
+      EVALUATE_EXPRESSION ->
+        onRd {
+          if (focusedEmbedded != null) evaluateFromEditor(tab.id)
+          else focusedValues.evaluateOr { evaluateFromEditor(tab.id) }
+        }
       "QuickEvaluateExpression" -> quickEvaluate()
       else -> return false
     }

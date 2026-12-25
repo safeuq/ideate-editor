@@ -141,6 +141,9 @@ val LocalMainMenuBar =
  */
 class WindowFocus {
   var embeddedEditor: String? = null
+
+  /** Evaluate Expression… of the value tree with the focus ([ValueActions.evaluatesSelected]). */
+  var evaluateValue: (() -> Unit)? = null
 }
 
 /** Null on Android, which has one window. */

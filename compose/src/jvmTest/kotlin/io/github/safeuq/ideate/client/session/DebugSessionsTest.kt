@@ -1664,7 +1664,8 @@ class DebugSessionsTest {
   }
 
   /**
-   * Evaluate Expression… of a value gets the value's own expression, of a watch the watch's.
+   * Evaluate Expression… of a value gets the value's own expression, of a watch the watch's, and
+   * none with nothing selected.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/863
    */
@@ -1678,7 +1679,8 @@ class DebugSessionsTest {
     ask("total")
     expressions[31] = expressionJson("this.total")
     ask("total")
-    assertEquals(listOf("a", null, "this.total"), told.map { it?.text })
+    debug.withExpression(tab().id, null, null) { told += it }
+    assertEquals(listOf("a", null, "this.total", null), told.map { it?.text })
     assertTrue(log.none { "this.total" in it }, "an expression is in the log: $log")
   }
 

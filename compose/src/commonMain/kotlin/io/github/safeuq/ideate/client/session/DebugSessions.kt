@@ -984,14 +984,15 @@ internal class DebugSessions(
     withExpression(id, row, tree) { expression -> expression?.let { addWatch(id, it) } }
   }
 
-  /** Tells [onAnswer] the expression of a watch or of a value; null when it has none. */
+  /** Tells [onAnswer] the expression of a row's watch or value; null when there is none. */
   fun withExpression(
     id: String,
-    row: Int,
+    row: Int?,
     tree: ValueTree?,
     onAnswer: (RecentExpression?) -> Unit,
   ) {
-    val value = variablesIn(id, tree)?.rows?.get(row)?.takeIf { it.canBeWatched } ?: return
+    val value =
+      variablesIn(id, tree)?.rows?.get(row)?.takeIf { it.canBeWatched } ?: return onAnswer(null)
     value.watch?.let {
       return onAnswer(it.expression)
     }

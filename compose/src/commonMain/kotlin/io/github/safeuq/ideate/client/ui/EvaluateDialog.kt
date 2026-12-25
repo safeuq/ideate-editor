@@ -129,9 +129,10 @@ internal fun EvaluateDialog(
           },
           copyName = { clipboard.setText(AnnotatedString(it)) },
           evaluate =
-            { row: Int -> session.evaluateDebugValue(tab.id, row, tree) }.takeIf {
+            { row: Int? -> session.evaluateDebugValue(tab.id, row, tree) }.takeIf {
               tab.pause != null
             },
+          focused = session.focusedValues,
           watch = { session.watchDebugValue(tab.id, it, tree) },
           jump = { row, type -> session.jumpToDebugSource(tab.id, row, type, tree) },
           createRenderer = { session.createRenderer(tab.id, it, tree) },
@@ -396,6 +397,11 @@ private fun ResultTree(
       Modifier.fillMaxSize()
         .testTag("evaluateDialogResult")
         .focusRequester(focus)
+        .then(
+          with(actions) {
+            Modifier.evaluatesSelected(variables.selected?.let(variables.rows::get))
+          },
+        )
         .onPreviewKeyEvent { event ->
           val action = actions.ofKey(event, variables.selected?.let(variables.rows::get))
           if (event.type == KeyEventType.KeyDown) action?.invoke()

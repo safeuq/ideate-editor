@@ -327,7 +327,8 @@ private fun VariablesView(
           }
         },
         copyName = { clipboard.setText(AnnotatedString(it)) },
-        evaluate = { row: Int -> session.evaluateDebugValue(tab.id, row) }.takeIf { paused },
+        evaluate = { row: Int? -> session.evaluateDebugValue(tab.id, row) }.takeIf { paused },
+        focused = session.focusedValues,
         watch = { session.watchDebugValue(tab.id, it) },
         jump = { row, type -> session.jumpToDebugSource(tab.id, row, type) },
         createRenderer = { session.createRenderer(tab.id, it) },
@@ -350,6 +351,7 @@ private fun VariablesView(
       Modifier.fillMaxSize()
         .focusRequester(treeFocus)
         .onFocusChanged { if (it.hasFocus) clicks.quiet() else clicks.cancel() }
+        .then(with(actions) { Modifier.evaluatesSelected(shown?.selected?.let(shown.rows::get)) })
         // The rows take their own clicks: this is the space below them.
         .pointerInput(session, tab.id) {
           detectTapGestures(onDoubleTap = { session.newWatch(tab.id) })

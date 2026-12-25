@@ -30,6 +30,7 @@ import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.EvaluateDialogState
 import io.github.safeuq.ideate.client.session.EvaluationMode
+import io.github.safeuq.ideate.client.session.FocusedValues
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.ValueTree
@@ -38,6 +39,8 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -67,6 +70,7 @@ class EvaluateDialogTest {
 
   private val windowFocus = WindowFocus()
   private val replaced = mutableListOf<String>()
+  private val values = FocusedValues()
   private var paused by mutableStateOf(true)
 
   private fun show(width: Int = 1000, height: Int = 700, test: ComposeUiTest.() -> Unit) =
@@ -110,7 +114,8 @@ class EvaluateDialogTest {
                 edit = { row -> dialog.result?.change { it.editingValue(row, "3") } },
                 copy = { done += "copy $it" },
                 copyName = { done += "name $it" },
-                evaluate = { row: Int -> done += "evaluate $row" }.takeIf { paused },
+                evaluate = { row: Int? -> done += "evaluate $row" }.takeIf { paused },
+                focused = values,
               ) { row, _, _, _ ->
                 BasicText("field of ${row.name}")
               },
@@ -342,6 +347,69 @@ class EvaluateDialogTest {
       choose("Evaluate Expression…")
       onNodeWithText("Copy Name").performClick()
       assertEquals(listOf("name result", "evaluate 0", "name result"), done)
+    }
+  }
+
+  /**
+   * ⌥F8 with the focus in a tree of values took the expression at the editor's caret. It takes the
+   * tree's selected value, an empty dialog with none selected, and the editor's with the focus
+   * elsewhere.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun theFocusedTreesValueIsEvaluated() {
+    val variables = DebugVariables(JsonNull).evaluatingInDialog()
+    val tree = ValueTree(variables) { _, _ -> }
+    dialog = dialog.copy(editor = "first", result = tree)
+    show {
+      fun evaluate() {
+        waitForIdle()
+        values.evaluateOr { done += "editor" }
+      }
+      fun clickRow() = onNodeWithText("Evaluating…", substring = true).performClick()
+      evaluate()
+      clickRow()
+      evaluate()
+      tree.change { it.copy(selected = null) }
+      evaluate()
+      onNodeWithTag("evaluateDialogField").performClick()
+      evaluate()
+      clickRow()
+      dialog = dialog.copy(result = null)
+      evaluate()
+      assertEquals(
+        listOf("editor", "evaluate 0", "evaluate null", "editor", "editor"),
+        done,
+      )
+    }
+  }
+
+  /**
+   * Each window keeps its own focus: after another window's tree or editor was used, ⌥F8 took the
+   * editor's expression although a tree still had the focus in the window used again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun theTreeOfTheWindowUsedAgainIsEvaluated() {
+    val variables = DebugVariables(JsonNull).evaluatingInDialog()
+    dialog = dialog.copy(editor = "first", result = ValueTree(variables) { _, _ -> })
+    show {
+      fun row() = onNodeWithText("Evaluating…", substring = true)
+      waitForIdle()
+      row().performClick()
+      waitForIdle()
+      assertNotNull(windowFocus.evaluateValue)
+      // The other window.
+      values.evaluate = null
+      row().performClick()
+      waitForIdle()
+      values.evaluateOr { done += "editor" }
+      assertEquals(listOf("evaluate 0"), done)
+      onNodeWithTag("evaluateDialogField").performClick()
+      waitForIdle()
+      assertNull(windowFocus.evaluateValue)
     }
   }
 }

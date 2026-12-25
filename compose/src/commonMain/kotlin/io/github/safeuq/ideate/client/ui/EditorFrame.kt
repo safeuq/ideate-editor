@@ -198,7 +198,7 @@ internal fun frameKeys(
   LaunchedEffect(isFocused) {
     if (!isFocused) return@LaunchedEffect
     shared.activate(frame.dock)
-    if (windowFocus != null) session.focusEmbedded(windowFocus.embeddedEditor)
+    if (windowFocus != null) session.useFocus(windowFocus)
   }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
@@ -401,11 +401,17 @@ onPreInterceptKeyBeforeSoftKeyboard { event ->
           LastPress.isFinger = frame.fingerPress
           shared.activate(frame.dock)
           // Before the click: a dialog's field in another window may have the keys.
-          frame.windowFocus?.let { session.focusEmbedded(it.embeddedEditor) }
+          frame.windowFocus?.let(session::useFocus)
         }
       }
     }
   }
+
+/** The keys go to what has the focus in the window that is used again. */
+private fun ClientSession.useFocus(focus: WindowFocus) {
+  focusEmbedded(focus.embeddedEditor)
+  focusedValues.evaluate = focus.evaluateValue
+}
 
 /** Gives the focus to [editor] at each of [EditorFrame.editorRequests]. */
 @Composable

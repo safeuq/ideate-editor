@@ -1046,3 +1046,17 @@ Measured in JetBrains Client 263.7307, in a dialog of 500 × 350:
   result stays until the next Evaluate (D83).
 - The entry shows no key: ⌥F8 takes the editor's expression, also when the focus is in the tree. In
   IntelliJ it takes the selected value there. Open in issue 863.
+
+## Addendum (2026-12-25 11:05 IST): ⌥F8 with the focus in a tree of values (issue 863)
+
+- Evaluate Expression… (⌥F8, Alt+F8 on Windows and Linux, or the keymap's own key) takes the
+  selected value while the focus is in the Debug window's values or in the Evaluate dialog's result,
+  as `XDebuggerEvaluateActionHandler.extractFocusedDataContext` does. With nothing selected the
+  dialog opens empty. With the focus elsewhere it takes the editor's expression, as before.
+- The window gets its keys before the focused view, so the tree can't take this one as it takes F2.
+  The tree says that it has the focus (`FocusedValues`), and the one action asks for that.
+- Each window keeps its own focus while another one is used (`WindowFocus`): the tree of the window
+  used again has the key again, as an embedded editor has its keys.
+- The entry in a value's menu shows the key now.
+- Not the same as IntelliJ: from Ideate's own main menu, whose popup takes the focus, the action
+  still uses the editor's expression.

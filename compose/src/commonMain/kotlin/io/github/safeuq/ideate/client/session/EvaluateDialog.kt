@@ -185,3 +185,15 @@ internal class EvaluateDialog(private val parts: Parts) {
   private val JsonObject.text
     get() = getValue("expression").jsonPrimitive.content
 }
+
+/**
+ * The tree of values that has the focus, in the Debug window or in the Evaluate dialog's result:
+ * `XDebuggerEvaluateActionHandler.extractFocusedDataContext`.
+ */
+internal class FocusedValues {
+  /** Evaluate Expression… for the tree's selected value; null while no tree has the focus. */
+  var evaluate: (() -> Unit)? = null
+
+  /** The focused tree's selected value, else [fromEditor]. */
+  fun evaluateOr(fromEditor: () -> Unit) = (evaluate ?: fromEditor)()
+}
