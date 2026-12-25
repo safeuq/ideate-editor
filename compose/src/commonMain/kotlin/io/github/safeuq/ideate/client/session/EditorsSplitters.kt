@@ -37,9 +37,15 @@ data class EditorWindow(
  * The windows of the editor area and how they are split, from IntelliJ's `EditorsSplitters` and
  * `EditorWindow`. The client alone knows of them (docs/plans/editor-splits.md). There is always a
  * window; it is empty when no file is open.
+ *
+ * [root] is the main window's tree. [docked] has one more for each window of the system that shows
+ * only editors (`DockableEditorTabbedContainer`, docs/plans/editor-windows.md), e.g. `{1:
+ * Part(1)}`: the dock with the id 1 shows the editor window 1. All trees share [windows],
+ * [currentId] and the ids. A dock is never empty, it goes with its last tab.
  */
 data class EditorsSplitters(
   val root: SplitTree<Int> = SplitTree.Part(0),
+  val docked: Map<Int, SplitTree<Int>> = emptyMap(),
   val windows: Map<Int, EditorWindow> = mapOf(0 to EditorWindow(0)),
   val currentId: Int = 0,
   private val nextId: Int = 1,
@@ -48,9 +54,22 @@ data class EditorsSplitters(
   val currentWindow: EditorWindow
     get() = window(currentId)
 
-  /** `getOrderedWindows`. */
+  /** `getOrderedWindows` of the main window, then of the docks. */
   val orderedWindows: List<EditorWindow>
-    get() = root.parts().map(::window)
+    get() = (listOf(root) + docked.values).flatMap { it.parts() }.map(::window)
+
+  private fun dockOf(id: Int): Int? = docked.entries.firstOrNull { id in it.value.parts() }?.key
+
+  /** The main window's tree or a dock's: the one window [id] is in. */
+  private fun treeOf(id: Int): SplitTree<Int> = dockOf(id)?.let(docked::getValue) ?: root
+
+  /** [tree] in the place of [treeOf] window [id]. */
+  private fun withTree(id: Int, tree: SplitTree<Int>): EditorsSplitters =
+    dockOf(id)?.let { copy(docked = docked + (it to tree)) } ?: copy(root = tree)
+
+  /** [currentId] in the main window; its first one while the focus is in a dock. */
+  private val mainWindowId: Int
+    get() = root.parts().let { if (currentId in it) currentId else it.first() }
 
   fun window(id: Int): EditorWindow = checkNotNull(windows[id]) { "No editor window $id" }
 
@@ -67,12 +86,13 @@ data class EditorsSplitters(
 
   /**
    * `FileEditorManagerImpl.getOrCreateCurrentWindow`: a diff alone in its window ([isSingleton])
-   * stays in sight, and a new file opens in the window beside it.
+   * stays in sight, and a new file opens in the window beside it. Alone in its dock, it sends the
+   * file to the main window.
    */
   private fun windowForNew(isSingleton: (path: String) -> Boolean): Int {
     val only = currentWindow.paths.singleOrNull()
     if (only == null || !isSingleton(only)) return currentId
-    return root.parentOf(currentId)?.parts()?.firstOrNull { it != currentId } ?: currentId
+    return siblings(currentId).firstOrNull() ?: mainWindowId
   }
 
   /** Opens [path] in window [id]; with [select] it is the one to look at. */
@@ -88,13 +108,19 @@ data class EditorsSplitters(
   /** `split`: a new window after [id] with only [path]; it is the current one. */
   fun split(id: Int, path: String, stacked: Boolean): EditorsSplitters {
     check(window(id).paths.isNotEmpty()) { "An empty editor window can't be split" }
-    return copy(
-      root = root.split(id, nextId, stacked),
+    return withTree(id, treeOf(id).split(id, nextId, stacked)).withNewWindow(path)
+  }
+
+  /** `openFileInNewWindow`: a dock with only [path], which stays where it is open too. */
+  fun openInDock(path: String): EditorsSplitters =
+    copy(docked = docked + (nextId to SplitTree.Part(nextId))).withNewWindow(path)
+
+  private fun withNewWindow(path: String) =
+    copy(
       windows = windows + (nextId to EditorWindow(nextId, listOf(path), path)),
       currentId = nextId,
       nextId = nextId + 1,
     )
-  }
 
   /** Split and Move: [path] leaves window [id], which keeps at least one tab. */
   fun splitAndMove(id: Int, path: String, stacked: Boolean): EditorsSplitters {
@@ -104,12 +130,16 @@ data class EditorsSplitters(
 
   /** `openInRightSplit`: the window right of the current one, or a new one there. */
   fun openInRightSplit(path: String): EditorsSplitters {
-    val right = root.parentOf(currentId)?.second?.parts()?.first()?.takeIf { it != currentId }
+    val right =
+      treeOf(currentId).parentOf(currentId)?.second?.parts()?.first()?.takeIf { it != currentId }
     return if (right == null) split(currentId, path, stacked = false) else open(path, right)
   }
 
   /** `getSiblings`: the windows that share a split with window [id]. */
-  fun siblings(id: Int): List<Int> = root.parentOf(id)?.parts().orEmpty() - id
+  fun siblings(id: Int): List<Int> = treeOf(id).parentOf(id)?.parts().orEmpty() - id
+
+  /** The other windows of the tree window [id] is in. */
+  fun windowsBeside(id: Int): List<Int> = treeOf(id).parts() - id
 
   /** `MoveEditorToOppositeTabGroupAction`: [path] goes from window [id] to its only sibling. */
   fun moveToOpposite(id: Int, path: String): EditorsSplitters =
@@ -117,70 +147,101 @@ data class EditorsSplitters(
 
   /** `changeOrientation`: the split window [id] is in turns, side by side or one over the other. */
   fun changeOrientation(id: Int): EditorsSplitters {
-    val parent = root.parentOf(id) ?: return this
-    return copy(root = root.replace(parent, parent.copy(stacked = !parent.stacked)))
+    val tree = treeOf(id)
+    val parent = tree.parentOf(id) ?: return this
+    return withTree(id, tree.replace(parent, parent.copy(stacked = !parent.stacked)))
   }
 
-  /** Closes one tab. The window goes with its last one (`removeFromSplitter`). */
+  /**
+   * Closes one tab. The window goes with its last one (`removeFromSplitter`), and so does a dock
+   * (`DockableEditorTabbedContainer.closeIfEmpty`).
+   */
   fun closeTab(id: Int, path: String): EditorsSplitters {
     val closed = update(window(id).remove(path))
-    val sibling = root.siblingOf(id)
-    if (closed.window(id).paths.isNotEmpty() || sibling == null) return closed
-    return closed.copy(
-      root = root.remove(id),
-      windows = closed.windows - id,
-      currentId = if (currentId == id) sibling.parts().first() else currentId,
+    if (closed.window(id).paths.isNotEmpty()) return closed
+    val tree = treeOf(id)
+    val sibling = tree.siblingOf(id) ?: return dockOf(id)?.let(closed::withoutDock) ?: closed
+    return closed
+      .withTree(id, tree.remove(id))
+      .copy(
+        windows = closed.windows - id,
+        currentId = if (currentId == id) sibling.parts().first() else currentId,
+      )
+  }
+
+  private fun withoutDock(dock: Int): EditorsSplitters {
+    val ids = docked.getValue(dock).parts().toSet()
+    return copy(
+      docked = docked - dock,
+      windows = windows - ids,
+      currentId = if (currentId in ids) mainWindowId else currentId,
     )
   }
 
   /**
    * `closeFileInWindows`: the file is gone or closed everywhere. A window it leaves empty shows
-   * another open file, so the split stays.
+   * another file open in its tree, so the split stays; a dock without one goes.
    */
-  fun closeFile(path: String): EditorsSplitters {
-    val next =
-      orderedWindows.firstNotNullOfOrNull { window -> window.paths.find { it != path } }
-        ?: return copy(
-          root = SplitTree.Part(currentId),
-          windows = mapOf(currentId to EditorWindow(currentId)),
-        )
-    return windowsWith(path).fold(this) { splitters, window ->
-      val left = window.remove(path)
-      splitters.update(if (left.paths.isEmpty()) left.add(next) else left)
+  fun closeFile(path: String): EditorsSplitters =
+    docked.keys.fold(closeFileIn(root, path) ?: withEmptyMain()) { splitters, dock ->
+      splitters.closeFileIn(docked.getValue(dock), path) ?: splitters.withoutDock(dock)
     }
+
+  /** Null when [tree] has no other file. */
+  private fun closeFileIn(tree: SplitTree<Int>, path: String): EditorsSplitters? {
+    val inTree = tree.parts().map(::window)
+    val next =
+      inTree.firstNotNullOfOrNull { window -> window.paths.find { it != path } } ?: return null
+    return inTree
+      .filter { path in it.paths }
+      .fold(this) { splitters, window ->
+        val left = window.remove(path)
+        splitters.update(if (left.paths.isEmpty()) left.add(next) else left)
+      }
   }
 
-  fun inSplitter(): Boolean = root is SplitTree.Split
+  private fun withEmptyMain(): EditorsSplitters {
+    val id = mainWindowId
+    return copy(
+      root = SplitTree.Part(id),
+      windows = windows - root.parts().toSet() + (id to EditorWindow(id)),
+    )
+  }
+
+  /** Whether the tree of window [id] is split; [hasOneWindow] looks at all of them. */
+  fun inSplitter(id: Int = currentId): Boolean = treeOf(id) is SplitTree.Split
+
+  /** Then its tabs are the open files, in their order. */
+  val hasOneWindow: Boolean
+    get() = windows.size == 1
 
   /** `unsplit`: the tabs of the windows beside [id] come over, except files already open here. */
   fun unsplit(id: Int): EditorsSplitters {
-    val parent = root.parentOf(id) ?: return this
+    val tree = treeOf(id)
+    val parent = tree.parentOf(id) ?: return this
     val siblings = parent.parts() - id
     val merged =
       siblings
         .flatMap { window(it).paths }
         .fold(window(id)) { window, path -> window.add(path, select = false) }
-    return copy(
-      root = root.replace(parent, SplitTree.Part(id)),
-      windows = windows - siblings.toSet() + (id to merged),
-      currentId = id,
-    )
+    return withTree(id, tree.replace(parent, SplitTree.Part(id)))
+      .copy(windows = windows - siblings.toSet() + (id to merged), currentId = id)
   }
 
   fun unsplitAll(id: Int): EditorsSplitters {
     var splitters = this
-    while (splitters.inSplitter()) splitters = splitters.unsplit(id)
+    while (splitters.inSplitter(id)) splitters = splitters.unsplit(id)
     return splitters
   }
 
-  /** Next or Previous Splitter, round and round. */
+  /** Next or Previous Splitter, round and round in the tree of the current window. */
   fun moveToSplitter(forward: Boolean): EditorsSplitters {
-    val ids = root.parts()
+    val ids = treeOf(currentId).parts()
     return setCurrentWindow(ids[(ids.indexOf(currentId) + if (forward) 1 else -1).mod(ids.size)])
   }
 
   fun withProportion(divider: Pair<Int, Int>, proportion: Float): EditorsSplitters =
-    copy(root = root.withProportion(divider, proportion))
+    withTree(divider.first, treeOf(divider.first).withProportion(divider, proportion))
 
   /** The file got another name, e.g. an editor the backend opened before its path was known. */
   fun rename(old: String, new: String): EditorsSplitters =
@@ -212,15 +273,20 @@ data class EditorsSplitters(
     if (selected in open && selected != null && selected != splitters.currentWindow.selected)
       splitters = splitters.open(selected)
     // One window has the order of the list of open files.
-    return if (splitters.inSplitter()) splitters
-    else splitters.update(splitters.currentWindow.copy(paths = open))
+    return if (splitters.hasOneWindow) splitters.update(splitters.currentWindow.copy(paths = open))
+    else splitters
   }
 
   companion object {
     /** The saved [windows], split as they were. */
     fun of(windows: SplitTree<EditorWindow>, currentId: Int): EditorsSplitters {
       val byId = windows.parts().associateBy { it.id }
-      return EditorsSplitters(windows.map { it.id }, byId, currentId, byId.keys.max() + 1)
+      return EditorsSplitters(
+        windows.map { it.id },
+        windows = byId,
+        currentId = currentId,
+        nextId = byId.keys.max() + 1,
+      )
     }
   }
 }
@@ -276,7 +342,7 @@ enum class SplitActions(val id: String, val label: String) {
       MOVE_OPPOSITE -> path != null && state.splitters.siblings(window.id).size == 1
       OPEN_OPPOSITE ->
         path != null && state.canSplit(path) && state.splitters.siblings(window.id).size == 1
-      else -> state.splitters.inSplitter()
+      else -> state.splitters.inSplitter(window.id)
     }
 
   /** [isOn] for the selected file of the current window. */
@@ -285,7 +351,8 @@ enum class SplitActions(val id: String, val label: String) {
 
   /** The tab's menu has Unsplit All only when it differs from Unsplit. */
   fun isShownInTabMenu(state: SessionState, window: EditorWindow, path: String): Boolean =
-    isOn(state, window, path) && (this != UNSPLIT_ALL || state.splitters.windows.size > 2)
+    isOn(state, window, path) &&
+      (this != UNSPLIT_ALL || state.splitters.windowsBeside(window.id).size > 1)
 }
 
 /**
@@ -297,8 +364,8 @@ internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionSta
   return copy(
     splitters = splitters,
     editors =
-      if (splitters.inSplitter()) open
-      else open.sortedBy { splitters.currentWindow.paths.indexOf(it.path) },
+      if (splitters.hasOneWindow) open.sortedBy { splitters.currentWindow.paths.indexOf(it.path) }
+      else open,
     awaited = splitters.windows.values.flatMap { it.paths }.toSet() - editors.map { it.path },
     selectedEditor = splitters.currentWindow.selected,
   )

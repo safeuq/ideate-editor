@@ -8119,7 +8119,7 @@ class ClientSession(
         val window = splitters.window(windowId)
         val isCurrent = windowId == splitters.currentId
         val selected = if (isCurrent) state.selectedEditor else window.selected
-        val paths = if (splitters.inSplitter()) window.paths else tabOrder
+        val paths = if (splitters.hasOneWindow) tabOrder else window.paths
         val tabs = paths.mapNotNull { path ->
           val tab = EditorTab(windowId, path)
           val terminal =
@@ -8318,7 +8318,7 @@ class ClientSession(
     if (reopening.isNotEmpty() || opening.containsValue(true) || selectedEditorId != null) return
     if (mutableState.value.selectedEditor?.let(::terminalIdOf) != null) return
     val splitters = mutableState.value.splitters
-    (if (splitters.inSplitter()) splitters.currentWindow.paths else tabOrder)
+    (if (splitters.hasOneWindow) tabOrder else splitters.currentWindow.paths)
       .firstOrNull { it in compositeIds }
       ?.let(::showEditor)
   }
@@ -8723,7 +8723,7 @@ class ClientSession(
       else changed
     }
     val splitters = after.splitters
-    if (!splitters.inSplitter())
+    if (splitters.hasOneWindow)
       tabOrder.sortBy { path ->
         splitters.currentWindow.paths.indexOf(path).let { if (it < 0) Int.MAX_VALUE else it }
       }

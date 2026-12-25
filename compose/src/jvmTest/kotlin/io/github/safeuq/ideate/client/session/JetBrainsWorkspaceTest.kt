@@ -2351,6 +2351,21 @@ class JetBrainsWorkspaceTest {
     workspace.saveTerminalTabs(projectId, listOf(TerminalSessionPersistedTab("new")))
     workspace.saveProjectProperty(projectId, "key", "value")
     workspace.saveInlineWatches(projectId, emptyList())
+    workspace.saveWatches(projectId, "Main", listOf(DebugWatch(RecentExpression("total", "JAVA"))))
+    workspace.addRecentExpression(
+      projectId,
+      "evaluateExpression",
+      RecentExpression("total", "JAVA"),
+    )
+    workspace.saveLayout(
+      projectId,
+      SavedLayout(
+        visible = setOf("Commit"),
+        unifiedWeights = mapOf("left" to 0.4f),
+        sideWeights = emptyMap(),
+        places = mapOf("Commit" to Place.LEFT_TOP),
+      ),
+    )
     assertKept("the rest")
   }
 }

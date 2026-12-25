@@ -248,4 +248,110 @@ class EditorsSplittersTest {
     val split = oneTwo.split(0, "one", stacked = true)
     assertEquals("[1 *two / (*1)]", split.rename("one", "1").shown())
   }
+
+  /** All windows of the system: the main one, then the docks, e.g. `one *two || (*two)`. */
+  private fun EditorsSplitters.shownAll() =
+    (listOf(root) + docked.values).joinToString(" || ") { shown(it) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * Open in New Window shows the file in a dock too; what is split, merged or gone round there
+   * leaves the main window's tree alone, and the other way round.
+   */
+  @Test
+  fun aDockHasATreeOfItsOwn() {
+    val docked = oneTwo.openInDock("two")
+    assertEquals("one *two || (*two)", docked.shownAll())
+    assertEquals("one *two || *two || (*two)", docked.openInDock("two").shownAll())
+    assertFalse(docked.inSplitter())
+    val split = docked.open("three").split(1, "three", stacked = false)
+    assertEquals("one *two || [two *three | (*three)]", split.shownAll())
+    assertEquals(true, split.inSplitter())
+    assertFalse(split.inSplitter(0))
+    assertEquals(listOf(1), split.siblings(2))
+    assertEquals("one *two || [two *three / (*three)]", split.changeOrientation(2).shownAll())
+    assertEquals("one *two || [(two *three) | *three]", split.moveToSplitter(true).shownAll())
+    assertEquals("one *two || (*three two)", split.unsplitAll(2).shownAll())
+    val moved = split.withProportion(1 to 2, 0.3f)
+    assertEquals(0.3f, (moved.docked.getValue(1) as SplitTree.Split).proportion)
+    assertEquals(split.root, moved.root)
+
+    val both = split.split(0, "one", stacked = false)
+    assertEquals("[one *two | (*one)] || [two *three | *three]", both.shownAll())
+    assertEquals("(*one two) || [two *three | *three]", both.unsplitAll(3).shownAll())
+    assertEquals(0, both.moveToSplitter(forward = true).currentId)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A dock goes with its last tab, the main window stays, empty; the focus goes to the main window.
+   */
+  @Test
+  fun aDockGoesWithItsLastTab() {
+    val docked = oneTwo.openInDock("two")
+    assertEquals("(one *two)", docked.closeTab(1, "two").shownAll())
+    assertEquals("(one *two) || *two", docked.setCurrentWindow(0).shownAll())
+    val split = docked.split(1, "two", stacked = true)
+    assertEquals("one *two || (*two)", split.closeTab(2, "two").shownAll())
+    val alone = docked.closeTab(0, "one").closeTab(0, "two")
+    assertEquals(" || (*two)", alone.shownAll())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A file closed everywhere leaves all trees: a half shows another file of its own tree, a dock
+   * that has none goes.
+   */
+  @Test
+  fun aClosedFileGoesOutOfTheDocksToo() {
+    assertEquals("(*one)", oneTwo.openInDock("two").closeFile("two").shownAll())
+    assertEquals("*two || (*two)", oneTwo.openInDock("two").closeFile("one").shownAll())
+    val split = oneTwo.openInDock("two").open("three").split(1, "two", stacked = false)
+    assertEquals("*one || [*three | (*three)]", split.closeFile("two").shownAll())
+    val onlyInDock = EditorsSplitters().open("one").openInDock("two")
+    assertEquals(" || (*two)", onlyInDock.closeFile("one").shownAll())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A new file opens in the window with the focus. A diff alone in a dock stays in sight: the file
+   * goes to the main window.
+   */
+  @Test
+  fun aNewFileOpensWhereTheFocusIs() {
+    val docked = oneTwo.openInDock("two")
+    val files = listOf("one", "two", "three")
+    assertEquals("one *two || (two *three)", docked.settled(files, "three").shownAll())
+    assertEquals(
+      "(one two *three) || *two",
+      docked.setCurrentWindow(0).settled(files, "three").shownAll(),
+    )
+    assertEquals(
+      "(one two *three) || *two",
+      docked.settled(files, "three") { it == "two" }.shownAll(),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A file open only in a dock is open: it isn't closed with the main window's last tab, and the
+   * main window doesn't take it.
+   */
+  @Test
+  fun aFileOnlyInADockStaysOpen() {
+    val state = SettledState(MutableStateFlow(SessionState()))
+    state.update { it.copy(editors = listOf(file("one"), file("two")), selectedEditor = "two") }
+    state.update { it.withSplitters(it.splitters.openInDock("two")) }
+    state.update { it.withSplitters(it.splitters.closeTab(0, "two")) }
+    assertEquals("*one || (*two)", state.value.splitters.shownAll())
+    state.update { it.withSplitters(it.splitters.closeTab(0, "one")) }
+    assertEquals(" || (*two)", state.value.splitters.shownAll())
+    assertEquals(listOf("two"), state.value.editors.map { it.path })
+    assertEquals("two", state.value.selectedEditor)
+  }
 }

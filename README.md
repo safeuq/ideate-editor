@@ -82,6 +82,7 @@ docs/           all documentation (below)
 | [`plans/recent-files.md`](docs/plans/recent-files.md) | Recent Files and Switcher (issue 676): the backend's calls, the popup's rules and measured sizes, what is left out |
 | [`plans/editor-strips.md`](docs/plans/editor-strips.md) | the notes over and under an editor (issue 752), e.g. "JDK is missing" with its link: what the backend sends, IntelliJ's classes, measured sizes, how a phone shows them, what is left out |
 | [`plans/editor-splits.md`](docs/plans/editor-splits.md) | editor splits (issue 737): who owns them in JetBrains Client, IntelliJ's rules, one file in two windows, measured layout, phone and tablet, the four pushes |
+| [`plans/editor-windows.md`](docs/plans/editor-windows.md) | editor tabs in a window of their own (issue 738): what JetBrains Client does and saves, how Ideate holds the windows' trees, the steps |
 | [`plans/file-previews.md`](docs/plans/file-previews.md) | files with a preview (issue 739): who makes it, IntelliJ's classes, measured sizes, what a preview may load, the order of the pushes; pictures in a tab (issue 768) |
 | [`plans/zoom-ide.md`](docs/plans/zoom-ide.md) | Zoom IDE (issue 740): the steps and actions, where the zoom is kept, what happens to painted panels, sizes and layouts, the balloon, dialogs and open popups |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
