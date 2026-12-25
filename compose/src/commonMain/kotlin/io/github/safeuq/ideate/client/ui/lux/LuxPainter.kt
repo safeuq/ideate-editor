@@ -113,13 +113,13 @@ class LuxPainter(
   private val fonts: ClientFonts,
   fontFamilyResolver: FontFamily.Resolver,
   @Suppress("UNUSED_PARAMETER") density: Density,
-  /** The panel's own, so a new painter for it goes on from there ([LuxDialog.diffBase]). */
+  /** The panel's own, so a new painter for it goes on from there ([LuxDialog.graphicsState]). */
+  private val state: LuxGraphicsState = LuxGraphicsState(),
   private val diffBase: LuxDiffBase = LuxDiffBase(),
   private val handles: LuxHandles = LuxHandles(),
 ) {
   private val textMeasurer =
     TextMeasurer(fontFamilyResolver, Density(1f, 1f), LayoutDirection.Ltr, cacheSize = 64)
-  private var state = State()
 
   /** Kinds already reported as not drawn, so each is logged once. */
   private val skipped = HashSet<String>()
@@ -159,17 +159,6 @@ class LuxPainter(
       rounded(clip.x + clip.width),
       rounded(clip.y + clip.height),
     )
-  }
-
-  private class State {
-    /** AWT order: m00 m10 m01 m11 m02 m12. */
-    var transform = IDENTITY
-    var clip: LxShape? = null
-    var paint: LxPaint? = null
-    var font: LxFont? = null
-    var stroke: LxBasicStroke? = null
-    var alpha = 1f
-    var blendMode = BlendMode.SrcOver
   }
 
   private fun apply(change: LxStateChange) {
@@ -214,7 +203,7 @@ class LuxPainter(
       is LxDrawGlyphTextCommand ->
         drawText(canvas, command.text, command.x, command.y, null, command.font)
       is LxDrawImageCommand -> drawImage(canvas, command)
-      is LxClearStateCommand -> state = State()
+      is LxClearStateCommand -> state.clear()
       // Copying pixels needs the backing bitmap, which the canvas doesn't expose; Lux uses it to
       // scroll, which Rename/New/Delete don't.
       else -> skip("command ${command::class.simpleName}")
@@ -556,6 +545,31 @@ internal fun pathOf(shape: LxShape): Path =
 
 private fun rectOf(x: Double, y: Double, width: Double, height: Double) =
   Rect(x.toFloat(), y.toFloat(), (x + width).toFloat(), (y + height).toFloat())
+
+/**
+ * What the next command is drawn with, one for each panel, as `LuxGraphicsState`. The backend keeps
+ * the same (`LuxGraphicsAdapter.lastGraphicsState`) and sends only what differs from it.
+ */
+class LuxGraphicsState {
+  /** AWT order: m00 m10 m01 m11 m02 m12. */
+  internal var transform = IDENTITY
+  internal var clip: LxShape? = null
+  internal var paint: LxPaint? = null
+  internal var font: LxFont? = null
+  internal var stroke: LxBasicStroke? = null
+  internal var alpha = 1f
+  internal var blendMode = BlendMode.SrcOver
+
+  internal fun clear() {
+    transform = IDENTITY
+    clip = null
+    paint = null
+    font = null
+    stroke = null
+    alpha = 1f
+    blendMode = BlendMode.SrcOver
+  }
+}
 
 /** The last image sent with `keepForDiff`: what an `LxDiffImage` patches, one for each panel. */
 class LuxDiffBase {

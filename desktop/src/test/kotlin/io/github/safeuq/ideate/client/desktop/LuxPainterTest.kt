@@ -298,7 +298,7 @@ class LuxPainterTest {
           ClientFonts(FontFamily.Monospace, FontFamily.SansSerif),
           createFontFamilyResolver(),
           Density(1f),
-          panel.diffBase,
+          diffBase = panel.diffBase,
         )
         .paint(
           Canvas(drawn),

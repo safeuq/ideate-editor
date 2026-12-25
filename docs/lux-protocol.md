@@ -898,3 +898,18 @@ The least scale of a dialog wider than the screen, 0.75, is meant for Zoom IDE a
 by the zoom (`leastFit`), so the text is never smaller than about 10 dp of the device, and never needlessly larger while
 the dialog is cut off. Example: Go to Line in a window 413 dp wide. At 150 % the window has 275 zoomed dp; at 0.75 the
 dialog didn't fit and lost its OK button, now it may shrink to 0.5. Below 100 % the least scale stays 0.75.
+
+## Addendum 2026-12-25 07:12 IST: the drawing state belongs to the panel (issue 839)
+
+The backend compares every command with the state of the one before (`LuxGraphicsAdapter.lastGraphicsState`) and sends
+only what differs. That state lasts as long as the panel, and so does the one in JetBrains Client's `LuxRenderer`. Ideate
+kept it in the painter, which is new each time a panel is shown again. Settings > Appearance & Behavior > System
+Settings, another page, and back: the whole frame that Ideate asks for then started without a paint, so its background
+was the starting paint, yellow. The first visit was right.
+
+Now paint, clip, transform, font, stroke and composite are in `LuxDialog.graphicsState`, beside `diffBase` and `handles`,
+for panels, dialogs and popups. A clip left from the last drawing doesn't cut the new frame: the backend compares with
+the same clip, and sends a change if the frame needs another one.
+
+Seen on the desktop, dark theme: System Settings and Notifications come back right. Not looked at: Android, tool windows
+and popups by themselves; they use the same painter and state.

@@ -746,7 +746,9 @@ private fun LuxSurface(panel: PopupLux, session: ClientSession) {
   val fonts = LocalClientFonts.current
   val fontResolver = LocalFontFamilyResolver.current
   val painter =
-    remember(surface.id) { LuxPainter(images, fonts, fontResolver, density, surface.diffBase) }
+    remember(surface.id) {
+      LuxPainter(images, fonts, fontResolver, density, surface.graphicsState, surface.diffBase)
+    }
   val pixels =
     IntSize(
       (surface.width * density.density).roundToInt(),

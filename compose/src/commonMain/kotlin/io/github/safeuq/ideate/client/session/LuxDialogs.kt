@@ -35,6 +35,7 @@ import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.LuxDiffBase
+import io.github.safeuq.ideate.client.ui.lux.LuxGraphicsState
 import io.github.safeuq.ideate.client.ui.lux.LuxHandles
 import io.github.safeuq.ideate.client.ui.lux.LuxImages
 import io.github.safeuq.ideate.client.ui.lux.addLuxScreenListener
@@ -136,7 +137,11 @@ class LuxDialog(
   var version by mutableIntStateOf(0)
   internal val batches = ConcurrentLinkedQueue<List<LxDrawOperation>>()
 
-  /** Outlives the painter: turning a phone makes a new one, and the backend sends only changes. */
+  /**
+   * Outlives the painter, as [diffBase] does: a Settings page that comes back or a turned phone
+   * makes a new one, and the backend sends only changes.
+   */
+  val graphicsState = LuxGraphicsState()
   val diffBase = LuxDiffBase()
   /** The thumbs painted in it, which a finger drags; see [LuxHandles]. */
   val handles = LuxHandles()
