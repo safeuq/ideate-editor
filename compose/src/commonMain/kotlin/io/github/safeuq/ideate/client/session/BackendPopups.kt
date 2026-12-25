@@ -38,6 +38,7 @@ import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionPopupContent
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
+import com.jetbrains.rd.ide.model.BeIntentionPopupLine
 import com.jetbrains.rd.ide.model.BeListPopupLine
 import com.jetbrains.rd.ide.model.BePopupPositionComponentContext
 import com.jetbrains.rd.ide.model.BePopupPositionContext
@@ -226,6 +227,8 @@ class PopupRow(
   val comment: String? = null,
   /** [BeRow.number]: "1" in a numbered list popup, in a column of its own before [text]. */
   val number: String? = null,
+  /** [BeRow.shortcut], at the row's right end. */
+  val shortcut: String? = null,
   /**
    * What a choice does in a row the client adds to a backend's list popup, e.g. "Backend Status
    * Details" in the run widget's More Actions on a phone or "Go to Declaration" in a hint's menu;
@@ -512,8 +515,12 @@ internal class BackendPopups(
    * A row of a list, with its deferred icon if that is ready already. [lineAbove]: a separator over
    * it also without a title.
    */
-  private fun row(line: BeTreeGridLine, lineAbove: Boolean = false): PopupRow {
-    val row = BeRow.of(line, iconPath)
+  private fun row(
+    line: BeTreeGridLine,
+    lineAbove: Boolean = false,
+    isIntention: Boolean = false,
+  ): PopupRow {
+    val row = BeRow.of(line, isIntention, iconPath)
     return PopupRow(
         row.icon,
         row.text,
@@ -523,6 +530,7 @@ internal class BackendPopups(
         row.deferredIcon,
         row.insets,
         number = row.number,
+        shortcut = row.shortcut,
       )
       .also {
         it.avatar = row.avatar
@@ -697,12 +705,13 @@ internal class BackendPopups(
     step: StepPopupContent,
   ) {
     val lines = step.items.toList().filterIsInstance<BeListPopupLine>()
+    val isIntentions = lines.any { it is BeIntentionPopupLine }
     val click = clickOf(model.context.valueOrNull)
     val clientRow = click?.clientRow
     val firstRow = takeEditorPopupRow(model.context.valueOrNull)
     val rows =
       lines
-        .mapIndexed { index, line -> row(line, lineAbove = firstRow != null && index == 0) }
+        .mapIndexed { index, line -> row(line, firstRow != null && index == 0, isIntentions) }
         .filterNot {
           (clientRow != null || firstRow != null) && it.text == EMPTY_MENU_FILLER
         }
@@ -950,6 +959,11 @@ internal class BeRow(
    * its own in [MNEMONIC_COLOR].
    */
   val number: String? = null,
+  /**
+   * The keys of the row's action, e.g. " ⇧⌘N" of New Scratch File: `myShortcutLabel` of
+   * `PopupListElementRenderer`, whose spaces are its distance from the text.
+   */
+  val shortcut: String? = null,
 ) {
   val text
     get() = fragments.joinToString("") { it.text }
@@ -958,7 +972,14 @@ internal class BeRow(
     /** `JBUI.CurrentTheme.Popup.mnemonicForeground()`'s key. */
     private const val MNEMONIC_COLOR = "Popup.mnemonicForeground"
 
-    fun of(line: BeTreeGridLine, iconPath: (IconModel) -> String?): BeRow {
+    /**
+     * [isIntention]: a row of Alt+Enter's list, which JetBrains Client draws without its insets.
+     */
+    fun of(
+      line: BeTreeGridLine,
+      isIntention: Boolean = false,
+      iconPath: (IconModel) -> String?,
+    ): BeRow {
       var icon: String? = null
       var header: String? = null
       val details = mutableListOf<RowDetail>()
@@ -968,6 +989,8 @@ internal class BeRow(
       var deferredIcon: Long? = null
       var avatar: String? = null
       var number: String? = null
+      var shortcut: String? = null
+      var shortcutMargin: BeMargin? = null
       val fragments = mutableListOf<TextFragment>()
       fun special(model: IconModel?) {
         if (model is DeferredIconModel) deferredIcon = model.id
@@ -983,6 +1006,13 @@ internal class BeRow(
             if (styled != null && fragments.none { it.text.isNotEmpty() }) {
               if (margin == null) margin = styled
               else if (iconGap == null) iconGap = styled.right.multiplier
+            } else if (styled != null && margin != null) {
+              // Behind the text of an action's row: its keys, or a BeSpacer without them.
+              shortcutMargin = styled
+              (each.content as? BeLabel)?.let {
+                shortcut = it.text.value
+                return
+              }
             }
             look(each.content)
           }
@@ -1055,7 +1085,7 @@ internal class BeRow(
         }
       }
       line.columnElements.forEach(::look)
-      val insets =
+      val sent =
         RowInsets().let { default ->
           RowInsets(
             margin?.left?.multiplier ?: default.left,
@@ -1066,7 +1096,19 @@ internal class BeRow(
             lineGap,
           )
         }
-      return BeRow(icon, fragments, header, details, deferredIcon, avatar, insets, number)
+      val shortcutRight = shortcutMargin?.right?.multiplier
+      // JetBrains Client draws icon, text and keys as a SimpleColoredComponent each, with insets of
+      // its own: the icon 2 further in, the text 9 further from it, 3 behind the keys. A numbered
+      // list has its own measures (Look.numberStart).
+      val insets =
+        if (shortcutRight == null || number != null || isIntention) sent
+        else
+          sent.copy(
+            left = sent.left + 2,
+            right = sent.right + shortcutRight + 3,
+            iconGap = sent.iconGap + 9,
+          )
+      return BeRow(icon, fragments, header, details, deferredIcon, avatar, insets, number, shortcut)
     }
   }
 }

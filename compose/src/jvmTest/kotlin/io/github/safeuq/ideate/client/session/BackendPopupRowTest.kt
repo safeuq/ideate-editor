@@ -3,7 +3,9 @@ package io.github.safeuq.ideate.client.session
 import com.jetbrains.ide.model.uiautomation.BeAlignment
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlWithGridConstraints
+import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridConstraints
+import com.jetbrains.ide.model.uiautomation.BeGridElement
 import com.jetbrains.ide.model.uiautomation.BeGridLayoutPanel
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeMargin
@@ -11,8 +13,12 @@ import com.jetbrains.ide.model.uiautomation.BeMarginItem
 import com.jetbrains.ide.model.uiautomation.BeMarginModifier
 import com.jetbrains.ide.model.uiautomation.BeMarginType
 import com.jetbrains.ide.model.uiautomation.BeRichText
+import com.jetbrains.ide.model.uiautomation.BeSizingType
+import com.jetbrains.ide.model.uiautomation.BeSpacer
 import com.jetbrains.ide.model.uiautomation.BeStyleControl
 import com.jetbrains.ide.model.uiautomation.BeTreeGridLine
+import com.jetbrains.ide.model.uiautomation.BeUnitSize
+import com.jetbrains.ide.model.uiautomation.GridOrientation
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.DeferredIconModel
 import com.jetbrains.rd.ide.model.EffectStyle
@@ -228,6 +234,52 @@ class BackendPopupRowTest {
     styled.margin.set(BeMarginModifier(margin(16, 6, 16, 6)))
     val row = BeRow.of(BeTreeGridLine(listOf(styled))) { null }
     assertEquals(RowInsets(16, 6, 16, 6, iconGap = 8, lineGap = 2), row.insets)
+  }
+
+  /** A row as the backend sends New Scratch File's and Alt+Enter's: icon, text, keys. */
+  private fun actionRow(keys: BeControl): BeTreeGridLine {
+    fun styled(left: Int, right: Int, content: BeControl) =
+      BeStyleControl(content).also {
+        fun item(size: Int) = BeMarginItem(BeMarginType.OnePx, size)
+        it.margin.set(BeMarginModifier(BeMargin(item(left), item(0), item(right), item(0))))
+      }
+    fun grid(vararg cells: BeControl) =
+      BeGrid(GridOrientation.Horizontal, BeMarginType.None).also { grid ->
+        grid.items.set(
+          cells.map { BeGridElement(it, BeUnitSize(BeSizingType.Fit, 1), BeAlignment.Left) },
+        )
+      }
+    val icon = styled(0, 4, text("", EmptyIconModel(16, 16)))
+    return BeTreeGridLine(
+      listOf(styled(16, 8, grid(icon, text("New Scratch File"), styled(0, 8, keys)))),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/874
+   *
+   * JetBrains Client draws the icon 18, the text 47 after the edge and 19 behind the keys; the
+   * margins sent are 16, 4, 8 and 8.
+   */
+  @Test
+  fun anActionsRowHasTheInsetsOfItsParts() {
+    val keys = BeLabel(false).also { it.text.set("     ⇧⌘N") }
+    val withKeys = BeRow.of(actionRow(keys)) { "scratch.svg" }
+    assertEquals(RowInsets(left = 18, right = 19, iconGap = 13), withKeys.insets)
+    assertEquals("New Scratch File" to "     ⇧⌘N", withKeys.text to withKeys.shortcut)
+    val without = BeRow.of(actionRow(BeSpacer())) { "scratch.svg" }
+    assertEquals(withKeys.insets to null, without.insets to without.shortcut)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/874
+   *
+   * Alt+Enter's list keeps the margins sent: icon at 16, text at 36.
+   */
+  @Test
+  fun anIntentionsRowKeepsTheMarginsSent() {
+    val row = BeRow.of(actionRow(BeSpacer()), isIntention = true) { "bulb.svg" }
+    assertEquals(RowInsets(left = 16, right = 8, iconGap = 4), row.insets)
   }
 
   /**

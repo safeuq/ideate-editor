@@ -93,7 +93,7 @@ internal class BeTreeRows(
     val byId = mutableMapOf<Int, BeTreeGridLine>()
     fun walk(parent: BeTreeGridLine, parentId: Int?) {
       parent.children.forEachIndexed { index, line ->
-        val row = BeRow.of(line, iconPath)
+        val row = BeRow.of(line, iconPath = iconPath)
         if (row.fragments.isEmpty()) return@forEachIndexed // a placeholder until the children load
         val id = lineIds.getOrPut(line) { lineIds.size }
         byId[id] = line
@@ -101,7 +101,8 @@ internal class BeTreeRows(
           TreeNode(
             id = id,
             parentId = parentId,
-            fragments = row.fragments,
+            fragments =
+              row.fragments + listOfNotNull(row.shortcut?.let { TextFragment(it, 0, null) }),
             iconPaths = listOfNotNull(row.icon),
             hasChildren = line.children.isNotEmpty(),
             isDirectory = line.children.isNotEmpty(),

@@ -546,6 +546,11 @@ private object Look {
   /** After the text, so that the popup is as wide as the client's (179 for Live Templates' +). */
   val numberedTextEnd = 12.dp
 
+  /**
+   * Before an action's keys: `SimpleColoredComponent`'s 3 behind the text and 3 before the keys.
+   */
+  val shortcutGap = 6.dp
+
   // The client's own numbered lists, e.g. Quick Switch Scheme: `mnemonicInsets` 8 between number
   // and
   // text. From the popup's edge the text starts at 40, or at 60 after an icon.
@@ -784,26 +789,36 @@ internal fun PopupListView(
           )
         }
         if (details.isEmpty())
-          BasicText(
-            textWithComment(row.text, row.comment),
-            Modifier.padding(
-              end = if (row.number == null || ownList) 0.dp else Look.numberedTextEnd,
-              top = insets.lineGap.dp,
-              bottom = insets.lineGap.dp,
-            ),
-            style =
-              text.copy(
-                fontWeight = if (row.bold) FontWeight.SemiBold else text.fontWeight,
-                color =
-                  when {
-                    !row.enabled -> Islands.textDisabled
-                    row.grayed && index != list.selected -> Islands.textSecondary
-                    else -> text.color
-                  },
-              ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          // With keys behind it the text gives way in a narrow window, and the keys end the row.
+          Row(
+            if (row.shortcut == null) Modifier else Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            BasicText(
+              textWithComment(row.text, row.comment),
+              Modifier.weight(1f, fill = row.shortcut != null)
+                .padding(
+                  end = if (row.number == null || ownList) 0.dp else Look.numberedTextEnd,
+                  top = insets.lineGap.dp,
+                  bottom = insets.lineGap.dp,
+                ),
+              style =
+                text.copy(
+                  fontWeight = if (row.bold) FontWeight.SemiBold else text.fontWeight,
+                  color =
+                    when {
+                      !row.enabled -> Islands.textDisabled
+                      row.grayed && index != list.selected -> Islands.textSecondary
+                      else -> text.color
+                    },
+                ),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            row.shortcut?.let {
+              BasicText(it, Modifier.padding(start = Look.shortcutGap), style = text, maxLines = 1)
+            }
+          }
         else
           Column {
             val lineGap = Modifier.padding(vertical = insets.lineGap.dp)
@@ -857,7 +872,7 @@ internal fun PopupListView(
             }
           }
         if (row.hasSubmenu && onExpand != null) {
-          Spacer(Modifier.weight(1f))
+          if (row.shortcut == null) Spacer(Modifier.weight(1f))
           icons.painter("expui/general/chevronRight.svg")?.let {
             Image(
               it,

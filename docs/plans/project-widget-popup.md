@@ -924,3 +924,25 @@ the press, not at the release, whether it was beside the content: the press that
 
 Seen on the desktop. Not looked at on Android. The list of Run/Debug Configurations is a Lux popup, drawn another way, and never
 had the fault.
+
+## Addendum 2026-12-25 11:15 IST: the insets of an action's row (issue 874)
+
+A row of an action (the Project tool window's "+", New Project...) is sent as a row with the margins 16, 0, 8, 0, an icon with 4
+behind it, the text, and the action's keys with 8 behind them. JetBrains Client draws icon, text and keys as a
+`SimpleColoredComponent` each, and that has insets of its own: 2 before an icon, 2 between an icon and its text's place, 3 at
+each side of a text. The 8 behind the keys are what `PopupListElementRenderer` puts on `myShortcutLabel`. Measured in JetBrains
+Client, in dp from the popup's edge:
+
+| List | Icon | Text | Before the keys | Behind the keys, or the widest text | Width |
+|---|---|---|---|---|---|
+| "+" of the Project tool window, Ideate before | 16 | 36 | their 5 spaces | 8 | 202 |
+| "+" of the Project tool window | 18 | 47 | 6 and their 5 spaces | 19 | 231 |
+| project widget: New Project..., Open..., Clone Repository... | 18 | 47 | no keys | 19 | rows ask for 182; the hint below makes it 194 |
+| project widget: a project | 16 | 46 | no keys | 16 | as sent, as before |
+| Alt+Enter | 16 | 36 | no keys seen | as sent, as before | 313 |
+| a numbered list | - | 50 | no keys seen | 12 and 8 | 179, as before |
+
+So Alt+Enter's rows, which come with the same margins, keep them as sent: they are known by their class, `BeIntentionPopupLine`,
+and one such row makes the whole list one of intentions, since its other rows ("Add to agent context") line up with them. The keys
+are no longer a part of the text: they stand at the row's right end, typing in the list doesn't look in them, and in a window
+too narrow for the row the text is cut and the keys stay.

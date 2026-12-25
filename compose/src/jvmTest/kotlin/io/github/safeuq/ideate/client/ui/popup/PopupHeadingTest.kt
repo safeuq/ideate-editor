@@ -87,6 +87,36 @@ class PopupHeadingTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/874
+   *
+   * New Scratch File's keys end where the widest row ends, 6 behind the longest text at least, and
+   * stay whole in a window too narrow for the text.
+   */
+  @Test
+  fun anActionsKeysAreAtTheRowsEnd() {
+    val insets = RowInsets(left = 18, right = 19, iconGap = 13)
+    val list =
+      PopupList(
+        listOf(
+          PopupRow(null, "File", insets = insets, shortcut = "F4"),
+          PopupRow(null, "New Scratch File From Selection", insets = insets, shortcut = "F5"),
+        ),
+        listPopup = true,
+      )
+    for (width in listOf(600, 160)) showUi(width, 300, { PopupListView(list) {} }) {
+      fun bounds(text: String) =
+        onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+      assertEquals(bounds("F4").right, bounds("F5").right, "at $width")
+      assertEquals(
+        6.dp,
+        bounds("F5").left - bounds("New Scratch File From Selection").right,
+        "at $width",
+      )
+      if (width == 160) assertEquals(160.dp - 11.dp, bounds("F5").right)
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/606
    *
    * The list under a combo box with a plain renderer had 8 of space on every side, as a list popup.
