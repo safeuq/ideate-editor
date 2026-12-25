@@ -253,6 +253,9 @@ class HeaderTabList(
   fun isCloseable(index: Int) = closeable.getOrNull(index) == true
 
   fun isPinned(index: Int) = pinned.getOrNull(index) == true
+
+  /** The tab [by] further than the selected one, round and round (`TabNavigationActionBase`). */
+  fun selectNext(by: Int) = onSelect((selected.coerceAtLeast(0) + by).mod(names.size))
 }
 
 /** A run's tab icon: its configuration's, with the green dot while the program is [live]. */

@@ -603,3 +603,38 @@ Orientation", "Maximize Editor", "Unsplit". Top and Bottom are off there; the po
 it (`StretchSplitAction.update` sets only `isEnabled`), and Ideate greys it too. Checked in Ideate on the
 Mac with four parts: Maximize took all three dividers to 0.1/0.9, Stretch Editor to Right moved one by
 50 dp, Normalize Splits put all three at 0.5, and the workspace file held 0.5 for each afterwards.
+
+## Addendum (2026-12-25, 08:50 IST): Window > Editor Tabs, the tab rows (issue 785)
+
+The order and the lines are those of IntelliJ's `EditorTabsGroup` (`PlatformActions.xml`). All of these
+actions run in the client; `EditorTabActions` has their rules.
+
+| Row | IntelliJ | On when |
+|---|---|---|
+| Select Next / Previous Tab | `NextTabAction`, `PreviousTabAction`: round and round, the focus goes along | the part has more than one tab; with the focus in a tool window, that window has |
+| Show Hidden Tabs | `TabListAction` | tabs don't fit in the row; else the row is left out |
+| Close Tab | `CloseAction` | a tab is open; a focused tool window closes its own tab |
+| Close Other Tabs | `CloseAllEditorsButActiveAction` | more than one tab |
+| Close All Tabs | `CloseAllEditorsAction` | a tab is open |
+| Close All but Pinned | `CloseAllUnpinnedEditorsAction` | a tab is open; Ideate has no pinned tabs yet (#851) |
+| Close Tabs to the Left / Right | `CloseAllToTheLeftAction`, `CloseAllToTheRightAction` | there are some |
+| Close All Read-Only | `CloseAllReadonlyEditorsAction` | a file in question can't be written |
+| Reopen Closed Tab | `ReopenClosedTabAction` | a tab was closed in this part, or, from outside the editor, any recent file; else left out |
+| Pin Tab, Keep Tab Open, Configure Editor Tabs… | | grey: #851, #835, #853 |
+
+"All" is `CloseEditorsActionBase.getFilesToClose`: with the focus in the editor the tabs of that part, and
+in a split the text says so ("Close All Tabs In Group"); from anywhere else the tabs of every part.
+Example: One and Two at the left, Two at the right. With the caret at the right, "Close All Tabs In
+Group" closes one tab; from the Project window, "Close All Tabs" closes three.
+
+A closed tab is kept with its place in the part (`EditorWindow.closed`), the last ten of each part.
+A reopened file goes back between the same tabs. Read-only pictures aren't counted: Ideate asks the
+backend about writing only for files with text.
+
+**The focus.** The key to the next tab in a tool window switches its content, and the focus went away
+with the old one, so the same key pressed again went to the editor. The window now asks for it again, and
+the Problems pages without rows take it as IntelliJ's empty tree does, by a click too.
+
+Checked live on the Mac against a real backend: both keys in the editor and in Problems, the menu in a
+split (its texts, grey rows and lines are those of JetBrains Client), Show Hidden Tabs, Close Tabs to the
+Left, Reopen Closed Tab. Not tried live: read-only files, Debug, Terminal.

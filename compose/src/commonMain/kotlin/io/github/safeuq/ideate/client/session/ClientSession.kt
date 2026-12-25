@@ -1843,8 +1843,22 @@ class ClientSession(
 
   fun toggleBuildStep(uid: Int, nodeId: Int) = buildTrees?.toggle(uid, nodeId)
 
-  /** The tool window the focus is in (ClientScreen's activeWindow); null: the editor or nothing. */
-  @Volatile var activeToolWindow: String? = null
+  /** The tool window the focus is in; null: the editor or nothing. */
+  val activeToolWindow: String?
+    get() = mutableState.value.toolWindowFocus?.id
+
+  /** The screen's focus moved, or the tool window with the focus got or lost a tab. */
+  fun toolWindowFocused(focus: ToolWindowFocus?) = mutableState.update {
+    it.copy(toolWindowFocus = focus)
+  }
+
+  /** Whether the tab row of editor window [window] leaves tabs out. */
+  fun tabsHidden(window: Int, isHidden: Boolean) = mutableState.update {
+    it.copy(
+      windowsWithHiddenTabs =
+        if (isHidden) it.windowsWithHiddenTabs + window else it.windowsWithHiddenTabs - window,
+    )
+  }
 
   /**
    * Maximize and Resize ▸ Stretch, the ones that work on the tool window the focus is in, by id:
@@ -2608,6 +2622,8 @@ class ClientSession(
     val withTab = splitters.windowsWith(path)
     val tabWindow =
       closesIn ?: (withTab.firstOrNull { it.id == splitters.currentId } ?: withTab.first()).id
+    if (recentFileId(path) != null)
+      mutableState.update { it.copy(splitters = it.splitters.rememberClosed(tabWindow, path)) }
     if (withTab.size > 1)
       return changeWindows { it.closeTab(tabWindow, path) }.also { saveEditors() }
     windowComposites -= EditorTab(tabWindow, path)
@@ -2950,9 +2966,14 @@ class ClientSession(
     menus: List<SubMenu>,
     state: SessionState = mutableState.value,
   ): List<SubMenu> {
+    // Editor Tabs is all ours: made anew, as some of its rows come and go.
+    val withoutTabs = menus.map { menu ->
+      if (menu.label != MainMenuClientItems.WINDOW) menu
+      else menu.copy(entries = menu.entries.map(::withoutEditorTabs))
+    }
     val merged =
       MainMenuClientItems.merge(
-          menus,
+          withoutTabs,
           MainMenuClientItems.ROWS.filterNot {
             it.on?.isHiddenWhenOff == true && !it.on.test(state)
           },
@@ -2980,7 +3001,13 @@ class ClientSession(
             // [menus] may have the submenu and its separator from the last time.
             val isThere = (menu.entries.firstOrNull() as? SubMenu)?.id == LayoutsMenu.ID
             menu.copy(
-              entries = listOf(layouts, MenuSeparator) + menu.entries.drop(if (isThere) 2 else 0),
+              entries =
+                listOf(layouts, MenuSeparator) +
+                  menu.entries.drop(if (isThere) 2 else 0).map {
+                    if (it is SubMenu && it.label == MainMenuClientItems.EDITOR_TABS)
+                      MainMenuClientItems.withLines(it, state)
+                    else it
+                  },
             )
           }
         }
@@ -2993,6 +3020,11 @@ class ClientSession(
         )
     }
   }
+
+  private fun withoutEditorTabs(entry: MenuEntry) =
+    if (entry is SubMenu && entry.label == MainMenuClientItems.EDITOR_TABS)
+      entry.copy(entries = emptyList())
+    else entry
 
   /**
    * Ideate's own parts of the main menu. Undo and Redo are Ideate's (the backend can't see its undo
@@ -6640,7 +6672,8 @@ class ClientSession(
       lifetime,
     ) { found ->
       val properties = runCatching { found.unwrap() }.getOrNull()?.properties ?: return@advise
-      writable.putIfAbsent(fileId.backendId, properties.isWritable)
+      if (writable.putIfAbsent(fileId.backendId, properties.isWritable) == null)
+        publishDocument(documentId)
     }
   }
 
@@ -7005,7 +7038,8 @@ class ClientSession(
     protocol.vfsModel.updates.advise(lifetime) { snapshot ->
       val fileId = snapshot.id as? RdFileIdNew ?: return@advise
       val properties = snapshot.properties ?: return@advise
-      writable[fileId.backendId] = properties.isWritable
+      if (writable.put(fileId.backendId, properties.isWritable) != properties.isWritable)
+        editSessions.keys.filter { documentFile(it) == fileId }.forEach(::publishDocument)
       if (properties.isValid) followPath(fileId, properties)
     }
     bindClipboard(protocol.clipboardModel)
@@ -9134,6 +9168,66 @@ class ClientSession(
     return true
   }
 
+  /**
+   * One of [EditorTabActions] in the editor. False for any other action, for one that is off, and
+   * for those the screen does: Close Tab, Show Hidden Tabs and a tool window's next tab.
+   */
+  fun runTabAction(actionId: String): Boolean {
+    val action = EditorTabActions.entries.firstOrNull { it.id == actionId } ?: return false
+    val state = mutableState.value
+    val isInEditor = state.toolWindowFocus == null
+    if (!action.isOn(state)) return false
+    when (action) {
+      EditorTabActions.CLOSE,
+      EditorTabActions.SHOW_HIDDEN -> return false
+      EditorTabActions.NEXT,
+      EditorTabActions.PREVIOUS -> {
+        if (!isInEditor) return false
+        val window = state.splitters.currentWindow
+        val step = if (action == EditorTabActions.NEXT) 1 else -1
+        val next = (window.paths.indexOf(window.selected) + step).mod(window.paths.size)
+        selectEditor(window.paths[next], window.id)
+      }
+      EditorTabActions.REOPEN -> reopenClosedTab()
+      else -> {
+        // One question for all terminals; each is in one window only.
+        val (terminals, files) =
+          action.tabsToClose(state).partition { terminalIdOf(it.path) != null }
+        files.groupBy({ it.window }, { it.path }).forEach { (id, paths) ->
+          closeEditors(paths, id)
+        }
+        if (terminals.isNotEmpty()) closeEditors(terminals.map { it.path })
+      }
+    }
+    if (isInEditor || action == EditorTabActions.REOPEN) focusEditor()
+    return true
+  }
+
+  /** `ReopenClosedTabAction`: the current window's last closed tab, else the last opened file. */
+  private fun reopenClosedTab() = onRd {
+    val state = mutableState.value
+    val window = state.splitters.currentWindow
+    val tab = window.closed.lastOrNull()
+    if (tab == null) {
+      EditorTabActions.lastOpenedFile(state)?.let(::openRecentFile)
+      return@onRd
+    }
+    if (tab.path in compositeIds) {
+      changeWindows { it.reopenClosed(window.id, select = true) }
+      return@onRd requestWindowEditor(tab.path)
+    }
+    if (state.splitters.hasOneWindow && tab.path !in tabOrder)
+      tabOrder.add(tab.index.coerceIn(0, tabOrder.size), tab.path)
+    // Its tab keeps the place until the text is here; the file may be gone by now.
+    mutableState.update {
+      it.copy(
+        splitters = it.splitters.reopenClosed(window.id, select = false),
+        awaited = it.awaited + tab.path,
+      )
+    }
+    openFile(tab.path)
+  }
+
   /** Changes the windows, and gives the composites and the edit session to the ones left. */
   private fun changeWindows(change: (EditorsSplitters) -> EditorsSplitters) {
     val before = mutableState.value.splitters
@@ -10416,6 +10510,7 @@ class ClientSession(
           typedAt = typedAt[documentId].orEmpty(),
           change = session?.change,
           tabSize = tabSizes[documentId] ?: IndentGuides.TAB_SIZE,
+          readOnly = documentFile(documentId)?.let { writable[it.backendId] } == false,
         )
         .inEditor(documentId, session, raw)
     // Debug aid: CLIENT_HIGHLIGHT_DUMP=<file> writes every highlight with its keys and covered

@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,7 +20,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -56,6 +61,21 @@ enum class ProblemsTab {
       }
 }
 
+/** `ProblemsViewPanel`'s tree without rows: its text, and it takes the focus as a full one does. */
+@Composable
+private fun EmptyTree(text: String, modifier: Modifier) {
+  val focus = remember { FocusRequester() }
+  Box(
+    modifier
+      .focusRequester(focus)
+      .focusable()
+      .pointerInput(Unit) { detectTapGestures { focus.requestFocus() } }
+      .padding(12.dp),
+  ) {
+    BasicText(text, style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary))
+  }
+}
+
 /**
  * The Problems tool window's File tab, IntelliJ's `HighlightingPanel`: the selected file as the
  * root row and one row per problem of its highlighters, drawn with the Project tree's rows.
@@ -85,15 +105,13 @@ fun ProblemsToolWindow(
       else ProblemsView.highlightingProblems(file.text, file.highlights)
     }
   if (file == null || problems.isEmpty()) {
-    Box(modifier.padding(12.dp)) {
-      BasicText(
-        // ProblemsViewBundle: problems.view.highlighting.no.selected.file and
-        // problems.view.highlighting.problems.not.found.
-        if (file == null) IdeateBundle.message("problems.no.selected.file")
-        else IdeateBundle.message("problems.not.found.in.file", file.path.substringAfterLast('/')),
-        style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary),
-      )
-    }
+    EmptyTree(
+      // ProblemsViewBundle: problems.view.highlighting.no.selected.file and
+      // problems.view.highlighting.problems.not.found.
+      if (file == null) IdeateBundle.message("problems.no.selected.file")
+      else IdeateBundle.message("problems.not.found.in.file", file.path.substringAfterLast('/')),
+      modifier,
+    )
     return
   }
   var selected by remember(file.path) { mutableStateOf<Long?>(null) }
@@ -443,13 +461,8 @@ private fun ProjectErrorsPanel(
   // The toolbar stays over an empty list too, as in IntelliJ.
   ToolbarBeside(toolbar, modifier) {
     if (problems.isEmpty()) {
-      Box(Modifier.padding(12.dp)) {
-        // ProblemsViewBundle: problems.view.project.empty.
-        BasicText(
-          IdeateBundle.message("problems.project.empty"),
-          style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary),
-        )
-      }
+      // ProblemsViewBundle: problems.view.project.empty.
+      EmptyTree(IdeateBundle.message("problems.project.empty"), Modifier.fillMaxSize())
       return@ToolbarBeside
     }
     ProjectTreeView(

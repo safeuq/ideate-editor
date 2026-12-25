@@ -5,6 +5,7 @@ import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /** The tab of [path] in the [EditorWindow] with the id [window]. */
 @Serializable data class EditorTab(val window: Int, val path: String)
@@ -35,12 +36,17 @@ enum class DropSide {
  */
 data class TabDrop(val window: Int, val index: Int? = null, val side: DropSide? = null)
 
+/** A closed tab and the place it had among its window's tabs. */
+data class ClosedTab(val path: String, val index: Int)
+
 /** One part of the editor area, from IntelliJ's `EditorWindow`: its tabs, the [selected] one. */
 @Serializable
 data class EditorWindow(
   val id: Int,
   val paths: List<String> = emptyList(),
   val selected: String? = null,
+  /** `removedTabs`: the tabs the user closed here, the last one at the end. */
+  @Transient val closed: List<ClosedTab> = emptyList(),
 ) {
   /** `addComposite`: a new tab goes to [index], or right after the selected one. */
   fun add(path: String, select: Boolean = true, index: Int? = null): EditorWindow =
@@ -259,6 +265,21 @@ data class EditorsSplitters(
   /** The main window alone, with its own current window. */
   fun withoutDocks(): EditorsSplitters = docked.keys.fold(this, EditorsSplitters::withoutDock)
 
+  /** The user is about to close [path] in window [id]: Reopen Closed Tab brings it back. */
+  fun rememberClosed(id: Int, path: String): EditorsSplitters {
+    val window = window(id)
+    val tab = ClosedTab(path, window.paths.indexOf(path))
+    return update(window.copy(closed = (window.closed + tab).takeLast(CLOSED_TABS)))
+  }
+
+  /** `EditorWindow.restoreClosedTab`: the last closed tab of window [id] at its old place. */
+  fun reopenClosed(id: Int, select: Boolean): EditorsSplitters {
+    val window = window(id)
+    val tab = window.closed.last()
+    return update(window.copy(closed = window.closed.dropLast(1)))
+      .open(tab.path, id, select, tab.index)
+  }
+
   /**
    * `closeFileInWindows`: the file is gone or closed everywhere. A window it leaves empty shows
    * another file open in its tree, so the split stays; a dock without one goes.
@@ -376,6 +397,7 @@ data class EditorsSplitters(
           window.copy(
             paths = window.paths.map { if (it == old) new else it },
             selected = if (window.selected == old) new else window.selected,
+            closed = window.closed.map { if (it.path == old) it.copy(path = new) else it },
           )
         },
     )
@@ -405,6 +427,9 @@ data class EditorsSplitters(
   }
 
   companion object {
+    /** shortcut: IntelliJ's default tab limit, read the setting when Ideate has one (`#847`). */
+    private const val CLOSED_TABS = 10
+
     /** The saved [windows], split as they were, and those of each of the [docks]. */
     fun of(
       windows: SplitTree<EditorWindow>,

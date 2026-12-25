@@ -1012,12 +1012,21 @@ internal fun IProtocol.answerFileOpen(
   index: Int,
   length: Long = 0,
   missing: String? = null,
+  /** The files opened before by their paths, each found again as itself. */
+  known: MutableMap<String, Int> = mutableMapOf(),
 ): RdFileEditorCompositeId {
+  known[path] = backendId
   val fileId = RdFileIdNew(backendId, backendId, 0)
   val compositeId = RdFileEditorCompositeId(fileId, "c", index, projectId)
   val properties = javaFile(path, length)
   vfsModel.findFile.set { file ->
-    if (missing != null && file.path == missing) null else RdFileSnapshot(fileId, properties)
+    val other = known[file.path]?.takeIf { it != backendId }
+    when {
+      missing != null && file.path == missing -> null
+      other != null ->
+        RdFileSnapshot(RdFileIdNew(other, other, 0), javaFile(checkNotNull(file.path)))
+      else -> RdFileSnapshot(fileId, properties)
+    }
   }
   solutionFor(projectId).fileEditorsModel.requestComposite.set { _ ->
     addComposite(fileId, compositeId)

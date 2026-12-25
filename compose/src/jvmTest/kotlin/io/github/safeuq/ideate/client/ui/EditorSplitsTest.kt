@@ -61,11 +61,13 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DockPlace
+import io.github.safeuq.ideate.client.session.EditorTabActions
 import io.github.safeuq.ideate.client.session.FindInFilesOpen
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
+import io.github.safeuq.ideate.client.session.ToolWindowFocus
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.ResizableWindow
@@ -219,10 +221,12 @@ class EditorSplitsTest {
   }
 
   private val secondEditors = mutableMapOf<RdFileId, () -> SuccessfulRequestComposite>()
+  private val ids = mutableMapOf<String, Int>()
+  private var asked = 0
 
   private fun openFile(project: RdProjectId, path: String, id: Int) {
     lateinit var composite: RdFileEditorCompositeId
-    fakeBackend.backend { composite = it.answerFileOpen(project, path, id, 24) }
+    fakeBackend.backend { composite = it.answerFileOpen(project, path, id, 24, known = ids) }
     session.open(path)
     fakeBackend.settle()
     val lines = (1..60).joinToString("\n") { "// line $it" }
@@ -231,9 +235,9 @@ class EditorSplitsTest {
       val fileId = RdFileIdNew(id, id, 0)
       val documentId = protocol.openDocument(project, path, text, fileId = fileId, withCaret = true)
       protocol.setCompositeEditor(composite, 24)
-      // The backend's answer when a file is asked for once more, for another window.
+      // The backend's answer when a file is asked for once more, for another window or reopened.
       secondEditors[fileId] = {
-        val editor = 25 + 100 * id
+        val editor = 25 + 100 * id + asked++
         val second = RdFileEditorCompositeId(fileId, "c", editor, project)
         protocol.addComposite(fileId, second)
         protocol.openSecondEditor(project, documentId, text, editor)
@@ -396,6 +400,92 @@ class EditorSplitsTest {
     assertEquals("()", shown())
     press(Key.W, listOf(Key.MetaLeft))
     assertEquals("()", shown())
+  }
+
+  /** Chooses a row of Window | Editor Tabs, as the menu does. */
+  private fun ComposeUiTest.choose(label: String) {
+    val row = editorTabsRow(label)
+    assertTrue(row != null && row.enabled, "$label is off")
+    checkNotNull(row).onClick()
+    settle()
+  }
+
+  private fun editorTabsRow(label: String): MenuItem? =
+    editorTabs().firstOrNull {
+      it.label == label
+    }
+
+  private fun editorTabs(): List<MenuItem> {
+    val window = session.withClientRows(listOf(SubMenu("VCS", emptyList()))).last()
+    return window.entries
+      .filterIsInstance<SubMenu>()
+      .first { it.label == "Editor Tabs" }
+      .entries
+      .filterIsInstance<MenuItem>()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/785
+   *
+   * Select Next and Previous Tab go round and round, and the shown tab has the keyboard.
+   */
+  @Test
+  fun nextTabGoesRound() = screen {
+    clickEditor(0.5f)
+    press(Key.RightBracket, listOf(Key.MetaLeft, Key.ShiftLeft))
+    assertEquals("(*One Two)", shown())
+    type(Key.X)
+    assertTrue('x' in textOf(one))
+    choose("Select Previous Tab")
+    assertEquals("(One *Two)", shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/785
+   *
+   * The closing rows work on the part with the focus, and say so in a split.
+   */
+  @Test
+  fun theMenuClosesTabs() = screen {
+    clickEditor(0.5f)
+    assertEquals(false, editorTabsRow("Close Tabs to the Right")?.enabled)
+    assertEquals(false, editorTabsRow("Close All Read-Only")?.enabled)
+    choose("Close Tabs to the Left")
+    assertEquals("(*Two)", shown())
+    assertEquals(false, editorTabsRow("Close Other Tabs")?.enabled)
+    choose("Reopen Closed Tab")
+    assertEquals("(*One Two)", shown())
+    choose("Close Other Tabs")
+    assertEquals("(*One)", shown())
+    choose("Reopen Closed Tab")
+    assertEquals("(One *Two)", shown())
+    run(SplitActions.SPLIT_RIGHT)
+    assertEquals("One *Two | (*Two)", shown())
+    choose("Close All Tabs In Group")
+    assertEquals("(One *Two)", shown())
+    choose("Close All Tabs")
+    assertEquals("()", shown())
+    choose("Reopen Closed Tab")
+    choose("Reopen Closed Tab")
+    assertEquals(setOf(one, two), splitters().currentWindow.paths.toSet())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/785
+   *
+   * With the focus in a tool window the closing rows count every part, and Next Tab is its own.
+   */
+  @Test
+  fun aToolWindowHasItsOwnTabs() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.SPLIT_RIGHT)
+    session.toolWindowFocused(ToolWindowFocus("Project", tabs = 1))
+    assertEquals(false, editorTabsRow("Select Next Tab")?.enabled)
+    session.toolWindowFocused(ToolWindowFocus("Project", tabs = 2))
+    assertEquals(true, editorTabsRow("Select Next Tab")?.enabled)
+    assertEquals(null, editorTabsRow("Close All Tabs In Group"))
+    val all = EditorTabActions.CLOSE_ALL.tabsToClose(session.state.value)
+    assertEquals(listOf(one, two, two), all.map { it.path })
   }
 
   private fun ComposeUiTest.clickTab(name: String, keys: List<Key>) {

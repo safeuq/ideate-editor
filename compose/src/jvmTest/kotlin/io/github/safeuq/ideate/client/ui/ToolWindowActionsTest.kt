@@ -12,8 +12,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -264,6 +266,30 @@ class ToolWindowActionsTest {
       assertEquals("Version Control", session.activeToolWindow)
       press(Key.W, listOf(Key.MetaLeft))
       assertEquals(setOf("Structure"), open())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/785
+   *
+   * The focus went away with the old tab's content, and the second key went to the editor. A page
+   * without rows takes the focus too.
+   */
+  @Test
+  fun nextTabStaysInTheFocusedWindow() =
+    screen(scene = { solution -> addToolWindow(solution, "Problems View") }) {
+      press(Key.Six, listOf(Key.MetaLeft))
+      settle()
+      assertEquals("Problems View", session.activeToolWindow)
+      val project = onAllNodesWithText("No errors found by the IDE")
+      project.assertCountEquals(0)
+      press(Key.RightBracket, listOf(Key.MetaLeft, Key.ShiftLeft))
+      settle()
+      project.assertCountEquals(1)
+      assertEquals("Problems View", session.activeToolWindow)
+      press(Key.LeftBracket, listOf(Key.MetaLeft, Key.ShiftLeft))
+      settle()
+      project.assertCountEquals(0)
+      assertEquals("Problems View", session.activeToolWindow)
     }
 
   /**

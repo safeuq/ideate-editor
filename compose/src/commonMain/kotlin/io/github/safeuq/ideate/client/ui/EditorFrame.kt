@@ -253,7 +253,8 @@ internal fun frameKeys(
         // The terminal splits its own tab with these keys.
         if (session.activeToolWindow != ToolWindow.TERMINAL.id && session.runSplitAction(actionId))
           return true
-        return shared.switcher.perform(actionId) ||
+        return session.runTabAction(actionId) ||
+          shared.switcher.perform(actionId) ||
           shared.quickSwitch.perform(actionId) ||
           shared.layoutActions.perform(actionId) ||
           shared.selectIn.perform(actionId) ||

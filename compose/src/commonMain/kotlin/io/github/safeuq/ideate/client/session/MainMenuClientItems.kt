@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 
@@ -63,6 +64,15 @@ internal object MainMenuClientItems {
     STRETCH_BOTTOM({ SplitActions.STRETCH_BOTTOM.isOnNow(it) }),
     STRETCH_RIGHT({ SplitActions.STRETCH_RIGHT.isOnNow(it) }),
     IN_SPLITTER({ it.splitters.inSplitter() }),
+    NEXT_TAB({ EditorTabActions.NEXT.isOn(it) }),
+    CLOSE_TAB({ EditorTabActions.CLOSE.isOn(it) }),
+    CLOSE_OTHER_TABS({ EditorTabActions.CLOSE_OTHERS.isOn(it) }),
+    CLOSE_ALL_TABS({ EditorTabActions.CLOSE_ALL.isOn(it) }),
+    CLOSE_LEFT_TABS({ EditorTabActions.CLOSE_LEFT.isOn(it) }),
+    CLOSE_RIGHT_TABS({ EditorTabActions.CLOSE_RIGHT.isOn(it) }),
+    CLOSE_READ_ONLY_TABS({ EditorTabActions.CLOSE_READ_ONLY.isOn(it) }),
+    CLOSED_TAB({ EditorTabActions.REOPEN.isOn(it) }, isHiddenWhenOff = true),
+    HIDDEN_TABS({ EditorTabActions.SHOW_HIDDEN.isOn(it) }, isHiddenWhenOff = true),
   }
 
   /** The rows Ideate runs, by their ids. */
@@ -80,7 +90,8 @@ internal object MainMenuClientItems {
 
   /** The rows whose text changes ([label]). */
   val CHANGING_ROWS by lazy {
-    ROWS.filter { it.actionId == SWITCH_IDE_SCALE || it.actionId == SplitActions.MAXIMIZE.id }
+    val ids = EditorTabActions.entries.map { it.id } + SWITCH_IDE_SCALE + SplitActions.MAXIMIZE.id
+    ROWS.filter { it.actionId in ids }
   }
 
   /** The text of [row] now, e.g. "Zoom IDE (Current: 125%)…" or "Normalize Splits". */
@@ -88,8 +99,32 @@ internal object MainMenuClientItems {
     when (row.actionId) {
       SWITCH_IDE_SCALE -> IdeateBundle.message("switch.ide.scale.action.format", IdeScale.percent)
       SplitActions.MAXIMIZE.id -> SplitActions.MAXIMIZE.labelNow(state)
-      else -> row.label
+      else ->
+        EditorTabActions.entries.firstOrNull { it.id == row.actionId }?.labelNow(state) ?: row.label
     }
+
+  const val EDITOR_TABS = "Editor Tabs"
+
+  /** The rows of Window | Editor Tabs that come after a line, as in `EditorTabsGroup`. */
+  private val EDITOR_TABS_GROUPS = setOf("Close Tab", "Reopen Closed Tab", "Configure Editor Tabs…")
+
+  /** [menu], Window | Editor Tabs, with the lines between its groups. */
+  fun withLines(menu: SubMenu, state: SessionState): SubMenu {
+    val groupOf = mutableMapOf<String, Int>()
+    var group = 0
+    for (row in ROWS.filter { it.parent == EDITOR_TABS }) {
+      if (row.label in EDITOR_TABS_GROUPS) group++
+      groupOf[label(row, state)] = group
+    }
+    return menu.copy(
+      entries =
+        menu.entries.flatMapIndexed { index, entry ->
+          val before = menu.entries.getOrNull(index - 1)
+          val isNewGroup = before != null && groupOf[labelOf(before)] != groupOf[labelOf(entry)]
+          if (isNewGroup) listOf(MenuSeparator, entry) else listOf(entry)
+        },
+    )
+  }
 
   /** The texts of [CHANGING_ROWS] now, by their ids. */
   fun changingLabels(state: SessionState): Map<String, String> = CHANGING_ROWS.associate {
@@ -803,12 +838,112 @@ internal object MainMenuClientItems {
       Row("Tools", "Qodana", "Log in to Qodana…", Kind.ITEM, "Add Qodana to CI Pipeline"),
       Row("", "", WINDOW, Kind.MENU, "VCS"),
       Row("Window", "", "Editor Tabs", Kind.MENU, ""),
+      Row("Window", "Editor Tabs", "Select Next Tab", Kind.ITEM, "", "NextTab", On.NEXT_TAB),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Select Previous Tab",
+        Kind.ITEM,
+        "Select Next Tab",
+        "PreviousTab",
+        On.NEXT_TAB,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Pin Tab",
+        Kind.ITEM,
+        "Select Previous Tab",
+        "PinActiveEditorTab",
+      ),
+      Row("Window", "Editor Tabs", "Keep Tab Open", Kind.ITEM, "Pin Tab", "KeepTabOpen"),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Show Hidden Tabs",
+        Kind.ITEM,
+        "Keep Tab Open",
+        "TabList",
+        On.HIDDEN_TABS,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Close Tab",
+        Kind.ITEM,
+        "Show Hidden Tabs",
+        "CloseContent",
+        On.CLOSE_TAB,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Close Other Tabs",
+        Kind.ITEM,
+        "Close Tab",
+        "CloseAllEditorsButActive",
+        On.CLOSE_OTHER_TABS,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Close All Tabs",
+        Kind.ITEM,
+        "Close Other Tabs",
+        "CloseAllEditors",
+        On.CLOSE_ALL_TABS,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Close All but Pinned",
+        Kind.ITEM,
+        "Close All Tabs",
+        "CloseAllUnpinnedEditors",
+        On.CLOSE_ALL_TABS,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Close Tabs to the Left",
+        Kind.ITEM,
+        "Close All but Pinned",
+        "CloseAllToTheLeft",
+        On.CLOSE_LEFT_TABS,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Close Tabs to the Right",
+        Kind.ITEM,
+        "Close Tabs to the Left",
+        "CloseAllToTheRight",
+        On.CLOSE_RIGHT_TABS,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Close All Read-Only",
+        Kind.ITEM,
+        "Close Tabs to the Right",
+        "CloseAllReadonly",
+        On.CLOSE_READ_ONLY_TABS,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Reopen Closed Tab",
+        Kind.ITEM,
+        "Close All Read-Only",
+        "ReopenClosedTab",
+        On.CLOSED_TAB,
+      ),
       Row(
         "Window",
         "Editor Tabs",
         "Split Right",
         Kind.ITEM,
-        "",
+        "Reopen Closed Tab",
         "SplitVertically",
         On.SPLIT,
       ),
@@ -928,6 +1063,14 @@ internal object MainMenuClientItems {
         "Go to Next Splitter",
         "PrevSplitter",
         On.IN_SPLITTER,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Configure Editor Tabs…",
+        Kind.ITEM,
+        "Go to Previous Splitter",
+        "ConfigureEditorTabs",
       ),
       Row("Help", "", "Find Action…", Kind.ITEM, "", "GotoAction", On.SEARCH),
       Row("Help", "", "Help", Kind.ITEM, "Find Action…", "HelpTopics"),

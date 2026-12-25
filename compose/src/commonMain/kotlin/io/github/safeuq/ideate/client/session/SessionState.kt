@@ -384,6 +384,8 @@ data class EditorFile(
    * catching up with it.
    */
   val editable: Boolean = false,
+  /** The backend's file can't be written. */
+  @Transient val readOnly: Boolean = false,
   /**
    * Bumped when the caret was put back where it was last time, or the backend moved it by itself
    * (navigation); the view then centres the caret's line, like IntelliJ's
@@ -743,6 +745,10 @@ data class SessionState(
    * as a shortcut would, Ideate's own handler first ([foundActionTaken] clears it).
    */
   val chosenAction: String? = null,
+  /** Null: the focus is in the editor or nowhere. */
+  val toolWindowFocus: ToolWindowFocus? = null,
+  /** The editor windows whose tab row has no room for all tabs. */
+  val windowsWithHiddenTabs: Set<Int> = emptySet(),
   /** How often the backend asked for the focus in the editor (`OpenWithFocusRequest`). */
   val editorFocusRequests: Int = 0,
   /** The action whose "Keyboard Shortcut" dialog is open (Search Everywhere's Assign Shortcut). */

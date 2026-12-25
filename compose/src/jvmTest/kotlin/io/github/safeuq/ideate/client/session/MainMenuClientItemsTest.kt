@@ -189,7 +189,58 @@ class MainMenuClientItemsTest {
     assertEquals("Editor Tabs", tabs.label)
     assertTrue(merged[2].enabled && tabs.enabled)
     // Those for the opposite group are in the tab's menu only.
-    val inMenu = SplitActions.entries - SplitActions.MOVE_OPPOSITE - SplitActions.OPEN_OPPOSITE
-    assertEquals(inMenu.map { it.label }, tabs.entries.map { (it as MenuItem).label })
+    val splits = SplitActions.entries - SplitActions.MOVE_OPPOSITE - SplitActions.OPEN_OPPOSITE
+    val own = EditorTabActions.entries.map { it.label }
+    assertEquals(
+      own.take(2) +
+        listOf("Pin Tab", "Keep Tab Open", "Show Hidden Tabs") +
+        own.drop(2).dropLast(1) +
+        splits.map { it.label } +
+        "Configure Editor Tabs…",
+      labels(tabs.entries),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/785
+   *
+   * Lines part the groups of Editor Tabs; a hidden row leaves none behind. A read-only file's tab
+   * can be closed with the others of its kind.
+   */
+  @Test
+  fun `Editor Tabs has its lines and follows the files`() {
+    val files =
+      listOf("/a", "/b", "/c").map {
+        EditorFile(it, "", emptyList(), emptyList(), readOnly = it == "/a")
+      }
+    val state = SessionState(editors = files, selectedEditor = "/b").settled()
+    fun shown(state: SessionState): List<String> {
+      val rows =
+        MainMenuClientItems.ROWS.filterNot {
+          it.on?.isHiddenWhenOff == true && !it.on.test(state)
+        }
+      val merged =
+        MainMenuClientItems.merge(menus, rows) { row ->
+          row.actionId?.let { MenuItem(MainMenuClientItems.label(row, state), id = it) }
+        }
+      val window = merged.first { it.label == "Window" }
+      return labels(
+        MainMenuClientItems.withLines(window.entries.single() as SubMenu, state).entries,
+      )
+    }
+    val entries = shown(state)
+    assertEquals(3, entries.count { it == "-" })
+    assertEquals("Close Tab", entries[entries.indexOf("-") + 1])
+    assertEquals(listOf("-", "Configure Editor Tabs…"), entries.takeLast(2))
+    assertFalse("Reopen Closed Tab" in entries || "Show Hidden Tabs" in entries)
+    fun closed(action: EditorTabActions) = action.tabsToClose(state).map { it.path }
+    assertEquals(listOf("/a"), closed(EditorTabActions.CLOSE_READ_ONLY))
+    assertEquals(listOf("/a"), closed(EditorTabActions.CLOSE_LEFT))
+    assertEquals(listOf("/c"), closed(EditorTabActions.CLOSE_RIGHT))
+    assertEquals(listOf("/a", "/c"), closed(EditorTabActions.CLOSE_OTHERS))
+    val split = state.copy(splitters = state.splitters.split(0, "/b", stacked = false))
+    assertTrue("Close All Tabs In Group" in shown(split))
+    val hidden = shown(state.copy(windowsWithHiddenTabs = setOf(0)))
+    assertTrue("Show Hidden Tabs" in hidden)
   }
 }

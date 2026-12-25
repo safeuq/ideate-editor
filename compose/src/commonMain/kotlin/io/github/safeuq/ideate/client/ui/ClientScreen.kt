@@ -105,6 +105,7 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
 import io.github.safeuq.ideate.client.session.DOCUMENTATION_WINDOW
 import io.github.safeuq.ideate.client.session.EditorTab
+import io.github.safeuq.ideate.client.session.EditorTabActions
 import io.github.safeuq.ideate.client.session.EditorWindow
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
@@ -124,6 +125,7 @@ import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
+import io.github.safeuq.ideate.client.session.ToolWindowFocus
 import io.github.safeuq.ideate.client.session.canSplit
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
@@ -468,7 +470,10 @@ fun ClientScreen(
     }
     LocalBackHandler.current(editorCovered) { backToEditor() }
 
-    SideEffect { session.activeToolWindow = focus.activeWindow }
+    val headerTabs = remember { mutableMapOf<String, HeaderTabList>() }
+    val headerTabCounts = remember { mutableStateMapOf<String, Int>() }
+    val toolWindowFocus = focus.activeWindow?.let { ToolWindowFocus(it, headerTabCounts[it] ?: 0) }
+    SideEffect { session.toolWindowFocused(toolWindowFocus) }
     // The window with the place it has now. Compose keeps a click handler made with an older copy,
     // as two copies of a window are equal, so an action must not trust its [window]'s place.
     fun current(window: ToolWindow): ToolWindow =
@@ -830,7 +835,21 @@ fun ClientScreen(
     // the focus hides and the focus goes back to the editor (hideToolWindow, moveFocus = true); any
     // other window opens, shows and takes the focus (activateToolWindow, autoFocusContents).
     toolWindowKeys.activate = activate@{ actionId ->
-      if (actionId == "CloseContent") return@activate closeContent()
+      if (actionId == EditorTabActions.CLOSE.id) return@activate closeContent()
+      if (actionId == EditorTabActions.SHOW_HIDDEN.id) {
+        val isOn = EditorTabActions.SHOW_HIDDEN.isOn(session.state.value)
+        val current = session.state.value.splitters.currentId
+        if (isOn) editorWindows.of(current).hiddenTabsOpen = true
+        return@activate isOn
+      }
+      if (actionId == EditorTabActions.NEXT.id || actionId == EditorTabActions.PREVIOUS.id) {
+        val id = focus.activeWindow
+        val tabs = headerTabs[id]?.takeIf { it.names.size > 1 } ?: return@activate false
+        tabs.selectNext(if (actionId == EditorTabActions.NEXT.id) 1 else -1)
+        // The part with the focus may be gone with the old tab.
+        focus.windowRequest = id
+        return@activate true
+      }
       val toolWindowAction = ToolWindowAction.of(actionId)
       if (toolWindowAction != null) return@activate runToolWindowAction(toolWindowAction)
       val window =
@@ -1023,6 +1042,22 @@ fun ClientScreen(
               }
         }
       val tabCount = tabs?.names?.size ?: 0
+      val ownTabs =
+        if (window == ToolWindow.TERMINAL)
+          terminalSplits.active.let { cell ->
+            val terminals = cell.tabs(state.terminalWindowTabs)
+            HeaderTabList(
+              terminals.map { it.title },
+              terminals.indexOf(cell.tabsState.selected(terminals)),
+            ) {
+              cell.tabsState.selectedId = terminals[it].id
+            }
+          }
+        else tabs
+      SideEffect {
+        if (ownTabs == null) headerTabs -= window.id else headerTabs[window.id] = ownTabs
+        headerTabCounts[window.id] = ownTabs?.names?.size ?: 0
+      }
       if (tabCount > 1) hadSeveralTabs += window.id
       val grouped = manager.buttonsLayout.groupsTabs(window.id)
       // IntelliJ's group for every window (`createPopupGroup`): ends the gear menu and a tab's
@@ -2726,18 +2761,22 @@ private fun EditorTabs(
       }
     }
     val hidden = editors.filterNot { shown(it.path) }
-    if (scroll.maxValue > 0 && hidden.isNotEmpty()) {
-      var open by remember { mutableStateOf(false) }
+    val hasHidden = scroll.maxValue > 0 && hidden.isNotEmpty()
+    LaunchedEffect(session, hasHidden) {
+      session.tabsHidden(window.id, hasHidden)
+      if (!hasHidden) windowState.hiddenTabsOpen = false
+    }
+    if (hasHidden) {
       Box {
         IconButton(
           "expui/general/chevronDownLarge.svg",
           IdeateBundle.message("editor.tabs.show.hidden"),
-          onClick = { open = true },
+          onClick = { windowState.hiddenTabsOpen = true },
           modifier = Modifier.padding(horizontal = 4.dp),
           size = Islands.tabHeight,
           iconSize = 16.dp,
         )
-        if (open) {
+        if (windowState.hiddenTabsOpen) {
           // HiddenInfosListPopupStep: tabs cut off on the left, a separator, then those on the
           // right.
           val firstOnRight = hidden.indexOfFirst { (placed[it.path]?.first ?: 0) >= scroll.value }
@@ -2752,7 +2791,7 @@ private fun EditorTabs(
             },
             beside = false,
           ) {
-            open = false
+            windowState.hiddenTabsOpen = false
           }
         }
       }

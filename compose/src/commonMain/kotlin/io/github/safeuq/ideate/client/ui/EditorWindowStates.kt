@@ -17,6 +17,9 @@ internal class EditorWindowState {
   val places = EditorPlaces()
   val tabRow = TabRowScroll()
 
+  /** The list of Show Hidden Tabs is open. */
+  var hiddenTabsOpen by mutableStateOf(false)
+
   /** Each tab's left edge and width in the scrolling row, in px. */
   val tabs = mutableStateMapOf<String, Pair<Int, Int>>()
 
