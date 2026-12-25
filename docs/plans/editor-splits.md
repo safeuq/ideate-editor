@@ -511,3 +511,29 @@ are now also written at once when the session stops or Android sends the app to 
 the Project pane, Alt+double click in Find, Window | Editor Tabs, ⌘W in Debug, a phone or tablet.
 
 **Open:** the View menu, the Project pane's context menu and the other Project panes (#828).
+
+## Addendum (2026-12-25, 05:39 IST): what follows the chosen half (issue 822)
+
+With `Greeter.java` on the left and `Main.java` on the right, a click on the left tab left the
+Structure window on `Main`. The backend's `StructureViewWrapperImpl` looks for a new file only when
+`ActivityTracker`'s count has moved. A tab that comes to the front is highlighted, which counts; the
+other half's file is on screen already, so nothing did. Ideate now sends the "window gained the focus"
+event once more after the new selection, while the area is split and Ideate has the focus (deviation
+D95). `IdeEventQueue` counts it.
+
+Seen on macOS with a 263.7307.200 backend, `Alphabet.java` left and `Main.java` right, a click on each
+tab:
+
+| What | Result |
+|---|---|
+| Structure | follows both ways |
+| Breadcrumbs, line and column, Problems' File tab | follow both ways, as before |
+| Project, "Always Select Opened File" | Ideate's Project menu doesn't have it |
+| Disk refresh, activation, highlighting | none is started by the switch (debug log) |
+| Rename in place | still running after the switch and back |
+| Completion list | hidden while the other half is chosen, there again after going back |
+| Ideate not in front | no event |
+
+Not measured: whether JetBrains Client's Structure window follows here, and whether its breadcrumbs keep
+the old name after a file is renamed, as Ideate's do. It changes the half only when its window has the
+focus, and the test windows stay in the background.

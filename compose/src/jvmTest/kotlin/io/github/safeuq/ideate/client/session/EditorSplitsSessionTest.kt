@@ -2,6 +2,8 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindowEvent
+import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.RdDocumentId
@@ -12,6 +14,7 @@ import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TopBottomComponentUpdate
 import com.jetbrains.rd.ide.model.TopBottomComponentUpdateType
 import com.jetbrains.rd.ide.model.fileEditorsModel
+import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
@@ -278,6 +281,49 @@ class EditorSplitsSessionTest {
     session.type('z')
     fakeBackend.settle()
     assertEquals("z$text", textIn(first))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/822
+   *
+   * Going to the other window changes nothing on screen, so the backend counted no activity and its
+   * Structure window stayed on the old file. The event comes after the new selection, and only
+   * while Ideate has the focus.
+   */
+  @Test
+  fun goingToTheOtherWindowCountsAsActivityOnTheBackend() {
+    openFile()
+    val first = session.state.value.splitters.currentId
+    val heard = CopyOnWriteArrayList<Any?>()
+    fakeBackend.backend { protocol ->
+      val solution = protocol.solutionFor(project)
+      solution.fileEditorsModel.selectionChanged.advise(Lifetime.Eternal) {
+        heard += it.newEditorId?.compositeId?.index
+      }
+      solution.ideFrameSynchronizerModel.transferEvent.advise(Lifetime.Eternal) {
+        heard += (it as LxWindowEvent).type
+      }
+    }
+    fakeBackend.settle()
+    splitRight()
+    val second = session.state.value.splitters.currentId
+    session.setFrameFocused(true)
+    fakeBackend.settle()
+    heard.clear()
+    session.selectWindow(first)
+    fakeBackend.settle()
+    assertEquals(listOf<Any?>(24, LxWindowEventType.GainedFocus), heard)
+    session.selectWindow(first)
+    session.type('x')
+    fakeBackend.settle()
+    assertEquals(2, heard.size, "only a change of the editor counts, not a key")
+
+    session.setFrameFocused(false)
+    fakeBackend.settle()
+    heard.clear()
+    session.selectWindow(second)
+    fakeBackend.settle()
+    assertEquals(listOf<Any?>(25), heard)
   }
 
   /**

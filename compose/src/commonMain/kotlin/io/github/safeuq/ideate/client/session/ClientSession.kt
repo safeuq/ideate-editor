@@ -8553,8 +8553,24 @@ class ClientSession(
       FileEditorManagerEventModel(OriginKind.Frontend, selectedEditorId, editorId),
     )
     selectedEditorId = editorId
+    countAsActivity()
     showComposites()
     saveEditors()
+  }
+
+  /**
+   * The backend's Structure window follows the selected file only once `ActivityTracker` counted
+   * something (`StructureViewWrapperImpl`'s timer). A tab that comes to the front is highlighted
+   * then, which counts; the file of another window was on screen already, so nothing does (issue
+   * 822). A window event goes through the backend's `IdeEventQueue`, which counts it, and says only
+   * what is so: Ideate's window has the focus. Without the focus, its return sends the event.
+   */
+  private fun countAsActivity() {
+    if (!frameFocused || mutableState.value.splitters.orderedWindows.size < 2) return
+    solution
+      ?.ideFrameSynchronizerModel
+      ?.transferEvent
+      ?.fire(LxWindowEvent(LxWindowEventType.GainedFocus, null))
   }
 
   /**
