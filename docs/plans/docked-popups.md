@@ -1,0 +1,61 @@
+# Popups docked to the bottom on small screens (issue 858)
+
+Goal: on a phone held upright, popups sit flush against the left, right and bottom edges of the window.
+Each kind of popup is accepted or rejected by the user on its own; a rejected one stays as it is.
+Status (2026-12-25): planned, not started.
+
+## Decided by the user (2026-12-25)
+
+- Search Everywhere and completion dock.
+- Docked: square corners, no side borders, only the line along the upper edge.
+- A docked popup never hides the caret.
+- Rejected: context menus and their submenus (D7 stays), and every popup on a sideways phone.
+
+## Step 1: the shared part (one push, nothing changes for the user yet)
+
+- `component/PopupPlacement.kt`: `AppPopup` gets a parameter `docks`, off by default, so each kind is
+  switched on or off by one line. `WindowLayerPopupHost` does the docking; the desktop's popup windows
+  ignore it.
+- It docks only when the window is narrower than `PHONE_SMALLEST_SIDE` (600 dp) and taller than wide.
+  The keyboard's height does not count, so opening it does not undock a popup.
+- Docked: the window's width; the lower edge on the on-screen keyboard or the window's edge; the last row
+  above the gesture bar; never higher than the lower edge of the main toolbar, longer content scrolls.
+- `popupContainer` and `dialogFrame` draw the square shape when docked. Row heights, fonts and icons keep
+  IntelliJ's sizes, with no added padding for touch.
+- Measure first on a phone: does an Android popup window get the keyboard's height? The placement depends
+  on it.
+
+## Step 2: the caret
+
+- `EditorView.kt`: when a docked popup belongs to the caret, the editor scrolls just enough to show the
+  caret's line above the popup, also when the list grows or the keyboard opens.
+
+## Step 3: one kind at a time, in this order
+
+1. Completion (`LookupPopup`) and Search Everywhere (`SearchEverywherePopup`, one height while typing)
+2. Quick Documentation, usages, problem and quick fix popups
+3. Recent Files, Recent Locations, File Structure, Find in Files
+4. Lists from buttons: run configurations, project, +, ⋮, combo boxes; a submenu replaces its parent with
+   a back row (D6)
+5. Dialogs: Ideate's own (`DialogWindow`), then the backend's popups and dialogs (`BackendPopupView`,
+   `LuxDialogView`)
+6. Last, after everything accepted: a new proposal for each rejected kind, or it stays as it is
+
+## The user's check comes before each push
+
+- Pictures from a real phone, before and docked, dark and light, with the keyboard open where it applies.
+- Only accepted kinds are pushed. A docked variant that doesn't look good is rejected: the popup stays
+  undocked, is added to "Rejected" with the reason, and moves to the end of the order.
+
+## Tests
+
+- Place with and without the keyboard, long lists, and a caret on the lowest visible line.
+- Turning the phone while a popup is open: it goes back to its usual place, and docks again upright.
+- Unchanged: context menus, sideways phones, windows of 600 dp and wider, the desktop.
+- Live on a real phone; a narrow window on a tablet covers only part of it.
+- The deviation from JetBrains Client gets the entry D100 in `docs/deviations.md` with step 3.1.
+
+## Open, with the recommendation
+
+- Parameter info, tooltips and the loading spinner: stay at their place.
+- Dialogs: dock too; Settings already fills a phone's window and doesn't change.
