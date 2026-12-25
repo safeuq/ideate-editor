@@ -86,7 +86,7 @@ internal class ActionMenus(
    * asks when the submenu opens; Ideate's menu needs them up front, so each visible submenu is
    * asked for too, and the menu is published when the last answer is in. States asked for by id
    * come after that and change the open menu's rows; [once]: publish only with them, for a toolbar.
-   * [clientItems]: an item of Ideate's own, first in the group of that id.
+   * [clientItems]: an item of Ideate's own, by the id of the group it is in.
    */
   fun show(
     serial: Int,
@@ -94,7 +94,7 @@ internal class ActionMenus(
     place: String,
     timestamps: ActionTimestampSetModel,
     once: Boolean = false,
-    clientItems: Map<String, MenuItem> = emptyMap(),
+    clientItems: Map<String, ClientItem> = emptyMap(),
   ) {
     // An item of KEEP_POPUP_ACTIONS leaves the menu open: once it ran, the same menu is asked for
     // again and published under the same serial, so its rows change in place.
@@ -130,7 +130,7 @@ internal class ActionMenus(
     shownActions: Set<String> = emptySet(),
     reshow: (() -> Unit)? = null,
     firstAnswer: AsyncActionGroupExpandResponse? = null,
-    clientItems: Map<String, MenuItem> = emptyMap(),
+    clientItems: Map<String, ClientItem> = emptyMap(),
     beforeRest: ((List<MenuEntry>) -> Unit)? = null,
     result: (List<MenuEntry>) -> Unit,
   ) {
@@ -661,6 +661,9 @@ internal class ActionMenus(
  * turned into [MenuEntry]s. [onItem] runs a chosen item (or a performed group) with the
  * presentation the menu showed.
  */
+/** An item of Ideate's own, first or [last] in its group (`<add-to-group anchor="…">`). */
+internal class ClientItem(val item: MenuItem, val last: Boolean = false)
+
 internal class MenuTree(
   val place: String,
   val timestamps: ActionTimestampSetModel,
@@ -668,8 +671,8 @@ internal class MenuTree(
   private val log: (String) -> Unit,
   /** Items of [ActionMenus.UNSHOWN_ACTIONS] left enabled in this menu. */
   private val shownActions: Set<String> = emptySet(),
-  /** Actions the backend doesn't send (`ActionRemoteBehavior.Frontend`), by the group they lead. */
-  private val clientItems: Map<String, MenuItem> = emptyMap(),
+  /** Actions the backend doesn't send (`ActionRemoteBehavior.Frontend`), by their group. */
+  private val clientItems: Map<String, ClientItem> = emptyMap(),
   private val onItem: (actionId: String, presentation: PresentationModel) -> Unit,
 ) {
   val presentations = mutableMapOf<String, PresentationModel>()
@@ -710,13 +713,16 @@ internal class MenuTree(
   }
 
   fun entries(groupId: String, inUnshownGroup: Boolean): List<MenuEntry> =
-    listOfNotNull(clientItems[groupId]) +
-      children[groupId]
-        .orEmpty()
-        .filter { child ->
-          child !is ActionBaseModel || isShown(searchTagOf(presentationOf(child)))
-        }
-        .flatMap { child -> entry(child, inUnshownGroup) }
+    children[groupId]
+      .orEmpty()
+      .filter { child ->
+        child !is ActionBaseModel || isShown(searchTagOf(presentationOf(child)))
+      }
+      .flatMap { child -> entry(child, inUnshownGroup) }
+      .let { sent ->
+        val own = clientItems[groupId] ?: return sent
+        if (own.last) sent + own.item else listOf(own.item) + sent
+      }
 
   /**
    * The run popup's rows by their [SEARCH_TAG], as `RunConfigurationsActionGroupPopup

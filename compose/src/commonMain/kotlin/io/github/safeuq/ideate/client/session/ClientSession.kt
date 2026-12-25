@@ -287,6 +287,7 @@ import io.github.safeuq.ideate.client.ui.ReplaceAll
 import io.github.safeuq.ideate.client.ui.SPLIT_ICON
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.TextChange
+import io.github.safeuq.ideate.client.ui.ToolWindow
 import io.github.safeuq.ideate.client.ui.ToolWindowAction
 import io.github.safeuq.ideate.client.ui.caretAfterChange
 import io.github.safeuq.ideate.client.ui.joinedRanges
@@ -2007,7 +2008,8 @@ class ClientSession(
 
   private var luxDialogs: LuxDialogs? = null
   private var backendPopups: BackendPopups? = null
-  private var terminalSessions: TerminalSessions? = null
+  internal var terminalSessions: TerminalSessions? = null
+    private set
 
   /** The view's last terminal grid, also from before the terminals were bound. */
   @Volatile private var terminalSize: TermSize? = null
@@ -2650,6 +2652,16 @@ class ClientSession(
     val current = pane ?: return@onRd log("No Project tree; cannot open $path")
     log("Backend opens $path")
     current.navigate.start(lifetime, RdProjectViewNavigation(listOf(nodeId), true, false))
+  }
+
+  /**
+   * `RevealFileInReworkedTerminalAction.actionPerformed`: a new terminal tab in the folder at
+   * [path], or in the folder of the file there; the Terminal window opens and gets the keyboard.
+   */
+  private fun openInTerminal(path: String, isDirectory: Boolean) {
+    val folder = if (isDirectory) path else path.substringBeforeLast('/').ifEmpty { "/" }
+    checkNotNull(terminalSessions) { "No project yet" }.open(workingDirectory = folder)
+    showToolWindow("Terminal", focus = true)
   }
 
   /** `OpenInRightSplitAction.actionPerformed` from a menu, for the Project tree's file [node]. */
@@ -5455,15 +5467,18 @@ class ClientSession(
   /**
    * A right click on Project view node [nodeId]: the backend's `ProjectViewPopupMenu` for it, in
    * [SessionState.contextMenu]. The backend finds the node's file or folder from the node id. Open
-   * in Right Split, which it doesn't send, leads `SplitRevealGroup` for a file.
+   * in Right Split, which it doesn't send, leads `SplitRevealGroup` for a file; Open in Terminal is
+   * the last of `RevealGroup` for a file or folder. shortcut: always "Open in Terminal", name it
+   * "Terminal" when the backend sends `RevealGroup` as a submenu (three or more visible items).
    */
   fun projectMenu(nodeId: Int) {
     val serial = startMenu()
     onRd {
       val id = projectId ?: return@onRd log("No project yet; no menu")
       val context = toolWindowContext(id, PROJECT_TOOL_WINDOW, nodeId, null) ?: return@onRd
+      val tree = mutableState.value.tree
       val openInRightSplit =
-        mutableState.value.tree.file(nodeId)?.let { file ->
+        tree.file(nodeId)?.let { file ->
           MenuItem(
             IdeateBundle.message("editor.open.in.right.split"),
             ActionMenus.shortcutText(OPEN_IN_RIGHT_SPLIT),
@@ -5472,12 +5487,27 @@ class ClientSession(
             onClick = { onRd { openInRightSplit(file) } },
           )
         }
+      val node = tree.nodes[nodeId]
+      val openInTerminal =
+        node?.path?.let { path ->
+          MenuItem(
+            IdeateBundle.message("terminal.open.in.terminal"),
+            ActionMenus.shortcutText("Terminal.OpenInTerminal"),
+            iconPath = ToolWindow.TERMINAL.icon,
+            id = "Terminal.OpenInReworkedTerminal",
+            onClick = { onRd { openInTerminal(path, node.isDirectory) } },
+          )
+        }
       actionMenus?.show(
         serial,
         "ProjectViewPopupMenu",
         "ProjectViewPopup",
         context,
-        clientItems = listOfNotNull(openInRightSplit).associateBy { "SplitRevealGroup" },
+        clientItems =
+          buildMap {
+            openInRightSplit?.let { put("SplitRevealGroup", ClientItem(it)) }
+            openInTerminal?.let { put("RevealGroup", ClientItem(it, last = true)) }
+          },
       )
     }
   }

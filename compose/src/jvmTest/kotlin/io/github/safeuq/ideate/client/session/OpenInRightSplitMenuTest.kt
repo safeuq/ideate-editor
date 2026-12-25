@@ -5,9 +5,12 @@ import com.jetbrains.rd.ide.model.ActionModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.GroupModel
+import com.jetbrains.rd.ide.model.HostIdeInfo
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
+import com.jetbrains.rd.ide.model.RdEelOsFamily
 import com.jetbrains.rd.ide.model.asyncActionsModel
+import com.jetbrains.rd.ide.model.hostInfoModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addProjectPane
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -19,7 +22,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Where IntelliJ's menus have Open in Right Split for the Project tree's selected file. */
+/** Open in Right Split and Open in Terminal, the client's own items for the Project tree's rows. */
 class OpenInRightSplitMenuTest {
   private val fakeBackend = FakeBackend()
 
@@ -36,10 +39,13 @@ class OpenInRightSplitMenuTest {
     val session = session()
     session.projectMenu(FOLDER)
     fakeBackend.settle()
-    assertEquals(listOf("Open in Terminal"), menu(session).map { it.label })
+    assertEquals(listOf("Copy Link", "Open in Terminal"), menu(session).map { it.label })
     session.projectMenu(FILE)
     fakeBackend.settle()
-    assertEquals(listOf("Open in Right Split", "Open in Terminal"), menu(session).map { it.label })
+    assertEquals(
+      listOf("Open in Right Split", "Copy Link", "Open in Terminal"),
+      menu(session).map { it.label },
+    )
     menu(session).first().onClick()
     fakeBackend.settle()
     assertIsInRightSplit(session)
@@ -77,6 +83,48 @@ class OpenInRightSplitMenuTest {
     assertIsInRightSplit(session)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/868
+   *
+   * Open in Terminal was missing: the backend leaves it to the client. A file's opens in its
+   * folder, a folder's in the folder itself, and the Terminal window shows.
+   */
+  @Test
+  fun openInTerminalStartsInTheRowsFolder() {
+    val session = session()
+    val folders =
+      listOf(ROOT, FOLDER, NESTED_FILE, FILE).map { row ->
+        session.projectMenu(row)
+        fakeBackend.settle()
+        menu(session).last().onClick()
+        fakeBackend.settle()
+        val request = session.state.value.showRequest
+        assertEquals("Terminal" to true, request?.windowId to request?.focus)
+        val id = session.state.value.terminals.last().id
+        session.moveTerminalToEditor(id)
+        fakeBackend.settle()
+        session.terminalSessions?.editorTabs()?.get(id)?.workingDirectory
+      }
+    val machine = "/\$tcp.ij/rd-machine-posix"
+    assertEquals(
+      listOf("$machine/home/demo", "$machine/src", "$machine/home/demo/src", "$machine/"),
+      folders,
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/868
+   *
+   * A row that is no file or folder has no Open in Terminal.
+   */
+  @Test
+  fun externalLibrariesHasNoOpenInTerminal() {
+    val session = session()
+    session.projectMenu(LIBRARIES)
+    fakeBackend.settle()
+    assertEquals(listOf("Copy Link"), menu(session).map { it.label })
+  }
+
   /** A project with `A.java` open, and `src` and `B.java` in the Project tree. */
   private fun session(): ClientSession {
     fakeBackend.backend { protocol ->
@@ -84,7 +132,16 @@ class OpenInRightSplitMenuTest {
       addProjectPane(
         solution,
         rows =
-          mapOf(FOLDER to projectRow(null, "src", true), FILE to projectRow(1, "B.java", false)),
+          mapOf(
+            FOLDER to projectRow(null, "src", true),
+            FILE to projectRow(1, "B.java", false),
+            ROOT to projectRow(null, "demo", true, path = "/home/demo"),
+            NESTED_FILE to projectRow(1, "C.java", false, path = "/home/demo/src/C.java"),
+            LIBRARIES to projectRow(null, "External Libraries", true, path = null),
+          ),
+      )
+      protocol.hostInfoModel.hostIdeInfo.set(
+        HostIdeInfo("IU", null, "Linux", "6.1", "machine", RdEelOsFamily.Posix),
       )
       protocol.asyncActionsModel.expandGroup.set { _ -> groups }
       protocol.openDocument(solution.projectId, "/home/demo/A.java", "class A {}\n")
@@ -118,15 +175,23 @@ class OpenInRightSplitMenuTest {
         GroupIdAndChildrenModel("ProjectViewPopupMenu", listOf(group("SplitRevealGroup"))),
         GroupIdAndChildrenModel(
           "SplitRevealGroup",
-          listOf(item("Terminal.OpenInTerminal", "Open in Terminal")),
+          listOf(group("RevealGroup")),
+        ),
+        GroupIdAndChildrenModel(
+          "RevealGroup",
+          listOf(
+            // The backend's own hides itself while the new terminal is on.
+            item("Terminal.OpenInTerminal", "Open in Terminal", flags = 0x0),
+            item("CopyLink", "Copy Link"),
+          ),
         ),
       ),
       emptyList(),
     )
 
-  private fun item(id: String, text: String) =
+  private fun item(id: String, text: String, flags: Int = 0x3) =
     ActionModel(
-      PresentationModel(0x3, text, null, null, emptyList(), false),
+      PresentationModel(flags, text, null, null, emptyList(), false),
       emptyList(),
       OwnerAccessRequirementsModel(),
       ActionBehaviourSpecificationModel.BackendOnly,
@@ -152,5 +217,8 @@ class OpenInRightSplitMenuTest {
   private companion object {
     const val FOLDER = 1
     const val FILE = 2
+    const val ROOT = 3
+    const val NESTED_FILE = 4
+    const val LIBRARIES = 5
   }
 }

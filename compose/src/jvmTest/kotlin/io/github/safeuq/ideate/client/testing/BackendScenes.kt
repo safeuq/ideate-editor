@@ -1078,7 +1078,12 @@ internal fun addToolWindow(solution: Solution, id: String): BeToolWindow {
 }
 
 /** A Project tree row under [parentId] (null for the root), e.g. `projectRow(1, "src", true)`. */
-internal fun projectRow(parentId: Int?, text: String, folder: Boolean): RdProjectViewItem =
+internal fun projectRow(
+  parentId: Int?,
+  text: String,
+  folder: Boolean,
+  path: String? = "/$text",
+): RdProjectViewItem =
   RdProjectViewItem(
     parentId,
     RdProjectViewItemDescriptor(
@@ -1091,7 +1096,7 @@ internal fun projectRow(parentId: Int?, text: String, folder: Boolean): RdProjec
       null,
       folder,
       "",
-      "/$text",
+      path,
       0,
       RdDndTargetType.Default,
     ),

@@ -610,3 +610,26 @@ Both sides with the same backend (263.7307.200), a right click on `Notes.md` and
 
 A submenu with `0x892` (no `0x40`) and no visible item stays, disabled. Section 3 above is from November: what else
 of its list can be shown by now is #870.
+
+## Addendum (2026-12-25, 10:54 IST): Open in Terminal in the Project tree's menu (issue 868)
+
+The backend sends its own `Terminal.OpenInTerminal` hidden (`0x880`) while the new terminal is on. The client adds
+`Terminal.OpenInReworkedTerminal` (`RevealFileInReworkedTerminalAction`) as the last item of `RevealGroup`. Ideate
+does the same in `ClientSession.projectMenu`; `ClientItem.last` says that an item goes to the end of its group.
+
+| Row | The new tab starts in |
+|---|---|
+| `project/Notes.md` | `project` |
+| `project/src` | `project/src` |
+| the project's root | `project` |
+| External Libraries | no item: the row has no path |
+
+The folder goes into the new tab's start options (`TerminalSessions.open(workingDirectory)`), the field a split and a
+stored tab already use, so nothing is typed into the shell. The Terminal window opens and gets the keyboard.
+
+Live (263.7307.200), `pwd` typed without a click: right for the file, also as the window's first tab, and for the
+folder. The root is checked by a test only. In JetBrains Client the item has the same place, text and icon.
+
+Two limits. Without IJent the classic session starts in the project's folder, because its model has no field for one.
+And when the backend sends `RevealGroup` as a submenu (three or more visible items), IntelliJ calls the item
+"Terminal"; Ideate still says "Open in Terminal". Not tried with such a project.

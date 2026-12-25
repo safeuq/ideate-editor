@@ -219,6 +219,21 @@ class TerminalTabsRestoreTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/868
+   *
+   * Open in Terminal's tab starts in the folder it is given, also as the window's first tab.
+   */
+  @Test
+  fun aTabStartsInTheFolderItIsOpenedFor() {
+    val sessions = sessions { emptyList() }
+    sessions.open(lifetime, workingDirectory = "/home/me/app/src")
+    sessions.toolWindowShown(lifetime)
+    val stored = assertNotNull(writes.poll(5, TimeUnit.SECONDS)).single()
+    assertEquals("/\$tcp.ij/rd-$machineId-posix/home/me/app/src", stored.workingDirectory)
+    assertEquals("/home/me/app/src", sessions.newTabOptions(stored).workingDirectory)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
    * Nothing is saved before the first show, so an empty window can't write over the stored tabs;

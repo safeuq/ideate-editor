@@ -196,12 +196,14 @@ internal class TerminalSessions(
     shellCommand: List<String>? = null,
     tabName: String? = null,
     origin: TerminalTabOrigin? = null,
+    workingDirectory: String? = null,
   ) {
     open(
       checkNotNull(solutionLifetime) { "Terminal sessions aren't bound to a project yet" },
       shellCommand,
       tabName,
       origin,
+      workingDirectory,
     )
   }
 
@@ -210,15 +212,19 @@ internal class TerminalSessions(
    * New Predefined Session ▾'s row (`createTerminalTab(shellCommand, tabName)`), e.g. `[/bin/zsh,
    * --login, -i]` and `zsh`; without them the tab starts the project's shell as "Remote". A split
    * ([origin]) starts it in the folder of the tab it was opened from
-   * (`TerminalToolWindowSplitContentProvider.createContentCopy`).
+   * (`TerminalToolWindowSplitContentProvider.createContentCopy`). [workingDirectory], a folder on
+   * the backend's machine, is Open in Terminal's (`createTerminalTab(workingDirectory)`). shortcut:
+   * the classic session that opens without IJent starts in the project's folder, as its model has
+   * no folder.
    */
   internal fun open(
     lifetime: Lifetime,
     shellCommand: List<String>? = null,
     tabName: String? = null,
     origin: TerminalTabOrigin? = null,
+    workingDirectory: String? = null,
   ): String {
-    val (id, title) = addTab(shellCommand, tabName, origin)
+    val (id, title) = addTab(shellCommand, tabName, origin, workingDirectory)
     startWhenIjentEnds(id, title, lifetime)
     requestSave()
     return id
@@ -229,18 +235,25 @@ internal class TerminalSessions(
     shellCommand: List<String>? = null,
     tabName: String? = null,
     origin: TerminalTabOrigin? = null,
+    workingDirectory: String? = null,
   ): Pair<String, String> {
-    val id = ijentSessionId(run, ijentCounter.incrementAndGet())
     val directory =
-      origin
-        ?.takeIf { it.place != TerminalTabPlace.BESIDE }
-        ?.let { persistedTabs()[it.tabId]?.workingDirectory }
+      if (workingDirectory != null)
+        rdEelPath(
+          checkNotNull(rdMachineId()) { "The backend hasn't named its machine yet" },
+          workingDirectory,
+        )
+      else
+        origin
+          ?.takeIf { it.place != TerminalTabPlace.BESIDE }
+          ?.let { persistedTabs()[it.tabId]?.workingDirectory }
+    val id = ijentSessionId(run, ijentCounter.incrementAndGet())
     val title =
       synchronized(tabs) {
         (tabName ?: nextRemoteTitle()).also {
           pending[id] = it
-          // A new tab's requested options: a folder only for a split, no env, and only a chosen
-          // command.
+          // A new tab's requested options: a folder only for a split or Open in Terminal, no env,
+          // and only a chosen command.
           requested[id] =
             TerminalSessionPersistedTab(
               it,
