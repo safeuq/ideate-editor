@@ -131,6 +131,8 @@ internal class EditorFrame(
 
   /** Whether the editor island has the keyboard, for the keyboard bar's Undo and Redo. */
   var inEditor by mutableStateOf(false)
+  /** Null on Android. */
+  var windowFocus: WindowFocus? = null
 
   /** The editor had the focus before it went to no view, e.g. when a file is opened anew. */
   var editorHadLast by mutableStateOf(false)
@@ -191,7 +193,13 @@ internal fun frameKeys(
   // D1 (docs/deviations.md). Once for all windows.
   if (frame.dock == null) ReportAppFocus(session::setFrameFocused)
   val isFocused = LocalWindowInfo.current.isWindowFocused
-  LaunchedEffect(isFocused) { if (isFocused) shared.activate(frame.dock) }
+  val windowFocus = LocalWindowFocus.current
+  frame.windowFocus = windowFocus
+  LaunchedEffect(isFocused) {
+    if (!isFocused) return@LaunchedEffect
+    shared.activate(frame.dock)
+    if (windowFocus != null) session.focusEmbedded(windowFocus.embeddedEditor)
+  }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -392,6 +400,8 @@ onPreInterceptKeyBeforeSoftKeyboard { event ->
           frame.fingerPress = event.changes.any { it.type == PointerType.Touch }
           LastPress.isFinger = frame.fingerPress
           shared.activate(frame.dock)
+          // Before the click: a dialog's field in another window may have the keys.
+          frame.windowFocus?.let { session.focusEmbedded(it.embeddedEditor) }
         }
       }
     }

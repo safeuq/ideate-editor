@@ -62,41 +62,6 @@ class EvaluateFieldTest {
     )
 
   /**
-   * Evaluate Expression… opens the field with the focus in it; a pause alone doesn't.
-   *
-   * Bug: https://github.com/safeuq/ideate-editor/issues/747
-   */
-  @Test
-  fun evaluateExpressionPutsTheFocusIntoTheField() {
-    var state by mutableStateOf(at("first"))
-    val focused = mutableListOf<String?>()
-    val actions =
-      EditorActions(
-        type = {},
-        key = {},
-        moveCaret = { _, _ -> },
-        undo = {},
-        redo = {},
-        focusEmbedded = { focused += it },
-      )
-    showUi(
-      600,
-      300,
-      {
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          EvaluateField(state, actions, { emptyList() }, { _, _ -> }) {}
-        }
-      },
-    ) {
-      waitForIdle()
-      assertEquals(emptyList(), focused.filterNotNull())
-      state = at("second").copy(evaluateFocus = "second")
-      waitForIdle()
-      assertEquals("second", focused.last())
-    }
-  }
-
-  /**
    * After a step the field has a new document. The caret stayed in the field, but the session
    * wasn't told of the new document, and what was typed went into the program's source.
    *

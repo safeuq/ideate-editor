@@ -632,6 +632,8 @@ data class SessionState(
   /** The user's group that new breakpoints go to. */
   val defaultBreakpointGroup: String? = null,
   val breakpointsDialog: BreakpointsDialogState = BreakpointsDialogState(),
+  /** The Evaluate dialog; null while it is closed. */
+  val evaluateDialog: EvaluateDialogState? = null,
   /** The breakpoints (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
   val logpointBoxes: Set<String> = emptySet(),
   /**
@@ -658,8 +660,6 @@ data class SessionState(
   val embeddedEditors: Map<String, EditorFile> = emptyMap(),
   /** The Debug window's Evaluate field, by its key in [embeddedEditors]; null until it is there. */
   val evaluateEditor: String? = null,
-  /** The [evaluateEditor] that takes the focus when it shows: Evaluate Expression… opened it. */
-  val evaluateFocus: String? = null,
   /** The same for the editor in a watch's row ([DebugVariables.editing]). */
   val watchEditor: String? = null,
   /** The field for an inline watch in its line; its editor is [watchEditor]. */

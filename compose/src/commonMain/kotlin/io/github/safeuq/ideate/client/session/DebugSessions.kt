@@ -4,6 +4,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.DebugApis
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -1147,6 +1148,48 @@ internal class DebugSessions(
   /** Evaluates [expression] (`XExpressionDto`) in the current frame (`addExpressionResultNode`). */
   fun evaluate(id: String, expression: JsonObject) {
     if (state.value.selected == id) evaluations.tryEmit(expression)
+  }
+
+  /** The Evaluate dialog's result; null without one. */
+  private val dialogResult = MutableStateFlow<ValueTree?>(null)
+
+  /**
+   * Evaluates [expression] in the current frame, for the Evaluate dialog
+   * (`XDebuggerEvaluationDialog.startEvaluation`). What the next one, or [dropDialogResult], takes
+   * the place of is still waited for, as it may change the variables, but its answer shows nowhere.
+   */
+  fun evaluateInDialog(id: String, expression: JsonObject): ValueTree {
+    val pause = pauseOf(id)
+    val frame = pause?.frame
+    val tree =
+      ValueTree(
+        DebugVariables(frame ?: JsonNull).evaluatingInDialog(),
+        loadOpened = ::loadOpened,
+      )
+    dialogResult.value = tree
+    if (frame == null) {
+      tree.change { it.evaluationFailed(null, IdeateBundle.message("debug.evaluate.no.frame")) }
+      return tree
+    }
+    val position = pause.position?.let(::sourcePositionJson) ?: JsonNull
+    launch {
+      val answered = CompletableDeferred<Unit>()
+      val evaluation = launch {
+        val onEvaluated: () -> Unit = { answered.complete(Unit) }
+        evaluateInto(frame, null, expression, position, "DIALOG", onEvaluated, tree::change)
+      }
+      evaluation.invokeOnCompletion { answered.complete(Unit) }
+      answered.await()
+      // `evaluationDone`: also after an error, which can come after a change.
+      rebuilds.emit(Unit)
+      dialogResult.first { it !== tree }
+      evaluation.cancel()
+    }
+    return tree
+  }
+
+  fun dropDialogResult() {
+    dialogResult.value = null
   }
 
   /**

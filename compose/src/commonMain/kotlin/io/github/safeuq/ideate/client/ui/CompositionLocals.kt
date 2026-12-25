@@ -133,3 +133,15 @@ val LocalMainMenuBar =
   > {
     null
   }
+
+/**
+ * Which embedded editor has the focus inside one window ([reportsFocus]). Each window keeps its own
+ * focus while another one is in front, so the window that is used again tells the session: typing
+ * and clicks in the main window went to the field of a dialog beside it.
+ */
+class WindowFocus {
+  var embeddedEditor: String? = null
+}
+
+/** Null on Android, which has one window. */
+val LocalWindowFocus = staticCompositionLocalOf<WindowFocus?> { null }

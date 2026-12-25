@@ -145,6 +145,8 @@ data class DebugValue(
     INLINE_WATCHES,
     /** What the Evaluate field's expression gave. */
     RESULT,
+    /** The Evaluate dialog's only row (`EvaluatingExpressionRootNode`). */
+    DIALOG_RESULT,
     WATCH,
     MESSAGE,
     TOP,
@@ -326,6 +328,21 @@ data class DebugVariables(
     return before.copy(rows = before.rows + (row.id to row), nextId = row.id + 1).selecting(row.id)
   }
 
+  /** `EvaluatingExpressionRootNode`: the only row while the dialog's expression is evaluated. */
+  fun evaluatingInDialog(): DebugVariables {
+    val row =
+      DebugValue(
+        ROOT,
+        null,
+        DebugValue.Place.DIALOG_RESULT,
+        IdeateBundle.message("debug.result"),
+        listOf(ValueText(IdeateBundle.message("debug.evaluating"), ValueStyle.LOADING)),
+        waiting = true,
+      )
+    return copy(rows = mapOf(ROOT to row), nextId = ROOT + 1, expanded = setOf(ROOT))
+      .selecting(ROOT)
+  }
+
   private val inlineWatches: DebugValue?
     get() = rows.values.firstOrNull { it.place == DebugValue.Place.INLINE_WATCHES }
 
@@ -499,11 +516,12 @@ data class DebugVariables(
   /** The expression can't be evaluated: the backend's words for why. */
   fun evaluationFailed(watch: DebugWatch?, error: String) =
     changing(watch) {
+      // The dialog shows a message node, which has no name.
+      val name =
+        if (it.place == DebugValue.Place.DIALOG_RESULT) emptyList()
+        else nameText(it.name, false) + ValueText(" = ", ValueStyle.PLAIN)
       it.copy(
-        text =
-          nameText(it.name, false) +
-            ValueText(" = ", ValueStyle.PLAIN) +
-            ValueText(error, ValueStyle.ERROR),
+        text = name + ValueText(error, ValueStyle.ERROR),
         iconPath = "expui/status/error.svg",
         waiting = false,
         raw = error,
@@ -517,7 +535,7 @@ data class DebugVariables(
   ): DebugVariables {
     val row =
       rows.values.firstOrNull {
-        if (watch == null) it.place == DebugValue.Place.RESULT else it.watch === watch
+        if (watch == null) it.place in RESULTS else it.watch === watch
       } ?: return this
     return copy(rows = rows + (row.id to change(row)))
   }
@@ -824,6 +842,8 @@ data class DebugVariables(
 
     /** The only top row of [ofValue]. */
     const val ROOT = 0
+
+    private val RESULTS = setOf(DebugValue.Place.RESULT, DebugValue.Place.DIALOG_RESULT)
   }
 }
 

@@ -271,6 +271,16 @@ internal fun InlineWatchFieldEditor(
   )
 }
 
+internal val ADD_WATCH_KEY = if (IS_MAC) "⇧⌘⏎" else "Ctrl+Shift+Enter"
+
+/** `XDebuggerEvaluationDialog.getAddWatchKeystroke`. */
+internal fun Modifier.addWatchKey(onAddWatch: () -> Unit) = onPreviewKeyEvent {
+  val main = if (IS_MAC) it.isMetaPressed else it.isCtrlPressed
+  val adds = it.key == Key.Enter && it.isShiftPressed && main
+  if (adds && it.type == KeyEventType.KeyDown) onAddWatch()
+  adds
+}
+
 @Composable
 internal fun EvaluateField(
   state: SessionState,
@@ -291,7 +301,7 @@ internal fun EvaluateField(
         IdeateBundle.message(
           "debug.evaluate.hint",
           if (IS_MAC) "⏎" else "Enter",
-          if (IS_MAC) "⇧⌘⏎" else "Ctrl+Shift+Enter",
+          ADD_WATCH_KEY,
         ),
         fieldName = "evaluate",
       ) ?: return@BoxWithConstraints
@@ -300,18 +310,12 @@ internal fun EvaluateField(
     var focused by remember { mutableStateOf(false) }
     // A step brings a new document: the keys stay with the field.
     val focusedBefore = remember(key) { focused }
-    LaunchedEffect(key) {
-      if (focusedBefore || state.evaluateFocus == key) focus.requestFocus()
-    }
+    LaunchedEffect(key) { if (focusedBefore) focus.requestFocus() }
     var recent by remember { mutableStateOf<PopupList?>(null) }
-    // XDebuggerEvaluationDialog.getAddWatchKeystroke.
-    val addsWatch = Modifier.onPreviewKeyEvent {
-      val main = if (IS_MAC) it.isMetaPressed else it.isCtrlPressed
-      val adds = it.key == Key.Enter && it.isShiftPressed && main
-      if (adds && it.type == KeyEventType.KeyDown) onAddWatch()
-      adds
-    }
-    Row(Modifier.fillMaxSize().then(addsWatch), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+      Modifier.fillMaxSize().addWatchKey(onAddWatch),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
       Box(Modifier.weight(1f).padding(start = (11 - EMBEDDED_EDITOR_INSET).dp)) {
         // Made anew for each document: only an editor that gets the focus tells the session so.
         key(key) {

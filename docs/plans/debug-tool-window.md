@@ -956,3 +956,33 @@ once for a file that is on its way. The traces are in [editor-splits.md](editor-
   setting. Not checked: ⌥ pressed during the drag, Linux and Windows.
 - The buttons of `#756` were also looked at in the light theme (00:27 IST): Run to Cursor on the editor's background and
   the white Resume on the program's line can both be read, and so can the drop caret.
+
+## Addendum 2026-12-25 08:49 IST: the Evaluate dialog, expression mode (`#755`)
+
+Evaluate Expression… opens the dialog now, so D77 is withdrawn. D83 in [deviations.md](../deviations.md) says what differs.
+Still to come: the code fragment mode, then the menu of the values.
+
+Measured in JetBrains Client 263.7307 (dark theme, macOS, 25 Dec, about 08:16 IST), in dp:
+
+| Part | Size |
+|---|---|
+| Window | 500 x 350 with the title (29); at least 474 x 182; in the middle of the main window; title "Evaluate" |
+| Insets | 8 top and bottom, 12 left and right |
+| "Expression:", "Result:" | 17 high; the field 5 below the first |
+| Field | 34 high with 3 of insets, drawn 28; the expand icon, a divider, the arrow |
+| "Use ⇧⌘⏎ to add to Watches" | 11 pt, secondary colour, right; 22 high with 2 above and 6 below |
+| Result | the rest; rows 24 high, 4 above and below; "Nothing to show" while empty |
+| Code fragment mode | "Code fragment:" 17; the editor 92 high with a border of 1; "Use ⌥↓ and ⌥↑ to navigate through the history" 14 high; the divider 7, half and half |
+
+- **What IntelliJ does:** the dialog opens with the selected text or the expression at the caret, all of it selected, and
+  evaluates nothing. Enter, the button and nothing else evaluate; the focus stays in the field. The answer is the row
+  `result = …`, selected and open; an error is a red row without `result`. ⇧⌘⏎ adds a watch and evaluates nothing.
+  After a step or Resume the text and the old result stay. A slow expression shows "Evaluating…"; its answer goes
+  nowhere once another one was sent. The dialog closes with its debug session.
+- **In Ideate:** `session/EvaluateDialog.kt` holds what the dialog does, `DebugSessions.evaluateInDialog` asks the backend
+  (origin `DIALOG`) and then loads the variables again, as an expression can change them.
+- **Which editor has the keys:** each window keeps its own focus. With the dialog's field focused, a click in the main
+  editor moved the caret of the field. `WindowFocus` remembers each window's embedded editor, and the window that is
+  clicked or activated tells the session. The fields of the Breakpoints window had the same fault.
+- **Left out:** the Help button (Ideate's dialogs have none), Alt+R for the tree, and the selected variable of the Debug
+  window as the expression.

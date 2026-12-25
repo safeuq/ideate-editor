@@ -1051,6 +1051,85 @@ class DebugSessionsTest {
     assertTrue(log.none { "third" in it || "second" in it }, "an expression is in the log: $log")
   }
 
+  private fun ValueTree.rows() =
+    variables.value.rows.values.map { row -> row.text.joinToString("") { it.text } }
+
+  /**
+   * The Evaluate dialog has a result of its own, evaluated once. It stays when the program goes on,
+   * and the variables are asked for again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun theDialogsResultStaysWhenTheProgramGoesOn() {
+    pausedWithTotal()
+    fun asked() = calls.count { it.startsWith("value.computeChildren") && "XStackFrameId" in it }
+    val before = asked()
+    val tree = debug.evaluateInDialog(tab().id, expressionJson("secret()"))
+    val loading = scope.launch { tree.load() }
+    assertEquals(listOf("Evaluating…"), tree.rows())
+    assertEquals(
+      """evaluator.evaluateXExpression {"uid":20} ${expressionJson("secret()")} """ +
+        """${Json.parseToJsonElement(position(4))} "DIALOG"""",
+      calls.last(),
+    )
+    answers.single().complete(evaluated(41))
+    presentResult(part("NumericValue", "3"), hasChildren = true)
+    addValues(41, 42 to "field")
+    present(41, 42, part("NumericValue", "1"))
+    assertEquals(listOf("result = 3", "field = 1"), tree.rows())
+    assertEquals(before + 1, asked())
+
+    event(9, "SessionResumed", state())
+    assertEquals(listOf("result = 3", "field = 1"), tree.rows())
+    pauseAt(9, 19)
+    assertEquals(listOf("result = 3", "field = 1"), tree.rows())
+    assertEquals(1, answers.size, "evaluated a second time")
+    assertTrue(log.none { "secret" in it }, "an expression is in the log: $log")
+    loading.cancel()
+  }
+
+  /**
+   * An answer to an expression that another one took the place of shows nowhere, but its changes to
+   * the variables do. An error is a row of its own, also when the program goes on meanwhile or runs
+   * already.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/755
+   */
+  @Test
+  fun aLateAnswerDoesNotShowInTheDialog() {
+    pausedWithTotal()
+    fun asked() = calls.count { it.startsWith("value.computeChildren") && "XStackFrameId" in it }
+    fun fail(call: Int, error: String) =
+      answers[call].complete(
+        message(
+          """{"type":"$RPC.XEvaluationResult.EvaluationError","errorMessage":"$error"}""",
+        ),
+      )
+    val slow = debug.evaluateInDialog(tab().id, expressionJson("slow()"))
+    val next = debug.evaluateInDialog(tab().id, expressionJson("missing"))
+    fail(1, "Cannot find local variable 'missing'")
+    assertEquals(listOf("Cannot find local variable 'missing'"), next.rows())
+    val before = asked()
+    answers[0].complete(evaluated(41))
+    presentResult(part("NumericValue", "3"))
+    assertEquals(listOf("Evaluating…"), slow.rows())
+    assertEquals(listOf("Cannot find local variable 'missing'"), next.rows())
+    assertEquals(before + 1, asked())
+
+    val cut = debug.evaluateInDialog(tab().id, expressionJson("slow()"))
+    event(9, "SessionResumed", state())
+    fail(2, "Resumed")
+    assertEquals(listOf("Resumed"), cut.rows())
+
+    val running = debug.evaluateInDialog(tab().id, expressionJson("total"))
+    assertEquals(
+      listOf("Cannot evaluate, current stack frame doesn't support evaluation"),
+      running.rows(),
+    )
+    assertEquals(3, answers.size)
+  }
+
   /**
    * Nothing is evaluated while the view is hidden. A result stays for when it shows again, unless
    * its value had not come.

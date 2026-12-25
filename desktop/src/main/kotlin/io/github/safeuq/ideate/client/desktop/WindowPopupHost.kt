@@ -43,6 +43,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.ui.DropDownPosition
 import io.github.safeuq.ideate.client.ui.LocalDialog
+import io.github.safeuq.ideate.client.ui.LocalWindowFocus
+import io.github.safeuq.ideate.client.ui.WindowFocus
 import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
@@ -106,6 +108,8 @@ class WindowPopupHost(
    */
   private var ownerLocals: CompositionLocalContext? = null
 
+  private val windowFocus = WindowFocus()
+
   /** [LocalDialog] of [owner]'s content. */
   private val dialogInOwner:
     @Composable
@@ -149,7 +153,11 @@ class WindowPopupHost(
         },
       propagateMinConstraints = true,
     ) {
-      CompositionLocalProvider(LocalDialog provides dialogInOwner, content = content)
+      CompositionLocalProvider(
+        LocalDialog provides dialogInOwner,
+        LocalWindowFocus provides windowFocus,
+        content = content,
+      )
     }
   }
 

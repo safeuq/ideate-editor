@@ -2133,8 +2133,8 @@ fun EditorApp(
         controller.lastShown
           ?.takeIf { it.first === session }
           ?.second
-          // A window of its own would stay above the reconnect message.
-          ?.copy(breakpointsDialog = BreakpointsDialogState()) ?: shown
+          // Windows of their own would stay above the reconnect message.
+          ?.copy(breakpointsDialog = BreakpointsDialogState(), evaluateDialog = null) ?: shown
       else shown
     if (current.connectionLost == null && (source == null || incoming))
       controller.lastShown = session to shown

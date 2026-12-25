@@ -109,6 +109,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -6398,11 +6399,32 @@ internal fun Modifier.reportsFocus(
 ): Modifier {
   var hadFocus by remember(key) { mutableStateOf(false) }
   val fields = LocalWindowFields.current
-  return onFocusChanged { focus ->
-    fields?.focusChanged(fieldName, focus.hasFocus)
-    if (focus.hasFocus) focusEmbedded(key) else if (hadFocus) focusEmbedded(null)
-    hadFocus = focus.hasFocus
+  val windowFocus = LocalWindowFocus.current
+  fun left() {
+    if (windowFocus?.embeddedEditor == key) windowFocus.embeddedEditor = null
   }
+  if (windowFocus != null) {
+    DisposableEffect(windowFocus, key) { onDispose { left() } }
+    // Back from another window, whose editor took the keys meanwhile.
+    val isWindowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(isWindowFocused) { if (isWindowFocused && hadFocus) focusEmbedded(key) }
+  }
+  return onFocusChanged { focus ->
+      fields?.focusChanged(fieldName, focus.hasFocus)
+      if (focus.hasFocus) windowFocus?.embeddedEditor = key else left()
+      if (focus.hasFocus) focusEmbedded(key) else if (hadFocus) focusEmbedded(null)
+      hadFocus = focus.hasFocus
+    }
+    .pointerInput(key, windowFocus) {
+      if (windowFocus == null) return@pointerInput
+      awaitPointerEventScope {
+        // A click may come before the window has the focus.
+        while (true) {
+          val event = awaitPointerEvent(PointerEventPass.Initial)
+          if (event.type == PointerEventType.Press && hadFocus) focusEmbedded(key)
+        }
+      }
+    }
 }
 
 /**

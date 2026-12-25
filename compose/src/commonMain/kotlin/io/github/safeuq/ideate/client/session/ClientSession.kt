@@ -1092,6 +1092,14 @@ class ClientSession(
       }
       launch { followExecutionPoint(sessions) }
       launch {
+        sessions.state
+          .map { it.tabs }
+          .distinctUntilChangedBy { tabs ->
+            tabs.map { Triple(it.id, it.stopped, it.pause?.position) }
+          }
+          .collect { tabs -> onRd { evaluateDialog.follow(tabs) } }
+      }
+      launch {
         // After a reconnect the field shows before its session is known again.
         sessions.state.first { debug -> debug.tabs.any { it.pause != null } }
         onRd { if (mutableState.value.evaluateEditor == null) openEvaluateEditor() }
@@ -1301,16 +1309,73 @@ class ClientSession(
     return JsonObject(latest + ("expression" to JsonPrimitive(text)))
   }
 
+  /** The Evaluate dialog; rd thread only. */
+  private val evaluateDialog =
+    EvaluateDialog(
+      object : EvaluateDialog.Parts {
+        override var shown: EvaluateDialogState?
+          get() = mutableState.value.evaluateDialog
+          set(value) = mutableState.update { it.copy(evaluateDialog = value) }
+
+        override fun expression(editor: String) = fieldExpression(editor)
+
+        override fun openEditor(
+          id: String,
+          position: DebugPosition?,
+          expression: JsonObject,
+          onShown: (editor: String) -> Unit,
+        ) = openDebugField("the Evaluate dialog", id, position, expression, onShown)
+
+        override fun closeEditor(editor: String) = closeExpressionEditor(editor)
+
+        // Queued: the editor gets its edit session right after it shows.
+        override fun selectAll(editor: String) = onRd { selectAllOnceShown(editor) }
+
+        override fun clearSelection(editor: String) {
+          embeddedSession(editor)?.let { it.moveCaret(it.caret, it.caret) }
+        }
+
+        override fun addToHistory(expression: JsonObject) =
+          saveRecentExpression(
+            EVALUATE_HISTORY,
+            expression.getValue("expression").jsonPrimitive.content,
+            expression,
+          )
+
+        override fun evaluate(id: String, expression: JsonObject) =
+          checkNotNull(debugSessions) { "No debugger to evaluate in" }
+            .evaluateInDialog(id, expression)
+
+        override fun dropResult() {
+          debugSessions?.dropDialogResult()
+        }
+
+        override fun addToWatches(id: String, expression: JsonObject) {
+          val text = expression.getValue("expression").jsonPrimitive.content
+          debugSessions?.addWatch(id, recentExpression(text, expression))
+        }
+      },
+    )
+
   /**
-   * Evaluate Expression… (docs/deviations.md D77): the Debug window's Evaluate field with the
-   * selected text, else the expression at the caret, all of it selected. Nothing runs before Enter.
+   * Evaluate Expression… (`XDebuggerEvaluateActionHandler`): the dialog with the selected text,
+   * else the expression at the caret.
    */
   private fun evaluateFromEditor(id: String) = onRd {
     val current = mutableState.value
     val file = current.editors.firstOrNull { it.path == current.selectedEditor }
-    if (focusedEmbedded != null || file == null) showInEvaluateField(id, null)
-    else expressionIn(file, id) { showInEvaluateField(id, it) }
+    fun open(text: String?) {
+      val tab = mutableState.value.debug.tabs.firstOrNull { it.id == id }
+      evaluateDialog.open(id, tab?.pause?.position, text)
+    }
+    if (focusedEmbedded != null || file == null) open(null) else expressionIn(file, id, ::open)
   }
+
+  fun evaluateInDialog() = onRd { evaluateDialog.evaluate() }
+
+  fun addDialogToWatches() = onRd { evaluateDialog.addToWatches() }
+
+  fun closeEvaluateDialog() = onRd { evaluateDialog.close() }
 
   private val mutableQuickEvaluations =
     MutableSharedFlow<Pair<String, Int>>(extraBufferCapacity = 1)
@@ -1361,27 +1426,6 @@ class ClientSession(
     }
   }
 
-  /** A null [text] leaves what the field has. The text it had is among the recent expressions. */
-  private fun showInEvaluateField(id: String, text: String?) {
-    keepEvaluatedText()
-    if (text != null) {
-      evaluatedTexts[id]?.let { before ->
-        val textBefore = before.getValue("expression").jsonPrimitive.content
-        if (textBefore.isNotBlank() && textBefore != text)
-          saveRecentExpression(EVALUATE_HISTORY, textBefore, before)
-      }
-      evaluatedTexts[id] = expressionJson(text)
-    }
-    evaluateFocusWanted = true
-    debugSessions?.show(id, DebugView.THREADS)
-    showToolWindow(DEBUG_WINDOW)
-    // A field that isn't shown yet opens with the window.
-    if (evaluatedAt?.first == id) openEvaluateEditor()
-  }
-
-  /** The next Evaluate field takes the focus; rd thread only. */
-  private var evaluateFocusWanted = false
-
   private fun openEvaluateEditor() {
     val at = evaluatedAt ?: return
     val (id, position) = at
@@ -1389,13 +1433,7 @@ class ClientSession(
       if (evaluatedAt !== at) closeExpressionEditor(shown)
       else {
         mutableState.value.evaluateEditor?.let(::closeExpressionEditor)
-        val focus = evaluateFocusWanted
-        evaluateFocusWanted = false
-        mutableState.update {
-          it.copy(evaluateEditor = shown, evaluateFocus = shown.takeIf { focus })
-        }
-        // Queued: the editor gets its edit session right after this.
-        if (focus) onRd { selectAllOnceShown(shown) }
+        mutableState.update { it.copy(evaluateEditor = shown) }
       }
     }
   }
@@ -7363,6 +7401,8 @@ class ClientSession(
     solutionLifetime.onTermination {
       // Not when another project has taken over already (the welcome project's hand-over).
       if (solution === newSolution) {
+        // While the project is known: its text goes to the recent expressions.
+        evaluateDialog.close()
         projectId = null
         solution = null
         remoteSettings = null
