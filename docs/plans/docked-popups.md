@@ -17,7 +17,7 @@ Status (2026-12-25): planned, not started.
   completion, the search results, usages and quick fixes. A list inside a dialog is not a docked list and
   keeps its order.
 - Docked Search Everywhere also turns its parts round, from top to bottom: results, search field, tabs,
-  status bar.
+  status bar. It is only as high as its results, with no empty room above them.
 - What was rejected is kept at the end of this file.
 
 ## Step 1: the shared part (one push, nothing changes for the user yet)
@@ -41,10 +41,12 @@ Status (2026-12-25): planned, not started.
 
 ## Step 3: one kind at a time, in this order
 
-1. Completion (`LookupPopup`) and Search Everywhere (`SearchEverywherePopup`, one height while typing).
-   Docked lists use `reverseLayout`, so a short list sits at the lower end and any empty room is above it.
+1. Completion (`LookupPopup`) and Search Everywhere (`SearchEverywherePopup`).
+   Docked lists use `reverseLayout`, and are only as high as their rows, up to the limit in step 1.
    The first entry stays selected at the start. Up and Down follow what is seen: Up goes to the next, less
    close match. `SearchEverywherePopup` also places its parts in the other order.
+   Docked, it needs no fixed height: its search field is at the lower end and doesn't move when the number
+   of results changes. Undocked it keeps its height as today.
 2. Quick Documentation, usages, problem and quick fix popups, each with its line highlighted
 3. Dialogs: Ideate's own (`DialogWindow`), then the backend's (`LuxDialogView`). Settings already
    fills a phone's window and doesn't change. The backend's lists and menus (`BackendPopupView`) don't dock
@@ -61,7 +63,8 @@ Status (2026-12-25): planned, not started.
 - Place with and without the keyboard, long lists, and a caret on the lowest visible line.
 - Every docked list: the closest match lowest and selected, Up and Down, a short list, a long list that
   opens at its lower end, and the usual order again when undocked.
-- Docked Search Everywhere: the order of its parts, few results, no results.
+- Docked Search Everywhere: the order of its parts; few results and no results leave no gap, and the search
+  field stays at its place.
 - The highlighted line: there while the popup is docked and open, gone when it closes, not there undocked;
   on the word's line when the popup belongs to a word away from the caret.
 - Turning the phone while a popup is open: it goes back to its usual place, and docks again upright.
