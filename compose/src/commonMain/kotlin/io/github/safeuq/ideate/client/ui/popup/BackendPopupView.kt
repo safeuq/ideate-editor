@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
@@ -101,11 +102,13 @@ import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupLux
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.PopupTextField
+import io.github.safeuq.ideate.client.ui.LastPress
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.ProjectAvatar
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
+import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.SubmenuPosition
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
@@ -119,6 +122,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.textAdvance
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -247,6 +251,10 @@ private fun BackendPopupView(
       if (popup.submenu == null) runCatching { popupFocus.requestFocus() }
     }
   val list = popup.items.filterIsInstance<PopupList>().singleOrNull { it.listPopup }
+  // The search field has the keyboard, as in IntelliJ. After a touch the popup has it, so that the
+  // soft keyboard stays closed until the field is tapped.
+  val fieldTakesKeys = remember { list?.searchHint != null && !LastPress.isFinger }
+  var isTypingInField by remember { mutableStateOf(false) }
   Column(
     Modifier.fillMaxWidth()
       .popupContainer(Look.radius)
@@ -269,7 +277,10 @@ private fun BackendPopupView(
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         // A list popup's keys stay in the client, as in IntelliJ's ListPopupImpl: its selection
         // and its speed search are not sent to the backend.
-        if (list != null && listKey(list, event) { row -> session.popupSelect(list, row) })
+        if (
+          list != null &&
+            listKey(list, event, isTypingInField) { row -> session.popupSelect(list, row) }
+        )
           return@onPreviewKeyEvent true
         when (event.key) {
           Key.Enter,
@@ -293,7 +304,8 @@ private fun BackendPopupView(
         }
       }
       .then(
-        if (popup.items.any { it is PopupTextField }) Modifier else Modifier.takesKeys(popupFocus),
+        if (fieldTakesKeys || popup.items.any { it is PopupTextField }) Modifier
+        else Modifier.takesKeys(popupFocus),
       )
       // A list popup's rows reach IntelliJ's selection edge (`Popup.Selection.leftRightInset`, 8
       // from the popup's side) and its body has 8 above and below (`Popup.Body.topInsetNoHeader`,
@@ -301,6 +313,8 @@ private fun BackendPopupView(
       // frame, as in JetBrains Client (`PopupBorder`'s insets are 0): its margin is in its picture.
       .then(
         if (popup.onlyPanel != null) Modifier.clip(RoundedCornerShape(Look.radius))
+        else if (list?.searchHint != null)
+          Modifier.padding(horizontal = Look.listInset).padding(bottom = Look.listInset)
         else Modifier.padding(if (list != null) Look.listInset else Look.inset),
       ),
     verticalArrangement = Arrangement.spacedBy(Look.gap),
@@ -334,6 +348,9 @@ private fun BackendPopupView(
                   }
               },
             onCloseSubmenu = { session.popupCloseSubmenu(popup) },
+            searchField =
+              (if (fieldTakesKeys) Modifier.focusRequester(popupFocus) else Modifier)
+                .onFocusChanged { isTypingInField = it.isFocused },
           ) { row ->
             session.popupSelect(item, row)
           }
@@ -424,7 +441,7 @@ fun ClientListPopupView(
       .then(if (plainInset == null) Modifier else Modifier.clip(RoundedCornerShape(Look.radius)))
       .onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-        if (listKey(list, event, onChoose)) return@onPreviewKeyEvent true
+        if (listKey(list, event, onChoose = onChoose)) return@onPreviewKeyEvent true
         if (event.key == Key.Escape || event.key == Key.Back) {
           onCancel()
           true
@@ -478,6 +495,35 @@ private fun Modifier.takesKeys(focus: FocusRequester) = focusRequester(focus).fo
 fun TextMeasurer.listPopupMinimumWidth(style: TextStyle, density: Density): Int =
   ceil(textAdvance(IdeateBundle.message("popup.list.empty.text"), style, density) + 6).toInt()
 
+/**
+ * The search field over a list popup's rows (`AbstractPopup.customizeSearchFieldLook`), with the
+ * line under it; [modifier] is the text field's.
+ */
+@Composable
+private fun SearchField(
+  list: PopupList,
+  hint: String,
+  modifier: Modifier,
+  onChoose: (PopupRow) -> Unit,
+) {
+  Column(Modifier.fillMaxWidth().padding(horizontal = Look.searchSide)) {
+    SearchTextField(
+      list.filter,
+      list::type,
+      modifier
+        .fillMaxWidth()
+        .padding(horizontal = Look.searchTextSide)
+        .height(Look.searchHeight.withLargerText()),
+      placeholder = hint,
+      undecorated = true,
+      iconGap = Look.searchIconGap,
+      onSubmit = { list.rows.getOrNull(list.selected)?.let(onChoose) },
+    )
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.color("Popup.separatorColor")))
+    Spacer(Modifier.height(Look.searchBottom))
+  }
+}
+
 /** IntelliJ's New ▸ File popup (`NewItemSimplePopupPanel`), in dp. */
 private object Look {
   val width = 300.dp
@@ -507,6 +553,14 @@ private object Look {
   val ownNumberAfterIcon = 6.dp
   val ownNumberEnd = 8.dp
   val selectionRadius = 4.dp
+
+  // The search field in JetBrains Client (Project's +): the line from 12 to 12 before the popup's
+  // edge at y 33, the rows from 46.
+  val searchHeight = 33.dp
+  val searchSide = 4.dp
+  val searchTextSide = 8.dp
+  val searchIconGap = 8.dp
+  val searchBottom = 12.dp
 }
 
 /**
@@ -519,16 +573,24 @@ private object Look {
  * character adds to the filter (Backspace takes one off, Escape clears it before a second Escape
  * closes the popup, as `WizardPopup` resets its speed search).
  */
-// ponytail: hardware keys only; an on-screen keyboard needs a text field, add one when the
-// project popup is used on a phone without a keyboard.
-internal fun listKey(list: PopupList, event: KeyEvent, onChoose: (PopupRow) -> Unit): Boolean {
+// shortcut: a list without a search field takes hardware keys only, give it one when the project
+// popup is used on a phone without a keyboard.
+internal fun listKey(
+  list: PopupList,
+  event: KeyEvent,
+  /** The list's search field has the focus: it takes the characters and Backspace itself. */
+  isTypingInField: Boolean = false,
+  onChoose: (PopupRow) -> Unit,
+): Boolean {
   when (event.key) {
     Key.DirectionUp -> list.move(-1)
     Key.DirectionDown -> list.move(1)
     Key.Enter,
     Key.NumPadEnter -> list.rows.getOrNull(list.selected)?.let(onChoose)
     Key.Escape -> if (list.filter.isEmpty()) return false else list.type("")
-    Key.Backspace -> if (list.filter.isEmpty()) return false else list.type(list.filter.dropLast(1))
+    Key.Backspace ->
+      if (isTypingInField || list.filter.isEmpty()) return false
+      else list.type(list.filter.dropLast(1))
     else -> {
       val typed = event.utf16CodePoint
       val printable = typed >= ' '.code && typed != 127 && typed != 0xFFFF
@@ -536,7 +598,8 @@ internal fun listKey(list: PopupList, event: KeyEvent, onChoose: (PopupRow) -> U
       val numbered = list.numbered(typed.toChar())
       if (numbered != null) {
         if (numbered.enabled) onChoose(numbered)
-      } else if (list.searchEnabled) list.type(list.filter + typed.toChar()) else return false
+      } else if (list.searchEnabled && !isTypingInField) list.type(list.filter + typed.toChar())
+      else return false
     }
   }
   return true
@@ -589,6 +652,8 @@ internal fun PopupListView(
   rowHeight: Dp = Look.rowHeight,
   /** The selected row's place in what this list is in. */
   onSelectedPlaced: ((Rect) -> Unit)? = null,
+  /** On the search field of a list with a [PopupList.searchHint]. */
+  searchField: Modifier = Modifier,
   onChoose: (PopupRow) -> Unit,
 ) {
   val text = LocalClientFonts.current.label()
@@ -604,7 +669,8 @@ internal fun PopupListView(
   // Both callers pad the list by Look.listInset; JBList's width is the popup's.
   Column(Modifier.widthIn(min = minimumWidth.dp - Look.listInset * 2).then(mouse.modifier)) {
     // The typed text, where IntelliJ's AbstractPopup puts its speed search field: above the rows.
-    if (list.filter.isNotEmpty())
+    if (list.searchHint != null) SearchField(list, list.searchHint, searchField, onChoose)
+    else if (list.filter.isNotEmpty())
       Row(
         Modifier.fillMaxWidth().height(Look.rowHeight).padding(horizontal = Look.rowInset),
         verticalAlignment = Alignment.CenterVertically,

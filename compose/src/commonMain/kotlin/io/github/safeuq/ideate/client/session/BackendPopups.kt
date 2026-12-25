@@ -126,6 +126,12 @@ class PopupList(
    * answers `isSpeedSearchEnabled` for IntelliJ's `WizardPopup`. Nothing goes to the backend.
    */
   val searchEnabled: Boolean = false,
+  /**
+   * The grey text of a search field that is there before anything is typed, e.g. "Search file type"
+   * in Project's + (`AbstractPopup.setSpeedSearchAlwaysShown`, `setSpeedSearchEmptyText`); null:
+   * the typed text shows only while there is some.
+   */
+  val searchHint: String? = null,
 ) : PopupItem {
   /** A list popup opens with its first row selected (`ListPopupImpl.selectFirstSelectableItem`). */
   var selected by mutableStateOf(if (listPopup) rows.indexOfFirst { it.enabled } else -1)
@@ -706,6 +712,7 @@ internal class BackendPopups(
         wizard,
         listPopup = true,
         searchEnabled = step.isSearchEnabled.value,
+        searchHint = model.settings.run { speedSearchEmptyText.takeIf { speedSearchAlwaysShown } },
       )
     val popup =
       BackendPopup(

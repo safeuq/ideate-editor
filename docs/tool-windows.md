@@ -705,3 +705,31 @@ that takes the focus also keeps it; before, the closing search gave it back to t
 
 On Android a `clickable` can't have the focus after a touch, only a `focusable`. So a popup's list, opened
 by a finger, is `focusable` itself; without that a hardware keyboard's Escape and ↓ did nothing (issue 855).
+
+## Addendum (2026-12-25, 10:46 IST): the search field in the list of + (issue 843)
+
+The backend asks for the field with the popup: `BeAbstractPopupSettings.speedSearchAlwaysShown` = true and
+`speedSearchEmptyText` = "Search file type" (`NewElementAction.ProjectViewPopupHandler.customize`). Ideate
+shows it over every list popup that asks for it. Other lists show the typed text only while there is some.
+
+Measured in JetBrains Client 263.7307.200, dark theme, scale 2, in dp from the popup's top left:
+
+| Part | x | y | Size |
+|---|---|---|---|
+| Popup, + on the folder `alpha` | 0 | 0 | 231 × 577 |
+| The field with its line (`AbstractPopup.customizeSearchFieldLook`) | 0 | 0 | 231 × 38 |
+| The text field in it | 20 | 8 | 197 × 17 |
+| The line | 12 | 33 | 207 × 1 |
+| First row (the list starts at 38 and has 8 above its rows) | 0 | 46 | 231 × 24 |
+| "Press F1 to toggle preview" | 0 | 546 | 231 × 31, left out (D104) |
+
+| Opened with | The keyboard goes to | Typing `file` |
+|---|---|---|
+| mouse or key | the field, as in IntelliJ | into the field |
+| a finger | the list, so the soft keyboard stays closed | a hardware keyboard filters; for the soft one tap the field first |
+
+Down, Up, Enter and Escape work on the list in both cases, and the soft keyboard's action key chooses the
+selected row. Escape empties the field first and closes the list the second time.
+
+Not measured: what JetBrains Client shows when no row matches. IntelliJ has a text there ("File type not
+found"); it isn't among the popup's settings, and Ideate shows no rows.

@@ -742,3 +742,9 @@ Window | Editor Tabs are covered by tests only.
 
 Left out: the advanced setting `editor.keep.pinned.tabs.on.left` (Ideate has its default, on), "Show pinned
 tabs in a separate row", and Keep Tab Open (`#835`).
+
+## Addendum (2026-12-25, 11:01 IST): pinned tabs after a restart and dragged (issue 851)
+
+Seen in Ideate on the Mac: `alpha.iml` pinned in `Alphabet.java`, `alpha.iml` moved to the front, and after a
+restart of Ideate and the backend it was still first and pinned. Dragged behind `Alphabet.java` it lost its
+pin, on screen and in the workspace file.

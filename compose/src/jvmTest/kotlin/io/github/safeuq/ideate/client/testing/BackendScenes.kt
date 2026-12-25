@@ -1150,12 +1150,21 @@ internal fun IProtocol.showBackendListPopup(
   title: String,
   vararg rows: String,
   position: BePopupPositionContext? = null,
+  /** The text of a search field that is always shown. */
+  searchHint: String? = null,
 ): BeAbstractPopup {
   val step = StepPopupContent(title)
+  step.isSearchEnabled.set(searchHint != null)
   step.items.addAll(
     rows.map { text -> BeListPopupLine(false, listOf(BeLabel(false).also { it.text.set(text) })) },
   )
-  return showPopup(id, projectId, WizardPopupContent(step, emptyList()), position)
+  return showPopup(
+    id,
+    projectId,
+    WizardPopupContent(step, emptyList()),
+    position,
+    searchHint = searchHint,
+  )
 }
 
 private fun IProtocol.showPopup(
@@ -1165,6 +1174,7 @@ private fun IProtocol.showPopup(
   position: BePopupPositionContext?,
   focused: Boolean = true,
   cancelOnClickOutside: Boolean = true,
+  searchHint: String? = null,
 ): BeAbstractPopup {
   val settings =
     BeAbstractPopupSettings(
@@ -1178,8 +1188,8 @@ private fun IProtocol.showPopup(
       cancelOnClickOutside,
       false,
       false,
-      false,
-      "",
+      searchHint != null,
+      searchHint.orEmpty(),
       DialogModality.NON_MODAL,
       DialogLayoutPersistenceMode.NONE,
       false,
