@@ -147,3 +147,10 @@ The sections (Since, Returns, …) have `border-spacing: 0` and stay as they wer
 preview (`TableView` with a grid). A list's rows and a `<p>` in a cell keep the 21 (`TextKind.ROW`). Not measured: loose
 text that goes over several lines. Seen afterwards in Ideate: all within 1 of the client, but a paragraph to an `h1` is 37
 instead of 39.
+
+## Addendum (2026-12-25, 07:22 IST): a page with sections below a problem (issue 840)
+
+The popup with a problem and the documentation below it (`ProblemHoverPanel`) is as wide as its widest part, so Compose
+asks the page for its size without a limit. The sections' table gave its second column what was left of the unlimited
+width, a number Compose can't hold, and threw on the UI thread. Without a limit `TableView` now takes the width of its
+columns on one line. With a limit nothing changes. Tested with `QuickDocumentationPopupTest`, not looked at live.

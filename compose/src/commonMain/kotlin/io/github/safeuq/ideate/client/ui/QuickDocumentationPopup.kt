@@ -869,7 +869,6 @@ internal fun TableView(
     val gap =
       if (grid != null) line + 2 * padding else (if (isPlain) CELL_SPACING else 5.dp).roundToPx()
     val edge = if (grid == null) 0 else gap + line
-    val room = (constraints.maxWidth - gap * (columns - 1) - edge).coerceAtLeast(columns)
     val wanted =
       (0 until columns).map { column ->
         cells.indices
@@ -877,8 +876,14 @@ internal fun TableView(
           .maxOf { cells[it].maxIntrinsicWidth(Constraints.Infinity) }
           .coerceAtLeast(1)
       }
+    // Asked for its widest width it has no limit: every column on one line.
+    val width =
+      if (constraints.hasBoundedWidth) constraints.maxWidth
+      else wanted.sum() + gap * (columns - 1) + edge
+    val room = (width - gap * (columns - 1) - edge).coerceAtLeast(columns)
     val widths =
       when {
+        !constraints.hasBoundedWidth -> wanted
         table.isSections && columns == 2 ->
           wanted[0].coerceAtMost(room / 2).let { listOf(it, room - it) }
         wanted.sum() <= room -> wanted
@@ -893,7 +898,7 @@ internal fun TableView(
     val heights = rows.map { row -> row.maxOf { it.height } + top + bottom }
     if (grid != null)
       lines = heights.runningFold(0, Int::plus) to widths.map { it + gap }.runningFold(0, Int::plus)
-    layout(constraints.maxWidth, heights.sum() + line) {
+    layout(width, heights.sum() + line) {
       var y = 0
       rows.forEachIndexed { index, row ->
         var x = line + padding

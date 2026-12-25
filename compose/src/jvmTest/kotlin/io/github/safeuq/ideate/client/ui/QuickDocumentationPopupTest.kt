@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -232,6 +233,41 @@ class QuickDocumentationPopupTest {
     assertEquals(1, asked)
     val location = onNodeWithText("alpha").getUnclippedBoundsInRoot()
     assertEquals(584f, location.bottom.value, 3f)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/840
+   *
+   * The popup with a problem asks for the widest width of the page below it, so the table of its
+   * sections is measured without a limit.
+   */
+  @Test
+  fun aPageWithSectionsIsShownBelowAProblem() = runComposeUiTest {
+    val sections =
+      "<table class='sections'><tr><td class='section'>Returns:</td><td>the size</td></tr></table>"
+    val page = DocumentationPage("<div class='content'>first</div>$sections", "alpha")
+    shown = shown.opened(page)
+    setContent {
+      CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
+        ProblemHoverPanel(listOf(AnnotatedString("A problem")), null, {}, {}) {
+          HoverDocumentation(
+            shown,
+            isJoint = true,
+            null,
+            { shown = it(shown) },
+            links::add,
+            options,
+            { options = it },
+            {},
+          )
+        }
+      }
+    }
+    waitForIdle()
+    val title = onNodeWithText("Returns:").getUnclippedBoundsInRoot()
+    val text = onNodeWithText("the size").getUnclippedBoundsInRoot()
+    assertEquals(title.top, text.top)
+    assertEquals(5f, (text.left - title.right).value, 1f)
   }
 
   /**
