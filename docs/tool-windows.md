@@ -733,3 +733,16 @@ selected row. Escape empties the field first and closes the list the second time
 
 Not measured: what JetBrains Client shows when no row matches. IntelliJ has a text there ("File type not
 found"); it isn't among the popup's settings, and Ideate shows no rows.
+
+## Addendum, 2026-12-25 11:42 IST: a tool window's title never changes (issue 889)
+
+Profile, then a plain Run: the Run window's header and its button's tooltip still say "Profile with
+'IntelliJ Profiler'". The backend sends a tool window's title once, when it adds the window, and
+afterwards only the icon. So the title is the one of the window's first run.
+
+Tried with `BackendToolWindows.bind` following `title.text`: no new title arrived, header and tooltip
+stayed the same, so it was left out. `available`, `isVisibleOnLargeStripe` and the icon do change, and
+Ideate follows them; `position` and `sideTool` are fixed values in the model.
+
+JetBrains Client gets the same title and very likely shows the old one too. Its screen was not looked
+at.
