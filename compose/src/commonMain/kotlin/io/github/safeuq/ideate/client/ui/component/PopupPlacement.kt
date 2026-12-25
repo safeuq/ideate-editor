@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -56,6 +57,7 @@ import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
 import io.github.safeuq.ideate.client.ui.PHONE_SMALLEST_SIDE
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
+import kotlin.math.roundToInt
 
 /**
  * Shows the app's menus and popups (docs/intellij-look.md section 24). The default is Compose's
@@ -240,6 +242,27 @@ internal fun Modifier.blankUnderDock(background: Color, above: Dp = 0.dp): Modif
       }
     }
 }
+
+/** The rows a docked popup shouldn't cut, in px of the main window: the editor windows' tabs. */
+private val uncutRows = mutableStateListOf<() -> IntRange>()
+
+/** A docked popup that would cut this row can end at its lower edge instead: [uncutDockTop]. */
+internal fun Modifier.uncutByDock(): Modifier = composed {
+  var place by remember { mutableStateOf(IntRange.EMPTY) }
+  DisposableEffect(Unit) {
+    val row = { place }
+    uncutRows += row
+    onDispose { uncutRows -= row }
+  }
+  onGloballyPositioned {
+    val top = it.positionInWindow().y.roundToInt()
+    place = top..top + it.size.height
+  }
+}
+
+/** [top], or the lower edge of the row a docked popup with this upper edge would cut. */
+internal fun uncutDockTop(top: Int): Int =
+  uncutRows.map { it() }.firstOrNull { top > it.first && top < it.last }?.last ?: top
 
 /**
  * Where a docked popup goes, in px of the main window: over [Dock.bottom], as wide as the window.

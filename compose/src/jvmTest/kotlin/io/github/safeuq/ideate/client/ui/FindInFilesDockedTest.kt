@@ -2,6 +2,8 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +47,7 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.uncutByDock
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
@@ -63,6 +66,7 @@ class FindInFilesDockedTest {
   private var keyboard by mutableStateOf(336)
   private var opened by mutableStateOf(FindInFilesOpen("match", false))
   private var matches = 3
+  private var tabs by mutableStateOf<ClosedRange<Dp>?>(null)
 
   private val services =
     object : ServiceProxy {
@@ -105,6 +109,13 @@ class FindInFilesDockedTest {
         ) {
           ResizableWindow(size) {
             Box(Modifier.fillMaxSize()) {
+              tabs?.let {
+                Box(
+                  Modifier.padding(top = it.start)
+                    .size(400.dp, it.endInclusive - it.start)
+                    .uncutByDock(),
+                )
+              }
               FindInFilesPopup(opened, session, null, TOP, size.height - keyboard.dp) {}
             }
           }
@@ -249,6 +260,54 @@ class FindInFilesDockedTest {
         "field" to field().getBoundsInRoot(),
       )
       assertEquals(PHONE.height, popupRows().endInclusive)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * The popup's edge would cut the editor's tabs: the results are that much lower, so it ends at
+   * the tabs' lower edge. The first match and the field stay where they are.
+   */
+  @Test
+  fun dockedItEndsAtTheTabsItWouldCut() {
+    keyboard = 0
+    matches = 90
+    find {
+      waitForMatches()
+      waitFor("This file can't be shown")
+      val top = popupRows().start
+      val first = boundsOfText("match0")
+      val field = field().getBoundsInRoot()
+      tabs = top - 30.dp..top + 6.dp
+      assertEquals(top + 6.dp, popupRows().start)
+      assertEquals(first, boundsOfText("match0"))
+      assertEquals(field, field().getBoundsInRoot())
+      // Only touched, not cut.
+      tabs = top - 36.dp..top
+      assertEquals(top, popupRows().start)
+      tabs = top..top + 36.dp
+      assertEquals(top, popupRows().start)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * The buttons of Replace in Files take two lines on a phone, with a gap between them; at 700 dp
+   * there is one line.
+   */
+  @Test
+  fun theButtonLinesDontTouch() {
+    opened = FindInFilesOpen("match", true)
+    find {
+      waitForMatches()
+      fun button(name: String) = onNodeWithText(name).getBoundsInRoot()
+      val upper = button("Open in Find Window")
+      assertEquals(5.dp, button("Replace All").top - upper.bottom)
+      size = DpSize(700.dp, 915.dp)
+      waitForIdle()
+      assertEquals(button("Open in Find Window").top, button("Replace All").top)
     }
   }
 

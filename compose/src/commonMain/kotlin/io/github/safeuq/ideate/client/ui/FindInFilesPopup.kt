@@ -31,6 +31,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +58,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -109,6 +111,7 @@ import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.component.isNewLineStroke
 import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.component.popupContainer
+import io.github.safeuq.ideate.client.ui.component.uncutDockTop
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
@@ -543,11 +546,27 @@ internal fun FindInFilesPopup(
   val fieldInset = if (framed) 8.dp else 14.dp
   var listShare by remember { mutableFloatStateOf(FindLooks.LIST_SHARE) }
   FindInFilesWindow(opened, session, top, { onKey(it) }) { modifier ->
-    val isDocked = LocalDock.current != null
+    val dock = LocalDock.current
+    val isDocked = dock != null
+    // The popup's height without the list, which the list's own height doesn't change.
+    var heightAroundList by remember { mutableIntStateOf(0) }
+    var listHeight by remember { mutableIntStateOf(0) }
+    /** As many rows as fit, less a part of one when the popup would end inside the editor tabs. */
+    fun dockedListHeight(most: Dp): Dp =
+      with(density) {
+        val wanted = minOf(most, FindLooks.rowHeight * rows.size + FindLooks.listPadding * 2)
+        val top = dock!!.bottom - heightAroundList - wanted.roundToPx()
+        (wanted - (uncutDockTop(top) - top).toDp()).coerceAtLeast(0.dp)
+      }
     fun onFieldKey(event: KeyEvent) = onKey(event, if (isDocked) -1 else 1)
     val fonts = LocalClientFonts.current
     LaunchedEffect(opened.asked) { focus.requestFocus() }
-    Column(modifier) {
+    Column(
+      Modifier.onSizeChanged {
+          heightAroundList = it.height - if (rows.isEmpty()) 0 else listHeight
+        }
+        .then(modifier),
+    ) {
       Row(
         if (framed)
           Modifier.fillMaxWidth().height(FindLooks.titleHeight).padding(start = 20.dp, end = 15.dp)
@@ -680,7 +699,9 @@ internal fun FindInFilesPopup(
         else {
           if (!isDocked || rows.isNotEmpty())
             list(
-              (if (isDocked) Modifier.weight(1f, fill = false) else Modifier)
+              (if (isDocked)
+                  Modifier.weight(1f, fill = false).onSizeChanged { listHeight = it.height }
+                else Modifier)
                 .heightIn(
                   // The list keeps its height, so the preview and the buttons stay where they are.
                   // Docked, nothing under the list moves with it.
@@ -689,12 +710,13 @@ internal fun FindInFilesPopup(
                     else minOf(FindLooks.listHeight, maxOf(screenHeight - top - otherRows, 0.dp)),
                   max =
                     when {
+                      isDocked ->
+                        dockedListHeight(if (previewFits) FindLooks.listHeight else screenHeight)
                       previewFits -> FindLooks.listHeight
-                      isDocked -> Dp.Unspecified
                       else -> screenHeight * 0.6f
                     },
                 )
-                .padding(vertical = 4.dp),
+                .padding(vertical = FindLooks.listPadding),
             )
           if (rows.isEmpty())
             emptyText?.let {
@@ -717,6 +739,8 @@ internal fun FindInFilesPopup(
       FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        // Between two lines as much as over and under them.
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
       ) {
         CheckboxRow(IdeateBundle.message("find.in.files.new.tab"), newTab) { newTab = it }
@@ -1220,6 +1244,9 @@ private object FindLooks {
   /** `FindPopupDirectoryChooser`'s `setMaximumRowCount`, also `JComboBox`'s default. */
   const val listRows = 8
   val listHeight = 238.dp
+
+  /** Over and under the list's rows. */
+  val listPadding = 4.dp
 
   /** The preview with its title: 37 and 455. */
   val previewHeight = 492.dp

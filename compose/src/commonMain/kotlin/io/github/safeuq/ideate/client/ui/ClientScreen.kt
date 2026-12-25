@@ -143,6 +143,7 @@ import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.allowedPaneSize
 import io.github.safeuq.ideate.client.ui.component.blankUnderDock
 import io.github.safeuq.ideate.client.ui.component.paneGap
+import io.github.safeuq.ideate.client.ui.component.uncutByDock
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
@@ -2605,7 +2606,8 @@ private fun EditorTabs(
   // full-height tabs, the selected one filled and underlined.
   val islands = Islands.isIslands
   Row(
-    Modifier.fillMaxWidth()
+    Modifier.uncutByDock()
+      .fillMaxWidth()
       .height(Islands.tabRowHeight)
       .then(if (islands) Modifier else Modifier.background(Islands.color("EditorTabs.background"))),
     verticalAlignment = Alignment.CenterVertically,
