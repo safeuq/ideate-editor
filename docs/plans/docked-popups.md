@@ -197,3 +197,18 @@ through them, and the upper parts of their icons showed over the list.
   docked, although the lower editor is between them and the list.
 - Test: `PhoneScreenTest.nothingOfTheBarsShowsOverALowDockedList`, the whole screen with a list 36 dp
   high, without and with the keyboard.
+
+## Addendum (2026-12-25, 12:38 IST): only a bar that the dock cuts is blank
+
+With one entry, the breadcrumbs lay wholly over the list and were blank too, which left about 33 dp
+of empty background under the text. Now a bar is blank only when the upper edge of a docked popup is
+over the bar's lower edge.
+
+- `dockTops` in `PopupPlacement.kt` replaces the count `openDocks`: the upper edge of each docked
+  popup. `blankUnderDock` compares it with its own lower edge while it draws, and at a press.
+- One entry: the breadcrumbs stay and work, and only the bar under them is blank. Two entries: the
+  breadcrumbs are cut, so they are blank.
+- With two editors one over the other, the upper one's breadcrumbs now stay, unless the list is so
+  high that it reaches them.
+- Tests: `PhoneScreenTest.nothingOfTheBarsShowsOverALowDockedList` has both heights, without and
+  with the keyboard; `DockedPopupTest.onlyABarThePopupCutsIsBlank` has a bar high over the popup.

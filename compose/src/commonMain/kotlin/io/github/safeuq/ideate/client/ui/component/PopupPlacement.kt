@@ -12,10 +12,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -30,6 +34,9 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -142,10 +149,12 @@ object WindowLayerPopupHost : PopupHost {
       }
     // One Popup for both places, so the content keeps its state when the phone is turned.
     val place = dockPlace()
+    var height by remember { mutableIntStateOf(0) }
     if (place != null)
-      DisposableEffect(Unit) {
-        openDocks++
-        onDispose { openDocks-- }
+      DisposableEffect(place.dock.bottom) {
+        val top = { place.dock.bottom - height }
+        dockTops += top
+        onDispose { dockTops -= top }
       }
     Popup(
       place ?: position,
@@ -159,7 +168,9 @@ object WindowLayerPopupHost : PopupHost {
             if (place == null) Modifier
             else
               with(LocalDensity.current) {
-                Modifier.width(place.width.toDp()).heightIn(max = place.mostHeight.toDp())
+                Modifier.width(place.width.toDp())
+                  .heightIn(max = place.mostHeight.toDp())
+                  .onSizeChanged { height = it.height }
               },
             propagateMinConstraints = true,
           ) {
@@ -184,31 +195,38 @@ data class Dock(val bottomBar: Int, val bottom: Int)
 val LocalDock = compositionLocalOf<Dock?> { null }
 
 /**
- * How many popups are docked now. shortcut: one count for the app, which has docks only in its one
- * window (Android); a second window with docks needs its own.
+ * The upper edge of each popup that is docked now, in px of the main window. shortcut: one list for
+ * the app, which has docks only in its one window (Android); a second window with docks needs its
+ * own.
  */
-private var openDocks by mutableIntStateOf(0)
+private val dockTops = mutableStateListOf<() -> Int>()
 
 /**
- * For a row between the text and the window's lower edge, e.g. the breadcrumbs: while a popup is
- * docked it is only [background], the editor's, and takes no presses. A low popup would cut through
- * the row; this way the text seems to end at the popup, and nothing changes its place. [above]: how
- * far it covers what is over the row, e.g. 1 dp for the lower line of the editor's frame.
+ * For a row between the text and the window's lower edge, e.g. the breadcrumbs: while a docked
+ * popup covers a part of it, it is only [background], the editor's, and takes no presses. The popup
+ * would cut through the row; this way the text seems to end at the popup, and nothing changes its
+ * place. A row wholly over the popup stays as it is. [above]: how far it covers what is over the
+ * row, e.g. 1 dp for the lower line of the editor's frame.
  */
-internal fun Modifier.blankUnderDock(background: Color, above: Dp = 0.dp): Modifier =
-  drawWithContent {
-    if (openDocks == 0) return@drawWithContent drawContent()
-    val top = above.toPx()
-    drawRect(background, Offset(0f, -top), Size(size.width, size.height + top))
-  }
-  .pointerInput(Unit) {
-    awaitPointerEventScope {
-      while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
-        if (openDocks > 0) event.changes.forEach { it.consume() }
+internal fun Modifier.blankUnderDock(background: Color, above: Dp = 0.dp): Modifier = composed {
+  var bottom by remember { mutableFloatStateOf(0f) }
+  // Read only while drawing and at a press, so a list that gets longer composes nothing again.
+  val isCut = { dockTops.any { top -> top() < bottom } }
+  onGloballyPositioned { bottom = it.positionInWindow().y + it.size.height }
+    .drawWithContent {
+      if (!isCut()) return@drawWithContent drawContent()
+      val top = above.toPx()
+      drawRect(background, Offset(0f, -top), Size(size.width, size.height + top))
+    }
+    .pointerInput(Unit) {
+      awaitPointerEventScope {
+        while (true) {
+          val event = awaitPointerEvent(PointerEventPass.Initial)
+          if (isCut()) event.changes.forEach { it.consume() }
+        }
       }
     }
-  }
+}
 
 /**
  * Where a docked popup goes, in px of the main window: over [Dock.bottom], as wide as the window.

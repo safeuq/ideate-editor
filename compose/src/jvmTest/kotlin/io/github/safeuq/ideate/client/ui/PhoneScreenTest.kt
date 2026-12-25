@@ -89,7 +89,6 @@ class PhoneScreenTest {
 
   private companion object {
     /** A docked list with one entry: lower than the bars under the editor. */
-    const val LIST_HEIGHT = 36
   }
 
   /** A session on "/home/demo" with [files] open, e.g. "Main.java"; [crumbs] answer breadcrumbs. */
@@ -213,14 +212,16 @@ class PhoneScreenTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
-   * A docked list of one entry is lower than the bars under the editor. What it leaves of them is
-   * the editor's background and takes no clicks; when the list closes, the bars are back.
+   * A low docked list cuts one of the bars under the editor. What it leaves of that bar is the
+   * editor's background and takes no clicks; a bar wholly over the list stays and works. When the
+   * list closes, all bars are back.
    */
   @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
   @Test
   fun nothingOfTheBarsShowsOverALowDockedList() {
     val session = session(listOf("Main.java"), "demo", "Crumb.java")
     var isListOpen by mutableStateOf(false)
+    var listHeight by mutableStateOf(0)
     var keyboard by mutableStateOf(0)
     val insets =
       object : PlatformWindowInsets {
@@ -240,7 +241,7 @@ class PhoneScreenTest {
           }
           if (isListOpen)
             AppPopup(PopupPlacement(IntOffset(40, 50), 0), focusable = false, docks = true) {
-              Box(Modifier.fillMaxWidth().height(LIST_HEIGHT.dp).background(Color.Green))
+              Box(Modifier.fillMaxWidth().height(listHeight.dp).background(Color.Green))
             }
         }
       },
@@ -253,26 +254,46 @@ class PhoneScreenTest {
         keyboard = height
         isListOpen = false
         waitForIdle()
-        // The bars from the breadcrumbs down to where the list will start, without the editor's
-        // frame, which goes on at both sides.
         val crumb = onNodeWithText("Crumb.java").fetchSemanticsNode().boundsInRoot
-        val rows = crumb.top.toInt() until 800 - height - LIST_HEIGHT
-        fun colours() =
+        val crumbsBottom =
+          islands().first { (bounds, _) -> bounds.left in 0f..1f }.first.bottom.toInt()
+        // Without the editor's frame, which goes on at both sides.
+        fun colours(rows: IntRange) =
           onAllNodes(isRoot()).onFirst().captureToImage().toPixelMap().let { pixels ->
-            rows.flatMap { y -> (1 until 410).map { x -> pixels[x, y].toArgb() } }.toSet()
+            rows.map { y -> (1 until 410).map { x -> pixels[x, y].toArgb() } }
           }
-        val before = colours()
-        assertTrue(before.size > 1, "keyboard $height: the bars show in $rows")
-        isListOpen = true
-        waitForIdle()
-        assertEquals(setOf(background), colours(), "keyboard $height")
-        onAllNodes(isRoot()).onFirst().performTouchInput { click(crumb.center) }
-        waitForIdle()
-        fakeBackend.settle()
+        fun tapTheCrumb() {
+          onAllNodes(isRoot()).onFirst().performTouchInput { click(crumb.center) }
+          waitForIdle()
+          fakeBackend.settle()
+        }
+        fun openList(top: Int) {
+          listHeight = 800 - height - top
+          isListOpen = true
+          waitForIdle()
+        }
+        val bars = crumb.top.toInt() until 800 - height
+        val before = colours(bars)
+
+        // It cuts the breadcrumbs, as with two entries.
+        var top = crumb.center.y.toInt()
+        openList(top)
+        val overTheList = colours(bars.first until top).flatten().toSet()
+        assertEquals(setOf(background), overTheList, "keyboard $height")
+        tapTheCrumb()
         assertNull(session.state.value.crumbBar, "keyboard $height: a tap went through")
+
+        // It cuts the bar under the breadcrumbs, as with one entry.
+        top = crumbsBottom + 6
+        openList(top)
+        val crumbs = bars.first until crumbsBottom - 1
+        assertEquals(before.take(crumbs.count()), colours(crumbs), "keyboard $height: breadcrumbs")
+        val underTheCrumbs = colours(crumbsBottom + 1 until top).flatten().toSet()
+        assertEquals(setOf(background), underTheCrumbs, "keyboard $height: the bar under them")
+
         isListOpen = false
         waitForIdle()
-        assertEquals(before, colours(), "keyboard $height: the bars are back")
+        assertEquals(before, colours(bars), "keyboard $height: the bars are back")
       }
     }
   }

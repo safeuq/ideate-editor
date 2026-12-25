@@ -1,10 +1,12 @@
 package io.github.safeuq.ideate.client.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -16,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
@@ -26,8 +29,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
@@ -221,6 +228,61 @@ class DockedPopupTest {
     size = PHONE
     popup(frame = { dialogFrame(Color.Blue, Color.Red) }) {
       assertLineAboveOnly(pixels(), Color.Red, Color.Blue)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Only a bar that the popup cuts is blank and takes no clicks, not one over it, such as the
+   * breadcrumbs of the upper of two editors. It follows the popup's height and the keyboard.
+   */
+  @Test
+  fun onlyABarThePopupCutsIsBlank() {
+    val clicks = mutableListOf<Int>()
+    showUi(
+      412,
+      915,
+      {
+        val insets =
+          object : PlatformWindowInsets {
+            override val ime = PlatformInsets(bottom = keyboard)
+          }
+        CompositionLocalProvider(LocalPlatformWindowInsets provides insets) {
+          Box(Modifier.fillMaxSize())
+          for (top in listOf(300, 700)) Box(
+            Modifier.offset(y = top.dp)
+              .fillMaxWidth()
+              .height(30.dp)
+              .blankUnderDock(Color.Blue)
+              .background(Color.Green)
+              .clickable(null, null) { clicks += top },
+          )
+          AppPopup(PopupPlacement(IntOffset(0, 0), 0), focusable = false, docks = true) {
+            Box(Modifier.fillMaxWidth().height(contentHeight))
+          }
+        }
+      },
+    ) {
+      fun assertBlank(vararg blank: Int) {
+        waitForIdle()
+        clicks.clear()
+        for (top in listOf(300, 700)) {
+          val screen = onAllNodes(isRoot()).onFirst()
+          val colour = if (top in blank) Color.Blue else Color.Green
+          assertEquals(colour, screen.captureToImage().toPixelMap()[200, top + 2], "bar $top")
+          screen.performTouchInput { click(Offset(200f, top + 2f)) }
+          waitForIdle()
+        }
+        assertEquals(listOf(300, 700) - blank.toSet(), clicks.toList())
+      }
+      assertBlank(700) // the popup starts at 715
+      contentHeight = 185.dp // at 730, right under the bar
+      assertBlank()
+      contentHeight = 186.dp
+      assertBlank(700)
+      keyboard = 400 // at 329
+      assertBlank(300, 700)
     }
   }
 
