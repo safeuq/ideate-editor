@@ -58,6 +58,10 @@ internal object MainMenuClientItems {
     /** `SplitAction.update`: enabled and visible at once. */
     SPLIT({ SplitActions.SPLIT_RIGHT.isOnNow(it) }, isHiddenWhenOff = true),
     SPLIT_AND_MOVE({ SplitActions.MOVE_RIGHT.isOnNow(it) }, isHiddenWhenOff = true),
+    STRETCH_TOP({ SplitActions.STRETCH_TOP.isOnNow(it) }),
+    STRETCH_LEFT({ SplitActions.STRETCH_LEFT.isOnNow(it) }),
+    STRETCH_BOTTOM({ SplitActions.STRETCH_BOTTOM.isOnNow(it) }),
+    STRETCH_RIGHT({ SplitActions.STRETCH_RIGHT.isOnNow(it) }),
     IN_SPLITTER({ it.splitters.inSplitter() }),
   }
 
@@ -72,14 +76,25 @@ internal object MainMenuClientItems {
 
   const val WINDOW = "Window"
 
-  /** Its label names the zoom now ([label]). */
   const val SWITCH_IDE_SCALE = "SwitchIdeScaleAction"
 
-  /** The text of [row] now: "Zoom IDE (Current: 125%)…" for the one that changes. */
-  fun label(row: Row): String =
-    if (row.actionId == SWITCH_IDE_SCALE)
-      IdeateBundle.message("switch.ide.scale.action.format", IdeScale.percent)
-    else row.label
+  /** The rows whose text changes ([label]). */
+  val CHANGING_ROWS by lazy {
+    ROWS.filter { it.actionId == SWITCH_IDE_SCALE || it.actionId == SplitActions.MAXIMIZE.id }
+  }
+
+  /** The text of [row] now, e.g. "Zoom IDE (Current: 125%)…" or "Normalize Splits". */
+  fun label(row: Row, state: SessionState): String =
+    when (row.actionId) {
+      SWITCH_IDE_SCALE -> IdeateBundle.message("switch.ide.scale.action.format", IdeScale.percent)
+      SplitActions.MAXIMIZE.id -> SplitActions.MAXIMIZE.labelNow(state)
+      else -> row.label
+    }
+
+  /** The texts of [CHANGING_ROWS] now, by their ids. */
+  fun changingLabels(state: SessionState): Map<String, String> = CHANGING_ROWS.associate {
+    checkNotNull(it.actionId) to label(it, state)
+  }
 
   val ROWS =
     listOf(
@@ -827,10 +842,55 @@ internal object MainMenuClientItems {
       Row(
         "Window",
         "Editor Tabs",
-        "Change Splitter Orientation",
+        "Stretch Editor to Top",
         Kind.ITEM,
         "Split and Move Down",
+        "StretchSplitToTop",
+        On.STRETCH_TOP,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Stretch Editor to Left",
+        Kind.ITEM,
+        "Stretch Editor to Top",
+        "StretchSplitToLeft",
+        On.STRETCH_LEFT,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Stretch Editor to Bottom",
+        Kind.ITEM,
+        "Stretch Editor to Left",
+        "StretchSplitToBottom",
+        On.STRETCH_BOTTOM,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Stretch Editor to Right",
+        Kind.ITEM,
+        "Stretch Editor to Bottom",
+        "StretchSplitToRight",
+        On.STRETCH_RIGHT,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Change Splitter Orientation",
+        Kind.ITEM,
+        "Stretch Editor to Right",
         "ChangeSplitOrientation",
+        On.IN_SPLITTER,
+      ),
+      Row(
+        "Window",
+        "Editor Tabs",
+        "Maximize Editor/Normalize Splits",
+        Kind.ITEM,
+        "Change Splitter Orientation",
+        "MaximizeEditorInSplit",
         On.IN_SPLITTER,
       ),
       Row(
@@ -838,7 +898,7 @@ internal object MainMenuClientItems {
         "Editor Tabs",
         "Unsplit",
         Kind.ITEM,
-        "Change Splitter Orientation",
+        "Maximize Editor/Normalize Splits",
         "Unsplit",
         On.IN_SPLITTER,
       ),
@@ -995,7 +1055,7 @@ internal object MainMenuClientItems {
         ?.let { wanted -> entries.indexOfFirst { labelOf(it) == wanted } }
         ?.takeIf { it >= 0 }
         ?.plus(1)
-    // By its id too: the label of Zoom IDE changes.
+    // By its id too: some labels change.
     fun isRow(entry: MenuEntry) =
       labelOf(entry) == row.label ||
         entry is MenuItem && entry.id != null && entry.id == liveItem?.id

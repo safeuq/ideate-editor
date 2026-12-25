@@ -9,7 +9,18 @@ import kotlinx.serialization.Serializable
 /** The tab of [path] in the [EditorWindow] with the id [window]. */
 @Serializable data class EditorTab(val window: Int, val path: String)
 
-/** The side of an editor window that a dragged tab splits (`TabsUtil.getDropSideFor`). */
+/** How far `Splitter.setProportion` lets an editor divider go. */
+private const val MIN_PROPORTION = 0.1f
+private const val MAX_PROPORTION = 0.9f
+
+/** One step of `StretchSplitAction`, and what is left at least of the part that shrinks, in dp. */
+private const val STRETCH_STEP = 50f
+private const val STRETCH_LEAST = 10f
+
+/**
+ * A side of an editor window: a dragged tab splits there (`TabsUtil.getDropSideFor`), or Stretch
+ * moves the divider that way.
+ */
 enum class DropSide {
   LEFT,
   TOP,
@@ -313,6 +324,50 @@ data class EditorsSplitters(
   fun withProportion(divider: Pair<Int, Int>, proportion: Float): EditorsSplitters =
     withTree(divider.first, treeOf(divider.first).withProportion(divider, proportion))
 
+  /** `getSplittersToMaximize`: the dividers around window [id] that can still move away from it. */
+  private fun toMaximize(id: Int): Map<SplitTree.Split<Int>, Float> =
+    splitsAround(id)
+      .associateWith { if (id in it.first.parts()) MAX_PROPORTION else MIN_PROPORTION }
+      .filter { (split, goal) ->
+        if (goal == MAX_PROPORTION) split.proportion < goal else split.proportion > goal
+      }
+
+  private fun splitsAround(id: Int) = treeOf(id).splits().filter { id in it.parts() }
+
+  /** Then the action is Normalize Splits. */
+  fun isMaximized(id: Int): Boolean = inSplitter(id) && toMaximize(id).isEmpty()
+
+  /**
+   * `MaximizeEditorInSplitAction`: where the dividers go so that window [id] is as large as it can
+   * be. All of them go to the middle when it already is.
+   */
+  fun maximizedOrEven(id: Int): Map<SplitTree.Split<Int>, Float> =
+    toMaximize(id).ifEmpty { treeOf(id).splits().associateWith { 0.5f } }
+
+  /** `StretchSplitAction.findSplitter`: the divider that moves to [side]. */
+  fun splitToStretch(id: Int, side: DropSide): SplitTree.Split<Int>? =
+    splitsAround(id).lastOrNull {
+      it.stacked == (side == DropSide.TOP || side == DropSide.BOTTOM)
+    }
+
+  /**
+   * `StretchSplitAction.moveDivider`: the nearest divider goes a step to [side]. [lengthOf]: both
+   * parts of a split together, in dp.
+   */
+  fun stretched(
+    id: Int,
+    side: DropSide,
+    lengthOf: (SplitTree.Split<Int>) -> Float,
+  ): Map<SplitTree.Split<Int>, Float> {
+    val split = splitToStretch(id, side) ?: return emptyMap()
+    val isToFirst = side == DropSide.LEFT || side == DropSide.TOP
+    val length = lengthOf(split)
+    val shrinking = length * if (isToFirst) split.proportion else 1 - split.proportion
+    if (shrinking <= STRETCH_STEP + STRETCH_LEAST) return emptyMap()
+    val step = STRETCH_STEP / length * if (isToFirst) -1 else 1
+    return mapOf(split to (split.proportion + step).coerceIn(MIN_PROPORTION, MAX_PROPORTION))
+  }
+
   /** The file got another name, e.g. an editor the backend opened before its path was known. */
   fun rename(old: String, new: String): EditorsSplitters =
     copy(
@@ -392,16 +447,43 @@ fun SessionState.stripsIn(window: Int, path: String): List<EditorStrip> =
 fun SessionState.canSplit(path: String): Boolean = terminalIdOf(path) == null && path !in diffs
 
 /** IntelliJ's `SplitAction`s and `SplitterAction`s, with their texts of `ActionsBundle`. */
-enum class SplitActions(val id: String, val label: String) {
+enum class SplitActions(
+  val id: String,
+  val label: String,
+  /** Where a Stretch moves the divider. */
+  val stretch: DropSide? = null,
+) {
   SPLIT_RIGHT("SplitVertically", IdeateBundle.message("editor.tabs.split.right")),
   MOVE_RIGHT("MoveTabRight", IdeateBundle.message("editor.tabs.split.move.right")),
   SPLIT_DOWN("SplitHorizontally", IdeateBundle.message("editor.tabs.split.down")),
   MOVE_DOWN("MoveTabDown", IdeateBundle.message("editor.tabs.split.move.down")),
   MOVE_OPPOSITE("MoveEditorToOppositeTabGroup", IdeateBundle.message("editor.tabs.move.opposite")),
   OPEN_OPPOSITE("OpenEditorInOppositeTabGroup", IdeateBundle.message("editor.tabs.open.opposite")),
+  STRETCH_TOP("StretchSplitToTop", IdeateBundle.message("editor.tabs.stretch.top"), DropSide.TOP),
+  STRETCH_LEFT(
+    "StretchSplitToLeft",
+    IdeateBundle.message("editor.tabs.stretch.left"),
+    DropSide.LEFT,
+  ),
+  STRETCH_BOTTOM(
+    "StretchSplitToBottom",
+    IdeateBundle.message("editor.tabs.stretch.bottom"),
+    DropSide.BOTTOM,
+  ),
+  STRETCH_RIGHT(
+    "StretchSplitToRight",
+    IdeateBundle.message("editor.tabs.stretch.right"),
+    DropSide.RIGHT,
+  ),
   CHANGE_ORIENTATION(
     "ChangeSplitOrientation",
     IdeateBundle.message("editor.tabs.change.orientation"),
+  ),
+  MAXIMIZE(
+    "MaximizeEditorInSplit",
+    IdeateBundle.message("editor.tabs.maximize") +
+      "/" +
+      IdeateBundle.message("editor.tabs.normalize"),
   ),
   UNSPLIT("Unsplit", IdeateBundle.message("editor.tabs.unsplit")),
   UNSPLIT_ALL("UnsplitAll", IdeateBundle.message("editor.tabs.unsplit.all")),
@@ -418,7 +500,24 @@ enum class SplitActions(val id: String, val label: String) {
       MOVE_OPPOSITE -> path != null && state.splitters.siblings(window.id).size == 1
       OPEN_OPPOSITE ->
         path != null && state.canSplit(path) && state.splitters.siblings(window.id).size == 1
+      // On in a text editor only.
+      STRETCH_TOP,
+      STRETCH_LEFT,
+      STRETCH_BOTTOM,
+      STRETCH_RIGHT ->
+        path != null &&
+          state.canSplit(path) &&
+          state.splitters.splitToStretch(window.id, checkNotNull(stretch)) != null
       else -> state.splitters.inSplitter(window.id)
+    }
+
+  /** The text in the menu now: Maximize Editor or Normalize Splits, whichever it does. */
+  fun labelNow(state: SessionState): String =
+    when {
+      this != MAXIMIZE || !isOnNow(state) -> label
+      state.splitters.isMaximized(state.splitters.currentId) ->
+        IdeateBundle.message("editor.tabs.normalize")
+      else -> IdeateBundle.message("editor.tabs.maximize")
     }
 
   /** [isOn] for the selected file of the current window. */

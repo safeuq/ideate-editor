@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
@@ -309,6 +310,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1935,6 +1938,7 @@ class ClientSession(
       ) { current, percent, layouts ->
         listOf(
           MainMenuClientItems.ROWS.map { it.on?.test?.invoke(current) },
+          MainMenuClientItems.changingLabels(current),
           percent,
           layouts,
           current.shownProject != null,
@@ -2957,10 +2961,10 @@ class ClientSession(
           if (actionId == null || on == null) null
           else
             MenuItem(
-              MainMenuClientItems.label(row),
+              MainMenuClientItems.label(row, state),
               ActionMenus.shortcutText(actionId),
               enabled = on.test(state),
-              id = actionId.takeIf { it == MainMenuClientItems.SWITCH_IDE_SCALE },
+              id = actionId.takeIf { row in MainMenuClientItems.CHANGING_ROWS },
             ) {
               mutableState.update { it.copy(chosenAction = actionId) }
             }
@@ -4257,7 +4261,9 @@ class ClientSession(
       val presentations =
         answers.filterKeys { it in candidates } +
           actionSearch
-            .clientPresentations(resizeActions) {
+            .clientPresentations(
+              resizeActions + MainMenuClientItems.changingLabels(mutableState.value),
+            ) {
               IdeScale.isOn(it) &&
                 MainMenuClientItems.isOn(it, mutableState.value) &&
                 (ToolWindowAction.of(it)?.needsWindow != true || it in resizeActions)
@@ -8849,10 +8855,45 @@ class ClientSession(
 
   /** A divider was dragged. */
   fun moveSplitDivider(divider: Pair<Int, Int>, proportion: Float) {
+    splitsAnimation?.cancel()
     mutableState.update {
       it.copy(splitters = it.splitters.withProportion(divider, proportion))
     }
     onRd { saveEditorsSoon() }
+  }
+
+  /**
+   * How long both parts of a split are along it, in dp, by the editor windows in it: each window of
+   * the system sets it for its own.
+   */
+  internal val splitLengths = ConcurrentHashMap<Int, (SplitTree.Split<Int>) -> Float>()
+
+  @Volatile private var splitsAnimation: Job? = null
+
+  /** `MaximizeEditorInSplitAction.setProportion`: the dividers glide to their [goals]. */
+  private fun animateSplits(goals: Map<SplitTree.Split<Int>, Float>) {
+    splitsAnimation?.cancel()
+    splitsAnimation =
+      kotlinx.coroutines.CoroutineScope(ended + Dispatchers.Default).launch {
+        val start = TimeSource.Monotonic.markNow()
+        do {
+          delay(16)
+          val share = (start.elapsedNow() / SPLITS_ANIMATION).toFloat().coerceAtMost(1f)
+          mutableState.update { state ->
+            state.copy(
+              splitters =
+                goals.entries.fold(state.splitters) { splitters, (split, goal) ->
+                  val moved = (goal - split.proportion) * CSS_EASE.transform(share)
+                  splitters.withProportion(
+                    split.divider,
+                    if (share == 1f) goal else split.proportion + moved,
+                  )
+                },
+            )
+          }
+        } while (share < 1f)
+        onRd { saveEditorsSoon() }
+      }
   }
 
   /** A button of the text and preview switch. */
@@ -9019,6 +9060,17 @@ class ClientSession(
       SplitActions.MOVE_OPPOSITE -> openInOpposite(from.id, checkNotNull(file), closeSource = true)
       SplitActions.OPEN_OPPOSITE -> openInOpposite(from.id, checkNotNull(file), closeSource = false)
       SplitActions.CHANGE_ORIENTATION -> onRd { changeWindows { it.changeOrientation(from.id) } }
+      SplitActions.STRETCH_TOP,
+      SplitActions.STRETCH_LEFT,
+      SplitActions.STRETCH_BOTTOM,
+      SplitActions.STRETCH_RIGHT ->
+        splitLengths[from.id]?.let { lengthOf ->
+          state.splitters.stretched(from.id, checkNotNull(action.stretch), lengthOf).forEach {
+            (split, proportion) ->
+            moveSplitDivider(split.divider, proportion)
+          }
+        }
+      SplitActions.MAXIMIZE -> animateSplits(state.splitters.maximizedOrEven(from.id))
       SplitActions.UNSPLIT -> unsplit(from.id)
       SplitActions.UNSPLIT_ALL -> unsplitAll(from.id)
       SplitActions.NEXT -> moveToSplitter(forward = true)
@@ -10867,6 +10919,9 @@ class ClientSession(
 
     /** About two frames at 60 Hz. */
     const val MARKUP_DELAY_MS = 32L
+    /** `MaximizeEditorInSplitAction`'s duration and `JBAnimator`'s easing (`CubicBezierEasing`). */
+    val SPLITS_ANIMATION = 350.milliseconds
+    val CSS_EASE = CubicBezierEasing(.25f, .1f, .25f, 1f)
     /** How long after an edit or caret move the open editors and carets are saved. */
     const val SAVE_DELAY_MS = 1_000L
     /** Breadcrumbs follow the caret once it rests this long, so typing doesn't ask each key. */

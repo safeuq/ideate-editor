@@ -393,4 +393,63 @@ class EditorsSplittersTest {
     assertEquals(listOf("two"), state.value.editors.map { it.path })
     assertEquals("two", state.value.selectedEditor)
   }
+
+  /** The dividers' places, outside in and first to last. */
+  private fun EditorsSplitters.proportions() = root.splits().map { it.proportion }
+
+  private fun EditorsSplitters.moved(goals: Map<SplitTree.Split<Int>, Float>) =
+    goals.entries.fold(this) { splitters, (split, proportion) ->
+      splitters.withProportion(split.divider, proportion)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/762
+   *
+   * Maximize Editor moves every divider around the window away from it, also one it was dragged
+   * past; the others stay. When all are there it is Normalize Splits: all of them to the middle.
+   */
+  @Test
+  fun maximizeMovesTheDividersAroundTheWindow() {
+    // [0 | [1 / 2]], and 0 split once more: [[0 | 3] | [1 / 2]].
+    val split =
+      oneTwo
+        .split(0, "two", stacked = false)
+        .split(1, "two", stacked = true)
+        .split(0, "one", stacked = false)
+    assertEquals(listOf(0.5f, 0.5f, 0.5f), split.proportions())
+    val maximized = split.moved(split.maximizedOrEven(2))
+    assertEquals(listOf(0.1f, 0.5f, 0.1f), maximized.proportions())
+    assertFalse(split.isMaximized(2))
+    assertEquals(true, maximized.isMaximized(2))
+    assertFalse(maximized.isMaximized(1))
+    assertEquals(
+      listOf(0.5f, 0.5f, 0.5f),
+      maximized.moved(maximized.maximizedOrEven(2)).proportions(),
+    )
+    assertFalse(oneTwo.isMaximized(0))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/761
+   *
+   * Stretch moves the nearest divider of its direction by 50, unless a side would get smaller
+   * than 10.
+   */
+  @Test
+  fun stretchMovesTheNearestDivider() {
+    val split = oneTwo.split(0, "two", stacked = false).split(1, "two", stacked = true)
+    fun stretched(side: DropSide, length: Float, from: EditorsSplitters = split) =
+      from.moved(from.stretched(2, side) { length }).proportions()
+    assertEquals(listOf(0.5f, 0.4f), stretched(DropSide.TOP, 500f))
+    assertEquals(listOf(0.5f, 0.6f), stretched(DropSide.BOTTOM, 500f))
+    assertEquals(listOf(0.4f, 0.5f), stretched(DropSide.LEFT, 500f))
+    assertEquals(listOf(0.6f, 0.5f), stretched(DropSide.RIGHT, 500f))
+    assertEquals(listOf(0.5f, 0.5f), stretched(DropSide.LEFT, 120f), "60 is too small")
+    assertEquals(listOf(0.1f, 0.5f), stretched(DropSide.LEFT, 124f), "0.1 is the least")
+    assertEquals(emptyMap(), oneTwo.stretched(0, DropSide.LEFT) { 500f })
+    assertEquals(
+      emptyMap(),
+      oneTwo.split(0, "two", stacked = false).stretched(0, DropSide.TOP) { 500f },
+    )
+  }
 }

@@ -33,6 +33,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isRoot
@@ -60,6 +61,7 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.FindInFilesOpen
 import io.github.safeuq.ideate.client.session.SplitActions
+import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.addComposite
@@ -129,7 +131,9 @@ class EditorSplitsTest {
   private var dockTitle: String? = null
   private var closeDock: () -> Unit = {}
 
-  /** A dock is a part of the test's window, [DOCK_WIDTH] wide, right of the main one. */
+  private var dockWidth = DOCK_WIDTH
+
+  /** A dock is a part of the test's window, [dockWidth] wide, right of the main one. */
   private val dockWindow:
     @Composable
     (title: String, onClose: () -> Unit, content: @Composable () -> Unit) -> Unit =
@@ -138,7 +142,7 @@ class EditorSplitsTest {
         dockTitle = title
         closeDock = onClose
       }
-      Box(Modifier.offset(x = size.width).size(DOCK_WIDTH.dp, size.height)) { content() }
+      Box(Modifier.offset(x = size.width).size(dockWidth.dp, size.height)) { content() }
     }
 
   /** The status bar's text instead of the last log line, which has a time in it. */
@@ -166,7 +170,7 @@ class EditorSplitsTest {
     openFile(project, two, 7)
     size = DpSize(width.dp, height.dp)
     showUi(
-      if (withDocks) width + DOCK_WIDTH else width,
+      if (withDocks) width + dockWidth else width,
       height,
       {
         val insets =
@@ -926,6 +930,101 @@ class EditorSplitsTest {
     clickEditor(0.5f)
     press(Key.F4, listOf(Key.ShiftLeft))
     assertEquals("(One *Two)", shown())
+  }
+
+  private fun proportions() = splitters().root.splits().map { it.proportion }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/762
+   *
+   * Maximize Editor glides to the window's full share and is Normalize Splits then, in the menu
+   * too.
+   */
+  @Test
+  fun maximizeEditorAndBack() = screen {
+    fun row() =
+      session
+        .withClientRows(
+          session.state.value.mainMenu.ifEmpty { listOf(SubMenu("VCS", emptyList())) },
+        )
+        .flatMap { it.entries.filterIsInstance<SubMenu>() }
+        .single { it.label == "Editor Tabs" }
+        .entries
+        .filterIsInstance<MenuItem>()
+        .single { "Maximize" in it.label || "Normalize" in it.label }
+        .let { it.label to it.enabled }
+    assertEquals("Maximize Editor/Normalize Splits" to false, row())
+    assertFalse(session.runSplitAction(SplitActions.MAXIMIZE.id))
+    clickEditor(0.5f)
+    run(SplitActions.MOVE_RIGHT)
+    assertEquals("Maximize Editor" to true, row())
+    run(SplitActions.MAXIMIZE)
+    val seen = mutableSetOf<Float>()
+    waitUntil(timeoutMillis = 5_000) { proportions().single().also(seen::add) == 0.1f }
+    assertTrue(seen.any { it > 0.1f && it < 0.5f }, "it glides: $seen")
+    assertEquals("Normalize Splits" to true, row())
+    run(SplitActions.MAXIMIZE)
+    waitUntil(timeoutMillis = 5_000) { proportions().single() == 0.5f }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/762
+   *
+   * A divider dragged while the editor still grows goes where the pointer is.
+   */
+  @Test
+  fun aDraggedDividerEndsMaximize() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.MOVE_RIGHT)
+    run(SplitActions.MAXIMIZE)
+    session.moveSplitDivider((splitters().root as SplitTree.Split).divider, 0.7f)
+    Thread.sleep(500)
+    assertEquals(listOf(0.7f), proportions())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/761
+   *
+   * Stretch Editor to Left and Right move the divider 50 dp; Top and Bottom are off without a
+   * window above or below.
+   */
+  @Test
+  fun stretchMovesTheDivider50() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.MOVE_RIGHT)
+    fun leftEdge() = onAllNodesWithText("Two.java").onLast().getBoundsInRoot().left.value
+    val before = leftEdge()
+    run(SplitActions.STRETCH_LEFT)
+    assertEquals(before - 50, leftEdge(), 1.5f)
+    run(SplitActions.STRETCH_RIGHT)
+    assertEquals(before, leftEdge(), 1.5f)
+    assertFalse(session.runSplitAction(SplitActions.STRETCH_TOP.id))
+    assertFalse(session.runSplitAction(SplitActions.STRETCH_BOTTOM.id))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/761
+   *
+   * The step is 50 dp in the main window too when a narrower window of its own is open.
+   */
+  @Test
+  fun stretchMeasuresItsOwnWindow() {
+    // As narrow as a phone, where parts beside each other are drawn one above the other.
+    dockWidth = 500
+    screen(withDocks = true) {
+      openDock()
+      clickIn(dock = false)
+      run(SplitActions.MOVE_RIGHT)
+      assertEquals("*One | (*Two) | *Two", shown())
+      fun leftEdge() =
+        onAllNodesWithText("Two.java")
+          .fetchSemanticsNodes()
+          .map { it.boundsInRoot.left }
+          .single { it < 1200 }
+      val before = leftEdge()
+      run(SplitActions.STRETCH_LEFT)
+      assertEquals(before - 50, leftEdge(), 1.5f)
+    }
   }
 
   private companion object {

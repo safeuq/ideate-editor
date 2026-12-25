@@ -127,8 +127,7 @@ internal class ActionSearch {
     isOn: (actionId: String) -> Boolean = { true },
   ) = clientActions.mapValues { (id, action) ->
     val shown = action.presentation
-    // Zoom IDE's text has the zoom of now; the list was made at another one.
-    val text = if (id == zoom.actionId) MainMenuClientItems.label(zoom) else texts[id] ?: shown.text
+    val text = texts[id] ?: shown.text
     val flags = if (isOn(id)) ENABLED_AND_VISIBLE else VISIBLE_ONLY
     if (isOn(id) && text == shown.text) shown
     else PresentationModel(flags, text, null, null, null, false)
@@ -707,9 +706,6 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
     EDITOR_CLIENT_ACTIONS.map { id ->
       ClientAction(id, checkNotNull(IdeateBundle.messageOrNull("action.$id.text")) { id }, null)
     }
-
-private val zoom =
-  MainMenuClientItems.ROWS.first { it.actionId == MainMenuClientItems.SWITCH_IDE_SCALE }
 
 /** `Presentation`'s IS_ENABLED and IS_VISIBLE flags. */
 private const val ENABLED_AND_VISIBLE = 0x3

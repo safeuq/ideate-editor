@@ -26,6 +26,13 @@ sealed interface SplitTree<P : Any> {
       is Split -> first.parts() + second.parts()
     }
 
+  /** Every split, each one before those in it. */
+  fun splits(): List<Split<P>> =
+    when (this) {
+      is Part -> emptyList()
+      is Split -> listOf(this) + first.splits() + second.splits()
+    }
+
   /** The same splits with other parts, made first to last. */
   fun <R : Any> map(transform: (P) -> R): SplitTree<R> =
     when (this) {

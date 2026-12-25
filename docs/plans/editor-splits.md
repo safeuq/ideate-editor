@@ -581,3 +581,25 @@ and the app going to the background put the tab back. With the soft keyboard ope
 every menu does, and it is back when the drag starts. The editor's height changes with it, so
 `EditorWindowState.bounds` is state: a resting finger's filled half would keep its old size otherwise.
 The second finger is covered by tests only.
+
+## Addendum (2026-12-25, 07:37 IST): Maximize Editor, Normalize Splits, Stretch (issues 762, 761)
+
+| Action | IntelliJ | Ideate |
+|---|---|---|
+| Maximize Editor | `MaximizeEditorInSplitAction`: every divider around the editor goes to 0.9 (editor in the first half) or 0.1, those inside its neighbours stay | `EditorsSplitters.maximizedOrEven` |
+| Normalize Splits | The same action when no divider can go further: all dividers of the window to 0.5 | the same, `isMaximized` |
+| The move | 350 ms, `Easing.EASE` (bezier .25, .1, .25, 1) | `ClientSession.animateSplits`; dragging a divider ends it |
+| Stretch Editor to Top, Left, Bottom, Right | `StretchSplitAction`: the nearest divider of that direction moves 50 px at once, unless the part that shrinks is 60 px or less | `EditorsSplitters.stretched`, sizes from `ClientSession.splitLengths`, which each window of the system sets for its own editors |
+| Places | Window > Editor Tabs, Find Action; no shortcut; not in the tab's menu | the same |
+
+"Left" and "Right" name the way the divider goes, not the part that grows: Stretch Editor to Left in the
+left part makes it smaller, as in IntelliJ. Example: a 1000 px wide split at 0.5 goes to 0.45. The menu
+row's text is "Maximize Editor/Normalize Splits" while it is off, and the one of the two it does while it
+is on. On a phone, which draws side-by-side parts one above the other, Left and Right move that divider.
+
+Measured in JetBrains Client (Window > Editor Tabs opened with `Main.java`, which has a divider only at
+its right): "Split and Move Down", "Stretch Editor to Left", "Stretch Editor to Right", "Change Splitter
+Orientation", "Maximize Editor", "Unsplit". Top and Bottom are off there; the popup leaves out what is off, the menu bar greys
+it (`StretchSplitAction.update` sets only `isEnabled`), and Ideate greys it too. Checked in Ideate on the
+Mac with four parts: Maximize took all three dividers to 0.1/0.9, Stretch Editor to Right moved one by
+50 dp, Normalize Splits put all three at 0.5, and the workspace file held 0.5 for each afterwards.

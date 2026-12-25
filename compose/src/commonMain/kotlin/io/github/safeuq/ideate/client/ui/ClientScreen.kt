@@ -2182,7 +2182,17 @@ internal fun EditorIsland(
     }
   tabDrag.splitters = state.splitters
   tabDrag.shown = only?.let(::listOf) ?: tree.parts()
-  SideEffect { editorWindows.only = only }
+  SideEffect {
+    editorWindows.only = only
+    val length = { split: SplitTree.Split<Int> ->
+      val bounds = split.parts().map { editorWindows.of(it).bounds }
+      val pixels =
+        if (split.stacked || isPhoneWidth) bounds.maxOf { it.bottom } - bounds.minOf { it.top }
+        else bounds.maxOf { it.right } - bounds.minOf { it.left }
+      with(density) { pixels.toDp().value }
+    }
+    tree.parts().forEach { session.splitLengths[it] = length }
+  }
   SplitTreeView(
     tree,
     session::moveSplitDivider,
