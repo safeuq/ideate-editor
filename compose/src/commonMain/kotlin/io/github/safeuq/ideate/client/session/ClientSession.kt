@@ -9725,8 +9725,8 @@ class ClientSession(
 
   /**
    * The Find window's preview (`UsagePreviewPanel`): a second editor of a file, like a diff side.
-   * With a tab it shows the tab's text, else it gets its own edit session; the marked usage comes
-   * with its own markup.
+   * It is typed into with its own caret; without a tab the file gets an edit session for it. The
+   * marked usage comes with its own markup.
    */
   private fun previewArrived(
     controlLifetime: Lifetime,
@@ -9738,7 +9738,7 @@ class ClientSession(
     addSideClaim(controlLifetime, documentId, controlId, key)
     attachDiffMarkup(controlLifetime, documentId, control, key)
     publishPreviews(documentId)
-    if (editSessions[documentId] == null) claimForSide(documentId)
+    claimForSide(documentId)
   }
 
   /** Puts the preview or diff side [key] into [sideClaims] until its control closes. */
@@ -9941,7 +9941,7 @@ class ClientSession(
     )
   }
 
-  /** The document's session ends with its last editor. */
+  /** The document's session ends with its last editor, once the backend has every letter. */
   private fun editorClosed(
     documentId: RdDocumentId,
     session: EditSession,
@@ -9949,7 +9949,11 @@ class ClientSession(
   ) {
     // The other editor's own markup and folds are shown now.
     if (session.removeEditor(controlId)) return publishDocument(documentId)
-    if (editSessions[documentId] === session) editSessions.remove(documentId)
+    session.afterPendingEdits {
+      // Another editor of the document may have come meanwhile.
+      if (session.removeEditor(controlId)) publishDocument(documentId)
+      else if (editSessions[documentId] === session) editSessions.remove(documentId)
+    }
   }
 
   /**

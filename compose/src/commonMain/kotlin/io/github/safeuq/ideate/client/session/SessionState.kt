@@ -335,8 +335,8 @@ enum class EditorKind {
    */
   DIFF_SIDE,
   /**
-   * The Problems window's Show Preview (IntelliJ's `EditorKind.PREVIEW`): read-only like a diff
-   * side, but the caret's row is drawn, as `navigateIn` puts the caret on the problem.
+   * The Find window's and the Problems window's preview (IntelliJ's `EditorKind.PREVIEW`): like a
+   * diff side, but the caret's row is drawn, as `navigateIn` puts the caret on the problem.
    */
   PREVIEW,
 }

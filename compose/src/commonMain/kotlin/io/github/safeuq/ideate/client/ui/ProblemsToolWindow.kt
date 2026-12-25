@@ -210,6 +210,7 @@ private fun PreviewBeside(
         // changes, so one value per problem (never 0, which means "don't scroll").
         caretToShow = preview.caret + 1,
         caretFromTop = null,
+        editable = false,
       ),
       scheme,
       EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),

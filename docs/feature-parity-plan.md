@@ -1264,3 +1264,11 @@ Measured in JetBrains Client 263.7307.200 with two small files; the counts and t
 - **Clicks:** the first click of a double click chooses its row at once, so a ⌘+click right after it adds to that row.
 
 Checked live on macOS: a range by dragging and with Shift+click, ⌘+click, two matches of one line, their Undo, 40 rows in 40 files with two files changed since the search (38 replaced, about 8 s, the current tab stayed), and 40 files with the connection cut for 6 s in the middle: all 40 replaced, each once. In tests only: an answer that never comes. Ideate has no limit on open tabs, so none is closed.
+
+## Addendum 2026-12-25 08:37 IST: the Find window's preview can be typed into (issue 827)
+
+- The preview and the file's tab share one edit session, each with its own caret. Without a tab the preview alone holds it, and a tab opened later has the preview's Undo history.
+- The session ends when no editor uses it and the backend has confirmed every letter, so choosing another usage or closing the Find tab right after typing loses nothing. With the connection cut, the text is kept by its path as in a tab.
+- Checked live with a connection delayed by 0.15 s each way: typing with and without a tab, Enter, Tab, Undo, ⌘S (saves the file without a tab), closing the tab and the Find tab, typing while the connection was cut. Escape goes back to the editor. A read-only file asks "Clear Read-Only Status", as in a tab.
+- Not checked live: the merge window after a restarted backend; tests cover that the preview's text is handed over for it.
+- Left: the popup's preview is read-only.

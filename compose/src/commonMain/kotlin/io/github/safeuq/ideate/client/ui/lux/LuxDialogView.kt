@@ -138,6 +138,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
+import io.github.safeuq.ideate.client.ui.typingActions
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -1490,14 +1491,10 @@ private fun PanelLocalView(
     is PanelChangesView -> ChangesListView(state, session, modifier)
     is PanelEditor -> {
       val scheme = state.scheme
-      if (local.preview) {
-        val file = usagePreview(local.key, state)
-        if (file != null && scheme != null) key(local.key) { PreviewEditor(file, scheme, modifier) }
-        return
-      }
-      val file = state.embeddedEditors[local.key]
       // Hiding the window drops the box without a focus change; its document stays alive.
       DisposableEffect(local.key) { onDispose { session.embeddedEditorLeft(local.key) } }
+      if (local.preview) return UsagePreview(local.key, state, session, modifier)
+      val file = state.embeddedEditors[local.key]
       // ponytail: blank until the edit session has the text and the scheme is here.
       if (file != null && scheme != null)
         EditorView(
@@ -1527,12 +1524,47 @@ private fun PanelLocalView(
   }
 }
 
+/** The Find window's preview [previewKey]. Its keys go to its own editor, not to the Lux panel. */
+@Composable
+internal fun UsagePreview(
+  previewKey: String,
+  state: SessionState,
+  session: ClientSession,
+  modifier: Modifier,
+) {
+  val file = usagePreview(previewKey, state) ?: return
+  val scheme = state.scheme ?: return
+  key(previewKey) {
+    PreviewEditor(
+      file,
+      scheme,
+      modifier.reportsFocus(previewKey, session::focusEmbedded),
+      typing = remember(session) { typingActions(session) },
+      textFocus = rememberFieldFocus(previewKey),
+      lookup = state.lookup?.takeIf { it.path == previewKey },
+      closeReadOnlyHint =
+        session::closeReadOnlyHint.takeIf {
+          state.readOnlyHint == state.previewFiles[previewKey] &&
+            state.focusedEmbedded == previewKey
+        },
+    )
+  }
+}
+
 /**
  * What the Find window's preview [key] shows: the file with its marked usages, the caret at the end
  * of the first one and its line in the middle (`UsagePreviewPanel.highlight`). Null until the text
- * is here.
+ * is here. Once it can be typed into, its caret is the backend's editor's, which `highlight` moves.
  */
 internal fun usagePreview(key: String, state: SessionState): EditorFile? {
+  // Named by the key: the file's own path can come later, and the view starts anew with another.
+  val path = "find-preview:$key"
+  state.embeddedEditors[key]
+    ?.takeIf { it.editable }
+    // Never 0, which means "don't scroll": the caret can come with the text.
+    ?.let {
+      return it.copy(path = path, caretToShow = it.caretToShow + 1)
+    }
   // The file's tab, or another Find tab's preview of the same file.
   val file =
     state.embeddedEditors[key]
@@ -1545,7 +1577,7 @@ internal fun usagePreview(key: String, state: SessionState): EditorFile? {
   val highlights =
     if (key in state.embeddedEditors) file.highlights
     else highlightsWithMarks(file.highlights, usages)
-  return file.previewAt(highlights, usages.minByOrNull { it.start }?.end ?: 0)
+  return file.previewAt(highlights, usages.minByOrNull { it.start }?.end ?: 0).copy(path = path)
 }
 
 /** The grey text of the empty commit message box, as JetBrains Client shows it. */

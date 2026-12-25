@@ -15,6 +15,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -24,6 +25,7 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -92,21 +94,32 @@ internal fun UnavailableFile(modifier: Modifier) =
     )
   }
 
-/** `UsagePreviewPanel`'s editor, in the Find in Files popup and the Find window. */
-// shortcut: read-only; JetBrains Client's preview can be typed in.
+/**
+ * `UsagePreviewPanel`'s editor, in the Find in Files popup and the Find window. Typed into with
+ * [typing] when [file] is editable.
+ */
+// shortcut: the popup's is read-only; JetBrains Client's can be typed in.
 @Composable
 internal fun PreviewEditor(
   file: EditorFile,
   scheme: EditorScheme,
   modifier: Modifier,
   replacement: PreviewedReplacement? = null,
+  typing: EditorActions =
+    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+  textFocus: FocusRequester = remember { FocusRequester() },
+  lookup: Lookup? = null,
+  closeReadOnlyHint: (() -> Unit)? = null,
 ) =
   EditorView(
     file,
     scheme,
-    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+    typing,
     modifier,
+    textFocus = textFocus,
     kind = EditorKind.PREVIEW,
+    lookup = lookup,
+    closeReadOnlyHint = closeReadOnlyHint,
     previewedReplacement = replacement,
   )
 
@@ -142,6 +155,7 @@ internal fun EditorFile.previewAt(highlights: List<Highlight>, caret: Int) =
     // Another value per match, never 0: the view centres the caret's line at each change.
     caretToShow = caret + 1,
     caretFromTop = null,
+    editable = false,
   )
 
 private val TITLE_HEIGHT = 37.dp

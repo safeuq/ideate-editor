@@ -485,6 +485,7 @@ private fun SourcePreview(
       // EditorView centres the caret's line when this changes; 0 means "don't scroll".
       caretToShow = caret + 1,
       caretFromTop = null,
+      editable = false,
       // As the client's: the analysis' colours and underlines, but none of its marks beside the
       // text.
       highlights =

@@ -684,9 +684,10 @@ fun EditorView(
   val latest = remember { EditorLatest() }
   latest.breakpoints = breakpointsByLine
   latest.breakpointList = breakpoints
-  // A console, and a diff side of an old revision: no typing; text can be selected and copied.
-  val readOnly =
-    isConsole || kind == EditorKind.PREVIEW || kind == EditorKind.DIFF_SIDE && !file.editable
+  // A console, a preview of a text only, and a diff side of an old revision: no typing; text can be
+  // selected and copied.
+  val isBesideTabs = kind == EditorKind.PREVIEW || kind == EditorKind.DIFF_SIDE
+  val readOnly = isConsole || isBesideTabs && !file.editable
   // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
   val hintColor = Islands.textSecondary
   // A console and an embedded editor (the commit message box) have no line numbers or icons.
@@ -3153,7 +3154,7 @@ fun EditorView(
         iconPath = "expui/general/paste.svg",
         onClick = ::paste,
       )
-    if (kind == EditorKind.DIFF_SIDE) return listOf(cut, copy, paste)
+    if (isBesideTabs) return listOf(cut, copy, paste)
     return listOf(
       MenuItem(
         IdeateBundle.message("editor.menu.show.context.actions"),
@@ -3472,7 +3473,7 @@ fun EditorView(
           remember(scheme) { scheme.style(listOf(listOf("BREAKPOINT_ATTRIBUTES"))).background }
         val caretRowShown = kind != EditorKind.EMBEDDED
         // Whether the rows show the caret's row at all.
-        val caretInRows = !readOnly || kind == EditorKind.PREVIEW || kind == EditorKind.DIFF_SIDE
+        val caretInRows = !readOnly || isBesideTabs
         // DiffUtil turns the diff editors' caret row off.
         fun hasCaretBand(row: Int) =
           caretRowShown && kind != EditorKind.DIFF_SIDE && caretInRows && row == caretRow
@@ -3569,11 +3570,7 @@ fun EditorView(
               }
               // No keyboard on a phone where nothing can be typed.
               .then(
-                if (
-                  kind == EditorKind.PREVIEW ||
-                    kind == EditorKind.DIFF_SIDE && (readOnly || !focus.textClicked)
-                )
-                  Modifier
+                if (isBesideTabs && (readOnly || !focus.textClicked)) Modifier
                 else LocalEditorTextInput.current(keyboardTarget),
               )
               .focusable()
