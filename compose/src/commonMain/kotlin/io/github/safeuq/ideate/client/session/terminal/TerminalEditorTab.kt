@@ -64,19 +64,29 @@ internal fun SessionState.withTerminals(terminals: List<TerminalTabState>): Sess
   val gone = editors.map { it.path }.filter { terminalIdOf(it) != null && it !in titles }
   val kept = gone.fold(copy(terminals = terminals), SessionState::withoutEditor)
   if (titles.isEmpty()) return kept
-  val renamed =
-    kept.copy(
-      editors =
-        kept.editors.map { file -> titles[file.path]?.let { file.copy(title = it) } ?: file },
-    )
   val opened = titles - kept.editors.map { it.path }.toSet()
   val restored = terminals.filter { it.restored }.map { terminalEditorPath(it.id) }.toSet()
-  return opened.entries.fold(renamed) { state, (path, title) ->
-    val index = indexForNewTab(state.editors.map { it.path }, state.selectedEditor)
-    val file = EditorFile(path, "", emptyList(), emptyList(), title = title)
-    state.copy(
-      editors = state.editors.take(index) + file + state.editors.drop(index),
-      selectedEditor = if (path in restored) state.selectedEditor else path,
-    )
+  return opened.entries.fold(kept.withTerminalTitles(titles)) { state, (path, title) ->
+    state.withTerminalTab(path, title, isSelected = path !in restored)
   }
+}
+
+// Methods of their own: each `copy` of a SessionState takes a register for every field, and three
+// in
+// one method came near Android's limit (docs/android-app.md, issue 706).
+
+private fun SessionState.withTerminalTitles(titles: Map<String, String>): SessionState =
+  copy(editors = editors.map { file -> titles[file.path]?.let { file.copy(title = it) } ?: file })
+
+private fun SessionState.withTerminalTab(
+  path: String,
+  title: String,
+  isSelected: Boolean,
+): SessionState {
+  val index = indexForNewTab(editors.map { it.path }, selectedEditor)
+  val file = EditorFile(path, "", emptyList(), emptyList(), title = title)
+  return copy(
+    editors = editors.take(index) + file + editors.drop(index),
+    selectedEditor = if (isSelected) path else selectedEditor,
+  )
 }
