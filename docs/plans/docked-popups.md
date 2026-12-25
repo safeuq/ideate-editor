@@ -49,7 +49,8 @@ Status (2026-12-25): planned, not started.
    of results changes. Undocked it keeps its height as today.
 2. Quick Documentation, usages, problem and quick fix popups, each with its line highlighted
 3. Dialogs: Ideate's own (`DialogWindow`), then the backend's (`LuxDialogView`). Settings already
-   fills a phone's window and doesn't change. The backend's lists and menus (`BackendPopupView`) don't dock
+   fills a phone's window and doesn't change. The backend's lists and menus (`BackendPopupView`) don't dock,
+   except the ones placed at the caret (Alt+Enter's list, `caretPopup` in `EditorView.kt`)
 4. Last, after everything accepted: a new proposal for each rejected kind, or it stays as it is
 
 ## The user's check comes before each push
@@ -76,6 +77,34 @@ Status (2026-12-25): planned, not started.
 ## Open, with the recommendation
 
 - Parameter info, tooltips and the loading spinner: stay at their place.
+- Find in Files and Replace in Files (`FindInFilesPopup`): dock. From top to bottom: title with the count
+  and the file mask, results (first match lowest), search field, scope, buttons. The preview, which shows
+  only without the keyboard, goes between the title and the results.
+- Values while debugging (`InlineValuePopup`, `FullValuePopup`): dock, with the line highlighted. The tip
+  that shows only while the pointer rests on a name (`QuickValueTips`) stays, like the tooltips.
+- Panels that open from a button (`ConnectionWidget`, `ProcessesPopup`): don't dock, like the lists from
+  buttons.
+- Balloons that point at a place (`BreakpointEditorBalloon`, `ChangeMarkerPopup`, `TerminalRenameBalloon`,
+  the shortcut field of the Keymap page): don't dock.
+
+## Every popup, by pattern (checked in the code on 2026-12-25)
+
+| Pattern | Popups | Docks |
+|---|---|---|
+| Search with results | Search Everywhere | yes |
+| | Find in Files, Replace in Files | open, recommended |
+| List at the caret | completion, usages, Alt+Enter's list | yes |
+| Text for a word | Quick Documentation, problems | yes, line highlighted |
+| Dialog | questions, breakpoints, Evaluate, the backend's dialogs | yes |
+| Values | value tree, full value | open, recommended |
+| Panel from a button | connection, running tasks | open, recommended: no |
+| Balloon with a tip | breakpoint, changed line, renaming a terminal tab, shortcut field | open, recommended: no |
+| Small hint | parameter info, tooltips, error stripe, quick values | open, recommended: no |
+| Window in the middle | Recent Files, Recent Locations, File Structure, schemes | no |
+| List from a button | run configurations, project, menus, combo boxes, tab lists, breadcrumbs, search history | no |
+| Context menu | long press, right click, submenus | no |
+
+Not popups, so not part of this: the find bar in the editor and the terminal, and notifications.
 
 ## Rejected by the user
 
@@ -88,4 +117,4 @@ These stay as they are today. The entries are kept, so that a later proposal sta
 3. Lists from buttons: run configurations, project, + and ⋮ menus, combo boxes (2026-12-25, "for now"):
    they hang from their button. Rejected: docked to the bottom.
 4. Recent Files (2026-12-25, "for now"): it stays in the middle of the window. Rejected: docked to the
-   bottom. Recent Locations, File Structure and Find in Files are treated the same.
+   bottom. Recent Locations, File Structure and the quick list of schemes are treated the same.
