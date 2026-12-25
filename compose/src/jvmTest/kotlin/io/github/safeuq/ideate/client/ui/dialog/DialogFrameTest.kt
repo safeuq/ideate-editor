@@ -79,6 +79,31 @@ class DialogFrameTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/871
+   *
+   * The line around a dialog is light in a light theme, and as measured in a dark one.
+   */
+  @Test
+  fun theOutlineFollowsTheTheme() {
+    try {
+      assertEquals(Color(0xFFD1D3D9), outlineIn(LafManager.defaultLightTheme))
+      assertEquals(Color(0xFF393B40), outlineIn(LafManager.defaultDarkTheme))
+    } finally {
+      LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
+    }
+  }
+
+  /** The color at the left edge of a dialog's frame. */
+  private fun outlineIn(theme: UiTheme): Color {
+    LafManager.setCurrentLookAndFeel(theme)
+    var color = Color.Unspecified
+    showUi(60, 60, { Box(Modifier.size(60.dp).dialogFrame()) }) {
+      color = onRoot().captureToImage().toPixelMap()[0, 30]
+    }
+    return color
+  }
+
   /** The color of a message dialog under its text. */
   private fun questionColor(): Color {
     var color = Color.Unspecified

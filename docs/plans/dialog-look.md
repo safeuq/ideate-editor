@@ -492,3 +492,18 @@ and its tree were also measured on JetBrains Client in Islands Light (`#F7F8F9`)
   Keymap page and the backend's System Settings page (both the same colour), and Replace in Files. In
   Islands Dark, Evaluate and the question were compared with pictures from before.
 - Not seen: the new line in Settings, the other themes, and Android.
+
+## Addendum (2026-12-25 10:58 IST): the outline of a dialog in a light theme (issue 871)
+
+| Theme | Outline before | Outline now | From |
+|---|---|---|---|
+| dark themes | `#393B40` | `#393B40` | measured on IntelliJ's window in Islands Dark |
+| light themes | `#393B40` | `Popup.borderColor`, `#D1D3D9` in Islands Light | theme value, not measured |
+
+- The themes have no key for this line: macOS draws it around the window. `Popup.borderColor` is what
+  question dialogs have already, so all dialogs now have the same outline in light.
+- It could not be compared with JetBrains Client. The inspector's picture is painted from the
+  window's own contents, so a line that macOS draws is not in it.
+- Seen in the running app: Settings and Breakpoints in Islands Light; Settings and Evaluate in Islands
+  Dark. Evaluate in dark is the same picture as before, except for the blinking caret.
+- The line beside the tree in Settings from the addendum above was also seen, in light and dark.

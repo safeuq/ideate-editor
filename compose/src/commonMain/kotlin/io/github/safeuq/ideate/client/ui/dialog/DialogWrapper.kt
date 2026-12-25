@@ -59,6 +59,7 @@ import io.github.safeuq.ideate.client.ui.lux.escapeCloses
 import io.github.safeuq.ideate.client.ui.lux.reachesPopup
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
@@ -296,7 +297,11 @@ internal object DialogLook {
   val width = 475.dp
   val maxHeight = 600.dp
   val shape = RoundedCornerShape(10.dp)
-  val outline = Color(0xFF393B40)
+
+  /** No theme key: macOS draws this line around IntelliJ's window. The dark one is measured. */
+  val outline
+    get() = if (LafManager.currentTheme.isDark) Color(0xFF393B40) else Islands.popupBorder
+
   /**
    * The title strip, without the 1 line [DialogTitleBar] draws under it. Mac: the client's dialog
    * title bar is UIUtil.getTransparentTitleBarHeight (UIUtil.java:223-235), the theme key
