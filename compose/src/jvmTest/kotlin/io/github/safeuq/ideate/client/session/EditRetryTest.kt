@@ -452,6 +452,23 @@ class EditRetryTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/827
+   *
+   * A new preview asks for the backend's state; an edit made before it comes goes on top of it.
+   * When the backend refuses that edit, the state stays: with the versions from before it, every
+   * later edit would be refused too.
+   */
+  @Test
+  fun theBackendsStateGoesUnderAPendingEdit() {
+    session.type('a')
+    session.recovered(editorState("xy", 2))
+    assertEquals("xya", session.text)
+    session.failure(1)
+    assertEquals("xy", session.text)
+    assertEquals(listOf(1, 1), listOf(session.documentVersionValue, session.caretModelVersion))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/211
    *
    * A caret moved while taking the backends state is counted.

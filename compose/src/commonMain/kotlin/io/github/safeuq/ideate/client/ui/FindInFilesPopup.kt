@@ -75,7 +75,6 @@ import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.kernel.FindInFilesScope
 import io.github.safeuq.ideate.client.session.ClientSession
-import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FindInFilesOpen
 import io.github.safeuq.ideate.client.session.PopupList
@@ -203,6 +202,7 @@ internal fun FindInFilesPopup(
   var replaceAllAsked by remember { mutableStateOf<FindInFilesQuery?>(null) }
   var replacing by remember { mutableStateOf(false) }
   val scopeOfReplace = rememberCoroutineScope()
+  val preview = remember { PopupPreview() }
   val rows = remember { mutableStateListOf<FindInFilesRow>() }
   var selection by remember { mutableStateOf(RowSelection()) }
   var searching by remember { mutableStateOf(false) }
@@ -317,6 +317,14 @@ internal fun FindInFilesPopup(
   }
   /** `getSelectedUsages`, from the first to the last. */
   val chosen = selection.rows.sorted().mapNotNull(rows::getOrNull)
+  /** The rows of the file move with what was typed in its preview; the chosen ones after that. */
+  fun rowsTyped(fileId: JsonElement, change: TextChange): List<FindInFilesRow> {
+    val moved = rowsAfterTyping(rows, fileId, change)
+    rows.clear()
+    rows.addAll(moved)
+    paging.rowsMoved(rows)
+    return selection.rows.sorted().mapNotNull(rows::getOrNull)
+  }
   /** `myReplaceSelectedButton`: the chosen matches, then the row after them is selected. */
   fun replaceSelected() {
     if (replacing || chosen.isEmpty()) return
@@ -329,16 +337,24 @@ internal fun FindInFilesPopup(
       try {
         // Closing the popup must not leave a part of the files without the change.
         withContext(NonCancellable) {
+          // The last letters can be on their way to the screen: their matches move first.
+          val typed = preview.key?.let { session.typedInPreview(it) }
+          // Not when another search's rows are here now.
+          if (chosen.any { row -> rows.none { it === row } }) return@withContext
+          val change = typed?.let { (text, caret) -> preview.typed(text, caret) }
+          val toReplace =
+            if (change == null) chosen else rowsTyped(requireNotNull(preview.fileId), change)
           val outcome =
-            replaceInFiles(chosen, { session.replaceInFile(it, replaceQuery) }) { changes ->
+            replaceInFiles(toReplace, { session.replaceInFile(it, replaceQuery) }) { changes ->
               // Not when another search's rows are here now.
               if (rows.none { row -> changes.made.any { it.first === row } }) return@replaceInFiles
+              preview.replaced(changes)
               val left =
                 changes.made.asReversed().fold(rows.toList()) { all, (row, change) ->
                   rowsAfterReplace(all, row, change)
                 }
               // The ones still to do stay chosen.
-              val stillChosen = left.indices.filter { at -> chosen.any { it === left[at] } }
+              val stillChosen = left.indices.filter { at -> toReplace.any { it === left[at] } }
               rows.clear()
               rows.addAll(left)
               paging.rowsMoved(rows)
@@ -387,19 +403,14 @@ internal fun FindInFilesPopup(
   val previewFits = framed || previewHeight >= FindLooks.lowestPreview
   val selectedRow = chosen.firstOrNull()
   val inOneFile = chosen.all { it.fileId == selectedRow?.fileId }
-  var preview by remember { mutableStateOf<EditorFile?>(null) }
-  /** The [FindInFilesRow.fileId] of [preview]. */
-  var previewFileId by remember { mutableStateOf<JsonElement?>(null) }
-  var previewUnavailable by remember { mutableStateOf(false) }
-  LaunchedEffect(selectedRow, previewFits, inOneFile) {
-    previewUnavailable = false
-    if (selectedRow == null || !previewFits || !inOneFile) preview = null
-    else {
-      preview = session.findPreview(selectedRow)
-      previewFileId = selectedRow.fileId
-      previewUnavailable = preview == null
-    }
-  }
+  PreviewedFile(
+    preview,
+    selectedRow.takeIf { previewFits && inOneFile },
+    chosen,
+    session,
+    isReplacing = replacing,
+    onTyped = ::rowsTyped,
+  )
   fun submit(inRightSplit: Boolean = false) {
     // `navigateToSelectedUsage` opens the last one of several.
     if (replace) replaceSelected() else chosen.lastOrNull()?.let { choose(it, inRightSplit) }
@@ -434,6 +445,18 @@ internal fun FindInFilesPopup(
       else -> return false
     }
     return true
+  }
+  /**
+   * The keys that belong to the popup while its preview is typed into (`FindPopupPanel`: Escape on
+   * the root pane, `ENTER_WITH_MODIFIERS`, `REPLACE_ALL`); `MyEnterAction` leaves the editor Enter.
+   */
+  fun panelKey(event: KeyEvent): Boolean {
+    val modified =
+      (if (IS_MAC) event.isMetaPressed else event.isCtrlPressed) ||
+        (replace && event.isShiftPressed && event.isAltPressed)
+    val isEnter = event.key == Key.Enter || event.key == Key.NumPadEnter
+    val isPopups = event.key == Key.Escape && !preview.lookupShown || isEnter && modified
+    return isPopups && onKey(event)
   }
   val problem =
     maskProblem
@@ -472,13 +495,13 @@ internal fun FindInFilesPopup(
   val selectedPreview: @Composable (Modifier) -> Unit = { modifier ->
     // Until the next file is here, the match isn't marked in the last one's text.
     if (selectedRow != null)
-      FindInFilesPreview(
-        preview?.takeIf { previewFileId == selectedRow.fileId },
+      PopupPreviewView(
+        preview,
         chosen,
         scheme,
-        modifier,
-        previewUnavailable,
+        session,
         findQuery(replacement),
+        modifier.onPreviewKeyEvent(::panelKey),
       )
   }
   val fieldInset = if (framed) 8.dp else 14.dp

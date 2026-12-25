@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
+import kotlinx.serialization.json.JsonElement
 
 /** What Replace in Files did with one match, or with the chosen matches of one file. */
 sealed interface FileReplacement {
@@ -107,6 +108,45 @@ fun rowsAfterReplace(
           mergedOffsets = it.mergedOffsets.map { start -> start + moved },
         )
     }
+}
+
+/**
+ * What changed from [before] to [after]. Of several places it can be at, the one that ends at
+ * [caret]: an "a" typed in front of "apfel" isn't inside the match.
+ */
+fun typedChange(before: String, after: String, caret: Int): TextChange? {
+  val tail = after.substring(caret.coerceIn(0, after.length))
+  val end = if (before.endsWith(tail)) before.length - tail.length else before.length
+  return trimmedChange(before, 0, end, after.dropLast(before.length - end))
+}
+
+/**
+ * [rows] of the file [fileId] after [change] was typed: the matches behind it moved, and one it is
+ * in has another length, as JetBrains Client's range markers do.
+ */
+fun rowsAfterTyping(
+  rows: List<FindInFilesRow>,
+  fileId: JsonElement,
+  change: TextChange,
+): List<FindInFilesRow> {
+  val end = change.offset + change.oldText.length
+  val moved = change.newText.length - change.oldText.length
+  val lines = change.newText.count { it == '\n' } - change.oldText.count { it == '\n' }
+  fun place(start: Int) = if (start >= end) start + moved else start
+  return rows.map { row ->
+    if (row.fileId != fileId) return@map row
+    val start = row.navigationOffset
+    val matchEnd = start + row.length
+    // One length for all matches of a line: then it stays.
+    val isInside =
+      change.offset in start..<matchEnd && end in start + 1..matchEnd && row.mergedOffsets.size == 1
+    row.copy(
+      navigationOffset = place(start),
+      line = if (start >= end) row.line + lines else row.line,
+      length = if (isInside) row.length + moved else row.length,
+      mergedOffsets = row.mergedOffsets.map(::place),
+    )
+  }
 }
 
 /** What is left to say after a Replace: a wrong replacement text, or what wasn't replaced. */

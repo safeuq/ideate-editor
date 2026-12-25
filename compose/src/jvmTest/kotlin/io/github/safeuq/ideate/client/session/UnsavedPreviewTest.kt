@@ -1,5 +1,21 @@
 package io.github.safeuq.ideate.client.session
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
 import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
@@ -8,6 +24,8 @@ import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RdResponses
+import com.jetbrains.rd.ide.model.RdSuccessResponse
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.UndoParametersDocumentExtension
@@ -15,15 +33,33 @@ import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
+import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.resetDocument
+import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.solutionFor
+import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.testing.textControlModel
+import io.github.safeuq.ideate.client.ui.PopupPreview
+import io.github.safeuq.ideate.client.ui.PopupPreviewView
+import io.github.safeuq.ideate.client.ui.PreviewedFile
+import io.github.safeuq.ideate.client.ui.rowsAfterTyping
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** The text of a file without a tab, for a preview, when the backend hasn't saved its changes. */
 class UnsavedPreviewTest {
@@ -37,6 +73,8 @@ class UnsavedPreviewTest {
   /** What the client asked of the backend besides the text: edits, tabs, editors. */
   private val asked = mutableListOf<String>()
 
+  private val requests = mutableListOf<Long>()
+
   /** Whether the backend sends a document's text at once. */
   private var answers = true
 
@@ -45,6 +83,7 @@ class UnsavedPreviewTest {
   /** The file is saved as "class A {}"; the backend's document has [unsaved], or none if null. */
   private fun start(unsaved: String?) {
     fakeBackend.backend { protocol ->
+      protocol.expectEditorSchemes()
       projectId = protocol.addSolution(1, "/home/demo").projectId
       val composite = protocol.answerFileOpen(projectId, path, 7, 1, 10)
       protocol.solutionFor(projectId).fileEditorsModel.requestComposite.set { _ ->
@@ -55,6 +94,7 @@ class UnsavedPreviewTest {
       val documentsModel = protocol.documentsOperationModel
       documentsModel.requestResponseModel.requestsWithTime.advise(Lifetime.Eternal) {
         asked += "edit"
+        requests += it.requests.map { holder -> holder.requestId }
       }
       documentsModel.documents.view(Lifetime.Eternal) { documentLifetime, id, document ->
         if (document.creationSide != CreationSide.Frontend) return@view
@@ -174,5 +214,169 @@ class UnsavedPreviewTest {
     session.openAtFragment(path, "two")
     fakeBackend.settle()
     assertEquals(listOf("tab"), asked)
+  }
+
+  /** The "A" of "class A {}". */
+  private val row =
+    FindInFilesRow(
+      emptyList(),
+      0,
+      6,
+      1,
+      virtualFileIdJson(RdFileIdNew(7, 7, 0)),
+      "Main.java",
+      "Main.java",
+      null,
+    )
+
+  /** Runs [action] with the key of the popup's preview of the file, and closes it after that. */
+  private fun inPreview(action: (key: String?) -> Unit) = runBlocking {
+    val shown = CompletableDeferred<String?>()
+    val preview = launch(Dispatchers.Default) { session.showPreviewEditor(row, shown::complete) }
+    val key = withTimeout(5_000) { shown.await() }
+    fakeBackend.settle()
+    action(key)
+    preview.cancelAndJoin()
+    fakeBackend.settle()
+  }
+
+  private fun shown(key: String?) = session.state.value.embeddedEditors[key]
+
+  /** The backend answers every edit so far with success. */
+  private fun confirm() {
+    fakeBackend.backend { protocol ->
+      protocol.documentsOperationModel.requestResponseModel.responsesWithTime.fire(
+        RdResponses(requests.map { RdSuccessResponse(null, it) }, 0),
+      )
+    }
+    fakeBackend.settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/827
+   *
+   * The popup's preview was read-only. Its editor is the client's own, without a tab; a letter the
+   * backend hasn't confirmed when the popup closes keeps the document until it is.
+   */
+  @Test
+  fun thePopupsPreviewIsTypedInto() {
+    start(unsaved = "class A {}")
+    inPreview { key ->
+      assertEquals(listOf("editor"), asked)
+      session.showInPreview(checkNotNull(key), 7)
+      fakeBackend.settle()
+      val file = checkNotNull(shown(key))
+      assertEquals(listOf<Any>("class A {}", 7, true), file.run { listOf(text, caret, editable) })
+      assertTrue(file.caretToShow > 0)
+      session.focusEmbedded(key)
+      session.type('b')
+      fakeBackend.settle()
+      assertEquals(listOf<Any>("class Ab {}", 8), shown(key)!!.run { listOf(text, caret) })
+      assertEquals(emptyList(), session.state.value.editors)
+    }
+    assertEquals(emptyMap(), session.state.value.embeddedEditors)
+    var kept = emptyList<Pair<String, String?>>()
+    fakeBackend.connection.askUnconfirmedEdits { files ->
+      kept = files.map { it.path to it.result }
+    }
+    fakeBackend.settle()
+    assertEquals(listOf<Pair<String, String?>>(path to "class Ab {}"), kept)
+    assertEquals(setOf(documentId), documents())
+    confirm()
+    assertEquals(emptySet(), documents())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/827
+   *
+   * The preview shown again shows the file, and closing it without typing leaves nothing behind.
+   */
+  @Test
+  fun aPopupsPreviewLeavesNoDocument() {
+    start(unsaved = "class A {}")
+    repeat(2) {
+      inPreview { key -> assertEquals("class A {}", shown(key)?.text) }
+      assertEquals(emptySet(), documents())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/827
+   *
+   * The backend takes the document of a file it has none for away: no editor, so the popup shows
+   * the saved text.
+   */
+  @Test
+  fun aFileWithoutADocumentHasNoEditor() {
+    start(unsaved = null)
+    inPreview { key -> assertEquals(null, shown(key)) }
+    read()
+    assertEquals(listOf<String?>("class A {}"), read)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/827
+   *
+   * The popup's preview starts with the caret behind the match. Typing leaves the caret where it is
+   * and moves the match, also when a Replace runs at that moment.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun typingInThePopupsPreviewMovesTheMatch() {
+    start(unsaved = "class A {}")
+    fakeBackend.backend { it.sendEditorSchemes() }
+    fakeBackend.settle()
+    var rows by mutableStateOf(listOf(row))
+    var isReplacing by mutableStateOf(false)
+    val preview = PopupPreview()
+    showUi(
+      600,
+      400,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          PreviewedFile(preview, rows.first(), rows, session, isReplacing) { id, change ->
+            rowsAfterTyping(rows, id, change).also { rows = it }
+          }
+          PopupPreviewView(
+            preview,
+            rows,
+            session.state.collectAsState().value.scheme,
+            session,
+            FindInFilesQuery("A"),
+            Modifier.fillMaxSize(),
+          )
+        }
+      },
+    ) {
+      fun file() = session.state.value.embeddedEditors[preview.key]
+      fun settle() =
+        repeat(3) {
+          mainClock.advanceTimeBy(100)
+          waitForIdle()
+          fakeBackend.settle()
+        }
+      waitUntil(timeoutMillis = 5_000) {
+        settle()
+        file()?.caret == 7
+      }
+      onRoot().performMouseInput { click(Offset(400f, 300f)) }
+      settle()
+      assertEquals(preview.key, session.state.value.focusedEmbedded)
+      session.showInPreview(checkNotNull(preview.key), 0)
+      settle()
+      onNode(isFocused()).performKeyInput { pressKey(Key.X) }
+      settle()
+      assertEquals(listOf<Any?>("xclass A {}", 1), file()?.run { listOf<Any?>(text, caret) })
+      assertEquals(7, rows.single().navigationOffset)
+      // Typed while a Replace runs: the match moves when that is done.
+      isReplacing = true
+      settle()
+      onNode(isFocused()).performKeyInput { pressKey(Key.Y) }
+      settle()
+      assertEquals(7, rows.single().navigationOffset)
+      isReplacing = false
+      settle()
+      assertEquals(8, rows.single().navigationOffset)
+    }
   }
 }

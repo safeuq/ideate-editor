@@ -115,6 +115,7 @@ import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.PreviewEditor
+import io.github.safeuq.ideate.client.ui.PreviewedReplacement
 import io.github.safeuq.ideate.client.ui.ProjectTreeView
 import io.github.safeuq.ideate.client.ui.SidewaysScroll
 import io.github.safeuq.ideate.client.ui.ToolWindowToolbar
@@ -1535,22 +1536,32 @@ internal fun UsagePreview(
   modifier: Modifier,
 ) {
   val file = usagePreview(previewKey, state) ?: return
-  val scheme = state.scheme ?: return
-  key(previewKey) {
-    PreviewEditor(
-      file,
-      scheme,
-      modifier.reportsFocus(previewKey, session::focusEmbedded),
-      typing = remember(session) { typingActions(session) },
-      textFocus = rememberFieldFocus(previewKey),
-      lookup = state.lookup?.takeIf { it.path == previewKey },
-      closeReadOnlyHint =
-        session::closeReadOnlyHint.takeIf {
-          state.readOnlyHint == state.previewFiles[previewKey] &&
-            state.focusedEmbedded == previewKey
-        },
-    )
-  }
+  key(previewKey) { UsagePreviewEditor(previewKey, file, state, session, modifier) }
+}
+
+/** The editor [previewKey] of a preview, in the Find window or in Find in Files' popup. */
+@Composable
+internal fun UsagePreviewEditor(
+  previewKey: String,
+  file: EditorFile,
+  state: SessionState,
+  session: ClientSession,
+  modifier: Modifier,
+  replacement: PreviewedReplacement? = null,
+) {
+  PreviewEditor(
+    file,
+    state.scheme ?: return,
+    modifier.reportsFocus(previewKey, session::focusEmbedded),
+    typing = remember(session) { typingActions(session) },
+    textFocus = rememberFieldFocus(previewKey),
+    lookup = state.lookup?.takeIf { it.path == previewKey },
+    closeReadOnlyHint =
+      session::closeReadOnlyHint.takeIf {
+        state.readOnlyHint == state.previewFiles[previewKey] && state.focusedEmbedded == previewKey
+      },
+    replacement = replacement,
+  )
 }
 
 /**

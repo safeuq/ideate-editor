@@ -319,6 +319,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -3216,9 +3217,118 @@ class ClientSession(
     findKernel?.openInFindWindow(query, newTab) ?: log("No project; no Find window")
   }
 
-  /** [row]'s file for the popup's preview, as [filePreview]. */
+  /** [row]'s file for the popup's preview when it has no [showPreviewEditor], as [filePreview]. */
   suspend fun findPreview(row: FindInFilesRow): EditorFile? =
     findResultPath(row)?.let { filePreview(it) }
+
+  /**
+   * An editor of [row]'s file for the popup's preview, without a tab. JetBrains Client makes it,
+   * not the backend (`FrontendTextControlHost.registerTextControl`). [onShown] gets its key in
+   * [SessionState.embeddedEditors], or null for a file that can't be read or is too large. It
+   * closes when the caller is cancelled.
+   */
+  suspend fun showPreviewEditor(row: FindInFilesRow, onShown: (key: String?) -> Unit): Nothing {
+    val shown = CompletableDeferred<String?>()
+    // Both on the rd thread only.
+    var close: (() -> Unit)? = null
+    var isLeft = false
+    onRdOr({ shown.complete(null) }) {
+      withResultPath(row) { path ->
+        if (path == null) shown.complete(null)
+        else
+          readFile(path) { file ->
+            if (isLeft) return@readFile
+            val control = file?.let { addPreviewControl(path, it) }
+            close = control?.second
+            shown.complete(control?.first)
+          }
+      }
+    }
+    try {
+      onShown(shown.await())
+      awaitCancellation()
+    } finally {
+      onRd {
+        isLeft = true
+        close?.invoke()
+      }
+    }
+  }
+
+  /**
+   * Adds this client's own Preview text control to [file]'s document: its key and what closes it.
+   */
+  private fun addPreviewControl(path: String, file: BackendFile): Pair<String, () -> Unit>? {
+    val documents = luxProtocol?.documentsOperationModel?.documents ?: return null
+    val project = projectId ?: return null
+    val clientId = connection.clientId ?: return null
+    val documentId = RdDocumentIdWithFileId(file.id)
+    // What is typed into it is kept under its path.
+    (file.id as? RdFileIdNew)?.let {
+      if (filePathOf(documentId) == null) recordPath(it.backendId, path)
+    }
+    val hadTab = path in compositeIds
+    val document = documents[documentId] ?: clientDocument().also { documents[documentId] = it }
+    val others = document.textControls.keys.filter { it.kind == TextControlLocation.Preview }
+    val controlId =
+      KernelAwareTextControlId(
+        FleetRpc.newUid(),
+        documentId,
+        (others.maxOfOrNull { it.tabIndex } ?: 0) + 1,
+        TextControlLocation.Preview,
+        clientId,
+        project,
+      )
+    document.textControls[controlId] = clientTextControl().also { it.isReadonly.set(false) }
+    return embeddedEditorKey(controlId) to
+      {
+        document.textControls.remove(controlId)
+        val drop = { dropPreviewDocument(documentId, path, hadTab) }
+        // Not while the backend has yet to take what was typed into it.
+        editSessions[documentId]?.afterPendingEdits(drop) ?: drop()
+      }
+  }
+
+  /** The document the client adds for a preview (`FrontendDocumentHost.bindDocument`). */
+  private fun clientDocument() =
+    PatchEngineDocumentModel(
+      listOf(MarkupDocumentExtension(), UndoParametersDocumentExtension(false)),
+      CreationSide.Frontend,
+      true,
+      FleetRpc.newUid(),
+    )
+
+  /** Removes a [clientDocument] no editor uses any more. */
+  private fun dropPreviewDocument(documentId: RdDocumentId, path: String, hadTab: Boolean) {
+    val documents = luxProtocol?.documentsOperationModel?.documents ?: return
+    val document = documents[documentId] ?: return
+    if (document.creationSide != CreationSide.Frontend) return
+    // A click on the preview can open the file meanwhile: the backend then uses this document for
+    // the tab.
+    val opens = path in opening || (!hadTab && path in compositeIds)
+    if (!opens && document.textControls.isEmpty()) documents.remove(documentId)
+  }
+
+  /** The caret of the preview [key] goes to [offset], its line to the middle of the view. */
+  fun showInPreview(key: String, offset: Int) = onRd {
+    val (documentId, side) = sideOf(key) ?: return@onRd
+    editSessions[documentId]
+      ?.takeIf { it.hasEditor(side.controlId) }
+      ?.run { inEditor(side.controlId) { showCaretAt(offset) } }
+    publishDocument(documentId)
+  }
+
+  /** Text and caret of the preview [key] with every key so far; [state] can be a step behind. */
+  suspend fun typedInPreview(key: String): Pair<String, Int>? {
+    val typed = CompletableDeferred<Pair<String, Int>?>()
+    onRdOr({ typed.complete(null) }) {
+      val (documentId, side) = sideOf(key) ?: return@onRdOr typed.complete(null).let {}
+      val editor = editSessions[documentId]?.takeIf { it.hasEditor(side.controlId) }
+      if (editor == null) typed.complete(null)
+      else editor.inEditor(side.controlId) { typed.complete(editor.text to editor.caret) }
+    }
+    return typed.await()
+  }
 
   /**
    * The file at [path] for a preview: the open editor's, else its text from the backend, with the
@@ -3332,19 +3442,9 @@ class ClientSession(
       val hadTab = path in compositeIds
       previewTexts[documentId] = { text ->
         shown(text)
-        // A click on the preview can open the file meanwhile: the backend then uses this document
-        // for the tab.
-        val opens = path in opening || (!hadTab && path in compositeIds)
-        if (!opens && documents[documentId]?.textControls?.isEmpty() == true)
-          documents.remove(documentId)
+        dropPreviewDocument(documentId, path, hadTab)
       }
-      documents[documentId] =
-        PatchEngineDocumentModel(
-          listOf(MarkupDocumentExtension(), UndoParametersDocumentExtension(false)),
-          CreationSide.Frontend,
-          true,
-          FleetRpc.newUid(),
-        )
+      documents[documentId] = clientDocument()
     }
 
   /**
@@ -3664,9 +3764,9 @@ class ClientSession(
 
   /**
    * Replace in Files' Replace for the chosen [rows] of one file: all of them or, when one can't be
-   * replaced, none. A file that isn't open is opened in a tab that isn't selected, unless there is
-   * no other, so Undo there takes it back (docs/deviations.md D48); one that is open keeps its
-   * caret, as in JetBrains Client.
+   * replaced, none. One that is open, in a tab or the popup's preview, keeps its caret, as in
+   * JetBrains Client. Any other is opened in a tab that isn't selected, unless there is no other,
+   * so Undo there takes it back (docs/deviations.md D48).
    */
   suspend fun replaceInFile(rows: List<FindInFilesRow>, query: FindInFilesQuery): FileReplacement {
     val done = CompletableDeferred<FileReplacement>()

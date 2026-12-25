@@ -147,7 +147,7 @@ class ExpressionEditors(private val clientId: () -> String) {
  * is in the bytecode only, so it is reached through Java reflection, as the test scenes do
  * (BackendScenes.textControlModel).
  */
-private fun clientTextControl(): PatchEngineTextControlModel {
+internal fun clientTextControl(): PatchEngineTextControlModel {
   val start = DocOffsetAndVirtualModel(0, 0, false)
   val caretId = RdCaretId(true, 1)
   return PatchEngineTextControlModel::class

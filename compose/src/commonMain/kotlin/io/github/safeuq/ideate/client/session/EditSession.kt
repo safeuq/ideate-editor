@@ -1121,6 +1121,12 @@ class EditSession(
       if (moved != carets) sendCaretChange(moved)
     }
 
+  /** [moveCaret], and the view shows it as it does a caret the backend moved. */
+  fun showCaretAt(offset: Int) {
+    caretModel.backendCaretMoves++
+    moveCaret(offset)
+  }
+
   /**
    * Moves each caret to its place in [moved], found by id, as one command; carets that meet become
    * one.
@@ -1510,9 +1516,15 @@ class EditSession(
   /**
    * The backend's state of every open editor (`getEditorStates`: a reset of the text and the
    * caret), or null if it didn't come. Taken without checks, starting from its expected versions.
+   *
+   * After [dropPending] nothing is pending. A new editor asks for its state without that, and can
+   * have a request on the way when the answer comes: the state goes under it, as in [rebase].
    */
   fun recovered(state: RdPatch?) {
+    val earlier = if (state == null) emptyList() else pending.toList()
     if (state != null) {
+      rollBackPending()
+      pending.clear()
       val caretBefore = caret
       takeVersions(state.expectedItemVersions)
       val edits = state.changes.mapNotNull(::applyItem)
@@ -1525,6 +1537,8 @@ class EditSession(
     }
     recovering = false
     applied++
+    // The backend refuses them for their old versions, and they are sent again with these.
+    replay(earlier, resend = false, done = null)
     // Replace in Files waits for its answer; there is none left to come.
     runWhenAnswered()
   }

@@ -300,4 +300,76 @@ class FindInFilesReplaceTest {
     assertEquals(setOf(3, 8), from.toggled(7).afterInsert(4).rows)
     assertEquals(setOf(4, 8), from.toggled(7).afterInsert(3).rows)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/827
+   *
+   * The preview is typed into: the matches behind the change move, and "Replace" finds them. "one"
+   * typed over keeps its place; a letter in front of it isn't part of it.
+   */
+  @Test
+  fun theMatchesMoveWithTheTypedText() {
+    val before = "one\none one"
+    fun typed(after: String, caret: Int): List<Triple<Int, Int, Int>> {
+      val rows = listOf(row(0, 0), row(4, 1), row(8, 1), row(4, 1, file = "b"))
+      val change = checkNotNull(typedChange(before, after, caret))
+      val moved = rowsAfterTyping(rows, JsonPrimitive("a"), change)
+      assertEquals(rows.last(), moved.last(), "another file's")
+      return moved.dropLast(1).map { Triple(it.navigationOffset, it.length, it.line) }
+    }
+    assertEquals(
+      listOf(Triple(0, 3, 0), Triple(5, 3, 1), Triple(9, 3, 1)),
+      typed("one\noone one", 5),
+      "in front",
+    )
+    assertEquals(
+      listOf(Triple(0, 3, 0), Triple(5, 3, 2), Triple(9, 3, 2)),
+      typed("one\n\none one", 5),
+      "a line",
+    )
+    assertEquals(
+      listOf(Triple(0, 3, 0), Triple(4, 4, 1), Triple(9, 3, 1)),
+      typed("one\nonxe one", 7),
+      "inside",
+    )
+    assertEquals(
+      listOf(Triple(0, 3, 0), Triple(4, 3, 1), Triple(9, 3, 1)),
+      typed("one\none  one", 8),
+      "behind",
+    )
+    assertEquals(
+      listOf(Triple(1, 3, 0), Triple(5, 3, 1), Triple(9, 3, 1)),
+      typed("xone\none one", 12),
+      "in another editor",
+    )
+    assertEquals(null, typedChange(before, before, 3))
+    val moved = rowsAfterTyping(listOf(row(4, 1)), JsonPrimitive("a"), TextChange(0, "", "x"))
+    assertEquals(
+      FileReplacement.Change(TextChange(5, "one", "six"), "one", "six"),
+      replacementInFile(
+        "xone\none one",
+        moved.single(),
+        FindInFilesQuery("one", replacement = "six"),
+      ),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/827
+   *
+   * A letter typed while "Replace" ran: the rest of the difference is the replacement, for which
+   * the rows were already moved.
+   */
+  @Test
+  fun aLetterTypedDuringAReplaceIsTheOnlyChangeLeft() {
+    val preview = PopupPreview().apply { fileId = JsonPrimitive("a") }
+    assertEquals(null, preview.typed("one one one", 0))
+    val query = FindInFilesQuery("one", replacement = "seven")
+    val rows = listOf(row(0, 0), row(4, 0))
+    preview.replaced(replacementsInFile("one one one", rows, query) as FileReplacement.Changes)
+    assertEquals("seven seven one", preview.followedText)
+    val other = listOf(row(0, 0, file = "b"))
+    preview.replaced(replacementsInFile("one", other, query) as FileReplacement.Changes)
+    assertEquals(TextChange(0, "", "x"), preview.typed("xseven seven one", 1))
+  }
 }

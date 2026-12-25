@@ -1272,3 +1272,14 @@ Checked live on macOS: a range by dragging and with Shift+click, ⌘+click, two 
 - Checked live with a connection delayed by 0.15 s each way: typing with and without a tab, Enter, Tab, Undo, ⌘S (saves the file without a tab), closing the tab and the Find tab, typing while the connection was cut. Escape goes back to the editor. A read-only file asks "Clear Read-Only Status", as in a tab.
 - Not checked live: the merge window after a restarted backend; tests cover that the preview's text is handed over for it.
 - Left: the popup's preview is read-only.
+
+## Addendum 2026-12-25 09:26 IST: the preview in Find in Files and Replace in Files can be typed into (issue 827)
+
+- The popup's preview is an editor of the client's own, without a tab, as in JetBrains Client. It shares one edit session with the file's tab if there is one, and has the backend's colours and marks.
+- **The matches move with the typed text**, in the list and in the preview. "Replace" waits for the typed letters first and checks the place again; a letter typed while it runs moves the remaining matches afterwards. The text a row shows stays that of the search.
+- **"Replace" opens no tab** for the file in the preview (D48). The change isn't on disk until the file is saved, in the same cases as text typed there.
+- **Keys:** Enter, Tab and Undo belong to the text, Escape closes the popup, ⌘Enter opens the Find window. ⌘S does nothing while the popup is open, as in JetBrains Client; after Escape it saves the file, also without a tab.
+- A preview opened just before a caret move or a letter could lose the backend's answer about its version, and the next change was refused. The answer now goes under the waiting change.
+- Checked live with a connection delayed by 0.15 s each way: typing and "Replace" right after it with and without a tab, Enter, Tab, Undo, letters typed while the connection was cut followed by Escape (there after the reconnect and saved), a match at line 2903 of a Java file, ⌘Enter. A read-only file asks "Clear Read-Only Status"; the popup comes back after it.
+- After a cut the backend saves by itself and takes the spaces off a line that has nothing else, so a new line's indent can be gone. The same happens in a tab.
+- Not checked live: the popup open while the backend restarts; typing by touch.
