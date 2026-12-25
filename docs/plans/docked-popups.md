@@ -6,7 +6,7 @@ Status (2026-12-25): planned, not started.
 
 ## Decided by the user (2026-12-25)
 
-- Search Everywhere and completion dock.
+- Search Everywhere, completion and dialogs dock.
 - Docked: square corners, no side borders, only the line along the upper edge.
 - A docked popup never hides the caret.
 - What was rejected is kept at the end of this file.
@@ -38,7 +38,7 @@ Status (2026-12-25): planned, not started.
 4. Lists from buttons: run configurations, project, +, ⋮, combo boxes; a submenu replaces its parent with
    a back row (D6)
 5. Dialogs: Ideate's own (`DialogWindow`), then the backend's popups and dialogs (`BackendPopupView`,
-   `LuxDialogView`)
+   `LuxDialogView`); Settings already fills a phone's window and doesn't change
 6. Last, after everything accepted: a new proposal for each rejected kind, or it stays as it is
 
 ## The user's check comes before each push
@@ -58,7 +58,6 @@ Status (2026-12-25): planned, not started.
 ## Open, with the recommendation
 
 - Parameter info, tooltips and the loading spinner: stay at their place.
-- Dialogs: dock too; Settings already fills a phone's window and doesn't change.
 
 ## Rejected by the user
 
