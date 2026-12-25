@@ -5,7 +5,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -71,8 +70,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -128,7 +125,6 @@ import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
-import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
@@ -136,7 +132,6 @@ import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.previewOf
-import io.github.safeuq.ideate.client.session.searchTabOf
 import io.github.safeuq.ideate.client.session.stripsIn
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
@@ -151,8 +146,6 @@ import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.allowedPaneSize
 import io.github.safeuq.ideate.client.ui.component.paneGap
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
-import io.github.safeuq.ideate.client.ui.keymap.KeyContext
-import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.lux.PopupOwner
@@ -229,19 +222,7 @@ fun ClientScreen(
   awaitWindowPlace: suspend (projectId: String) -> Unit = {},
 ) {
   val fonts = LocalClientFonts.current
-  var notice by remember { mutableStateOf<String?>(null) }
-  LaunchedEffect(notice) {
-    if (notice != null) {
-      delay(3000)
-      notice = null
-    }
-  }
-  // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet".
-  LaunchedEffect(state.notice) { state.notice?.let { notice = it.text } }
-  // The window's focus, for the backend's frame, as JetBrains Client sends its frame's. No size:
-  // deviation D1 (docs/deviations.md).
   val windowInfo = LocalWindowInfo.current
-  LaunchedEffect(windowInfo.isWindowFocused) { session.setFrameFocused(windowInfo.isWindowFocused) }
 
   // Where the project gradient peaks: the project widget's icon, once laid out (IntelliJ's default
   // before that is 150).
@@ -255,7 +236,8 @@ fun ClientScreen(
   // shows a main editor); the backend's items stay as they are without one.
   // One per editor window, each with its own scroll places and focus; most below asks the current
   // window's.
-  val editorWindows = remember { EditorWindowStates() }
+  val shared = remember { SharedByFrames(session) }
+  val editorWindows = shared.editorWindows
   remember(state.splitters, state.renamedFiles) {
     editorWindows.settle(state.splitters, state.renamedFiles)
   }
@@ -276,97 +258,18 @@ fun ClientScreen(
     mainMenuOpen = open
   }
   if (mainMenuBar != null) SystemMainMenu(mainMenuBar, mainMenu, session)
-  // The tool windows' Activate…ToolWindow keys (Alt+F12 Terminal, ⌘1 Project, …), set below where
-  // the windows are laid out.
-  val toolWindowKeys = remember { ToolWindowKeys() }
-  // Recent Files (⌘E) and the Switcher (⌃Tab).
-  val switcher = remember { ScreenSwitcher(session) }
-  val quickSwitch = remember {
-    QuickSwitchScheme { session.openSettingsWindow(SettingsOpen(SettingsTree.KEYMAP)) }
-  }
-  val layoutActions = remember { ToolWindowLayoutActions() }
-  val selectIn = remember {
-    SelectIn(
-      { session.state.value },
-      { switcher.openWindow(it) },
-      session::selectOpenedFile,
-      session::selectEditor,
-    )
-  }
-  // The window's own actions for the keymap's keys; any other goes to the backend in the project's
-  // context (IntelliJ runs it with the focused component's data, here none).
-  val rootKeys =
-    object : KeyContext {
-      override val editableText = false
-
-      override fun perform(actionId: String): Boolean {
-        val searchTab = searchTabOf(actionId)
-        if (searchTab != null) {
-          // Taken even when Search Everywhere can't open now, so the backend's own Go to popup
-          // never starts from a view below.
-          val search = session.searchEverywhere
-          if (search != null && state.search == null) search.open(searchTab)
-          return true
-        }
-        if (actionId == ClientSession.SHOW_SETTINGS) {
-          session.openSettingsWindow(SettingsOpen())
-          return true
-        }
-        if (actionId == ClientSession.FIND_IN_PATH) {
-          session.openFindInFiles()
-          return true
-        }
-        if (actionId == ClientSession.REPLACE_IN_PATH) {
-          session.openFindInFiles(replace = true)
-          return true
-        }
-        if (actionId == ClientSession.VIEW_BREAKPOINTS) {
-          session.viewBreakpoints()
-          return true
-        }
-        if (actionId == ClientSession.GOTO_LINE) {
-          session.goToLine()
-          return true
-        }
-        if (actionId == ClientSession.FILE_STRUCTURE) {
-          session.openFileStructure()
-          return true
-        }
-        if (actionId == ClientSession.SHOW_NAV_BAR) {
-          session.jumpToNavigationBar()
-          return true
-        }
-        if (actionId == ClientSession.QUICK_DOCUMENTATION) {
-          session.openQuickDocumentation()
-          return true
-        }
-        if (actionId == ClientSession.CLOSE_PROJECT) {
-          session.runFoundAction(actionId)
-          return true
-        }
-        if (actionId == "MainMenuButton.ShowMenu" && mainMenuButton && !IS_MAC) {
-          openMainMenu(true)
-          return true
-        }
-        // The terminal splits its own tab with these keys.
-        if (session.activeToolWindow != ToolWindow.TERMINAL.id && session.runSplitAction(actionId))
-          return true
-        return switcher.perform(actionId) ||
-          quickSwitch.perform(actionId) ||
-          layoutActions.perform(actionId) ||
-          selectIn.perform(actionId) ||
-          session.debugAction(actionId) ||
-          toolWindowKeys.activate(actionId) ||
-          IdeScale.perform(actionId)
-      }
-
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
-        session.runWindowAction(actionId, answered)
+  val toolWindowKeys = shared.toolWindowKeys
+  val switcher = shared.switcher
+  val quickSwitch = shared.quickSwitch
+  val layoutActions = shared.layoutActions
+  val selectIn = shared.selectIn
+  val frame = remember { EditorFrame() }
+  val keys =
+    frameKeys(state, session, frame, shared) {
+      val opens = mainMenuButton && !IS_MAC
+      if (opens) openMainMenu(true)
+      opens
     }
-  DisposableEffect(rootKeys) {
-    KeymapDispatcher.windowActions = rootKeys
-    onDispose { KeymapDispatcher.windowActions = null }
-  }
   // An action chosen in the main menu or in Search Everywhere's Actions tab, run once the popup has
   // closed (so Go to File can open it again): Ideate's own handler first, as KeymapDispatcher.run,
   // then the editor's, which has no focus now, else the backend.
@@ -375,51 +278,10 @@ fun ClientScreen(
     session.foundActionTaken()
     switcher.host.noKeys()
     if (session.runSplitAction(actionId)) return@LaunchedEffect
-    if (!rootKeys.perform(actionId) && editorOnScreen.perform?.invoke(actionId) != true)
+    if (!keys.root.perform(actionId) && editorOnScreen.perform?.invoke(actionId) != true)
       session.runFoundAction(actionId)
   }
-  // Called by both key modifiers below; true when the event completes a keymap double-click
-  // gesture and its action ran.
-  val onGestureKey =
-    onGestureKey@{ event: androidx.compose.ui.input.key.KeyEvent, beforeSoftKeyboard: Boolean ->
-      if (state.search != null) return@onGestureKey false
-      KeymapDispatcher.runGesture(event, beforeSoftKeyboard, rootKeys)
-    }
-  val windowKeys =
-    WindowKeys(
-      // The root sees a key before the focused view: it takes only its own actions here (Go to
-      // Class, File, Symbol, the main menu), whichever keys the keymap gives them.
-      preview = {
-        switcher.host.onRootKey(it) ||
-          onGestureKey(it, false) ||
-          KeymapDispatcher.performOwn(it, rootKeys)
-      },
-      unhandled = { KeymapDispatcher.dispatch(it, rootKeys) },
-    )
-  // "Waiting for second stroke" after the first stroke of a two-stroke shortcut.
-  LaunchedEffect(KeymapDispatcher.waitingText) { KeymapDispatcher.waitingText?.let { notice = it } }
-  // IdeKeyEventDispatcher's init (lines 160-170): after two seconds a wait still running resets
-  // and clears the status text; a new first stroke changes waitingText and restarts this effect.
-  LaunchedEffect(KeymapDispatcher.waitingText) {
-    val shown = KeymapDispatcher.waitingText ?: return@LaunchedEffect
-    delay(2_000)
-    if (KeymapDispatcher.expireWait(System.currentTimeMillis()) && notice == shown) notice = null
-  }
-  // "Reformat Code: no answer from the IDE Backend" after a key given up (deviation D31).
-  LaunchedEffect(session) { KeymapDispatcher.backendAnswered() }
-  LaunchedEffect(KeymapDispatcher.givenUp) {
-    val shown = KeymapDispatcher.givenUp?.text ?: return@LaunchedEffect
-    notice = shown
-    delay(5_000)
-    if (notice == shown) notice = null
-  }
-  // The root takes the focus when the screen first shows, so ⌘O and double Shift work before
-  // anything is clicked: with nothing focused, no key event reaches onPreviewKeyEvent (row 46). A
-  // click on the editor or a field moves the focus there; a focusable Box opens no soft keyboard.
-  // Again each time nothing has the focus any more: a tool window covers the editor on a phone, or
-  // the view that had it is gone (issue 552).
   val focus = remember { ScreenFocus() }
-  LaunchedEffect(focus.hasFocus) { if (!focus.hasFocus) focus.root.requestFocus() }
   LaunchedEffect(chosenStripeNames) {
     val chosen = chosenStripeNames ?: return@LaunchedEffect
     // Written once a drag of the bar's edge rests.
@@ -453,51 +315,11 @@ fun ClientScreen(
         consoleFont = console
       }
   }
-  // The last press was a finger's; before any press too, so that a phone's keyboard stays closed.
-  // Compose's InputMode can't tell: a mouse click counts as Touch there.
-  var fingerPress by remember { mutableStateOf(true) }
   val drag = remember { ToolWindowDrag() }
   BoxWithConstraints(
     Modifier.fillMaxSize()
-      // On Android, while the editor or the terminal takes text, a key goes to the keyboard app
-      // before onPreviewKeyEvent: the keyboard app keeps `4` of a typed `$` (and commits "$") but
-      // passes its Shift on, so two `$` looked like a double Shift. This sees every key first.
-      .onPreInterceptKeyBeforeSoftKeyboard { event ->
-        onGestureKey(event, true)
-      }
-      .onPreviewKeyEvent { event ->
-        if (drag.isActive && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
-          drag.cancel()
-          return@onPreviewKeyEvent true
-        }
-        windowKeys.preview(event)
-      }
-      // A key no view took, or the root's own when it has the focus: the whole keymap.
-      .onKeyEvent { event ->
-        windowKeys.unhandled(event) || (isFocusEditorKey(event) && toolWindowKeys.focusEditor())
-      }
-      // After the key handlers: they see the root's own events only as its parents.
-      .onFocusChanged {
-        focus.hasFocus = it.hasFocus
-        focus.inScreen = it.hasFocus && !it.isFocused
-      }
-      .focusRequester(focus.root)
-      .focusable()
-      // Where the pointer is, for a popup the backend places "at the mouse". It reads Compose
-      // pointer events: the real mouse or touch screen, and also the agent MCP's injected clicks
-      // and moves, so in an agent-driven run "at the mouse" is the agent's last point, on purpose.
-      .trackPointer(session::pointerAt)
-      .runsMouseShortcuts { rootKeys.takeIf { state.luxDialogs.all { it.popup } } }
-      .pointerInput(Unit) {
-        awaitPointerEventScope {
-          while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.type == PointerEventType.Press) {
-              fingerPress = event.changes.any { it.type == PointerType.Touch }
-              LastPress.isFinger = fingerPress
-            }
-          }
-        }
+      .editorFrame(frame, keys, state, session, shared) {
+        drag.isActive.also { if (it) drag.cancel() }
       }
       .background(Islands.windowBackground)
       .drawBehind {
@@ -521,7 +343,7 @@ fun ClientScreen(
       }
       .then(insets),
   ) {
-    ScreenDialogs(state, session, windowKeys)
+    ScreenDialogs(state, session, keys.window)
     val layout = screenLayout()
     val screenWidth = maxWidth.value
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
@@ -628,7 +450,7 @@ fun ClientScreen(
     // does (moveFocusAfter → activateEditorComponent).
     fun closeWindow(window: ToolWindow) {
       val side = current(window).place.side
-      if (focus.activeWindow == window.id) focus.editorRequests++
+      if (focus.activeWindow == window.id) frame.editorRequests++
       windows.close(window)
       if (
         layout == ScreenLayout.PORTRAIT &&
@@ -796,13 +618,7 @@ fun ClientScreen(
       focus.windowFields.focusNext()
       focus.windowRequest = null
     }
-    val editorFocus = currentEditor.focus
-    LaunchedEffect(focus.editorRequests) {
-      if (focus.editorRequests == 0) return@LaunchedEffect
-      focus.editorHadLast = true
-      // The root keeps the keys working where the editor is off screen (phone upright).
-      if (!editorFocus.requestFocus()) focus.root.requestFocus()
-    }
+    FocusRequestedEditor(frame, currentEditor)
     // Ideate's own actions for Search Everywhere's Actions tab, the windows' Activate…ToolWindow
     // and Go to File and the like: in JetBrains Client they are frontend actions, which the backend
     // never registers.
@@ -848,7 +664,7 @@ fun ClientScreen(
       hiddenLayout =
         HiddenLayout(windows.open.values.toList(), manager.buttonsLayout, panes.weights)
       windows.open.values.toList().forEach(::closeWindow)
-      focus.editorRequests++
+      frame.editorRequests++
       return true
     }
     // Window | Layouts (ToolWindowManagerImpl.setLayout). On a phone the page in front stays, as
@@ -864,7 +680,7 @@ fun ClientScreen(
         panes,
       )
       manager.leaveEmptyPage(windows)
-      if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) focus.editorRequests++
+      if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) frame.editorRequests++
     }
     val isLayoutRestored =
       manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.projectId
@@ -942,7 +758,7 @@ fun ClientScreen(
       if (window == null) {
         val current = state.splitters.currentWindow
         session.closeEditor(current.selected ?: return false, current.id)
-        focus.editorRequests++
+        frame.editorRequests++
         return true
       }
       if (window == ToolWindow.TERMINAL) return false
@@ -967,14 +783,14 @@ fun ClientScreen(
           withTimeoutOrNull(FOCUS_WAIT_MS) {
             session.state.map(::tabCount).first { it < before }
           }
-        if (left == 0) focus.editorRequests++ else if (left != null) focus.windowRequest = window.id
+        if (left == 0) frame.editorRequests++ else if (left != null) focus.windowRequest = window.id
       }
       return true
     }
     // EditorsSplitters' ACTIVATE_EDITOR_ON_ESCAPE_HANDLER: Escape no view took.
     toolWindowKeys.focusEditor = {
       val takesFocus = focus.activeWindow != null || session.state.value.crumbBar != null
-      if (takesFocus) focus.editorRequests++
+      if (takesFocus) frame.editorRequests++
       takesFocus
     }
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
@@ -990,7 +806,7 @@ fun ClientScreen(
       if (focus.activeWindow == window.id) {
         closeWindow(window)
         focus.activeWindow = null
-        focus.editorRequests++
+        frame.editorRequests++
       } else {
         if (window in shown) manager.touched(window) else barClick(window)
         focus.windowRequest = window.id
@@ -1064,49 +880,24 @@ fun ClientScreen(
       manager.showBottom = false
     }
 
-    // A double click in a tool window also gives the editor the focus:
-    // EditSourceOnDoubleClickHandler
-    // → OpenSourceUtil.navigate(requestFocus = true). In a window the backend paints (Structure) it
-    // asks for the focus itself. Not a finger's double tap: the focus would open the soft keyboard.
-    // A diff's sides open none, and F7 works only with the focus in one.
-    LaunchedEffect(state.editorFocusRequests) {
-      if (state.editorFocusRequests == 0) return@LaunchedEffect
-      onNavigated()
-      if (!fingerPress || state.selectedEditor in state.diffs) focus.editorRequests++
-    }
     fun onOpenedFromWindow() {
       onNavigated()
-      if (!fingerPress) focus.editorRequests++
+      if (!frame.fingerPress) frame.editorRequests++
     }
 
     // Which terminal has the keyboard, for the keyboard bar under the tool window bar.
     val terminalFocus = remember { TerminalFocus() }
-    SideEffect { if (focus.inScreen) focus.editorHadLast = focus.inEditor }
-    // A file opened anew has no editor for a moment, and the focus goes with the old one's: the new
-    // editor takes it, unless another view has it by then. The same for a diff's sides.
-    val shownEditor = state.editors.firstOrNull { it.path == state.selectedEditor }?.path
     val softKeyboard = rememberSoftKeyboard()
-    val shownSides = state.diffs[shownEditor]?.let { shownSides(it, state) }
-    // And when another editor window becomes the current one, e.g. after a split, or the current
-    // one's view moves to another place in the tree, which takes the focus from it.
-    LaunchedEffect(shownEditor, shownSides, state.splitters.currentId, state.splitters.root) {
-      if (shownEditor == null || !focus.editorHadLast) return@LaunchedEffect
-      val keyboardWasOpen = softKeyboard.isOpen
-      // Until the old editor's loss of the focus is known.
-      withFrameNanos {}
-      val isInOtherWindow = focus.inEditor && !currentEditor.hasFocus
-      if (!focus.inScreen || isInOtherWindow)
-        softKeyboard.giveFocus(keyboardWasOpen, { focus.inScreen }) { focus.editorRequests++ }
-    }
+    KeepEditorFocus(state, frame, currentEditor, softKeyboard, ::onNavigated)
     KeepFocusInNewLayout(
       softKeyboard,
       focusedView = {
         val find = state.selectedEditor?.let { currentEditor.places.of(it).find }
         focus.activeWindow?.let { FocusedWindow(it, focus.windowFields.focused) }
           ?: find?.focusedField
-          ?: state.selectedEditor.takeIf { focus.inEditor }
+          ?: state.selectedEditor.takeIf { frame.inEditor }
       },
-      hasFocus = { focus.inScreen && focus.windowFields.next == null },
+      hasFocus = { frame.inScreen && focus.windowFields.next == null },
     ) { view ->
       if (view is FocusedWindow) {
         val window = windows.open.values.firstOrNull { it.id == view.id }
@@ -1119,7 +910,7 @@ fun ClientScreen(
       onNavigated()
       if (view is FindField)
         state.selectedEditor?.let { currentEditor.places.of(it).find.focusAgain(view) }
-      else focus.editorRequests++
+      else frame.editorRequests++
     }
     val terminalSplits = remember { TerminalSplits() }
 
@@ -1428,7 +1219,7 @@ fun ClientScreen(
           problemsTab = ProblemsTab.FILE
           barClick(ToolWindow.PROBLEMS)
         },
-        modifier.onFocusChanged { focus.inEditor = it.hasFocus },
+        modifier.onFocusChanged { frame.inEditor = it.hasFocus },
         terminalFocus,
         selectIn,
       )
@@ -1728,7 +1519,7 @@ fun ClientScreen(
       // Redo.
       if (keyboardOpen) {
         val terminal = terminalFocus.focused
-        val editor = state.keyBarEditor(focus.inEditor)
+        val editor = state.keyBarEditor(frame.inEditor)
         when {
           terminal != null -> TerminalKeyBar(terminal)
           editor != null -> {
@@ -1743,16 +1534,16 @@ fun ClientScreen(
         StatusBar(
           state,
           session,
-          info = notice ?: state.failure.orEmpty(),
-          infoIsError = notice == null && state.failure != null,
-          infoIsNotice = notice != null,
+          info = frame.notice ?: state.failure.orEmpty(),
+          infoIsError = frame.notice == null && state.failure != null,
+          infoIsNotice = frame.notice != null,
           narrow = layout == ScreenLayout.PORTRAIT,
           windowFocused = windowInfo.isWindowFocused,
         )
     }
     SystemShortcutsNotice(session)
     val typesOnScreenKeyboard =
-      focus.inEditor && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+      frame.inEditor && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     NotificationBalloons(
       session,
       balloonArea,
@@ -1768,34 +1559,7 @@ fun ClientScreen(
     )
     IdeScaleIndicator()
     ToolWindowDragOverlay(drag)
-    // A backend popup opened from the editor (a status bar widget's list) takes the keys; when the
-    // last one closes they go back to the editor, as AWT gives the frame's focus back to the
-    // component that had it before IntelliJ's popup window took it (row 124).
-    // The File Structure popup and the Switcher are windows of their own as well.
-    val backendPopupShown =
-      state.backendPopups.any { !it.atCaret } ||
-        state.fileStructure != null ||
-        state.crumbBar?.hasKeyboard == true ||
-        switcher.host.model != null ||
-        switcher.locations.isOpen ||
-        quickSwitch.step != null
-    // After composition, before the popup's own focus request runs.
-    SideEffect { if (backendPopupShown && focus.inEditor) focus.editorBeforePopup = true }
-    LaunchedEffect(backendPopupShown) {
-      if (!backendPopupShown && focus.editorBeforePopup) {
-        focus.editorBeforePopup = false
-        // Not when the click that closed it gave the focus to another view (the terminal), nor
-        // while a backend dialog the popup's item opened has it (row 132).
-        if (
-          focusBackToEditor(
-            editorHadKeys = true,
-            popupStillShown = false,
-            somethingFocused = focus.inScreen || state.luxDialogs.any { !it.popup },
-          )
-        )
-          focus.editorRequests++
-      }
-    }
+    FocusEditorAfterPopup(state, frame, shared)
     // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
     // Here, over the screen, because a focusable popup with no dialog is drawn in the window on
     // Android (issue 453).
@@ -1813,9 +1577,9 @@ fun ClientScreen(
       quickSwitch,
       layoutActions,
       screenHeight = maxHeight,
-      isFingerPress = { fingerPress },
+      isFingerPress = { frame.fingerPress },
       onNavigated = ::onNavigated,
-      focusEditor = { focus.editorRequests++ },
+      focusEditor = { frame.editorRequests++ },
     )
   }
 }
@@ -3346,35 +3110,8 @@ private fun PaneWeights.split(side: Side) =
     Side.BOTTOM -> bottomSplit
   }
 
-/** What has the keyboard focus in ClientScreen, and who gets it next. */
+/** Which tool window has the keyboard focus, and which gets it next; [EditorFrame] has the rest. */
 private class ScreenFocus {
-  /** The screen's root: with nothing else focused, the window's keys work through it. */
-  val root = FocusRequester()
-
-  /** The root or a view in the screen has the focus. */
-  var hasFocus by mutableStateOf(false)
-
-  /**
-   * A view in the screen has the focus, not the root itself: a click gave it to the terminal, a
-   * tool window or a field (row 132).
-   */
-  var inScreen by mutableStateOf(false)
-
-  /** Whether the editor island has the keyboard, for the keyboard bar's Undo and Redo. */
-  var inEditor by mutableStateOf(false)
-
-  /** The editor had the focus before it went to no view, e.g. when a file is opened anew. */
-  var editorHadLast by mutableStateOf(false)
-
-  /** The editor had the focus when the first of the backend's popups opened. */
-  var editorBeforePopup by mutableStateOf(false)
-
-  /**
-   * Counts the requests to focus the editor. Asked for after the window closes; the editor composed
-   * anew without the bottom area would drop a focus given before that.
-   */
-  var editorRequests by mutableStateOf(0)
-
   /** The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing. */
   var activeWindow by mutableStateOf<String?>(null)
 
@@ -3384,15 +3121,6 @@ private class ScreenFocus {
   /** Each window on screen's focus, by id; a window that comes on screen takes it once composed. */
   val windows = mutableStateMapOf<String, FocusRequester>()
   val windowFields = WindowFields()
-}
-
-/** Where the root's key handler finds the tool windows' Activate…ToolWindow actions. */
-private class ToolWindowKeys {
-  /** Runs one; false when [actionId] is not one of the bar's windows. */
-  var activate: (actionId: String) -> Boolean = { false }
-
-  /** Gives the editor the focus a tool window has; false when none has it. */
-  var focusEditor: () -> Boolean = { false }
 }
 
 /**
