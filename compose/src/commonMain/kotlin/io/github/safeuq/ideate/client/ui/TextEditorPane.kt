@@ -1,0 +1,431 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.Breakpoints
+import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.EditorTab
+import io.github.safeuq.ideate.client.session.EditorWindow
+import io.github.safeuq.ideate.client.session.ErrorStripe
+import io.github.safeuq.ideate.client.session.FocusedPane
+import io.github.safeuq.ideate.client.session.ProblemsView
+import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.WatchPlace
+import io.github.safeuq.ideate.client.session.stripsIn
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import kotlinx.coroutines.flow.map
+
+/** The text editor of [selected] in [window], with its strips, toolbars and popups. */
+@Composable
+internal fun ColumnScope.TextEditorPane(
+  window: EditorWindow,
+  selected: EditorFile,
+  scheme: EditorScheme,
+  windowState: EditorWindowState,
+  state: SessionState,
+  session: ClientSession,
+  /** The window the user works in: only it has popups, hints and what belongs to the caret. */
+  isCurrent: Boolean,
+  isPhoneWidth: Boolean,
+  isCrowded: Boolean,
+  breadcrumbsFooter: Boolean,
+  stripsScroll: Boolean,
+  onToggleProblems: () -> Unit,
+  onStickyShown: (Boolean) -> Unit,
+  selectIn: SelectIn,
+) {
+  val editorPlaces = windowState.places
+  val editorFocus = windowState.focus
+  // The floating toolbar's auto-hiding boxes show on pointer moves and hide on Esc.
+  var editorPointerMoves by remember { mutableIntStateOf(0) }
+  var editorPointer by remember { mutableStateOf(Offset.Unspecified) }
+  var editorOrigin by remember { mutableStateOf(Offset.Zero) }
+  var editorEscapes by remember { mutableIntStateOf(0) }
+  val actions =
+    remember(session, selected.path, window.id) {
+      editorActions(session, selected.path, window.id)
+    }
+  if (selected.path in state.editedWhileDisconnected)
+    EditorNotificationPanel(IdeateBundle.message("editor.waiting.for.network"))
+  EditorStrips(
+    state.stripsIn(window.id, selected.path).filter { it.top },
+    state,
+    session,
+    stripsScroll,
+    editorPlaces,
+  )
+  Box(
+    Modifier.fillMaxWidth()
+      .weight(1f)
+      .onGloballyPositioned { editorOrigin = it.positionInRoot() }
+      // Watched only, nothing consumed: EditorMouseMotionListener.mouseMoved.
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          var lastPosition: Offset? = null
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull()
+            if (showsFloatingToolbar(event.type, change?.type, change?.position, lastPosition)) {
+              change?.let { editorPointer = editorOrigin + it.position }
+              editorPointerMoves++
+            }
+            lastPosition = change?.position
+          }
+        }
+      }
+      .onPreviewKeyEvent { event ->
+        if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) editorEscapes++
+        false
+      },
+  ) {
+    // Not `state` in the callback: the editor would run again at every change.
+    val contextMenu = state.contextMenu
+    TextEditorWithPreviewView(
+      EditorTab(window.id, selected.path),
+      state,
+      session,
+      editorPlaces,
+      isPhoneWidth,
+      isCrowded,
+      editorFocus,
+    ) {
+      EditorView(
+        selected,
+        scheme,
+        actions,
+        Modifier.fillMaxSize().onFocusChanged {
+          if (it.hasFocus) session.paneFocused(FocusedPane.EDITOR)
+        },
+        state.lookup?.takeIf { isCurrent && it.path == selected.path },
+        state.usages?.takeIf { isCurrent && it.path == selected.path },
+        windowState.scroll,
+        places = editorPlaces,
+        textFocus = editorFocus,
+        parameterInfo = state.parameterInfo?.takeIf { isCurrent && it.path == selected.path },
+        closeReadOnlyHint =
+          session::closeReadOnlyHint.takeIf {
+            isCurrent && state.readOnlyHint == selected.path
+          },
+        closeNotFoundHint =
+          session::closeNotFoundHint.takeIf {
+            isCurrent && state.notFoundHint == selected.path
+          },
+        backendMenu = {
+          val debugged = session.state.value.debug.selectedTab?.takeIf { it.paused }
+          if (debugged == null) contextMenu?.entries
+          else
+            contextMenu?.withDebugItems(debugged.canRunToCursor, { session.debugAction(it) }) {
+              inline ->
+              session.addWatchFromEditor(selected.path, inline)
+            }
+        },
+        onStickyShown = onStickyShown,
+        shownEditor = windowState.shownEditor,
+        caretPopup =
+          if (!isCurrent) null
+          else
+            state.backendPopups
+              .filter { it.atCaret }
+              .takeIf { it.isNotEmpty() }
+              ?.let { popups ->
+                { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
+              }
+              ?: selectIn.list?.let { list ->
+                {
+                  ClientListPopupView(
+                    list,
+                    onChoose = selectIn::choose,
+                    onCancel = selectIn::close,
+                    title = IdeateBundle.message("select.in.title"),
+                  )
+                }
+              }
+              ?: state.quickDocumentation
+                ?.takeIf { it.path == selected.path && !it.isHover }
+                ?.let { documentation ->
+                  {
+                    QuickDocumentationPopup(
+                      documentation,
+                      state.scheme,
+                      session::changeDocumentation,
+                      openLink = { session.openDocumentationLink(it) },
+                      state.documentationOptions,
+                      session::setDocumentationOptions,
+                      openWindow = session::moveDocumentationToWindow,
+                    )
+                  }
+                },
+        onCaretPopupDismiss = {
+          // Not `state`: the editor would run again at every change.
+          val popup = session.state.value.backendPopups.lastOrNull { it.atCaret }
+          if (popup != null) session.popupCancel(popup)
+          else if (selectIn.list != null) selectIn.close() else session.closeQuickDocumentation()
+        },
+        hoverDocumentation =
+          state.quickDocumentation
+            ?.takeIf { it.path == selected.path && it.isHover }
+            ?.let { documentation ->
+              { isJoint ->
+                HoverDocumentation(
+                  documentation,
+                  isJoint,
+                  state.scheme,
+                  session::changeDocumentation,
+                  openLink = { session.openDocumentationLink(it) },
+                  state.documentationOptions,
+                  session::setDocumentationOptions,
+                  openWindow = session::moveDocumentationToWindow,
+                )
+              }
+            },
+        breakpoints =
+          state.debug.selectedTab.let { tab ->
+            remember(state.breakpoints, selected.path, tab?.stopped, tab?.muted) {
+              state.breakpoints.values
+                .filter { it.path == selected.path }
+                .map { Breakpoints.inSession(it, tab) }
+            }
+          },
+        executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
+        inlineValues = inlineValues(state, selected.path, session),
+        codeVision = state.codeVision,
+        breakpointEditor = state.breakpointEditor.takeIf { isCurrent },
+        logpointBoxes = state.logpointBoxes,
+        addedLogpointBox = state.addedLogpointBox,
+        isCurrentWindow = isCurrent,
+        embeddedEditors = state.embeddedEditors,
+        embeddedLookup = state.lookup?.takeIf { isCurrent && it.path in state.embeddedEditors },
+        errorStripeTop = ErrorStripe.WIDGET_HEIGHT.dp,
+        topEndOverlay = {
+          InspectionsWidget(
+            selected.path,
+            remember(selected.highlights, state.severities) {
+              ProblemsView.statusItems(selected.highlights, state.severities)
+            },
+            selected.daemon,
+            onToggleProblems,
+            session::runEditorAction,
+            // Over the editor's top right corner, left of the scrollbar's marks strip.
+            Modifier.padding(end = ErrorStripe.THICKNESS.dp),
+          )
+          EditorFloatingToolbars(
+            state.floatingToolbars.filter { isCurrent && it.path == selected.path },
+            editorPointerMoves,
+            editorEscapes,
+            // EditorFloatingToolbar: 20 from the pane's layout plus FlowLayout's 20 gap.
+            Modifier.padding(top = 40.dp, end = ErrorStripe.THICKNESS.dp + 40.dp),
+            editorPointer,
+          )
+        },
+      )
+    }
+  }
+  EditorStrips(
+    state.stripsIn(window.id, selected.path).filterNot { it.top },
+    state,
+    session,
+    stripsScroll,
+    editorPlaces,
+  )
+  if (breadcrumbsFooter && isCurrent)
+    EditorBreadcrumbs(
+      state,
+      session,
+      // EditorColors.BREADCRUMBS_BORDER_COLOR falls back to INDENT_GUIDE_COLOR.
+      (scheme.color("BREADCRUMBS_BORDER_COLOR") ?: scheme.color("INDENT_GUIDE"))?.let(::Color)
+        ?: Islands.popupBorder,
+    )
+}
+
+/** What the editor of [path] in [window] asks the session for. */
+private fun editorActions(session: ClientSession, path: String, window: Int) =
+  EditorActions(
+    session::type,
+    session::key,
+    { offset, anchor -> session.moveCaret(offset, anchor) },
+    session::undo,
+    session::redo,
+    session::complete,
+    session::lookupKey,
+    session::chooseLookupItem,
+    session::paste,
+    session::pasteSimple,
+    session::insert,
+    session::correct,
+    session::copied,
+    session::editorMenu,
+    session::runEditorAction,
+    { offset, found -> session.linkAt(path, offset, found) },
+    session::usagesKey,
+    session::chooseUsage,
+    session::closeUsages,
+    { file, fromTop -> session.caretFromTop(file, fromTop, window) },
+    session::closeParameterInfo,
+    { offset, found -> session.hoverFix(path, offset, found) },
+    session::bulbAt,
+    session::gutterAction,
+    session::gutterMenu,
+    session::gutterHover,
+    session::gutterTooltip,
+    session::gutterAreaMenu,
+    session::changeMarkerOldContent,
+    session::changeMarkerActionsEnabled,
+    session::changeMarkerAction,
+    { changes -> session.setFoldsExpanded(path, changes) },
+    { providerId, line -> session.annotationAction(providerId, line) },
+    { point -> session.annotationMenu(point) },
+    session::breakpointClick,
+    { actionId, toStart, camelWords ->
+      session.deleteToWord(actionId, toStart, camelWords)
+    },
+    session::duplicateLine,
+    session::deleteLine,
+    session::startNewLine,
+    session::splitLine,
+    moveCarets = session::moveCarets,
+    caretAction = session::caretAction,
+    cutAtCarets = session::cut,
+    dropText = session::dropText,
+    selectRanges = session::selectRanges,
+    placeCarets = session::placeCarets,
+    toggleColumnMode = session::toggleColumnMode,
+    leavesFor = session::leavesFor,
+    toggleInsertMode = session::toggleInsertMode,
+    cloneCarets = session::cloneCarets,
+    hintClicked = session::hintClicked,
+    hintMenu = session::hintMenu,
+    codeVisionClicked = session::codeVisionClicked,
+    hintTooltip = session::hintTooltip,
+    hoverDocumentation = { session.hoverDocumentation(path, it) },
+    lineTakesBreakpoint = { line, answer ->
+      session.lineTakesBreakpoint(path, line, answer)
+    },
+    editBreakpoint = session::editBreakpoint,
+    breakpointEnabled = session::setBreakpointEnabled,
+    closeBreakpointEditor = session::closeBreakpointEditor,
+    saveLogpointExpression = session::saveLogpointExpression,
+    openExpressionEditor = session::openExpressionEditor,
+    viewBreakpoints = session::viewBreakpoints,
+    closeExpressionEditor = session::closeExpressionEditor,
+    recentExpressions = session::recentExpressions,
+    replaceExpression = session::replaceExpression,
+    focusEmbedded = session::focusEmbedded,
+    replaceText = { change, caretAfter, wholeText ->
+      session.replaceText(
+        change.offset,
+        change.oldText,
+        change.newText,
+        caretAfter,
+        wholeText,
+      )
+    },
+    replacedAll = session::showReplaced,
+    saveScrollToResults = session::saveScrollToResults,
+    openInFindWindow =
+      if ('/' !in path) null
+      else {
+        { options -> session.openInFindWindow(options.inFile(path), false) }
+      },
+  )
+
+/** The values to show in the file at [path]; asked for while it has the debugger's line. */
+@Composable
+private fun inlineValues(
+  state: SessionState,
+  path: String,
+  session: ClientSession,
+): InlineValueLinks {
+  val variables = state.debug.selectedTab?.pause?.variables
+  val isShown = state.executionPoint?.path == path
+  DisposableEffect(session, isShown) {
+    session.showInlineValues(isShown)
+    onDispose { session.showInlineValues(false) }
+  }
+  val values =
+    remember(variables, isShown) { variables?.takeIf { isShown }?.inlineValues().orEmpty() }
+  val tab = state.debug.selectedTab
+  val field =
+    state.inlineWatchField?.takeIf { it.place.path == path && it.id == tab?.id && tab.paused }
+  val links =
+    rememberInlineValueLinks(
+      path,
+      values,
+      remove = { value -> tab?.let { session.removeWatch(it.id, value) } },
+      fieldLine = field?.place?.line,
+      field = { width ->
+        if (field != null) {
+          val finish = { isLeft: Boolean -> session.finishInlineWatch(field, isLeft) }
+          InlineWatchFieldEditor(
+            field,
+            state,
+            remember(session, field) { expressionActions(session) { finish(false) } },
+            session::recentInlineWatches,
+            session::replaceExpression,
+            onShown = { session.showInlineWatchField(field) },
+            onFinish = finish,
+            onClose = { session.closeInlineWatchField(field) },
+            width,
+          )
+        }
+      },
+      askQuick =
+        if (tab?.paused != true) null
+        else
+          { offset, sideEffects, onAnswer ->
+            session.quickValue(tab.id, path, offset, sideEffects, onAnswer)
+          },
+      frame = tab?.pause?.frame,
+      runToCursor =
+        if (tab?.paused != true) null
+        else
+          RunToCursorActions(
+            state.executionPoint?.takeIf { it.path == path }?.line,
+            session::canRunTo,
+            runTo = { line -> session.debugRunTo(tab.id, line) },
+            resume = { session.debugResume(tab.id) },
+          ),
+      quickPopup = { value, position, close ->
+        if (tab != null) ValuePopup(tab, value.tree, state, session, position, close)
+      },
+    ) { value, line, position, close ->
+      InlineValuePopup(state, value, WatchPlace(path, line), session, position, close)
+    }
+  LaunchedEffect(links, session) {
+    session.quickEvaluations.collect { (at, caret) ->
+      if (at == path) links.quick.showAtCaret(caret)
+    }
+  }
+  return links
+}
