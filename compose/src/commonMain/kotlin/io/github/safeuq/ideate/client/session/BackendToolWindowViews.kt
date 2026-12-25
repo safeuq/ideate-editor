@@ -32,6 +32,7 @@ import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.lifetime.SequentialLifetimes
 import com.jetbrains.rd.util.reactive.IOptProperty
 import io.github.safeuq.ideate.client.ui.MenuEntry
+import io.github.safeuq.ideate.client.ui.component.swingText
 
 /**
  * What a backend tool window shows (docs/tool-windows.md, section 8): its action toolbar, e.g.
@@ -95,8 +96,13 @@ enum class HeaderActions(val place: String) {
 fun BackendToolWindowView.hasTabLabels(): Boolean =
   tabs.size > 1 || tabs.singleOrNull()?.isNotBlank() == true
 
-/** The names of [tabs], e.g. `["Main", "Slow"]`; a tab without a name has "". */
-internal fun tabNames(tabs: List<BeTab>) = tabs.map { it.tabName.text.value }
+/**
+ * The names of [tabs], e.g. `["Main", "Slow"]`; a tab without a name has "". A name that starts
+ * with `<html>` is HTML (`ContentTabLabel.setText`), e.g. Data Flow's `field
+ * <b><code>side</code></b>`. shortcut: its text only, no bold or code; carry the styles when tabs
+ * measure a styled title.
+ */
+internal fun tabNames(tabs: List<BeTab>) = tabs.map { swingText(it.tabName.text.value).text }
 
 /**
  * The content of the backend's tool windows while Ideate shows them, as JetBrains Client's

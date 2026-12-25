@@ -746,3 +746,12 @@ Ideate follows them; `position` and `sideTool` are fixed values in the model.
 
 JetBrains Client gets the same title and very likely shows the old one too. Its screen was not looked
 at.
+
+## Addendum (2026-12-25, 11:43 IST): a tab's name in HTML (issue 879)
+
+Data Flow from Here sends its tab's name as `<html><body>field <b><code>side</code></b></body></html>`. IntelliJ's
+`ContentTabLabel.setText` gives a name that starts with `<html>` to Swing as HTML. `tabNames`, through which every
+backend tab's name comes, now passes it to `swingText`, the converter of menus and popups, and keeps the text:
+"field side". A name that only contains `<`, e.g. `List<String>`, isn't touched. Bold and code are left out: the
+tabs, their widths and the list of hidden tabs all work with a plain string.
+Live on the desktop (263.7307.200), with the greying of Analyze switched off for the try: the tab reads "field fooBar".
