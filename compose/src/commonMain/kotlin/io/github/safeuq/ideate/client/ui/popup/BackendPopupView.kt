@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -60,9 +62,11 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
@@ -404,11 +408,14 @@ fun ClientListPopupView(
   LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
   val scroll = rememberScrollState()
   val scrolls = list.rows.size > maximumRows
-  val rowPixels = with(LocalDensity.current) { rowHeight.roundToPx() }
+  // Measured, because headings between the rows are as high as their text.
+  var selectedRow by remember { mutableStateOf<Rect?>(null) }
   if (scrolls)
-    LaunchedEffect(list.selected) {
-      val top = list.selected * rowPixels
-      scroll.scrollTo(scroll.value.coerceIn(top - (maximumRows - 1) * rowPixels, top))
+    LaunchedEffect(selectedRow) {
+      val row = selectedRow ?: return@LaunchedEffect
+      val top = row.top.roundToInt()
+      val lowest = minOf(top, row.bottom.roundToInt() - scroll.viewportSize)
+      scroll.scrollTo(scroll.value.coerceIn(lowest, top))
     }
   Column(
     (if (width == null) Modifier.widthIn(min = minimumWidth).widestRow(extraWidth)
@@ -450,6 +457,7 @@ fun ClientListPopupView(
       plain = plainInset != null,
       ownList = true,
       rowHeight = rowHeight,
+      onSelectedPlaced = { selectedRow = it },
       onChoose = onChoose,
     )
   }
@@ -579,6 +587,8 @@ internal fun PopupListView(
   /** The client's own list: `PopupListElementRenderer`'s number column, not the backend's. */
   ownList: Boolean = false,
   rowHeight: Dp = Look.rowHeight,
+  /** The selected row's place in what this list is in. */
+  onSelectedPlaced: ((Rect) -> Unit)? = null,
   onChoose: (PopupRow) -> Unit,
 ) {
   val text = LocalClientFonts.current.label()
@@ -647,6 +657,14 @@ internal fun PopupListView(
           }
       Row(
         Modifier.fillMaxWidth()
+          .then(
+            if (onSelectedPlaced == null || index != list.selected) Modifier
+            else
+              Modifier.onPlaced { row ->
+                val column = row.parentLayoutCoordinates ?: return@onPlaced
+                onSelectedPlaced(row.boundsInParent().translate(column.positionInParent()))
+              },
+          )
           .then(
             if (insets.top == 0 && insets.bottom == 0) Modifier.height(rowHeight) else Modifier,
           )

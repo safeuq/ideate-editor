@@ -12,6 +12,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
@@ -127,6 +129,30 @@ class PopupHeadingTest {
     assertEquals(listOf(44.dp, 16.dp, 32.dp), places(0.dp))
     assertEquals(48.dp, places(2.dp).first(), "the recent expressions")
     assertEquals(60.dp, places(null).first(), "a list popup")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/872
+   *
+   * The place of the selected row left out the headings above it, so the last row of a long list
+   * was selected out of view.
+   */
+  @Test
+  fun theSelectedRowIsInViewBelowHeadings() {
+    val rows =
+      (1..12).map { PopupRow(null, "Row $it", header = "Group $it".takeIf { _ -> it % 3 == 0 }) }
+    val list = PopupList(rows, listPopup = true)
+    showUi(400, 600, { ClientListPopupView(list, {}, {}, maximumRows = 5) }) {
+      for (index in listOf(11, 0, 6, 11)) {
+        list.selected = index
+        waitForIdle()
+        onNodeWithText("Row ${index + 1}").assertIsDisplayed()
+        val row = onNodeWithText("Row ${index + 1}")
+        val shown = row.getBoundsInRoot()
+        val whole = row.getUnclippedBoundsInRoot()
+        assertEquals(whole.bottom - whole.top, shown.bottom - shown.top, "row ${index + 1} is cut")
+      }
+    }
   }
 
   /**
