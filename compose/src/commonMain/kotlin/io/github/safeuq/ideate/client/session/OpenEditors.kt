@@ -41,6 +41,8 @@ class OpenEditors(
    * (deviation D24, docs/deviations.md); null keeps none.
    */
   private val uiChoices: StoredText? = null,
+  /** The platform shows files in windows of their own; not on Android (deviation D96). */
+  private val opensWindows: Boolean = false,
 ) {
   fun read(project: String): SavedEditors? {
     val entry = all()[project]?.jsonObject ?: return null
@@ -90,6 +92,15 @@ class OpenEditors(
 
       override fun saveTabs(projectId: String, tabs: SplitTree<WorkspaceWindow>) =
         workspace.save(projectId, tabs)
+
+      override val opensWindows = this@OpenEditors.opensWindows
+
+      override fun readDocks(projectId: String) =
+        if (opensWindows) workspace.readDocks(projectId) else emptyList()
+
+      override fun saveDocks(projectId: String, docks: List<WorkspaceDock>) {
+        if (opensWindows) workspace.saveDocks(projectId, docks)
+      }
 
       override fun readLayout(projectId: String) = workspace.readLayout(projectId)
 
@@ -264,6 +275,14 @@ class OpenEditors(
     fun readTabs(projectId: String): SplitTree<WorkspaceWindow>?
 
     fun saveTabs(projectId: String, tabs: SplitTree<WorkspaceWindow>)
+
+    val opensWindows: Boolean
+
+    /** The project's windows with only editors; none where they can't be shown. */
+    fun readDocks(projectId: String): List<WorkspaceDock>
+
+    /** Leaves the stored ones as they are where they can't be shown. */
+    fun saveDocks(projectId: String, docks: List<WorkspaceDock>)
 
     /** The project's tool window layout; null when none was ever saved. */
     fun readLayout(projectId: String): SavedLayout?

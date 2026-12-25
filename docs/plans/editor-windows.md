@@ -1,8 +1,8 @@
 # Editor tabs in a window of their own (issue 738)
 
 Open Tab in New Window (⇧F4) shows a file in a second window of the system that has only editors and
-a status bar. Steps 1 to 3 are built: it works on the desktop. The windows don't come back after a
-restart yet, and Android has none (D96).
+a status bar. Steps 1 to 4 are built: it works on the desktop, and the windows come back after a
+restart. Android has none (D96).
 
 ## What JetBrains Client does
 
@@ -29,6 +29,19 @@ Classes: `EditSourceInNewWindowAction` → `FileEditorManagerImpl.openFileInNewW
 `DockManagerImpl.createNewDockContainerFor`; `DockableEditorTabbedContainer` has an
 `EditorsSplitters` of its own, `DockWindow` is the frame.
 
+### Closing
+
+| What the user does | JetBrains Client |
+|---|---|
+| X of an editor window | closes at once, without a question |
+| ⌘Q in an editor window | one question for the whole app: "Stop the IDE Backend or Keep It Running" |
+| X of the main window | the same question |
+| Cancel in it | every window stays |
+| a task runs in the client itself | its own question comes first [S: `confirmExitIfNeeded`] |
+
+No window closes before the answer (`CloseProjectWindowHelper` → `canExit` →
+`askUserAboutClosing`). Ideate does the same.
+
 ## After a restart
 
 | JetBrains Client ended by | Saved | After the restart |
@@ -43,8 +56,23 @@ Both are in `config/workspace/<project id>.xml`, where Ideate already keeps the 
 - The place in `WindowStateProjectService`:
   `<state x="264" y="175" width="1200" height="800" key="dock-window-1">`; 1 is the window's id.
 
-Ideate leaves both as they are, whatever it saves there
-(`JetBrainsWorkspaceTest.savingKeepsTheExtraWindows`).
+A second `<state>` with the screens in its key (`dock-window-1/0.33.1728.1084@…`) wins in JetBrains
+Client as long as it is visible, so Ideate removes it when it writes the first one.
+
+Ideate reads and writes the same entries (`JetBrainsWorkspace.readDocks`, `saveDocks`), so a window
+left in one of the two apps comes back in the other:
+
+- **Written when the session ends** (`ClientSession.stop`): on Quit, the main window's X and leaving
+  the project. A killed app leaves the windows of its last clean end, as JetBrains Client does. A
+  lost connection writes them too, because the session that takes over reads them from the file.
+- **Read with the tabs** (`reopenEditors`). The windows are there at once, the texts follow. They wait
+  until the main window is on screen (`EditorDockWindow`); shown before it, they would be behind it.
+- **Places**: `ClientSession.dockPlaces` can be asked where each window is. They also bring a
+  project's windows back to their places when its tab was hidden for a while. A place on a screen
+  that is gone gives the place of a new window, beside the main one (`PlacedWindow.show`).
+- **Left alone**: a window without an id, with other content than editors, or without a tab Ideate can
+  show. It isn't opened, and saving keeps its entry. Android opens none and changes none
+  (`OpenEditors.opensWindows`).
 
 ## How Ideate holds them
 
@@ -75,11 +103,10 @@ last used editor window the current one (`currentIn`). From that follow:
 - **Closing**: the X closes the dock's tabs one by one as their own X does. The text belongs to the
   document's edit session, not to the window, so unconfirmed letters are still sent.
 
-Android gives no `LocalEditorDock`, so `ClientSession.canOpenInNewWindow` stays false: the action is
-off, and a file the backend wants in a new window opens as a tab.
+On Android `OpenEditors.opensWindows` is false, and so is `ClientSession.canOpenInNewWindow`: the
+action is off, and a file the backend wants in a new window opens as a tab.
 
 Known limit: with several projects in tabs, the docks of a project show only while its tab does.
-They come back at their first place.
 
 ## Steps
 
@@ -89,7 +116,7 @@ They come back at their first place.
 3. Done. The focus names the current window; popups, the find bar and shortcuts work in every window.
    Steps 2 and 3 become visible together. Closing a dock never loses text: tests for unconfirmed
    letters, a refused edit, and a connection lost while the focus is there.
-4. Desktop: read and write the windows of a restart. A place outside all screens comes back onto a
+4. Done. Desktop: read and write the windows of a restart. A place outside all screens comes back onto a
    visible one. An entry that can't be read stays as it is, and the project opens without it.
 5. Android: an activity per dock, when the app is in a window. On a phone or in full screen the
    action is off, and saved windows stay in the file without being opened.

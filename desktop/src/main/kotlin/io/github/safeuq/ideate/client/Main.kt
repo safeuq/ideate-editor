@@ -4,15 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import io.github.safeuq.ideate.client.connect.ConnectApp
@@ -25,6 +24,7 @@ import io.github.safeuq.ideate.client.connect.PrivateText
 import io.github.safeuq.ideate.client.connect.SshSetup
 import io.github.safeuq.ideate.client.connect.StoredFolder
 import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.desktop.ApplicationDeactivation
 import io.github.safeuq.ideate.client.desktop.ComponentGallery
@@ -46,6 +46,7 @@ import io.github.safeuq.ideate.client.desktop.screens
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.ConnectionPopupState
 import io.github.safeuq.ideate.client.session.DoNotAskNotifications
+import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -78,11 +79,13 @@ import io.github.safeuq.ideate.client.ui.theme.ZoomedWindow
 import java.awt.Desktop
 import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
+import java.awt.Rectangle
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import org.jetbrains.skia.Image
 
@@ -219,6 +222,7 @@ fun main(arguments: Array<String>) {
           FileText(dataFolder.resolve("open-editors.json")),
           workspace,
           uiChoices = FileText(dataFolder.resolve("ui-choices.properties")),
+          opensWindows = true,
         ),
       termux = null,
       exitChoices = FileText(dataFolder.resolve("exit-choices.properties")),
@@ -311,8 +315,17 @@ fun main(arguments: Array<String>) {
           LocalWindowBounds provides windowBounds,
           LocalAppHasFocus provides { deactivation.isActive },
           LocalEditorDock provides
-            { title, onClose, content ->
-              EditorDockWindow(window, title, clientLib, fonts, onClose, content)
+            { title, savedPlace, onPlaced, onClose, content ->
+              EditorDockWindow(
+                window,
+                title,
+                savedPlace,
+                onPlaced,
+                clientLib,
+                fonts,
+                onClose,
+                content,
+              )
             },
         ) {
           EditorApp(
@@ -357,23 +370,37 @@ private fun IdeateWindow(
   }
 }
 
-/** `DockWindow`: 1200 × 800, a little right of and below [main], where JetBrains Client puts it. */
+/**
+ * `DockWindow`: at [savedPlace], or 1200 × 800 a little right of and below [main], where JetBrains
+ * Client puts a new one.
+ */
 @Composable
 private fun EditorDockWindow(
   main: java.awt.Window,
   title: String,
+  savedPlace: WindowBounds?,
+  onPlaced: (() -> DockPlace) -> Unit,
   clientLib: File,
   fonts: ClientFonts,
   onClose: () -> Unit,
   content: @Composable () -> Unit,
 ) {
-  val state = remember {
-    WindowState(
-      position = WindowPosition((main.x + 100).dp, (main.y + 100).dp),
-      size = DpSize(1200.dp, 800.dp),
-    )
+  // After a restart it can be asked for before [main] is on screen, which would then cover it.
+  val isMainShown by
+    produceState(main.isShowing) {
+      while (!main.isShowing) delay(20)
+      value = true
+    }
+  if (!isMainShown) return
+  val place = remember {
+    PlacedWindow(savedPlace, ::screens, { Rectangle(main.x + 100, main.y + 100, 1200, 800) }).also {
+      onPlaced(it::dockPlace)
+    }
   }
-  IdeateWindow(state, clientLib, fonts, onClose, title, isTitleMerged = false) { content() }
+  IdeateWindow(place.state, clientLib, fonts, onClose, title, isTitleMerged = false) {
+    KeepsItsPlace(window, place) { place.current() }
+    content()
+  }
 }
 
 /**

@@ -405,11 +405,16 @@ data class EditorsSplitters(
   }
 
   companion object {
-    /** The saved [windows], split as they were. */
-    fun of(windows: SplitTree<EditorWindow>, currentId: Int): EditorsSplitters {
-      val byId = windows.parts().associateBy { it.id }
+    /** The saved [windows], split as they were, and those of each of the [docks]. */
+    fun of(
+      windows: SplitTree<EditorWindow>,
+      currentId: Int,
+      docks: List<SplitTree<EditorWindow>> = emptyList(),
+    ): EditorsSplitters {
+      val byId = (listOf(windows) + docks).flatMap { it.parts() }.associateBy { it.id }
       return EditorsSplitters(
         windows.map { it.id },
+        docks.associate { dock -> dock.parts()[0].id to dock.map { it.id } },
         windows = byId,
         currentId = currentId,
         nextId = byId.keys.max() + 1,

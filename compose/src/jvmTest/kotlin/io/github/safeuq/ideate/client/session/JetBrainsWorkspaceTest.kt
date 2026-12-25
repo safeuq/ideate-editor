@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.testing.readTabs
 import io.github.safeuq.ideate.client.testing.save
 import io.github.safeuq.ideate.client.ui.Place
@@ -2469,5 +2470,85 @@ class JetBrainsWorkspaceTest {
       ),
     )
     assertKept("the rest")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The window JetBrains Client saved is read with its place, and changed in the same entry: what
+   * else the entry has stays. Its place for one set of screens goes, JetBrains Client would prefer
+   * it. A new window gets the next free number, a closed one goes.
+   */
+  @Test
+  fun theExtraWindowsAreSharedWithJetBrainsClient() {
+    val root = rootWithSample()
+    val file = File(root, workspaceName)
+    val onScreens =
+      """<state x="1" y="2" width="3" height="4" key="dock-window-1/0.33.1728.1084@0.33.1728.1084" />"""
+    val inFile =
+      extraWindow.joinToString("").replace("</state>\n  </comp", "</state>$onScreens</comp")
+    assertTrue(onScreens in inFile)
+    file.writeText(file.readText().replace("</project>", "$inFile</project>"))
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    val dock = workspace.readDocks(projectId).single()
+    assertEquals("1", dock.id)
+    assertEquals(DockPlace(WindowBounds(264, 175, 1200, 800)), dock.place)
+    assertEquals("/p/Fields.java", dock.tabs.parts().single().tabs.single().path)
+
+    val moved = DockPlace(WindowBounds(10, 40, 900, 700, maximized = true))
+    val other = SplitTree.Part(WorkspaceWindow(listOf(WorkspaceTab("/p/New.java", current = true))))
+    val mainTabs = workspace.read(projectId)
+    workspace.saveDocks(
+      projectId,
+      listOf(dock.copy(place = moved), WorkspaceDock(null, other, null)),
+    )
+    val saved = workspace.readDocks(projectId)
+    assertEquals(listOf("1", "2"), saved.map { it.id })
+    assertEquals(listOf(moved, null), saved.map { it.place })
+    assertEquals(dock.tabs, saved[0].tabs)
+    assertEquals("/p/New.java", saved[1].tabs.parts().single().tabs.single().path)
+    assertTrue("managing-fs=\"1798136246361\"" in file.readText())
+    assertFalse("dock-window-1/" in file.readText())
+    assertEquals(mainTabs, workspace.read(projectId))
+
+    workspace.saveDocks(projectId, listOf(saved[1]))
+    assertEquals(listOf("2"), workspace.readDocks(projectId).map { it.id })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * Entries Ideate can't read: another kind of content, no id, no tabs, a tab of an unknown
+   * protocol. They aren't opened and stay, whatever is saved beside them.
+   */
+  @Test
+  fun unreadableExtraWindowsStay() {
+    val root = rootWithSample()
+    val file = File(root, workspaceName)
+    val leaf = """<leaf><file><entry file="what://x" /></file></leaf>"""
+    fun window(attributes: String, type: String, state: String) =
+      """<window $attributes><content type="$type"><state>$state</state></content></window>"""
+    val entries =
+      window("""id="1"""", "something-else", leaf) +
+        window("""name="none"""", "file-editors", leaf) +
+        """<window id="3"><content type="file-editors"><state /></content></window>""" +
+        window("""id="4"""", "file-editors", leaf) +
+        """<window id="5" />"""
+    val inFile = """<component name="DockManager">$entries</component>"""
+    file.writeText(file.readText().replace("</project>", "$inFile</project>"))
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(emptyList(), workspace.readDocks(projectId))
+    fun kept() =
+      file
+        .readText()
+        .substringAfter("DockManager")
+        .substringBefore("</component>")
+        .replace(Regex("\\s*([<>])\\s*"), "$1")
+    val before = kept()
+    val tabs = SplitTree.Part(WorkspaceWindow(listOf(WorkspaceTab("/p/New.java", current = true))))
+    workspace.saveDocks(projectId, listOf(WorkspaceDock(null, tabs, null)))
+    assertEquals(listOf("2"), workspace.readDocks(projectId).map { it.id })
+    workspace.saveDocks(projectId, emptyList())
+    assertEquals(before.replace(" />", "/>"), kept().replace(" />", "/>"))
   }
 }

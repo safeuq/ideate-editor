@@ -21,6 +21,7 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
@@ -54,14 +55,18 @@ class EditorSplitsSessionTest {
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
-  private val slot =
+  private val savedFiles = Files.createTempDirectory("ideate").toFile()
+  private val slot = slot()
+
+  private fun slot(opensWindows: Boolean = true) =
     OpenEditors(
         MemoryText(),
-        JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile()),
+        JetBrainsWorkspace(emptyList(), savedFiles),
+        opensWindows = opensWindows,
       )
       .slot("link")
 
-  private fun openFile(missing: String? = null) {
+  private fun openFile(missing: String? = null, savedEditors: OpenEditors.Slot = slot) {
     fakeBackend.backend { protocol ->
       val solution = protocol.addSolution(1, "/home/demo")
       solution.isLoaded.set(true)
@@ -69,7 +74,7 @@ class EditorSplitsSessionTest {
       composite = protocol.answerFileOpen(project, path, 7, 24, missing = missing)
     }
     fakeBackend.settle()
-    session = fakeBackend.session("/home/demo", initialFile = path, savedEditors = slot)
+    session = fakeBackend.session("/home/demo", initialFile = path, savedEditors = savedEditors)
     fakeBackend.settle()
     fakeBackend.backend { protocol ->
       documentId =
@@ -792,7 +797,6 @@ class EditorSplitsSessionTest {
 
   /** Open Tab in New Window on the open file; the id of the dock. */
   private fun openInDock(): Int {
-    session.canOpenInNewWindow = true
     splitRight { session.openInNewWindow(path) }
     return session.state.value.splitters.docked.keys.single()
   }
@@ -853,7 +857,6 @@ class EditorSplitsSessionTest {
   fun onlyTheMainWindowIsSaved() {
     openFile()
     val main = session.state.value.splitters.currentId
-    session.canOpenInNewWindow = true
     session.openInNewWindow("/home/demo/Other.java")
     fakeBackend.settle()
     val state = session.state.value
@@ -890,7 +893,6 @@ class EditorSplitsSessionTest {
   @Test
   fun theBackendOpensInANewWindow() {
     openFile()
-    session.canOpenInNewWindow = true
     backendOpensInANewWindow()
     val splitters = session.state.value.splitters
     assertEquals(listOf(listOf(path), listOf(path)), splitters.orderedWindows.map { it.paths })
@@ -901,7 +903,7 @@ class EditorSplitsSessionTest {
   /** Bug: https://github.com/safeuq/ideate-editor/issues/738 */
   @Test
   fun theBackendsNewWindowIsATabWithoutDocks() {
-    openFile()
+    openFile(savedEditors = slot(opensWindows = false))
     backendOpensInANewWindow()
     val splitters = session.state.value.splitters
     assertEquals(listOf(listOf(path)), splitters.orderedWindows.map { it.paths })
@@ -939,6 +941,159 @@ class EditorSplitsSessionTest {
     val state = session.state.value
     assertEquals(emptyMap(), state.splitters.docked)
     assertEquals("y$text", textIn(state.splitters.currentId))
+  }
+
+  private val dockPlace =
+    DockPlace(WindowBounds(264, 175, 1200, 800), WindowBounds(0, 33, 1728, 1084))
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The new window, its caret and its place are kept when the session ends, not before: an app that
+   * was killed leaves nothing. A closed window is gone at the next end.
+   */
+  @Test
+  fun theNewWindowIsKeptWhenTheSessionEnds() {
+    openFile()
+    val dock = openInDock()
+    session.dockPlaces[dock] = { dockPlace }
+    session.type('a')
+    fakeBackend.settle()
+    Thread.sleep(ClientSession.SAVE_DELAY_MS + 500)
+    fakeBackend.settle()
+    assertEquals(emptyList(), slot.readDocks(project.value))
+
+    session.stop()
+    fakeBackend.settle()
+    val saved = slot.readDocks(project.value).single()
+    assertEquals("1" to dockPlace.bounds, saved.id to saved.place?.bounds)
+    val tab = saved.tabs.parts().single().tabs.single()
+    assertEquals(listOf(path, 1), listOf(tab.path, tab.caret?.position?.column))
+    assertEquals(path, slot.readTabs(project.value)?.parts()?.single()?.tabs?.single()?.path)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * After a restart the window is back with its own caret and place, the main window has the focus
+   * until the new one takes it, and closing it takes it out of the file at the next end.
+   */
+  @Test
+  fun aSavedWindowComesBack() {
+    slot.saveTabs("p-demo", SplitTree.Part(window(3, isCurrent = true)))
+    slot.saveDocks(
+      "p-demo",
+      listOf(WorkspaceDock(null, SplitTree.Part(window(10, isCurrent = false)), dockPlace)),
+    )
+    val second = reopen(slot)
+    openSecond()
+    fakeBackend.backend { it.setCompositeEditor(second.getCompleted(), 25) }
+    fakeBackend.settle()
+    val splitters = session.state.value.splitters
+    val (dock, tree) = splitters.docked.entries.single()
+    assertEquals(dockPlace.bounds, session.dockPlaces[dock]?.invoke()?.bounds)
+    assertEquals(null, splitters.activeDock)
+    assertEquals(
+      listOf(3, 10),
+      listOf(caretIn(splitters.currentId), caretIn(tree.parts().single())),
+    )
+
+    session.closeDock(dock)
+    fakeBackend.settle()
+    session.stop()
+    fakeBackend.settle()
+    assertEquals(emptyList(), slot.readDocks("p-demo"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * Every tab of the main window was closed, the new window had the only one.
+   */
+  @Test
+  fun aSavedWindowComesBackBesideAnEmptyMainWindow() {
+    slot.saveTabs("p-demo", SplitTree.Part(WorkspaceWindow(emptyList())))
+    slot.saveDocks(
+      "p-demo",
+      listOf(WorkspaceDock(null, SplitTree.Part(window(10, isCurrent = false)), dockPlace)),
+    )
+    reopen(slot, initialFile = null)
+    val splitters = session.state.value.splitters
+    assertEquals(listOf(emptyList(), listOf(path)), splitters.orderedWindows.map { it.paths })
+    assertEquals(10, caretIn(splitters.docked.keys.single()))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * Android can't show the window (D96) and leaves it for the next start on a desktop.
+   */
+  @Test
+  fun aSavedWindowStaysWhereItCannotBeShown() {
+    slot.saveTabs("p-demo", SplitTree.Part(window(3, isCurrent = true)))
+    val dock = WorkspaceDock(null, SplitTree.Part(window(10, isCurrent = false)), dockPlace)
+    slot.saveDocks("p-demo", listOf(dock))
+    val before = slot.readDocks("p-demo")
+    reopen(slot(opensWindows = false))
+    assertEquals(emptyMap(), session.state.value.splitters.docked)
+    session.stop()
+    fakeBackend.settle()
+    assertEquals(1, before.size)
+    assertEquals(before, slot.readDocks("p-demo"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The session that takes over after a lost connection reads the windows from the file.
+   */
+  @Test
+  fun aLostConnectionKeepsTheNewWindow() {
+    openFile()
+    val dock = openInDock()
+    session.dockPlaces[dock] = { dockPlace }
+    fakeBackend.connection.connectionLost(IOException("gone")) {}
+    fakeBackend.settle()
+    assertEquals(1, slot.readDocks(project.value).size)
+  }
+
+  /** The project opens with what [savedEditors] has; the backend's second editor of the file. */
+  private fun reopen(
+    savedEditors: OpenEditors.Slot,
+    initialFile: String? = path,
+  ): CompletableDeferred<RdFileEditorCompositeId> {
+    val second = CompletableDeferred<RdFileEditorCompositeId>()
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      solution.isLoaded.set(true)
+      project = solution.projectId
+      composite = protocol.answerFileOpen(project, path, 7, 24)
+      var asked = 0
+      solution.fileEditorsModel.requestComposite.set { _ ->
+        val answer = if (asked++ == 0) composite else composite.copyWithIndex(25)
+        if (answer != composite) second.complete(answer)
+        protocol.addComposite(composite.fileId, answer)
+        SuccessfulRequestComposite(answer)
+      }
+    }
+    fakeBackend.settle()
+    session =
+      fakeBackend.session("/home/demo", initialFile = initialFile, savedEditors = savedEditors)
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      documentId =
+        protocol.openDocument(
+          project,
+          path,
+          text,
+          fileId = RdFileIdNew(7, 7, 0),
+          withCaret = true,
+          withMarkup = true,
+        )
+      protocol.setCompositeEditor(composite, 24)
+    }
+    fakeBackend.settle()
+    return second
   }
 
   private fun backendOpensInANewWindow() {

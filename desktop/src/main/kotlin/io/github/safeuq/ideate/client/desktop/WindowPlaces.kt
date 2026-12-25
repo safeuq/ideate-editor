@@ -14,6 +14,7 @@ import androidx.compose.ui.window.WindowState
 import io.github.safeuq.ideate.client.connect.OpenedAs
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
+import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.ui.PaneWeights
 import java.awt.GraphicsEnvironment
 import java.awt.Point
@@ -237,6 +238,13 @@ internal class PlacedWindow(
       WindowPlacement.Fullscreen -> {}
     }
     return WindowBounds(normal.x, normal.y, normal.width, normal.height, maximized, fullScreen)
+  }
+
+  /** [current] with its screen without the menu bar and the Dock (`updateScreenRectangle`). */
+  fun dockPlace(): DockPlace {
+    val bounds = current()
+    val screen = screens().of(Rectangle(bounds.x, bounds.y, bounds.width, bounds.height))?.free
+    return DockPlace(bounds, screen?.let { WindowBounds(it.x, it.y, it.width, it.height) })
   }
 }
 

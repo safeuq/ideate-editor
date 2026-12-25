@@ -1,11 +1,13 @@
 package io.github.safeuq.ideate.client.session
 
+import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.terminal.PersistentToolWindowEditorTabPath
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.Place
 import io.github.safeuq.ideate.client.ui.Side
 import io.github.safeuq.ideate.client.ui.groupsTabs
+import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -80,6 +82,19 @@ data class WorkspaceTab(
 
 /** One part of the editor area; [isCurrent]: the user worked in it last. */
 data class WorkspaceWindow(val tabs: List<WorkspaceTab>, val isCurrent: Boolean = false)
+
+/**
+ * A window of the system with only editors (`DockWindow`). [id] is the file's name for it, e.g.
+ * `1`; null for one not saved yet. [place] is null when none was saved.
+ */
+data class WorkspaceDock(
+  val id: String?,
+  val tabs: SplitTree<WorkspaceWindow>,
+  val place: DockPlace?,
+)
+
+/** [bounds], and the [screen] they are on, which JetBrains Client needs to find another one. */
+data class DockPlace(val bounds: WindowBounds, val screen: WindowBounds? = null)
 
 /**
  * A terminal in the editor: [title] is the tab's text when it was saved, e.g. `vim`, shown until
@@ -221,9 +236,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     val workspaceFile =
       workspaceFile(root, workspaceId(root, projectId, create = false) ?: return null)
     if (!workspaceFile.isFile) return null
-    val component = parse(workspaceFile).documentElement.component(EDITOR_MANAGER) ?: return null
+    return readArea(parse(workspaceFile).documentElement.component(EDITOR_MANAGER) ?: return null)
+  }
+
+  /** The tabs under [area], the component or a dock's `<state>`; null when it has no `<leaf>`. */
+  private fun readArea(area: Element): SplitTree<WorkspaceWindow>? {
     val tabs =
-      leaves(component)?.map { leaf ->
+      leaves(area)?.map { leaf ->
         WorkspaceWindow(
           leaf.children("file").mapNotNull(::readTab),
           leaf.getAttribute(CURRENT_ATTRIBUTE) == "true",
@@ -260,11 +279,145 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     val root = rootFor(projectId)
     val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
-    val component =
-      document.documentElement.component(EDITOR_MANAGER)
-        ?: document.documentElement.append(document.createElement("component")).apply {
-          setAttribute("name", EDITOR_MANAGER)
-        }
+    saveArea(
+      document,
+      document.component(EDITOR_MANAGER),
+      tabs,
+      locationHash(root, projectId),
+    )
+    write(workspaceFile, document)
+  }
+
+  /**
+   * [projectId]'s windows with only editors (`DockManagerImpl`), with their places. One that can't
+   * be read or has no tab Ideate can show is left out, and [saveDocks] leaves it as it is.
+   */
+  fun readDocks(projectId: String): List<WorkspaceDock> {
+    val root = rootFor(projectId)
+    val file =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return emptyList())
+    if (!file.isFile) return emptyList()
+    val project = parse(file).documentElement
+    return project.component(DOCK_MANAGER)?.children("window").orEmpty().mapNotNull { window ->
+      val tabs =
+        dockArea(window)?.let(::readArea)?.takeIf { it.hasTabs() } ?: return@mapNotNull null
+      val id = window.getAttribute("id")
+      WorkspaceDock(id, tabs, project.component(WINDOW_PLACES)?.let { readPlace(it, id) })
+    }
+  }
+
+  /** Makes [docks] the project's windows with only editors; those not in it were closed. */
+  @Synchronized
+  fun saveDocks(projectId: String, docks: List<WorkspaceDock>) {
+    val root = rootFor(projectId)
+    val file = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
+    val document = if (file.isFile) parse(file) else newDocument()
+    if (docks.isEmpty() && document.documentElement.component(DOCK_MANAGER) == null) return
+    val manager = document.component(DOCK_MANAGER)
+    val locationHash = locationHash(root, projectId)
+    val stored = manager.children("window")
+    val ids = stored.map { it.getAttribute("id") }.toMutableSet()
+    for (window in stored) {
+      val area = dockArea(window)?.takeIf { readArea(it)?.hasTabs() == true } ?: continue
+      val dock = docks.firstOrNull { it.id == window.getAttribute("id") }
+      saveArea(
+        document,
+        area,
+        dock?.tabs ?: SplitTree.Part(WorkspaceWindow(emptyList())),
+        locationHash,
+      )
+      // A tab Ideate can't show keeps its window.
+      val hasFiles = leaves(area)?.parts().orEmpty().any { it.children("file").any() }
+      if (dock != null || hasFiles) continue
+      manager.removeChild(window)
+      ids -= window.getAttribute("id")
+    }
+    for (dock in docks) {
+      val id = dock.id ?: generateSequence(1) { it + 1 }.map { "$it" }.first { it !in ids }
+      if (ids.add(id)) {
+        val window = manager.append(document.createElement("window"))
+        window.setAttribute("id", id)
+        window.setAttribute("withNorthPanel", "true")
+        window.setAttribute("withToolWindowPane", "true")
+        val content = window.append(document.createElement("content"))
+        content.setAttribute("type", FILE_EDITORS)
+        val area = content.append(document.createElement("state"))
+        saveArea(document, area, dock.tabs, locationHash)
+      }
+      dock.place?.let { savePlace(document.component(WINDOW_PLACES), id, it) }
+    }
+    write(file, document)
+  }
+
+  private fun SplitTree<WorkspaceWindow>.hasTabs() = parts().any { it.tabs.isNotEmpty() }
+
+  /** The `<state>` with the tabs of a dock's [window]; null for one that isn't of editors. */
+  private fun dockArea(window: Element): Element? =
+    window
+      .takeIf { it.getAttribute("id").isNotEmpty() }
+      ?.children("content")
+      ?.firstOrNull()
+      ?.takeIf { it.getAttribute("type") == FILE_EDITORS }
+      ?.children("state")
+      ?.firstOrNull()
+
+  /** `WindowStateServiceImpl.getFor`: the place at today's zoom, else the one at 100 %. */
+  private fun readPlace(places: Element, dock: String): DockPlace? {
+    val states = places.children("state").associateBy { it.getAttribute("key") }
+    val state = states[placeKey(dock)] ?: states["$DOCK_WINDOW$dock"] ?: return null
+    fun number(name: String) = state.getAttribute(name).toIntOrNull()
+    return DockPlace(
+      WindowBounds(
+        number("x") ?: return null,
+        number("y") ?: return null,
+        number("width") ?: return null,
+        number("height") ?: return null,
+        maximized = state.getAttribute("maximized") == "true",
+        fullScreen = state.getAttribute("full-screen") == "true",
+      ),
+    )
+  }
+
+  /** `WindowStateServiceImpl.putFor`. */
+  private fun savePlace(places: Element, dock: String, place: DockPlace) {
+    val key = placeKey(dock)
+    // Also the ones for each set of screens (`getAbsoluteKey`), which JetBrains Client prefers.
+    for (old in places.children("state")) {
+      if (old.getAttribute("key").substringBefore('/') == key) places.removeChild(old)
+    }
+    val document = places.ownerDocument
+    val state = places.append(document.createElement("state"))
+    state.setBounds(place.bounds)
+    if (place.bounds.maximized) state.setAttribute("maximized", "true")
+    if (place.bounds.fullScreen) state.setAttribute("full-screen", "true")
+    state.setAttribute("key", key)
+    state.setAttribute("timestamp", "${System.currentTimeMillis()}")
+    place.screen?.let { state.append(document.createElement("screen")).setBounds(it) }
+  }
+
+  private fun placeKey(dock: String) =
+    if (IdeScale.percent == IdeScale.DEFAULT) "$DOCK_WINDOW$dock"
+    else "$DOCK_WINDOW$dock.ideScale=${IdeScale.percent}"
+
+  private fun Element.setBounds(bounds: WindowBounds) {
+    setAttribute("x", "${bounds.x}")
+    setAttribute("y", "${bounds.y}")
+    setAttribute("width", "${bounds.width}")
+    setAttribute("height", "${bounds.height}")
+  }
+
+  /** The component [name], added when there is none. */
+  private fun Document.component(name: String): Element =
+    documentElement.component(name)
+      ?: documentElement.append(createElement("component")).apply { setAttribute("name", name) }
+
+  /** Makes [tabs] those under [component], which can also be a dock's `<state>`; see [save]. */
+  private fun saveArea(
+    document: Document,
+    component: Element,
+    tabs: SplitTree<WorkspaceWindow>,
+    locationHash: String,
+  ) {
     val all = leaves(component)
     // The parts [read] gives, in its order.
     val drawn =
@@ -278,7 +431,6 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         )
     val stored = drawn - closed.toSet()
     val files = stored.map { leaf -> leaf.children("file").associateBy { readTab(it)?.path } }
-    val locationHash = locationHash(root, projectId)
     var index = 0
     val leaves = tabs.map { window ->
       val own = index++
@@ -320,7 +472,6 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       old,
     )
     component.append(area)
-    write(workspaceFile, document)
   }
 
   /** A copy with only the tabs Ideate can't show. */
@@ -2085,6 +2236,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 
   private companion object {
     const val EDITOR_MANAGER = "FileEditorManager"
+    const val DOCK_MANAGER = "DockManager"
+    const val FILE_EDITORS = "file-editors"
+    const val WINDOW_PLACES = "WindowStateProjectService"
+    const val DOCK_WINDOW = "dock-window-"
     const val PROBLEMS_STATE = "ProblemsViewState"
     const val STRUCTURE_STATE = "StructureViewState"
     const val SELECTED_TAB = "selectedTab"

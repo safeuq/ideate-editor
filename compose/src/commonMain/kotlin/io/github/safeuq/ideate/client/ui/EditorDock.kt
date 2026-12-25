@@ -24,14 +24,18 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
  * The windows of the system with only editors (`DockManagerImpl`'s containers,
  * docs/plans/editor-windows.md), one for each of the session's docks.
  */
-// shortcut: another project's tab hides them, and they come back at their first place; keep their
-// places with those of a restart (step 4 of the plan).
 @Composable
 internal fun EditorDocks(state: SessionState, session: ClientSession, shared: SharedByFrames) {
   val window = LocalEditorDock.current ?: return
   for (dock in state.splitters.docked.keys) key(dock) {
     val shownFile = state.splitters.window(state.splitters.currentIn(dock)).selected
-    window(shownFile?.let(::dockTitle).orEmpty(), { session.closeDock(dock) }) {
+    window(
+      shownFile?.let(::dockTitle).orEmpty(),
+      // Another project's tab hid the window, or the app was started again.
+      remember { session.dockPlaces[dock]?.invoke()?.bounds },
+      { place -> session.dockPlaces[dock] = place },
+      { session.closeDock(dock) },
+    ) {
       DockScreen(dock, state, session, shared)
     }
   }

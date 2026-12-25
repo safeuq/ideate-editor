@@ -1983,6 +1983,7 @@ class ClientSession(
   fun stop() {
     LIVE -= this
     saveEditorsNow()
+    saveDocks()
     ended.cancel()
     markupTimer.shutdownNow()
     // A session on another session's connection ends alone; the one that opened it ends it.
@@ -6697,7 +6698,11 @@ class ClientSession(
   // ---- Connection and models ----
 
   private fun connect() {
-    val lost = { failure: Throwable -> fail(failure, connectionLost = true) }
+    val lost = { failure: Throwable ->
+      // The session that takes over reads them before this one is stopped.
+      saveDocks()
+      fail(failure, connectionLost = true)
+    }
     if (sharedConnection != null)
       return sharedConnection.attach(lifetime, lost) { protocol ->
         runStartStep("createModels") {
@@ -8275,7 +8280,8 @@ class ClientSession(
    * Client's own workspace file, see [JetBrainsWorkspace]). A file that is gone is skipped and
    * dropped from the saved tabs. A project with no tabs saved there yet gets the ones an older
    * version kept in JSON. [initialFile], when given, opens on top. The parts of a split are there
-   * at once (`EditorsSplitters.UiBuilder.process`), each file's text comes to its place.
+   * at once (`EditorsSplitters.UiBuilder.process`), each file's text comes to its place. So are the
+   * windows with only editors (`DockManagerImpl.readState`).
    */
   private fun reopenEditors() {
     val id = projectId?.value ?: return
@@ -8285,11 +8291,21 @@ class ClientSession(
     }
     slot.readStructureTab(id)?.let { tab -> mutableState.update { it.copy(structureTab = tab) } }
     var nextId = 0
-    val windows = slot.readTabs(id)?.map { nextId++ to it }
-    val current = windows?.parts()?.let { all -> all.firstOrNull { it.second.isCurrent } ?: all[0] }
+    val savedDocks = slot.readDocks(id)
+    val noTabs = SplitTree.Part(WorkspaceWindow(emptyList()))
+    val windows =
+      (slot.readTabs(id) ?: noTabs.takeIf { savedDocks.isNotEmpty() })?.map { nextId++ to it }
+    val docks = savedDocks.map { dock -> dock.tabs.map { nextId++ to it } }
+    val parts = (listOfNotNull(windows) + docks).flatMap { it.parts() }
+    // With no tab in the main window it is the first dock's, as the one with the focus.
+    val current =
+      windows?.parts()?.let { all ->
+        val withTabs = parts.filter { it.second.tabs.isNotEmpty() }
+        withTabs.firstOrNull { it.second.isCurrent } ?: withTabs.firstOrNull() ?: all[0]
+      }
     // A file open in two parts: the current one's tab, the others get their editors later.
     val tabs = current?.let {
-      (windows.parts() - it).fold(it.second.tabs) { all, (window, other) ->
+      (parts - it).fold(it.second.tabs) { all, (window, other) ->
         val known = all.map { tab -> tab.path }.toSet()
         for (tab in other.tabs) if (tab.path in known)
           windowCaretsToRestore[EditorTab(window, tab.path)] = tab
@@ -8305,22 +8321,24 @@ class ClientSession(
     if (files.isNotEmpty()) log("Reopening ${files.size} editors: ${files.joinToString()}")
     reopening += files
     tabOrder += saved
+    for ((stored, dock) in savedDocks zip docks) {
+      val window = dock.parts()[0].first
+      dockNames[window] = checkNotNull(stored.id)
+      stored.place?.let { place -> dockPlaces[window] = { place } }
+    }
     if (windows != null && saved.isNotEmpty())
       mutableState.update { state ->
+        fun shown(tree: SplitTree<Pair<Int, WorkspaceWindow>>) = tree.map { (window, part) ->
+          val shownTab = part.tabs.firstOrNull { it.current } ?: part.tabs.firstOrNull()
+          EditorWindow(window, part.tabs.map { it.path }, shownTab?.path)
+        }
         val restored =
-          EditorsSplitters.of(
-            windows.map { (window, part) ->
-              val paths = part.tabs.map { it.path }
-              EditorWindow(window, paths, part.tabs.firstOrNull { it.current }?.path ?: paths[0])
-            },
-            checkNotNull(current).first,
-          )
+          EditorsSplitters.of(shown(windows), checkNotNull(current).first, docks.map(::shown))
         state.copy(
           awaited = saved.toSet(),
           splitters = restored,
           previewLayouts =
-            windows
-              .parts()
+            parts
               .flatMap { (window, part) ->
                 part.tabs.mapNotNull { tab ->
                   tab.previewLayout?.let { EditorTab(window, tab.path) to it }
@@ -8370,35 +8388,70 @@ class ClientSession(
     val shown = mutableState.value
     val state = shown.inMainWindow()
     val splitters = state.splitters
-    val terminals = terminalSessions?.editorTabs().orEmpty()
-    val titles = state.terminals.associate { it.id to it.title }
     val windows =
       splitters.root.map { windowId ->
         val window = splitters.window(windowId)
         val isCurrent = windowId == splitters.currentId
         val selected = if (isCurrent) state.selectedEditor else window.selected
         val paths = if (shown.splitters.hasOneWindow) tabOrder else window.paths
-        val tabs = paths.mapNotNull { path ->
-          val tab = EditorTab(windowId, path)
-          val terminal =
-            terminalIdOf(path)?.let { terminalId ->
-              val record = terminals[terminalId] ?: return@mapNotNull null
-              WorkspaceTerminal(titles[terminalId] ?: return@mapNotNull null, record)
-            }
-          if (terminal == null && path !in compositeIds) return@mapNotNull null
-          WorkspaceTab(
-            path,
-            current = path == selected,
-            caret = caretOf(tab),
-            relativeCaretPosition = caretsFromTop[tab],
-            url = tabUrls[path],
-            terminal = terminal,
-            previewLayout = state.previewLayouts[tab],
-          )
-        }
-        WorkspaceWindow(tabs, isCurrent)
+        WorkspaceWindow(tabsToSave(windowId, paths, selected), isCurrent)
       }
     slot.saveTabs(id, windows)
+  }
+
+  private fun tabsToSave(windowId: Int, paths: List<String>, selected: String?) =
+    paths.mapNotNull { path ->
+      val tab = EditorTab(windowId, path)
+      val state = mutableState.value
+      val terminal =
+        terminalIdOf(path)?.let { terminalId ->
+          val record = terminalSessions?.editorTabs()?.get(terminalId) ?: return@mapNotNull null
+          val shown = state.terminals.firstOrNull { it.id == terminalId }
+          WorkspaceTerminal(shown?.title ?: return@mapNotNull null, record)
+        }
+      if (terminal == null && path !in compositeIds) return@mapNotNull null
+      WorkspaceTab(
+        path,
+        current = path == selected,
+        caret = caretOf(tab),
+        relativeCaretPosition = caretsFromTop[tab],
+        url = tabUrls[path],
+        terminal = terminal,
+        previewLayout = state.previewLayouts[tab],
+      )
+    }
+
+  /**
+   * Where each dock's window is now, asked when the session ends; after a restart where it was. The
+   * screen that draws the window sets it.
+   */
+  val dockPlaces = ConcurrentHashMap<Int, () -> DockPlace>()
+
+  /** The docks that came from the workspace file, by its names for them ([WorkspaceDock.id]). */
+  private val dockNames = mutableMapOf<Int, String>()
+
+  /**
+   * Keeps the docks for the next start. Only when the session ends: as in JetBrains Client, an app
+   * that was killed leaves the ones of its last clean end.
+   */
+  private fun saveDocks() {
+    val places = mutableState.value.splitters.docked.keys.associateWith { dockPlaces[it]?.invoke() }
+    scheduler?.queueUnlessStopped(::log) {
+      val slot = savedEditors ?: return@queueUnlessStopped
+      val id = projectId?.value ?: return@queueUnlessStopped
+      if (!solutionLoaded || reopening.isNotEmpty()) return@queueUnlessStopped
+      val splitters = mutableState.value.splitters
+      slot.saveDocks(
+        id,
+        splitters.docked.map { (dock, tree) ->
+          val tabs = tree.map { windowId ->
+            val window = splitters.window(windowId)
+            WorkspaceWindow(tabsToSave(windowId, window.paths, window.selected))
+          }
+          WorkspaceDock(dockNames[dock], tabs, places[dock])
+        },
+      )
+    }
   }
 
   /**
@@ -8983,8 +9036,8 @@ class ClientSession(
     focusEditor()
   }
 
-  /** The screen can show docks; false on Android (deviation D96). */
-  @Volatile var canOpenInNewWindow = false
+  /** False on Android (deviation D96). */
+  val canOpenInNewWindow = savedEditors?.opensWindows == true
 
   private fun showInNewWindow(path: String) {
     changeWindows { it.openInDock(path) }

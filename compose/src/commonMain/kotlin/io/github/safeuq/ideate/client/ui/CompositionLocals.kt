@@ -6,7 +6,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
+import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 
@@ -87,13 +89,20 @@ val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
 val LocalAppHasFocus = staticCompositionLocalOf<(() -> Boolean)?> { null }
 
 /**
- * A window of the system with only editors, given its title, what its X does and its content. Null
- * on Android: no file opens in a window of its own (deviation D96).
+ * A window of the system with only editors, given its title, the place it had (null: the default
+ * one), what learns how to ask where it is, what its X does and its content. Null on Android: no
+ * file opens in a window of its own (deviation D96).
  */
 val LocalEditorDock =
   staticCompositionLocalOf<
     (@Composable
-    (title: String, onClose: () -> Unit, content: @Composable () -> Unit) -> Unit)?,
+    (
+      title: String,
+      place: WindowBounds?,
+      onPlaced: (() -> DockPlace) -> Unit,
+      onClose: () -> Unit,
+      content: @Composable () -> Unit,
+    ) -> Unit)?,
   > {
     null
   }

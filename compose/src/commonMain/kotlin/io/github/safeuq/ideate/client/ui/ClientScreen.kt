@@ -262,9 +262,7 @@ fun ClientScreen(
   val quickSwitch = shared.quickSwitch
   val layoutActions = shared.layoutActions
   val selectIn = shared.selectIn
-  val opensWindows = LocalEditorDock.current != null
   SideEffect {
-    session.canOpenInNewWindow = opensWindows
     shared.mainMenu = mainMenu
   }
   shared.popups.settle(

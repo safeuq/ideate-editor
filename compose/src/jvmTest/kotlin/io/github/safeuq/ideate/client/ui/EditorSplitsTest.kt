@@ -58,11 +58,16 @@ import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.fileEditorsModel
+import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.session.FindInFilesOpen
+import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
+import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -82,6 +87,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.awt.image.BufferedImage
+import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -136,8 +142,14 @@ class EditorSplitsTest {
   /** A dock is a part of the test's window, [dockWidth] wide, right of the main one. */
   private val dockWindow:
     @Composable
-    (title: String, onClose: () -> Unit, content: @Composable () -> Unit) -> Unit =
-    { title, onClose, content ->
+    (
+      title: String,
+      place: WindowBounds?,
+      onPlaced: (() -> DockPlace) -> Unit,
+      onClose: () -> Unit,
+      content: @Composable () -> Unit,
+    ) -> Unit =
+    { title, _, _, onClose, content ->
       SideEffect {
         dockTitle = title
         closeDock = onClose
@@ -162,7 +174,9 @@ class EditorSplitsTest {
       project = protocol.addSolution(1, "/home/demo").projectId
     }
     fakeBackend.settle()
-    session = fakeBackend.session("/home/demo")
+    val workspace = JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile())
+    val editors = OpenEditors(MemoryText(), workspace, opensWindows = withDocks)
+    session = fakeBackend.session("/home/demo", savedEditors = editors.slot("link"))
     fakeBackend.settle()
     fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
     fakeBackend.settle()
