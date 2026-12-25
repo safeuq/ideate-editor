@@ -633,3 +633,23 @@ folder. The root is checked by a test only. In JetBrains Client the item has the
 Two limits. Without IJent the classic session starts in the project's folder, because its model has no field for one.
 And when the backend sends `RevealGroup` as a submenu (three or more visible items), IntelliJ calls the item
 "Terminal"; Ideate still says "Open in Terminal". Not tried with such a project.
+
+## Addendum (2026-12-25, 11:29 IST): the Open In submenu (issue 876)
+
+`RevealGroup` is a `SmartPopupActionGroup`: a submenu from three visible items on. The backend decides that without
+the client's own Open in Terminal, so with two items of its own it sends the group as not a submenu, while JetBrains
+Client counts three. Seen in JetBrains Client 263.7307.200, a right click in Project; Ideate now shows the same:
+
+| Row | Remote on GitHub | Below Open in Right Split |
+|---|---|---|
+| `page.html` | no item for it (not committed) | Open in Browser ▸, Open in Terminal |
+| `page.html` | yes | Open In ▸: Browser ▸, View in Browser, Terminal |
+| `Find.java` | yes | Open In ▸: View in Browser, Open in Terminal |
+
+The last row is a submenu of two with the long name. `SmartPopupActionGroup.update` counts Open in Browser, which is
+visible but empty for a Java file and is left out afterwards; `RevealGroup.postProcessVisibleChildren` counts what
+is left, and gives the short names (`<override-text place="RevealInPopup">`) only from three on. This is read from
+the sources and fits what was seen. `MenuTree` counts the same two ways (`isOpenInSubmenu`, `inOpenIn`).
+
+The first row wasn't looked at live in Ideate, only in the test. One difference is left: JetBrains Client shows a
+globe icon at Browser, Ideate none.

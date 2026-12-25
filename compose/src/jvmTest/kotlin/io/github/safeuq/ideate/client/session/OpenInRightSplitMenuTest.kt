@@ -17,7 +17,9 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.projectRow
+import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.SubMenu
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -125,6 +127,70 @@ class OpenInRightSplitMenuTest {
     assertEquals(listOf("Copy Link"), menu(session).map { it.label })
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/876
+   *
+   * JetBrains Client 263.7307.200 beside each case: Open In becomes a submenu from three items on,
+   * the client's own and an empty Open in Browser counted, and only three shown ones get the short
+   * names.
+   */
+  @Test
+  fun openInIsASubmenuFromThreeItemsOn() {
+    val openInBrowser = group("OpenInBrowserGroup", flags = 0x53, text = "Open in Browser")
+    val gitHub = group("GitHub", flags = 0x33, text = "View in Browser")
+    val browsers = GroupIdAndChildrenModel("OpenInBrowserGroup", listOf(item("Safari", "Safari")))
+    val noBrowsers = GroupIdAndChildrenModel("OpenInBrowserGroup", emptyList())
+
+    // A web page, then a Java file, in a project without a remote.
+    assertEquals(
+      listOf("Open in Right Split", "Open in Browser", "Open in Terminal"),
+      openIn(listOf(openInBrowser), browsers),
+    )
+    assertEquals(
+      listOf("Open in Right Split", "Open in Terminal"),
+      openIn(listOf(openInBrowser), noBrowsers),
+    )
+    // The same two in a project with a remote on GitHub.
+    assertEquals(
+      listOf("Open in Right Split", "Open In: Browser, View in Browser, Terminal"),
+      openIn(listOf(openInBrowser, gitHub), browsers),
+    )
+    assertEquals(
+      listOf("Open in Right Split", "Open In: View in Browser, Open in Terminal"),
+      openIn(listOf(openInBrowser, gitHub), noBrowsers),
+    )
+  }
+
+  /** [FILE]'s menu when the backend sends [items] in `RevealGroup`. */
+  private fun openIn(items: List<GroupModel>, browsers: GroupIdAndChildrenModel): List<String> {
+    groups =
+      AsyncActionGroupExpandResponse(
+        emptyList(),
+        listOf(
+          GroupIdAndChildrenModel("ProjectViewPopupMenu", listOf(group("SplitRevealGroup"))),
+          GroupIdAndChildrenModel(
+            "SplitRevealGroup",
+            listOf(group("RevealGroup", text = "Open In")),
+          ),
+          GroupIdAndChildrenModel("RevealGroup", items),
+          browsers,
+        ),
+        emptyList(),
+      )
+    val session = openInSession ?: session().also { openInSession = it }
+    session.projectMenu(FILE)
+    fakeBackend.settle()
+    return session.state.value.contextMenu?.entries.orEmpty().map { entry ->
+      if (entry is SubMenu && entry.id == "RevealGroup")
+        "${entry.label}: ${entry.entries.joinToString { label(it) }}"
+      else label(entry)
+    }
+  }
+
+  private fun label(entry: MenuEntry) = (entry as? SubMenu)?.label ?: (entry as MenuItem).label
+
+  private var openInSession: ClientSession? = null
+
   /** A project with `A.java` open, and `src` and `B.java` in the Project tree. */
   private fun session(): ClientSession {
     fakeBackend.backend { protocol ->
@@ -163,7 +229,7 @@ class OpenInRightSplitMenuTest {
     assertEquals("/B.java", splitters.currentWindow.selected)
   }
 
-  private val groups =
+  private var groups =
     AsyncActionGroupExpandResponse(
       emptyList(),
       listOf(
@@ -201,10 +267,10 @@ class OpenInRightSplitMenuTest {
       id,
     )
 
-  private fun group(id: String, flags: Int = 0x3) =
+  private fun group(id: String, flags: Int = 0x3, text: String = id) =
     GroupModel(
       false,
-      PresentationModel(flags, id, null, null, emptyList(), false),
+      PresentationModel(flags, text, null, null, emptyList(), false),
       emptyList(),
       OwnerAccessRequirementsModel(),
       ActionBehaviourSpecificationModel.BackendOnly,

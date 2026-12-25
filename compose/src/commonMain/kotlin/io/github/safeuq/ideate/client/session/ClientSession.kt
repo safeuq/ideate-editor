@@ -5476,8 +5476,7 @@ class ClientSession(
    * A right click on Project view node [nodeId]: the backend's `ProjectViewPopupMenu` for it, in
    * [SessionState.contextMenu]. The backend finds the node's file or folder from the node id. Open
    * in Right Split, which it doesn't send, leads `SplitRevealGroup` for a file; Open in Terminal is
-   * the last of `RevealGroup` for a file or folder. shortcut: always "Open in Terminal", name it
-   * "Terminal" when the backend sends `RevealGroup` as a submenu (three or more visible items).
+   * the last of `RevealGroup` for a file or folder ([MenuTree] names it "Terminal" in Open In).
    */
   fun projectMenu(nodeId: Int) {
     val serial = startMenu()

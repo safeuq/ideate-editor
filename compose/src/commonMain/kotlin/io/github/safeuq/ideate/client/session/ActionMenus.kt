@@ -28,6 +28,7 @@ import com.jetbrains.rd.ide.model.RdSuccessResponse
 import com.jetbrains.rd.ide.model.SeparatorModel
 import com.jetbrains.rd.ide.model.ToggleActionModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuHeading
@@ -777,9 +778,15 @@ internal class MenuTree(
               ),
             )
           // A group that isn't a submenu shows its items in place.
-          !presentation.isPopup -> entries(child.actionId, unshown)
+          !presentation.isPopup && !isOpenInSubmenu(child.actionId) ->
+            entries(child.actionId, unshown)
           else -> {
-            val items = ActionMenus.tidy(entries(child.actionId, unshown))
+            val items =
+              ActionMenus.tidy(entries(child.actionId, unshown)).let { shown ->
+                if (child.actionId == REVEAL_GROUP && shown.size > REVEAL_GROUP_INLINE)
+                  shown.map(::inOpenIn)
+                else shown
+              }
             // As ActionUpdater.expandGroupChild; a group that was never answered isn't empty.
             if (items.isEmpty() && presentation.isHideIfEmpty && child.actionId in children)
               return emptyList()
@@ -828,6 +835,37 @@ internal class MenuTree(
       else -> emptyList()
     }
 
+  /**
+   * `SmartPopupActionGroup.update`: Open In is a submenu from three visible items on. The backend
+   * decides that without the client's own item, so it is counted here again. A submenu that is left
+   * out as empty counts too, as IntelliJ counts before it drops those.
+   */
+  private fun isOpenInSubmenu(groupId: String): Boolean =
+    groupId == REVEAL_GROUP && visibleCount(groupId) > REVEAL_GROUP_INLINE
+
+  private fun visibleCount(groupId: String): Int =
+    children[groupId].orEmpty().filterIsInstance<ActionBaseModel>().sumOf { child ->
+      val presentation = presentationOf(child)
+      when {
+        !presentation.isVisible -> 0
+        child is GroupModel && !presentation.isPopup && !presentation.isPerformGroup ->
+          visibleCount(child.actionId)
+        else -> 1
+      }
+    } + if (groupId in clientItems) 1 else 0
+
+  /**
+   * `RevealGroup.postProcessVisibleChildren`: the names of `<override-text place="RevealInPopup">`.
+   */
+  private fun inOpenIn(entry: MenuEntry): MenuEntry =
+    when {
+      entry is MenuItem && entry.id == "Terminal.OpenInReworkedTerminal" ->
+        entry.copy(label = IdeateBundle.message("open.in.terminal"))
+      entry is SubMenu && entry.id == "OpenInBrowserGroup" ->
+        entry.copy(label = IdeateBundle.message("open.in.browser"))
+      else -> entry
+    }
+
   /** A toggle's state (`Toggleable`): the backend puts it in the presentation as `selected`. */
   private fun checkedOf(action: ActionBaseModel, presentation: PresentationModel): Boolean? =
     if (action !is ToggleActionModel) null else selectedOf(presentation)
@@ -841,6 +879,10 @@ internal class MenuTree(
 
   private companion object {
     const val SELECTED = "selected"
+
+    /** Open In. Up to [REVEAL_GROUP_INLINE] items stand in the menu itself. */
+    const val REVEAL_GROUP = "RevealGroup"
+    const val REVEAL_GROUP_INLINE = 2
 
     // The run popup's row tags, named as in IntelliJ's RunToolbarPopup.kt.
     const val SEARCH_TAG = "SEARCH_TAG"
