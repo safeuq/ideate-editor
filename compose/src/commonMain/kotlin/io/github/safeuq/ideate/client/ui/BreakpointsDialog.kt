@@ -575,6 +575,7 @@ private fun BreakpointTree(
     menuEntries = { rows.firstOrNull { it.key == menuRow }?.let(menu) },
     onCheck = { node -> byNumber[node.id]?.let(onCheck) },
     onDoubleClick = { node -> byNumber[node.id]?.let(onShow) },
+    speedSearch = remember { TreeSpeedSearch() },
   )
 }
 

@@ -396,15 +396,7 @@ class FileStructureModel(
   private fun matches(matcher: MinusculeMatcher?, element: FileStructureElement): Boolean =
     element.speedSearchText?.let { matcher?.match(it) } != null
 
-  /** `SpeedSearchComparator(false, true, " ()")`'s matcher; null for a pattern it can't read. */
-  private fun matcher(pattern: String): MinusculeMatcher? =
-    try {
-      NameUtil.buildMatcher("*" + NameUtilCore.nameToWordList(pattern).joinToString("*"))
-        .withSeparators(" ()")
-        .build()
-    } catch (_: IllegalArgumentException) {
-      null
-    }
+  private fun matcher(pattern: String): MinusculeMatcher? = treeSearchMatcher(pattern, " ()")
 
   private fun action(dto: JsonObject): FileStructureAction? {
     val kind =
@@ -467,3 +459,13 @@ class FileStructureModel(
   private fun JsonObject.boolean(key: String): Boolean =
     (get(key) as? JsonPrimitive)?.booleanOrNull ?: false
 }
+
+/** `SpeedSearchComparator(false, true, separators)`'s matcher; null for a pattern it can't read. */
+internal fun treeSearchMatcher(pattern: String, separators: String = ""): MinusculeMatcher? =
+  try {
+    NameUtil.buildMatcher("*" + NameUtilCore.nameToWordList(pattern).joinToString("*"))
+      .withSeparators(separators)
+      .build()
+  } catch (_: IllegalArgumentException) {
+    null
+  }

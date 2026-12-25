@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -268,9 +269,18 @@ private fun settingsMenu(
   return if (sorters.isEmpty()) listOf(narrowDown) else sorters + MenuSeparator + narrowDown
 }
 
-/** `SpeedSearchBase.SearchPopup`: what was typed, over the popup's top left corner. */
+/**
+ * `SpeedSearchBase.SearchPopup`: what was typed, over the popup's top left corner. [content] draws
+ * the text in the style it is given, for a field with a caret.
+ */
 @Composable
-internal fun SpeedSearchField(prefix: String, hasMatch: Boolean) {
+internal fun SpeedSearchField(
+  prefix: String,
+  hasMatch: Boolean,
+  content: @Composable (TextStyle) -> Unit = { style ->
+    BasicText(prefix, style = style, maxLines = 1)
+  },
+) {
   val fonts = LocalClientFonts.current
   Row(
     Modifier.height(30.dp.withLargerText())
@@ -282,15 +292,13 @@ internal fun SpeedSearchField(prefix: String, hasMatch: Boolean) {
     LocalIcons.current.painter("expui/general/search.svg")?.let {
       Image(it, null, Modifier.size(16.dp))
     }
-    BasicText(
-      prefix,
-      Modifier.padding(start = 10.dp).widthIn(min = 43.dp),
-      style =
+    Box(Modifier.padding(start = 10.dp).widthIn(min = 43.dp)) {
+      content(
         fonts.label(
           Islands.color(if (hasMatch) "SpeedSearch.foreground" else "SpeedSearch.errorForeground"),
         ),
-      maxLines = 1,
-    )
+      )
+    }
   }
 }
 

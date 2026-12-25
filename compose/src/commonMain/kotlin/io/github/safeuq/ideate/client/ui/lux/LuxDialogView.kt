@@ -118,6 +118,7 @@ import io.github.safeuq.ideate.client.ui.PreviewEditor
 import io.github.safeuq.ideate.client.ui.ProjectTreeView
 import io.github.safeuq.ideate.client.ui.SidewaysScroll
 import io.github.safeuq.ideate.client.ui.ToolWindowToolbar
+import io.github.safeuq.ideate.client.ui.TreeSpeedSearch
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SplitPane
@@ -1583,6 +1584,7 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
       onEnter = { session.changesShowDiff() },
       // Right click or long press: the backend's menu for the row, which onMenu selects first.
       onMenu = { session.changesMenu() },
+      speedSearch = remember { TreeSpeedSearch() },
       menuEntries = { state.contextMenu?.entries },
       modifier = Modifier.fillMaxWidth().weight(1f),
       fileStatusColor = { status ->
@@ -1696,5 +1698,6 @@ private fun BuildTreeView(
     onSelect = { session.selectBuildStep(uid, it.id) },
     onOpen = {},
     modifier = modifier,
+    speedSearch = remember { TreeSpeedSearch() },
   )
 }

@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1052,6 +1053,7 @@ fun ClientScreen(
         )
       // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every window.
       // They end a tab's menu too (`ToolWindowContentUi.showContextMenu`).
+      val speedSearches = remember(window.id) { mutableStateListOf<TreeSpeedSearch>() }
       val gearRows =
         when (window) {
           ToolWindow.DOCUMENTATION ->
@@ -1078,6 +1080,7 @@ fun ClientScreen(
             ?.takeIf { it.isNotEmpty() }
             ?.plus(MenuSeparator)
             .orEmpty() +
+          speedSearchRow(speedSearches) +
           windowGroup
       // The window, or one [cell] of a split Terminal window.
       @Composable
@@ -1167,7 +1170,10 @@ fun ClientScreen(
             if (cell != null)
               TerminalToolWindow(state, session, terminalFocus, terminalSplits, cell)
             else
-              CompositionLocalProvider(LocalWindowFields provides focus.windowFields) {
+              CompositionLocalProvider(
+                LocalWindowFields provides focus.windowFields,
+                LocalTreeSpeedSearches provides speedSearches,
+              ) {
                 ToolWindowContent(
                   window,
                   state,
@@ -1927,6 +1933,23 @@ private fun ProjectBehavior.label() =
       IdeateBundle.message("project.view.always.select.opened.file")
   }
 
+/**
+ * `SpeedSearchAction` in a tool window's ⋮, for the first of its trees that is searched by typing.
+ */
+internal fun speedSearchRow(searches: List<TreeSpeedSearch>): List<MenuEntry> {
+  val search = searches.firstOrNull() ?: return emptyList()
+  val shortcut = SwitcherHost.shortcutText("Find").orEmpty()
+  return listOf(
+    MenuItem(
+      IdeateBundle.message("speed.search"),
+      shortcut = shortcut + IdeateBundle.message("speed.search.any.symbol"),
+      enabled = search.text == null,
+      onClick = search::open,
+    ),
+    MenuSeparator,
+  )
+}
+
 private const val PROJECT_PANE = "ProjectPane"
 
 @Composable
@@ -1978,6 +2001,7 @@ private fun ToolWindowContent(
         },
         modifier = Modifier.fillMaxSize(),
         scroll = scroll,
+        speedSearch = remember { TreeSpeedSearch() },
       )
     window == ToolWindow.PROJECT ->
       ProjectTreeView(
@@ -2019,6 +2043,7 @@ private fun ToolWindowContent(
             if (it.hasFocus) session.paneFocused(FocusedPane.PROJECT)
           },
         scroll = scroll,
+        speedSearch = remember { TreeSpeedSearch() },
         onMenu = { session.projectMenu(it.id) },
         menuEntries = { state.contextMenu?.entries },
         // The scheme's FILESTATUS_<id> colour, e.g. FILESTATUS_IDEA_FILESTATUS_IGNORED D69A6B.
@@ -2113,6 +2138,7 @@ private fun BackendToolWindowContent(
       onOpen = { session.backendOpen(window.id, it.id) },
       modifier = Modifier.fillMaxWidth().weight(1f),
       scroll = scroll,
+      speedSearch = remember { TreeSpeedSearch() },
     )
   }
 }

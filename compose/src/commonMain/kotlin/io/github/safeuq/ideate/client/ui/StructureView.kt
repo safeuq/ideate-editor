@@ -85,6 +85,7 @@ fun StructureView(
     onMenu = { session.structureMenu() },
     menuEntries = { state.contextMenu?.entries },
     opensParents = true,
+    speedSearch = remember { TreeSpeedSearch() },
   )
 }
 

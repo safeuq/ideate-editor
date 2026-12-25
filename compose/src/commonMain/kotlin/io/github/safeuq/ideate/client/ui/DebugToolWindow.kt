@@ -386,6 +386,7 @@ private fun VariablesView(
           action != null
         },
       scroll,
+      speedSearch = remember { TreeSpeedSearch(searchesGreyText = true) },
       onMenu = { menuRow = it.id },
       menuEntries = {
         val watches = shown?.rows?.values?.any { it.watch != null } == true

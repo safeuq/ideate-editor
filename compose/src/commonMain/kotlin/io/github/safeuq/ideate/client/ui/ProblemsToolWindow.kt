@@ -167,6 +167,7 @@ fun ProblemsToolWindow(
         onOpen = ::goTo,
         modifier = Modifier.fillMaxSize(),
         scroll = scroll,
+        speedSearch = remember { TreeSpeedSearch() },
         onMenu = { node -> menuNode = node },
         menuEntries = {
           menuNode?.let { node ->
@@ -470,6 +471,7 @@ private fun ProjectErrorsPanel(
       },
       modifier = Modifier.fillMaxSize(),
       scroll = scroll,
+      speedSearch = remember { TreeSpeedSearch() },
     )
   }
 }

@@ -656,3 +656,36 @@ The rules of File Nesting… have a dialog of their own and are not sent this wa
 **A row that moves gets a new id.** After a change of the sort order the backend removes the row and adds it
 again with another id. The client keeps path and name of a removed row that was open or selected, and the new
 row takes over both; otherwise `src` closed at each change.
+
+## Addendum (2026-12-25, 07:35 IST): typing in a tree finds rows (issue 837)
+
+IntelliJ's `TreeSpeedSearch` with `SpeedSearchBase`, in Ideate `TreeSpeedSearch` and a parameter of
+`ProjectTreeView`. The client searches alone, only the rows that are shown; collapsed folders stay closed.
+
+| Where | |
+|---|---|
+| On | Project and its other views, Structure when Ideate draws it, Problems, the Commit list, Debug's variables, Build's steps, Gradle and other trees the backend sends as rows, the Breakpoints dialog |
+| Off | Settings, Keymap, choosing a folder, File Structure: they have a search of their own |
+| The backend's own | a window the backend paints: seen with Structure for an SVG file, where the keys go to the backend and it draws its field, over the first row. ⋮ has no Speed Search row there |
+
+| Key | Field closed | Field open |
+|---|---|---|
+| Letter, digit, punctuation mark | opens it with that text | adds it |
+| Space | nothing | adds it |
+| Find's shortcut (⌘F) | opens it empty | nothing |
+| Backspace | the keymap's action (Delete on macOS) | takes the last character away, with ⌘ (Ctrl) the last word; with no text left nothing, and the field stays |
+| Escape | goes to the editor | closes the field only |
+| ↑ ↓ Home End | the row above, the row below, -, - | the match before, the next one, the first, the last; ↑ and ↓ go round the ends |
+| Enter ← → Page Up Page Down | the tree's own work | closes the field, then the same work |
+| Delete, F2, F4 and other shortcuts | their action | their action |
+| + and - of the number pad | unfold and fold the row | the same |
+
+Example: with `src` selected and `Alphabet.java` and `alpha.iml` below it, `al` selects `Alphabet.java` and
+marks `Al` there and `al` in `alpha.iml`. `alx` finds nothing: the text turns red, the selection stays.
+
+**Who has the keyboard** depends on how the field was opened. Typing and ⌘F leave it with the tree. Speed
+Search in ⋮ gives it to the field, as in IntelliJ, and that brings a tablet's soft keyboard. A press on a row
+then closes the field.
+
+Not there: `FullyExpandTreeNode` (* of the number pad), ⌘A for all matches (Ideate's trees select one row,
+issue 842), the search in lists such as Debug's frames.

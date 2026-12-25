@@ -29,7 +29,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -188,6 +190,8 @@ fun ProjectTreeView(
   onRowShown: ((TreeNode) -> Unit)? = null,
   /** Around a row, e.g. to drag it. */
   rowModifier: (TreeNode) -> Modifier = { Modifier },
+  /** Finds rows by typing; null for a tree with a search field of its own. */
+  speedSearch: TreeSpeedSearch? = null,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -204,6 +208,23 @@ fun ProjectTreeView(
   var focused by remember { mutableStateOf(false) }
   val listState = rememberLazyListState()
   ReportHeaderScrolled(listState)
+
+  val matcher = remember(speedSearch, speedSearch?.text) { speedSearch?.matcher() }
+  if (speedSearch != null) {
+    SideEffect {
+      speedSearch.rows = rows.map { it.first }
+      speedSearch.selectedId = tree.selected
+      speedSearch.select = onSelect
+      speedSearch.focusTree = focusRequester::requestFocus
+    }
+    val searches = LocalTreeSpeedSearches.current
+    DisposableEffect(speedSearch, searches) {
+      searches?.add(speedSearch)
+      onDispose { searches?.remove(speedSearch) }
+    }
+  }
+  fun enter(node: TreeNode) =
+    if (onEnter != null && !node.hasChildren) onEnter(node) else openOrToggle(node)
 
   // Arrow keys like IntelliJ: up/down move, right expands or enters, left collapses or goes to the
   // parent, Enter opens.
@@ -236,10 +257,10 @@ fun ProjectTreeView(
           if (node.id in tree.expanded) onToggle(node)
           else node.parentId?.let { parent -> tree.nodes[parent]?.let(onSelect) }
         }
-      Key.Enter ->
-        current?.let { node ->
-          if (onEnter != null && !node.hasChildren) onEnter(node) else openOrToggle(node)
-        }
+      Key.Enter -> current?.let(::enter)
+      // ExpandTreeNode and CollapseTreeNode.
+      Key.NumPadAdd -> current?.takeIf { it.hasChildren && it.id !in tree.expanded }?.let(onToggle)
+      Key.NumPadSubtract -> current?.takeIf { it.id in tree.expanded }?.let(onToggle)
       // Jump to Source: opens a file row; a group row stays as it is.
       Key.F4 -> current?.takeIf { !it.hasChildren }?.let(onOpen)
       else -> return false
@@ -259,83 +280,108 @@ fun ProjectTreeView(
       listState.animateScrollToItem(index)
   }
 
-  LazyColumn(
-    state = listState,
-    contentPadding = PaddingValues(top = topInset, bottom = topInset),
-    modifier =
-      modifier
-        .onSizeChanged { viewportWidth = it.width.toFloat() }
-        .touchPan(listState, scroll)
-        .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
-        .focusRequester(focusRequester)
-        .onFocusChanged { focused = it.hasFocus }
-        .focusable()
-        .onPreviewKeyEvent { event -> event.type == KeyEventType.KeyDown && onKey(event) },
+  // The search's keys come before the caller's too, e.g. Backspace, which removes a watch.
+  val searchKeys =
+    if (speedSearch == null) Modifier else Modifier.onPreviewKeyEvent(speedSearch::onKey)
+  Box(
+    searchKeys
+      .then(modifier)
+      .onFocusChanged {
+        if (focused && !it.hasFocus) speedSearch?.close()
+        focused = it.hasFocus
+      }
+      .onPreviewKeyEvent { event -> event.type == KeyEventType.KeyDown && onKey(event) },
+    propagateMinConstraints = true,
   ) {
-    items(rows, key = { it.first.id }) { (node, depth) ->
-      if (onRowShown != null) LaunchedEffect(node.path) { onRowShown(node) }
-      MenuArea(
-        onMenu?.let { menu ->
-          {
-            onSelect(node)
-            menu(node)
-          }
-        },
-        menuEntries,
-      ) {
-        TreeRow(
-          node = node,
-          nameColor = node.fileStatus?.let(fileStatusColor) ?: Islands.text,
-          depth = depth,
-          expanded = node.id in tree.expanded,
-          selected = node.id == tree.selected,
-          treeFocused = if (wideSelection) windowFocused else focused,
-          wideSelection = wideSelection,
-          onPress = {
-            focusRequester.requestFocus()
-            onSelect(node)
-            if (toggleOnClick && node.hasChildren) onToggle(node)
-            onClick(node)
+    LazyColumn(
+      state = listState,
+      contentPadding = PaddingValues(top = topInset, bottom = topInset),
+      modifier =
+        Modifier.onSizeChanged { viewportWidth = it.width.toFloat() }
+          .touchPan(listState, scroll)
+          .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
+          .focusRequester(focusRequester)
+          .focusable(),
+    ) {
+      items(rows, key = { it.first.id }) { (node, depth) ->
+        if (onRowShown != null) LaunchedEffect(node.path) { onRowShown(node) }
+        MenuArea(
+          onMenu?.let { menu ->
+            {
+              onSelect(node)
+              menu(node)
+            }
           },
-          onDoubleClick = {
-            if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
-            else if (!toggleOnClick || !node.hasChildren) openOrToggle(node)
-          },
-          // BasicTreeUI.mousePressed: any press on the tree gives it the focus.
-          onLink = {
-            focusRequester.requestFocus()
-            onLink(node)
-          },
-          onChevron = {
-            focusRequester.requestFocus()
-            onToggle(node)
-          },
-          onCheck = { onCheck(node) },
-          scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },
-          scroll = scroll,
-          onRight = { right -> if (rowEnd == null) rowRights[node.id] = right },
-          rowHeight = rowHeight,
-          textBaseline = textBaseline,
-          end =
-            rowEnd?.let { content ->
-              { rendererX ->
-                val row = with(LocalDensity.current) { viewportWidth.toDp() }
-                content(node, row - rendererX)
-              }
+          menuEntries,
+        ) {
+          TreeRow(
+            node =
+              if (speedSearch == null || matcher == null) node
+              else
+                remember(node, matcher) {
+                  node.copy(fragments = speedSearch.marked(node, matcher))
+                },
+            nameColor = node.fileStatus?.let(fileStatusColor) ?: Islands.text,
+            depth = depth,
+            expanded = node.id in tree.expanded,
+            selected = node.id == tree.selected,
+            treeFocused = if (wideSelection) windowFocused else focused,
+            wideSelection = wideSelection,
+            onPress = {
+              focusRequester.requestFocus()
+              onSelect(node)
+              if (toggleOnClick && node.hasChildren) onToggle(node)
+              onClick(node)
             },
-          evenIcons = evenIcons,
-          onPlaced = onRowPlaced?.takeIf { node.id == placedRow },
-          onTrailingLink = { place -> onTrailingLink(node, place) },
-          modifier =
-            rowModifier(node)
-              .then(
-                onOpenInRightSplit
-                  ?.takeIf { !node.isDirectory }
-                  ?.let { open -> Modifier.opensInRightSplit { open(node) } } ?: Modifier,
-              ),
-        )
+            onDoubleClick = {
+              if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
+              else if (!toggleOnClick || !node.hasChildren) openOrToggle(node)
+            },
+            // BasicTreeUI.mousePressed: any press on the tree gives it the focus.
+            onLink = {
+              focusRequester.requestFocus()
+              onLink(node)
+            },
+            onChevron = {
+              focusRequester.requestFocus()
+              onToggle(node)
+            },
+            onCheck = { onCheck(node) },
+            scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },
+            scroll = scroll,
+            onRight = { right -> if (rowEnd == null) rowRights[node.id] = right },
+            rowHeight = rowHeight,
+            textBaseline = textBaseline,
+            end =
+              rowEnd?.let { content ->
+                { rendererX ->
+                  val row = with(LocalDensity.current) { viewportWidth.toDp() }
+                  content(node, row - rendererX)
+                }
+              },
+            evenIcons = evenIcons,
+            onPlaced = onRowPlaced?.takeIf { node.id == placedRow },
+            onTrailingLink = { place -> onTrailingLink(node, place) },
+            modifier =
+              rowModifier(node)
+                .then(
+                  onOpenInRightSplit
+                    ?.takeIf { !node.isDirectory }
+                    ?.let { open -> Modifier.opensInRightSplit { open(node) } } ?: Modifier,
+                ),
+          )
+        }
       }
     }
+    if (speedSearch?.text != null)
+      TreeSpeedSearchField(
+        speedSearch,
+        hasMatch =
+          remember(rows, matcher) {
+            matcher == null || rows.any { (node) -> speedSearch.matches(node, matcher) }
+          },
+        onEnter = { tree.nodes[tree.selected]?.let(::enter) },
+      )
   }
 }
 
