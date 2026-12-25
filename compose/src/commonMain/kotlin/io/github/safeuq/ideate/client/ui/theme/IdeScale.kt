@@ -109,8 +109,9 @@ fun ZoomedWindow(content: @Composable () -> Unit) {
     LocalZoomedDensity provides zoomed,
     LocalDensity provides zoomed,
   ) {
-    KeepMeasureReads()
     content()
+    // Last: hot reload's wrapper takes the size of its first child (issue 832).
+    KeepMeasureReads()
   }
 }
 

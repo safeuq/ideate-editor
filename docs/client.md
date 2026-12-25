@@ -801,3 +801,18 @@ The cause is in Compose's runtime, since 1.13.0 (Compose 1.12.2 is fine; android
 3. `ensureMap` got a shortcut in 1.13.0: if the current table is for the same kind of read, use it. After step 2 that is the dropped table, so everything read in the rest of that measurement is written where no change is ever looked up. A `LazyColumn` reads its rows while measuring, so it keeps the rows it had.
 
 It isn't tied to the tree: any list made in such a pass is affected. `KeepMeasureReads` (ui/theme/MeasureReads.kt) is a node of no size that reads a state while measuring, so the table never gets empty. It is in `ZoomedWindow` and `ZoomedLayer`, which every window, popup and dialog uses, and in the desktop's popups with a window of their own (`WindowPopupHost`; no test of its own). A new kind of window or layer needs one of these too. `MeasureReadsTest.composeStillForgetsWhatItReadWhenTheLayoutChanges` fails once Compose has fixed it; then the node can go.
+
+## Addendum (2026-12-25, 06:48 IST): the status bar's lists in the window's corner (issue 832)
+
+Only in an Ideate started with hot reload (`hotRunAsync`, `hotRunAgentAsync`); an app started with `:desktop:run` was right. Hot reload 1.3.0 puts layouts of its own round a window's content, and they were 0 × 0 while the content was 2760 × 1760 px. `KeepMeasureReads` (issue 781) was the window's first child and has no size; with it after the content the layouts have the window's size.
+
+`boundsInWindow()` cuts a rectangle to the outermost layout, so every place taken with it became empty there:
+
+| | LF's place, px | the list opens at |
+|---|---|---|
+| node first | `0, 0, 0, 0` (`positionInWindow` still said 2360, 1703) | the window's top left corner |
+| node last | `2360, 1703, 2422, 1760` | over LF |
+
+The Keymap page's find button, the button of a header's hidden tabs, the search history button and the drag of a watch use `boundsInWindow()` too, so a wrong place seen there in a hot reload run since 390742aa may have had this cause.
+
+Checked with a Mac backend: Line Separator and File Encoding at 1400 dp, Indents Detection at 480 dp. Not checked: Language Level, which the test project doesn't show, and Android.
