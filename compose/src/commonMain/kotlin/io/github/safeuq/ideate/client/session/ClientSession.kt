@@ -191,6 +191,7 @@ import com.jetbrains.rd.ide.model.RotatedIconModel
 import com.jetbrains.rd.ide.model.RowIconModel
 import com.jetbrains.rd.ide.model.ScreenPointMouseEvent
 import com.jetbrains.rd.ide.model.SessionRequest
+import com.jetbrains.rd.ide.model.SettingsModel
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.StringTooltipModel
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
@@ -228,6 +229,7 @@ import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.quickDocHostModel
 import com.jetbrains.rd.ide.model.rdGutterModel
 import com.jetbrains.rd.ide.model.requestResponseModel
+import com.jetbrains.rd.ide.model.settingsModel
 import com.jetbrains.rd.ide.model.solutionModel
 import com.jetbrains.rd.ide.model.toolWindowModel
 import com.jetbrains.rd.ide.model.vcsModel
@@ -600,6 +602,7 @@ class ClientSession(
     )
   /** Asks for the breadcrumbs again this long after the caret stops moving. */
   private var breadcrumbRefresh: java.util.concurrent.ScheduledFuture<*>? = null
+  private var openedFileFollow: java.util.concurrent.ScheduledFuture<*>? = null
   /** The backend's `CodeWithMeExternalSystemNotificationModel.isNotificationVisible`. */
   private var projectRefreshVisible = false
   private var floatingToolbarRequest = 0
@@ -2009,6 +2012,8 @@ class ClientSession(
     if (pane == focusedPane) return@onRd
     focusedPane = pane
     refreshMainMenu()
+    // `ide.autoscroll.from.source.on.focus.gained`
+    if (pane == FocusedPane.EDITOR) followOpenedFileSoon()
   }
 
   /**
@@ -2022,6 +2027,64 @@ class ClientSession(
     val path = file ?: mutableState.value.selectedEditor ?: return@onRd
     if (!projectViews.selectFile(lifetime, path) { selectInProjectPane(path) })
       selectInProjectPane(path)
+  }
+
+  /** `ProjectViewState`, the Project window's options; null until the project is there. */
+  private var projectViewSettings: SyncedSettings? = null
+
+  private fun bindProjectViewSettings(lifetime: Lifetime, model: SettingsModel, id: RdProjectId) {
+    val settings = SyncedSettings(model, id, "ProjectViewState")
+    projectViewSettings = settings
+    settings.advise(lifetime) { option, json -> projectViewSettingChanged(option, json) }
+    // `HostRequestListenerActivity`: the backend sends the project's settings after this.
+    model.projectIsReady[id] = true
+    lifetime.onTermination {
+      model.projectIsReady.remove(id)
+      if (projectViewSettings === settings) {
+        projectViewSettings = null
+        mutableState.update { it.copy(alwaysSelectOpenedFile = false) }
+      }
+    }
+  }
+
+  private fun projectViewSettingChanged(option: String, json: String?) {
+    if (option != AUTOSCROLL_FROM_SOURCE) return
+    mutableState.update { it.copy(alwaysSelectOpenedFile = json == "true") }
+    followOpenedFileSoon()
+  }
+
+  /** Project's ⋮ > Behavior > Always Select Opened File. */
+  fun setAlwaysSelectOpenedFile(on: Boolean) = onRd {
+    val settings = projectViewSettings ?: return@onRd log("No project yet; setting not changed")
+    // Off is the default, which IntelliJ sends as no value.
+    settings.send(AUTOSCROLL_FROM_SOURCE, if (on) "true" else null)
+  }
+
+  /**
+   * `ProjectViewImpl.MyAutoScrollFromSourceHandler`: with Always Select Opened File on, Project
+   * selects the file of the editor that was just chosen, a moment later, so quick changes ask the
+   * backend once. Not while the tree has the focus ([evenIfFocused]: another pane was chosen, where
+   * IntelliJ doesn't ask), so it never moves away from the row the user is on.
+   *
+   * shortcut: IntelliJ waits until a hidden Project window shows; here the row is chosen at once
+   * and is there when the window shows. Wait too if the requests ever cost something.
+   */
+  private fun followOpenedFileSoon(evenIfFocused: Boolean = false) {
+    openedFileFollow?.cancel(false)
+    openedFileFollow =
+      markupTimer.schedule(
+        { onRd { if (evenIfFocused || focusedPane != FocusedPane.PROJECT) followOpenedFile() } },
+        FOLLOW_DELAY_MS,
+        TimeUnit.MILLISECONDS,
+      )
+  }
+
+  /** Unlike [selectOpenedFile], never changes the pane: a pane without the file stays as it is. */
+  private fun followOpenedFile() {
+    if (!mutableState.value.alwaysSelectOpenedFile) return
+    val path = mutableState.value.selectedEditor ?: return
+    if (terminalIdOf(path) != null) return
+    if (!projectViews.selectFile(lifetime, path, inProjectPane = null)) selectInProjectPane(path)
   }
 
   private fun selectInProjectPane(path: String) {
@@ -2062,7 +2125,10 @@ class ClientSession(
   }
 
   /** Shows another pane in the Project tool window, e.g. Packages or the Project Files scope. */
-  fun chooseProjectView(option: ProjectViewOption) = onRd { projectViews.choose(option) }
+  fun chooseProjectView(option: ProjectViewOption) = onRd {
+    projectViews.choose(option)
+    followOpenedFileSoon(evenIfFocused = true)
+  }
 
   /** Expands or collapses a row of a pane the backend draws (Packages, Scopes). */
   fun paneToggle(nodeId: Int) = onRd { projectViews.toggle(nodeId) }
@@ -7110,6 +7176,7 @@ class ClientSession(
       RemoteSettings(protocol, newSolution.projectId, ::log)
     }
     shownSolutionLifetime = solutionLifetime
+    bindProjectViewSettings(solutionLifetime, protocol.settingsModel, newSolution.projectId)
     mutableState.update { it.copy(shownProject = hostPath) }
     mutableState.update { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
     kernelProjectId = description?.kernelProjectId
@@ -7870,6 +7937,7 @@ class ClientSession(
       // "ProjectPane" is the Project view; others are Packages, Project Files, Scopes, ….
       if (candidate !is RdProjectViewAsyncPane || candidate.id != PROJECT_PANE) return@view
       pane = candidate
+      followOpenedFileSoon()
       // Unless the backend's default pane (e.g. the welcome project's) is already showing.
       if ((projectView.currentPane.value as String?) == null)
         projectView.currentPane.set(PROJECT_PANE)
@@ -7885,7 +7953,8 @@ class ClientSession(
         }
         if (node.parentId in expandingAll && node.hasChildren) expandAll(id)
         if (node.path != null && node.path in expandedPaths && node.hasChildren) expand(id)
-        if (node.path != null && node.path == selectedPath)
+        val follows = mutableState.value.alwaysSelectOpenedFile
+        if (node.path != null && node.path == selectedPath && !follows)
           mutableState.update { it.copy(tree = it.tree.copy(selected = id)) }
         // IntelliJ opens with the project root expanded.
         if (
@@ -8555,6 +8624,7 @@ class ClientSession(
     mutableState.update { it.copy(selectedEditor = path) }
     useWindowEditor(path)
     refreshBreadcrumbsSoon()
+    followOpenedFileSoon()
     onRd {
       runToolbar?.refresh()
       refreshFloatingToolbars()
@@ -10599,6 +10669,9 @@ class ClientSession(
     const val SAVE_DELAY_MS = 1_000L
     /** Breadcrumbs follow the caret once it rests this long, so typing doesn't ask each key. */
     const val BREADCRUMB_DELAY_MS = 300L
+    /** `ide.autoscroll.from.source.delay`. */
+    const val FOLLOW_DELAY_MS = 100L
+    const val AUTOSCROLL_FROM_SOURCE = "autoscrollFromSource"
     /** How long after a toolbar action its toolbar is asked for again. */
     const val TOOLBAR_REFRESH_MILLIS = 500L
 

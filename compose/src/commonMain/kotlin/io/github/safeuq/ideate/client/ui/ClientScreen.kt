@@ -1025,6 +1025,8 @@ fun ClientScreen(
               session.openSettingsWindow(SettingsOpen("terminal"))
             }
           ToolWindow.NOTIFICATIONS -> notificationsGearMenu(session.notifications)
+          ToolWindow.PROJECT ->
+            projectGearMenu(state.alwaysSelectOpenedFile, session::setAlwaysSelectOpenedFile)
           else -> emptyList()
         } +
           state.backendViews[window.id]
@@ -1811,16 +1813,41 @@ internal fun headerActions(
     window == ToolWindow.PROJECT &&
       state.projectViews.current.let { it == null || it.paneId == PROJECT_PANE }
   )
-    listOf(
+    listOfNotNull(
+      // `ProjectViewImpl.isSelectOpenedFileEnabled`
       HeaderAction("expui/general/locate.svg", "Select Opened File") {
-        session.selectOpenedFile()
-      },
+          session.selectOpenedFile()
+        }
+        .takeIf { !state.alwaysSelectOpenedFile },
       HeaderAction("expui/general/expandAll.svg", "Expand Selected") { session.expandSelected() },
       HeaderAction("expui/general/collapseAll.svg", IdeateBundle.message("tree.collapse.all")) {
         session.collapseProjectTree()
       },
     )
   else emptyList()
+
+/**
+ * Project's own rows of ⋮, IntelliJ's group `ProjectView.ToolWindow.SecondaryActions`. Behavior's
+ * actions run in the client (`ProjectViewImpl.Action`).
+ */
+internal fun projectGearMenu(
+  alwaysSelectOpenedFile: Boolean,
+  setAlwaysSelectOpenedFile: (Boolean) -> Unit,
+): List<MenuEntry> =
+  listOf(
+    SubMenu(
+      IdeateBundle.message("project.view.behavior"),
+      listOf(
+        MenuItem(
+          IdeateBundle.message("project.view.always.select.opened.file"),
+          checked = alwaysSelectOpenedFile,
+        ) {
+          setAlwaysSelectOpenedFile(!alwaysSelectOpenedFile)
+        },
+      ),
+    ),
+    MenuSeparator,
+  )
 
 private const val PROJECT_PANE = "ProjectPane"
 

@@ -36,4 +36,43 @@ class HeaderActionsTest {
       headerActions(ToolWindow.PROJECT, state, session).map { it.name },
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/829
+   *
+   * Project's ⋮ has Behavior > Always Select Opened File with its check mark; while it is on,
+   * Select Opened File isn't in the header (measured in JetBrains Client 263.7307.200).
+   */
+  @Test
+  fun alwaysSelectOpenedFileIsInTheOptionsAndHidesTheButton() {
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      addProjectPane(solution, rows = mapOf(1 to projectRow(null, "demo", true)))
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun row(): MenuItem {
+      val menu =
+        projectGearMenu(
+          session.state.value.alwaysSelectOpenedFile,
+          session::setAlwaysSelectOpenedFile,
+        )
+      val behavior = menu.first() as SubMenu
+      assertEquals("Behavior", behavior.label)
+      return behavior.entries.single() as MenuItem
+    }
+    assertEquals("Always Select Opened File", row().label)
+    assertEquals(false, row().checked)
+    row().onClick()
+    fakeBackend.settle()
+    assertEquals(true, row().checked)
+    assertEquals(
+      listOf("Expand Selected", "Collapse All"),
+      headerActions(ToolWindow.PROJECT, session.state.value, session).map { it.name },
+    )
+    row().onClick()
+    fakeBackend.settle()
+    assertEquals(false, row().checked)
+  }
 }

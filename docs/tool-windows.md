@@ -574,3 +574,47 @@ Correction to the addendum of 20:50 IST above: "the sizes the backend saves are 
 ## Addendum (2026-12-25, 00:16 IST): Documentation
 
 Documentation (`documentation.v2`, `expui/toolwindows/documentation.svg`) is one more window the frontend registers itself, at the right in the lower group. Ideate adds it with `withDocumentation` while the window has a page, and it goes away with its tab. See [`plans/quick-documentation.md`](plans/quick-documentation.md).
+
+## Addendum (2026-12-25, 05:53 IST): Project's ⋮ menu, and Always Select Opened File (issue 829)
+
+Correction to section 6: "the backend sends none of these actions" is true for the header, but JetBrains
+Client's ⋮ menu of Project does have them. Measured in JetBrains Client 263.7307.200 (group
+`ProjectView.ToolWindow.SecondaryActions`):
+
+| Row | Its rows | In Ideate |
+|---|---|---|
+| Behavior | Enable Preview Tab, Open Files with Single Click, Open Directories with Single Click, Always Select Opened File | only Always Select Opened File |
+| Appearance | Show: Members, Excluded Files ✓, Visibility Icons, Scratches and Consoles ✓, File Details; Flatten Modules, Flatten Packages, Abbreviate Qualified Names (greyed), Compact Middle Packages ✓; File Nesting…; Customize Tree Views… | no |
+| Sort By | Name ✓, Type, Modification Time (Newest First), Modification Time (Oldest First); Folders Always on Top ✓ | no |
+| Edit Scopes… | | no |
+| Speed Search | | no |
+| Group Tabs, View Mode, Move to, Resize, Remove from Sidebar | | yes |
+| Help | | no, on purpose |
+
+**Always Select Opened File** is the client's work (`ProjectViewImpl.MyAutoScrollFromSourceHandler`): 100 ms
+after another editor is chosen, or an editor gets the focus, the client asks the backend to open the tree
+down to the file and selects its row, without taking the focus. It does nothing while the tree has the
+focus. Switching it on selects the open file at once, and the header's Select Opened File button goes away
+while it is on. Ideate does the same with its own `expandByPath` request.
+
+| Seen in JetBrains Client | Result |
+|---|---|
+| Switched on with `Alphabet.java` open | `src ▸ store` opens, `Alphabet` is selected |
+| `Main.java` opened next | `Main` is selected |
+| Header with the option on | New File or Directory…, Expand Selected, Collapse All, Options, Hide |
+
+**Where it is kept:** in the backend's IntelliJ. `ProjectViewState` is a synced setting
+(`ProjectViewPaneRemoteSettingsProvider`, `InitialFromBackend`):
+
+| Step | On the wire (`SettingsModel`) |
+|---|---|
+| The client has the project | `projectIsReady[project] = true` |
+| The backend answers with every option | `settingsChanges`: key `ProjectViewState.autoscrollFromSource`, component `ProjectViewState`, value `true` as a CBOR text (`64 74 72 75 65`), or no value for IntelliJ's default (off) |
+| The user switches it | the client fires `settingsChanges` with the same key: `true`, or no value for off |
+
+The backend doesn't answer a change. It writes the option to the project's `.idea/workspace.xml` when it
+saves: with Ideate, on was there after the backend's own exit and came back at the next start; off removed
+the line. Ideate keeps no copy (`SyncedSettings`), so without a project the option is off. JetBrains Client
+also writes a copy among its own settings, but the backend's value wins at the next connect.
+
+Help is left out on purpose: it opens JetBrains' web help for Project.
