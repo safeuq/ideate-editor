@@ -6,6 +6,7 @@ import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdSaveAllRequest
 import com.jetbrains.rd.ide.model.documentsOperationModel
+import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addComposite
@@ -14,6 +15,7 @@ import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.testing.solutionFor
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -32,7 +34,6 @@ class PutBackTest {
   private val fakeBackend = FakeBackend()
   private val path = "/home/demo/Main.java"
   private lateinit var composite: RdFileEditorCompositeId
-  @Volatile private var isAskedFor = false
   @Volatile private var onDisk = ""
   /** What the file has after the next read of it. */
   @Volatile private var onDiskAfterRead: String? = null
@@ -45,7 +46,6 @@ class PutBackTest {
       val project = protocol.addSolution(1, "/home/demo").projectId
       composite = protocol.answerFileOpen(project, path, 7, 1, saved.length.toLong())
       protocol.vfsModel.getContent.set { _ ->
-        isAskedFor = true
         val text = onDisk
         onDiskAfterRead?.let { onDisk = it }
         text.encodeToByteArray()
@@ -89,7 +89,15 @@ class PutBackTest {
       val answer =
         async(Dispatchers.Default) { session.putBack(path, "a", "a b", null, mayMerge = true) }
       val deadline = System.nanoTime() + 10_000_000_000
-      while (!isAskedFor && System.nanoTime() < deadline) Thread.sleep(10)
+      // The file is read first and opened after that: only the composite tells of the opening.
+      var isOpened = false
+      while (!isOpened && System.nanoTime() < deadline) {
+        Thread.sleep(10)
+        fakeBackend.backend {
+          val composites = it.solutionFor(composite.projectId).fileEditorsModel
+          isOpened = composite in composites.backendDeferredComposites
+        }
+      }
       fakeBackend.backend { protocol ->
         protocol.openDocument(
           composite.projectId,
