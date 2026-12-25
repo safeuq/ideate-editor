@@ -141,6 +141,7 @@ import com.jetbrains.rd.ide.model.MouseEventModel
 import com.jetbrains.rd.ide.model.NavigatablesArrayTimestampModel
 import com.jetbrains.rd.ide.model.NotificationTimestampModel
 import com.jetbrains.rd.ide.model.OffsetIconModel
+import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.OriginKind
 import com.jetbrains.rd.ide.model.PatchEngineDocumentModel
@@ -1969,11 +1970,16 @@ class ClientSession(
    */
   fun stop() {
     LIVE -= this
+    saveEditorsNow()
     ended.cancel()
     markupTimer.shutdownNow()
     // A session on another session's connection ends alone; the one that opened it ends it.
     if (sharedConnection == null) connection.close()
-    else thread(name = "client-session-stop", isDaemon = true) { lifetimeDefinition.terminate() }
+    else
+      thread(name = "client-session-stop", isDaemon = true) {
+        connection.finishQueued()
+        lifetimeDefinition.terminate()
+      }
   }
 
   // ---- Actions from the UI (any thread) ----
@@ -2265,7 +2271,8 @@ class ClientSession(
   fun backendOpen(windowId: String, nodeId: Int) = onRd { backendViews.open(windowId, nodeId) }
 
   /** Opens a file of the backend in an editor tab, or switches to its tab if it is already open. */
-  fun open(path: String) = onRd {
+  fun open(path: String, inRightSplit: Boolean = false) = onRd {
+    if (inRightSplit) showInRightSplit(path)
     if (mutableState.value.editors.any { it.path == path }) {
       showEditor(path)
     } else {
@@ -2282,8 +2289,8 @@ class ClientSession(
     openAt(path) { text -> ProblemsView.offsetAt(text, line, column).let { it to it } }
 
   /** Opens [path] with [length] characters from [offset] selected, the caret at their end. */
-  fun openSelected(path: String, offset: Int, length: Int) =
-    openAt(path) { offset + length to offset }
+  fun openSelected(path: String, offset: Int, length: Int, inRightSplit: Boolean = false) =
+    openAt(path, inRightSplit = inRightSplit) { offset + length to offset }
 
   /**
    * Opens the backend's file a terminal's `file:` link names, at its line and column if it has
@@ -2341,12 +2348,14 @@ class ClientSession(
   private fun openAt(
     path: String,
     onMissing: () -> Unit = {},
+    inRightSplit: Boolean = false,
     /** Scrolls only when the caret's line isn't on the screen, instead of centring it. */
     makeVisible: Boolean = false,
     /** Runs once the caret is there. */
     then: ((EditSession) -> Unit)? = null,
     caretAndAnchor: (String) -> Pair<Int, Int>,
   ) = onRd {
+    if (inRightSplit) showInRightSplit(path)
     caretsToRestore[path] = caretAndAnchor
     if (then == null) afterCaretRestored -= path else afterCaretRestored[path] = then
     if (makeVisible) caretsToMakeVisible += path else caretsToMakeVisible -= path
@@ -2368,9 +2377,12 @@ class ClientSession(
    * A Project tree row's file. A file inside a jar or the JDK image (`…/21.0.6-tem!/java.base/…`)
    * isn't found by path, so the backend opens that row itself, as JetBrains Client's double-click
    * does; Ideate then follows its editor selection.
+   *
+   * shortcut: such a file never opens [inRightSplit], the backend's request doesn't say so; when
+   * Ideate opens files by their url.
    */
-  fun openNode(nodeId: Int, path: String) = onRd {
-    if ("!/" !in path) return@onRd open(path)
+  fun openNode(nodeId: Int, path: String, inRightSplit: Boolean = false) = onRd {
+    if ("!/" !in path) return@onRd open(path, inRightSplit)
     val current = pane ?: return@onRd log("No Project tree; cannot open $path")
     log("Backend opens $path")
     current.navigate.start(lifetime, RdProjectViewNavigation(listOf(nodeId), true, false))
@@ -3299,9 +3311,9 @@ class ClientSession(
   }
 
   /** Opens a Find in Files match with its text selected. */
-  fun openFindResult(row: FindInFilesRow) = onRd {
+  fun openFindResult(row: FindInFilesRow, inRightSplit: Boolean = false) = onRd {
     withResultPath(row) { path ->
-      if (path != null) openSelected(path, row.navigationOffset, row.length)
+      if (path != null) openSelected(path, row.navigationOffset, row.length, inRightSplit)
     }
   }
 
@@ -8157,6 +8169,13 @@ class ClientSession(
   }
 
   /**
+   * What [saveEditorsSoon] still waits with: the window closes or the app goes to the background.
+   */
+  fun saveEditorsNow() {
+    scheduler?.queueUnlessStopped(::log) { if (saveScheduled) saveEditors() }
+  }
+
+  /**
    * Saves the editors a second after the last edit or caret move, so a caret that moved since the
    * last tab change is kept without a write per key stroke.
    */
@@ -8185,8 +8204,17 @@ class ClientSession(
     if (!session.isReady) return
     putWindowCarets(path, session)
     if (session.caretModelVersion < 0) return
-    putSavedCaret(path, session)
+    if (!isInOtherWindow(path, session)) putSavedCaret(path, session)
     whenEditable.remove(path)?.invoke(session)
+  }
+
+  /** The current window's own editor of [path] is on the way; [session] is in another window's. */
+  private fun isInOtherWindow(path: String, session: EditSession): Boolean {
+    val tab = EditorTab(mutableState.value.splitters.currentId, path)
+    if (path !in splitRequests && tab !in windowComposites) return false
+    return windowComposites.any { (other, compositeId) ->
+      other.path == path && other != tab && compositeId == session.compositeId
+    }
   }
 
   private fun putSavedCaret(path: String, session: EditSession) {
@@ -8376,8 +8404,9 @@ class ClientSession(
   fun recentFilesOpened() = onRd { findKernel?.updateRecentFiles(RecentFiles.REHIGHLIGHT) }
 
   /** Opens a row of Recent Files or the Switcher; a file deleted meanwhile leaves the lists. */
-  fun openRecentFile(file: RecentFile) =
+  fun openRecentFile(file: RecentFile, inRightSplit: Boolean = false) =
     withRecentPath(file) { path ->
+      if (inRightSplit) showInRightSplit(path)
       openFile(path, onMissing = { recentFiles?.forget(file.fileId) })
     }
 
@@ -8584,14 +8613,32 @@ class ClientSession(
   fun splitEditor(window: Int, path: String, stacked: Boolean) = onRd {
     if (!mutableState.value.canSplit(path) || path in splitRequests) return@onRd
     if (path !in mutableState.value.splitters.windows[window]?.paths.orEmpty()) return@onRd
-    val compositeId = compositeIds[path] ?: return@onRd log("Can't split $path: no composite")
+    if (path !in compositeIds) return@onRd log("Can't split $path: no composite")
     // The new editor starts at the caret of the one that is split.
     if (
       window != mutableState.value.splitters.currentId || path != mutableState.value.selectedEditor
     )
       changeWindows { it.open(path, window) }
-    windowComposites.getOrPut(EditorTab(window, path)) { compositeIds[path] ?: compositeId }
     changeWindows { it.split(window, path, stacked) }
+    requestWindowEditor(path)
+  }
+
+  private fun openInOpposite(window: Int, path: String, closeSource: Boolean) = onRd {
+    val opposite = mutableState.value.splitters.siblings(window).singleOrNull() ?: return@onRd
+    if (path !in mutableState.value.splitters.window(window).paths) return@onRd
+    changeWindows { if (closeSource) it.moveToOpposite(window, path) else it.open(path, opposite) }
+    requestWindowEditor(path)
+  }
+
+  /**
+   * Open in Right Split (`EditorsSplitters.openInRightSplit`): [path]'s tab is in the window on the
+   * right, the current one now, and what opens the file next finds it there. Without an open file
+   * there is nothing to split. On the rd thread.
+   */
+  private fun showInRightSplit(path: String) {
+    val state = mutableState.value
+    if (!state.canSplit(path) || state.splitters.currentWindow.paths.isEmpty()) return
+    changeWindows { it.openInRightSplit(path) }
     requestWindowEditor(path)
   }
 
@@ -8616,8 +8663,11 @@ class ClientSession(
       .advise(lifetime) { response ->
         splitRequests -= path
         val composite = runCatching { response.unwrap() }.getOrNull()
-        if (composite !is SuccessfulRequestComposite)
-          return@advise log("Backend gave no second editor for $path: $composite")
+        if (composite !is SuccessfulRequestComposite) {
+          log("Backend gave no second editor for $path: $composite")
+          sessionOf(path)?.let { restoreCaret(path, it) }
+          return@advise
+        }
         if (path !in mutableState.value.splitters.windows[added.window]?.paths.orEmpty()) {
           // The window was closed while its editor was on the way.
           fileEditors.backendDeferredComposites.remove(composite.compositeId)
@@ -8646,6 +8696,9 @@ class ClientSession(
       SplitActions.SPLIT_DOWN -> splitEditor(from.id, checkNotNull(file), stacked = true)
       SplitActions.MOVE_RIGHT -> splitAndMove(from.id, checkNotNull(file), stacked = false)
       SplitActions.MOVE_DOWN -> splitAndMove(from.id, checkNotNull(file), stacked = true)
+      SplitActions.MOVE_OPPOSITE -> openInOpposite(from.id, checkNotNull(file), closeSource = true)
+      SplitActions.OPEN_OPPOSITE -> openInOpposite(from.id, checkNotNull(file), closeSource = false)
+      SplitActions.CHANGE_ORIENTATION -> onRd { changeWindows { it.changeOrientation(from.id) } }
       SplitActions.UNSPLIT -> unsplit(from.id)
       SplitActions.UNSPLIT_ALL -> unsplitAll(from.id)
       SplitActions.NEXT -> moveToSplitter(forward = true)
@@ -8658,6 +8711,7 @@ class ClientSession(
 
   /** Changes the windows, and gives the composites and the edit session to the ones left. */
   private fun changeWindows(change: (EditorsSplitters) -> EditorsSplitters) {
+    val before = mutableState.value.splitters
     val after = mutableState.updateAndGet {
       val changed = it.withSplitters(change(it.splitters))
       // The same tab as before: a file still loading stays the selected one.
@@ -8669,6 +8723,16 @@ class ClientSession(
       else changed
     }
     val splitters = after.splitters
+    if (!splitters.inSplitter())
+      tabOrder.sortBy { path ->
+        splitters.currentWindow.paths.indexOf(path).let { if (it < 0) Int.MAX_VALUE else it }
+      }
+    // A file's editor stays the one of the window it was in.
+    for ((path, compositeId) in compositeIds.toMap()) {
+      val home = before.windowsWith(path).singleOrNull() ?: continue
+      if (splitters.windowsWith(path).size > 1)
+        windowComposites.getOrPut(EditorTab(home.id, path)) { compositeId }
+    }
     for ((tab, compositeId) in windowComposites.toMap()) {
       if (tab.path in splitters.windows[tab.window]?.paths.orEmpty()) continue
       windowComposites -= tab
@@ -8746,7 +8810,44 @@ class ClientSession(
     if (!request.selectAsCurrent) return
     val editorId = textEditorIdOf(compositeId)
     if (request.requestFocus) backendFocusEditor = editorId
+    if (request.openMode == OpenModeModel.RIGHT_SPLIT)
+      backendRightSplit = compositeId to newestComposites[compositeId.fileId]
     followBackendSelection(editorId)
+  }
+
+  /**
+   * The backend opened [path] in [compositeId] for the window on the right. The file is in the
+   * current window by now, where it stays only if it was open [before], with that composite. For an
+   * open file the backend may also send the request on the composite it has: the window on the
+   * right then asks for one of its own.
+   */
+  private fun followRightSplit(
+    path: String,
+    compositeId: RdFileEditorCompositeId,
+    before: RdFileEditorCompositeId?,
+  ) {
+    if (before == compositeId) return showInRightSplit(path)
+    val state = mutableState.value
+    val from = state.splitters.currentWindow
+    if (!state.canSplit(path) || (from.paths - path).isEmpty() && before == null) return
+    val isNew = before == null
+    if (!isNew) {
+      val home = state.splitters.windowsWith(path).first().id
+      windowComposites.getOrPut(EditorTab(home, path)) { before }
+    }
+    changeWindows { splitters ->
+      splitters.openInRightSplit(path).let {
+        if (isNew && path in from.paths && it.currentId != from.id) it.closeTab(from.id, path)
+        else it
+      }
+    }
+    if (!isNew) {
+      windowComposites.putIfAbsent(
+        EditorTab(mutableState.value.splitters.currentId, path),
+        compositeId,
+      )
+      changeWindows { it }
+    }
   }
 
   private fun focusEditor() = mutableState.update {
@@ -8769,6 +8870,10 @@ class ClientSession(
     }
     pendingBackendSelection = null
     log("Backend showed $path")
+    backendRightSplit?.let { (split, before) ->
+      backendRightSplit = null
+      if (split == compositeId) followRightSplit(path, compositeId, before)
+    }
     showEditor(path)
     // Only now: the editor of a file just opened wasn't there to take the focus before.
     if (backendFocusEditor?.compositeId == compositeId) focusEditor()
@@ -9254,6 +9359,8 @@ class ClientSession(
   private var pendingBackendSelection: RdFileEditorId? = null
   /** The editor the backend asked the focus for, until its tab shows. */
   private var backendFocusEditor: RdFileEditorId? = null
+  /** The editor the backend asked to open in the right split, and the one the file had before. */
+  private var backendRightSplit: Pair<RdFileEditorCompositeId, RdFileEditorCompositeId?>? = null
 
   private fun createEditSession(
     controlLifetime: Lifetime,
@@ -9285,10 +9392,13 @@ class ClientSession(
       else if (EditorTab(splitWindow, pathOf(documentId)) in windowCaretsToRestore)
         restoreCaret(pathOf(documentId), open)
       else if (splitWindow == mutableState.value.splitters.currentId) {
-        // `EditorWindow.split`: the new editor starts at the same caret.
-        val (offset, anchor) = open.caret to open.primary.anchor
-        caretsToRestore[pathOf(documentId)] = { offset to anchor }
-        caretsToMakeVisible += pathOf(documentId)
+        // `EditorWindow.split`: the new editor starts at the same caret, unless a place in the file
+        // was opened there.
+        if (pathOf(documentId) !in caretsToRestore) {
+          val (offset, anchor) = open.caret to open.primary.anchor
+          caretsToRestore[pathOf(documentId)] = { offset to anchor }
+          caretsToMakeVisible += pathOf(documentId)
+        }
         open.select(controlId)
       }
       selectFocusedSide()

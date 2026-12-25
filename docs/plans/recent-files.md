@@ -122,3 +122,9 @@ What differs from IntelliJ on purpose: D89.
 
 **Seen live** on macOS, dark, 2026-12-25: opening, edited only, search, Enter, double click, Delete, a closed file, a deleted
 file, the row in Recent Files. Not yet: the light theme, resizing, Android.
+
+## Addendum (2026-12-25, 05:40 IST): Open in Right Split (737)
+
+⇧Enter, Alt+click and the split icon of a row open the file in the right split; the notice for ⇧Enter is
+gone. The icon is on the selected row and the one under the mouse, with the tooltip "Open in Right Split
+⇧⏎"; its place and size are JetBrains Client's (compared live). ⇧F4 still shows the notice.

@@ -514,6 +514,7 @@ class ConnectController(
    */
   fun saveScreen() {
     session?.connection?.let(::storeUnconfirmedEdits)
+    (joined.values + listOfNotNull(session)).toSet().forEach { it.saveEditorsNow() }
     val storage = savedSession ?: return
     val current = attempt ?: return
     val identity = current.identity ?: return

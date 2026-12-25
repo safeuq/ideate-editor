@@ -271,3 +271,9 @@ its source, not measured.
 
 `NextEditorTab` and `PreviousEditorTab` stay on the list of missing actions: they switch between the editors of one file
 (Text and Preview), and Ideate shows only one of them.
+
+## Addendum (2026-12-25, 05:40 IST): `OpenInRightSplit` is built (737)
+
+⇧Enter and Alt+double click work in Project, Find in Files, Recent Files and Search Everywhere, so the
+action is no longer in `MissingActions`. Details in [editor-splits.md](editor-splits.md); what is left
+is #828.

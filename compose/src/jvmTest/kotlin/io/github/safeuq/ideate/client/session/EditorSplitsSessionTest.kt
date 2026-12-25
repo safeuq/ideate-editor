@@ -2,6 +2,8 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.OpenModeModel
+import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
@@ -166,7 +168,12 @@ class EditorSplitsSessionTest {
   }
 
   /** Split Right on the open file; the backend's second editor is there when [arrives]. */
-  private fun splitRight(arrives: Boolean = true) {
+  private fun splitRight(
+    arrives: Boolean = true,
+    split: () -> Unit = {
+      session.splitEditor(session.state.value.splitters.currentId, path, stacked = false)
+    },
+  ) {
     val second = composite.copyWithIndex(25)
     fakeBackend.backend { protocol ->
       protocol.solutionFor(project).fileEditorsModel.requestComposite.set { _ ->
@@ -174,7 +181,7 @@ class EditorSplitsSessionTest {
         SuccessfulRequestComposite(second)
       }
     }
-    session.splitEditor(session.state.value.splitters.currentId, path, stacked = false)
+    split()
     fakeBackend.settle()
     if (!arrives) return
     openSecond()
@@ -421,6 +428,150 @@ class EditorSplitsSessionTest {
     assertEquals(listOf(path), state.splitters.currentWindow.paths)
     assertEquals(emptySet(), state.awaited)
     assertEquals(4, caretIn(state.splitters.currentId))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Shift+Enter on a found line: the file is there in the window on the right, at that line, and
+   * the other window's caret stays. A second one goes to the window that is there.
+   */
+  @Test
+  fun aFoundPlaceOpensInTheRightSplit() {
+    openFile()
+    val first = session.state.value.splitters.currentId
+    session.type('a')
+    fakeBackend.settle()
+    splitRight { session.openSelected(path, 7, 0, inRightSplit = true) }
+    val second = session.state.value.splitters.currentId
+    assertEquals(2, session.state.value.splitters.windowsWith(path).size)
+    assertEquals(listOf(1, 7), listOf(caretIn(first), caretIn(second)))
+
+    session.selectWindow(first)
+    session.openSelected(path, 3, 0, inRightSplit = true)
+    fakeBackend.settle()
+    assertEquals(second, session.state.value.splitters.currentId)
+    assertEquals(2, session.state.value.splitters.windows.size)
+    assertEquals(listOf(1, 3), listOf(caretIn(first), caretIn(second)))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A file that wasn't open shows in the right window only, before its text is there.
+   */
+  @Test
+  fun aNewFileOpensInTheRightSplit() {
+    openFile()
+    val other = "/home/demo/Other.java"
+    session.open(other, inRightSplit = true)
+    fakeBackend.settle()
+    val splitters = session.state.value.splitters
+    assertEquals(listOf(listOf(path), listOf(other)), splitters.orderedWindows.map { it.paths })
+    assertEquals(other, splitters.currentWindow.selected)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Shift+Enter in Search Everywhere: the backend opens the file and asks for the right split. The
+   * request's mode was not looked at, so the file came up in the current window.
+   */
+  @Test
+  fun theBackendOpensInTheRightSplit() {
+    openFile()
+    val first = session.state.value.splitters.currentId
+    val second = composite.copyWithIndex(25)
+    fakeBackend.backend { protocol ->
+      protocol.addComposite(
+        composite.fileId,
+        second,
+        requestFocus = true,
+        selectAsCurrent = true,
+        openMode = OpenModeModel.RIGHT_SPLIT,
+      )
+    }
+    openSecond()
+    fakeBackend.backend { it.setCompositeEditor(second, 25) }
+    fakeBackend.settle()
+    val splitters = session.state.value.splitters
+    assertEquals(listOf(listOf(path), listOf(path)), splitters.orderedWindows.map { it.paths })
+    assertEquals(splitters.orderedWindows.last().id, splitters.currentId)
+    assertEquals(mapOf(24 to true, 25 to true), visible())
+    session.type('x')
+    fakeBackend.settle()
+    assertEquals(listOf(0, 1), listOf(caretIn(first), caretIn(splitters.currentId)))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * For a file that is open already the backend sends the request on the editor it has. The tab
+   * went to the right window instead of being in both.
+   */
+  @Test
+  fun theBackendOpensAnOpenFileInTheRightSplit() {
+    openFile()
+    splitRight {
+      fakeBackend.backend { protocol ->
+        val open = protocol.solutionFor(project).fileEditorsModel.backendDeferredComposites
+        open[composite]!!
+          .model
+          .valueOrNull!!
+          .openWithFocus
+          .set(
+            OpenWithFocusRequest(1, true, true, OpenModeModel.RIGHT_SPLIT, false, false, false),
+          )
+      }
+    }
+    val splitters = session.state.value.splitters
+    assertEquals(listOf(listOf(path), listOf(path)), splitters.orderedWindows.map { it.paths })
+    assertEquals(splitters.orderedWindows.last().id, splitters.currentId)
+    assertEquals(mapOf(24 to true, 25 to true), visible())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Move to Opposite Group closes the tab here, Open in Opposite Group keeps it, and Change
+   * Splitter Orientation turns the split.
+   */
+  @Test
+  fun theTabMenusOppositeGroupActions() {
+    openFile()
+    session.open("/home/demo/Other.java", inRightSplit = true)
+    fakeBackend.settle()
+    val (left, right) = session.state.value.splitters.orderedWindows.map { it.id }
+    fun paths() =
+      session.state.value.splitters.orderedWindows.map { window ->
+        window.paths.map { it.substringAfterLast('/') }
+      }
+    session.runSplitAction(SplitActions.OPEN_OPPOSITE.id, left, path)
+    fakeBackend.settle()
+    assertEquals(listOf(listOf("Main.java"), listOf("Other.java", "Main.java")), paths())
+    session.runSplitAction(SplitActions.CHANGE_ORIENTATION.id, left, path)
+    fakeBackend.settle()
+    assertEquals(true, (session.state.value.splitters.root as SplitTree.Split).stacked)
+    session.runSplitAction(SplitActions.MOVE_OPPOSITE.id, left, path)
+    fakeBackend.settle()
+    // Other.java has no text yet, so its tab is the last.
+    assertEquals(listOf(listOf("Main.java", "Other.java")), paths())
+    assertEquals(right, session.state.value.splitters.currentId)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * The window closed within a second of the last change: the place was the one of before.
+   */
+  @Test
+  fun aChangeJustBeforeTheEndIsSaved() {
+    openFile()
+    session.type('x')
+    session.stop()
+    fakeBackend.settle()
+    val tab = checkNotNull(slot.readTabs(project.value)).parts().single().tabs.single()
+    assertEquals(1, tab.caret?.position?.column)
   }
 
   private fun visible(): Map<Int, Boolean?> {

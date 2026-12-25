@@ -255,9 +255,9 @@ internal fun FindInFilesPopup(
     if (visible.isNotEmpty() && selected !in visible.first().index..visible.last().index)
       listState.scrollToItem(selected)
   }
-  fun choose(row: FindInFilesRow) {
+  fun choose(row: FindInFilesRow, inRightSplit: Boolean = false) {
     session.closeFindInFiles()
-    session.openFindResult(row)
+    session.openFindResult(row, inRightSplit)
     onChosen()
   }
   /** `myReplaceSelectedButton`: the selected match, then the next one is selected. */
@@ -339,8 +339,8 @@ internal fun FindInFilesPopup(
       previewUnavailable = preview == null
     }
   }
-  fun submit() {
-    if (replace) replaceSelected() else rows.getOrNull(selected)?.let(::choose)
+  fun submit(inRightSplit: Boolean = false) {
+    if (replace) replaceSelected() else rows.getOrNull(selected)?.let { choose(it, inRightSplit) }
   }
   val modeKeys =
     object : KeyContext {
@@ -365,7 +365,7 @@ internal fun FindInFilesPopup(
         when {
           replace && event.isShiftPressed && event.isAltPressed -> replaceAll()
           if (IS_MAC) event.isMetaPressed else event.isCtrlPressed -> openInWindow()
-          else -> submit()
+          else -> submit(opensInRightSplit(event))
         }
       Key.Escape -> session.closeFindInFiles()
       else -> return false
@@ -427,7 +427,7 @@ internal fun FindInFilesPopup(
           .padding(horizontal = 14.dp, vertical = 2.dp),
         placeholder = "",
         undecorated = true,
-        onSubmit = ::submit,
+        onSubmit = { submit() },
         selectAllAtStart = true,
         newLines = true,
         trailing = { TextToggles(options) { options = it } },
@@ -440,7 +440,7 @@ internal fun FindInFilesPopup(
           placeholder = IdeateBundle.message("find.replace"),
           undecorated = true,
           history = recentReplacements,
-          onSubmit = ::submit,
+          onSubmit = { submit() },
           newLines = true,
           trailing = {
             FieldToggle("preserveCase", IdeateBundle.message("find.preserve.case"), preserveCase) {
@@ -473,6 +473,7 @@ internal fun FindInFilesPopup(
               if (replace || previewFits) selected = position else choose(rows[position])
             },
             onDoubleClick = { choose(rows[position]) }.takeIf { previewFits },
+            Modifier.opensInRightSplit { choose(rows[position], inRightSplit = true) },
           )
         }
       }
@@ -773,11 +774,13 @@ private fun ResultRow(
   selected: Boolean,
   onClick: () -> Unit,
   onDoubleClick: (() -> Unit)?,
+  modifier: Modifier = Modifier,
 ) {
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
   Row(
-    Modifier.fillMaxWidth()
+    modifier
+      .fillMaxWidth()
       .height(FindLooks.rowHeight)
       .padding(horizontal = 8.dp)
       .background(

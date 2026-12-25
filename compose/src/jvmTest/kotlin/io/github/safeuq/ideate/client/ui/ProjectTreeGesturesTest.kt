@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.withKeyDown
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
@@ -129,6 +130,56 @@ class ProjectTreeGesturesTest {
       assertEquals(emptyList(), opened, "Enter opens no file")
       onNode(isFocused()).performKeyInput { pressKey(Key.F4) }
       assertEquals(listOf(2), opened, "F4")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * ⇧Enter and Alt+double click open a file in the right split; a folder folds as always.
+   */
+  @Test
+  fun aFileOpensInTheRightSplit() {
+    val done = mutableListOf<String>()
+    fun node(id: Int, name: String, isDirectory: Boolean) =
+      TreeNode(
+        id,
+        null,
+        listOf(TextFragment(name, 0, null)),
+        emptyList(),
+        isDirectory,
+        isDirectory,
+        "/$name",
+        id,
+      )
+    var tree by
+      mutableStateOf(ProjectTree(mapOf(1 to node(1, "src", true), 2 to node(2, "Main.kt", false))))
+    showUi(
+      240,
+      60,
+      {
+        ProjectTreeView(
+          tree,
+          onToggle = { done += "toggle ${it.id}" },
+          onSelect = { tree = tree.copy(selected = it.id) },
+          onOpen = { done += "open ${it.id}" },
+          onOpenInRightSplit = { done += "right ${it.id}" },
+          modifier = Modifier.fillMaxSize(),
+        )
+      },
+    ) {
+      onNodeWithText("Main.kt").performMouseInput { click() }
+      waitForIdle()
+      onNode(isFocused()).performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
+      waitForIdle()
+      assertEquals(listOf("right 2"), done, "⇧Enter")
+      for (name in listOf("Main.kt", "src")) {
+        onNode(isFocused()).performKeyInput { keyDown(Key.AltLeft) }
+        onNodeWithText(name).performMouseInput { doubleClick() }
+        onNode(isFocused()).performKeyInput { keyUp(Key.AltLeft) }
+        waitForIdle()
+      }
+      assertEquals(listOf("right 2", "right 2", "toggle 1"), done, "Alt+double click")
     }
   }
 

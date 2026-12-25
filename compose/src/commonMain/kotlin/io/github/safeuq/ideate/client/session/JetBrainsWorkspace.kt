@@ -229,22 +229,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           leaf.getAttribute(CURRENT_ATTRIBUTE) == "true",
         )
       } ?: return null
-    return withoutEmptyParts(tabs) ?: SplitTree.Part(WorkspaceWindow(emptyList()))
+    // `EditorWindow.removeIfEmpty`: a part none of whose tabs Ideate can show isn't there.
+    return tabs.mapNotNull { window -> window.takeIf { it.tabs.isNotEmpty() } }
+      ?: SplitTree.Part(WorkspaceWindow(emptyList()))
   }
-
-  /** `EditorWindow.removeIfEmpty`: a part none of whose tabs Ideate can show isn't there. */
-  private fun withoutEmptyParts(
-    tabs: SplitTree<WorkspaceWindow>,
-  ): SplitTree<WorkspaceWindow>? =
-    when (tabs) {
-      is SplitTree.Part -> tabs.takeIf { it.part.tabs.isNotEmpty() }
-      is SplitTree.Split -> {
-        val first = withoutEmptyParts(tabs.first)
-        val second = withoutEmptyParts(tabs.second)
-        if (first != null && second != null) tabs.copy(first = first, second = second)
-        else first ?: second
-      }
-    }
 
   /** `EditorsSplitters.UiBuilder.process`: the `<leaf>`s under [element], as they are split. */
   private fun leaves(element: Element): SplitTree<Element>? {
@@ -263,7 +251,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     )
   }
 
-  /** Makes [tabs] the project's tabs, creating its folder and workspace file when missing. */
+  /**
+   * Makes [tabs] the project's tabs, creating its folder and workspace file when missing. Tabs
+   * Ideate can't show stay where they are, also when a part has no others and isn't in [tabs].
+   */
   @Synchronized
   fun save(projectId: String, tabs: SplitTree<WorkspaceWindow>) {
     val root = rootFor(projectId)
@@ -274,22 +265,27 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         ?: document.documentElement.append(document.createElement("component")).apply {
           setAttribute("name", EDITOR_MANAGER)
         }
-    val all = leaves(component)?.parts().orEmpty()
+    val all = leaves(component)
     // The parts [read] gives, in its order.
-    val stored = all.filter { leaf -> leaf.children("file").any { readTab(it) != null } }
+    val drawn =
+      all?.parts().orEmpty().filter { leaf -> leaf.children("file").any { readTab(it) != null } }
+    val paths = tabs.parts().flatMap { window -> window.tabs.map { it.path } }.toSet()
+    val closed =
+      drawn
+        .filter { leaf -> leaf.children("file").none { readTab(it)?.path in paths } }
+        .take(
+          if (paths.isEmpty()) drawn.size else (drawn.size - tabs.parts().size).coerceAtLeast(0),
+        )
+    val stored = drawn - closed.toSet()
     val files = stored.map { leaf -> leaf.children("file").associateBy { readTab(it)?.path } }
-    // Tabs Ideate can't show stay in their part, or go to the one before when theirs isn't there.
-    // shortcut: a half with only such tabs is lost, its tabs aren't; when Ideate shows every kind.
-    val lastPart = tabs.parts().lastIndex
-    val unknown = all.groupBy {
-      all.take(all.indexOf(it) + 1).count(stored::contains).minus(1).coerceIn(0, lastPart)
-    }
     val locationHash = locationHash(root, projectId)
     var index = 0
     val leaves = tabs.map { window ->
       val own = index++
       // Without its files, and without the fingerprint: IntelliJ works that out again.
-      val leaf = stored.getOrNull(own)?.without("file") ?: document.createElement("leaf")
+      val leaf =
+        (stored.getOrNull(own) ?: drawn.getOrNull(own))?.without("file")
+          ?: document.createElement("leaf")
       leaf.removeAttribute("ideFingerprint")
       // IntelliJ doesn't keep which part was the current one.
       if (window.isCurrent && tabs is SplitTree.Split) leaf.setAttribute(CURRENT_ATTRIBUTE, "true")
@@ -313,18 +309,63 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
             ?: updated(document, before, tab),
         )
       }
-      for (old in unknown[own].orEmpty()) old.children("file").forEachIndexed { place, file ->
-        if (readTab(file) == null)
-          leaf.insertBefore(file.cloneNode(true), leaf.children("file").getOrNull(place))
-      }
       leaf
     }
-    val area = splitter(document, leaves, component)
+    val kept = all?.mapNotNull { leaf ->
+      if (leaf in stored) leaf else leaf.withoutReadable().takeIf { it.children("file").any() }
+    }
+    val parts = if (kept != null && paths.isEmpty()) kept else merged(kept, leaves) { it in stored }
+    val area = splitter(document, parts, component)
     for (old in component.children("splitter") + component.children("leaf")) component.removeChild(
       old,
     )
     component.append(area)
     write(workspaceFile, document)
+  }
+
+  /** A copy with only the tabs Ideate can't show. */
+  private fun Element.withoutReadable(): Element {
+    val copy = without()
+    val readable = copy.children("file").filter { readTab(it) != null }
+    if (readable.isEmpty()) return copy
+    readable.forEach(copy::removeChild)
+    copy.removeAttribute("ideFingerprint")
+    copy.removeAttribute(CURRENT_ATTRIBUTE)
+    return copy
+  }
+
+  /**
+   * [leaves] with the parts of [stored] that Ideate doesn't draw at their places. A tab it can't
+   * show stays in its part, or goes to the one before when that is there no more.
+   */
+  private fun merged(
+    stored: SplitTree<Element>?,
+    leaves: SplitTree<Element>,
+    isDrawn: (Element) -> Boolean,
+  ): SplitTree<Element> {
+    if (stored == null) return leaves
+    if (stored is SplitTree.Split) {
+      if (stored.second.parts().none(isDrawn))
+        return stored.copy(first = merged(stored.first, leaves, isDrawn))
+      if (stored.first.parts().none(isDrawn))
+        return stored.copy(second = merged(stored.second, leaves, isDrawn))
+      if (leaves is SplitTree.Split)
+        return leaves.copy(
+          first = merged(stored.first, leaves.first, isDrawn),
+          second = merged(stored.second, leaves.second, isDrawn),
+        )
+    }
+    val parts = leaves.parts()
+    var drawn = 0
+    for (old in stored.parts()) {
+      if (isDrawn(old)) drawn++
+      val leaf = parts[(drawn - 1).coerceIn(parts.indices)]
+      old.children("file").forEachIndexed { place, file ->
+        if (readTab(file) == null)
+          leaf.insertBefore(file.cloneNode(true), leaf.children("file").getOrNull(place))
+      }
+    }
+    return leaves
   }
 
   /**

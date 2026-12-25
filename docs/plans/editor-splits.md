@@ -475,3 +475,39 @@ closed, in the editor and in a diff's right side.
 
 **The file saved since 811, opened in JetBrains Client:** four parts at their places and sizes, the
 terminal's tab with its icon, Notes.md in preview only.
+
+## Addendum (2026-12-25, 05:40 IST): Open in Right Split, the opposite group, and a half that isn't drawn (737, push 4)
+
+**Open in Right Split** (`OpenInRightSplitAction`, ⇧Enter and Alt+double click) is in the Project
+pane, Find in Files, Recent Files with the Switcher, and Search Everywhere. The file opens in the
+window right of (or below) the current one, or in a new one there (`EditorsSplitters.openInRightSplit`).
+In Recent Files one Alt+click is enough, and the selected row and the one under the mouse have
+IntelliJ's icon (`JBListWithOpenInRightSplit`).
+
+**Search Everywhere** passes the pressed modifier to the backend, which asks for the file with
+`openMode` `RIGHT_SPLIT`. What it sends depends on the file (seen live):
+
+| File | The request comes on | Ideate |
+|---|---|---|
+| not open | a new composite | only the right window has the tab |
+| open | the composite it has | the tab stays, the right window asks for an editor of its own (`requestComposite`) |
+
+**Tab menu:** Move to Opposite Group, Open in Opposite Group (both only with exactly one window beside
+it in the same split) and Change Splitter Orientation, which is also in Window | Editor Tabs.
+
+**A half Ideate can't draw is kept.** The known limit of the addendum of 04:05 is gone:
+`JetBrainsWorkspace.save` puts a `<leaf>` without any tab Ideate can show back at its place. Seen
+live: a part with a file of the client's own machine (`file://…/Local.txt`) isn't drawn; after Change
+Splitter Orientation in Ideate, JetBrains Client opened the file with all four parts, Local.txt in its
+own.
+
+**The last second.** Tabs, carets, scroll places and splits are written one second after a change. They
+are now also written at once when the session stops or Android sends the app to the background
+(`ClientSession.saveEditorsNow`).
+
+**Seen live on the Mac** (scratch backend): all of the above except the lines below.
+
+**Not checked live:** closing within the second (`aChangeJustBeforeTheEndIsSaved` covers it), ⇧Enter in
+the Project pane, Alt+double click in Find, Window | Editor Tabs, ⌘W in Debug, a phone or tablet.
+
+**Open:** the View menu, the Project pane's context menu and the other Project panes (#828).

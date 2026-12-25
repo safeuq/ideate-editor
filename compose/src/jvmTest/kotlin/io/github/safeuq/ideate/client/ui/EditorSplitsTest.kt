@@ -371,7 +371,17 @@ class EditorSplitsTest {
     assertTrue('x' in textOf(one), "the new window has the keyboard")
     onAllNodesWithText("One.java").onLast().performMouseInput { rightClick() }
     settle()
-    assertEquals(listOf("Split Right", "Split Down", "Unsplit"), texts(*all))
+    assertEquals(
+      listOf(
+        "Split Right",
+        "Split Down",
+        "Move to Opposite Group",
+        "Open in Opposite Group",
+        "Change Splitter Orientation",
+        "Unsplit",
+      ),
+      texts(*all),
+    )
   }
 
   /**

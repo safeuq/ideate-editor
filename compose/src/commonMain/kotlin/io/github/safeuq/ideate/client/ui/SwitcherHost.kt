@@ -35,7 +35,7 @@ internal interface SwitcherActions {
 
   fun opened()
 
-  fun open(file: RecentFile)
+  fun open(file: RecentFile, inRightSplit: Boolean)
 
   fun close(kind: RecentFileKind, file: RecentFile)
 
@@ -125,6 +125,10 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
         return true
       }
     }
+    if (OPEN_IN_RIGHT_SPLIT in ids) {
+      navigate(inRightSplit = true)
+      return true
+    }
     ids.firstNotNullOfOrNull(MISSING_ACTIONS::get)?.let {
       KeymapDispatcher.sayMissing(it)
       return true
@@ -171,15 +175,15 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
     return true
   }
 
-  fun navigate() {
-    go(model?.choice())
+  fun navigate(inRightSplit: Boolean = false) {
+    go(model?.choice(), inRightSplit)
   }
 
-  private fun go(choice: SwitcherChoice?) {
+  private fun go(choice: SwitcherChoice?, inRightSplit: Boolean = false) {
     val onlyEdited = model?.onlyEdited == true
     close()
     when (choice) {
-      is SwitcherChoice.File -> actions.open(choice.file)
+      is SwitcherChoice.File -> actions.open(choice.file, inRightSplit)
       is SwitcherChoice.Window ->
         if (choice.window.id == ClientSession.RECENT_LOCATIONS) actions.openLocations(onlyEdited)
         else actions.open(choice.window)
@@ -258,8 +262,8 @@ internal class ScreenSwitcher(private val session: ClientSession) :
     session.recentFilesOpened()
   }
 
-  override fun open(file: RecentFile) {
-    session.openRecentFile(file)
+  override fun open(file: RecentFile, inRightSplit: Boolean) {
+    session.openRecentFile(file, inRightSplit)
     fileChosen()
   }
 

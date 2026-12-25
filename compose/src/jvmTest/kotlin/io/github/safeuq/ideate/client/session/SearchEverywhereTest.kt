@@ -190,6 +190,7 @@ class SearchEverywhereTest {
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
+          modifiers: Int,
           query: String,
           isAllTab: Boolean,
           onDone: (Boolean) -> Unit,
@@ -266,6 +267,7 @@ class SearchEverywhereTest {
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
+          modifiers: Int,
           query: String,
           isAllTab: Boolean,
           onDone: (Boolean) -> Unit,
@@ -311,6 +313,7 @@ class SearchEverywhereTest {
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
+          modifiers: Int,
           query: String,
           isAllTab: Boolean,
           onDone: (Boolean) -> Unit,
@@ -735,6 +738,7 @@ class SearchEverywhereTest {
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
+          modifiers: Int,
           query: String,
           isAllTab: Boolean,
           onDone: (Boolean) -> Unit,
@@ -785,6 +789,7 @@ class SearchEverywhereTest {
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
+          modifiers: Int,
           query: String,
           isAllTab: Boolean,
           onDone: (Boolean) -> Unit,
@@ -875,6 +880,7 @@ class SearchEverywhereTest {
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
+          modifiers: Int,
           query: String,
           isAllTab: Boolean,
           onDone: (Boolean) -> Unit,
@@ -937,6 +943,7 @@ class SearchEverywhereTest {
 
           override fun choose(
             item: kotlinx.serialization.json.JsonObject,
+            modifiers: Int,
             query: String,
             isAllTab: Boolean,
             onDone: (Boolean) -> Unit,
@@ -1024,6 +1031,7 @@ class SearchEverywhereTest {
 
     override fun choose(
       item: kotlinx.serialization.json.JsonObject,
+      modifiers: Int,
       query: String,
       isAllTab: Boolean,
       onDone: (Boolean) -> Unit,
@@ -1295,6 +1303,7 @@ class SearchEverywhereTest {
 
           override fun choose(
             item: kotlinx.serialization.json.JsonObject,
+            modifiers: Int,
             query: String,
             isAllTab: Boolean,
             onDone: (Boolean) -> Unit,
@@ -1407,6 +1416,7 @@ class SearchEverywhereTest {
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
+          modifiers: Int,
           query: String,
           isAllTab: Boolean,
           onDone: (Boolean) -> Unit,
@@ -1462,6 +1472,7 @@ class SearchEverywhereTest {
 
         override fun choose(
           item: kotlinx.serialization.json.JsonObject,
+          modifiers: Int,
           query: String,
           isAllTab: Boolean,
           onDone: (Boolean) -> Unit,

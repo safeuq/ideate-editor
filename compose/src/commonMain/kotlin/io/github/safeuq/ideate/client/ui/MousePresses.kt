@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
@@ -30,6 +31,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.MouseStroke
+import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 
 /** Counts a mouse's clicks, as AWT does for `MouseEvent.getClickCount`. */
 internal class MousePresses {
@@ -147,6 +149,40 @@ internal fun Modifier.runsMouseShortcuts(context: () -> KeyContext?): Modifier =
           }
         if (stroke == null || isTaken || change.isConsumed) continue
         currentContext()?.let { KeymapDispatcher.dispatch(stroke, it) }
+      }
+    }
+  }
+}
+
+/** `OpenInRightSplitAction`, one of a list's shortcuts for its row. */
+internal const val OPEN_IN_RIGHT_SPLIT = "OpenInRightSplit"
+
+/** `FileEditorManagerImpl.getOpenMode` for a key: ⇧Enter opens in the right split. */
+internal fun opensInRightSplit(event: KeyEvent): Boolean =
+  keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty().contains(OPEN_IN_RIGHT_SPLIT)
+
+/**
+ * `FileEditorManagerImpl.getOpenMode` for a click: Alt+double click runs [open], and the row below
+ * doesn't get that press. After [clicks] 1 already, as
+ * `OpenInRightSplitAction.overrideDoubleClickWithOneClick`. Null: the row has nothing to open.
+ */
+internal fun Modifier.opensInRightSplit(clicks: Int = 2, open: (() -> Unit)?): Modifier = composed {
+  val currentOpen by rememberUpdatedState(open)
+  pointerInput(clicks) {
+    val presses = MousePresses()
+    awaitPointerEventScope {
+      while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.type != PointerEventType.Press) continue
+        val stroke = presses.pressed(event, viewConfiguration) ?: continue
+        val action = currentOpen ?: continue
+        if (
+          stroke.clicks == clicks &&
+            OPEN_IN_RIGHT_SPLIT in KeymapShortcuts.mouseActionIds(stroke.copy(clicks = 2))
+        ) {
+          event.changes.forEach { it.consume() }
+          action()
+        }
       }
     }
   }

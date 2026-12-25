@@ -51,6 +51,24 @@ class EditorsSplittersTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *
+   * The opposite window is the only other one of the same split; the turned split keeps its tabs.
+   */
+  @Test
+  fun aTabGoesToTheOppositeWindow() {
+    val split = oneTwo.split(0, "two", stacked = false)
+    assertEquals(listOf(1), split.siblings(0))
+    assertEquals("[*two | (two *one)]", split.moveToOpposite(0, "one").shown())
+    assertEquals("(two *one)", split.closeTab(0, "two").moveToOpposite(0, "one").shown())
+    assertEquals("[one *two / (*two)]", split.changeOrientation(1).shown())
+    assertEquals(emptyList(), oneTwo.siblings(0))
+    val nested = split.split(1, "two", stacked = true)
+    assertEquals(listOf(1, 2), nested.siblings(0))
+    assertEquals("[one *two | [*two | (*two)]]", nested.changeOrientation(2).shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
    * A file opens in the current window; one that is open only elsewhere is shown there.
    */
   @Test
@@ -187,6 +205,20 @@ class EditorsSplittersTest {
 
     state.update { it.copy(editors = emptyList(), selectedEditor = null) }
     assertEquals("()", state.value.splitters.shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * Back in one window, the tabs have that window's order, not the one from before the split.
+   */
+  @Test
+  fun theLastWindowKeepsItsOrder() {
+    val state = SettledState(MutableStateFlow(SessionState()))
+    state.update { it.copy(editors = listOf(file("one"), file("two")), selectedEditor = "two") }
+    state.update { it.withSplitters(it.splitters.split(0, "two", stacked = false)) }
+    state.update { it.withSplitters(it.splitters.closeTab(0, "two").moveToOpposite(0, "one")) }
+    assertEquals("(two *one)", state.value.splitters.shown())
   }
 
   /**

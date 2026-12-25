@@ -67,8 +67,10 @@ import io.github.safeuq.ideate.client.session.RecentFileLists
 import io.github.safeuq.ideate.client.session.SwitcherPopupState
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -202,9 +204,10 @@ internal fun SwitcherContent(
             else IdeateBundle.message("switcher.files.empty"),
           Modifier.weight(1f),
         ) { index, file ->
-          FileRow(model, file, isSelected = model.isInFiles && index == model.index) {
+          FileRow(model, file, isSelected = model.isInFiles && index == model.index) { inRightSplit
+            ->
             model.select(inFiles = true, index)
-            host.navigate()
+            host.navigate(inRightSplit)
           }
         }
       }
@@ -323,9 +326,17 @@ private fun FileRow(
   model: SwitcherModel,
   file: RecentFile,
   isSelected: Boolean,
-  onClick: () -> Unit,
+  open: (inRightSplit: Boolean) -> Unit,
 ) =
-  SwitcherRow(isSelected, file.background?.color(), onClick) {
+  SwitcherRow(
+    isSelected,
+    file.background?.color(),
+    onClick = { open(false) },
+    Modifier.opensInRightSplit(clicks = 1) { open(true) },
+    end = { isHovered ->
+      if (isSelected || isHovered) RightSplitButton(isSelected, isHovered) { open(true) }
+    },
+  ) {
     RowIcon(file.iconPath)
     val foreground = file.foreground?.takeIf { !isSelected }?.color() ?: Islands.text
     MatchedText(
@@ -343,12 +354,16 @@ private fun SwitcherRow(
   isSelected: Boolean,
   background: Color?,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  /** Over the row's right end. */
+  end: @Composable (isHovered: Boolean) -> Unit = {},
   content: @Composable RowScope.() -> Unit,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val isHovered by interaction.collectIsHoveredAsState()
-  Row(
-    Modifier.fillMaxWidth()
+  Box(
+    modifier
+      .fillMaxWidth()
       .height(SwitcherLook.rowHeight.withLargerText())
       .background(
         when {
@@ -360,11 +375,48 @@ private fun SwitcherRow(
       .hoverable(interaction)
       .focusProperties { canFocus = false }
       .clickable(interaction, indication = null, onClick = onClick)
-      .semantics { selected = isSelected }
-      .padding(horizontal = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    content = content,
-  )
+      .semantics { selected = isSelected },
+    contentAlignment = Alignment.CenterEnd,
+  ) {
+    Row(
+      Modifier.fillMaxSize().padding(horizontal = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      content = content,
+    )
+    end(isHovered)
+  }
+}
+
+/**
+ * `JBListWithOpenInRightSplit.paint`: the split icon at the right end of the selected row and of
+ * the one under the mouse, half transparent there until the mouse is on the icon.
+ */
+@Composable
+private fun RightSplitButton(isSelected: Boolean, isRowHovered: Boolean, open: () -> Unit) {
+  val icon = "expui/general/splitVertically.svg"
+  val icons = LocalIcons.current
+  val painter = if (isSelected) icons.darkPainter(icon) else icons.painter(icon)
+  val interaction = remember { MutableInteractionSource() }
+  val isHovered by interaction.collectIsHoveredAsState()
+  val title = IdeateBundle.message("editor.open.in.right.split")
+  HelpTooltip(
+    title,
+    TooltipAlignment.BOTTOM,
+    shortcut = SwitcherHost.shortcutText(OPEN_IN_RIGHT_SPLIT),
+    delayMillis = 1200,
+  ) {
+    Box(
+      Modifier.size(22.dp)
+        .hoverable(interaction)
+        .focusProperties { canFocus = false }
+        .clickable(interaction, indication = null, onClick = open)
+        .semantics { contentDescription = title },
+      contentAlignment = Alignment.Center,
+    ) {
+      val alpha = if (isSelected || isHovered || !isRowHovered) 1f else 0.5f
+      painter?.let { Image(it, null, Modifier.size(16.dp), alpha = alpha) }
+    }
+  }
 }
 
 /** Kept free without an icon too, so that the names stay in line. */

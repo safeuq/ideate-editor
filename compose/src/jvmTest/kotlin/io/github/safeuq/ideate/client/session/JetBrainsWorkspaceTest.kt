@@ -191,6 +191,89 @@ class JetBrainsWorkspaceTest {
     assertEquals(5, JetBrainsWorkspace(emptyList(), root).readTabs(projectId)?.size)
   }
 
+  /** The editor area in [file], e.g. `A|(B/U)`; U is a Run tab, which Ideate can't show. */
+  private fun area(file: File): String {
+    fun Element.kids(name: String) =
+      (0 until childNodes.length)
+        .mapNotNull { childNodes.item(it) as? Element }
+        .filter { it.tagName == name }
+    fun described(element: Element, inside: Boolean): String {
+      val splitter = element.kids("splitter").singleOrNull()
+      if (splitter == null)
+        return element.kids("leaf").single().all("entry").joinToString("+") {
+          it.getAttribute("file").removePrefix("cwm:///p/").replace(Regex("^tool.*"), "U")
+        }
+      val line = if (splitter.getAttribute("split-orientation") == "vertical") "/" else "|"
+      val halves =
+        listOf("split-first", "split-second").joinToString(line) {
+          described(splitter.kids(it).single(), inside = true)
+        }
+      return if (inside) "($halves)" else halves
+    }
+    return described(
+      xml(file).all("component").single { it.getAttribute("name") == "FileEditorManager" },
+      inside = false,
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
+   *
+   * A half with only tabs Ideate can't show isn't drawn, but stays at its place in the file.
+   * Before, its tabs went into the half before it, and JetBrains Client had one half less.
+   */
+  @Test
+  fun aHalfIdeateDoesNotDrawStaysInTheFile() {
+    fun leaf(vararg names: String) =
+      names.joinToString("", "<leaf>", "</leaf>") { name ->
+        val url = if (name == "U") toolWindowUrl("Run", "Main") else "cwm:///p/$name"
+        """<file><entry file="$url"><provider editor-type-id="text-editor" selected="true" /></entry></file>"""
+      }
+    fun split(line: String, first: String, second: String) =
+      """<splitter split-orientation="${if (line == "/") "vertical" else "horizontal"}" split-proportion="0.3"><split-first>$first</split-first><split-second>$second</split-second></splitter>"""
+    fun part(vararg names: String) =
+      SplitTree.Part(
+        WorkspaceWindow(
+          names.mapIndexed { at, name -> WorkspaceTab("/p/$name", current = at == 0) },
+        ),
+      )
+    fun beside(first: SplitTree<WorkspaceWindow>, second: SplitTree<WorkspaceWindow>) =
+      SplitTree.Split(stacked = false, first, second, 0.6f)
+    val none = SplitTree.Part(WorkspaceWindow(emptyList()))
+
+    fun saved(area: String, tabs: SplitTree<WorkspaceWindow>): String {
+      val root = rootWithSample()
+      val file = File(root, workspaceName)
+      val sample = file.readText()
+      val end = sample.indexOf("</leaf>") + 7
+      file.writeText(sample.replaceRange(sample.indexOf("<leaf"), end, area))
+      val workspace = JetBrainsWorkspace(emptyList(), root)
+      workspace.save(projectId, tabs)
+      assertEquals(
+        tabs.parts().map { window -> window.tabs.map { it.path } },
+        workspace.read(projectId)?.parts()?.map { window -> window.tabs.map { it.path } },
+      )
+      val once = file.readText()
+      workspace.save(projectId, tabs)
+      assertEquals(once, file.readText())
+      return area(file)
+    }
+    val left = split("|", leaf("U"), leaf("A"))
+    assertEquals("U|A", saved(left, part("A")))
+    assertEquals("U|(A|B)", saved(left, beside(part("A"), part("B"))))
+    assertEquals("U|C", saved(left, part("C")))
+    assertEquals("U", saved(left, none))
+    val nested = split("|", leaf("A"), split("/", leaf("B"), leaf("U")))
+    assertEquals("A|(B/U)", saved(nested, beside(part("A"), part("B"))))
+    assertEquals("A|U", saved(nested, part("A")))
+    assertEquals("B/U", saved(nested, part("B")))
+    assertEquals("U+A+B", saved(nested, part("A", "B")))
+    // The half whose only file was closed still has the other tab.
+    val mixed = split("|", leaf("A"), leaf("B", "U"))
+    assertEquals("A|U", saved(mixed, part("A")))
+    assertEquals("A|B+U", saved(mixed, beside(part("A"), part("B"))))
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *

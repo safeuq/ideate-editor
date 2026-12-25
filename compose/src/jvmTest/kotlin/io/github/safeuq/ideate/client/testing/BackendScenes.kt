@@ -436,6 +436,7 @@ internal fun IProtocol.addComposite(
   compositeId: RdFileEditorCompositeId,
   requestFocus: Boolean = false,
   selectAsCurrent: Boolean = false,
+  openMode: OpenModeModel = OpenModeModel.DEFAULT,
 ) {
   solutionFor(compositeId.projectId).fileEditorsModel.backendDeferredComposites[compositeId] =
     DeferredCompositeModel(
@@ -443,7 +444,7 @@ internal fun IProtocol.addComposite(
         0,
         requestFocus,
         selectAsCurrent,
-        OpenModeModel.DEFAULT,
+        openMode,
         false,
         false,
         false,

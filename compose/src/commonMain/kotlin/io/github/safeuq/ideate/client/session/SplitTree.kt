@@ -33,6 +33,18 @@ sealed interface SplitTree<P : Any> {
       is Split -> Split(stacked, first.map(transform), second.map(transform), proportion)
     }
 
+  /** Like [map]; a part made null goes and its sibling takes the room. Null when all are gone. */
+  fun <R : Any> mapNotNull(transform: (P) -> R?): SplitTree<R>? =
+    when (this) {
+      is Part -> transform(part)?.let { Part(it) }
+      is Split -> {
+        val newFirst = first.mapNotNull(transform)
+        val newSecond = second.mapNotNull(transform)
+        if (newFirst == null || newSecond == null) newFirst ?: newSecond
+        else Split(stacked, newFirst, newSecond, proportion)
+      }
+    }
+
   /** The split that holds [node] itself; null for the whole tree. */
   fun parentOf(node: SplitTree<P>): Split<P>? =
     if (this !is Split) null

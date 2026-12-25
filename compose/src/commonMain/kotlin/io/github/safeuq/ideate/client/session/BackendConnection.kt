@@ -31,6 +31,8 @@ import io.github.safeuq.ideate.client.connection.SplitWire
 import io.github.safeuq.ideate.client.session.terminal.RunningShells
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.concurrent.timer
 import kotlinx.serialization.json.JsonObject
@@ -326,6 +328,13 @@ class BackendConnection(
     if (queued != true) answer(emptyList())
   }
 
+  /** Waits for what is queued on the rd thread, e.g. a session's last save. Not on that thread. */
+  internal fun finishQueued() {
+    val done = CountDownLatch(1)
+    if (scheduler?.queueUnlessStopped(log, done::countDown) == true)
+      done.await(FINISH_QUEUED_MS, TimeUnit.MILLISECONDS)
+  }
+
   /** Keeps [lostFiles] and tells every session. */
   internal fun connectionLost(cause: Throwable, onLost: (Throwable) -> Unit) {
     val tell = {
@@ -356,11 +365,15 @@ class BackendConnection(
    */
   fun close() {
     thread(name = "client-session-stop", isDaemon = true) {
+      finishQueued()
       if (!disconnected.value) eelMachine.outcome.getNow(null)?.shells?.end()
       lifetimeDefinition.terminate()
     }
   }
 }
+
+/** How long the end of a connection waits for what is still queued on the rd thread. */
+private const val FINISH_QUEUED_MS = 1_000L
 
 internal object ProtocolMarshallers : MarshallersProvider {
   override fun getMarshaller(id: RdId): IMarshaller<*>? =

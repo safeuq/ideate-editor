@@ -4,10 +4,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
@@ -51,8 +54,8 @@ class SwitcherTest {
 
       override fun opened() = Unit
 
-      override fun open(file: RecentFile) {
-        done += "open ${file.name}"
+      override fun open(file: RecentFile, inRightSplit: Boolean) {
+        done += "open ${file.name}" + if (inRightSplit) " right" else ""
       }
 
       override fun close(kind: RecentFileKind, file: RecentFile) {
@@ -293,20 +296,32 @@ class SwitcherTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/676
+   * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *
-   * A split isn't in Ideate: its key says so and the popup stays.
+   * ⇧Enter opens the file in the right split, as a click on the row's split icon and an Alt+click.
    */
   @Test
-  fun shiftEnterSaysWhatIsMissing() = runComposeUiTest {
+  fun aFileOpensInTheRightSplit() = runComposeUiTest {
     show()
     host.perform(ClientSession.RECENT_FILES)
     waitForIdle()
     onNode(isRoot()).performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
     waitForIdle()
-    assertEquals("Open in Right Split isn't in Ideate yet", KeymapDispatcher.givenUp?.text)
-    assertNotNull(host.model)
-    assertEquals(emptyList(), done)
+    assertNull(host.model)
+    assertEquals(listOf("open Previous right"), done)
+    host.perform(ClientSession.RECENT_FILES)
+    waitForIdle()
+    onNodeWithContentDescription("Open in Right Split").performMouseInput { click() }
+    waitForIdle()
+    assertEquals("open Previous right", done.last())
+    assertEquals(2, done.size)
+    host.perform(ClientSession.RECENT_FILES)
+    waitForIdle()
+    onNode(isRoot()).performKeyInput { keyDown(Key.AltLeft) }
+    onNodeWithText("Older", substring = true).performMouseInput { click() }
+    onNode(isRoot()).performKeyInput { keyUp(Key.AltLeft) }
+    waitForIdle()
+    assertEquals(listOf("open Older right"), done.drop(2))
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/676 */

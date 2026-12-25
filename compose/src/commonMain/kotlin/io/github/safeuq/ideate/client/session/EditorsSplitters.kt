@@ -108,6 +108,19 @@ data class EditorsSplitters(
     return if (right == null) split(currentId, path, stacked = false) else open(path, right)
   }
 
+  /** `getSiblings`: the windows that share a split with window [id]. */
+  fun siblings(id: Int): List<Int> = root.parentOf(id)?.parts().orEmpty() - id
+
+  /** `MoveEditorToOppositeTabGroupAction`: [path] goes from window [id] to its only sibling. */
+  fun moveToOpposite(id: Int, path: String): EditorsSplitters =
+    closeTab(id, path).open(path, siblings(id).single())
+
+  /** `changeOrientation`: the split window [id] is in turns, side by side or one over the other. */
+  fun changeOrientation(id: Int): EditorsSplitters {
+    val parent = root.parentOf(id) ?: return this
+    return copy(root = root.replace(parent, parent.copy(stacked = !parent.stacked)))
+  }
+
   /** Closes one tab. The window goes with its last one (`removeFromSplitter`). */
   fun closeTab(id: Int, path: String): EditorsSplitters {
     val closed = update(window(id).remove(path))
@@ -242,6 +255,12 @@ enum class SplitActions(val id: String, val label: String) {
   MOVE_RIGHT("MoveTabRight", IdeateBundle.message("editor.tabs.split.move.right")),
   SPLIT_DOWN("SplitHorizontally", IdeateBundle.message("editor.tabs.split.down")),
   MOVE_DOWN("MoveTabDown", IdeateBundle.message("editor.tabs.split.move.down")),
+  MOVE_OPPOSITE("MoveEditorToOppositeTabGroup", IdeateBundle.message("editor.tabs.move.opposite")),
+  OPEN_OPPOSITE("OpenEditorInOppositeTabGroup", IdeateBundle.message("editor.tabs.open.opposite")),
+  CHANGE_ORIENTATION(
+    "ChangeSplitOrientation",
+    IdeateBundle.message("editor.tabs.change.orientation"),
+  ),
   UNSPLIT("Unsplit", IdeateBundle.message("editor.tabs.unsplit")),
   UNSPLIT_ALL("UnsplitAll", IdeateBundle.message("editor.tabs.unsplit.all")),
   NEXT("NextSplitter", IdeateBundle.message("editor.tabs.next.splitter")),
@@ -254,6 +273,9 @@ enum class SplitActions(val id: String, val label: String) {
       SPLIT_DOWN -> path != null && state.canSplit(path)
       MOVE_RIGHT,
       MOVE_DOWN -> path != null && window.paths.size > 1
+      MOVE_OPPOSITE -> path != null && state.splitters.siblings(window.id).size == 1
+      OPEN_OPPOSITE ->
+        path != null && state.canSplit(path) && state.splitters.siblings(window.id).size == 1
       else -> state.splitters.inSplitter()
     }
 
@@ -266,14 +288,21 @@ enum class SplitActions(val id: String, val label: String) {
     isOn(state, window, path) && (this != UNSPLIT_ALL || state.splitters.windows.size > 2)
 }
 
-/** This state after the user changed the windows: a file in none of them is closed. */
-internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionState =
-  copy(
+/**
+ * This state after the user changed the windows: a file in none of them is closed, and one that is
+ * not open yet is awaited.
+ */
+internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionState {
+  val open = editors.filter { splitters.windowsWith(it.path).isNotEmpty() }
+  return copy(
     splitters = splitters,
-    editors = editors.filter { splitters.windowsWith(it.path).isNotEmpty() },
-    awaited = awaited.filter { splitters.windowsWith(it).isNotEmpty() }.toSet(),
+    editors =
+      if (splitters.inSplitter()) open
+      else open.sortedBy { splitters.currentWindow.paths.indexOf(it.path) },
+    awaited = splitters.windows.values.flatMap { it.paths }.toSet() - editors.map { it.path },
     selectedEditor = splitters.currentWindow.selected,
   )
+}
 
 /**
  * The session's state. Many places change the open files or the selected one; [settled] runs at

@@ -188,6 +188,8 @@ class MainMenuClientItemsTest {
     val tabs = merged[2].entries.single() as SubMenu
     assertEquals("Editor Tabs", tabs.label)
     assertTrue(merged[2].enabled && tabs.enabled)
-    assertEquals(SplitActions.entries.map { it.label }, tabs.entries.map { (it as MenuItem).label })
+    // Those for the opposite group are in the tab's menu only.
+    val inMenu = SplitActions.entries - SplitActions.MOVE_OPPOSITE - SplitActions.OPEN_OPPOSITE
+    assertEquals(inMenu.map { it.label }, tabs.entries.map { (it as MenuItem).label })
   }
 }

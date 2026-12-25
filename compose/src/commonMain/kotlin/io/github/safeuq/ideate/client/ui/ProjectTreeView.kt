@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -143,6 +144,8 @@ fun ProjectTreeView(
   onDoubleClick: ((TreeNode) -> Unit)? = null,
   /** Enter on a row with no children; null: [onOpen]. */
   onEnter: ((TreeNode) -> Unit)? = null,
+  /** ⇧Enter and Alt+double click on a row that is no folder; null: they open it as usual. */
+  onOpenInRightSplit: ((TreeNode) -> Unit)? = null,
   /** A click on a row's [TextFragment.link]. */
   onLink: (TreeNode) -> Unit = {},
   /** A click or tap on a row, after it is selected; the arrow keys only select. */
@@ -201,10 +204,14 @@ fun ProjectTreeView(
 
   // Arrow keys like IntelliJ: up/down move, right expands or enters, left collapses or goes to the
   // parent, Enter opens.
-  fun onKey(key: Key): Boolean {
+  fun onKey(event: KeyEvent): Boolean {
     val index = rows.indexOfFirst { it.first.id == tree.selected }
     val current = rows.getOrNull(index)?.first
-    when (key) {
+    if (onOpenInRightSplit != null && current?.isDirectory == false && opensInRightSplit(event)) {
+      onOpenInRightSplit(current)
+      return true
+    }
+    when (event.key) {
       Key.DirectionDown ->
         rows.getOrNull(if (index < 0) 0 else index + 1)?.let { onSelect(it.first) }
       Key.DirectionUp -> rows.getOrNull(index - 1)?.let { onSelect(it.first) }
@@ -256,7 +263,7 @@ fun ProjectTreeView(
         .focusRequester(focusRequester)
         .onFocusChanged { focused = it.hasFocus }
         .focusable()
-        .onPreviewKeyEvent { event -> event.type == KeyEventType.KeyDown && onKey(event.key) },
+        .onPreviewKeyEvent { event -> event.type == KeyEventType.KeyDown && onKey(event) },
   ) {
     items(rows, key = { it.first.id }) { (node, depth) ->
       if (onRowShown != null) LaunchedEffect(node.path) { onRowShown(node) }
@@ -311,7 +318,13 @@ fun ProjectTreeView(
           evenIcons = evenIcons,
           onPlaced = onRowPlaced?.takeIf { node.id == placedRow },
           onTrailingLink = { place -> onTrailingLink(node, place) },
-          modifier = rowModifier(node),
+          modifier =
+            rowModifier(node)
+              .then(
+                onOpenInRightSplit
+                  ?.takeIf { !node.isDirectory }
+                  ?.let { open -> Modifier.opensInRightSplit { open(node) } } ?: Modifier,
+              ),
         )
       }
     }

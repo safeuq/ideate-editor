@@ -2114,6 +2114,12 @@ private fun ToolWindowContent(
               onNavigated()
             }
         },
+        onOpenInRightSplit = { node ->
+          node.path?.let { path ->
+            session.openNode(node.id, path, inRightSplit = true)
+            onNavigated()
+          }
+        },
         modifier =
           Modifier.fillMaxSize().onFocusChanged {
             if (it.hasFocus) session.paneFocused(FocusedPane.PROJECT)
@@ -2803,6 +2809,9 @@ private fun EditorTabs(
         split(SplitActions.MOVE_RIGHT),
         split(SplitActions.SPLIT_DOWN, "expui/general/splitHorizontally.svg"),
         split(SplitActions.MOVE_DOWN),
+        split(SplitActions.MOVE_OPPOSITE),
+        split(SplitActions.OPEN_OPPOSITE),
+        split(SplitActions.CHANGE_ORIENTATION),
         split(SplitActions.UNSPLIT),
         split(SplitActions.UNSPLIT_ALL),
       )

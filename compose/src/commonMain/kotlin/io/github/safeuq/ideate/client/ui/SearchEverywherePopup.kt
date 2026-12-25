@@ -158,8 +158,8 @@ internal fun SearchEverywherePopup(
     if (visible.isNotEmpty() && popup.selected !in visible.first().index..visible.last().index)
       listState.scrollToItem(popup.selected)
   }
-  fun choose(row: SearchRow) {
-    search.choose(row, popup)
+  fun choose(row: SearchRow, modifiers: Int = 0) {
+    search.choose(row, popup, modifiers)
     onChosen()
   }
   LayerPopup(
@@ -286,7 +286,9 @@ internal fun SearchEverywherePopup(
                 Key.Escape -> LookupKey.CANCEL
                 else -> return@onPreviewKeyEvent false
               }
-            if (key == LookupKey.ACCEPT) popup.rows.getOrNull(popup.selected)?.let(::choose)
+            // registerSelectItemAction: Enter with each modifier, which the backend looks at.
+            if (key == LookupKey.ACCEPT)
+              popup.rows.getOrNull(popup.selected)?.let { choose(it, modifiersOf(event)) }
             else search.key(key, popup)
             true
           }
@@ -299,7 +301,7 @@ internal fun SearchEverywherePopup(
         iconGap = 6.dp,
         // The soft keyboard's action key, as Enter: opens the selected row (the first one
         // unless the arrows moved it).
-        onSubmit = { popup.rows.getOrNull(popup.selected)?.let(::choose) },
+        onSubmit = { popup.rows.getOrNull(popup.selected)?.let { choose(it) } },
         trailing =
           if (popup.tab != SearchTab.TEXT) null
           else {

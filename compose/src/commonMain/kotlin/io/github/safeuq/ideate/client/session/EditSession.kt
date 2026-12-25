@@ -360,6 +360,10 @@ class EditSession(
     it.identity.fileEditorId?.compositeId == compositeId
   }
 
+  /** The composite of the editor the user works in, once it is known. */
+  val compositeId: RdFileEditorCompositeId?
+    get() = caretModel.identity.fileEditorId?.compositeId
+
   /** The same by the editor's composite; false while its text control isn't there yet. */
   fun select(compositeId: RdFileEditorCompositeId): Boolean {
     caretModel = caretModelIn(compositeId) ?: return false

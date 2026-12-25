@@ -390,7 +390,14 @@ interface SearchBackend {
     onEnd: () -> Unit,
   ): Job
 
-  fun choose(item: JsonObject, query: String, isAllTab: Boolean, onDone: (Boolean) -> Unit): Job
+  /** [modifiers] as AWT's `InputEvent.getModifiersEx`: with Shift (64) in the right split. */
+  fun choose(
+    item: JsonObject,
+    modifiers: Int,
+    query: String,
+    isAllTab: Boolean,
+    onDone: (Boolean) -> Unit,
+  ): Job
 
   fun availableProviderIds(onResult: (JsonElement?) -> Unit): Job
 
@@ -1047,7 +1054,7 @@ class SearchEverywhere(
    * Enter or a tap: the backend opens the item and says whether the popup closes. A found action
    * closes the popup first and then runs, as `SeActionsAdaptedProvider.itemSelected`.
    */
-  fun choose(row: SearchRow, current: SearchPopup) {
+  fun choose(row: SearchRow, current: SearchPopup, modifiers: Int = 0) {
     if (row is ActionItemRow && row.action.actionId.startsWith(SETTINGS_ID_PREFIX)) {
       // GotoActionAction.openOptionOrPerformAction: the typed text filters the page tree.
       close()
@@ -1061,7 +1068,9 @@ class SearchEverywhere(
       return
     }
     val item = items[row.uuid] ?: return
-    kernel.choose(item, current.query, current.tab.isAllTab) { closes -> if (closes) close() }
+    kernel.choose(item, modifiers, current.query, current.tab.isAllTab) { closes ->
+      if (closes) close()
+    }
   }
 
   /**

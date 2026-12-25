@@ -202,11 +202,12 @@ private constructor(
    */
   override fun choose(
     item: JsonObject,
+    modifiers: Int,
     query: String,
     isAllTab: Boolean,
     onDone: (Boolean) -> Unit,
   ): Job = inKernel { search ->
-    onDone(search.itemSelected(projectId(), sessionJson(), item, 0, query, isAllTab))
+    onDone(search.itemSelected(projectId(), sessionJson(), item, modifiers, query, isAllTab))
   }
 
   /**
