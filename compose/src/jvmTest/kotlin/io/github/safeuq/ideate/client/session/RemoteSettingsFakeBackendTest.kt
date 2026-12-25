@@ -96,6 +96,24 @@ class RemoteSettingsFakeBackendTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/674
+   *
+   * The search text goes to the backend, which shows the option on the page; not after closing.
+   */
+  @Test
+  fun theSearchTextGoesToTheBackend() {
+    openWindow()
+    session.showFoundOption("wrap comments")
+    session.showFoundOption("")
+    fakeBackend.settle()
+    assertEquals(listOf("found option wrap comments", "found option "), takeSeen())
+    session.closeSettings(ok = false)
+    session.showFoundOption("wrap")
+    fakeBackend.settle()
+    assertEquals(listOf("session cancel"), takeSeen())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/323
    *
    * Ok applies every modified page then the session.

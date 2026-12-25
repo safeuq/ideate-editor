@@ -620,6 +620,14 @@ How it works:
 
 Not built: the switches for boolean options (`processTopHits`), and showing the found option on its page (the spotlight, choosing the right tab of a page such as Java's code style, the filter of the Advanced Settings page).
 
+Addendum (2026-12-25, 06:20 IST, issue 674): the found option is shown on its page now, see
+[settings-and-project-structure.md](settings-and-project-structure.md). The switches are not built (D94). The backend's
+provider `TopHitSEContributor-Host` was asked with the texts "/ e", "/ o", "/ a" and "/ wrap" and sent 2009 different
+on/off options: mostly single inspections, live templates and Emmet abbreviations, 171 internal names such as
+`actionSystem.fixLostTyping`, and a small rest of real settings ("Appearance: Caret blinking"). `location` is null in
+all of them and the other fields are the same, so nothing tells an option that works in Ideate from one that doesn't.
+What JetBrains Client lists there wasn't checked.
+
 ## Addendum (2026-12-24, 14:24 IST): Find Action, and the other keys the backend leaves to the client (`#670`, `#671`)
 
 IntelliJ's own Search Everywhere actions are now all in one place, `searchTabOf` (session/SearchEverywhere.kt):

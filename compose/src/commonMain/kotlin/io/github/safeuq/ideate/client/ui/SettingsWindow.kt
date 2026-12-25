@@ -241,6 +241,13 @@ fun SettingsWindow(
     onDispose { if (shown != null) session.leaveSettingsPage(shown.id) }
   }
 
+  FoundOption(
+    foundText(query, selected?.displayName),
+    selected?.id,
+    page?.id == selected?.id && page?.content != null,
+    session::showFoundOption,
+  )
+
   /** False, with [saveFailure] shown, when a keymap's file could not be written. */
   fun applyKeymaps(): Boolean =
     try {
@@ -425,6 +432,44 @@ fun SettingsWindow(
     }
     if (topmostDialog(state) == PopupOwner.SETTINGS)
       BackendOverlays(state, session, Modifier.overWindow())
+  }
+}
+
+/**
+ * The text to look for on the page [pageName]: none when [query] is the start of its name
+ * (`AdvancedSettingsConfigurable.enableSearch`, here for every page: docs/deviations.md D99).
+ * Otherwise a page found by its name keeps the filter of the search before it.
+ */
+internal fun foundText(query: String, pageName: String?): String {
+  val text = query.trim()
+  return if (pageName?.startsWith(text, ignoreCase = true) == true) "" else text
+}
+
+/**
+ * Has the backend show the option found with [text] on its page [pageId], as SettingsEditor's
+ * `SpotlightPainter`: after the last letter, and at once when a page is chosen. Later is too late:
+ * the backend filters a page 0.2 s after it opened with the text it has then, and never again for a
+ * page that is found by its name. Once more when the page [isThere], because the backend listens
+ * from the first page's content on. Without a search too: the backend keeps the text of the last
+ * Settings window. The text stays while the user works on the page, unlike IntelliJ's
+ * `installSpotlightRemover`: without it Inspections and Advanced Settings show their whole list
+ * again, with another row under the pointer (docs/deviations.md D99).
+ */
+@Composable
+internal fun FoundOption(
+  text: String,
+  pageId: String?,
+  isThere: Boolean,
+  show: (String) -> Unit,
+) {
+  var shownOn by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
+  LaunchedEffect(text, pageId, isThere) {
+    val opened = shownOn != pageId to isThere
+    shownOn = pageId to isThere
+    if (pageId == null) return@LaunchedEffect
+    if (text.isNotEmpty() && !opened)
+      delay(SettingsLook.FILTER_DELAY_MS + SettingsLook.SPOTLIGHT_DELAY_MS)
+    show(text)
   }
 }
 
@@ -956,6 +1001,8 @@ internal object SettingsLook {
   const val RECHECK_DELAY_MS = 1000L
   /** `SettingsFilter.update`'s wait after a typed letter. */
   const val FILTER_DELAY_MS = 100L
+  /** `SpotlightPainter`'s `updateRequests.debounce(200)`. */
+  const val SPOTLIGHT_DELAY_MS = 200L
   /** LoadingLayerAnimator's `cycleDuration` 500, LoadingDecorator.kt:285. */
   const val LOADING_FADE_MS = 500
 }

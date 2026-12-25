@@ -724,3 +724,24 @@ A phone at 420 dp gave the tree 244 dp and the page 176. Now a window narrower t
 The page stays selected in the session while the tree shows, so its delayed check still runs: a box ticked just before going back turns Apply on. Apply, OK and Cancel work from both.
 
 Checked at 420 × 800 on the desktop and on an emulator (393 × 807 dp, Search with the keyboard open, font size 150 %). A phone held sideways is wider than 600 dp and shows both parts.
+
+## Addendum (2026-12-25, 06:20 IST): the found option on its page (issue 674)
+
+The Settings window sends its search text to the backend (`RemoteSettingsSession.updateSpotlights`, as
+`FrontendSpotlightPainter`), and the backend marks the option on the page it paints.
+
+| Search | Page | What shows |
+|---|---|---|
+| "wrap comments" | Code Style > Java | the JavaDoc tab, the words marked, the rest dimmed |
+| "caret blinking" | Editor > General > Appearance | two options with a ring |
+| "cyclic scrolling" | Advanced Settings | only that setting |
+| "feature envy" | Inspections | the tree filtered, the words marked |
+
+- The backend applies the text 0.2 s after a page opened, so it is sent when the page is chosen, and once more when
+  its content is there (the backend listens from the first page on).
+- The backend keeps the text after the window closed. A new window sends its own, also an empty one.
+- `SpotlightPainter` skips `enableSearch` for a page found by its name, so such a page kept the filter of the search
+  before: "advanced settings" after "caret blinking" said "Nothing found". Ideate sends an empty text when the page's
+  name starts with the search (D99).
+- JetBrains Client sends null when the focus goes to the page. Tried: Inspections and Advanced Settings then show their
+  whole list, with another row under the pointer. Intentions does the same by its code. Ideate keeps the text (D99).

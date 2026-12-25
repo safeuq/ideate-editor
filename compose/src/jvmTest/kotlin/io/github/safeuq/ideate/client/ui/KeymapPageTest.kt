@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
@@ -643,7 +644,15 @@ class KeymapPageTest {
       onNodeWithText("Mouse shortcut").performMouseInput {
         doubleClick(button = MouseButton.Tertiary)
       }
-      waitUntil(timeoutMillis = 3_000) { shown("No Keys") && !shown("Reformat Code") }
+      try {
+        waitUntil(timeoutMillis = 3_000) { shown("No Keys") && !shown("Reformat Code") }
+      } catch (timeout: ComposeTimeoutException) {
+        // Seen twice under load, cause unknown (issue 770): did the click or the tree not arrive?
+        val state =
+          listOf("Mouse shortcut", "No Keys", "Reformat Code", "Main Menu", "Nothing to show")
+            .joinToString { "$it: ${if (shown(it)) "shown" else "not shown"}" }
+        throw AssertionError("The tree isn't filtered by the click. $state", timeout)
+      }
     }
   }
 }

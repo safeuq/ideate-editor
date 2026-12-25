@@ -564,6 +564,7 @@ internal fun RemoteSettingsSession.answerSettings(
   val backend = SettingsBackend(this)
   val seen = backend.seen
   show.advise(lifetime) { seen += "session show" }
+  updateSpotlights.advise(lifetime) { seen += "found option $it" }
   apply.advise(lifetime) { seen += "session apply" }
   cancel.advise(lifetime) { seen += "session cancel" }
   configurablesModels.view(lifetime) { pageLifetime, id, model ->

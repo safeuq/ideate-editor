@@ -587,6 +587,14 @@ class RemoteSettings(
     return host.surface
   }
 
+  /**
+   * `FrontendSpotlightPainter.update`: the search field's [text] for the backend, which shows it on
+   * the open page (`BackendSpotlightsManager`): the option's tab chosen, the option scrolled to and
+   * the rest dimmed, or the page filtered when it can do that itself (Advanced Settings). An empty
+   * text takes that away.
+   */
+  fun showFoundOption(text: String) = requireSession().updateSpotlights.fire(text)
+
   /** ThinClientRemoteConfigurable.isModified. */
   fun isModified(id: String): Boolean {
     val model = requireModel(id)

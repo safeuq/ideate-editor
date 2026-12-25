@@ -4695,6 +4695,13 @@ class ClientSession(
     shown(page)
   }
 
+  /**
+   * The Settings window's search [text], to be shown on the page: RemoteSettings.showFoundOption.
+   */
+  fun showFoundOption(text: String) = onRd {
+    if (settingsWindow != null) windowSettings?.showFoundOption(text)
+  }
+
   /** Settings page [id] was left for another (or for a node without a body). */
   fun leaveSettingsPage(id: String) = onRd {
     if (id !in settingsPages) return@onRd
