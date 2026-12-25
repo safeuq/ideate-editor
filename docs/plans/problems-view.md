@@ -806,3 +806,21 @@ Each is its own commit, with a test that fails without it.
 In the File tab the file is the shown one already, so Jump to Source only moves the focus to the
 editor. Ideate gave null for this row, which a menu takes as "still loading", so it showed the
 spinner for ever (`problemsMenu`, `ProblemsMenuTest`).
+
+## Addendum (2026-12-25, 06:27 IST): View Options are in the project's file (issue 831)
+
+Correction to the addendum of 2026-12-01 06:53 IST: JetBrains Client doesn't read `ProblemsViewState` from the file the
+tabs are in. Two IntelliJ storages have similar names:
+
+| Storage | File in the config folder | Holds, for example |
+|---|---|---|
+| `StoragePathMacros.PRODUCT_WORKSPACE_FILE` | `workspace/<ProjectId>.xml` | `FileEditorManager`, `ToolWindowManager` |
+| `StoragePathMacros.WORKSPACE_FILE` | `projects/<hash>/.idea/workspace.xml` | `ProblemsViewState`, `StructureViewState`, `PropertiesComponent` |
+
+Measured in JetBrains Client 263.7307.200, with one option put into each file: Group by Inspection from the project's
+file was checked, Name from `workspace/<ProjectId>.xml` was not.
+
+Ideate now keeps both states in the project's file. Values it wrote to the other file before move over once, when they
+are first read or saved (`JetBrainsWorkspace.takeOver`): only if the project's file has nothing for that component, else
+JetBrains Client's values stay. The old component is removed after that. When either file can't be read, nothing moves.
+Test: `JetBrainsWorkspaceTest.problemsAndStructureMoveToTheProjectsFile`.

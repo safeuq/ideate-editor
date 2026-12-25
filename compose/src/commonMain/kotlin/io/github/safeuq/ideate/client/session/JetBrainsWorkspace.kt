@@ -406,11 +406,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * value="200" /></hideBySeverity>`.
    */
   fun readProblemsOptions(projectId: String): ProblemsOptions? {
-    val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return null)
-    if (!workspaceFile.isFile) return null
-    val component = parse(workspaceFile).documentElement.component(PROBLEMS_STATE) ?: return null
+    takeOver(projectId, PROBLEMS_STATE)
+    val file = projectFile(projectId)
+    if (!file.isFile) return null
+    val component = parse(file).documentElement.component(PROBLEMS_STATE) ?: return null
     val values =
       component.children("option").associate { it.getAttribute("name") to it.getAttribute("value") }
     fun flag(name: String, default: Boolean) = values[name]?.toBooleanStrictOrNull() ?: default
@@ -441,9 +440,11 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    */
   @Synchronized
   fun saveProblemsOptions(projectId: String, options: ProblemsOptions) {
-    val root = rootFor(projectId)
-    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
-    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    takeOver(projectId, PROBLEMS_STATE)
+    // Writes the file with its ProjectId when there is none yet.
+    workspaceId(rootFor(projectId), projectId, create = true) ?: return
+    val file = projectFile(projectId)
+    val document = parse(file)
     val component =
       document.documentElement.component(PROBLEMS_STATE)
         ?: document.documentElement.append(document.createElement("component")).apply {
@@ -471,7 +472,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         .append(document.createElement("option"))
         .setAttribute("value", "$severity")
     }
-    write(workspaceFile, document)
+    write(file, document)
   }
 
   /**
@@ -479,11 +480,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * (`<option name="selectedTab" value="Physical" />`); null when none was saved.
    */
   fun readStructureTab(projectId: String): String? {
-    val root = rootFor(projectId)
-    val workspaceFile =
-      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return null)
-    if (!workspaceFile.isFile) return null
-    val component = parse(workspaceFile).documentElement.component(STRUCTURE_STATE) ?: return null
+    takeOver(projectId, STRUCTURE_STATE)
+    val file = projectFile(projectId)
+    if (!file.isFile) return null
+    val component = parse(file).documentElement.component(STRUCTURE_STATE) ?: return null
     return component
       .children("option")
       .firstOrNull { it.getAttribute("name") == SELECTED_TAB }
@@ -494,9 +494,11 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   /** Writes [tab] into the project's `StructureViewState`, the component's other options kept. */
   @Synchronized
   fun saveStructureTab(projectId: String, tab: String) {
-    val root = rootFor(projectId)
-    val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
-    val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
+    takeOver(projectId, STRUCTURE_STATE)
+    // Writes the file with its ProjectId when there is none yet.
+    workspaceId(rootFor(projectId), projectId, create = true) ?: return
+    val file = projectFile(projectId)
+    val document = parse(file)
     val component =
       document.documentElement.component(STRUCTURE_STATE)
         ?: document.documentElement.append(document.createElement("component")).apply {
@@ -510,7 +512,33 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       setAttribute("name", SELECTED_TAB)
       setAttribute("value", tab)
     }
-    write(workspaceFile, document)
+    write(file, document)
+  }
+
+  /**
+   * Ideate once kept [name] in the wrong file, `workspace/<id>.xml`; IntelliJ's place for it is the
+   * project's `.idea/workspace.xml` (`StoragePathMacros.WORKSPACE_FILE`). Moves it there once,
+   * unless JetBrains Client has written its own by now. The old one goes last, so a stop in between
+   * loses nothing.
+   */
+  @Synchronized
+  private fun takeOver(projectId: String, name: String) {
+    val root = rootFor(projectId)
+    val oldFile = workspaceFile(root, workspaceId(root, projectId, create = false) ?: return)
+    if (!oldFile.isFile) return
+    val oldDocument = parse(oldFile)
+    val old = oldDocument.documentElement.component(name) ?: return
+    val file = projectFile(projectId)
+    val document = parse(file)
+    if (file in unreadable) return
+    val current = document.documentElement.component(name)
+    if (current?.hasChildNodes() != true) {
+      current?.let(document.documentElement::removeChild)
+      document.documentElement.append(document.importNode(old, true))
+      write(file, document)
+    }
+    oldDocument.documentElement.removeChild(old)
+    write(oldFile, oldDocument)
   }
 
   /**

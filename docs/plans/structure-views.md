@@ -336,3 +336,10 @@ the second and third box are half a dp further right, because the texts' widths 
 Seen live on macOS: typing with the highlight, no match with all three boxes turning on, Escape back to the start,
 ⌘F12 and ⌘L on the boxes, the gear's menu, Enter and a click with the keys back in the editor, resizing, and the size
 at the next opening.
+
+## Addendum (2026-12-25, 06:27 IST): the tab is in the project's file (issue 831)
+
+Correction to the addendum of 2026-12-16, 15:04 IST: `StructureViewState` belongs in
+`projects/<hash>/.idea/workspace.xml`, not in `workspace/<ProjectId>.xml`. Ideate keeps it there now and moves an old value
+over once; see the last addendum of [`problems-view.md`](problems-view.md). The Structure tab itself was not seen in
+JetBrains Client, only the same storage in its sources and the measurement with `ProblemsViewState`.

@@ -1557,7 +1557,7 @@ class JetBrainsWorkspaceTest {
     val root = rootWithSample()
     val workspace = JetBrainsWorkspace(emptyList(), root)
     assertEquals(null, workspace.readProblemsOptions(projectId))
-    val file = File(root, "workspace").listFiles()!!.single()
+    val file = File(root, "$projectFolder/.idea/workspace.xml")
     // JetBrains Client's own options in the component stay.
     file.writeText(
       file
@@ -1583,7 +1583,7 @@ class JetBrainsWorkspaceTest {
       listOf("100", "200"),
       state.all("hideBySeverity").single().all("option").map { it.getAttribute("value") },
     )
-    assertTrue(xml(file).all("component").any { it.getAttribute("name") == "FileEditorManager" })
+    assertTrue(xml(file).all("component").any { it.getAttribute("name") == "ProjectId" })
     // The old `<option name="hideBySeverity">` nesting reads too.
     file.writeText(
       file
@@ -1745,7 +1745,7 @@ class JetBrainsWorkspaceTest {
 
     assertEquals("Physical", workspace.readStructureTab(projectId))
     val options =
-      xml(File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml"))
+      xml(File(root, "$projectFolder/.idea/workspace.xml"))
         .all("component")
         .single { it.getAttribute("name") == "StructureViewState" }
         .all("option")
@@ -1756,6 +1756,59 @@ class JetBrainsWorkspaceTest {
       },
     )
     assertEquals(tabs, workspace.readTabs(projectId))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/831
+   *
+   * Problems' options and the Structure tab are in the file JetBrains Client reads them from, the
+   * project's `.idea/workspace.xml`. What Ideate kept in `workspace/<id>.xml` moves there once,
+   * unless JetBrains Client has its own; a file that can't be read stops the move.
+   */
+  @Test
+  fun problemsAndStructureMoveToTheProjectsFile() {
+    val problems =
+      """<component name="ProblemsViewState"><option name="sortByName" value="true" />""" +
+        "<hideBySeverity><option value=\"100\" /></hideBySeverity></component>"
+    fun structure(tab: String) =
+      """<component name="StructureViewState"><option name="selectedTab" value="$tab" /></component>"""
+    fun File.add(components: String) =
+      writeText(readText().replace("</project>", "$components</project>"))
+    fun names(file: File) = xml(file).all("component").map { it.getAttribute("name") }
+    val root = rootWithSample()
+    val old = File(root, workspaceName)
+    val project = File(root, "$projectFolder/.idea/workspace.xml")
+    val oldNames = names(old)
+    old.add(problems + structure("Physical"))
+    project.add("""<component name="Unknown"><a b="c" /></component>""" + structure("Logical"))
+    val whole = project.readText()
+    val before = old.readText()
+
+    project.writeText("<project")
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(null, workspace.readProblemsOptions(projectId))
+    workspace.saveStructureTab(projectId, "Physical")
+    assertEquals("<project", project.readText())
+    assertEquals(before, old.readText())
+
+    project.writeText(whole)
+    val options = ProblemsOptions(setOf(100), byName = true)
+    assertEquals(options, workspace.readProblemsOptions(projectId))
+    assertEquals("Logical", workspace.readStructureTab(projectId), "JetBrains Client's own")
+    assertEquals(oldNames, names(old))
+    assertEquals(
+      listOf("ProjectId", "Unknown", "StructureViewState", "ProblemsViewState"),
+      names(project),
+    )
+    assertEquals("c", xml(project).all("a").single().getAttribute("b"))
+    val after = old.readText()
+    workspace.saveProblemsOptions(projectId, options.copy(byName = false))
+    workspace.saveStructureTab(projectId, "Physical")
+    assertEquals(after, old.readText())
+    assertEquals(
+      options.copy(byName = false),
+      JetBrainsWorkspace(emptyList(), root).readProblemsOptions(projectId),
+    )
   }
 
   /**
@@ -1770,7 +1823,7 @@ class JetBrainsWorkspaceTest {
     val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
     val workspace = JetBrainsWorkspace(emptyList(), root)
     // One save first, so the file is in the writer's own layout.
-    workspace.saveStructureTab(projectId, "Physical")
+    workspace.save(projectId, checkNotNull(workspace.read(projectId)))
     val evaluate =
       """
       |    <expressions id="evaluateExpression">
@@ -1832,7 +1885,7 @@ class JetBrainsWorkspaceTest {
     val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
     val workspace = JetBrainsWorkspace(emptyList(), root)
     // One save first, so the file is in the writer's own layout.
-    workspace.saveStructureTab(projectId, "Physical")
+    workspace.save(projectId, checkNotNull(workspace.read(projectId)))
     fun component(vararg directories: String) =
       """
       |  <component name="FindInProjectRecents">
@@ -1917,7 +1970,7 @@ class JetBrainsWorkspaceTest {
     val workspace = JetBrainsWorkspace(emptyList(), root)
     assertEquals(emptyMap(), workspace.readWatches(projectId))
     // One save first, so the file is in the writer's own layout.
-    workspace.saveStructureTab(projectId, "Physical")
+    workspace.save(projectId, checkNotNull(workspace.read(projectId)))
     fun debugger(application: String) =
       """
       |  <component name="XDebuggerManager">
@@ -2285,6 +2338,8 @@ class JetBrainsWorkspaceTest {
     assertEquals(null, workspace.read(projectId))
     workspace.save(projectId, tabs)
     workspace.saveProjectProperty(projectId, "key", "value")
+    workspace.saveProblemsOptions(projectId, ProblemsOptions(byName = true))
+    workspace.saveStructureTab(projectId, "Physical")
     assertEquals("<project", project.readText())
     assertEquals(before, checkNotNull(File(root, "workspace").listFiles()).toSet())
   }
@@ -2378,12 +2433,16 @@ class JetBrainsWorkspaceTest {
     val file = File(root, workspaceName)
     val inFile = extraWindow.joinToString("\n  ", "  ", "\n")
     file.writeText(file.readText().replace("</project>", "$inFile</project>"))
+    val project = File(root, "$projectFolder/.idea/workspace.xml")
+    val unknown = "<component name=\"Unknown\">\n    <a b=\"c\" />\n  </component>"
+    project.writeText(project.readText().replace("</project>", "$unknown</project>"))
     val workspace = JetBrainsWorkspace(emptyList(), root)
     val tabs = checkNotNull(workspace.read(projectId))
     assertFalse(tabs.parts().any { window -> window.tabs.any { it.path == "/p/Fields.java" } })
     fun assertKept(what: String) {
       val saved = file.readText()
       for (component in extraWindow) assertTrue(component in saved, "$what: $saved")
+      assertTrue(unknown in project.readText(), "$what: ${project.readText()}")
     }
     workspace.save(projectId, tabs)
     assertKept("the tabs")
