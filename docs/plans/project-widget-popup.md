@@ -877,3 +877,17 @@ after Escape. The balloon keeps its place when the page under it moves. Not look
 
 Still open: a press outside closes only the newest of two popups (issue 845), and Escape does nothing while the
 focus is in a page the backend paints (issue 846).
+
+## Addendum 2026-12-25 08:00 IST: a press with several popups open (issue 845)
+
+`StackingPopupDispatcherImpl.dispatchMouseEvent` starts at the newest popup and cancels one after the other, until the press
+is inside one or one stays open on a press outside (`isCancelOnClickOutside`). Ideate cancelled only the newest. Example, New
+> File with the hint that the name exists:
+
+| Press | IntelliJ, and Ideate now | Ideate before |
+|---|---|---|
+| outside both | both close | the hint closes |
+| in the name popup | the hint closes | nothing closes |
+
+`closedByPress` picks the oldest popup to cancel; `BackendPopups.cancel` takes the later ones along. Left as it was: a press
+beside a dialog cancels only the newest popup over it, as the dialog reports that press and Android's Back in the same way.

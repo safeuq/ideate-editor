@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,22 +130,31 @@ fun BackendPopups(
   modifier: Modifier = Modifier,
 ) {
   val top = popups.lastOrNull()
-  // Back and a tap outside go to the newest popup, as Escape does in IntelliJ.
+  // Back goes to the newest popup, as Escape does in IntelliJ.
   LocalBackHandler.current(top != null) { top?.let(session::popupCancel) }
   val button = with(LocalDensity.current) { top?.button?.toPixels(this) }
   // Also with no popup: Compose tells what is under the pointer that it left (Exit) when a layer
   // comes in between, and the backend closes a tooltip on that (issue 672).
   PopupLayer(
     top?.cancelOnClickOutside ?: true,
-    { top?.let(session::popupCancel) },
+    { closedByPress(popups)?.let(session::popupCancel) },
     button,
     modifier,
   ) {
     popupColumns(popups).forEach { column ->
-      key(column.first().id) { PopupColumn(column, session) }
+      key(column.first().id) { PopupColumn(column, popups, session) }
     }
   }
 }
+
+/**
+ * What a press outside [popups] cancels: with it go those opened after it ([BackendPopup]s are
+ * oldest first), e.g. New ▸ File's name popup and its error hint. As
+ * `StackingPopupDispatcherImpl.dispatchMouseEvent`, which goes down its stack until a popup that
+ * stays open on such a press (issue 845).
+ */
+internal fun closedByPress(popups: List<BackendPopup>): BackendPopup? =
+  popups.takeLastWhile { it.cancelOnClickOutside }.firstOrNull()
 
 /**
  * The popups that stand together: one the backend placed itself ([BackendPopup.anchor]) goes there,
@@ -157,7 +167,11 @@ private fun popupColumns(popups: List<BackendPopup>): List<List<BackendPopup>> =
   }
 
 @Composable
-private fun PopupColumn(popups: List<BackendPopup>, session: ClientSession) {
+private fun PopupColumn(
+  popups: List<BackendPopup>,
+  all: List<BackendPopup>,
+  session: ClientSession,
+) {
   // A later popup (the name popup's error hint) shows under the earlier one, where IntelliJ puts
   // it.
   // A popup the backend placed next to something it paints (New ▾ under its button on the welcome
@@ -181,7 +195,7 @@ private fun PopupColumn(popups: List<BackendPopup>, session: ClientSession) {
     else Modifier.anchoredAt(anchor.x.dp, anchor.y.dp).then(width),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, session) } }
+    popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, all, session) } }
   }
 }
 
@@ -197,12 +211,24 @@ fun CaretBackendPopups(popups: List<BackendPopup>, session: ClientSession) {
     Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, session) } }
+    popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, popups, session) } }
   }
 }
 
 @Composable
-private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
+private fun BackendPopupView(
+  popup: BackendPopup,
+  all: List<BackendPopup>,
+  session: ClientSession,
+) {
+  // A press in this popup is outside those opened after it.
+  val onPress by
+    rememberUpdatedState(
+      {
+        val newer = all.takeLastWhile { it.id != popup.id }
+        closedByPress(newer)?.let(session::popupCancel)
+      },
+    )
   val text = LocalClientFonts.current.label()
   // A popup without a text field (a list popup: More Actions, the project widget's) takes the
   // keyboard itself, as IntelliJ focuses its list (`isFocused`); otherwise Escape and the arrow
@@ -219,6 +245,14 @@ private fun BackendPopupView(popup: BackendPopup, session: ClientSession) {
     Modifier.fillMaxWidth()
       .popupContainer(Look.radius)
       .focusRequester(popupFocus)
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type == PointerEventType.Press) onPress()
+          }
+        }
+      }
       // Taps inside the popup stay there.
       .clickable(remember { MutableInteractionSource() }, indication = null) {}
       .onPreviewKeyEvent { event ->

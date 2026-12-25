@@ -230,6 +230,8 @@ internal fun dialogPopup(
   val popup = state.backendPopups.lastOrNull { !it.atCaret } ?: return null
   val settings = popup.model.settings
   if (!settings.cancelKeyEnabled) return null
+  // shortcut: a press beside the dialog closes only the newest popup, as Compose reports it like
+  // Android's Back; use closedByPress when the two can be told apart (issue 845).
   return DialogPopup(popup.cancelOnClickOutside, settings.isFocused) { session.popupCancel(popup) }
 }
 
