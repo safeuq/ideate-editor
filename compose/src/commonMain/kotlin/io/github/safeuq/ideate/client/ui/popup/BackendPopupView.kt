@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -245,7 +246,6 @@ private fun BackendPopupView(
   Column(
     Modifier.fillMaxWidth()
       .popupContainer(Look.radius)
-      .focusRequester(popupFocus)
       .pointerInput(Unit) {
         awaitPointerEventScope {
           while (true) {
@@ -288,6 +288,9 @@ private fun BackendPopupView(
           else -> false
         }
       }
+      .then(
+        if (popup.items.any { it is PopupTextField }) Modifier else Modifier.takesKeys(popupFocus),
+      )
       // A list popup's rows reach IntelliJ's selection edge (`Popup.Selection.leftRightInset`, 8
       // from the popup's side) and its body has 8 above and below (`Popup.Body.topInsetNoHeader`,
       // `bottomInsetNoAd`); other popups keep their own inset. A panel the backend paints fills the
@@ -370,7 +373,7 @@ internal fun textWithComment(text: String, comment: String?) = buildAnnotatedStr
  * [onChoose] and [onCancel] in place of the backend.
  */
 @Composable
-internal fun ClientListPopupView(
+fun ClientListPopupView(
   list: PopupList,
   onChoose: (PopupRow) -> Unit,
   onCancel: () -> Unit,
@@ -412,7 +415,6 @@ internal fun ClientListPopupView(
       else Modifier.width(width))
       .popupContainer(Look.radius)
       .then(if (plainInset == null) Modifier else Modifier.clip(RoundedCornerShape(Look.radius)))
-      .focusRequester(popupFocus)
       .onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         if (listKey(list, event, onChoose)) return@onPreviewKeyEvent true
@@ -424,6 +426,7 @@ internal fun ClientListPopupView(
           true
         } else onOtherKey(event)
       }
+      .takesKeys(popupFocus)
       .padding(
         start = if (plainInset == null) listInset else 0.dp,
         top = if (title == null) plainInset ?: listInset else 0.dp,
@@ -451,6 +454,12 @@ internal fun ClientListPopupView(
     )
   }
 }
+
+/**
+ * The popup itself has the keyboard. Not its rows or its background: on Android a `clickable` can't
+ * have the focus after a touch (issue 855).
+ */
+private fun Modifier.takesKeys(focus: FocusRequester) = focusRequester(focus).focusable()
 
 /**
  * A list popup's least width: `JBList.getPreferredSize` takes the wider of the rows and its empty
