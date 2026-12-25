@@ -46,6 +46,9 @@ data class RunSelector(val name: String = CURRENT_FILE, val iconPath: String? = 
 private val CURRENT_FILE = IdeateBundle.message("run.selector.current.file")
 /** The run widget's ⋮, More Actions. */
 internal const val MORE_RUN_ACTIONS = "MoreRunToolbarActions"
+
+/** IntelliJ's action behind Project's + button (`IdeActions.ACTION_NEW_ELEMENT`). */
+internal const val NEW_ELEMENT = "NewElement"
 private const val SELECTOR_ACTION = "RedesignedRunConfigurationSelector"
 private const val MAIN_GROUP = "RunToolbarMainActionGroup"
 private const val EXECUTOR_ACTION_STATUS = "EXECUTOR_ACTION_STATUS"

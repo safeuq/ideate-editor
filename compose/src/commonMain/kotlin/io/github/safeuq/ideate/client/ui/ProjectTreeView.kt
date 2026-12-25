@@ -150,6 +150,8 @@ fun ProjectTreeView(
   onLink: (TreeNode) -> Unit = {},
   /** A click or tap on a row, after it is selected; the arrow keys only select. */
   onClick: (TreeNode) -> Unit = {},
+  /** Each click opens or closes a row with children (`JTree.toggleClickCount` 1 instead of 2). */
+  toggleOnClick: Boolean = false,
   rowHeight: Dp = Islands.treeRowHeight,
   /** Above the first row and below the last: Tree.border's top, none for Settings' tree. */
   topInset: Dp = Islands.treeTopInset,
@@ -287,11 +289,12 @@ fun ProjectTreeView(
           onPress = {
             focusRequester.requestFocus()
             onSelect(node)
+            if (toggleOnClick && node.hasChildren) onToggle(node)
             onClick(node)
           },
           onDoubleClick = {
             if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
-            else openOrToggle(node)
+            else if (!toggleOnClick || !node.hasChildren) openOrToggle(node)
           },
           // BasicTreeUI.mousePressed: any press on the tree gives it the focus.
           onLink = {

@@ -122,6 +122,7 @@ import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.ProcessClose
+import io.github.safeuq.ideate.client.session.ProjectBehavior
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
@@ -1033,8 +1034,7 @@ fun ClientScreen(
               session.openSettingsWindow(SettingsOpen("terminal"))
             }
           ToolWindow.NOTIFICATIONS -> notificationsGearMenu(session.notifications)
-          ToolWindow.PROJECT ->
-            projectGearMenu(state.alwaysSelectOpenedFile, session::setAlwaysSelectOpenedFile)
+          ToolWindow.PROJECT -> projectGearMenu(state, session::setProjectBehavior)
           else -> emptyList()
         } +
           state.backendViews[window.id]
@@ -1824,11 +1824,20 @@ internal fun headerActions(
       state.projectViews.current.let { it == null || it.paneId == PROJECT_PANE }
   )
     listOfNotNull(
+      // `NewElementAction.update`: greyed without a selected row.
+      HeaderAction(
+        "expui/general/add.svg",
+        IdeateBundle.message("project.view.new.element"),
+        enabled = state.tree.selected != null,
+        opensPopup = true,
+        dividerAfter = true,
+        onClick = session::newProjectElement,
+      ),
       // `ProjectViewImpl.isSelectOpenedFileEnabled`
       HeaderAction("expui/general/locate.svg", "Select Opened File") {
           session.selectOpenedFile()
         }
-        .takeIf { !state.alwaysSelectOpenedFile },
+        .takeIf { ProjectBehavior.ALWAYS_SELECT_OPENED_FILE !in state.projectBehavior },
       HeaderAction("expui/general/expandAll.svg", "Expand Selected") { session.expandSelected() },
       HeaderAction("expui/general/collapseAll.svg", IdeateBundle.message("tree.collapse.all")) {
         session.collapseProjectTree()
@@ -1838,26 +1847,31 @@ internal fun headerActions(
 
 /**
  * Project's own rows of ⋮, IntelliJ's group `ProjectView.ToolWindow.SecondaryActions`. Behavior's
- * actions run in the client (`ProjectViewImpl.Action`).
+ * actions run in the client, Appearance's and Sort By's in the backend (`ProjectViewImpl.Action`).
  */
 internal fun projectGearMenu(
-  alwaysSelectOpenedFile: Boolean,
-  setAlwaysSelectOpenedFile: (Boolean) -> Unit,
+  state: SessionState,
+  setBehavior: (ProjectBehavior, on: Boolean) -> Unit,
 ): List<MenuEntry> =
   listOf(
     SubMenu(
       IdeateBundle.message("project.view.behavior"),
-      listOf(
-        MenuItem(
-          IdeateBundle.message("project.view.always.select.opened.file"),
-          checked = alwaysSelectOpenedFile,
-        ) {
-          setAlwaysSelectOpenedFile(!alwaysSelectOpenedFile)
-        },
-      ),
+      ProjectBehavior.entries.map { behavior ->
+        val on = behavior in state.projectBehavior
+        MenuItem(behavior.label(), checked = on) { setBehavior(behavior, !on) }
+      },
     ),
-    MenuSeparator,
-  )
+  ) + state.projectViewGroups + MenuSeparator
+
+private fun ProjectBehavior.label() =
+  when (this) {
+    ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK ->
+      IdeateBundle.message("project.view.open.files.with.single.click")
+    ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK ->
+      IdeateBundle.message("project.view.open.directories.with.single.click")
+    ProjectBehavior.ALWAYS_SELECT_OPENED_FILE ->
+      IdeateBundle.message("project.view.always.select.opened.file")
+  }
 
 private const val PROJECT_PANE = "ProjectPane"
 
@@ -1894,6 +1908,16 @@ private fun ToolWindowContent(
         tree = state.projectViews.tree,
         onToggle = { session.paneToggle(it.id) },
         onSelect = { session.paneSelect(it.id) },
+        // On a phone held upright the tree covers the editor.
+        onClick = {
+          if (
+            portrait &&
+              ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectBehavior &&
+              !it.hasChildren
+          )
+            onNavigated()
+        },
+        toggleOnClick = ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectBehavior,
         onOpen = { node ->
           session.paneOpen(node.id)
           if (!node.hasChildren) onNavigated()
@@ -1906,6 +1930,17 @@ private fun ToolWindowContent(
         tree = state.tree,
         onToggle = { session.toggle(it.id) },
         onSelect = { session.select(it.id) },
+        // On a phone held upright the tree covers the editor.
+        onClick = {
+          if (
+            portrait &&
+              ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectBehavior &&
+              !it.isDirectory &&
+              it.path != null
+          )
+            onNavigated()
+        },
+        toggleOnClick = ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectBehavior,
         // Opening a file also slides back to the editor on a phone held upright.
         onOpen = { node ->
           node.path

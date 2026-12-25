@@ -30,6 +30,7 @@ import com.jetbrains.rd.ide.model.ToggleActionModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.MenuEntry
+import io.github.safeuq.ideate.client.ui.MenuHeading
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
@@ -601,14 +602,18 @@ internal class ActionMenus(
         .replace("\u0000", "_")
         .replace("&&", "&")
 
-    /** No separator first, last or twice in a row. */
+    /** No separator first, last or twice in a row, and no heading without items. */
     fun tidy(entries: List<MenuEntry>): List<MenuEntry> {
       val result = mutableListOf<MenuEntry>()
-      for (entry in entries) {
-        if (entry == MenuSeparator && (result.isEmpty() || result.last() == MenuSeparator)) continue
-        result += entry
+      fun dropDivider() {
+        while (result.lastOrNull().let { it == MenuSeparator || it is MenuHeading }) result
+          .removeAt(result.lastIndex)
       }
-      if (result.lastOrNull() == MenuSeparator) result.removeAt(result.lastIndex)
+      for (entry in entries) {
+        if (entry == MenuSeparator || entry is MenuHeading) dropDivider()
+        if (entry != MenuSeparator || result.isNotEmpty()) result += entry
+      }
+      dropDivider()
       return result
     }
 
@@ -736,7 +741,8 @@ internal class MenuTree(
 
   private fun entry(child: ActionRegistrationModel, inUnshownGroup: Boolean): List<MenuEntry> =
     when (child) {
-      is SeparatorModel -> listOf(MenuSeparator)
+      is SeparatorModel ->
+        listOf(child.text?.takeIf { it.isNotBlank() }?.let(::MenuHeading) ?: MenuSeparator)
       // Blocked for clients, or an action Ideate has no part of.
       is ActionStubModel -> emptyList()
       is GroupModel -> {

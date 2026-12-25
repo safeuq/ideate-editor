@@ -32,7 +32,7 @@ class HeaderActionsTest {
     val state = session.state.value
     assertEquals(emptyList(), headerActions(ToolWindow.STRUCTURE, state, session).map { it.name })
     assertEquals(
-      listOf("Select Opened File", "Expand Selected", "Collapse All"),
+      listOf("New File or Directory…", "Select Opened File", "Expand Selected", "Collapse All"),
       headerActions(ToolWindow.PROJECT, state, session).map { it.name },
     )
   }
@@ -55,12 +55,12 @@ class HeaderActionsTest {
     fun row(): MenuItem {
       val menu =
         projectGearMenu(
-          session.state.value.alwaysSelectOpenedFile,
-          session::setAlwaysSelectOpenedFile,
+          session.state.value,
+          session::setProjectBehavior,
         )
       val behavior = menu.first() as SubMenu
       assertEquals("Behavior", behavior.label)
-      return behavior.entries.single() as MenuItem
+      return behavior.entries.last() as MenuItem
     }
     assertEquals("Always Select Opened File", row().label)
     assertEquals(false, row().checked)
@@ -68,7 +68,7 @@ class HeaderActionsTest {
     fakeBackend.settle()
     assertEquals(true, row().checked)
     assertEquals(
-      listOf("Expand Selected", "Collapse All"),
+      listOf("New File or Directory…", "Expand Selected", "Collapse All"),
       headerActions(ToolWindow.PROJECT, session.state.value, session).map { it.name },
     )
     row().onClick()

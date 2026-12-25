@@ -63,6 +63,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1348,8 +1349,15 @@ fun ToolWindowPanel(
               },
             )
           HeaderEntryButtons(toolbarButtons)
-          actions.forEach { action ->
-            IconButton(action.iconPath, action.name, action.onClick, Modifier.padding(end = 2.dp))
+          actions.forEach {
+            HeaderActionButton(it)
+            // Measured in JetBrains Client: 1×20, 5 after the button and 4 before the next.
+            if (it.dividerAfter)
+              Box(
+                Modifier.padding(start = 3.dp, end = 4.dp)
+                  .size(1.dp, 20.dp)
+                  .background(Islands.toolbarSeparator),
+              )
           }
           if (options.isNotEmpty()) {
             Box {
@@ -1415,9 +1423,46 @@ fun ReportHeaderScrolled(listState: LazyListState) {
 
 /**
  * A tool window header button: an icon from the icons jar and its name (IntelliJ's tooltip), e.g.
- * `expui/general/locate.svg`, "Select Opened File".
+ * `expui/general/locate.svg`, "Select Opened File". [opensPopup]: a small arrow over the icon
+ * (`LayeredIcon.ADD_WITH_DROPDOWN`). [onClick] gets the button's place in the window, dp.
  */
-class HeaderAction(val iconPath: String, val name: String, val onClick: () -> Unit)
+class HeaderAction(
+  val iconPath: String,
+  val name: String,
+  val enabled: Boolean = true,
+  val opensPopup: Boolean = false,
+  /** A divider between it and the next button. */
+  val dividerAfter: Boolean = false,
+  val onClick: (IntRect) -> Unit,
+)
+
+@Composable
+private fun HeaderActionButton(action: HeaderAction) {
+  var bounds by remember { mutableStateOf(Rect.Zero) }
+  val density = LocalDensity.current.density
+  Box(Modifier.padding(end = 2.dp).onGloballyPositioned { bounds = it.boundsInWindow() }) {
+    IconButton(
+      action.iconPath,
+      action.name,
+      onClick = {
+        action.onClick(
+          Rect(bounds.topLeft / density, bounds.bottomRight / density).roundToIntRect(),
+        )
+      },
+      enabled = action.enabled,
+    )
+    if (action.opensPopup)
+      LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
+        Image(
+          it,
+          contentDescription = null,
+          Modifier.align(Alignment.Center)
+            .size(IconButtonLook.iconSize)
+            .alpha(if (action.enabled) 1f else DISABLED_ALPHA),
+        )
+      }
+  }
+}
 
 /**
  * Backend actions as header buttons (`ActionButton`s in the header's toolbar): an item with an icon

@@ -58,7 +58,7 @@ class HeaderAndIconButtonFocusTest {
               headerLine = false,
               title = "Project",
               headerContent = { isActive, _ -> BasicText(if (isActive) "active" else "inactive") },
-              actions = listOf(HeaderAction("expui/general/locate.svg", "Locate", {})),
+              actions = listOf(HeaderAction("expui/general/locate.svg", "Locate") {}),
               onHeaderPress = { content.requestFocus() },
             ) {
               Box(Modifier.size(100.dp).focusRequester(content).focusable())

@@ -618,3 +618,41 @@ the line. Ideate keeps no copy (`SyncedSettings`), so without a project the opti
 also writes a copy among its own settings, but the backend's value wins at the next connect.
 
 Help is left out on purpose: it opens JetBrains' web help for Project.
+
+## Addendum (2026-12-25, 07:26 IST): the rest of Project's ⋮ menu, and + (issues 829 and 838)
+
+What the table above lists as missing is there now, but for these:
+
+| Missing | Issue |
+|---|---|
+| Behavior > Enable Preview Tab | 835 |
+| Appearance > Customize Tree Views… (an action of the frontend, `CustomizeTreesAction`, so the backend doesn't send it) | 841 |
+| Edit Scopes… | 826 |
+| Speed Search | 837 |
+| The field "Search file type" and the line about the preview in the list of + | 843 |
+| Help | left out on purpose |
+
+| Rows | Where they come from |
+|---|---|
+| Behavior | the client: options of `ProjectViewState`, sent through `SettingsModel` |
+| Appearance, Sort By | the backend's groups, with its checks and greyed rows; a click runs the backend's action |
+| + (New File or Directory…) | the backend's action `NewElement`; its list opens under the button |
+
+**The backend forgets a choice of Appearance or Sort By when a Behavior row changes.** Its action changes
+`ProjectViewState` in memory only, until the next save. At every option that arrives through
+`settingsChanges` it reads the whole component again from its store, which doesn't have that change yet:
+
+| Step | Folders Always on Top in the backend |
+|---|---|
+| Start | on |
+| Sort By > Folders Always on Top | off, in memory |
+| Behavior > Open Directories with Single Click | on again; the tree stays as it was |
+
+So Ideate, once the backend has answered such an action, reads the row's new check and sends it as an option
+too, for example `ProjectViewState.foldersAlwaysOnTop` = `false` or `ProjectViewState.sortKey` =
+`"BY_TYPE"` (`projectViewOption`). Then it is in the store. Tried with Type and with Folders Always on Top.
+The rules of File Nesting… have a dialog of their own and are not sent this way.
+
+**A row that moves gets a new id.** After a change of the sort order the backend removes the row and adds it
+again with another id. The client keeps path and name of a removed row that was open or selected, and the new
+row takes over both; otherwise `src` closed at each change.

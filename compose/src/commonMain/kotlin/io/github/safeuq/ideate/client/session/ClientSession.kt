@@ -443,6 +443,12 @@ class ClientSession(
   private val loadedChildren = mutableSetOf<Int>()
 
   /**
+   * The ids of Project rows that went while open or selected, by path and name: a row that moves
+   * (another sort order) goes and comes back with a new id, and stays open and selected.
+   */
+  private val removedRows = mutableMapOf<Pair<String, String>, Int>()
+
+  /**
    * True once the project of a session that joined another session's connection was closed. Such a
    * session is not used again: a project opened again gets a new one ([ConnectController]).
    */
@@ -2001,6 +2007,26 @@ class ClientSession(
     mutableState.update { it.copy(tree = it.tree.copy(selected = nodeId)) }
     pane?.selection?.set(nodeId)
     if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
+    openChosenRowSoon {
+      val node = mutableState.value.tree.nodes[nodeId]
+      node?.path?.takeIf { !node.isDirectory }?.let { openNode(nodeId, it) }
+    }
+  }
+
+  private var chosenRowOpen: java.util.concurrent.ScheduledFuture<*>? = null
+
+  /**
+   * `AutoScrollToSourceHandler`: with Open Files with Single Click on, the row the user chose opens
+   * a moment later, by a click or an arrow key, so holding ↓ opens only the last one. The tree
+   * keeps the focus.
+   *
+   * shortcut: IntelliJ leaves out files over its size limit and those of an unknown type
+   * (`isAutoScrollEnabledFor`); a row doesn't say either. When the backend sends it.
+   */
+  private fun openChosenRowSoon(open: () -> Unit) {
+    chosenRowOpen?.cancel(false)
+    if (ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK !in mutableState.value.projectBehavior) return
+    chosenRowOpen = markupTimer.schedule({ onRd(open) }, FOLLOW_DELAY_MS, TimeUnit.MILLISECONDS)
   }
 
   /**
@@ -2041,22 +2067,91 @@ class ClientSession(
       model.projectIsReady.remove(id)
       if (projectViewSettings === settings) {
         projectViewSettings = null
-        mutableState.update { it.copy(alwaysSelectOpenedFile = false) }
+        mutableState.update {
+          it.copy(projectBehavior = emptySet(), projectViewGroups = emptyList())
+        }
       }
     }
+    refreshProjectViewGroupsSoon()
   }
 
   private fun projectViewSettingChanged(option: String, json: String?) {
-    if (option != AUTOSCROLL_FROM_SOURCE) return
-    mutableState.update { it.copy(alwaysSelectOpenedFile = json == "true") }
-    followOpenedFileSoon()
+    refreshProjectViewGroupsSoon()
+    val behavior = ProjectBehavior.entries.firstOrNull { it.option == option } ?: return
+    mutableState.update {
+      it.copy(
+        projectBehavior =
+          if (json == "true") it.projectBehavior + behavior else it.projectBehavior - behavior,
+      )
+    }
+    if (behavior == ProjectBehavior.ALWAYS_SELECT_OPENED_FILE) followOpenedFileSoon()
   }
 
-  /** Project's ⋮ > Behavior > Always Select Opened File. */
-  fun setAlwaysSelectOpenedFile(on: Boolean) = onRd {
+  private var projectViewGroupsRefresh: java.util.concurrent.ScheduledFuture<*>? = null
+
+  /**
+   * Asks for Project's ⋮ > Appearance and Sort By again, a moment later, as the options change in
+   * groups (all of them when the project opens). These actions run in the backend, which builds the
+   * tree again after a change (`ProjectViewImpl.Option.setSelected`); sending the option alone
+   * would not. The backend also decides which rows a pane has.
+   */
+  private fun refreshProjectViewGroupsSoon() {
+    projectViewGroupsRefresh?.cancel(false)
+    projectViewGroupsRefresh =
+      markupTimer.schedule(
+        { onRd(::refreshProjectViewGroups) },
+        TOOLBAR_REFRESH_MILLIS,
+        TimeUnit.MILLISECONDS,
+      )
+  }
+
+  /**
+   * [chosen]: the row that has just run. Its option is then sent as a setting too, with the state
+   * the backend confirms. The backend reads all of `ProjectViewState` from its store at each
+   * setting that arrives, and an action's change is not in there before the next save: without
+   * this, a click in Behavior took back what was chosen in Appearance or Sort By.
+   *
+   * shortcut: not for the check box in the File Nesting dialog, which no row shows.
+   */
+  private fun refreshProjectViewGroups(chosen: String? = null) {
+    val id = projectId ?: return
+    val menus = actionMenus ?: return
+    val context =
+      ActionTimestampSetModel(
+        listOf(ProjectTimestampModel(id), BeToolWindowIdTimestampModel("Project")),
+      )
+    menus.expand(PROJECT_VIEW_OPTIONS, HeaderActions.GEAR.place, context) { entries ->
+      if (projectId != id) return@expand
+      val groups = entries.filter { it is SubMenu && it.id in PROJECT_VIEW_GROUPS }
+      if (chosen != null)
+        groups
+          .flatMap { (it as SubMenu).entries }
+          .firstOrNull { it is MenuItem && it.id == chosen }
+          ?.let { projectViewOption(it as MenuItem) }
+          ?.let { (option, json) -> projectViewSettings?.send(option, json) }
+      val running = groups.map { group ->
+        (group as SubMenu).copy(
+          entries =
+            group.entries.map { row ->
+              val action = (row as? MenuItem)?.id ?: return@map row
+              row.copy(onClick = { onRd { runProjectViewRow(action, context) } })
+            },
+        )
+      }
+      mutableState.update { it.copy(projectViewGroups = running) }
+    }
+  }
+
+  private fun runProjectViewRow(action: String, context: ActionTimestampSetModel) {
+    val place = HeaderActions.GEAR.place
+    actionMenus?.runAction(action, place, context, done = { refreshProjectViewGroups(action) })
+  }
+
+  /** A row of Project's ⋮ > Behavior. */
+  fun setProjectBehavior(behavior: ProjectBehavior, on: Boolean) = onRd {
     val settings = projectViewSettings ?: return@onRd log("No project yet; setting not changed")
     // Off is the default, which IntelliJ sends as no value.
-    settings.send(AUTOSCROLL_FROM_SOURCE, if (on) "true" else null)
+    settings.send(behavior.option, if (on) "true" else null)
   }
 
   /**
@@ -2080,7 +2175,7 @@ class ClientSession(
 
   /** Unlike [selectOpenedFile], never changes the pane: a pane without the file stays as it is. */
   private fun followOpenedFile() {
-    if (!mutableState.value.alwaysSelectOpenedFile) return
+    if (ProjectBehavior.ALWAYS_SELECT_OPENED_FILE !in mutableState.value.projectBehavior) return
     val path = mutableState.value.selectedEditor ?: return
     if (terminalIdOf(path) != null) return
     if (!projectViews.selectFile(lifetime, path, inProjectPane = null)) selectInProjectPane(path)
@@ -2127,12 +2222,19 @@ class ClientSession(
   fun chooseProjectView(option: ProjectViewOption) = onRd {
     projectViews.choose(option)
     followOpenedFileSoon(evenIfFocused = true)
+    refreshProjectViewGroupsSoon()
   }
 
   /** Expands or collapses a row of a pane the backend draws (Packages, Scopes). */
   fun paneToggle(nodeId: Int) = onRd { projectViews.toggle(nodeId) }
 
-  fun paneSelect(nodeId: Int) = onRd { projectViews.select(nodeId) }
+  fun paneSelect(nodeId: Int) = onRd {
+    projectViews.select(nodeId)
+    openChosenRowSoon {
+      if (mutableState.value.projectViews.tree.nodes[nodeId]?.hasChildren == false)
+        projectViews.open(nodeId)
+    }
+  }
 
   /** Opens a Packages or Scopes row's file; the backend opens the editor. */
   fun paneOpen(nodeId: Int) = onRd { projectViews.open(nodeId) }
@@ -3572,6 +3674,24 @@ class ClientSession(
         refreshMainMenu()
       },
       inputEvent = bounds?.let(::clickAt),
+    )
+  }
+
+  /**
+   * Project's + button at [bounds] (window, dp): the backend opens its New menu for the selected
+   * row under it (`NewElementAction.ProjectViewPopupHandler`).
+   */
+  fun newProjectElement(bounds: IntRect) = onRd {
+    val project = projectId ?: return@onRd log("No project yet; no New menu")
+    if (backendPopups?.clickedPopupButton(NEW_ELEMENT, bounds) == false) return@onRd
+    val selected = mutableState.value.tree.selected
+    val context = toolWindowContext(project, PROJECT_TOOL_WINDOW, selected, null) ?: return@onRd
+    actionMenus?.runAction(
+      NEW_ELEMENT,
+      HeaderActions.TITLE.place,
+      context,
+      disabled = { log("$NEW_ELEMENT is disabled") },
+      inputEvent = clickAt(bounds),
     )
   }
 
@@ -7212,6 +7332,7 @@ class ClientSession(
         // ids can repeat the old ones: with the old sets kept, `expand` was never sent for them.
         pane = null
         loadedChildren.clear()
+        removedRows.clear()
         mutableState.update { it.copy(tree = ProjectTree()) }
         if (sharedConnection != null) projectClosed = true
         // The shown project was closed: show another one still open, if any.
@@ -7947,6 +8068,7 @@ class ClientSession(
         projectView.currentPane.set(PROJECT_PANE)
       candidate.items.view(paneLifetime) { itemLifetime, id, item ->
         val node = item.toNode(id)
+        val name = node.fragments.firstOrNull()?.text.orEmpty()
         mutableState.update {
           it.copy(
             projectName =
@@ -7955,9 +8077,19 @@ class ClientSession(
             tree = it.tree.copy(nodes = it.tree.nodes + (id to node)),
           )
         }
+        val formerId = node.path?.let { removedRows.remove(it to name) }
+        if (formerId != null) {
+          val tree = mutableState.value.tree
+          if (tree.selected == formerId) {
+            mutableState.update { it.copy(tree = it.tree.copy(selected = id)) }
+            candidate.selection.set(id)
+          }
+          if (formerId in tree.expanded && node.hasChildren) expand(id)
+        }
         if (node.parentId in expandingAll && node.hasChildren) expandAll(id)
         if (node.path != null && node.path in expandedPaths && node.hasChildren) expand(id)
-        val follows = mutableState.value.alwaysSelectOpenedFile
+        val follows =
+          ProjectBehavior.ALWAYS_SELECT_OPENED_FILE in mutableState.value.projectBehavior
         if (node.path != null && node.path == selectedPath && !follows)
           mutableState.update { it.copy(tree = it.tree.copy(selected = id)) }
         // IntelliJ opens with the project root expanded.
@@ -7969,6 +8101,10 @@ class ClientSession(
         )
           expand(id)
         itemLifetime.onTermination {
+          val tree = mutableState.value.tree
+          if (node.path != null && (id == tree.selected || id in tree.expanded))
+            removedRows[node.path to name] = id
+          loadedChildren -= id
           mutableState.update { it.copy(tree = it.tree.copy(nodes = it.tree.nodes - id)) }
         }
       }
@@ -10687,7 +10823,11 @@ class ClientSession(
     const val BREADCRUMB_DELAY_MS = 300L
     /** `ide.autoscroll.from.source.delay`. */
     const val FOLLOW_DELAY_MS = 100L
-    const val AUTOSCROLL_FROM_SOURCE = "autoscrollFromSource"
+
+    /** IntelliJ's groups behind Project's ⋮ (intellij.platform.projectView.xml). */
+    const val PROJECT_VIEW_OPTIONS = "ProjectView.ToolWindow.SecondaryActions"
+    val PROJECT_VIEW_GROUPS =
+      setOf("ProjectView.ToolWindow.Appearance.Actions", "ProjectView.ToolWindow.Sort.Actions")
     /** How long after a toolbar action its toolbar is asked for again. */
     const val TOOLBAR_REFRESH_MILLIS = 500L
 

@@ -302,4 +302,55 @@ class ProjectTreeGesturesTest {
       onNodeWithText("row 10").assertIsDisplayed()
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/829
+   *
+   * Open Directories with Single Click (`JTree.toggleClickCount` 1): a click on a folder row folds
+   * it; a click on a file row doesn't.
+   */
+  @Test
+  fun aClickFoldsAFolderWhenTheOptionIsOn() {
+    fun row(id: Int, parent: Int?, name: String, folder: Boolean) =
+      TreeNode(
+        id,
+        parent,
+        listOf(TextFragment(name, 0, null)),
+        emptyList(),
+        folder,
+        folder,
+        "/$name",
+        id,
+      )
+    var single by mutableStateOf(false)
+    val toggled = mutableListOf<Int>()
+    showUi(
+      240,
+      60,
+      {
+        ProjectTreeView(
+          ProjectTree(
+            mapOf(1 to row(1, null, "src", true), 2 to row(2, 1, "Main.kt", false)),
+            expanded = setOf(1),
+          ),
+          onToggle = { toggled += it.id },
+          onSelect = {},
+          onOpen = {},
+          toggleOnClick = single,
+          modifier = Modifier.fillMaxSize(),
+        )
+      },
+    ) {
+      onNodeWithText("src").performMouseInput { click() }
+      waitForIdle()
+      assertEquals(emptyList(), toggled, "off")
+      single = true
+      waitForIdle()
+      mainClock.advanceTimeBy(1_000)
+      onNodeWithText("src").performMouseInput { click() }
+      onNodeWithText("Main.kt").performMouseInput { click() }
+      waitForIdle()
+      assertEquals(listOf(1), toggled)
+    }
+  }
 }

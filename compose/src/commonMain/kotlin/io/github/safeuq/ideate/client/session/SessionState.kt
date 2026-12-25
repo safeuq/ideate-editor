@@ -708,8 +708,10 @@ data class SessionState(
   val problemFixes: ProblemFixes? = null,
   /** The Problems view's View Options. */
   val problemsOptions: ProblemsOptions = ProblemsOptions(),
-  /** Project's Always Select Opened File (`ProjectViewState.autoscrollFromSource`). */
-  val alwaysSelectOpenedFile: Boolean = false,
+  /** The rows of Project's ⋮ > Behavior that are on. */
+  val projectBehavior: Set<ProjectBehavior> = emptySet(),
+  /** Project's ⋮ > Appearance and Sort By, as the backend last sent them. */
+  val projectViewGroups: List<MenuEntry> = emptyList(),
   /**
    * Structure's chosen tab when the file has two views, kept per project as IntelliJ's
    * `StructureViewState.selectedTab`.

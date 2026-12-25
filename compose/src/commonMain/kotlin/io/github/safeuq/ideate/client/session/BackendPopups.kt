@@ -392,10 +392,10 @@ internal class BackendPopups(
   private val popupClicks = mutableMapOf<String, PopupClick>()
 
   /**
-   * A click on button [id] ([MORE_RUN_ACTIONS], [ProjectWidget.ACTION] or a status bar widget's id)
-   * at [button] (window dp), which opens a popup; it ends with [clientRow]. False when it must not
-   * go to the backend: the popup of the click before is still on its way, and this click closes it,
-   * as it does when the popup is there (issue 544).
+   * A click on button [id] ([MORE_RUN_ACTIONS], [NEW_ELEMENT], [ProjectWidget.ACTION] or a status
+   * bar widget's id) at [button] (window dp), which opens a popup; it ends with [clientRow]. False
+   * when it must not go to the backend: the popup of the click before is still on its way, and this
+   * click closes it, as it does when the popup is there (issue 544).
    */
   fun clickedPopupButton(
     id: String,
@@ -444,13 +444,16 @@ internal class BackendPopups(
   }
 
   /**
-   * The click that opened a popup with [position], or null: More Actions' popup comes with a point,
-   * a status bar widget's with the widget's id as the owner, the project widget's with a number as
-   * the owner.
+   * The click that opened a popup with [position], or null: More Actions' and New's popup come with
+   * a point, a status bar widget's with the widget's id as the owner, the project widget's with a
+   * number as the owner.
    */
   private fun clickOf(position: BePopupPositionContext?): PopupClick? =
     when (position) {
-      is BePopupPositionScreenPointContext -> popupClicks[MORE_RUN_ACTIONS]
+      is BePopupPositionScreenPointContext ->
+        listOfNotNull(popupClicks[MORE_RUN_ACTIONS], popupClicks[NEW_ELEMENT])
+          .filter { !it.arrived }
+          .minByOrNull { it.time.elapsedNow() }
       is BePopupPositionComponentContext -> {
         val owner = position.point.ownerID.let { (it as? UIElementId)?.id ?: it.toString() }
         popupClicks[owner] ?: popupClicks[ProjectWidget.ACTION]
