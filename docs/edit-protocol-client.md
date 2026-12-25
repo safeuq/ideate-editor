@@ -537,3 +537,18 @@ Ideate has no undo history of its own, so it often can't know the sizes. Example
 JetBrains Client does the same with `SpeculativeUndoService.markSpeculativeUndoCorrupted`: after it, `UndoRedoActionCustomization` leaves that editor's undo to the backend. It goes back when the editor's undo stack is cleared; Ideate doesn't until the file is opened again.
 
 **Checked live** on the desktop with 263.7307.200: four steps undone to the end, then `$Undo` was disabled; one step redone. The backend logged one mismatch, for the file only, at the first undo. The grey state of the buttons on the phone's keyboard bar has a test only.
+
+## Addendum 2026-12-25 05:21 IST: a highlighter that comes before its text (issue 726)
+
+A highlighter names the document version its places are for. What happens to it in Ideate, with version 7 on the screen:
+
+| Highlighter is for | What happens | JetBrains Client |
+|---|---|---|
+| version 7 | drawn as it is | the same |
+| version 6 | moved by the changes since (issue 723) | `HighlighterRangeRepairer.repair` |
+| version 8 | waits until version 8 is here, then drawn | `PatchEngineSynchronizationMarkupSuppressor.shouldSuppress` |
+
+Those that wait are in `HeldHighlighters`, one for each markup model, as in `ProtocolSuppressableMarkupModel`. It looks
+again each time the text or its version changes; the client does so after each answer of the backend. A removed one that
+still waits is dropped. The client also holds errors back for 500 ms after a typed key and while the completion list is
+open; Ideate doesn't (issue 825).

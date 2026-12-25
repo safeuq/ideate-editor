@@ -29,6 +29,7 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.removeHighlighters
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showBackendListPopup
@@ -123,8 +124,8 @@ class TypingBesideHintsTest {
           null,
           false,
           documentId,
-          RdDocumentVersion(0, 0),
           RdDocumentVersion(1, 0),
+          RdDocumentVersion(0, 0),
           "",
         )
       protocol.documentsOperationModel.requestResponseModel.backendPatches.fire(
@@ -286,5 +287,27 @@ class TypingBesideHintsTest {
     Thread.sleep(300)
     fakeBackend.settle()
     assertEquals("xof(<e1:>1)", shown().first)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/726
+   *
+   * A highlighter for a text that isn't here yet comes before it: it waits for that text, unless it
+   * is removed meanwhile.
+   */
+  @Test
+  fun aHighlighterForANewerTextWaitsForIt() {
+    open()
+    fakeBackend.backend {
+      it.addHint(documentId, text, 1, 3, "e1:", relatesToPrecedingText = true, version = 1)
+      it.addHint(documentId, text, 2, 0, "gone:", relatesToPrecedingText = true, version = 1)
+      it.removeHighlighters(documentId, 2)
+    }
+    fakeBackend.settle()
+    Thread.sleep(300)
+    fakeBackend.settle()
+    assertEquals("of(1)", shown().first)
+    backendAppends(";")
+    assertEquals("of(<e1:>1);", shown().first)
   }
 }

@@ -157,3 +157,16 @@ default there.
 **Headings.** `headingAnchors` names them as `HeaderAnchorCache` does: "Getting started!" is `#getting-started`, a second
 "Usage" is `#usage-1`. A click scrolls the heading to the middle if it is out of view. In `other.md#usage` the file opens at
 its place from before, not at the heading.
+
+## Addendum 2026-12-25 05:24 IST: a link to a place in another file (issue 809)
+
+What follows the `#` now goes along with the file, as in `MarkdownLinkOpenerImpl.openLink`:
+
+| Link | What happens |
+|---|---|
+| `guide.md#usage` | the file opens with the caret at the heading, and its preview scrolls to it, also when only the preview is shown |
+| `guide.md#not-there` | nothing opens; the status bar says "Cannot find header to navigate to" (IntelliJ: the same words in a balloon at the mouse) |
+| `Main.java#L10` | the file opens at line 10 |
+
+The headings are read before the file opens (`ClientSession.openAtFragment`), so a wrong link leaves no tab behind. Which
+files a link may open is unchanged (deviation D80).

@@ -434,6 +434,9 @@ class ClientSession(
   private val tabUrls = mutableMapOf<String, String>()
   private val documentTexts = mutableMapOf<RdDocumentId, String>()
   private val documentHighlights = mutableMapOf<RdDocumentId, MutableMap<String, RawHighlight>>()
+
+  /** Of each markup of a document, the highlighters that wait for its text. */
+  private val heldHighlighters = mutableMapOf<RdDocumentId, MutableList<HeldHighlighters>>()
   private val loadedChildren = mutableSetOf<Int>()
 
   /**
@@ -9320,6 +9323,7 @@ class ClientSession(
               recentPlaces.textChanged(pathOf(documentId), edits)
           }
           caretsTyped(documentId, edits)
+          heldHighlighters[documentId]?.forEach(HeldHighlighters::flush)
           publishDocument(documentId)
           val movedByBackend = editSessions[documentId]?.backendCaretMoves ?: 0
           val after = selectedFile()?.takeIf { it.path == before?.path }
@@ -9494,9 +9498,6 @@ class ClientSession(
   /**
    * [element] as it is in the text now, moved by the changes made since the document version it is
    * for: an edit can overtake it on the way (`HighlighterRangeRepairer.repair`).
-   *
-   * shortcut: issue 726, one for a version not here yet is taken as it is; JetBrains Client holds
-   * it back (`PatchEngineSynchronizationMarkupSuppressor`). Do so if colours are seen to jump.
    */
   private fun arrived(
     documentId: RdDocumentId,
@@ -9619,14 +9620,14 @@ class ClientSession(
     // keeps its first id in the published state, so nothing is composed again. The key has the new
     // id, by which the backend changes and removes it.
     var removedVisions = emptyList<RawHighlight>()
-    markup.highlightersAdded.advise(markupLifetime) { list ->
-      list.elements.forEach {
+    fun add(elements: List<HighlighterElement>) {
+      elements.forEach {
         val added = arrived(documentId, it, source)
         val same = removedVisions.firstOrNull { old -> old == added.copy(id = old.id) }
         if (same != null) removedVisions -= same
         highlights["$source:${it.highlighter.id}"] = same ?: added
       }
-      list.elements.forEach {
+      elements.forEach {
         if (it.highlighter is GutterMarkHighlighterModel || InlineHints.isHint(it.highlighter))
           markupsById.put(source, it.highlighter.id, markup)
         // Row 155 group C: every field the VCS change marker carries, once per highlighter.
@@ -9650,35 +9651,52 @@ class ClientSession(
           }
         }
       }
-      list.elements
+      elements
         .filter { InlineHints.isHint(it.highlighter) && InlineHints.of(it.highlighter) == null }
         .map { it.highlighter.javaClass.simpleName }
         .filter(loggedHintsNotDrawn::add)
         .forEach { log("A hint is not drawn: $it") }
-      val diffMarks = list.elements.count { it.highlighter is DiffMarkHighlighterModel }
+      val diffMarks = elements.count { it.highlighter is DiffMarkHighlighterModel }
       if (diffMarks > 0) log("Diff marks for ${pathOf(documentId)} ($source): $diffMarks added")
       publishMarkupLater(documentId)
     }
-    markup.highlightersUpdated.advise(markupLifetime) { list ->
-      list.elements.forEach {
+    fun update(elements: List<HighlighterElement>) {
+      elements.forEach {
         val key = "$source:${it.highlighter.id}"
         val changed = arrived(documentId, it, source)
         highlights[key] = changed.copy(id = highlights[key]?.id ?: changed.id)
       }
       publishMarkupLater(documentId)
     }
+    val held =
+      HeldHighlighters(
+        isEarly = { element ->
+          val version = element.highlighter.documentVersion as? RdDocumentVersion
+          val known = editSessions[documentId]?.documentVersionValue
+          version != null && known != null && known in 0..<version.value
+        },
+        ::add,
+        ::update,
+      )
+    val heldOfDocument = heldHighlighters.getOrPut(documentId) { mutableListOf() }
+    heldOfDocument += held
+    markup.highlightersAdded.advise(markupLifetime) { held.add(it.elements) }
+    markup.highlightersUpdated.advise(markupLifetime) { held.update(it.elements) }
     markup.highlightersRemoved.advise(markupLifetime) { removed ->
+      held.remove(removed.elements)
       val gone = removed.elements.mapNotNull { highlights.remove("$source:$it") }
       removedVisions = gone.filter { it.codeVision != null }
       removed.elements.forEach { markupsById.remove(source, it) }
       publishMarkupLater(documentId)
     }
     markup.highlightersCleared.advise(markupLifetime) {
+      held.clear()
       highlights.keys.removeAll { it.startsWith("$source:") }
       markupsById.removeSource(source)
       publishMarkupLater(documentId)
     }
     markupLifetime.onTermination {
+      heldOfDocument -= held
       highlights.keys.removeAll { it.startsWith("$source:") }
       markupsById.removeSource(source)
     }

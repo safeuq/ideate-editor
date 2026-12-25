@@ -966,6 +966,8 @@ internal fun IProtocol.addHint(
   offset: Int,
   hint: String,
   relatesToPrecedingText: Boolean,
+  /** The document version [offset] is for. */
+  version: Int = 0,
 ) =
   addHighlighter(
     documentId,
@@ -981,7 +983,7 @@ internal fun IProtocol.addHint(
       inlayProperties = InlayProperties(false, false, false, false, false, false, null),
       layer = 0,
       isExactRange = true,
-      documentVersion = RdDocumentVersion(0, VersionHashes.reset(documentText)),
+      documentVersion = RdDocumentVersion(version, VersionHashes.reset(documentText)),
       isGreedyToLeft = false,
       isGreedyToRight = false,
       isThinErrorStripeMark = false,
