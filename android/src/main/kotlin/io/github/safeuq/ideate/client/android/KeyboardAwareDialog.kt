@@ -57,8 +57,9 @@ internal fun KeyboardAwareDialog(
           // Nothing is consumed: the content under the finger sees every event as before.
           awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            val up = waitForUpOrCancellation()
-            if (up != null && down.position !in contentBounds) dismiss()
+            // Asked now: a press that closes a popup makes the content small again (issue 583).
+            val beside = down.position !in contentBounds
+            if (waitForUpOrCancellation() != null && beside) dismiss()
           }
         }
         .windowInsetsPadding(appInsets()),

@@ -33,6 +33,8 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.lux.DialogPopup
 import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
+import io.github.safeuq.ideate.client.ui.overWindow
+import io.github.safeuq.ideate.client.ui.popup.PopupLayer
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
@@ -164,6 +166,7 @@ class LowDialogTest {
               .takeIf { popupOpen },
         ) {
           Box(Modifier.size(100.dp))
+          PopupLayer(popupOpen, { popupOpen = false }, modifier = Modifier.overWindow()) {}
         }
       },
     ) {

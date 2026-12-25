@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -231,8 +232,6 @@ internal fun dialogPopup(
   val popup = state.backendPopups.lastOrNull { !it.atCaret } ?: return null
   val settings = popup.model.settings
   if (!settings.cancelKeyEnabled) return null
-  // shortcut: a press beside the dialog closes only the newest popup, as Compose reports it like
-  // Android's Back; use closedByPress when the two can be told apart (issue 845).
   return DialogPopup(popup.cancelOnClickOutside, settings.isFocused) { session.popupCancel(popup) }
 }
 
@@ -248,6 +247,15 @@ internal fun Modifier.escapeCloses(popup: DialogPopup?): Modifier =
       if (escape) popup.cancel()
       escape
     }
+
+/**
+ * Fills the window while [popup] is open, for a dialog that is centred in it: Compose takes a press
+ * outside a dialog's content as one beside the dialog, also on the part of a popup that reaches
+ * over the dialog's edge (issue 583). In JetBrains Client the popup is a window of its own. A press
+ * beside both comes to the popups' own layer, which closes them by [closedByPress].
+ */
+internal fun Modifier.reachesPopup(popup: DialogPopup?): Modifier =
+  if (popup == null) this else fillMaxSize()
 
 /**
  * The dialog that draws the backend's Lux popups: [topmostDialog] on Android, where a dialog is a
@@ -337,7 +345,10 @@ private fun LuxDialogWindow(
       dismissOnClickOutside = popup?.cancelOnClickOutside ?: (dialog.popup || !dialog.modal),
     ),
   ) {
-    BoxWithConstraints(Modifier.escapeCloses(popup)) {
+    BoxWithConstraints(
+      Modifier.escapeCloses(popup).reachesPopup(popup),
+      contentAlignment = Alignment.Center,
+    ) {
       val luxDensity = luxDensity(LocalDensity.current).density
       val factor = luxDensity / LocalDensity.current.density
       val room = (maxWidth.value - 16f) / factor

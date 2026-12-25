@@ -902,3 +902,25 @@ Seen in the live check, New > Kotlin Script with the name `a//b` and its red hin
 | click on the popup's title | the field keeps the focus | the field loses the focus, typing is lost | the field keeps the focus |
 
 IntelliJ's column is read from its code for Escape; the focus is Swing's rule that a label takes none.
+
+## Addendum 2026-12-25 10:34 IST: a popup that reaches over its dialog's edge (issue 583)
+
+The addenda on issue 581 say that such a popup is cut at the dialog's edge. It isn't cut: it was drawn whole, but the part past
+the edge took no press. Compose counts a press outside a dialog's content as one beside the dialog, so the popup was cancelled.
+Example, Settings > Editor > Live Templates, "+", in a window of 1000 x 262 dp; "Template Group..." is at the dialog's lower edge:
+
+| Input | Before | Now |
+|---|---|---|
+| press on "Template Group..." past the edge | the list closes | "Create New Group" opens |
+| press in the dialog, or beside it | the list closes, Settings stays | the same |
+| Escape | the list closes, Settings stays | the same |
+| the menu of a template, Move: Escape in the inner list | not looked at | only the inner list closes |
+| the same: press beside the dialog | not looked at | both lists close, Settings stays |
+
+While a popup is open over a dialog, the dialog's content fills the window (`Modifier.reachesPopup`), centred as before. In
+JetBrains Client a popup is a window of its own and has no such edge. A press beside the dialog now comes to the popups' layer,
+so `closedByPress` decides there too, and the last lines of the addendum of 08:00 no longer hold. Android's dialog decides at
+the press, not at the release, whether it was beside the content: the press that closes the popup makes the content small again.
+
+Seen on the desktop. Not looked at on Android. The list of Run/Debug Configurations is a Lux popup, drawn another way, and never
+had the fault.

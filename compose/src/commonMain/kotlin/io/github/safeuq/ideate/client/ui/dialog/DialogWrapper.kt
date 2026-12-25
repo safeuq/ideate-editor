@@ -56,6 +56,7 @@ import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
 import io.github.safeuq.ideate.client.ui.lux.DialogPopup
 import io.github.safeuq.ideate.client.ui.lux.escapeCloses
+import io.github.safeuq.ideate.client.ui.lux.reachesPopup
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -215,6 +216,7 @@ internal fun DialogWindow(
     Box(
       Modifier.then(if (focusFrame) Modifier.focusRequester(focus).focusable() else Modifier)
         .escapeCloses(popup)
+        .reachesPopup(popup)
         .onKeyEvent { event ->
           if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
           when (event.key) {
@@ -225,6 +227,7 @@ internal fun DialogWindow(
           }
           true
         },
+      contentAlignment = Alignment.Center,
     ) {
       content()
     }
