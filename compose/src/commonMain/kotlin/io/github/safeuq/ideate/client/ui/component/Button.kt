@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -16,11 +17,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +61,29 @@ fun OutlinedButton(
   small: Boolean = false,
   onClick: () -> Unit,
 ) = Button(text, onClick, modifier, enabled, default = false, small = small)
+
+/**
+ * IntelliJ's `FixedSizeButton`: "…" beside a field, as wide as it is high; [name] is for a screen
+ * reader. It never has the focus.
+ */
+@Composable
+fun FixedSizeButton(name: String, onClick: () -> Unit) =
+  Box(
+    Modifier.size(ButtonLook.height)
+      .border(1.dp, Islands.controlBorder, RoundedCornerShape(ButtonLook.radius))
+      .focusProperties { canFocus = false }
+      .clickable(
+        remember { MutableInteractionSource() },
+        indication = null,
+        role = Role.Button,
+        onClick = onClick,
+      )
+      .clearAndSetSemantics { contentDescription = name },
+    contentAlignment = Alignment.Center,
+  ) {
+    // DarculaButtonUI.paintContents: the icon's place is taken by a text.
+    BasicText("...", style = LocalClientFonts.current.label(Islands.text))
+  }
 
 @Composable
 private fun Button(

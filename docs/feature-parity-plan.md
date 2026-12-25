@@ -1290,3 +1290,24 @@ A click or tap on a row of a chooser popup now chooses it (docs/lux-protocol.md,
 `UNSHOWN_ACTIONS`. Live on macOS: ⇧⌘T in a class without a test, one click on "Create New Test…" opened the backend's
 dialog "No Test Roots Found", which was cancelled. Not tried: a list with several tests, a device. Tests:
 `ChooserPopupTest`.
+
+## Addendum 2026-12-25 10:35 IST: "…" beside the folder and the scope in Find in Files (issue 826)
+
+- **Directory "…"** opens the backend's Select Path dialog at the folder of the field. OK puts the chosen folder into the field; after OK and Cancel the field has the focus.
+- **Scope "…"** opens the backend's Scopes dialog. A scope made there is chosen and searched at once.
+- **Scopes that ask first**, e.g. Class Hierarchy, are in the list now. Choosing one opens the backend's question ("Choose Base Class of the Hierarchy to Search In"), and the search waits for the answer.
+- The popup is hidden while such a dialog is open and comes back after it, also when it isn't pinned.
+- Sizes from JetBrains Client: the button 28 × 28, 6 beside the combo box; the folder's combo box 262 wide, the scope's 294; the recursive button 8 after "…".
+- Checked live in Ideate on macOS: a chosen folder, Cancel in the folder dialog, a new scope `file:src//*`, Class Hierarchy of `Main` (3 matches, all in `Main.java`).
+- Compared with JetBrains Client (measured 11:55 with its window in front):
+
+| Case | JetBrains Client | Ideate |
+|---|---|---|
+| While a dialog is open | the popup stays visible under it and answers nothing | the popup is hidden |
+| Folder, OK or Cancel | focus in the folder field | the same |
+| Scopes, OK or Cancel | focus where it was before, e.g. in the search field | the same |
+| Scopes, OK without a change | the scope selected in the dialog is chosen | the same |
+
+- **A click on a scope's tab** no longer takes the focus. It stays in the search or the replace field; from anywhere else, e.g. the folder field, it goes to the search field (`FindPopupPanel.updateScopeDetailsPanel`).
+- The backend shows these dialogs only for a client window that has the focus.
+- Left: matches in files outside the project.

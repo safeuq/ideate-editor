@@ -38,7 +38,6 @@ import fleet.util.CompressedVectorClock
 import fleet.util.UID
 import fleet.util.WithoutCausalityContextElement
 import io.github.safeuq.ideate.client.session.FleetRpc
-import io.github.safeuq.ideate.client.session.TextScope
 import io.github.safeuq.ideate.client.session.TextScopes
 import io.github.safeuq.ideate.client.session.queueUnlessStopped
 import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlinksDocument
@@ -60,12 +59,14 @@ import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -121,6 +122,7 @@ private constructor(
     val findInFiles: FindInFilesApi,
     val modules: DebuggerJsonApi,
     val scopes: DebuggerJsonApi,
+    val fileChooser: DebuggerJsonApi,
     val debugger: DebuggerJsonApi,
     val breakpointTypes: DebuggerJsonApi,
     val breakpointApi: DebuggerJsonApi,
@@ -467,22 +469,56 @@ private constructor(
 
   /**
    * The scopes Find in Files offers, as `FrontendScopeChooserImpl` gets them; the backend forgets
-   * their model when the job is cancelled.
+   * their model [modelId] when the job is cancelled.
    */
-  fun findScopes(onScopes: (List<TextScope>) -> Unit): Job =
-    inKernel("Scopes") { findScopes(it)?.collect(onScopes) }
+  fun findScopes(modelId: String, onScopes: (TextScopes) -> Unit): Job =
+    inKernel("Scopes") { findScopes(it, modelId)?.collect(onScopes) }
 
-  private suspend fun findScopes(connected: Connected): Flow<List<TextScope>>? {
+  private suspend fun findScopes(connected: Connected, modelId: String): Flow<TextScopes>? {
     @Suppress("UNCHECKED_CAST")
     val updates =
       connected.scopes.call(
         "createModelAndSubscribe",
         projectId(),
-        FleetRpc.newUid(),
+        modelId,
         JsonPrimitive("FIND"),
         JsonNull,
       ) as Flow<JsonElement>?
-    return updates?.map { TextScopes.from(it)?.scopes.orEmpty() }
+    return updates?.mapNotNull { TextScopes.from(it) }
+  }
+
+  /**
+   * The backend's Scopes dialog at [scopeId]; the id of the scope chosen there, null when it was
+   * cancelled. A new scope has no id yet: it comes as the next [TextScopes.selectedId] of the model
+   * [modelId].
+   */
+  suspend fun editScopes(scopeId: String?, modelId: String): String? =
+    ask("Edit Scopes") {
+      it.scopes.call("openEditScopesDialog", projectId(), scopeId, modelId)
+    }
+      as String?
+
+  /** Returns when the backend has asked for what [scopeId] needs, e.g. the class of a hierarchy. */
+  suspend fun performScopeSelection(scopeId: String) {
+    ask("Scope") { it.scopes.call("performScopeSelection", scopeId, projectId()) }
+  }
+
+  /** The backend's folder dialog at [initial]; null when it was cancelled. */
+  suspend fun chooseDirectory(initial: String): String? =
+    ask("Select Directory") { it.fileChooser.call("chooseDirectory", projectId(), initial) }
+      as String?
+
+  /** What the user answers in the dialog [call] opens; null, too, when the call failed. */
+  private suspend fun ask(name: String, call: suspend (Connected) -> Any?): Any? {
+    val connected = ready.await()
+    return try {
+      withContext(connected.context) { (call(connected) as Deferred<*>).await() }
+    } catch (failure: Exception) {
+      // The backend cancels the answer with its project; only a caller that is gone stops here.
+      currentCoroutineContext().ensureActive()
+      log("$name: $failure")
+      null
+    }
   }
 
   /**
@@ -493,7 +529,11 @@ private constructor(
   // the file is searched as its folder with a mask.
   private suspend fun currentFileScope(connected: Connected): String? =
     withTimeoutOrNull(SCOPES_WAIT_MS) {
-      findScopes(connected)?.first()?.firstOrNull { it.name == "Current File" }?.id
+      findScopes(connected, FleetRpc.newUid())
+        ?.first()
+        ?.scopes
+        ?.firstOrNull { it.name == "Current File" }
+        ?.id
     }
 
   /** Replaces every match of [query], in the backend (`FindAndReplaceServiceImpl`). */
@@ -990,6 +1030,7 @@ private constructor(
       api(FindInFilesApiDescriptor),
       api(ModuleStateApiDescriptor),
       api(ScopeModelApiDescriptor),
+      api(OpenFileChooserApiDescriptor),
       api(XDebuggerManagerApiDescriptor),
       api(XBreakpointTypeApiDescriptor),
       api(XBreakpointApiDescriptor),

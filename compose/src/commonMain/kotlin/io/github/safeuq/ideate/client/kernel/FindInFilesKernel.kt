@@ -8,6 +8,7 @@ import fleet.rpc.RpcSignature
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.ui.SearchContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -266,6 +267,33 @@ internal val ScopeModelApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "modelId" to RemoteKind.Data(String.serializer()),
         "filterConditionType" to debuggerJson,
         "dataContextId" to debuggerJson,
+      ),
+      signature(
+        "openEditScopesDialog",
+        RemoteKind.Deferred(RemoteKind.Data(String.serializer().nullable), nullable = false),
+        "projectId" to debuggerJson,
+        "selectedScopeId" to RemoteKind.Data(String.serializer().nullable),
+        "modelId" to RemoteKind.Data(String.serializer()),
+      ),
+      signature(
+        "performScopeSelection",
+        RemoteKind.Deferred(debuggerUnit, nullable = false),
+        "scopeId" to RemoteKind.Data(String.serializer()),
+        "projectId" to debuggerJson,
+      ),
+    ),
+  )
+
+/** IntelliJ's `OpenFileChooserApi` (platform/project): the backend's folder dialog. */
+internal val OpenFileChooserApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "com.intellij.platform.project.OpenFileChooserApi",
+    mapOf(
+      signature(
+        "chooseDirectory",
+        RemoteKind.Deferred(RemoteKind.Data(String.serializer().nullable), nullable = false),
+        "projectId" to debuggerJson,
+        "initialDirectory" to RemoteKind.Data(String.serializer()),
       ),
     ),
   )

@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -77,6 +79,7 @@ import io.github.safeuq.ideate.client.kernel.FindInFilesScope
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FindInFilesOpen
+import io.github.safeuq.ideate.client.session.FleetRpc
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.SearchSettings
@@ -88,6 +91,7 @@ import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.FieldLook
+import io.github.safeuq.ideate.client.ui.component.FixedSizeButton
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LayerPopup
@@ -112,6 +116,7 @@ import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -147,6 +152,7 @@ internal fun FindInFilesPopup(
   val pinned = framed && SearchSettings.pinFindInPath
   val density = LocalDensity.current
   val focus = remember { FocusRequester() }
+  val textFocus = remember { TextFocus() }
   // Opened again while pinned: the new selection, or an empty field.
   var query by remember(opened.asked) { mutableStateOf(opened.query) }
   var options by remember { mutableStateOf(TextOptions()) }
@@ -170,10 +176,21 @@ internal fun FindInFilesPopup(
     onDispose { job?.cancel() }
   }
   var scopes by remember { mutableStateOf<List<TextScope>?>(null) }
+  val scopeModel = remember { FleetRpc.newUid() }
   DisposableEffect(Unit) {
-    val job = session.findScopes { scopes = it }
+    val job =
+      session.findScopes(scopeModel) { info ->
+        scopes = info.scopes
+        // The one just made in the Scopes dialog.
+        val made = info.scopes.firstOrNull { it.id == info.selectedId }
+        if (made != null && scope is FindInFilesScope.Custom)
+          scope = FindInFilesScope.Custom(made.id, made.name)
+      }
     onDispose { job?.cancel() }
   }
+  // `FrontendScopeChooser.awaitScopeSelection`: the backend still asks what the scope is.
+  var asked by remember { mutableStateOf<String?>(null) }
+  val scopeAsks = asked != null && asked == (scope as? FindInFilesScope.Custom)?.id
   // The backend searches all files, libraries too, for a scope it doesn't know.
   val noScope =
     (scope as? FindInFilesScope.Custom)?.let { custom -> scopes?.none { it.id == custom.id } }
@@ -232,14 +249,24 @@ internal fun FindInFilesPopup(
   }
   // FindPopupPanel.canSearchThisString: without a text, the first line of each file of the mask.
   val searchable = query.isNotEmpty() || !replace && masked && mask.isNotEmpty()
-  LaunchedEffect(query, options, context, masked, mask.takeIf { masked }, scope, noScope, replace) {
+  LaunchedEffect(
+    query,
+    options,
+    context,
+    masked,
+    mask.takeIf { masked },
+    scope,
+    noScope,
+    scopeAsks,
+    replace,
+  ) {
     noDirectory = false
     notReplaced = null
     rows.clear()
     selection = RowSelection()
     paging.resetForFreshSearch()
     countText = ""
-    if (!searchable || maskProblem != null || noScope)
+    if (!searchable || maskProblem != null || noScope || scopeAsks)
       return@LaunchedEffect run { searching = false }
     // Searching from the first key, so "Nothing found" doesn't flash during the wait.
     searching = true
@@ -384,7 +411,7 @@ internal fun FindInFilesPopup(
     if (rows.size > 1 && paging.fileCount != 1) replaceAllAsked = replaceQuery
     else replaceAllNow(replaceQuery)
   }
-  val canOpenInWindow = searchable && maskProblem == null && !noDirectory && !noScope
+  val canOpenInWindow = searchable && maskProblem == null && !noDirectory && !noScope && !scopeAsks
   /** `myOKButton`: needs no match, as in JetBrains Client. */
   fun openInWindow() {
     if (!canOpenInWindow) return
@@ -464,7 +491,7 @@ internal fun FindInFilesPopup(
       ?: IdeateBundle.message("find.in.files.no.scope").takeIf { noScope }
   val emptyText =
     when {
-      searching -> null
+      searching || scopeAsks -> null
       problem != null && (query.isNotEmpty() || framed) -> problem
       searchable -> "Nothing found"
       framed && !masked -> IdeateBundle.message("find.in.files.empty")
@@ -564,6 +591,7 @@ internal fun FindInFilesPopup(
           query,
           { query = it },
           Modifier.focusRequester(focus)
+            .onFocusChanged { textFocus.search = it.hasFocus }
             .onPreviewKeyEvent(::onKey)
             .padding(horizontal = fieldInset, vertical = 2.dp),
           placeholder = "",
@@ -578,7 +606,9 @@ internal fun FindInFilesPopup(
         SearchTextField(
           replacement,
           { replacement = it },
-          Modifier.onPreviewKeyEvent(::onKey).padding(horizontal = fieldInset, vertical = 2.dp),
+          Modifier.onFocusChanged { textFocus.replace = it.hasFocus }
+            .onPreviewKeyEvent(::onKey)
+            .padding(horizontal = fieldInset, vertical = 2.dp),
           placeholder = IdeateBundle.message("find.replace"),
           undecorated = true,
           history = recentReplacements,
@@ -590,7 +620,23 @@ internal fun FindInFilesPopup(
             }
           },
         )
-      ScopeRow(scope, modules, scopes.orEmpty(), directories) { scope = it }
+      ScopeRow(
+        scope,
+        modules,
+        scopes.orEmpty(),
+        directories,
+        chooseDirectory = session::chooseDirectory,
+        editScopes = { session.editScopes(it, scopeModel) },
+        ask = { id ->
+          asked = id
+          session.performScopeSelection(id)
+          if (asked == id) asked = null
+        },
+        // `updateScopeDetailsPanel`: another scope's fields, and the focus is in a text field.
+        onTab = { if (!textFocus.search && !textFocus.replace) focus.requestFocus() },
+      ) {
+        scope = it
+      }
       Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
       if (framed)
         // FindPopupPanel's OnePixelSplitter: without a match the list's text has all the room.
@@ -772,6 +818,26 @@ internal class BelowToolbar(private val top: Int) : PopupPositionProvider {
     )
 }
 
+/** Whether the search or the replace field has the focus; read on a click only. */
+private class TextFocus {
+  var search = false
+  var replace = false
+}
+
+/** One of [ScopeRow]'s four; like a toolbar's button it never takes the focus. */
+@Composable
+private fun ScopeTab(
+  title: String,
+  selected: Boolean,
+  enabled: Boolean = true,
+  onSelect: () -> Unit,
+) =
+  Box(
+    Modifier.alpha(if (enabled) 1f else DISABLED_SCOPE_ALPHA).focusProperties { canFocus = false },
+  ) {
+    TabbedPaneHeaderTab(title, selected, onSelect)
+  }
+
 /** In place of the rows: [text] says why there are none. */
 @Composable
 private fun EmptyText(text: String, error: Boolean, modifier: Modifier = Modifier) =
@@ -781,60 +847,69 @@ private fun EmptyText(text: String, error: Boolean, modifier: Modifier = Modifie
     style = LocalClientFonts.current.label(if (error) Islands.textError else Islands.textSecondary),
   )
 
-/** `FindPopupScopeUIImpl`: the four scopes, then the selected one's own fields. */
+/**
+ * `FindPopupScopeUIImpl`: the four scopes, then the selected one's own fields.
+ *
+ * The backend shows the dialogs of [chooseDirectory] (from a folder to the chosen one),
+ * [editScopes] (from a scope's id to the chosen one's) and [ask], for a scope that needs a class or
+ * a list first; the first two give null when cancelled.
+ */
 @Composable
-private fun ScopeRow(
+internal fun ScopeRow(
   scope: FindInFilesScope,
   modules: List<String>,
   scopes: List<TextScope>,
   directories: List<String>,
+  chooseDirectory: suspend (String) -> String?,
+  editScopes: suspend (String) -> String?,
+  ask: suspend (String) -> Unit,
+  onTab: () -> Unit,
   onScope: (FindInFilesScope) -> Unit,
 ) {
+  val dialogs = rememberCoroutineScope()
+  val directoryFocus = remember { FocusRequester() }
+  val currentScopes by rememberUpdatedState(scopes)
   // Back on a scope chosen before, its module or folder is still there.
   var module by remember { mutableStateOf<String?>(null) }
   var directory by remember { mutableStateOf<FindInFilesScope.Directory?>(null) }
   var custom by remember { mutableStateOf<FindInFilesScope.Custom?>(null) }
-  fun choose(chosen: FindInFilesScope) {
-    if (chosen is FindInFilesScope.Module) module = chosen.name
-    if (chosen is FindInFilesScope.Directory) directory = chosen
-    if (chosen is FindInFilesScope.Custom) custom = chosen
-    onScope(chosen)
+  SideEffect {
+    if (scope is FindInFilesScope.Module) module = scope.name
+    if (scope is FindInFilesScope.Directory) directory = scope
+    if (scope is FindInFilesScope.Custom) custom = scope
   }
   FlowRow(
     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
     itemVerticalAlignment = Alignment.CenterVertically,
   ) {
-    TabbedPaneHeaderTab(
-      IdeateBundle.message("find.in.files.project"),
-      scope == FindInFilesScope.Project,
+    fun chooseTab(chosen: FindInFilesScope) {
+      onScope(chosen)
+      onTab()
+    }
+    ScopeTab(IdeateBundle.message("find.in.files.project"), scope == FindInFilesScope.Project) {
+      chooseTab(FindInFilesScope.Project)
+    }
+    ScopeTab(
+      IdeateBundle.message("find.in.files.module"),
+      scope is FindInFilesScope.Module,
+      enabled = modules.isNotEmpty(),
     ) {
-      choose(FindInFilesScope.Project)
+      (module ?: modules.firstOrNull())?.let { chooseTab(FindInFilesScope.Module(it)) }
     }
-    Box(Modifier.alpha(if (modules.isEmpty()) DISABLED_SCOPE_ALPHA else 1f)) {
-      TabbedPaneHeaderTab(
-        IdeateBundle.message("find.in.files.module"),
-        scope is FindInFilesScope.Module,
-      ) {
-        (module ?: modules.firstOrNull())?.let { choose(FindInFilesScope.Module(it)) }
-      }
-    }
-    TabbedPaneHeaderTab(
+    ScopeTab(
       IdeateBundle.message("find.in.files.directory"),
       scope is FindInFilesScope.Directory,
     ) {
-      choose(directory ?: FindInFilesScope.Directory(directories.firstOrNull().orEmpty()))
+      chooseTab(directory ?: FindInFilesScope.Directory(directories.firstOrNull().orEmpty()))
     }
-    // shortcut: without the scopes that ask for a class or a list first; they need
-    // `ScopeModelApi.performScopeSelection`.
-    val offered = scopes.filter { !it.asksFirst }
-    val firstScope = offered.firstOrNull { !it.separator }
-    Box(Modifier.alpha(if (firstScope == null) DISABLED_SCOPE_ALPHA else 1f)) {
-      TabbedPaneHeaderTab(
-        IdeateBundle.message("find.in.files.scope"),
-        scope is FindInFilesScope.Custom,
-      ) {
-        (custom ?: firstScope?.let { FindInFilesScope.Custom(it.id, it.name) })?.let(::choose)
-      }
+    // `tryToSelectItem`: one that asks is never chosen by itself.
+    val firstScope = scopes.firstOrNull { !it.separator && !it.asksFirst }
+    ScopeTab(
+      IdeateBundle.message("find.in.files.scope"),
+      scope is FindInFilesScope.Custom,
+      enabled = firstScope != null,
+    ) {
+      (custom ?: firstScope?.let { FindInFilesScope.Custom(it.id, it.name) })?.let(::chooseTab)
     }
     Spacer(Modifier.width(8.dp))
     when (scope) {
@@ -844,12 +919,12 @@ private fun ScopeRow(
         ChoiceField(
           scope.name,
           modules.map { PopupRow(null, it) },
-          { choose(FindInFilesScope.Module(it.text)) },
+          { onScope(FindInFilesScope.Module(it.text)) },
           Modifier.width(FindLooks.scopeWidth),
         )
       is FindInFilesScope.Custom -> {
         // A separator is the heading of the row after it.
-        val rows = offered.zip(listOf(null) + offered).filter { !it.first.separator }
+        val rows = scopes.zip(listOf(null) + scopes).filter { !it.first.separator }
         val choices = rows.map { (entry, before) ->
           PopupRow(null, entry.name, header = before?.takeIf { it.separator }?.name)
         }
@@ -858,27 +933,45 @@ private fun ScopeRow(
           choices,
           { row ->
             val entry = rows[choices.indexOf(row)].first
-            choose(FindInFilesScope.Custom(entry.id, entry.name))
+            onScope(FindInFilesScope.Custom(entry.id, entry.name))
+            if (entry.asksFirst)
+              dialogs.launch(start = CoroutineStart.UNDISPATCHED) { ask(entry.id) }
           },
           Modifier.width(FindLooks.scopeWidth),
         )
+        Spacer(Modifier.width(FindLooks.buttonGap))
+        FixedSizeButton(IdeateBundle.message("find.in.files.edit.scopes")) {
+          dialogs.launch {
+            val chosen = editScopes(scope.id)
+            currentScopes
+              .firstOrNull { it.id == chosen }
+              ?.let { onScope(FindInFilesScope.Custom(it.id, it.name)) }
+          }
+        }
       }
       is FindInFilesScope.Directory -> {
         ChoiceField(
           scope.path,
           directories.map { PopupRow(null, it) },
-          { choose(scope.copy(path = it.text)) },
-          Modifier.width(FindLooks.scopeWidth),
-          onType = { choose(scope.copy(path = it)) },
+          { onScope(scope.copy(path = it.text)) },
+          Modifier.width(FindLooks.directoryWidth).focusRequester(directoryFocus),
+          onType = { onScope(scope.copy(path = it)) },
           tag = FIND_DIRECTORY_TAG,
           extraListWidth = FindLooks.folderListExtra,
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(FindLooks.buttonGap))
+        FixedSizeButton(IdeateBundle.message("find.in.files.select.directory")) {
+          dialogs.launch {
+            chooseDirectory(scope.path)?.let { onScope(scope.copy(path = it)) }
+            directoryFocus.requestFocus()
+          }
+        }
+        Spacer(Modifier.width(FindLooks.recursiveGap))
         HelpTooltip(IdeateBundle.message("find.in.files.recursive"), TooltipAlignment.BOTTOM) {
           IconButton(
             "expui/general/showAsTree.svg",
             IdeateBundle.message("find.in.files.recursive"),
-            { choose(scope.copy(recursive = !scope.recursive)) },
+            { onScope(scope.copy(recursive = !scope.recursive)) },
             selected = scope.recursive,
           )
         }
@@ -1079,6 +1172,11 @@ private object FindLooks {
   // JetBrains Client: 85 and 300 with the 3 of the border on each side.
   val maskWidth = 79.dp
   val scopeWidth = 294.dp
+  val directoryWidth = 262.dp
+
+  /** Between a combo box and its "…" button, frame to frame. */
+  val buttonGap = 6.dp
+  val recursiveGap = 8.dp
   val arrowWidth = 24.dp
 
   /**

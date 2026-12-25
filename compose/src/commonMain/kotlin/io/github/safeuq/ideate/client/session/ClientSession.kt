@@ -3242,8 +3242,20 @@ class ClientSession(
     findKernel?.modules(onNames)
 
   /** Find in Files' scopes to [onScopes], on a background thread, again after each change. */
-  fun findScopes(onScopes: (List<TextScope>) -> Unit): kotlinx.coroutines.Job? =
-    findKernel?.findScopes(onScopes)
+  fun findScopes(modelId: String, onScopes: (TextScopes) -> Unit): kotlinx.coroutines.Job? =
+    findKernel?.findScopes(modelId, onScopes)
+
+  /** See [SearchKernel.editScopes]. */
+  suspend fun editScopes(scopeId: String?, modelId: String): String? =
+    findKernel?.editScopes(scopeId, modelId)
+
+  /** See [SearchKernel.performScopeSelection]. */
+  suspend fun performScopeSelection(scopeId: String) {
+    findKernel?.performScopeSelection(scopeId)
+  }
+
+  /** See [SearchKernel.chooseDirectory]. */
+  suspend fun chooseDirectory(initial: String): String? = findKernel?.chooseDirectory(initial)
 
   /** The popup's Open in Find Window. */
   fun openInFindWindow(query: FindInFilesQuery, newTab: Boolean) {
