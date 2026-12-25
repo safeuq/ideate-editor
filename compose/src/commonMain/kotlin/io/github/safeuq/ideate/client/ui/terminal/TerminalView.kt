@@ -136,6 +136,7 @@ import io.github.safeuq.ideate.client.ui.theme.ligatureFeatures
 import io.github.safeuq.ideate.client.ui.theme.ligatures
 import io.github.safeuq.ideate.client.ui.theme.terminalFont
 import io.github.safeuq.ideate.client.ui.theme.terminalOptions
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -1169,6 +1170,19 @@ private fun DrawScope.drawScreen(
 
   fun lineTop(row: Int) = topInset + row * metrics.lineHeight - top
 
+  // On whole pixels, as `EditorPainter.fillRectExact`: a cell is e.g. 15.6 px wide, and with a
+  // smoothed edge on both sides a dark line shows between two cells of one colour (issue 789).
+  fun fillCells(color: Color, start: Int, end: Int, y: Float) {
+    val left = floor(leftInset + start * metrics.cellWidth)
+    val right = ceil(leftInset + end * metrics.cellWidth)
+    val lineStart = floor(y)
+    drawRect(
+      color,
+      Offset(left, lineStart),
+      Size(right - left, ceil(y + metrics.lineHeight) - lineStart),
+    )
+  }
+
   fun colors(run: TerminalRun): Pair<Color, Color?> {
     val foreground = Color(palette.foreground(run.foreground))
     val background = palette.background(run.background)?.let(::Color)
@@ -1182,38 +1196,22 @@ private fun DrawScope.drawScreen(
     val rowHighlightings = highlightingSpans[row].orEmpty().map { it to highlightingStyle(it.link) }
     val rowLinks = linkSpans[row].orEmpty().map { it to linkStyle(it.link) }
     for (run in line.runs) colors(run).second?.let { color ->
-      drawRect(
-        color,
-        Offset(leftInset + run.column * metrics.cellWidth, y),
-        Size(run.cells * metrics.cellWidth, metrics.lineHeight),
-      )
+      fillCells(color, run.column, run.column + run.cells, y)
     }
     for ((span, style) in rowHighlightings + rowLinks) style.background?.let { color ->
-      drawRect(
-        Color(color),
-        Offset(leftInset + span.start * metrics.cellWidth, y),
-        Size((span.end - span.start) * metrics.cellWidth, metrics.lineHeight),
-      )
+      fillCells(Color(color), span.start, span.end, y)
     }
     if (selected != null && row in selected.first.row..selected.second.row) {
       val from = if (row == selected.first.row) selected.first.column else 0
       val to = if (row == selected.second.row) selected.second.column + 1 else screen.columns
-      drawRect(
-        selectionColor,
-        Offset(leftInset + from * metrics.cellWidth, y),
-        Size((to - from) * metrics.cellWidth, metrics.lineHeight),
-      )
+      fillCells(selectionColor, from, to, y)
     }
     val rowMatches =
       matches[row].orEmpty().map { (index, match) ->
         match to if (index == currentMatch) currentMatchStyle else matchStyle
       }
     for ((match, style) in rowMatches) {
-      drawRect(
-        style.background?.let(::Color) ?: selectionColor,
-        Offset(leftInset + match.start * metrics.cellWidth, y),
-        Size((match.end - match.start) * metrics.cellWidth, metrics.lineHeight),
-      )
+      fillCells(style.background?.let(::Color) ?: selectionColor, match.start, match.end, y)
     }
     fun List<Pair<TerminalLinkSpan, SchemeTextStyle>>.foregrounds() = mapNotNull { (span, style) ->
       style.foreground?.let { span to Color(it) }

@@ -1140,3 +1140,15 @@ The note above ("a mark is drawn too far left") and the issue were wrong: nobody
 
 In the table of 13:09 IST, "Android's Back from the IDE screen" is now as "Cmd+Q, the editor window's close button": the
 terminals' question, then the backend's.
+
+## Addendum 2026-12-25 08:00 IST: cell backgrounds on whole pixels (issue 789)
+
+Compared with JetBrains Client at 200 %, a picture of half blocks in the terminal. A cell is 7.8 wide there, so 15.6 pixels,
+and most cell edges fall between two pixels. IntelliJ still shows no seam: `EditorPainter.fillRectExact` widens every
+background to whole pixels (the left and top edge down, the right and bottom edge up), without smoothing. The characters
+themselves come from the font and keep their smoothed edges; at a cell's top and bottom one row of pixels shows the
+background, in JetBrains Client as well.
+
+Ideate drew the backgrounds with their exact edges. Two neighbours each covered a part of the pixel between them, and the
+dark field showed through. Now `fillCells` in `TerminalView.kt` rounds as IntelliJ does, for the text's background, links,
+the selection and search matches.
