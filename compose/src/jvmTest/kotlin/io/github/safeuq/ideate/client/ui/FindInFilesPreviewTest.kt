@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -85,6 +86,38 @@ class FindInFilesPreviewTest {
       shown.highlights.map { it.start to it.end }.sortedBy { it.first },
     )
     assertEquals(5, shown.caret)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/827
+   *
+   * With Regex on, the preview didn't show what "Replace" would write: a balloon with the new text,
+   * above the match in the file's last two lines.
+   */
+  @Test
+  fun aRegexReplacementIsShownInThePreview() {
+    val text = "one two\none\nthree one\n"
+    fun row(line: Int, offset: Int) =
+      FindInFilesRow(emptyList(), line, offset, 3, JsonPrimitive("a"), "src/A", "A", null)
+    val first = listOf(row(0, 0))
+    val query = FindInFilesQuery("(o)ne", regex = true, replacement = "$1x")
+    fun shown(rows: List<FindInFilesRow>, query: FindInFilesQuery) =
+      replacementInPreview(text, rows, query)
+    assertEquals(PreviewedReplacement(0..2, "ox", isAbove = false), shown(first, query))
+    assertEquals(
+      PreviewedReplacement(8..10, "ox", isAbove = false),
+      shown(listOf(row(1, 8)), query),
+    )
+    assertEquals(
+      PreviewedReplacement(18..20, "ox", isAbove = true),
+      shown(listOf(row(2, 18)), query),
+    )
+    assertEquals("", shown(first, query.copy(replacement = ""))?.text)
+    // No balloon: several matches, a malformed text, no Regex, only searching.
+    assertNull(shown(listOf(row(0, 0), row(1, 8)), query))
+    assertNull(shown(first, query.copy(replacement = "$2")))
+    assertNull(shown(first, query.copy(query = "one", regex = false)))
+    assertNull(shown(first, query.copy(replacement = null)))
   }
 
   /**

@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
@@ -38,6 +40,7 @@ internal fun FindInFilesPreview(
   scheme: EditorScheme?,
   modifier: Modifier,
   unavailable: Boolean = false,
+  query: FindInFilesQuery = FindInFilesQuery(""),
 ) {
   val fonts = LocalClientFonts.current
   val row = rows.firstOrNull() ?: return Spacer(modifier)
@@ -70,10 +73,11 @@ internal fun FindInFilesPreview(
     }
     if (unavailable) UnavailableFile(Modifier.weight(1f).fillMaxWidth())
     if (file == null || scheme == null) return@Column
-    val previewed = previewOf(file, rows, scheme)
+    val previewed = remember(file, rows, scheme) { previewOf(file, rows, scheme) }
+    val replacement = remember(file, rows, query) { replacementInPreview(file.text, rows, query) }
     // A file of its own: the last one's scroll position must not stay.
     key(previewed.path) {
-      PreviewEditor(previewed, scheme, Modifier.weight(1f).fillMaxWidth())
+      PreviewEditor(previewed, scheme, Modifier.weight(1f).fillMaxWidth(), replacement)
     }
   }
 }
@@ -91,13 +95,19 @@ internal fun UnavailableFile(modifier: Modifier) =
 /** `UsagePreviewPanel`'s editor, in the Find in Files popup and the Find window. */
 // shortcut: read-only; JetBrains Client's preview can be typed in.
 @Composable
-internal fun PreviewEditor(file: EditorFile, scheme: EditorScheme, modifier: Modifier) =
+internal fun PreviewEditor(
+  file: EditorFile,
+  scheme: EditorScheme,
+  modifier: Modifier,
+  replacement: PreviewedReplacement? = null,
+) =
   EditorView(
     file,
     scheme,
     EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
     modifier,
     kind = EditorKind.PREVIEW,
+    previewedReplacement = replacement,
   )
 
 /**

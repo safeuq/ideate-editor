@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
+import io.github.safeuq.ideate.client.kernel.FindInFilesRow
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -40,6 +42,40 @@ internal fun replacementPreview(find: FindBarState, text: String): String? {
   return replacement.value.takeIf { it != find.replacement }
 }
 
+/** What [match] would become, for the balloon in a preview ([replacementInPreview]). */
+data class PreviewedReplacement(
+  val match: IntRange,
+  val text: String,
+  val isAbove: Boolean,
+)
+
+/**
+ * The balloon of Replace in Files' preview, or null for none (`UsagePreviewPanel.highlight`): only
+ * with Regex on, one chosen match and a well-formed replacement. It is above the match in the
+ * file's last two lines (`showBalloon`).
+ */
+internal fun replacementInPreview(
+  text: String,
+  rows: List<FindInFilesRow>,
+  query: FindInFilesQuery,
+): PreviewedReplacement? {
+  val row = rows.singleOrNull() ?: return null
+  if (!query.showsReplacement) return null
+  val change = replacementInFile(text, row, query) as? FileReplacement.Change ?: return null
+  val end = row.navigationOffset + row.length
+  return PreviewedReplacement(
+    row.navigationOffset until end,
+    change.newText,
+    isAbove = text.indexOf('\n', end).let { it < 0 || text.indexOf('\n', it + 1) < 0 },
+  )
+}
+
+/**
+ * `FindInProjectUtil.setupViewPresentation`: the preview knows a replacement only with Regex on.
+ */
+internal val FindInFilesQuery.showsReplacement
+  get() = replacement != null && regex
+
 /** `UsagePreviewPanel.createPreviewHtml`: at most 500 characters, a tab as 4 spaces. */
 internal fun previewText(replacement: String) =
   (if (replacement.length > MAX_PREVIEW) replacement.take(MAX_PREVIEW - 1) + "…" else replacement)
@@ -53,9 +89,14 @@ private const val MAX_PREVIEW = 500
  * (feature-parity-plan.md, issue 586).
  */
 @Composable
-internal fun ReplacementPreview(replacement: String, tip: IntOffset, editorStyle: TextStyle) {
+internal fun ReplacementPreview(
+  replacement: String,
+  tip: IntOffset,
+  editorStyle: TextStyle,
+  isAbove: Boolean = false,
+) {
   val pointer = remember { BalloonPointer() }
-  AppPopup(BalloonPosition(tip, pointer), focusable = false) {
+  AppPopup(BalloonPosition(tip, pointer, isAbove), focusable = false) {
     val color = Color(if (LafManager.currentTheme.isDark) 0xFFC8C8C8 else 0xFFF0F0F0)
     val balloon =
       Modifier.dialogBalloon(
@@ -101,10 +142,13 @@ private class BalloonPointer {
 
 /**
  * `Balloon.Position.below`: the balloon centred under [tip]; with no room there it is above it, and
- * at the window's side it moves in while its pointer stays at [tip].
+ * at the window's side it moves in while its pointer stays at [tip]. [isAbove]: above it at once.
  */
-private data class BalloonPosition(val tip: IntOffset, val pointer: BalloonPointer) :
-  PopupPositionProvider {
+private data class BalloonPosition(
+  val tip: IntOffset,
+  val pointer: BalloonPointer,
+  val isAbove: Boolean,
+) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,
@@ -113,7 +157,8 @@ private data class BalloonPosition(val tip: IntOffset, val pointer: BalloonPoint
   ): IntOffset {
     val x = anchorBounds.left + tip.x
     val y = anchorBounds.top + tip.y
-    val above = y + popupContentSize.height > windowSize.height && y >= popupContentSize.height
+    val above =
+      (isAbove || y + popupContentSize.height > windowSize.height) && y >= popupContentSize.height
     val place =
       windowSize.keep(
         x - popupContentSize.width / 2,

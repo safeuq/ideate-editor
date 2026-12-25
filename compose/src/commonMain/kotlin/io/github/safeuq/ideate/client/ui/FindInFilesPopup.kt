@@ -478,6 +478,7 @@ internal fun FindInFilesPopup(
         scheme,
         modifier,
         previewUnavailable,
+        findQuery(replacement),
       )
   }
   val fieldInset = if (framed) 8.dp else 14.dp

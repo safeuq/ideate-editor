@@ -671,6 +671,8 @@ fun EditorView(
   closeNotFoundHint: (() -> Unit)? = null,
   /** Where the file's Code Vision entries go. */
   codeVision: CodeVisionLayout = CodeVisionLayout(),
+  /** Replace in Files' preview: the balloon with what the match would become. */
+  previewedReplacement: PreviewedReplacement? = null,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // Breakpoints only in the main editor and a preview (IntelliJ: not in diff or console editors).
@@ -4393,7 +4395,34 @@ fun EditorView(
         // ReplacementBalloonPositionTracker: under the match's last line, halfway between the x of
         // its start and its end, while its start is in view (SearchResults.insideVisibleArea).
         @Composable
+        fun ReplacementAt(match: IntRange, replacement: String, isAbove: Boolean) {
+          val items = listState.layoutInfo.visibleItemsInfo
+          val startRow = visual.visualRowOf(match.first)
+          val endRow = visual.visualRowOf(match.last + 1)
+          val startItem = items.firstOrNull { it.index == startRow } ?: return
+          val startX = caretX(startRow, visual.columnOf(startRow, match.first)) - scroll.x
+          if (startItem.offset < 0 || startX < 0 || metrics.gutterWidth + startX >= viewport.width)
+            return
+          val endX = caretX(endRow, visual.columnOf(endRow, match.last + 1)) - scroll.x
+          val endItem = items.firstOrNull { it.index == endRow }
+          ReplacementPreview(
+            replacement,
+            IntOffset(
+              (metrics.gutterWidth + (startX + endX) / 2).roundToInt(),
+              endItem?.let { if (isAbove) it.offset else it.offset + it.size } ?: viewport.height,
+            ),
+            textStyle,
+            isAbove,
+          )
+        }
+        @Composable
         fun CurrentReplacement() {
+          if (previewedReplacement != null)
+            return ReplacementAt(
+              previewedReplacement.match,
+              previewedReplacement.text,
+              previewedReplacement.isAbove,
+            )
           if (!file.editable || readOnly) return
           val replacement =
             remember(
@@ -4410,24 +4439,7 @@ fun EditorView(
             ) {
               replacementPreview(find, file.text)
             } ?: return
-          val match = find.current ?: return
-          val items = listState.layoutInfo.visibleItemsInfo
-          val startRow = visual.visualRowOf(match.first)
-          val endRow = visual.visualRowOf(match.last + 1)
-          val startItem = items.firstOrNull { it.index == startRow } ?: return
-          val startX = caretX(startRow, visual.columnOf(startRow, match.first)) - scroll.x
-          if (startItem.offset < 0 || startX < 0 || metrics.gutterWidth + startX >= viewport.width)
-            return
-          val endX = caretX(endRow, visual.columnOf(endRow, match.last + 1)) - scroll.x
-          val endItem = items.firstOrNull { it.index == endRow }
-          ReplacementPreview(
-            replacement,
-            IntOffset(
-              (metrics.gutterWidth + (startX + endX) / 2).roundToInt(),
-              endItem?.let { it.offset + it.size } ?: viewport.height,
-            ),
-            textStyle,
-          )
+          ReplacementAt(find.current ?: return, replacement, isAbove = false)
         }
         CurrentReplacement()
         // The completion popup sits under the caret line, its item text lined up with the first
