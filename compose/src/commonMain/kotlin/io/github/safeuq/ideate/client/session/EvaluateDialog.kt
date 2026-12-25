@@ -81,11 +81,13 @@ internal class EvaluateDialog(private val parts: Parts) {
   }
 
   /**
-   * Opens the dialog with [text], all of it selected. One that is open comes to the front: what its
-   * field had goes to the recent expressions; without a [text] it stays in the field. Several lines
-   * are a code fragment (`XDebuggerEvaluator.getEvaluationMode`), else the mode is the kept one.
+   * Opens the dialog with [expression], all of it selected. One that is open comes to the front:
+   * what its field had goes to the recent expressions; without an [expression] it stays in the
+   * field. Several lines are a code fragment (`XDebuggerEvaluator.getEvaluationMode`), else the
+   * mode is the kept one.
    */
-  fun open(id: String, position: DebugPosition?, text: String?) {
+  fun open(id: String, position: DebugPosition?, expression: RecentExpression?) {
+    val text = expression?.text
     val before = parts.shown
     val same = before?.takeIf { it.id == id }
     if (same != null && text == null) {
@@ -93,10 +95,12 @@ internal class EvaluateDialog(private val parts: Parts) {
       return
     }
     if (same == null) close() else expression()?.takeIf { it.text != text }?.let(::remember)
-    val mode = if (text.orEmpty().contains('\n')) EvaluationMode.CODE_FRAGMENT else parts.keptMode
+    val isFragment =
+      text.orEmpty().contains('\n') || expression?.mode == EvaluationMode.CODE_FRAGMENT.name
+    val mode = if (isFragment) EvaluationMode.CODE_FRAGMENT else parts.keptMode
     parts.shown =
       (same ?: EvaluateDialogState(id)).copy(asked = (before?.asked ?: 0) + 1, mode = mode)
-    openEditor(position, expressionJson(text.orEmpty())) {
+    openEditor(position, expressionJson(expression ?: RecentExpression(""))) {
       if (mode == EvaluationMode.EXPRESSION) parts.selectAll(it)
     }
   }

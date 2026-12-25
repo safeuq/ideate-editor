@@ -1664,6 +1664,25 @@ class DebugSessionsTest {
   }
 
   /**
+   * Evaluate Expression… of a value gets the value's own expression, of a watch the watch's.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aValueTellsItsExpression() {
+    pausedWithTotal()
+    watch("a")
+    val told = mutableListOf<RecentExpression?>()
+    fun ask(name: String) = debug.withExpression(tab().id, row(name).id, null) { told += it }
+    ask("a")
+    ask("total")
+    expressions[31] = expressionJson("this.total")
+    ask("total")
+    assertEquals(listOf("a", null, "this.total"), told.map { it?.text })
+    assertTrue(log.none { "this.total" in it }, "an expression is in the log: $log")
+  }
+
+  /**
    * New Watch did nothing while the program ran, as no variables showed. The watches are there
    * without values, above what the program does.
    *

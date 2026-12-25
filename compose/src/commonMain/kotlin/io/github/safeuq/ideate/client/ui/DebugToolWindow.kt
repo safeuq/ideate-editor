@@ -316,8 +316,9 @@ private fun VariablesView(
   val watchDrag = LocalWatchDrag.current
   val currentTab by rememberUpdatedState(tab.id)
   DisposableEffect(watchDrag) { onDispose { watchDrag.target = null } }
+  val paused = tab.pause != null
   val actions =
-    remember(session, tab.id) {
+    remember(session, tab.id, paused) {
       ValueActions(
         edit = { session.editDebugValue(tab.id, it) },
         copy = { row ->
@@ -325,6 +326,8 @@ private fun VariablesView(
             session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
           }
         },
+        copyName = { clipboard.setText(AnnotatedString(it)) },
+        evaluate = { row: Int -> session.evaluateDebugValue(tab.id, row) }.takeIf { paused },
         watch = { session.watchDebugValue(tab.id, it) },
         jump = { row, type -> session.jumpToDebugSource(tab.id, row, type) },
         createRenderer = { session.createRenderer(tab.id, it) },

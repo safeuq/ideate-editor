@@ -26,6 +26,7 @@ class EvaluateDialogTest {
   private val evaluatedModes = mutableListOf<String>()
   private val watched = mutableListOf<String>()
   private val selected = mutableListOf<String>()
+  private val opened = mutableListOf<JsonObject>()
   private var dropped = 0
   private var fields = 0
   private var state: EvaluateDialogState? = null
@@ -49,6 +50,7 @@ class EvaluateDialogTest {
           onShown: (editor: String) -> Unit,
         ) {
           places += position
+          opened += expression
           modes += mode
           assertEquals(mode.name, expression.getValue("mode").jsonPrimitive.content)
           val editor = "field${++fields}"
@@ -113,7 +115,7 @@ class EvaluateDialogTest {
     )
 
   private fun open(text: String?, id: String = "one") {
-    dialog.open(id, line(1), text)
+    dialog.open(id, line(1), text?.let { RecentExpression(it) })
     fieldsCome()
   }
 
@@ -236,7 +238,7 @@ class EvaluateDialogTest {
     assertEquals(1, dropped)
 
     // A field that comes after the dialog went is closed at once.
-    dialog.open("one", line(1), "late")
+    dialog.open("one", line(1), RecentExpression("late"))
     dialog.close()
     fieldsCome()
     assertEquals(emptyMap(), texts)
@@ -293,5 +295,22 @@ class EvaluateDialogTest {
     assertEquals(EvaluationMode.EXPRESSION, state?.mode)
     assertEquals(listOf("int two = 2;\ntwo"), fragments)
     assertEquals(EvaluationMode.entries.reversed(), modes)
+  }
+
+  /**
+   * The expression of a value keeps what the debugger needs with it, e.g. its imports, and one that
+   * is a code fragment opens as such.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aValuesExpressionStaysWhole() {
+    dialog.open("one", line(1), RecentExpression("total", "JAVA", "java.util.List"))
+    fieldsCome()
+    assertEquals("java.util.List", opened.last().getValue("customInfo").jsonPrimitive.content)
+    dialog.open("one", line(1), RecentExpression("total", mode = "CODE_FRAGMENT"))
+    fieldsCome()
+    assertEquals(EvaluationMode.CODE_FRAGMENT, state?.mode)
+    assertEquals(EvaluationMode.EXPRESSION, kept)
   }
 }

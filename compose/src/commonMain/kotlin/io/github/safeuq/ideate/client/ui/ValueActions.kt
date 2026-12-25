@@ -21,6 +21,9 @@ import io.github.safeuq.ideate.client.session.JavaRenderer
 internal class ValueActions(
   private val edit: (row: Int) -> Unit = {},
   private val copy: (row: Int) -> Unit = {},
+  private val copyName: (name: String) -> Unit = {},
+  /** Opens the Evaluate dialog with a row's expression; null while nothing can be evaluated. */
+  private val evaluate: ((row: Int) -> Unit)? = null,
   private val watch: (row: Int) -> Unit = {},
   private val jump: (row: Int, type: Boolean) -> Unit = { _, _ -> },
   private val createRenderer: (row: Int) -> Unit = {},
@@ -49,7 +52,18 @@ internal class ValueActions(
         value?.raw != null,
         copy,
       ),
+      item(IdeateBundle.message("debug.copy.name"), null, value?.canBeWatched) {
+        copyName(checkNotNull(value).name)
+      },
       MenuSeparator,
+      // shortcut: no key shown, as ⌥F8 takes the editor's expression here too (issue 863).
+      item(
+        IdeateBundle.message("debug.evaluate.expression"),
+        null,
+        value?.canBeWatched == true && evaluate != null,
+      ) {
+        evaluate?.invoke(it)
+      },
       item(IdeateBundle.message("debug.watch.add"), null, value?.canBeWatched, watch),
       MenuSeparator,
       item(

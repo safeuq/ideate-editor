@@ -1028,3 +1028,21 @@ Measured in JetBrains Client 263.7307, in a dialog of 500 × 350:
 - An error from Set Value shows in the main window; the Evaluate dialog is hidden until OK, then it is back.
 - Entries of `XDebugger.ValueGroup` that are still missing: issue 863.
 - The white background of Ideate's dialogs in Islands Light: issue 864.
+
+## Addendum (2026-12-25 10:45 IST): Copy Name and Evaluate Expression… in the menu of a value (issue 863)
+
+- In IntelliJ's order: Set Value, Copy Value, Copy Name, a separator, Evaluate Expression…, Add to
+  Watches. `ValueActions` has them, so the Debug window and the Evaluate dialog's result both do.
+- Copy Name (`XCopyNameAction`) copies the row's name, e.g. `total`. It is on for a value and a
+  watch, off for a group or a message.
+- Evaluate Expression… (`XDebuggerEvaluateActionHandler`) asks the backend for the value's own
+  expression (`XValue.calculateEvaluationExpression`), e.g. `this.total` for the field `total`, and
+  opens the Evaluate dialog with it selected. A watch gives its own. Nothing is evaluated by that.
+- It is on while the program is paused. IntelliJ has it on for every row and opens the dialog empty
+  where there is no expression; Ideate greys it for a group and a message. Whether a value has an
+  expression is known only after asking: without one the dialog opens empty, or keeps its text when
+  it was open.
+- From the result of the Evaluate dialog the expression goes into the same dialog's field; the last
+  result stays until the next Evaluate (D83).
+- The entry shows no key: ⌥F8 takes the editor's expression, also when the focus is in the tree. In
+  IntelliJ it takes the selected value there. Open in issue 863.

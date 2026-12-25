@@ -127,6 +127,11 @@ internal fun EvaluateDialog(
               }
             }
           },
+          copyName = { clipboard.setText(AnnotatedString(it)) },
+          evaluate =
+            { row: Int -> session.evaluateDebugValue(tab.id, row, tree) }.takeIf {
+              tab.pause != null
+            },
           watch = { session.watchDebugValue(tab.id, it, tree) },
           jump = { row, type -> session.jumpToDebugSource(tab.id, row, type, tree) },
           createRenderer = { session.createRenderer(tab.id, it, tree) },

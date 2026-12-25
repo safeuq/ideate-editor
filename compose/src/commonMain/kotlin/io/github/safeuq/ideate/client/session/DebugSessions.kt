@@ -981,11 +981,21 @@ internal class DebugSessions(
 
   /** `DebuggerUIUtil.addToWatches`: a value dropped on the variables, below the other watches. */
   fun watchValue(id: String, row: Int, tree: ValueTree? = null) {
-    val value = variablesIn(id, tree)?.rows?.get(row) ?: return
+    withExpression(id, row, tree) { expression -> expression?.let { addWatch(id, it) } }
+  }
+
+  /** Tells [onAnswer] the expression of a watch or of a value; null when it has none. */
+  fun withExpression(
+    id: String,
+    row: Int,
+    tree: ValueTree?,
+    onAnswer: (RecentExpression?) -> Unit,
+  ) {
+    val value = variablesIn(id, tree)?.rows?.get(row)?.takeIf { it.canBeWatched } ?: return
     value.watch?.let {
-      return addWatch(id, it.expression)
+      return onAnswer(it.expression)
     }
-    launch { expressionOf(value)?.let { addWatch(id, it) } }
+    launch { onAnswer(expressionOf(value)) }
   }
 
   /** `XValueNodeImpl.calculateEvaluationExpression`; null when there is none. */

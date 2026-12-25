@@ -23,6 +23,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.DebugValue
 import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
@@ -38,6 +39,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 
 @OptIn(ExperimentalTestApi::class)
@@ -65,6 +67,7 @@ class EvaluateDialogTest {
 
   private val windowFocus = WindowFocus()
   private val replaced = mutableListOf<String>()
+  private var paused by mutableStateOf(true)
 
   private fun show(width: Int = 1000, height: Int = 700, test: ComposeUiTest.() -> Unit) =
     showUi(
@@ -106,6 +109,8 @@ class EvaluateDialogTest {
               ValueActions(
                 edit = { row -> dialog.result?.change { it.editingValue(row, "3") } },
                 copy = { done += "copy $it" },
+                copyName = { done += "name $it" },
+                evaluate = { row: Int -> done += "evaluate $row" }.takeIf { paused },
               ) { row, _, _, _ ->
                 BasicText("field of ${row.name}")
               },
@@ -301,6 +306,42 @@ class EvaluateDialogTest {
       waitForIdle()
       onNodeWithText("field of result").assertExists()
       assertEquals(listOf("copy 0"), done)
+    }
+  }
+
+  /**
+   * The menu of a value had no Copy Name and no Evaluate Expression…. Both are off for a row that
+   * is no value, and nothing is evaluated while the program runs.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aValuesNameIsCopiedAndItsExpressionEvaluated() {
+    val variables = DebugVariables(JsonNull).evaluatingInDialog()
+    val message = variables.rows.getValue(DebugVariables.ROOT).copy(waiting = false)
+    val valueId = Json.parseToJsonElement("""{"type":"XValueId","uid":41}""")
+    fun result(row: DebugValue) = ValueTree(variables.with(row)) { _, _ -> }
+    dialog = dialog.copy(editor = "first", result = result(message.copy(container = valueId)))
+    show {
+      fun choose(entry: String) {
+        waitForIdle()
+        onNodeWithText("Evaluating…", substring = true).performMouseInput { rightClick() }
+        onNodeWithText(entry).performClick()
+        waitForIdle()
+      }
+      choose("Copy Name")
+      choose("Evaluate Expression…")
+      assertEquals(listOf("name result", "evaluate 0"), done)
+      paused = false
+      choose("Evaluate Expression…")
+      assertEquals(listOf("name result", "evaluate 0"), done)
+      onNodeWithText("Copy Name").performClick()
+      assertEquals(listOf("name result", "evaluate 0", "name result"), done)
+      paused = true
+      dialog = dialog.copy(result = result(message))
+      choose("Evaluate Expression…")
+      onNodeWithText("Copy Name").performClick()
+      assertEquals(listOf("name result", "evaluate 0", "name result"), done)
     }
   }
 }

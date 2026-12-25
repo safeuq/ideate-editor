@@ -1383,11 +1383,18 @@ class ClientSession(
   private fun evaluateFromEditor(id: String) = onRd {
     val current = mutableState.value
     val file = current.editors.firstOrNull { it.path == current.selectedEditor }
-    fun open(text: String?) {
-      val tab = mutableState.value.debug.tabs.firstOrNull { it.id == id }
-      evaluateDialog.open(id, tab?.pause?.position, text)
-    }
+    fun open(text: String?) = openEvaluateDialog(id, text?.let { RecentExpression(it) })
     if (focusedEmbedded != null || file == null) open(null) else expressionIn(file, id, ::open)
+  }
+
+  private fun openEvaluateDialog(id: String, expression: RecentExpression?) {
+    val tab = mutableState.value.debug.tabs.firstOrNull { it.id == id }
+    evaluateDialog.open(id, tab?.pause?.position, expression)
+  }
+
+  /** Evaluate Expression… of a value: the dialog with the value's own expression. */
+  fun evaluateDebugValue(id: String, row: Int, tree: ValueTree? = null) = onRd {
+    debugSessions?.withExpression(id, row, tree) { onRd { openEvaluateDialog(id, it) } }
   }
 
   fun evaluateInDialog() = onRd { evaluateDialog.evaluate() }
