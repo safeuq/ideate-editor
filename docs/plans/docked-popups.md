@@ -13,6 +13,8 @@ Status (2026-12-25): planned, not started.
   changed line of a diff (`DIFF_MODIFIED`) or the debugger's line (`EXECUTIONPOINT_ATTRIBUTES`).
 - Docked: square corners, no side borders, only the line along the upper edge.
 - A docked popup never hides the caret.
+- Docked Search Everywhere turns its order round, from top to bottom: results, search field, tabs, status
+  bar. The results are inverted too: the closest match is at the bottom, next to the search field.
 - What was rejected is kept at the end of this file.
 
 ## Step 1: the shared part (one push, nothing changes for the user yet)
@@ -36,7 +38,11 @@ Status (2026-12-25): planned, not started.
 
 ## Step 3: one kind at a time, in this order
 
-1. Completion (`LookupPopup`) and Search Everywhere (`SearchEverywherePopup`, one height while typing)
+1. Completion (`LookupPopup`) and Search Everywhere (`SearchEverywherePopup`, one height while typing).
+   Docked, `SearchEverywherePopup` places the same parts in the other order, and its result list uses
+   `reverseLayout`, so few results sit right above the search field and the empty room is above them. The
+   first result stays selected at the start. Up and Down follow what is seen: Up goes to the next, less
+   close match. The order of the completion list doesn't change.
 2. Quick Documentation, usages, problem and quick fix popups, each with its line highlighted
 3. Dialogs: Ideate's own (`DialogWindow`), then the backend's (`LuxDialogView`). Settings already
    fills a phone's window and doesn't change. The backend's lists and menus (`BackendPopupView`) don't dock
@@ -51,6 +57,8 @@ Status (2026-12-25): planned, not started.
 ## Tests
 
 - Place with and without the keyboard, long lists, and a caret on the lowest visible line.
+- Docked Search Everywhere: the order of its parts, the closest match lowest and selected, Up and Down, few
+  results, no results, and the usual order again when undocked.
 - The highlighted line: there while the popup is docked and open, gone when it closes, not there undocked;
   on the word's line when the popup belongs to a word away from the caret.
 - Turning the phone while a popup is open: it goes back to its usual place, and docks again upright.
