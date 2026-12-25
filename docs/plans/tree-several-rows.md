@@ -1,0 +1,121 @@
+# Several selected rows in a tree (issue 842)
+
+Plan of 2026-12-25, 09:51 IST. No code yet. Rules marked (read) come from IntelliJ's open sources; those marked
+(measure) are still to be checked in JetBrains Client.
+
+## What there is
+
+| | Today | Needed |
+|---|---|---|
+| `ProjectTree.selected: Int?` | the only selected row | stays: the row the keys start from (IntelliJ's lead) |
+| The menu's context, `ProjectViewTimestampModel(paneId, selectedNodeIds)` | a list with one id, `[5]` | the same list with all, `[5, 7, 8]` |
+| `RdProjectViewAsyncPane.selection` | one id | stays one id, the lead; the protocol has no room for more |
+
+So the backend can already be told, and the actions need nothing from the client.
+
+## Which trees
+
+| Step | Tree | Why |
+|---|---|---|
+| 1 | Project (`ProjectPane`) | the actions on several files are here |
+| 2 | Commit's changes list | `ChangesViewClient` sends its selection as a list already |
+| 3 | Packages, Scopes; Structure; Problems; Debug's variables | each has its own way to tell the backend: one issue each |
+| Never | Settings, Keymap, choosing a folder, popups | one row in IntelliJ too (`SINGLE_TREE_SELECTION`) (read) |
+
+`ProjectTreeView` gets the parameter `onSelectRows: ((Set<Int>, lead: TreeNode) -> Unit)? = null`. Without it a tree
+keeps one row, so steps 2 and 3 change nothing by accident.
+
+## State
+
+`ProjectTree` gets two fields; `SessionState` gets none (issue 810).
+
+| Field | Example | Meaning |
+|---|---|---|
+| `selected` | 8 | the lead: ↑ ↓ go on from here, Enter and F4 open it |
+| `alsoSelected: Set<Int>` | {5, 7} | the other selected rows |
+| `anchor: Int?` | 5 | where Shift's range starts; null: the lead |
+
+`selectedRows` = lead and `alsoSelected`, only rows that are in the tree and in sight, in display order. It is the
+only way to read several selected rows for an action.
+
+**In sight** means: every folder above the row is open. A row that is scrolled out of the window counts too, so ⌘A
+and an action never depend on the scroll position.
+
+One selected row behaves as before this change: the backend gets the same single id, whatever the state of the folders
+above it.
+
+## Clicks and keys
+
+With the rows `a b c d e` and `b` selected:
+
+| Input | Selected after | Source |
+|---|---|---|
+| Click on `d` | d | |
+| Shift+click on `d` | b c d, anchor b | `BasicTreeUI` (measure) |
+| ⌘+click on `d` (Ctrl+click on Windows and Linux) | b d; again: b | `BasicTreeUI` (measure) |
+| ⇧↓, ⇧↑ | b c; then ⇧↑: b | `TreeAction`, `ExtendSelection` (read) |
+| ⇧Home, ⇧End, ⇧Page Up, ⇧Page Down | from the anchor to there | `TreeAction` (read) |
+| ↓ without Shift | the row after the lead only | `TreeAction` (read) |
+| ⇧↓ on the last row | nothing; it doesn't go round | `isCycleScrollingAllowed` (read) |
+| ⌘A, no search open | all rows in sight | (measure) |
+| ⌘A in an open Speed Search | all matches; a second time only the anchor | `TreeSpeedSearch.MySelectAllAction` (read) |
+| Escape | as today | |
+
+A click on a chevron or a check box doesn't change the selection. A click with ⌘ or Shift doesn't open a file or a
+folder, also with the single click options on. Alt+double click (right split) and ⇧Enter stay as they are.
+
+## The menu
+
+| Right click on | Selection | The backend gets |
+|---|---|---|
+| A selected row | stays (`Tree.MyMouseListener.mousePressed`) (read) | all ids |
+| Another row | that row only (read) | its id |
+
+"Open in Right Split", which Ideate adds itself, opens every selected file or shows only for one row (measure). The main
+menu, the shortcuts and Project's + get the same list.
+
+## Never on a row the user doesn't see as selected
+
+| What happens | The selection |
+|---|---|
+| A row comes back with a new id (sort order, rename) | `removedRows` already holds path and name of the open and selected rows; the other selected rows go in too, and the new row takes the place of the old |
+| Between the two | the row is not in the tree, so `selectedRows` leaves it out |
+| A selected row is deleted | it leaves the selection for good after 2 s, so a file made later with the same name isn't selected |
+| A folder closes over selected rows | they leave the selection, the folder takes their place (`JTree.setExpandedState`) (measure) |
+| The backend selects a row (Select Opened File, a new file) | that row only |
+| An action waits for its answer | it uses the ids sent with it; the dialog of Delete names the files |
+
+A menu keeps the ids of the moment it opened. When an item is chosen, Ideate leaves out the ids that are gone from
+the tree by then; if none is left, it does nothing. The same check runs before a shortcut's action is sent. Test: a menu
+on `A.java` and `B.java`; `B.java` disappears; Delete is sent with `A.java` only. If `A.java` goes too, nothing is
+sent.
+
+## Copy, Cut, Paste and dragging
+
+| Action | Rows in IntelliJ | In Ideate |
+|---|---|---|
+| Copy | all selected (`CopyPasteDelegator`, `getSelectedElements`) (read) | all: the backend gets all ids |
+| Cut | all selected; off when one of them can't be moved (`MoveHandler.canMove`) (read) | all, as Copy |
+| Paste | off with several rows: its target is the single selected one (`selectionDataContext`, `PASTE_TARGET_PSI_ELEMENT`) (read) | all ids are sent, the backend turns Paste off (measure) |
+| Dragging rows | all selected (`FrontendProjectViewDragSource.startDragging`) (read) | Project has no dragging yet; not part of 842 |
+
+## Touch
+
+A tap selects one row, as now, and a long press opens the menu. IntelliJ has no answer for several rows by finger.
+Proposal, not decided (it would be D102): the menu of a long press gets **Select Several**, only after a finger's press. While it is on, a tap
+adds or removes a row; Back or a tap on the last selected row ends it. Rows and spacing stay as they are. Until
+that is decided, several rows need a mouse or a keyboard, which work on Android too.
+
+## Order of work, each a push of its own
+
+1. State, `selectedRows`, new ids and closed folders, with tests in `ProjectTreeHeaderTest`'s style. Nothing to see.
+2. Clicks, keys and drawing in Project; all ids in the menu, the main menu and the shortcuts. Live: Delete on two files in a
+   scratch project, and Delete after a change of the sort order.
+3. ⌘A in Speed Search.
+4. Touch, after the decision.
+5. The Commit list; issues for the trees of step 3 above.
+
+## To measure first (JetBrains Client, about 15 minutes)
+
+The rows marked (measure), the colour of several selected rows with and without the focus, whether neighbours' round
+corners join, Copy, Cut and Paste with two files and with a file and a folder, dragging two rows, and which items the menu greys out for two files, a file and a folder, and a folder with a file inside it.

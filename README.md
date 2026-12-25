@@ -86,6 +86,7 @@ docs/           all documentation (below)
 | [`plans/file-previews.md`](docs/plans/file-previews.md) | files with a preview (issue 739): who makes it, IntelliJ's classes, measured sizes, what a preview may load, the order of the pushes; pictures in a tab (issue 768) |
 | [`plans/zoom-ide.md`](docs/plans/zoom-ide.md) | Zoom IDE (issue 740): the steps and actions, where the zoom is kept, what happens to painted panels, sizes and layouts, the balloon, dialogs and open popups |
 | [`plans/docked-popups.md`](docs/plans/docked-popups.md) | popups docked to the bottom edge on small screens (issue 858): what the user chose and rejected, the shared placement, the caret, the order, the checks |
+| [`plans/tree-several-rows.md`](docs/plans/tree-several-rows.md) | several selected rows in a tree (issue 842): which trees, clicks and keys, what the backend is told, new row ids, the menu, touch, the order of the pushes |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.
