@@ -6,10 +6,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -156,6 +158,14 @@ internal fun Modifier.runsMouseShortcuts(context: () -> KeyContext?): Modifier =
 
 /** `OpenInRightSplitAction`, one of a list's shortcuts for its row. */
 internal const val OPEN_IN_RIGHT_SPLIT = "OpenInRightSplit"
+
+/** Open Tab in New Window, ⇧F4 (`EditSourceInNewWindowAction`). */
+internal const val OPEN_IN_NEW_WINDOW = "EditSourceInNewWindow"
+
+/** `FileEditorManagerImpl.getOpenMode` for a key: ⇧F4 opens in a window of its own. */
+internal fun opensInNewWindow(event: KeyEvent): Boolean =
+  event.type == KeyEventType.KeyDown &&
+    keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty().contains(OPEN_IN_NEW_WINDOW)
 
 /** `FileEditorManagerImpl.getOpenMode` for a key: ⇧Enter opens in the right split. */
 internal fun opensInRightSplit(event: KeyEvent): Boolean =

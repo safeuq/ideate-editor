@@ -67,6 +67,8 @@ data class EditorsSplitters(
   val windows: Map<Int, EditorWindow> = mapOf(0 to EditorWindow(0)),
   val currentId: Int = 0,
   private val nextId: Int = 1,
+  /** The editor window last used in each dock the focus has left; null: in the main window. */
+  private val lastIn: Map<Int?, Int> = emptyMap(),
 ) {
   /** `currentWindow`: the one that has the focus, or had it last. */
   val currentWindow: EditorWindow
@@ -76,7 +78,12 @@ data class EditorsSplitters(
   val orderedWindows: List<EditorWindow>
     get() = (listOf(root) + docked.values).flatMap { it.parts() }.map(::window)
 
-  private fun dockOf(id: Int): Int? = docked.entries.firstOrNull { id in it.value.parts() }?.key
+  /** The dock editor window [id] is in; null: the main window. */
+  fun dockOf(id: Int): Int? = docked.entries.firstOrNull { id in it.value.parts() }?.key
+
+  /** The dock the user works in; null: the main window. */
+  val activeDock: Int?
+    get() = dockOf(currentId)
 
   /** The main window's tree or a dock's: the one window [id] is in. */
   private fun treeOf(id: Int): SplitTree<Int> = dockOf(id)?.let(docked::getValue) ?: root
@@ -85,9 +92,20 @@ data class EditorsSplitters(
   private fun withTree(id: Int, tree: SplitTree<Int>): EditorsSplitters =
     dockOf(id)?.let { copy(docked = docked + (it to tree)) } ?: copy(root = tree)
 
-  /** [currentId] in the main window; its first one while the focus is in a dock. */
+  /**
+   * The current editor window of the dock [dock] (null: of the main window): [currentId], or the
+   * one used last there while the focus is in another window of the system.
+   */
+  fun currentIn(dock: Int?): Int {
+    val ids = (if (dock == null) root else docked.getValue(dock)).parts()
+    return listOf(currentId, lastIn[dock]).firstOrNull { it in ids } ?: ids.first()
+  }
+
   private val mainWindowId: Int
-    get() = root.parts().let { if (currentId in it) currentId else it.first() }
+    get() = currentIn(null)
+
+  /** What [currentIn] answers once the focus is in another window. */
+  private fun leaving(): Map<Int?, Int> = lastIn + (dockOf(currentId) to currentId)
 
   fun window(id: Int): EditorWindow = checkNotNull(windows[id]) { "No editor window $id" }
 
@@ -95,12 +113,17 @@ data class EditorsSplitters(
 
   private fun update(window: EditorWindow) = copy(windows = windows + (window.id to window))
 
-  fun setCurrentWindow(id: Int): EditorsSplitters = copy(currentId = window(id).id)
+  fun setCurrentWindow(id: Int): EditorsSplitters =
+    copy(currentId = window(id).id, lastIn = leaving())
 
-  /** `getOrCreateCurrentWindow`: another window only when [path] is open there and not here. */
+  /**
+   * `EditorsSplitters.getOrCreateCurrentWindow`: another window only when [path] is open there and
+   * not here, and only one of the same tree. Open in a dock alone, a file opened from the main
+   * window gets a tab there too.
+   */
   fun windowToOpen(path: String): EditorWindow =
     if (path in currentWindow.paths) currentWindow
-    else windowsWith(path).firstOrNull() ?: currentWindow
+    else treeOf(currentId).parts().map(::window).firstOrNull { path in it.paths } ?: currentWindow
 
   /**
    * `FileEditorManagerImpl.getOrCreateCurrentWindow`: a diff alone in its window ([isSingleton])
@@ -147,6 +170,7 @@ data class EditorsSplitters(
       windows = windows + (nextId to EditorWindow(nextId, listOf(path), path)),
       currentId = nextId,
       nextId = nextId + 1,
+      lastIn = leaving(),
     )
 
   /** Split and Move: [path] leaves window [id], which keeps at least one tab. */
@@ -220,6 +244,9 @@ data class EditorsSplitters(
       currentId = if (currentId in ids) mainWindowId else currentId,
     )
   }
+
+  /** The main window alone, with its own current window. */
+  fun withoutDocks(): EditorsSplitters = docked.keys.fold(this, EditorsSplitters::withoutDock)
 
   /**
    * `closeFileInWindows`: the file is gone or closed everywhere. A window it leaves empty shows
@@ -314,7 +341,9 @@ data class EditorsSplitters(
         current.open(path, current.windowForNew(isSingleton), select = false)
       }
     if (selected in open && selected != null && selected != splitters.currentWindow.selected)
-      splitters = splitters.open(selected)
+      splitters =
+        if (selected in shown) splitters.open(selected)
+        else splitters.open(selected, splitters.windowsWith(selected).first().id)
     // One window has the order of the list of open files.
     return if (splitters.hasOneWindow) splitters.update(splitters.currentWindow.copy(paths = open))
     else splitters
@@ -342,6 +371,10 @@ internal fun SessionState.settled(): SessionState {
   return if (settled == splitters && stillAwaited == awaited) this
   else copy(splitters = settled, awaited = stillAwaited)
 }
+
+/** What a restart brings back: the main window's files, without those only a dock shows. */
+internal fun SessionState.inMainWindow(): SessionState =
+  if (splitters.docked.isEmpty()) this else withSplitters(splitters.withoutDocks())
 
 /** What the tab of [path] in [window] shows. */
 fun SessionState.editorIn(window: Int, path: String?): EditorFile? = path?.let {

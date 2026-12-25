@@ -11,7 +11,7 @@ code; only ⌘E, ⌘L, ⌘F12 and F1 were pressed live.
 |---|---|---|---|
 | Files and places, `#676` | yes | `RecentFiles` ⌘E, `RecentLocations` ⇧⌘E, `Switcher` ⌃Tab or ⌃⇧Tab, `SwitcherIterateItems` ⌘E, `SwitcherRecentEditedChangedToggleCheckBox` ⌘E | The popups are missing; tabs and recent files are there. |
 | Documentation, `#677` | no | `QuickJavaDoc` F1 or ⌃J or mouse | The backend can send it, `startQuickDocSession`. |
-| Editor tabs and splits, `#678` | yes | `NextEditorTab` ⌃⇧→, `PreviousEditorTab` ⌃⇧←, `OpenInRightSplit` ⇧Enter or mouse, `EditSourceInNewWindow` ⇧F4 | The first two switch between the views of one file (Text, Preview), not between files. Splits are there; a separate editor window isn't. |
+| Editor tabs and splits, `#678` | yes | `NextEditorTab` ⌃⇧→, `PreviousEditorTab` ⌃⇧←, `OpenInRightSplit` ⇧Enter or mouse, `EditSourceInNewWindow` ⇧F4 | The first two switch between the views of one file (Text, Preview), not between files. Splits are there, and on the desktop a separate editor window (editor-windows.md). |
 | Tool windows, `#678` | yes | `HideActiveWindow` ⇧Esc, `HideAllWindows` ⇧⌘F12, `JumpToLastWindow` F12, `MaximizeToolWindow` ⇧⌘', `ResizeToolWindowLeft` ⌃⌥←, `ResizeToolWindowRight` ⌃⌥→, `ResizeToolWindowUp` ⌃⌥↑, `ResizeToolWindowDown` ⌃⌥↓, `RestoreDefaultLayout` ⇧F12, `FocusEditor` Esc | The buttons and sizes are there, reached by mouse or finger. |
 | Tool windows, work already | yes | `ActivateProjectToolWindow` ⌘1, `ActivateBookmarksToolWindow` ⌘2, `ActivateFindToolWindow` ⌘3, `ActivateRunToolWindow` ⌘4, `ActivateDebugToolWindow` ⌘5, `ActivateProblemsViewToolWindow` ⌘6, `ActivateStructureToolWindow` ⌘7, `ActivateVersionControlToolWindow` ⌘9, `ActivateCommitToolWindow` ⌘0, `ActivateTerminalToolWindow` ⌥F12, `ActivateServicesToolWindow` ⌘8, `ActivateUnitTestsToolWindow` ⌥⌘8, `ActivateNuGetToolWindow` ⌥⌘7 | Found by the prefix `Activate…ToolWindow`; the last three only if the backend offers the window. |
 | Folding, `#678` | yes | `ExpandRegionRecursively` ⌥⌘Num+ or ⌥⌘=, `CollapseRegionRecursively` ⌥⌘Num- or ⌥⌘-, `ExpandToLevel1` ⌘Num* 1 or ⌘Num* Num1, `ExpandToLevel2` ⌘Num* 2 or ⌘Num* Num2, `ExpandToLevel3` ⌘Num* 3 or ⌘Num* Num3, `ExpandToLevel4` ⌘Num* 4 or ⌘Num* Num4, `ExpandToLevel5` ⌘Num* 5 or ⌘Num* Num5, `ExpandAllToLevel1` ⌥⌘Num* 1 or ⌥⌘Num* Num1, `ExpandAllToLevel2` ⌥⌘Num* 2 or ⌥⌘Num* Num2, `ExpandAllToLevel3` ⌥⌘Num* 3 or ⌥⌘Num* Num3, `ExpandAllToLevel4` ⌥⌘Num* 4 or ⌥⌘Num* Num4, `ExpandAllToLevel5` ⌥⌘Num* 5 or ⌥⌘Num* Num5 | Expand and Collapse All work; the levels and the recursive ones are missing. |
@@ -105,7 +105,6 @@ Correction to "Splits are there" above: only the terminal has splits. These stay
 | Action | Needs | Issue |
 |---|---|---|
 | `OpenInRightSplit` | a second editor area | 737 |
-| `EditSourceInNewWindow` | a second window with editors for one project | 738 |
 | `NextEditorTab`, `PreviousEditorTab` | files with several views, such as Text and Preview | 739 |
 
 ## Addendum (2026-12-24, 20:16 IST): Force Step Over and Temporary Line Breakpoint

@@ -1204,7 +1204,8 @@ fun EditorView(
   }
   val focus = remember(textFocus) { EditorFocus(textFocus) }
   // IntentionsUIImpl.update: only the editor that has the focus (not a Log box in it) shows one.
-  val ownsFocus = focus.focused && !focus.focusInChild
+  // Each window of the system keeps a Compose focus, so the window in use counts too.
+  val ownsFocus = isCurrentWindow && focus.focused && !focus.focusInChild
   LaunchedEffect(caret) { memory.bulb = null }
   LaunchedEffect(caret, file.text, Same(highlights), ownsFocus) {
     if (readOnly || !ownsFocus) return@LaunchedEffect
@@ -4211,7 +4212,7 @@ fun EditorView(
               hasCaretBand = hasCaretBand(row),
               isCaretLine = caretInRows && caretLine in visualRow.firstLine..visualRow.lastLine,
               caretColumns =
-                if (!readOnly && focus.focused && !focus.focusInChild && focus.caretOn)
+                if (!readOnly && ownsFocus && focus.caretOn)
                   caretsByRow[row]?.map { visualRow.columnOf(it.offset) + it.past }.orEmpty()
                 else emptyList(),
               hintsPassed =

@@ -2600,8 +2600,10 @@ class ClientSession(
     val closing = before.editors.firstOrNull { it.path == path } ?: return
     val splitters = before.splitters
     val closesIn = window?.takeIf { path in splitters.windows[it]?.paths.orEmpty() }
-    val tabWindow = closesIn ?: splitters.windowToOpen(path).id
-    if (splitters.windowsWith(path).size > 1)
+    val withTab = splitters.windowsWith(path)
+    val tabWindow =
+      closesIn ?: (withTab.firstOrNull { it.id == splitters.currentId } ?: withTab.first()).id
+    if (withTab.size > 1)
       return changeWindows { it.closeTab(tabWindow, path) }.also { saveEditors() }
     windowComposites -= EditorTab(tabWindow, path)
     if (recentFileId(path) != null) recentPlaces.closed(closing)
@@ -8359,7 +8361,8 @@ class ClientSession(
     if (!solutionLoaded || reopening.isNotEmpty()) return
     // The project closing ends its terminals; their tabs stay stored.
     if (shownSolutionLifetime?.isAlive != true) return
-    val state = mutableState.value
+    val shown = mutableState.value
+    val state = shown.inMainWindow()
     val splitters = state.splitters
     val terminals = terminalSessions?.editorTabs().orEmpty()
     val titles = state.terminals.associate { it.id to it.title }
@@ -8368,7 +8371,7 @@ class ClientSession(
         val window = splitters.window(windowId)
         val isCurrent = windowId == splitters.currentId
         val selected = if (isCurrent) state.selectedEditor else window.selected
-        val paths = if (splitters.hasOneWindow) tabOrder else window.paths
+        val paths = if (shown.splitters.hasOneWindow) tabOrder else window.paths
         val tabs = paths.mapNotNull { path ->
           val tab = EditorTab(windowId, path)
           val terminal =
@@ -8658,6 +8661,8 @@ class ClientSession(
       openFile(path, onMissing = { recentFiles?.forget(file.fileId) })
     }
 
+  fun openRecentFileInNewWindow(file: RecentFile) = withRecentPath(file, ::openInNewWindow)
+
   private fun withRecentPath(file: RecentFile, action: (path: String) -> Unit) = onRd {
     withFilePath(file.fileId) { path ->
       if (path == null) {
@@ -8710,7 +8715,11 @@ class ClientSession(
       return
     }
     if (path in compositeIds) {
-      if (select) showEditor(path)
+      if (select) {
+        showEditor(path)
+        // A tab of its own when the file was open only in another window of the system.
+        requestWindowEditor(path)
+      }
       editSessions.entries
         .firstOrNull { pathOf(it.key) == path }
         ?.let { restoreCaret(path, it.value) }
@@ -8922,6 +8931,38 @@ class ClientSession(
   }
 
   /**
+   * Open Tab in New Window (`FileEditorManagerImpl.openFileInNewWindow`): [path]'s tab, already
+   * open or not, in a window of the system with only editors; where it was open it stays. A
+   * terminal and a diff are one component and don't go yet (issue 738).
+   */
+  fun openInNewWindow(path: String) = onRd {
+    if (!canOpenInNewWindow || !mutableState.value.canSplit(path)) return@onRd
+    showInNewWindow(path)
+    openFile(path)
+    focusEditor()
+  }
+
+  /** The screen can show docks; false on Android (deviation D96). */
+  @Volatile var canOpenInNewWindow = false
+
+  private fun showInNewWindow(path: String) {
+    changeWindows { it.openInDock(path) }
+    requestWindowEditor(path)
+  }
+
+  /**
+   * The X of the dock [id]: its tabs close as their own X closes them, so typed text is sent and
+   * kept as there, and a running terminal asks first.
+   */
+  fun closeDock(id: Int) {
+    val splitters = mutableState.value.splitters
+    for (window in splitters.docked[id]?.parts().orEmpty()) closeEditors(
+      splitters.window(window).paths,
+      window,
+    )
+  }
+
+  /**
    * Asks the backend for the editors of [path]'s windows that have none of their own yet, one after
    * the other. The first editor is the current window's.
    */
@@ -9089,41 +9130,49 @@ class ClientSession(
     if (!request.selectAsCurrent) return
     val editorId = textEditorIdOf(compositeId)
     if (request.requestFocus) backendFocusEditor = editorId
-    if (request.openMode == OpenModeModel.RIGHT_SPLIT)
-      backendRightSplit = compositeId to newestComposites[compositeId.fileId]
+    val isInNewWindow = canOpenInNewWindow && request.openMode == OpenModeModel.NEW_WINDOW
+    if (isInNewWindow || request.openMode == OpenModeModel.RIGHT_SPLIT)
+      backendPlace = BackendPlace(compositeId, newestComposites[compositeId.fileId], isInNewWindow)
     followBackendSelection(editorId)
   }
 
+  /** Where the backend opened [compositeId]: the window on the right, or a new dock. */
+  private class BackendPlace(
+    val compositeId: RdFileEditorCompositeId,
+    /** The file's composite before that; null: the file was not open. */
+    val before: RdFileEditorCompositeId?,
+    val isInNewWindow: Boolean,
+  )
+
   /**
-   * The backend opened [path] in [compositeId] for the window on the right. The file is in the
-   * current window by now, where it stays only if it was open [before], with that composite. For an
-   * open file the backend may also send the request on the composite it has: the window on the
-   * right then asks for one of its own.
+   * The backend opened [path] for the window on the right or for one of its own. The file is in the
+   * current window by now, where it stays only if it was open before, with that composite. For an
+   * open file the backend may also send the request on the composite it has: the other window then
+   * asks for one of its own.
    */
-  private fun followRightSplit(
-    path: String,
-    compositeId: RdFileEditorCompositeId,
-    before: RdFileEditorCompositeId?,
-  ) {
-    if (before == compositeId) return showInRightSplit(path)
+  private fun followPlace(path: String, place: BackendPlace) {
+    val before = place.before
+    if (before == place.compositeId)
+      return if (place.isInNewWindow) showInNewWindow(path) else showInRightSplit(path)
     val state = mutableState.value
     val from = state.splitters.currentWindow
-    if (!state.canSplit(path) || (from.paths - path).isEmpty() && before == null) return
     val isNew = before == null
-    if (!isNew) {
+    val hasNothingBeside = isNew && (from.paths - path).isEmpty()
+    if (!state.canSplit(path) || hasNothingBeside && !place.isInNewWindow) return
+    if (before != null) {
       val home = state.splitters.windowsWith(path).first().id
       windowComposites.getOrPut(EditorTab(home, path)) { before }
     }
     changeWindows { splitters ->
-      splitters.openInRightSplit(path).let {
-        if (isNew && path in from.paths && it.currentId != from.id) it.closeTab(from.id, path)
-        else it
-      }
+      val placed =
+        if (place.isInNewWindow) splitters.openInDock(path) else splitters.openInRightSplit(path)
+      if (isNew && path in from.paths && placed.currentId != from.id) placed.closeTab(from.id, path)
+      else placed
     }
     if (!isNew) {
       windowComposites.putIfAbsent(
         EditorTab(mutableState.value.splitters.currentId, path),
-        compositeId,
+        place.compositeId,
       )
       changeWindows { it }
     }
@@ -9149,11 +9198,12 @@ class ClientSession(
     }
     pendingBackendSelection = null
     log("Backend showed $path")
-    backendRightSplit?.let { (split, before) ->
-      backendRightSplit = null
-      if (split == compositeId) followRightSplit(path, compositeId, before)
+    backendPlace?.let { place ->
+      backendPlace = null
+      if (place.compositeId == compositeId) followPlace(path, place)
     }
     showEditor(path)
+    requestWindowEditor(path)
     // Only now: the editor of a file just opened wasn't there to take the focus before.
     if (backendFocusEditor?.compositeId == compositeId) focusEditor()
     backendFocusEditor = null
@@ -9639,7 +9689,7 @@ class ClientSession(
   /** The editor the backend asked the focus for, until its tab shows. */
   private var backendFocusEditor: RdFileEditorId? = null
   /** The editor the backend asked to open in the right split, and the one the file had before. */
-  private var backendRightSplit: Pair<RdFileEditorCompositeId, RdFileEditorCompositeId?>? = null
+  private var backendPlace: BackendPlace? = null
 
   private fun createEditSession(
     controlLifetime: Lifetime,

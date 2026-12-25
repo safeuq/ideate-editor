@@ -45,8 +45,9 @@ class SavedScreen(
 
   companion object {
     /** The terminals keep only the lines on screen, not the 5000 lines of history. */
-    fun of(state: SessionState, openWindows: Map<String, String>) =
-      SavedScreen(
+    fun of(shown: SessionState, openWindows: Map<String, String>): SavedScreen {
+      val state = shown.inMainWindow()
+      return SavedScreen(
         state.projectName,
         state.tree,
         state.editors,
@@ -62,6 +63,7 @@ class SavedScreen(
         state.splitters.currentId,
         state.previewLayouts.toList(),
       )
+    }
   }
 }
 

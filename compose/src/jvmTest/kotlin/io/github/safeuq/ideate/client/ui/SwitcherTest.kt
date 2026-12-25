@@ -58,6 +58,10 @@ class SwitcherTest {
         done += "open ${file.name}" + if (inRightSplit) " right" else ""
       }
 
+      override fun openInNewWindow(file: RecentFile) {
+        done += "open ${file.name} in a window"
+      }
+
       override fun close(kind: RecentFileKind, file: RecentFile) {
         done += "close ${file.name} $kind"
       }

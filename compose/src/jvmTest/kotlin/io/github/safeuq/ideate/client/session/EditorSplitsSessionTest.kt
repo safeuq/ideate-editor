@@ -7,14 +7,19 @@ import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
 import com.jetbrains.rd.ide.model.RdDocumentId
+import com.jetbrains.rd.ide.model.RdFailureResponse
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RdResponses
+import com.jetbrains.rd.ide.model.RdTypeKeyRequest
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TopBottomComponentUpdate
 import com.jetbrains.rd.ide.model.TopBottomComponentUpdateType
+import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
+import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -29,6 +34,7 @@ import io.github.safeuq.ideate.client.testing.openSecondEditor
 import io.github.safeuq.ideate.client.testing.renameFile
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.solutionFor
+import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
@@ -782,5 +788,172 @@ class EditorSplitsSessionTest {
     fakeBackend.backend { close() }
     fakeBackend.settle()
     assertEquals(listOf(moved), session.state.value.editors.map { it.path })
+  }
+
+  /** Open Tab in New Window on the open file; the id of the dock. */
+  private fun openInDock(): Int {
+    session.canOpenInNewWindow = true
+    splitRight { session.openInNewWindow(path) }
+    return session.state.value.splitters.docked.keys.single()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The tab stays in the main window; the X of the new one closes only the tab there.
+   */
+  @Test
+  fun aFileOpensInAWindowOfItsOwnAndStays() {
+    openFile()
+    val main = session.state.value.splitters.currentId
+    val dock = openInDock()
+    session.type('a')
+    fakeBackend.settle()
+    val dockWindow = session.state.value.splitters.currentId
+    assertEquals(listOf("a$text", "a$text"), listOf(textIn(main), textIn(dockWindow)))
+
+    session.closeDock(dock)
+    fakeBackend.settle()
+    val state = session.state.value
+    assertEquals(emptyMap(), state.splitters.docked)
+    assertEquals(main, state.splitters.currentId)
+    assertEquals(listOf(path), state.editors.map { it.path })
+    assertEquals("a$text", state.editors.single().text)
+    session.type('b')
+    fakeBackend.settle()
+    assertEquals("ba$text", session.state.value.editors.single().text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The letters typed in the new window aren't confirmed yet when its X is clicked.
+   */
+  @Test
+  fun closingTheNewWindowKeepsUnconfirmedLetters() {
+    openFile()
+    val dock = openInDock()
+    session.type('x')
+    session.type('y')
+    session.closeDock(dock)
+    fakeBackend.settle()
+    var unconfirmed: List<UnconfirmedFile>? = null
+    fakeBackend.connection.askUnconfirmedEdits { unconfirmed = it }
+    fakeBackend.settle()
+    assertEquals("xy$text", checkNotNull(unconfirmed).single().result)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * While the focus is in a dock, a restart still brings back the main window's tab and caret, and
+   * not a file only the dock shows.
+   */
+  @Test
+  fun onlyTheMainWindowIsSaved() {
+    openFile()
+    val main = session.state.value.splitters.currentId
+    session.canOpenInNewWindow = true
+    session.openInNewWindow("/home/demo/Other.java")
+    fakeBackend.settle()
+    val state = session.state.value
+    assertEquals(listOf("/home/demo/Other.java"), state.splitters.currentWindow.paths)
+    val saved = SavedScreen.of(state, emptyMap()).toState()
+    assertEquals(listOf(path), saved.editors.map { it.path })
+    assertEquals(listOf(main, path), listOf(saved.splitters.currentId, saved.selectedEditor))
+    assertEquals(emptyMap(), saved.splitters.docked)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The connection ends while the focus is in a dock: what was typed there is named and kept.
+   */
+  @Test
+  fun aLostConnectionKeepsWhatWasTypedInTheNewWindow() {
+    openFile()
+    openInDock()
+    session.type('x')
+    fakeBackend.settle()
+    fakeBackend.connection.connectionLost(IOException("gone")) {}
+    fakeBackend.settle()
+    val lost = fakeBackend.connection.lostFiles.flatMap { it.edits }
+    assertEquals(listOf(LostEdit("Main.java", 1, "x")), lost)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The backend asks for a window of its own (`OpenMode.NEW_WINDOW`); without docks, as on Android,
+   * the file opens in the window there is.
+   */
+  @Test
+  fun theBackendOpensInANewWindow() {
+    openFile()
+    session.canOpenInNewWindow = true
+    backendOpensInANewWindow()
+    val splitters = session.state.value.splitters
+    assertEquals(listOf(listOf(path), listOf(path)), splitters.orderedWindows.map { it.paths })
+    assertEquals(splitters.docked.keys.single(), splitters.activeDock)
+    assertEquals(mapOf(24 to true, 25 to true), visible())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/738 */
+  @Test
+  fun theBackendsNewWindowIsATabWithoutDocks() {
+    openFile()
+    backendOpensInANewWindow()
+    val splitters = session.state.value.splitters
+    assertEquals(listOf(listOf(path)), splitters.orderedWindows.map { it.paths })
+    assertEquals(emptyMap(), splitters.docked)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The backend refuses a letter typed in the dock after its X was clicked: only that one goes, and
+   * the main window's tab shows the other.
+   */
+  @Test
+  fun aRefusedLetterLeavesTheOtherAfterTheWindowClosed() {
+    openFile()
+    val dock = openInDock()
+    val sent = CopyOnWriteArrayList<Long>()
+    fakeBackend.backend { protocol ->
+      protocol.documentsOperationModel.requestResponseModel.requestsWithTime.advise(
+        protocol.lifetime,
+      ) { requests ->
+        sent += requests.requests.filter { it.request is RdTypeKeyRequest }.map { it.requestId }
+      }
+    }
+    session.type('x')
+    session.type('y')
+    session.closeDock(dock)
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.documentsOperationModel.requestResponseModel.responsesWithTime.fire(
+        RdResponses(listOf(RdFailureResponse("refused", sent.first())), 0),
+      )
+    }
+    fakeBackend.settle()
+    val state = session.state.value
+    assertEquals(emptyMap(), state.splitters.docked)
+    assertEquals("y$text", textIn(state.splitters.currentId))
+  }
+
+  private fun backendOpensInANewWindow() {
+    val second = composite.copyWithIndex(25)
+    fakeBackend.backend { protocol ->
+      protocol.addComposite(
+        composite.fileId,
+        second,
+        requestFocus = true,
+        selectAsCurrent = true,
+        openMode = OpenModeModel.NEW_WINDOW,
+      )
+    }
+    openSecond()
+    fakeBackend.backend { it.setCompositeEditor(second, 25) }
+    fakeBackend.settle()
   }
 }

@@ -8,8 +8,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import io.github.safeuq.ideate.client.connect.ConnectApp
@@ -56,6 +59,8 @@ import io.github.safeuq.ideate.client.session.TrustedDomains
 import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.LocalAppHasFocus
+import io.github.safeuq.ideate.client.ui.LocalBringToFront
+import io.github.safeuq.ideate.client.ui.LocalEditorDock
 import io.github.safeuq.ideate.client.ui.LocalWindowBounds
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcutDialogs
 import io.github.safeuq.ideate.client.ui.keymap.AbbreviationManager
@@ -72,6 +77,7 @@ import io.github.safeuq.ideate.client.ui.theme.SyncThemeWithOs
 import io.github.safeuq.ideate.client.ui.theme.ZoomedWindow
 import java.awt.Desktop
 import java.awt.GraphicsEnvironment
+import java.awt.KeyboardFocusManager
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
@@ -304,6 +310,10 @@ fun main(arguments: Array<String>) {
         CompositionLocalProvider(
           LocalWindowBounds provides windowBounds,
           LocalAppHasFocus provides { deactivation.isActive },
+          LocalEditorDock provides
+            { title, onClose, content ->
+              EditorDockWindow(window, title, clientLib, fonts, onClose, content)
+            },
         ) {
           EditorApp(
             controller,
@@ -328,16 +338,53 @@ private fun IdeateWindow(
   clientLib: File,
   fonts: ClientFonts,
   onClose: () -> Unit,
+  title: String = "Ideate",
+  /** The main toolbar is in the title bar's place; else the window has the system's title bar. */
+  isTitleMerged: Boolean = true,
   content: @Composable FrameWindowScope.() -> Unit,
 ) {
-  Window(onCloseRequest = onClose, title = "Ideate", state = windowState) {
+  Window(onCloseRequest = onClose, title = title, state = windowState) {
     SyncThemeWithOs()
     // While the window is resized, AWT fills the newly uncovered strip with the window's own
     // background before Compose has drawn the new size; AWT's default is white.
     val windowBackground = Islands.windowBackground
     SideEffect { paintWindowBackground(window, windowBackground) }
-    ZoomedWindow { IdeateLocals(window, clientLib, fonts) { content() } }
+    ZoomedWindow {
+      IdeateLocals(window, clientLib, fonts, isTitleMerged) {
+        CompositionLocalProvider(LocalBringToFront provides { bringToFront(window) }) { content() }
+      }
+    }
   }
+}
+
+/** `DockWindow`: 1200 × 800, a little right of and below [main], where JetBrains Client puts it. */
+@Composable
+private fun EditorDockWindow(
+  main: java.awt.Window,
+  title: String,
+  clientLib: File,
+  fonts: ClientFonts,
+  onClose: () -> Unit,
+  content: @Composable () -> Unit,
+) {
+  val state = remember {
+    WindowState(
+      position = WindowPosition((main.x + 100).dp, (main.y + 100).dp),
+      size = DpSize(1200.dp, 800.dp),
+    )
+  }
+  IdeateWindow(state, clientLib, fonts, onClose, title, isTitleMerged = false) { content() }
+}
+
+/**
+ * [window] gets the focus from another window of Ideate, e.g. for a tool window asked for in a
+ * dock. Not from its own dialog or popup, and not from another app.
+ */
+private fun bringToFront(window: java.awt.Window) {
+  val focused = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusedWindow ?: return
+  if (generateSequence(focused) { it.owner }.last() === window) return
+  window.toFront()
+  window.requestFocus()
 }
 
 /**

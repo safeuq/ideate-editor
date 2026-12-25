@@ -82,6 +82,7 @@ import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.RowInsets
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.StatusWidget
+import io.github.safeuq.ideate.client.session.isOfFile
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.DeterminateHorizontalProgressBar
 import io.github.safeuq.ideate.client.ui.component.IndeterminateHorizontalProgressBar
@@ -116,9 +117,11 @@ fun StatusBar(
   narrow: Boolean,
   windowFocused: Boolean,
   modifier: Modifier = Modifier,
+  /** A window with only editors: nothing but the file's widgets and the notices. */
+  isOnlyFile: Boolean = false,
 ) {
   var processesShown by remember { mutableStateOf(false) }
-  val tasks = state.tasks
+  val tasks = if (isOnlyFile) emptyList() else state.tasks
   if (tasks.isEmpty()) processesShown = false
   val progress = if (infoIsNotice) null else inlineProgress(tasks, processesShown)
   val bar = Modifier.fillMaxWidth().height(Look.height).padding(horizontal = Look.barInset)
@@ -150,7 +153,7 @@ fun StatusBar(
       Row(bar, verticalAlignment = Alignment.CenterVertically) {
         // The breadcrumbs take the free space; the task or the info text sits before the widgets,
         // at its own width (at most Look.infoMaxWidth), as InfoAndProgressPanel does.
-        Box(Modifier.weight(1f)) { Breadcrumbs(state, session, Modifier) }
+        Box(Modifier.weight(1f)) { if (!isOnlyFile) Breadcrumbs(state, session, Modifier) }
         if (progress != null)
           InlineProgressPanel(
             progress,
@@ -162,9 +165,11 @@ fun StatusBar(
           )
         else {
           val place = Modifier.padding(horizontal = Look.gap).widthIn(max = Look.infoMaxWidth)
-          if (info.isNotEmpty()) Info(info, infoIsError, place) else LastLogLine(session, place)
+          if (info.isNotEmpty()) Info(info, infoIsError, place)
+          else if (!isOnlyFile) LastLogLine(session, place)
         }
-        for (widget in state.shownStatusWidgets) Widget(widget, session)
+        for (widget in state.shownStatusWidgets) if (!isOnlyFile || isOfFile(widget))
+          Widget(widget, session)
       }
     }
     if (processesShown && tasks.isNotEmpty())

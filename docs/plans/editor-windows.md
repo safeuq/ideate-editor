@@ -1,7 +1,8 @@
 # Editor tabs in a window of their own (issue 738)
 
-Open in New Window (⇧F4) shows a file in a second window of the system that has only editors and a
-status bar. Step 1 is built: the windows' trees. Nothing of it is visible yet.
+Open Tab in New Window (⇧F4) shows a file in a second window of the system that has only editors and
+a status bar. Steps 1 to 3 are built: it works on the desktop. The windows don't come back after a
+restart yet, and Android has none (D96).
 
 ## What JetBrains Client does
 
@@ -58,12 +59,34 @@ and the composite are kept by the editor window's id, so the ids must come from 
 - A dock is never empty: it goes with its last tab, and the focus goes to the main window.
 - `closeFile`: a half left empty shows another file of its own tree; a dock that has none goes.
 
+The one window the user works in isn't stored anywhere else: `EditorsSplitters.activeDock` is the
+dock `currentId` is in, null for the main window. A window that gets the focus or a press makes its
+last used editor window the current one (`currentIn`). From that follow:
+
+- **Keys and actions**: `SharedByFrames.windowActions` passes each action to the window `activeDock`
+  names. The menu bar on macOS is the same in every window and goes the same way.
+- **Dialogs and popups** (`PopupOwners`): drawn by the window that was the active one when they
+  opened, until they close. When a dock closes, its dialogs go to the main window, because the
+  backend waits for the answer; its popups are cancelled, at the backend too.
+- **Focus**: only the active window asks for it. A dialog of the backend, a tool window's shortcut or
+  Go to Declaration bring the window they need to the front (`LocalBringToFront`).
+- **Status bar**: a dock's has only `FILE_STATUS_WIDGETS`. The backend sends them for one file at a
+  time, so a window without the focus goes on showing its last ones (`withOwnFile`).
+- **Closing**: the X closes the dock's tabs one by one as their own X does. The text belongs to the
+  document's edit session, not to the window, so unconfirmed letters are still sent.
+
+Android gives no `LocalEditorDock`, so `ClientSession.canOpenInNewWindow` stays false: the action is
+off, and a file the backend wants in a new window opens as a tab.
+
+Known limit: with several projects in tabs, the docks of a project show only while its tab does.
+They come back at their first place.
+
 ## Steps
 
 1. Done: `EditorsSplitters.docked`, tested on the trees alone.
-2. Desktop: ⇧F4 and the menus, a window per dock. The saved tabs and the saved screen take only
+2. Done. Desktop: ⇧F4 and the menus, a window per dock. The saved tabs and the saved screen take only
    `root`, so both need a current window there while the focus is in a dock.
-3. The focus names the current window; popups, the find bar and shortcuts work in every window.
+3. Done. The focus names the current window; popups, the find bar and shortcuts work in every window.
    Steps 2 and 3 become visible together. Closing a dock never loses text: tests for unconfirmed
    letters, a refused edit, and a connection lost while the focus is there.
 4. Desktop: read and write the windows of a restart. A place outside all screens comes back onto a
@@ -71,3 +94,5 @@ and the composite are kept by the editor window's id, so the ids must come from 
 5. Android: an activity per dock, when the app is in a window. On a phone or in full screen the
    action is off, and saved windows stay in the file without being opened.
 6. Diff and terminal tabs move instead of staying.
+7. Dragging a tab from one window to another, and out of every window into a new one. Until then a
+   tab can be dragged only within its window, and let go outside it goes back.

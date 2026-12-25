@@ -10,5 +10,4 @@ package io.github.safeuq.ideate.client.ui.keymap
 internal val MISSING_ACTIONS: Map<String, String> = buildMap {
   put("NextEditorTab", "Select Next Tab in Multi-Editor File")
   put("PreviousEditorTab", "Select Previous Tab in Multi-Editor File")
-  put("EditSourceInNewWindow", "Open Tab in New Window")
 }

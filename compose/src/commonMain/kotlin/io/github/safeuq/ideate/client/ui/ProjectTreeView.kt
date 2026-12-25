@@ -146,6 +146,7 @@ fun ProjectTreeView(
   onEnter: ((TreeNode) -> Unit)? = null,
   /** ⇧Enter and Alt+double click on a row that is no folder; null: they open it as usual. */
   onOpenInRightSplit: ((TreeNode) -> Unit)? = null,
+  onOpenInNewWindow: ((TreeNode) -> Unit)? = null,
   /** A click on a row's [TextFragment.link]. */
   onLink: (TreeNode) -> Unit = {},
   /** A click or tap on a row, after it is selected; the arrow keys only select. */
@@ -211,6 +212,10 @@ fun ProjectTreeView(
     val current = rows.getOrNull(index)?.first
     if (onOpenInRightSplit != null && current?.isDirectory == false && opensInRightSplit(event)) {
       onOpenInRightSplit(current)
+      return true
+    }
+    if (onOpenInNewWindow != null && current?.isDirectory == false && opensInNewWindow(event)) {
+      onOpenInNewWindow(current)
       return true
     }
     when (event.key) {

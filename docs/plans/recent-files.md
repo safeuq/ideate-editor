@@ -60,7 +60,7 @@ On an upright phone (393 dp) both lists stay side by side and 22 characters of a
 
 ## Not built
 
-- ⇧Enter (`OpenInRightSplit`) and ⇧F4 (`EditSourceInNewWindow`) in the popup show the notice, issue 678. The split icon of a row is missing too.
+- ⇧Enter (`OpenInRightSplit`) opens the file in the right split, ⇧F4 (`EditSourceInNewWindow`) in a window of its own (desktop, issue 738). The split icon of a row is missing too.
 
 ## Seen live
 

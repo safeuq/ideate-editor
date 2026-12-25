@@ -38,6 +38,12 @@ data class StatusWidget(
 internal val FILE_STATUS_WIDGETS =
   setOf("Position", "LineSeparator", "Encoding", "CodeStyleStatusBarWidget", "ReadOnlyAttribute")
 
+/** One of [FILE_STATUS_WIDGETS], or the client's own "Column" ([withColumnWidget]). */
+internal fun isOfFile(widget: StatusWidget) =
+  widget.id in FILE_STATUS_WIDGETS || widget.id == COLUMN_WIDGET
+
+private const val COLUMN_WIDGET = "InsertOverwrite"
+
 /** `PositionPanel`: the caret's line and column. */
 internal const val POSITION_WIDGET = "Position"
 
@@ -49,7 +55,7 @@ internal const val POSITION_WIDGET = "Position"
 internal fun withColumnWidget(widgets: List<StatusWidget>): List<StatusWidget> {
   val column =
     StatusWidget(
-      "InsertOverwrite",
+      COLUMN_WIDGET,
       IdeateBundle.message("status.bar.column.status.text"),
       null,
       IdeateBundle.message("status.bar.column.status.tooltip.text"),

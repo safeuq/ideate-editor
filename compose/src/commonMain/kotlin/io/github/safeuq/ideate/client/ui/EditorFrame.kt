@@ -46,6 +46,42 @@ internal class SharedByFrames(session: ClientSession) {
   /** One per editor window, each with its own scroll places and focus. */
   val editorWindows = EditorWindowStates()
 
+  /** Which window draws a dialog or popup. */
+  val popups = PopupOwners()
+
+  /** The windows on screen, by their dock; null is the main window. */
+  val frames = mutableMapOf<Int?, EditorFrame>()
+  val rootKeys = mutableMapOf<Int?, KeyContext>()
+
+  /** The main menu with the current editor's own Cut, Copy and Paste. */
+  var mainMenu: () -> List<MenuEntry> = { emptyList() }
+
+  /** Opens the Problems window, or closes it. */
+  var showProblems: () -> Unit = {}
+
+  private val activeDock = { session.state.value.splitters.activeDock }
+
+  val activeFrame: EditorFrame?
+    get() = frames[activeDock()]
+
+  /** The own actions of the window the user works in, asked at each key. */
+  val windowActions =
+    object : KeyContext {
+      override val editableText = false
+
+      override fun perform(actionId: String) = rootKeys[activeDock()]?.perform(actionId) == true
+
+      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+        rootKeys[activeDock()]?.runOnBackend(actionId, answered)
+      }
+    }
+
+  /** The user works in the window [dock] from now on: it got the focus or a press. */
+  val activate = { dock: Int? ->
+    val splitters = session.state.value.splitters
+    if (dock == null || dock in splitters.docked) session.selectWindow(splitters.currentIn(dock))
+  }
+
   /**
    * The tool windows' Activate…ToolWindow keys (Alt+F12 Terminal, ⌘1 Project, …), set where the
    * windows are laid out.
@@ -77,7 +113,10 @@ internal class ToolWindowKeys {
 }
 
 /** What has the keyboard focus in one window, and what the window shows for a moment. */
-internal class EditorFrame {
+internal class EditorFrame(
+  /** The dock it is; null: the main window. */
+  val dock: Int? = null,
+) {
   /** The window's root: with nothing else focused, its keys work through it. */
   val root = FocusRequester()
 
@@ -141,11 +180,18 @@ internal fun frameKeys(
       frame.notice = null
     }
   }
-  // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet".
-  LaunchedEffect(state.notice) { state.notice?.let { frame.notice = it.text } }
-  // The window's focus, for the backend's frame, as JetBrains Client sends its frame's. No size:
-  // deviation D1 (docs/deviations.md).
-  ReportAppFocus(session::setFrameFocused)
+  val isActive = state.splitters.activeDock == frame.dock
+  // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet". Not one from
+  // before the dock opened.
+  val noticeBefore = remember { state.notice.takeIf { frame.dock != null } }
+  LaunchedEffect(state.notice) {
+    if (isActive && state.notice !== noticeBefore) state.notice?.let { frame.notice = it.text }
+  }
+  // The focus, for the backend's frame, as JetBrains Client sends its frame's. No size: deviation
+  // D1 (docs/deviations.md). Once for all windows.
+  if (frame.dock == null) ReportAppFocus(session::setFrameFocused)
+  val isFocused = LocalWindowInfo.current.isWindowFocused
+  LaunchedEffect(isFocused) { if (isFocused) shared.activate(frame.dock) }
   // The window's own actions for the keymap's keys; any other goes to the backend in the project's
   // context (IntelliJ runs it with the focused component's data, here none).
   val rootKeys =
@@ -185,7 +231,8 @@ internal fun frameKeys(
           session.openFileStructure()
           return true
         }
-        if (actionId == ClientSession.SHOW_NAV_BAR) {
+        // A dock has none.
+        if (actionId == ClientSession.SHOW_NAV_BAR && frame.dock == null) {
           session.jumpToNavigationBar()
           return true
         }
@@ -198,6 +245,11 @@ internal fun frameKeys(
           return true
         }
         if (actionId == "MainMenuButton.ShowMenu" && showMainMenu()) return true
+        // A tool window's own first: the Project tree opens its row.
+        if (actionId == OPEN_IN_NEW_WINDOW && session.activeToolWindow == null) {
+          session.state.value.selectedEditor?.let(session::openInNewWindow)
+          return true
+        }
         // The terminal splits its own tab with these keys.
         if (session.activeToolWindow != ToolWindow.TERMINAL.id && session.runSplitAction(actionId))
           return true
@@ -213,9 +265,18 @@ internal fun frameKeys(
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
         session.runWindowAction(actionId, answered)
     }
-  DisposableEffect(rootKeys) {
-    KeymapDispatcher.windowActions = rootKeys
-    onDispose { KeymapDispatcher.windowActions = null }
+  SideEffect {
+    shared.frames[frame.dock] = frame
+    shared.rootKeys[frame.dock] = rootKeys
+  }
+  DisposableEffect(shared) {
+    if (frame.dock == null) KeymapDispatcher.windowActions = shared.windowActions
+    onDispose {
+      shared.frames -= frame.dock
+      shared.rootKeys -= frame.dock
+      if (frame.dock == null && KeymapDispatcher.windowActions === shared.windowActions)
+        KeymapDispatcher.windowActions = null
+    }
   }
   val onGestureKey = onGestureKey@{ event: KeyEvent, beforeSoftKeyboard: Boolean ->
     if (state.search != null) return@onGestureKey false
@@ -234,7 +295,7 @@ internal fun frameKeys(
     )
   // "Waiting for second stroke" after the first stroke of a two-stroke shortcut.
   LaunchedEffect(KeymapDispatcher.waitingText) {
-    KeymapDispatcher.waitingText?.let { frame.notice = it }
+    KeymapDispatcher.waitingText?.takeIf { isActive }?.let { frame.notice = it }
   }
   // IdeKeyEventDispatcher's init (lines 160-170): after two seconds a wait still running resets
   // and clears the status text; a new first stroke changes waitingText and restarts this effect.
@@ -245,9 +306,12 @@ internal fun frameKeys(
       frame.notice = null
   }
   // "Reformat Code: no answer from the IDE Backend" after a key given up (deviation D31).
-  LaunchedEffect(session) { KeymapDispatcher.backendAnswered() }
+  LaunchedEffect(session) { if (frame.dock == null) KeymapDispatcher.backendAnswered() }
+  val givenUpBefore = remember { KeymapDispatcher.givenUp.takeIf { frame.dock != null } }
   LaunchedEffect(KeymapDispatcher.givenUp) {
-    val shown = KeymapDispatcher.givenUp?.text ?: return@LaunchedEffect
+    val givenUp = KeymapDispatcher.givenUp ?: return@LaunchedEffect
+    if (!isActive || givenUp === givenUpBefore) return@LaunchedEffect
+    val shown = givenUp.text
     frame.notice = shown
     delay(5_000)
     if (frame.notice == shown) frame.notice = null
@@ -257,7 +321,10 @@ internal fun frameKeys(
   // click on the editor or a field moves the focus there; a focusable Box opens no soft keyboard.
   // Again each time nothing has the focus any more: a tool window covers the editor on a phone, or
   // the view that had it is gone (issue 552).
-  LaunchedEffect(frame.hasFocus) { if (!frame.hasFocus) frame.root.requestFocus() }
+  // Not while the user works in another window: asking would take the focus from that one.
+  LaunchedEffect(frame.hasFocus, isActive) {
+    if (isActive && !frame.hasFocus) frame.root.requestFocus()
+  }
   return FrameKeys(rootKeys, windowKeys, onGestureKey)
 }
 
@@ -323,6 +390,7 @@ onPreInterceptKeyBeforeSoftKeyboard { event ->
         if (event.type == PointerEventType.Press) {
           frame.fingerPress = event.changes.any { it.type == PointerType.Touch }
           LastPress.isFinger = frame.fingerPress
+          shared.activate(frame.dock)
         }
       }
     }
@@ -337,6 +405,8 @@ internal fun FocusRequestedEditor(frame: EditorFrame, editor: EditorWindowState)
     frame.editorHadLast = true
     // The root keeps the keys working where the editor is off screen (phone upright).
     if (!editorFocus.requestFocus()) frame.root.requestFocus()
+    // A window that just opened has laid out no editor yet.
+    if (frame.dock != null && !frame.inEditor) editorFocus.requestWhenShown()
   }
 }
 
@@ -349,14 +419,18 @@ internal fun KeepEditorFocus(
   softKeyboard: SoftKeyboard,
   onNavigated: () -> Unit,
 ) {
+  // Only the window the current editor is in takes the focus.
+  val isActive = state.splitters.activeDock == frame.dock
+  val bringToFront = LocalBringToFront.current
   // A double click in a tool window also gives the editor the focus:
   // EditSourceOnDoubleClickHandler
   // → OpenSourceUtil.navigate(requestFocus = true). In a window the backend paints (Structure) it
   // asks for the focus itself. Not a finger's double tap: the focus would open the soft keyboard.
   // A diff's sides open none, and F7 works only with the focus in one.
   LaunchedEffect(state.editorFocusRequests) {
-    if (state.editorFocusRequests == 0) return@LaunchedEffect
+    if (state.editorFocusRequests == 0 || !isActive) return@LaunchedEffect
     onNavigated()
+    bringToFront()
     if (!frame.fingerPress || state.selectedEditor in state.diffs) frame.editorRequests++
   }
   SideEffect { if (frame.inScreen) frame.editorHadLast = frame.inEditor }
@@ -366,8 +440,9 @@ internal fun KeepEditorFocus(
   val shownSides = state.diffs[shownEditor]?.let { shownSides(it, state) }
   // And when another editor window becomes the current one, e.g. after a split, or the current
   // one's view moves to another place in the tree, which takes the focus from it.
-  LaunchedEffect(shownEditor, shownSides, state.splitters.currentId, state.splitters.root) {
-    if (shownEditor == null || !frame.editorHadLast) return@LaunchedEffect
+  val tree = state.splitters.docked[frame.dock] ?: state.splitters.root
+  LaunchedEffect(shownEditor, shownSides, state.splitters.currentId, tree) {
+    if (shownEditor == null || !frame.editorHadLast || !isActive) return@LaunchedEffect
     val keyboardWasOpen = softKeyboard.isOpen
     // Until the old editor's loss of the focus is known.
     withFrameNanos {}
@@ -392,10 +467,10 @@ internal fun FocusEditorAfterPopup(
   val backendPopupShown =
     state.backendPopups.any { !it.atCaret } ||
       state.fileStructure != null ||
-      state.crumbBar?.hasKeyboard == true ||
-      shared.switcher.host.model != null ||
-      shared.switcher.locations.isOpen ||
-      shared.quickSwitch.step != null
+      state.crumbBar?.hasKeyboard == true && frame.dock == null ||
+      shared.popups.isIn(frame.dock, shared.switcher.host) ||
+      shared.popups.isIn(frame.dock, shared.switcher.locations) ||
+      shared.popups.isIn(frame.dock, shared.quickSwitch)
   // After composition, before the popup's own focus request runs.
   SideEffect { if (backendPopupShown && frame.inEditor) frame.editorBeforePopup = true }
   LaunchedEffect(backendPopupShown) {

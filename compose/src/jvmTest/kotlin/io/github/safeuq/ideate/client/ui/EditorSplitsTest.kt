@@ -1,8 +1,14 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +52,7 @@ import androidx.compose.ui.test.withKeysDown
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
@@ -77,6 +84,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /** The editor area's windows on screen (docs/plans/editor-splits.md), macOS keymap. */
@@ -117,11 +125,32 @@ class EditorSplitsTest {
       }
     }
 
+  /** Null: no docks, as on Android. */
+  private var dockTitle: String? = null
+  private var closeDock: () -> Unit = {}
+
+  /** A dock is a part of the test's window, [DOCK_WIDTH] wide, right of the main one. */
+  private val dockWindow:
+    @Composable
+    (title: String, onClose: () -> Unit, content: @Composable () -> Unit) -> Unit =
+    { title, onClose, content ->
+      SideEffect {
+        dockTitle = title
+        closeDock = onClose
+      }
+      Box(Modifier.offset(x = size.width).size(DOCK_WIDTH.dp, size.height)) { content() }
+    }
+
   /** The status bar's text instead of the last log line, which has a time in it. */
   private var statusText: String? = null
 
   /** One.java and Two.java open in one window, Two.java selected. */
-  private fun screen(width: Int = 1200, height: Int = 700, check: ComposeUiTest.() -> Unit) {
+  private fun screen(
+    width: Int = 1200,
+    height: Int = 700,
+    withDocks: Boolean = false,
+    check: ComposeUiTest.() -> Unit,
+  ) {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
     lateinit var project: RdProjectId
     fakeBackend.backend { protocol ->
@@ -137,7 +166,7 @@ class EditorSplitsTest {
     openFile(project, two, 7)
     size = DpSize(width.dp, height.dp)
     showUi(
-      width,
+      if (withDocks) width + DOCK_WIDTH else width,
       height,
       {
         val insets =
@@ -149,12 +178,16 @@ class EditorSplitsTest {
           LocalPlatformWindowInsets provides insets,
           LocalSoftwareKeyboardController provides softwareKeyboard,
           LocalSoftKeyboardOpen provides { floatingKeyboard || keyboard > 0 },
+          LocalEditorDock provides dockWindow.takeIf { withDocks },
         ) {
           val state =
             session.state
               .collectAsState()
               .value
               .copy(failure = statusText, findInFiles = findInFiles)
+          // The dock is drawn beside the root's content, which must be wide enough for clicks
+          // there.
+          if (withDocks) Spacer(Modifier.fillMaxSize())
           ResizableWindow(size) {
             // The activity's own padding (EditorActivity).
             Box(Modifier.padding(bottom = keyboard.dp)) {
@@ -167,6 +200,8 @@ class EditorSplitsTest {
     )
   }
 
+  private val secondEditors = mutableMapOf<RdFileId, () -> SuccessfulRequestComposite>()
+
   private fun openFile(project: RdProjectId, path: String, id: Int) {
     lateinit var composite: RdFileEditorCompositeId
     fakeBackend.backend { composite = it.answerFileOpen(project, path, id, 24) }
@@ -178,13 +213,17 @@ class EditorSplitsTest {
       val fileId = RdFileIdNew(id, id, 0)
       val documentId = protocol.openDocument(project, path, text, fileId = fileId, withCaret = true)
       protocol.setCompositeEditor(composite, 24)
-      // The backend's answer when the file is asked for once more, for another window.
-      protocol.solutionFor(project).fileEditorsModel.requestComposite.set { _ ->
-        val second = RdFileEditorCompositeId(fileId, "c", 25, project)
+      // The backend's answer when a file is asked for once more, for another window.
+      secondEditors[fileId] = {
+        val editor = 25 + 100 * id
+        val second = RdFileEditorCompositeId(fileId, "c", editor, project)
         protocol.addComposite(fileId, second)
-        protocol.openSecondEditor(project, documentId, text, 25)
-        protocol.setCompositeEditor(second, 25)
+        protocol.openSecondEditor(project, documentId, text, editor)
+        protocol.setCompositeEditor(second, editor)
         SuccessfulRequestComposite(second)
+      }
+      protocol.solutionFor(project).fileEditorsModel.requestComposite.set { query ->
+        secondEditors.getValue(query.fileId)()
       }
     }
     fakeBackend.settle()
@@ -745,5 +784,151 @@ class EditorSplitsTest {
     floatingKeyboard = false
     resize(DpSize(1200.dp, 700.dp))
     assertEquals(1, keyboardHides, "it was closed")
+  }
+
+  /** In the middle of the main window's editor, or of the dock's. */
+  private fun ComposeUiTest.clickIn(dock: Boolean) {
+    onAllNodes(isRoot()).onFirst().performMouseInput {
+      click(Offset(if (dock) 1200f + DOCK_WIDTH / 2 else 800f, 300f))
+    }
+    settle()
+  }
+
+  /** Two.java, the selected tab, in a dock too, opened by its key. */
+  private fun ComposeUiTest.openDock() {
+    clickIn(dock = false)
+    press(Key.F4, listOf(Key.ShiftLeft))
+    assertEquals("One *Two | (*Two)", shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * ⇧F4 opens the tab in a window of its own. The keyboard and the window's own actions go to the
+   * one pressed last, and the X closes only that one's tab.
+   */
+  @Test
+  fun shiftF4OpensAWindowWithTheKeyboard() =
+    screen(withDocks = true) {
+      openDock()
+      assertEquals("/home/demo/Two.java", dockTitle)
+      type(Key.X)
+      assertTrue('x' in textOf(two), "the new window has the keyboard")
+      clickIn(dock = false)
+      assertEquals("(One *Two) | *Two", shown())
+      clickIn(dock = true)
+      assertEquals("One *Two | (*Two)", shown())
+      runOnIdle { closeDock() }
+      settle()
+      assertEquals("(One *Two)", shown())
+      type(Key.Y)
+      assertTrue('y' in textOf(two), "the main window has the keyboard again")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * ⌘W in a dock closes its last tab and with it the window; the main one keeps its tabs.
+   */
+  @Test
+  fun commandWClosesTheDock() =
+    screen(withDocks = true) {
+      openDock()
+      press(Key.W, listOf(Key.MetaLeft))
+      assertEquals("(One *Two)", shown())
+      type(Key.X)
+      assertTrue('x' in textOf(two), "the main window has the keyboard")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * The selected tab has the active color only in the window the user works in. The test's windows
+   * share one focus; in the app each has its own, which only a live check shows.
+   */
+  @Test
+  fun onlyTheWindowInUseHasAnActiveTab() =
+    screen(withDocks = true) {
+      clickEditor(0.5f)
+      val active = tabColor("Two.java")
+      openDock()
+      assertNotEquals(active, tabColor("Two.java"), "the main window")
+      assertEquals(active, tabColor("Two.java", inDock = true), "the dock")
+      clickEditor(0.5f)
+      assertEquals(active, tabColor("Two.java"), "the main window again")
+      assertNotEquals(active, tabColor("Two.java", inDock = true), "the dock, left")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A tab dragged to the edge of its dock splits the dock, not the main window.
+   */
+  @Test
+  fun aTabDraggedInADockSplitsIt() =
+    screen(withDocks = true) {
+      openDock()
+      runOnIdle { session.open(one) }
+      settle()
+      assertEquals("One *Two | (Two *One)", shown())
+      val tab = onAllNodesWithText("One.java").fetchSemanticsNodes().map { it.boundsInRoot }
+      val from = tab.first { it.left >= 1200 }.center
+      onAllNodes(isRoot()).onFirst().performMouseInput {
+        moveTo(from)
+        press()
+        moveTo(from + Offset(10f, 0f))
+        moveTo(Offset(1200f + DOCK_WIDTH * 0.5f, 300f))
+        moveTo(Offset(1200f + DOCK_WIDTH * 0.93f, 300f))
+        release()
+      }
+      settle()
+      assertEquals("One *Two | *Two | (*One)", shown())
+    }
+
+  /** The color above the name in the tab of [name]. */
+  private fun ComposeUiTest.tabColor(name: String, inDock: Boolean = false): Int {
+    settle()
+    val labels = onAllNodesWithText(name).fetchSemanticsNodes().map { it.boundsInRoot }
+    val label = labels.first { it.left >= 1200 == inDock }
+    val image = onRoot().captureToImage().toAwtImage()
+    return image.getRGB(label.center.x.toInt(), label.top.toInt() + 2)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * A popup comes up in the window it was asked for in, once, and stays there when the other one is
+   * pressed. Its window closing cancels it.
+   */
+  @Test
+  fun aPopupBelongsToItsWindow() =
+    screen(withDocks = true) {
+      openDock()
+      press(Key.Grave, listOf(Key.CtrlLeft))
+      val title = onAllNodesWithText("Switch")
+      title.assertCountEquals(1)
+      assertTrue(title.onFirst().fetchSemanticsNode().boundsInRoot.left >= 1200, "in the dock")
+      runOnIdle { session.selectWindow(splitters().currentIn(null)) }
+      settle()
+      assertTrue(title.onFirst().fetchSemanticsNode().boundsInRoot.left >= 1200, "still there")
+      runOnIdle { closeDock() }
+      settle()
+      title.assertCountEquals(0)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/738
+   *
+   * Android has no docks: the key does nothing (deviation D96).
+   */
+  @Test
+  fun withoutDocksTheKeyDoesNothing() = screen {
+    clickEditor(0.5f)
+    press(Key.F4, listOf(Key.ShiftLeft))
+    assertEquals("(One *Two)", shown())
+  }
+
+  private companion object {
+    const val DOCK_WIDTH = 700
   }
 }

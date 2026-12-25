@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorsSplitters
@@ -354,6 +355,18 @@ internal fun TabDropGap(drag: EditorTabDrag) {
         )
     else Modifier.height(Islands.tabRowHeight).background(Islands.color(AREA_BACKGROUND))
   Spacer(shape.width(width))
+}
+
+/** The drag of one window of the system: the positions count from its own root. */
+// shortcut: a tab can't be dragged into another window of the system or out into a new one; the
+// drag needs places on the screen for that (docs/plans/editor-windows.md).
+@Composable
+internal fun rememberTabDrag(windows: EditorWindowStates, session: ClientSession): EditorTabDrag {
+  val drag = remember(windows) { EditorTabDrag(windows) }
+  drag.onDrop = { tab, target, copy ->
+    if (target != null) session.dropTab(tab.window, tab.path, target, copy)
+  }
+  return drag
 }
 
 /** Over the editor windows while a tab is dragged: the area it would take, and its picture. */

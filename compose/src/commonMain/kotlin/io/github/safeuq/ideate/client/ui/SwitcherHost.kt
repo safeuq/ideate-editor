@@ -37,6 +37,8 @@ internal interface SwitcherActions {
 
   fun open(file: RecentFile, inRightSplit: Boolean)
 
+  fun openInNewWindow(file: RecentFile)
+
   fun close(kind: RecentFileKind, file: RecentFile)
 
   /** Shows [window] and gives it the focus. */
@@ -127,6 +129,13 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
     }
     if (OPEN_IN_RIGHT_SPLIT in ids) {
       navigate(inRightSplit = true)
+      return true
+    }
+    if (OPEN_IN_NEW_WINDOW in ids) {
+      model.selectedFile?.let {
+        close()
+        actions.openInNewWindow(it)
+      }
       return true
     }
     ids.firstNotNullOfOrNull(MISSING_ACTIONS::get)?.let {
@@ -264,6 +273,11 @@ internal class ScreenSwitcher(private val session: ClientSession) :
 
   override fun open(file: RecentFile, inRightSplit: Boolean) {
     session.openRecentFile(file, inRightSplit)
+    fileChosen()
+  }
+
+  override fun openInNewWindow(file: RecentFile) {
+    session.openRecentFileInNewWindow(file)
     fileChosen()
   }
 

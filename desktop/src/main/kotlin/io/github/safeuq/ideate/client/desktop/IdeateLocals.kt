@@ -15,6 +15,7 @@ import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.LocalResizePointers
 import io.github.safeuq.ideate.client.ui.component.ResizePointers
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.io.File
 
@@ -28,13 +29,17 @@ fun IdeateLocals(
   window: ComposeWindow,
   clientLib: File,
   fonts: ClientFonts,
+  /** The content takes the title bar's place; else the system draws it, in the theme's colours. */
+  isTitleMerged: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   val density = LocalDensity.current
   val icons = remember(density) { DesktopResources.JarIcons(clientLib, density) }
   // On macOS the app draws in the title bar's place, as in IntelliJ: the main toolbar in the
   // editor window, an empty strip in the connections window.
-  val titleBar = rememberMacTitleBar(window)
+  val isDark = LafManager.currentTheme.isDark
+  if (!isTitleMerged) remember(window, isDark) { decorateWindowHeader(window.rootPane, isDark) }
+  val titleBar = if (isTitleMerged) rememberMacTitleBar(window) else null
   // Menus and popups in their own windows, so they can go past this window's edge.
   val popups = remember(window) { WindowPopupHost(window) }
   CompositionLocalProvider(

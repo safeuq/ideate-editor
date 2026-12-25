@@ -889,7 +889,7 @@ This replaces the three options in the 2026-12-21 17:34 addendum. Ideate has IJe
 
 **Known limit:** the terminal's scroll position and selection are lost on a move, because the view is made again. JetBrains Client moves the same component.
 
-**Not built, in JetBrains Client's editor tab menu:** Close All Read-Only, Open Tab in New Window, Bookmarks ▸, Open in Terminal. Greyed out in Ideate for every tab: Split and Move Right / Down, Pin Tab, Configure Editor Tabs….
+**Not built, in JetBrains Client's editor tab menu:** Close All Read-Only, Bookmarks ▸, Open in Terminal. Greyed out in Ideate for every tab: Split and Move Right / Down, Pin Tab, Configure Editor Tabs….
 
 **Tests:** `TerminalEditorTabTest`, `IjentTerminalTest.outputKeepsAMovedTabInTheEditor`, `TerminalTabSelectionTest`, `TerminalTabMenuTest`.
 

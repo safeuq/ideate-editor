@@ -86,6 +86,21 @@ val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
  */
 val LocalAppHasFocus = staticCompositionLocalOf<(() -> Boolean)?> { null }
 
+/**
+ * A window of the system with only editors, given its title, what its X does and its content. Null
+ * on Android: no file opens in a window of its own (deviation D96).
+ */
+val LocalEditorDock =
+  staticCompositionLocalOf<
+    (@Composable
+    (title: String, onClose: () -> Unit, content: @Composable () -> Unit) -> Unit)?,
+  > {
+    null
+  }
+
+/** Puts the window this is in before another one of Ideate's that has the focus. */
+val LocalBringToFront = staticCompositionLocalOf<() -> Unit> { {} }
+
 val LocalEditorTextInput = staticCompositionLocalOf<(EditorTextTarget) -> Modifier> { { Modifier } }
 
 /**

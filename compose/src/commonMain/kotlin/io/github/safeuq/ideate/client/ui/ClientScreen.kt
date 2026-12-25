@@ -128,9 +128,11 @@ import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SplitActions
+import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.WatchPlace
+import io.github.safeuq.ideate.client.session.canSplit
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.previewOf
@@ -243,8 +245,13 @@ fun ClientScreen(
   remember(state.splitters, state.renamedFiles) {
     editorWindows.settle(state.splitters, state.renamedFiles)
   }
-  val currentEditor = editorWindows.of(state.splitters.currentId)
-  val editorOnScreen = currentEditor.shownEditor
+  // This window's own editor; the menu and the actions go to the one the user works in, which may
+  // be in a dock.
+  val currentEditor = editorWindows.of(state.splitters.currentIn(null))
+  val selectedHere =
+    if (state.splitters.activeDock == null) state.selectedEditor
+    else state.splitters.window(state.splitters.currentIn(null)).selected
+  val editorOnScreen = editorWindows.of(state.splitters.currentId).shownEditor
   // Worked out where a menu is built, not here: the editor changes its part at each composition,
   // and
   // that would compose the whole screen a second time.
@@ -265,6 +272,34 @@ fun ClientScreen(
   val quickSwitch = shared.quickSwitch
   val layoutActions = shared.layoutActions
   val selectIn = shared.selectIn
+  val opensWindows = LocalEditorDock.current != null
+  SideEffect {
+    session.canOpenInNewWindow = opensWindows
+    shared.mainMenu = mainMenu
+  }
+  shared.popups.settle(
+    state,
+    listOfNotNull(
+      switcher.host.takeIf { it.model != null },
+      switcher.locations.takeIf { it.isOpen },
+      quickSwitch.takeIf { it.step != null },
+      layoutActions.takeIf { it.dialog != null },
+    ),
+  )
+  val shownHere = shared.popups.shownIn(null, state)
+  LaunchedEffect(state.splitters.docked.keys) {
+    shared.popups.cancelAbandoned(state, session) { host ->
+      if (host === switcher.host) switcher.host.close()
+      if (host === switcher.locations) switcher.locations.close()
+      if (host === quickSwitch) quickSwitch.close()
+    }
+  }
+  // What the backend copies (ClipboardModel) goes to the system clipboard, as in JetBrains Client.
+  val systemClipboard = LocalClipboardManager.current
+  LaunchedEffect(state.backendClipboard) {
+    state.backendClipboard?.let { systemClipboard.setText(AnnotatedString(it.text)) }
+  }
+  EditorDocks(state, session, shared)
   val frame = remember { EditorFrame() }
   val keys =
     frameKeys(state, session, frame, shared) {
@@ -280,10 +315,12 @@ fun ClientScreen(
     session.foundActionTaken()
     switcher.host.noKeys()
     if (session.runSplitAction(actionId)) return@LaunchedEffect
-    if (!keys.root.perform(actionId) && editorOnScreen.perform?.invoke(actionId) != true)
+    if (!shared.windowActions.perform(actionId) && editorOnScreen.perform?.invoke(actionId) != true)
       session.runFoundAction(actionId)
   }
-  val focus = remember { ScreenFocus() }
+  val focus = remember {
+    ScreenFocus { session.state.value.splitters.activeDock != null }
+  }
   LaunchedEffect(chosenStripeNames) {
     val chosen = chosenStripeNames ?: return@LaunchedEffect
     // Written once a drag of the bar's edge rests.
@@ -318,10 +355,7 @@ fun ClientScreen(
       }
   }
   val drag = remember { ToolWindowDrag() }
-  val tabDrag = remember { EditorTabDrag(editorWindows) }
-  tabDrag.onDrop = { tab, target, copy ->
-    if (target != null) session.dropTab(tab.window, tab.path, target, copy)
-  }
+  val tabDrag = rememberTabDrag(editorWindows, session)
   BoxWithConstraints(
     Modifier.fillMaxSize()
       .editorFrame(frame, keys, state, session, shared) {
@@ -352,7 +386,7 @@ fun ClientScreen(
       }
       .then(insets),
   ) {
-    ScreenDialogs(state, session, keys.window)
+    ScreenDialogs(shownHere, session, keys.window)
     val layout = screenLayout()
     val screenWidth = maxWidth.value
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
@@ -617,8 +651,10 @@ fun ClientScreen(
     LaunchedEffect(focus.activeWindow, activeContentName) {
       session.setActiveToolWindow(focus.activeWindow, activeContentName)
     }
+    val bringToFront = LocalBringToFront.current
     LaunchedEffect(focus.windowRequest) {
       val id = focus.windowRequest ?: return@LaunchedEffect
+      bringToFront()
       // A window that just opened is composed only when the panes are laid out, after this started,
       // and Git's content, which the backend paints, comes later still.
       withTimeoutOrNull(FOCUS_WAIT_MS) {
@@ -767,7 +803,7 @@ fun ClientScreen(
       if (window == null) {
         val current = state.splitters.currentWindow
         session.closeEditor(current.selected ?: return false, current.id)
-        frame.editorRequests++
+        shared.activeFrame?.let { it.editorRequests++ }
         return true
       }
       if (window == ToolWindow.TERMINAL) return false
@@ -901,10 +937,10 @@ fun ClientScreen(
     KeepFocusInNewLayout(
       softKeyboard,
       focusedView = {
-        val find = state.selectedEditor?.let { currentEditor.places.of(it).find }
+        val find = selectedHere?.let { currentEditor.places.of(it).find }
         focus.activeWindow?.let { FocusedWindow(it, focus.windowFields.focused) }
           ?: find?.focusedField
-          ?: state.selectedEditor.takeIf { frame.inEditor }
+          ?: selectedHere.takeIf { frame.inEditor }
       },
       hasFocus = { frame.inScreen && focus.windowFields.next == null },
     ) { view ->
@@ -917,8 +953,7 @@ fun ClientScreen(
         }
       }
       onNavigated()
-      if (view is FindField)
-        state.selectedEditor?.let { currentEditor.places.of(it).find.focusAgain(view) }
+      if (view is FindField) selectedHere?.let { currentEditor.places.of(it).find.focusAgain(view) }
       else frame.editorRequests++
     }
     val terminalSplits = remember { TerminalSplits() }
@@ -943,7 +978,7 @@ fun ClientScreen(
         onDispose { if (focus.windows[window.id] === contentFocus) focus.windows.remove(window.id) }
       }
       DisposableEffect(window.id) {
-        onDispose { if (focus.activeWindow == window.id) focus.activeWindow = null }
+        onDispose { focus.left(window.id) }
       }
       val tabs: HeaderTabList? =
         when {
@@ -1158,8 +1193,7 @@ fun ClientScreen(
             drag.windowBounds[window.id] = it.boundsInRoot().toDp(screenDensity)
           }
           .onFocusChanged {
-            if (it.hasFocus) focus.activeWindow = window.id
-            else if (focus.activeWindow == window.id) focus.activeWindow = null
+            if (it.hasFocus) focus.activeWindow = window.id else focus.left(window.id)
           }
           .pointerInput(window.id) {
             // A touch anywhere in the pane makes it the most recently used; never consumed.
@@ -1216,9 +1250,24 @@ fun ClientScreen(
       }
     }
 
+    shared.showProblems = {
+      problemsTab = ProblemsTab.FILE
+      barClick(ToolWindow.PROBLEMS)
+    }
+    val popupsAreWindows = LocalPopupHost.current.framesPopups
+    switcher.fileChosen = {
+      onNavigated()
+      shared.activeFrame?.let {
+        // Not for a finger: the focus would open the soft keyboard. A desktop has none, and the
+        // press in the popup's own window isn't seen here.
+        if (!it.fingerPress || popupsAreWindows) it.editorRequests++
+      }
+    }
+
     @Composable
     fun Editor(modifier: Modifier) =
       EditorIsland(
+        state.splitters.root,
         state,
         session,
         editorWindows,
@@ -1226,10 +1275,7 @@ fun ClientScreen(
         isPhoneWidth = phoneWidth,
         breadcrumbsFooter = layout == ScreenLayout.PORTRAIT,
         stripsScroll = phoneWidth || layout == ScreenLayout.COMPACT,
-        onToggleProblems = {
-          problemsTab = ProblemsTab.FILE
-          barClick(ToolWindow.PROBLEMS)
-        },
+        onToggleProblems = shared.showProblems,
         modifier.onFocusChanged { frame.inEditor = it.hasFocus },
         terminalFocus,
         selectIn,
@@ -1544,7 +1590,7 @@ fun ClientScreen(
       // widgets.
       if (!(keyboardDocked && layout == ScreenLayout.PORTRAIT))
         StatusBar(
-          state,
+          withOwnFile(state, dock = null),
           session,
           info = frame.notice ?: state.failure.orEmpty(),
           infoIsError = frame.notice == null && state.failure != null,
@@ -1561,7 +1607,7 @@ fun ClientScreen(
       balloonArea,
       isNarrow = phoneWidth,
       caretRow = {
-        state.selectedEditor
+        selectedHere
           ?.takeIf { typesOnScreenKeyboard }
           ?.let(currentEditor.places::of)
           ?.let { place ->
@@ -1572,34 +1618,44 @@ fun ClientScreen(
     IdeScaleIndicator()
     ToolWindowDragOverlay(drag)
     EditorTabDragOverlay(tabDrag)
-    FocusEditorAfterPopup(state, frame, shared)
-    // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
-    // Here, over the screen, because a focusable popup with no dialog is drawn in the window on
-    // Android (issue 453).
-    // The topmost open dialog draws the popups and menus ([topmostDialog]).
-    val popupOwner = topmostDialog(state)
-    LuxDialogs(state, session) {
-      if (popupOwner == PopupOwner.LUX_DIALOG)
-        BackendOverlays(state, session, Modifier.overWindow())
-    }
-    if (popupOwner == null) BackendOverlays(state, session, Modifier.fillMaxSize())
-    ScreenPopups(
-      state,
-      session,
-      switcher,
-      quickSwitch,
-      layoutActions,
-      screenHeight = maxHeight,
-      isFingerPress = { frame.fingerPress },
-      onNavigated = ::onNavigated,
-      focusEditor = { frame.editorRequests++ },
-    )
+    FrameOverlays(shownHere, session, frame, shared, screenHeight = maxHeight, ::onNavigated)
   }
+}
+
+/** What stands over a window with editors: its share of the backend's and the client's popups. */
+@Composable
+internal fun FrameOverlays(
+  /** [PopupOwners.shownIn] of the window. */
+  state: SessionState,
+  session: ClientSession,
+  frame: EditorFrame,
+  shared: SharedByFrames,
+  screenHeight: Dp,
+  onNavigated: () -> Unit,
+) {
+  FocusEditorAfterPopup(state, frame, shared)
+  // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
+  // Here, over the screen, because a focusable popup with no dialog is drawn in the window on
+  // Android (issue 453).
+  // The topmost open dialog draws the popups and menus ([topmostDialog]).
+  val popupOwner = topmostDialog(state)
+  LuxDialogs(state, session) {
+    if (popupOwner == PopupOwner.LUX_DIALOG) BackendOverlays(state, session, Modifier.overWindow())
+  }
+  if (popupOwner == null) BackendOverlays(state, session, Modifier.fillMaxSize())
+  ScreenPopups(
+    state,
+    session,
+    shared,
+    frame,
+    screenHeight,
+    onNavigated,
+  )
 }
 
 /** The questions and dialogs of the client's own that stand over the whole window. */
 @Composable
-private fun ScreenDialogs(state: SessionState, session: ClientSession, windowKeys: WindowKeys) {
+internal fun ScreenDialogs(state: SessionState, session: ClientSession, windowKeys: WindowKeys) {
   state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
   state.terminateQuestions.firstOrNull()?.let { question ->
     key(question) {
@@ -1662,20 +1718,19 @@ private fun ScreenDialogs(state: SessionState, session: ClientSession, windowKey
 /**
  * The popups the client draws itself: File Structure, the Switcher and Recent Files, Quick Switch
  * Scheme, Find in Files and Search Everywhere. [onNavigated] shows the editor when one of them
- * opened a file, [focusEditor] gives it the focus.
+ * opened a file.
  */
 @Composable
 private fun ScreenPopups(
   state: SessionState,
   session: ClientSession,
-  switcher: ScreenSwitcher,
-  quickSwitch: QuickSwitchScheme,
-  layoutActions: ToolWindowLayoutActions,
+  shared: SharedByFrames,
+  frame: EditorFrame,
   screenHeight: Dp,
-  isFingerPress: () -> Boolean,
   onNavigated: () -> Unit,
-  focusEditor: () -> Unit,
 ) {
+  val switcher = shared.switcher
+  fun isHere(host: Any) = shared.popups.isIn(frame.dock, host)
   // Search Everywhere's earlier searches, per tab, for as long as this screen lives.
   val searchHistories = remember { mutableMapOf<SearchTab, SearchHistory>() }
   state.fileStructure?.let { fileStructure ->
@@ -1690,28 +1745,27 @@ private fun ScreenPopups(
           onNavigated()
           // Not for a finger: the focus would open the soft keyboard. A desktop has none, and the
           // press in the popup's own window isn't seen here.
-          if (!isFingerPress() || popupsAreWindows) focusEditor()
+          if (!frame.fingerPress || popupsAreWindows) frame.editorRequests++
         },
         onClose = session::closeFileStructure,
       )
     }
   }
   val switcherIsWindow = LocalPopupHost.current.framesPopups
-  switcher.fileChosen = {
-    onNavigated()
-    // As for the File Structure popup.
-    if (!isFingerPress() || switcherIsWindow) focusEditor()
-  }
-  Box(Modifier.fillMaxSize()) { SwitcherPopup(switcher.host, state.recentFiles) }
-  state.scheme?.let { scheme ->
-    Box(Modifier.fillMaxSize()) {
-      RecentLocationsPopup(switcher.locations, scheme, { fileIconPath(state, it) }) {
-        isFingerPress() && !switcherIsWindow
+  if (isHere(switcher.host))
+    Box(Modifier.fillMaxSize()) { SwitcherPopup(switcher.host, state.recentFiles) }
+  state.scheme
+    ?.takeIf { isHere(switcher.locations) }
+    ?.let { scheme ->
+      Box(Modifier.fillMaxSize()) {
+        RecentLocationsPopup(switcher.locations, scheme, { fileIconPath(state, it) }) {
+          frame.fingerPress && !switcherIsWindow
+        }
       }
     }
-  }
-  Box(Modifier.fillMaxSize()) { QuickSwitchSchemePopup(quickSwitch) }
-  ToolWindowLayoutDialogs(layoutActions)
+  if (isHere(shared.quickSwitch))
+    Box(Modifier.fillMaxSize()) { QuickSwitchSchemePopup(shared.quickSwitch) }
+  if (isHere(shared.layoutActions)) ToolWindowLayoutDialogs(shared.layoutActions)
   state.findInFiles?.let { opened ->
     FindInFilesPopup(
       opened,
@@ -1956,6 +2010,10 @@ private fun ToolWindowContent(
             onNavigated()
           }
         },
+        // shortcut: not a library's file, as for the right split ([ClientSession.openNode]).
+        onOpenInNewWindow = { node ->
+          node.path?.takeIf { "!/" !in it }?.let(session::openInNewWindow)
+        },
         modifier =
           Modifier.fillMaxSize().onFocusChanged {
             if (it.hasFocus) session.paneFocused(FocusedPane.PROJECT)
@@ -2061,7 +2119,7 @@ private fun BackendToolWindowContent(
 
 /** The system's menu bar (macOS), a function of its own so that only it follows [menus]. */
 @Composable
-private fun SystemMainMenu(
+internal fun SystemMainMenu(
   bar: @Composable (List<MenuEntry>, () -> Unit, () -> Unit) -> Unit,
   menus: () -> List<MenuEntry>,
   session: ClientSession,
@@ -2069,7 +2127,8 @@ private fun SystemMainMenu(
 
 /** `EditorsSplitters`: the editor area's windows on one island, a line between them. */
 @Composable
-private fun EditorIsland(
+internal fun EditorIsland(
+  tree: SplitTree<Int>,
   state: SessionState,
   session: ClientSession,
   editorWindows: EditorWindowStates,
@@ -2086,11 +2145,6 @@ private fun EditorIsland(
   terminalFocus: TerminalFocus,
   selectIn: SelectIn,
 ) {
-  // What the backend copies (ClipboardModel) goes to the system clipboard, as in JetBrains Client.
-  val systemClipboard = LocalClipboardManager.current
-  LaunchedEffect(state.backendClipboard) {
-    state.backendClipboard?.let { systemClipboard.setText(AnnotatedString(it.text)) }
-  }
   // A phone with the soft keyboard open has no room for two: only the current window is seen.
   val density = LocalDensity.current
   val ime = WindowInsets.ime
@@ -2101,10 +2155,10 @@ private fun EditorIsland(
       isPhoneWidth && keyboardOpen && height < TWO_EDITORS_HEIGHT
     }
   tabDrag.splitters = state.splitters
-  tabDrag.shown = only?.let(::listOf) ?: state.splitters.root.parts()
+  tabDrag.shown = only?.let(::listOf) ?: tree.parts()
   SideEffect { editorWindows.only = only }
   SplitTreeView(
-    state.splitters.root,
+    tree,
     session::moveSplitDivider,
     gap = 1.dp,
     modifier
@@ -2200,7 +2254,9 @@ private fun EditorWindowView(
       }
       .onPressBelow(if (window.paths.isEmpty()) 0.dp else Islands.tabRowHeight, select),
   ) {
-    EditorTabs(window, state, session, windowState, tabDrag, focused, isPhoneWidth, selectIn)
+    // Compose keeps a focus in each window of the system, IntelliJ has one for all.
+    val isActive = focused && isCurrent
+    EditorTabs(window, state, session, windowState, tabDrag, isActive, isPhoneWidth, selectIn)
     // JBEditorTabsBorder in the new UI: a line under the tab row in
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
@@ -2705,6 +2761,13 @@ private fun EditorTabs(
           enabled = false,
           iconPath = "expui/general/pin.svg",
         ),
+        MenuItem(
+          IdeateBundle.message("action.EditSourceInNewWindow.text"),
+          shortcut("⇧F4", "Shift+F4"),
+          enabled = session.canOpenInNewWindow && state.canSplit(path),
+        ) {
+          session.openInNewWindow(path)
+        },
         MenuItem(IdeateBundle.message("editor.tabs.configure"), enabled = false),
       )
   }
@@ -3222,9 +3285,24 @@ private fun PaneWeights.split(side: Side) =
   }
 
 /** Which tool window has the keyboard focus, and which gets it next; [EditorFrame] has the rest. */
-private class ScreenFocus {
-  /** The window the focus is in, IntelliJ's activeToolWindowId; null: the editor or nothing. */
-  var activeWindow by mutableStateOf<String?>(null)
+private class ScreenFocus(private val isInDock: () -> Boolean) {
+  /** The one that has the main window's focus. */
+  private var focused by mutableStateOf<String?>(null)
+
+  /**
+   * The window the focus is in, IntelliJ's activeToolWindowId; null: the editor, nothing or a dock,
+   * where no key is for a tool window.
+   */
+  var activeWindow: String?
+    get() = focused.takeUnless { isInDock() }
+    set(value) {
+      focused = value
+    }
+
+  /** The window [id] has the focus no more. */
+  fun left(id: String) {
+    if (focused == id) focused = null
+  }
 
   /** The window that is to take the focus, by id. */
   var windowRequest by mutableStateOf<String?>(null)

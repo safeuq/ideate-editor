@@ -393,7 +393,7 @@ private fun LuxPopup(popup: LuxDialog, owner: LuxDialog, fit: Float, session: Cl
 }
 
 /** The window's close button: Swing gets WINDOW_CLOSING and the dialog its Cancel; Escape too. */
-private fun closeWindow(send: (LxEvent) -> Unit) {
+internal fun closeWindow(send: (LxEvent) -> Unit) {
   send(LxWindowEvent(LxWindowEventType.Closing, null))
   sendKey(send, KEY_ESCAPE, '\u001b', 0)
 }
