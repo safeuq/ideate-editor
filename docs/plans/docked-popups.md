@@ -9,7 +9,7 @@ Status (2026-12-25): planned, not started.
 - Search Everywhere and completion dock.
 - Docked: square corners, no side borders, only the line along the upper edge.
 - A docked popup never hides the caret.
-- Rejected: context menus and their submenus (D7 stays), and every popup on a sideways phone.
+- What was rejected is kept at the end of this file.
 
 ## Step 1: the shared part (one push, nothing changes for the user yet)
 
@@ -45,7 +45,7 @@ Status (2026-12-25): planned, not started.
 
 - Pictures from a real phone, before and docked, dark and light, with the keyboard open where it applies.
 - Only accepted kinds are pushed. A docked variant that doesn't look good is rejected: the popup stays
-  undocked, is added to "Rejected" with the reason, and moves to the end of the order.
+  undocked, is added to "Rejected" below with the reason, and moves to the end of the order.
 
 ## Tests
 
@@ -59,3 +59,12 @@ Status (2026-12-25): planned, not started.
 
 - Parameter info, tooltips and the loading spinner: stay at their place.
 - Dialogs: dock too; Settings already fills a phone's window and doesn't change.
+
+## Rejected by the user
+
+These stay as they are today. The entries are kept, so that a later proposal starts from them.
+
+1. Context menus (long press, right click) and their submenus (2026-12-25): they open in the middle of a
+   phone's window (D7). Rejected: docked to the bottom.
+2. Every popup on a sideways phone (2026-12-25): it opens where it opens today. Rejected: docked at full
+   width.
