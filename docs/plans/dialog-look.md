@@ -596,3 +596,45 @@ content above it scrolls.
   size of Ideate's other lists.
 - Not tried: a Linux or Windows backend, whose order of buttons is another one, a phone or a
   tablet, scrolling the content by touch, and tooltips.
+
+## Addendum (2026-12-26 20:13 IST): built, the bottom row of a dialog the backend paints (issue 908)
+
+The trial's way is in Ideate now: `dialogRow` (`DialogButtonRow.kt`) finds the buttons,
+`DialogButtonRowView.kt` places them, `DialogRowInput.kt` guards the keys. Entry D110.
+
+### Order
+
+It follows what the backend painted, not the system Ideate runs on.
+
+| Backend | Update Project at 413 dp | Run/Debug Configurations at 290 dp |
+|---|---|---|
+| Mac | `▾  Cancel  OK` | `▾  Cancel  Apply  OK` |
+| Linux | `OK  Cancel  ▾` | `OK  Cancel  ▾  Apply` |
+
+Everything fits, or the row isn't recognised: painted as before.
+
+### Keys
+
+- After Tab, the keys that follow wait until the backend has painted the new focus, at most one
+  second. Without an answer Enter and Space are dropped, so a hidden button is never pressed blindly.
+- A button chosen in the list is pressed only if the same enabled button is still in the dialog. The
+  list closes when the hidden buttons change.
+- Alt+letter still presses a hidden button. That is what IntelliJ does with a visible one, so it stays.
+- The Tab order is the backend's: on a Mac Shift+Tab twice from OK reaches Reset to the Remote
+  Branch, on Linux once.
+- Known limits: with several hidden buttons Tab stays on the arrow once for each; the list has the
+  dialog's scale.
+
+### Checked
+
+- Mac backend: Update Project at 413, 360 and 900 dp, Tag at 413, Run/Debug Configurations at 290.
+- Linux backend (IntelliJ 2026.3, arm64): Update Project at 413 (dark) and 360 (dark and light), Tag
+  and Reset Head at 360, Run/Debug Configurations at 360 and 290 (light).
+- Tag and Reset Head asked for 387 on Linux and 665 on the Mac. The folder in Git Root was much longer
+  on the Mac. The fields that run past the edge there are issue 913.
+- By touch on a phone (393 dp, Linux backend): the check box, the arrow, Reset from the list, Cancel at
+  its new place. The app was kept upright for this with a build made only for the check.
+- On a phone at full screen the row normally isn't seen for such a dialog: Ideate turns the screen
+  sideways while a dialog is too wide (`LocalLandscapeRequest`), and there all buttons fit. The row is
+  for a narrow window, split screen and the desktop.
+- Not tried: a Windows backend. Its order is the one of Linux in `DialogWrapper`.
