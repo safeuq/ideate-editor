@@ -533,6 +533,26 @@ after every caret move before it. Checking earlier isn't enough: the text on the
 Seen with Gboard on the tablet: the space 0.02 to 0.3 s after the arrow (11 gaps), and 0.07 s after a tap in the next
 line. No letter of the file was deleted; where the word was still before the caret it was corrected.
 
+**Addendum (2026-12-26 19:11 IST, issue 896): the editor reports its caret.** Section 11's limit "The editor doesn't report its
+caret to the keyboard" no longer holds.
+
+| | Before | Now |
+|---|---|---|
+| Caret, selection or composed word changed | not told | `updateSelection` once the change shows; one report per batch |
+| `setSelection`, `setComposingRegion` | the input starts over | the same, see below |
+| Letter typed over a selection | | the keyboard app deletes the selection and sends the letter a moment later (0.06 s seen); Ideate waits up to 0.2 s for it, so it is one edit and one Undo |
+
+- The composed word that is reported is the one the keyboard app itself has (issue 795). While a letter of it doesn't show
+  yet, nothing is reported.
+- A shell and the backend's dialogs don't know their text and report nothing, as before.
+- Ideate doesn't go to a place the keyboard app names, though a standard field does. The editor shows a letter one or more
+  frames after it is typed, so that place can be one in an older text. Going there was tried. Seen on the tablet in a file
+  of 30,000 lines: ` run1` was typed, ` ru` showed, the keyboard app selected the character after it, and the next letter
+  replaced the `n`.
+- Going there only while the editor shows every edit was tried too, and text was in the wrong place again, in 1 of 22 runs.
+  Whether the keyboard app has heard of the newest caret by then isn't known; that is a possible cause, not a proven one.
+- Numbers and what is left: `docs/plans/android-fast-typing.md`.
+
 ## 14. Android: words from the keyboard are no paste (2026-12-25 03:49 IST, issue 808)
 
 Until now everything longer than one character went through the backend's paste ("Pasting from the Android soft keyboard"). A swiped word or a picked suggestion comes that way too, so it was written into `ClipboardModel.content` first and replaced what the user had copied there; the backend could also reformat it or add imports.

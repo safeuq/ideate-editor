@@ -115,6 +115,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
@@ -574,6 +575,12 @@ class EditorActions(
    */
   val hoverDocumentation: (Int?) -> Unit = {},
 )
+
+/** The primary caret's selection, or its place, in this file's own text. */
+private val EditorFile.selection
+  get() =
+    if (selectionStart == selectionEnd) TextRange(caret)
+    else TextRange(selectionStart, selectionEnd)
 
 /** The change popup that shows: its range, its top in the view (px), what the backend answered. */
 internal data class ChangePopupState(
@@ -1884,22 +1891,22 @@ fun EditorView(
       override fun redo() = actions.redo()
 
       override fun textBeforeCaret(count: Int): String {
-        val caretNow = latest.file.caret
-        return latest.file.text.substring(maxOf(0, caretNow - count), caretNow)
+        val shown = latest.file
+        val start = shown.selection.min
+        return shown.text.substring(maxOf(0, start - count), start)
       }
 
       override fun textAfterCaret(count: Int): String {
-        val caretNow = latest.file.caret
-        return latest.file.text.substring(
-          caretNow,
-          minOf(latest.file.text.length, caretNow + count),
-        )
+        val shown = latest.file
+        val end = shown.selection.max
+        return shown.text.substring(end, minOf(shown.text.length, end + count))
       }
 
+      override fun selection() = latest.file.selection
+
       override fun selectedText(): String {
-        val start = minOf(latest.file.selectionStart, latest.file.selectionEnd)
-        val end = maxOf(latest.file.selectionStart, latest.file.selectionEnd)
-        return latest.file.text.substring(start, end)
+        val shown = latest.file
+        return shown.text.substring(shown.selection.min, shown.selection.max)
       }
     }
 

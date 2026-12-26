@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.ui.text.TextRange
+
 /**
  * What the editor offers a platform's text input (Android's soft keyboard): the same edits as its
  * keys and menu, and the text around the caret for the keyboard to read. [EditorView] implements
@@ -46,10 +48,20 @@ interface EditorTextTarget {
 
   fun redo() = Unit
 
-  /** Up to [count] characters before the caret, for the keyboard's capitalisation and Backspace. */
+  /**
+   * Up to [count] characters before the caret, for the keyboard's capitalisation and Backspace.
+   * With a selection those before its start, as Android's `getTextBeforeCursor`.
+   */
   fun textBeforeCaret(count: Int): String
 
+  /** With a selection those after its end. */
   fun textAfterCaret(count: Int): String
+
+  /**
+   * The primary caret's selection, or its place; null for a shell or a dialog, whose text isn't
+   * known.
+   */
+  fun selection(): TextRange? = null
 
   /** The selected text, empty when nothing is selected. */
   fun selectedText(): String
@@ -117,6 +129,17 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
     if (isCorrecting) target().correct(typedWord, count, "")
     else repeat(count) { target().backspace() }
     typedWord = typedWord.dropLast(count)
+  }
+
+  /** The word the keyboard may still change; empty when it composes none. */
+  val composingWord
+    get() = composing
+
+  /** The keyboard hears that the caret left its word, so it won't change that one any more. */
+  fun forgetWord() {
+    composing = ""
+    typedWord = ""
+    isCorrecting = false
   }
 
   fun setComposing(text: String) {

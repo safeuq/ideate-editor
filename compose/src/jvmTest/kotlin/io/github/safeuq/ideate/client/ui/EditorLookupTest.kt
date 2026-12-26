@@ -218,6 +218,41 @@ class EditorLookupTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/896
+   *
+   * The keyboard asks for the text around the caret while the view turns to another tab. The caret
+   * of the long file with the text of the short one ended the app.
+   */
+  @Test
+  fun theKeyboardReadsTheTextAndTheCaretOfTheSameFile() {
+    fun file(text: String) =
+      EditorFile("/$text.txt", text, emptyList(), emptyList(), editable = true, caret = text.length)
+    var shownFile by mutableStateOf(file("a long file"))
+    val nothing = EditorActions({}, {}, { _, _ -> }, {}, {})
+    val targets = mutableListOf<EditorTextTarget>()
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides
+            {
+              targets += it
+              Modifier
+            },
+        ) {
+          EditorView(shownFile, scheme, nothing, Modifier.size(300.dp, 200.dp))
+        }
+      },
+    ) {
+      shownFile = file("short")
+      waitForIdle()
+      assertEquals(listOf("short"), targets.map { it.textBeforeCaret(64) }.distinct())
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/16
    *
    * The completion popup closes when the editor loses focus, as IntelliJ's does when the editor

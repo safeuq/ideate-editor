@@ -9,6 +9,9 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
@@ -29,6 +32,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.PlatformTextInputModifierNode
 import androidx.compose.ui.platform.establishTextInputSession
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntSize
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
 import io.github.safeuq.ideate.client.ui.KeyboardText
@@ -55,6 +59,9 @@ private const val MOVED_WAIT_MS = 200L
 
 /** Longer than Gboard needs for a letter on a tablet (up to 0.3 s, issue 795). */
 private const val LETTER_WAIT_MS = 1000L
+
+/** Longer than Gboard needs from emptying a selection to its letter (0.03 to 0.1 s, issue 896). */
+private const val REPLACE_WAIT_MS = 200L
 
 /** Long enough for a slow device to show a composed letter: a restart then would drop the next. */
 private const val REFUSED_WAIT_MS = 1000L
@@ -85,12 +92,21 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
   private var pressedAt: Offset? = null
   private var connection: EditorInputConnection? = null
 
-  /** The caret left the word the keyboard still composes (a tap, a key, Undo): it starts anew. */
+  /** As `TextView` and Compose's text field: the keyboard hears of every caret move (issue 896). */
+  private suspend fun reportCaret() {
+    snapshotFlow { target.selection().takeIf { connection?.isInBatch != true } }
+      .collect { connection?.reportCaret() }
+  }
+
+  /**
+   * The caret left the word the keyboard still works on (a tap, a key, Undo): a keyboard that can't
+   * be told where the caret is starts anew.
+   */
   private suspend fun restartWhenMoved() {
     snapshotFlow { target.textBeforeCaret(KeyboardText.RESUME_LOOK_BACK) }
       .collectLatest {
         delay(MOVED_WAIT_MS) // a typed letter shows in the text a moment after the keyboard's call
-        connection?.takeIf { it.isMoved }?.restartInput()
+        connection?.takeIf { it.isMoved }?.leaveWord()
       }
   }
 
@@ -165,6 +181,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
   private fun startSession() {
     session = coroutineScope.launch {
       launch { restartWhenMoved() }
+      launch { reportCaret() }
       establishTextInputSession {
         val inputView = view
         startInputMethod(
@@ -176,6 +193,10 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
                   InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
               outAttributes.imeOptions =
                 EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+              target.selection()?.let {
+                outAttributes.initialSelStart = it.min
+                outAttributes.initialSelEnd = it.max
+              }
               return EditorInputConnection(inputView) { target }.also { connection = it }
             }
           },
@@ -202,17 +223,44 @@ internal fun isShortcut(keyCode: Int, metaState: Int, character: Int): Boolean =
  * The keyboard's calls, mapped onto the editor. `fullEditor = false`: the base class keeps no copy
  * of the text; the text around the caret comes from the editor's document.
  *
- * The keyboard isn't told where the caret is, so a place it names ([setSelection],
- * [setComposingRegion]) is one from its own, maybe old, copy of the text. From then on this
- * connection writes nothing, and [restartInput] gives the keyboard a new one with the text as it is
- * now.
+ * An editor tells the keyboard where its caret is ([reportCaret]), as Android's own `EditText`. A
+ * shell and a dialog don't know their text. A place the keyboard names ([setSelection],
+ * [setComposingRegion]) is one from its own, maybe old, copy of the text, also after a report:
+ * going there put letters into the wrong place (issue 896). From then on this connection writes
+ * nothing, and [restartInput] gives the keyboard a new one.
  */
 internal class EditorInputConnection(
   private val view: View,
+  private val updateSelection: (TextRange, composing: TextRange?) -> Unit =
+    { selection, composing ->
+      view.context
+        .getSystemService(InputMethodManager::class.java)
+        ?.updateSelection(
+          view,
+          selection.min,
+          selection.max,
+          composing?.min ?: -1,
+          composing?.max ?: -1,
+        )
+    },
   private val target: () -> EditorTextTarget,
 ) : BaseInputConnection(view, false) {
   private val keyboardText = KeyboardText(target)
   private var isOld = false
+
+  /** Between the keyboard's beginBatchEdit and endBatchEdit it hears of no caret move. */
+  private var batches by mutableIntStateOf(0)
+  val isInBatch
+    get() = batches > 0
+
+  /**
+   * Gboard writes over a selection in three steps: the caret to its end, the selection's length
+   * deleted before it, then the letter. IntelliJ types over the selection: one Undo, at every
+   * caret, and a quote goes around it. So the selection stays until the letter comes.
+   */
+  private var emptied: TextRange? = null
+  private var isEmptied = false
+  private val deleteEmptied = Runnable { finishEmptied() }
 
   /** Letters of a hardware keyboard that the keyboard app got and hasn't handed over yet. */
   private var lettersWaiting = 0
@@ -255,6 +303,7 @@ internal class EditorInputConnection(
    */
   override fun sendKeyEvent(event: AndroidKeyEvent): Boolean {
     if (event.action == AndroidKeyEvent.ACTION_DOWN) {
+      finishEmptied()
       if (event.keyCode == AndroidKeyEvent.KEYCODE_DEL && lettersWaiting > 0) {
         val isWaiting = SystemClock.uptimeMillis() - letterPressedAt < LETTER_WAIT_MS
         lettersArrived(1)
@@ -274,9 +323,69 @@ internal class EditorInputConnection(
     }
   }
 
-  override fun setSelection(start: Int, end: Int): Boolean {
-    restartInput()
+  fun reportCaret() {
+    if (isOld || isInBatch) return
+    val selection = target().selection() ?: return
+    val word = keyboardText.composingWord
+    val composing =
+      when {
+        word.isEmpty() -> null
+        // A composed letter the text doesn't show yet: its caret comes with it.
+        target().textBeforeCaret(word.length) != word -> return
+        else -> TextRange(selection.min - word.length, selection.min)
+      }
+    updateSelection(selection, composing)
+  }
+
+  /** The caret left the keyboard's word. */
+  fun leaveWord() {
+    if (target().selection() == null) return restartInput()
+    keyboardText.forgetWord()
+    reportCaret()
+  }
+
+  override fun beginBatchEdit(): Boolean {
+    batches++
     return true
+  }
+
+  override fun endBatchEdit(): Boolean {
+    if (batches > 0) batches--
+    if (!isInBatch && !isEmptied) finishEmptied()
+    return isInBatch
+  }
+
+  override fun closeConnection() {
+    batches = 0
+    finishEmptied()
+    super.closeConnection()
+  }
+
+  override fun setSelection(start: Int, end: Int): Boolean {
+    finishEmptied()
+    if (isOld) return true
+    val selection = target().selection()
+    if (isInBatch && selection?.collapsed == false && start == end && end == selection.max)
+      emptied = selection
+    else restartInput()
+    return true
+  }
+
+  /** What the keyboard asked for, when it wasn't the first part of writing over the selection. */
+  private fun finishEmptied() {
+    val selection = emptied ?: return
+    emptied = null
+    view.removeCallbacks(deleteEmptied)
+    // Not after a tap or a key that moved the caret meanwhile.
+    if (!isEmptied) restartInput() else if (target().selection() == selection) target().backspace()
+    isEmptied = false
+  }
+
+  /** The letter that is typed over the selection came. */
+  private fun forgetEmptied() {
+    emptied = null
+    isEmptied = false
+    view.removeCallbacks(deleteEmptied)
   }
 
   override fun setComposingRegion(start: Int, end: Int): Boolean {
@@ -287,6 +396,7 @@ internal class EditorInputConnection(
   override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
     lettersArrived(text.length)
     if (isOld) return false
+    if (text.isEmpty()) finishEmptied() else forgetEmptied()
     keyboardText.commit(text.toString())
     checkForRefusal()
     return true
@@ -295,6 +405,7 @@ internal class EditorInputConnection(
   override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
     forgetLetters()
     if (isOld) return false
+    if (text.isEmpty()) finishEmptied() else forgetEmptied()
     keyboardText.setComposing(text.toString())
     checkForRefusal()
     return true
@@ -313,6 +424,12 @@ internal class EditorInputConnection(
 
   override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
     if (isOld) return false
+    if (emptied?.length == beforeLength && afterLength == 0 && !isEmptied) {
+      isEmptied = true
+      view.postDelayed(deleteEmptied, REPLACE_WAIT_MS)
+      return true
+    }
+    finishEmptied()
     keyboardText.deleteBefore(beforeLength)
     checkForRefusal()
     repeat(afterLength) { target().delete() }
@@ -358,5 +475,6 @@ internal class EditorInputConnection(
   override fun getTextAfterCursor(length: Int, flags: Int): CharSequence =
     target().textAfterCaret(length)
 
-  override fun getSelectedText(flags: Int): CharSequence? = target().selectedText().ifEmpty { null }
+  override fun getSelectedText(flags: Int): CharSequence? =
+    target().selectedText().takeUnless { it.isEmpty() || emptied != null }
 }

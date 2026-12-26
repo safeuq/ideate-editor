@@ -48,3 +48,48 @@ for everybody with a hardware keyboard, and languages that need the keyboard app
 - Two runs with the hint showed wrong text. In one the file was read before it was saved. In the other a context menu
   opened in the middle of a word; the test itself tapped the editor in every run, which is the likely cause, but not a
   proven one. The 14 runs after it were clean.
+
+## Addendum 2026-12-26 19:11 IST: the difference at 80 ms, measured again
+
+The table above has one to three runs per cell. That was too few: the losses are random, and the same words come
+through clean in one run and lose letters in the next. All numbers here are runs with at least one wrong word, 21
+words each, 80 ms from key to key, on the same tablet. Compared fields took turns, unless noted.
+
+| Series | Plain `EditText` | Ideate's editor |
+|---|---|---|
+| Ideate without changes (80, 100 and 120 ms) | 0 of 15 | 6 of 15 |
+| Ideate reports its caret, not in turn with the plain field | not run | 7 of 15 |
+| Ideate reports its caret | 1 of 13 | 2 of 13 |
+| The same, and answers at once (see below) | the same 13 runs | 3 of 13 |
+| **Ideate without changes, last series** | 4 of 25 | 10 of 25 |
+| **Ideate reports its caret, last series** | 0 of 25 | 2 of 25 |
+
+- The first run after the app was installed often loses more, in the plain field too. It is left out of the third and
+  fourth row; the last two series leave out their first five rounds.
+- The rule for the last series was set before they ran: Ideate counts as worse only with at least 6 more wrong runs than
+  the plain field. Without changes it was worse, exactly at that limit. With the caret report it wasn't.
+- That fits the report helping, but it isn't proven. The two builds never ran in turn with each other, the plain field
+  did better in the second series as well, and one earlier series had 7 of 15 with the report.
+- What is left also happens in a plain field, with the same words, e.g. `button`. It stays.
+
+## What changed
+
+Ideate's editor now tells the keyboard app where the caret, the selection and the word being composed are
+(`InputMethodManager.updateSelection`), also after a tap, an arrow key, Undo or an edit of the backend. Several edits in
+one batch are one report.
+
+The numbers above are from a build that also went where the keyboard app says (`setSelection`, `setComposingRegion`). That
+part is not in Ideate: in a file of 30,000 lines it put letters into the wrong place, in 1 of 10 runs with a log. The log
+showed a place from an older text (`docs/edit-protocol.md`, section 13). One extra character in that run stays unexplained.
+A place from the keyboard app still starts the input over.
+
+Checked on the tablet with the build that lands: 20 runs in the file of 30,000 lines and 5 in a small file with a slow
+backend, all letters in order; Backspace once and held; Select All and a letter, which one Undo takes back; typing with
+completion open; changing tabs; both sides of a diff; the two Evaluate fields. A tapped suggestion doesn't replace the word, as before this change: issue 912.
+
+Tried and dropped: answering the keyboard app with the text as it is right after a letter, instead of the text drawn one
+or two frames later. It did no better, 3 of 13 against 2 of 13, so there is no second copy of the text and no wait for
+the edit queue.
+
+Not solved: in a file of 20,000 lines and more, frames take up to a second and more on the tablet while typing, and letters
+get lost at 80 ms, with the report and without it. That is issue 911.
