@@ -1,7 +1,7 @@
 # Saved passwords (issue 906)
 
-State of 2026-12-26 12:18 IST: built for macOS, Windows and Linux; Android keeps logins in memory until it
-has its own store. The backend keeps no passwords itself: it asks the client that is connected. Before
+State of 2026-12-26 12:18 IST: built for macOS, Android, Windows and Linux.
+The backend keeps no passwords itself: it asks the client that is connected. Before
 Ideate answered, Git | Update Project over HTTPS waited two minutes.
 
 ## What the backend sends and expects
@@ -98,10 +98,15 @@ address or the address has one.
 3. **macOS** (`KeychainPasswordStore`): the login Keychain, under IntelliJ's names and by its rules for
    finding, saving and removing (`KeyChainCredentialStore`). Only the entry the backend names is
    looked up; the Keychain is never listed.
-4. **Windows, Linux and, for now, Android** (`MemoryPasswordStore`, Deviation D107): memory only, until
+4. **Windows and Linux** (`MemoryPasswordStore`, Deviation D107): memory only, until
    the connection ends. The backend is told `MEMORY_ONLY`.
-5. **Android, still to do**: a file of its own, encrypted with a key of its own in the Android
-   Keystore.
+5. **Android** (`EncryptedPasswordStore`): the app's own preferences file `saved-passwords`, each login
+   encrypted with AES-GCM under a key of its own in the Android Keystore. The names in the file are
+   hashes, because a service's name holds the account. The file isn't backed up or moved to another
+   device; a login that can't be decrypted counts as not saved. The backend is told `KEYCHAIN`, its
+   name for a store that lasts.
+   Checked on an Android 14 tablet (2026-12-26): a Git login saved there was used after a restart of
+   both the backend and Ideate, without being asked for.
 
 **Never in a log:** the topic's content, service and account names, the backend's id, keys, and the
 text of a failure. The log has the kind of a request, the user's answer and the type of a failure.

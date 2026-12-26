@@ -27,11 +27,13 @@ import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.DoNotAskNotifications
+import io.github.safeuq.ideate.client.session.EncryptedPasswordStore
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.NotificationsConfiguration
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.session.PasswordAccess
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.session.SwitcherPopupState
@@ -161,6 +163,17 @@ class MainActivity : ComponentActivity() {
       val layoutsText = preferenceText("ideate", "tool-window-layouts.json")
       ToolWindowDefaultLayoutManager.storage = layoutsText
       ToolWindowDefaultLayoutManager.loadState(layoutsText.read())
+    }
+    // Not in "ideate", which is backed up.
+    if (PasswordAccess.storage == null) {
+      val passwordAccessText = preferenceText("connection", "passwordAccess")
+      PasswordAccess.storage = passwordAccessText
+      PasswordAccess.loadState(passwordAccessText.read())
+      val passwords =
+        EncryptedPasswordStore(
+          AndroidSecretStore(this, "saved-passwords", "ideate-saved-passwords"),
+        )
+      PasswordAccess.newStore = { passwords }
     }
     // JetBrains Client's TrustedDomainsSettings.
     if (TrustedDomains.storage == null) {

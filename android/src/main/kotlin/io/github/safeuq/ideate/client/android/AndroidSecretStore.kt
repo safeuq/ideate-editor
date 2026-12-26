@@ -14,16 +14,19 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * SSH secrets (keys, passwords) encrypted with AES-GCM under a key that lives in the Android
- * Keystore and never leaves it; the encrypted values sit in the app's private preferences as base64
- * of `iv + ciphertext`.
+ * Secrets, e.g. SSH keys and passwords, encrypted with AES-GCM under a key that lives in the
+ * Android Keystore and never leaves it; the encrypted values sit in the app's private preferences
+ * as base64 of `iv + ciphertext`.
  */
 class AndroidSecretStore(
   context: Context,
+  /** The preferences file and the Keystore's name for its key. */
+  file: String = "ssh-secrets",
+  keyAlias: String = "ideate-ssh-secrets",
   /** The Keystore's key; a test passes its own. */
-  private val key: () -> SecretKey = ::keystoreKey,
+  private val key: () -> SecretKey = { keystoreKey(keyAlias) },
 ) : SecretStore {
-  private val preferences = context.getSharedPreferences("ssh-secrets", Context.MODE_PRIVATE)
+  private val preferences = context.getSharedPreferences(file, Context.MODE_PRIVATE)
 
   override fun read(name: String): String? {
     val stored = preferences.getString(name, null) ?: return null
@@ -53,19 +56,18 @@ class AndroidSecretStore(
 }
 
 private const val KEYSTORE = "AndroidKeyStore"
-private const val ALIAS = "ideate-ssh-secrets"
 private const val TRANSFORMATION = "AES/GCM/NoPadding"
 private const val IV_SIZE = 12
 
-private fun keystoreKey(): SecretKey {
+private fun keystoreKey(alias: String): SecretKey {
   val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-  (keyStore.getKey(ALIAS, null) as? SecretKey)?.let {
+  (keyStore.getKey(alias, null) as? SecretKey)?.let {
     return it
   }
   val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
   generator.init(
     KeyGenParameterSpec.Builder(
-        ALIAS,
+        alias,
         KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
       )
       .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

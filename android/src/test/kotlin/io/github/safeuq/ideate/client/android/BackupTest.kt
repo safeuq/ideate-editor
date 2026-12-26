@@ -95,7 +95,7 @@ class BackupTest {
     val host = SshHostEntry("id", "build.example", 22, "me", LoginMethod.PASSWORD)
     fun device(): AndroidSecretStore {
       val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-      return AndroidSecretStore(context) { key }
+      return AndroidSecretStore(context, key = { key })
     }
     val before = device()
     before.write("ssh-password:id", "made up")
