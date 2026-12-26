@@ -93,3 +93,30 @@ the edit queue.
 
 Not solved: in a file of 20,000 lines and more, frames take up to a second and more on the tablet while typing, and letters
 get lost at 80 ms, with the report and without it. That is issue 911.
+
+## Addendum (2026-12-26, 22:05 IST): both sides of a diff, counted
+
+The line above, "both sides of a diff" with all letters in order, was too good: it came from too few runs. Counted on the
+tablet with 80 ms from key to key, the two builds in turn. The number is the runs with something missing:
+
+| Typed in a diff with two editable sides | Before the caret report (65e3250b) | With it (5751d208) |
+|---|---|---|
+| three words, each after a change of side | 2 of 20 | 2 of 20 |
+| the same, saved after every change of side | 0 of 20 | 2 of 19 |
+| a tap on the other side while still typing | 9 of 20 | 11 of 20 |
+
+- In 6 more runs per build the time of each key and of the tap was recorded. No letter typed before the tap reached the
+  other side, with either build.
+- In the first run after an install, up to two words typed before the tap were lost, with both builds. Why isn't known:
+  issue 918. The letters after the tap stood before the last letter of the word there, e.g. `apfe stonel`. That fits the
+  tap: both sides scroll together, and without the lost words the line was too short to scroll, so the same tap was one
+  letter further left.
+- A lost `r` or `ri` in `river`, away from the tap, came up 4 times with the caret report and never without it. That is too
+  few to tell from chance.
+- Not compared: two plain Android fields.
+
+Two rules to try, after the way IntelliJ keeps edits and actions in order:
+
+- A letter belongs to the field it was typed in. One that arrives after a tap on another field never goes there (issue 918).
+- A range that the keyboard app names counts only while the text has the version it had at the last caret report, and any
+  other edit, key, tap or tab change drops it (issue 912).
