@@ -278,7 +278,12 @@ internal fun SshOverlays(state: SshPageState, actions: SshActions, fonts: Client
  */
 @Composable
 private fun QuestionDialog(question: Question, actions: SshActions) {
-  val cancel = DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelQuestion)
+  val cancel =
+    DialogAction(
+      IdeateBundle.message("dialog.cancel"),
+      isCancel = true,
+      onClick = actions.cancelQuestion,
+    )
   // Gateway's title; Cancel starts focused, so a stray Enter doesn't trust a key.
   MessageDialog(
     title = IdeateBundle.message("ssh.connecting.title"),
@@ -314,7 +319,11 @@ private fun NewConnectionDialog(
         ) {
           if (!dialog.checking) actions.checkAndContinue()
         },
-        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelDialog),
+        DialogAction(
+          IdeateBundle.message("dialog.cancel"),
+          isCancel = true,
+          onClick = actions.cancelDialog,
+        ),
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,
@@ -451,7 +460,11 @@ private fun ChooseIdeDialog(
           IdeateBundle.message("ssh.choose.ide.start"),
           onClick = actions.startAndConnect,
         ),
-        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelDialog),
+        DialogAction(
+          IdeateBundle.message("dialog.cancel"),
+          isCancel = true,
+          onClick = actions.cancelDialog,
+        ),
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,
@@ -497,7 +510,11 @@ private fun AuthenticateDialog(
         DialogAction(IdeateBundle.message("ssh.authentication.authenticate")) {
           actions.authenticate(typed)
         },
-        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelDialog),
+        DialogAction(
+          IdeateBundle.message("dialog.cancel"),
+          isCancel = true,
+          onClick = actions.cancelDialog,
+        ),
       ),
     onCancel = actions.cancelDialog,
     error = dialog.error,

@@ -5,10 +5,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,18 +45,24 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.ui.CenteredInWindow
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.ArrowButton
 import io.github.safeuq.ideate.client.ui.component.DefaultButton
 import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.OptionButton
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.alertButtonWidth
+import io.github.safeuq.ideate.client.ui.component.arrowButtonWidth
+import io.github.safeuq.ideate.client.ui.component.buttonWidth
 import io.github.safeuq.ideate.client.ui.component.dockedFrame
+import io.github.safeuq.ideate.client.ui.component.optionArrowWidth
 import io.github.safeuq.ideate.client.ui.lux.DialogPopup
 import io.github.safeuq.ideate.client.ui.lux.escapeCloses
 import io.github.safeuq.ideate.client.ui.lux.reachesPopup
@@ -67,7 +74,19 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
 
 /** One button of a dialog's south panel, as an `Action` from `DialogWrapper.createActions()`. */
-class DialogAction(val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
+class DialogAction(
+  val label: String,
+  val enabled: Boolean = true,
+  /**
+   * The action this one is another way of doing, which the dialog decides, never the texts: in a
+   * narrow window it is in the list of that one's button (`OptionAction`). E.g. "Close and Keep
+   * Running" is a variant of "Close and Stop".
+   */
+  val variantOf: DialogAction? = null,
+  /** The one that leaves without an answer: it always has a button of its own. */
+  val isCancel: Boolean = false,
+  val onClick: () -> Unit,
+)
 
 /**
  * IntelliJ's `DialogWrapper` (platform-api/…/openapi/ui/DialogWrapper.java): the [title] row, the
@@ -238,10 +257,58 @@ internal fun DialogWindow(
   if (focusFrame) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
+/** A button of [DialogButtons]: [action], or the arrow button when null, and what its list has. */
+internal class ShownButton(val action: DialogAction?, val options: List<DialogAction>)
+
+/**
+ * The buttons that fit into [room], in [actions]' order (Deviation D110, docs/deviations.md): all
+ * of them; else variants share a button; else the last ones that are neither the default (the
+ * first) nor Cancel go behind an arrow button, the last here, no more than needed. [widthOf] is a
+ * button's width, [gap] the space between two.
+ */
+internal fun buttonsThatFit(
+  actions: List<DialogAction>,
+  room: Int,
+  gap: Int,
+  widthOf: (ShownButton) -> Int,
+): List<ShownButton> {
+  fun List<ShownButton>.fit() = sumOf(widthOf) + gap * (size - 1) <= room
+  val all = actions.map { ShownButton(it, emptyList()) }
+  if (all.fit()) return all
+  val shared =
+    actions
+      .filter { it.variantOf == null }
+      .map { action -> ShownButton(action, actions.filter { it.variantOf === action }) }
+  if (shared.fit()) return shared
+  val movable = shared.drop(1).filter { it.action?.isCancel != true }
+  var shown = shared
+  for (count in 1..movable.size) {
+    val behind = movable.takeLast(count)
+    val arrow = ShownButton(null, behind.flatMap { listOfNotNull(it.action) + it.options })
+    shown = shared - behind.toSet() + arrow
+    if (shown.fit()) break
+  }
+  return shown
+}
+
+/** The widest of [widths] made narrower, all to the same width, until they fit into [room]. */
+internal fun cutToFit(widths: List<Int>, room: Int): List<Int> {
+  if (widths.sum() <= room) return widths
+  var left = room.coerceAtLeast(0)
+  var cut = 0
+  widths.sorted().forEachIndexed { place, width ->
+    cut = left / (widths.size - place)
+    if (width > cut) return widths.map { minOf(it, cut) }
+    left -= width
+  }
+  return widths
+}
+
 /**
  * The south panel's buttons, right-aligned 12 apart (`DialogWrapper.BASE_BUTTON_GAP`), the default
- * one last on macOS and first elsewhere. [focused] starts with the focus ring, as IntelliJ's
- * `focusedOptionIndex`; Enter then presses that button, Escape still cancels.
+ * one last on macOS and first elsewhere; always one row, see [buttonsThatFit]. [focused] starts
+ * with the focus ring, as IntelliJ's `focusedOptionIndex`; Enter then presses that button, Escape
+ * still cancels.
  */
 @Composable
 internal fun DialogButtons(
@@ -259,31 +326,66 @@ internal fun DialogButtons(
   val density = LocalDensity.current
   val default = actions.firstOrNull() ?: return
   require(focused == null || focused in actions) { "The focused action must be one of the actions" }
-  val shown = if (IS_MAC) actions.drop(1) + default else actions
   val focusRequester = remember { FocusRequester() }
-  // One row, as in IntelliJ; on a phone too narrow for it the last ones go to a second row.
-  // Deviation D55 (docs/deviations.md).
-  FlowRow(
-    modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(if (alert) 18.dp else 12.dp, Alignment.End),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    for (action in shown) {
-      val sized =
-        if (!alert) Modifier
-        else {
-          Modifier.width(
-            alertButtonWidth(measurer.stringWidth(action.label, labelStyle, density).dp),
-          )
-        }
-      val buttonModifier = if (action === focused) sized.focusRequester(focusRequester) else sized
-      if (action === default)
-        DefaultButton(action.label, buttonModifier, action.enabled, action.onClick)
-      else OutlinedButton(action.label, buttonModifier, action.enabled, onClick = action.onClick)
-    }
+  fun widthOf(button: ShownButton): Dp {
+    val action = button.action ?: return arrowButtonWidth
+    val text = measurer.stringWidth(action.label, labelStyle, density).dp
+    val width = if (alert) alertButtonWidth(text) else buttonWidth(text)
+    return if (button.options.isEmpty()) width else width + optionArrowWidth
   }
-  if (focused != null) LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+  val space = if (alert) 18.dp else 12.dp
+  BoxWithConstraints(modifier.fillMaxWidth()) {
+    val room = constraints.maxWidth
+    val gap = with(density) { space.roundToPx() }
+    val fitting = buttonsThatFit(actions, room, gap) { with(density) { widthOf(it).roundToPx() } }
+    val (arrows, buttons) = fitting.partition { it.action == null }
+    val row = if (IS_MAC) buttons.drop(1) + buttons.first() else buttons
+    // The arrow stands directly left of Cancel, or of the default without one.
+    val cancel = row.find { it.action?.isCancel == true } ?: buttons.first()
+    val place = row.indexOf(cancel)
+    val shown = row.take(place) + arrows + row.drop(place)
+    val full = shown.map { with(density) { widthOf(it).roundToPx() } }
+    val widths = cutToFit(full, room - gap * (shown.size - 1))
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(space, Alignment.End)) {
+      shown.forEachIndexed { index, button ->
+        // An action in a list: the list's button has the focus.
+        val takesFocus = focused != null && (button.action === focused || focused in button.options)
+        val sized =
+          (if (alert || widths[index] < full[index])
+              Modifier.width(with(density) { widths[index].toDp() })
+            else Modifier)
+            .then(if (takesFocus) Modifier.focusRequester(focusRequester) else Modifier)
+        val options = button.options.mapIndexed { position, option -> option.row(position) }
+        val action = button.action
+        when {
+          action == null -> ArrowButton(options, sized)
+          options.isNotEmpty() ->
+            OptionButton(
+              action.label,
+              options,
+              sized,
+              action.enabled,
+              default = action === default,
+              onClick = action.onClick,
+            )
+          action === default -> DefaultButton(action.label, sized, action.enabled, action.onClick)
+          else -> OutlinedButton(action.label, sized, action.enabled, onClick = action.onClick)
+        }
+      }
+    }
+    if (focused != null) LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+  }
 }
+
+/** The action in a button's list, with a line over all but the first (`addSeparator`). */
+private fun DialogAction.row(position: Int) =
+  PopupRow(
+    null,
+    label,
+    header = "".takeIf { position > 0 },
+    enabled = enabled,
+    onChoose = onClick,
+  )
 
 /**
  * The dialog's own frame: background, rounded corners, also cut from the content, and outline.

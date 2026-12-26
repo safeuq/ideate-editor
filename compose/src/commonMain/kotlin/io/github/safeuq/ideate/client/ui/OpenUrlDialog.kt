@@ -61,7 +61,8 @@ internal fun OpenUrlDialog(url: String, onOpen: (doNotAsk: Boolean) -> Unit, onC
   val host = remember(url) { TrustedDomains.hostOf(url) }
   var doNotAsk by remember(url) { mutableStateOf(false) }
   val open = DialogAction(IdeateBundle.message("dialog.open")) { onOpen(doNotAsk) }
-  val cancel = DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onClose)
+  val cancel =
+    DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true, onClick = onClose)
   MessageDialog(
     title = IdeateBundle.message("remote.dev.name"),
     message = IdeateBundle.message("dialog.message.remote.host.wants.to.open.following.url", url),

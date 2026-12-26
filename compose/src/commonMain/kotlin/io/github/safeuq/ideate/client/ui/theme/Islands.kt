@@ -244,6 +244,7 @@ object Islands {
           lightOrDark(0xFF407BF2, 0xFF548AF7)
         },
       // ScrollBarPainter.THUMB_HOVERED_BACKGROUND, not on a Mac.
+      "Button.Split.default.separatorColor" to { lightOrDark(0xFF88ADF7, 0xFF83ACFC) },
       "ScrollBar.Transparent.hoverThumbColor" to { lightOrDark(0x47737373, 0x59A6A6A6) },
       "ToolWindow.DragAndDrop.areaBackground" to { lightOrDark(0xFFA0BDF8, 0xFF366ACF) },
       "ToolWindow.Stripe.DragAndDrop.separatorColor" to { lightOrDark(0xFF407BF2, 0xFF548AF7) },

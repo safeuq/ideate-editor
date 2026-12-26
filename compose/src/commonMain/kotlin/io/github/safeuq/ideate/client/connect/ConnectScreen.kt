@@ -321,7 +321,12 @@ internal fun MessageDialogOk(message: ConnectMessage, onDismiss: () -> Unit) =
  */
 @Composable
 private fun BackendQuestionDialog(question: Question, actions: ConnectActions) {
-  val cancel = DialogAction(IdeateBundle.message("dialog.cancel"), onClick = actions.cancelQuestion)
+  val cancel =
+    DialogAction(
+      IdeateBundle.message("dialog.cancel"),
+      isCancel = true,
+      onClick = actions.cancelQuestion,
+    )
   MessageDialog(
     title = question.title,
     message = question.text,
@@ -511,7 +516,9 @@ internal fun PhonePage(
                 termuxDismissed = true
                 actions.allowTermux()
               },
-              DialogAction(IdeateBundle.message("dialog.cancel")) { termuxDismissed = true },
+              DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true) {
+                termuxDismissed = true
+              },
             ),
           onCancel = { termuxDismissed = true },
         )

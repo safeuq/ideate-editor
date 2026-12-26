@@ -47,6 +47,7 @@ internal fun KeptEditsDialog(
   val texts = typed + edits.flatMap { it.edits }
   val unsaved = remember(edits) { edits.filter { it.mayHaveUnsavedText() } }
   val onlyTyped = IdeateBundle.message("connect.kept.edits.typed", typed.filesOfTyped())
+  val copy = copyAction(IdeateBundle.message("editor.menu.copy")) { copiedText(texts) }
   MessageDialog(
     title = IdeateBundle.message("connect.kept.edits.title"),
     message =
@@ -57,8 +58,8 @@ internal fun KeptEditsDialog(
       listOfNotNull(
         DialogAction(IdeateBundle.message("dialog.close"), onClick = onClose),
         DialogAction(IdeateBundle.message("connect.kept.edits.discard"), onClick = onDiscard),
-        copyAction(IdeateBundle.message("editor.menu.copy")) { copiedText(texts) },
-        copyFileAction(unsaved),
+        copy,
+        copyFileAction(unsaved, copy),
       ),
     onCancel = onClose,
   ) {
@@ -83,15 +84,19 @@ private fun Note(text: String) =
   )
 
 @Composable
-private fun copyAction(label: String, text: () -> String): DialogAction {
+private fun copyAction(
+  label: String,
+  variantOf: DialogAction? = null,
+  text: () -> String,
+): DialogAction {
   val clipboard = LocalClipboardManager.current
-  return DialogAction(label) { clipboard.setText(AnnotatedString(text())) }
+  return DialogAction(label, variantOf = variantOf) { clipboard.setText(AnnotatedString(text())) }
 }
 
 /** The whole text of the files with text that Copy doesn't have; null without one. */
 @Composable
-private fun copyFileAction(unsaved: List<KeptEdit>): DialogAction? =
-  copyAction(IdeateBundle.message("connect.kept.edits.copy.file")) {
+private fun copyFileAction(unsaved: List<KeptEdit>, copy: DialogAction): DialogAction? =
+  copyAction(IdeateBundle.message("connect.kept.edits.copy.file"), copy) {
       unsaved.singleOrNull()?.result
         ?: unsaved.joinToString("\n\n") { "${it.path}\n${it.result}".trimEnd() }
     }

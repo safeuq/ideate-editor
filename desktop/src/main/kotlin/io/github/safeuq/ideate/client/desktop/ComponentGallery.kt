@@ -132,6 +132,9 @@ object ComponentGallery {
     val base = target.path.removeSuffix(".png")
     page(File("$base-dialog.png")) { Backdrop { SampleDialog() } }
     page(File("$base-message.png")) { Backdrop { SampleMessage() } }
+    for (width in listOf(360, 413)) page(File("$base-narrow-$width.png"), width, 400) {
+      Backdrop { SampleNarrowMessage() }
+    }
     page(File("$base-lux.png")) { Backdrop { SampleLuxDialog() } }
     page(File("$base-progress.png")) { Backdrop { SampleProgress() } }
     // A phone held upright (411 dp): the round × after the bar instead of the Cancel button.
@@ -186,6 +189,24 @@ private fun SampleMessage() {
     listOf(DialogAction("OK") {}, cancel),
     onCancel = {},
     focused = cancel,
+  )
+}
+
+/** The password question's buttons, in a window too narrow for them. */
+@Composable
+private fun SampleNarrowMessage() {
+  val session = DialogAction("Allow for This Session") {}
+  MessageDialog(
+    "Password Storage Access",
+    "The remote IDE backend requests access to your password storage to securely store and " +
+      "retrieve credentials.",
+    MessageKind.QUESTION,
+    listOf(
+      DialogAction("Deny") {},
+      session,
+      DialogAction("Always Allow for This Backend", variantOf = session) {},
+    ),
+    onCancel = {},
   )
 }
 

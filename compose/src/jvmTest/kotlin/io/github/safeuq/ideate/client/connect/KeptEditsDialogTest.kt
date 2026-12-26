@@ -7,12 +7,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.session.sha256
+import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -141,5 +143,35 @@ class KeptEditsDialogTest {
       "Main.java:7\n  int count = 0;\n\nnotes.md",
       copiedText(listOf(first, LostEdit("notes.md"))),
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/908
+   *
+   * On a phone Copy File is in the list of Copy's button; Discard and Close stay buttons.
+   */
+  @Test
+  fun aPhoneHasCopyFileInCopysList() {
+    val typed = listOf(LostEdit("Main.java", 2, "typed"))
+    val unsaved = KeptEdit("a", "/w/Main.java", "b", "b typed", sha256("old"), "/w", typed)
+    showUi(
+      360,
+      700,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalClipboardManager provides clipboard,
+        ) {
+          KeptEditsDialog(listOf(unsaved), emptyList(), {}, {})
+        }
+      },
+    ) {
+      val tops = listOf("Close", "Discard", "Copy").map { boundsOfText(it).top }
+      assertEquals(1, tops.toSet().size, "$tops")
+      onNodeWithText("Copy File").assertDoesNotExist()
+      onNodeWithContentDescription("Show drop-down menu").performClick()
+      onNodeWithText("Copy File").performClick()
+      assertEquals("b typed", copied)
+    }
   }
 }

@@ -41,6 +41,7 @@ the SSH message dialog (32b2677) and step 1, so they have moved a little since.
 | `DialogButton` (FolderChooser) | connect/FolderChooser.kt:304 | same | Button.kt |
 | `OutlinedButton` | connect/ConnectScreen.kt:717 | same (not default) | Button.kt `OutlinedButton` |
 | StartProgress's Cancel | connect/StartProgress.kt:96 | same, focused (2 px ring) | Button.kt |
+| `OptionButton`, `ArrowButton` | ui/component/Button.kt | `JBOptionButton` with `DarculaOptionButtonUI` (`IC/platform/platform-impl/src/com/intellij/ide/ui/laf/darcula/ui/DarculaOptionButtonUI.kt`); `ArrowButton` is its arrow half alone (D110) | none |
 | `LabeledField` | connect/SshPage.kt:397 | `JBLabel` over `JBTextField`; `panel { row("Host:") { textField() } }` (Kotlin UI DSL) | Text.kt + TextField.kt |
 | `InputField` | connect/SshPage.kt:412 | `JBTextField` + `DarculaTextFieldUI` + `DarculaTextBorderNew` | TextField.kt |
 | `Field` | connect/ConnectScreen.kt:705 | same | TextField.kt |

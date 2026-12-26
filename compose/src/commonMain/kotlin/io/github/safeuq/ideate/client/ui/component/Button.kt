@@ -1,19 +1,26 @@
 package io.github.safeuq.ideate.client.ui.component
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -22,13 +29,29 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.PopupRow
+import io.github.safeuq.ideate.client.ui.DropDownPosition
+import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -63,6 +86,37 @@ fun OutlinedButton(
 ) = Button(text, onClick, modifier, enabled, default = false, small = small)
 
 /**
+ * IntelliJ's `JBOptionButton` (`DarculaOptionButtonUI`, measured in docs/plans/dialog-look.md): a
+ * button with an arrow that shows [options], variants of its own action, in a list. It is one stop
+ * for Tab; Down opens the list too. The [default] one is filled.
+ */
+@Composable
+internal fun OptionButton(
+  text: String,
+  options: List<PopupRow>,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  default: Boolean = false,
+  onClick: () -> Unit,
+) = Button(text, onClick, modifier, enabled, default, options = options)
+
+/** Only the arrow of an [OptionButton], for [options] that have no button of their own. */
+@Composable
+internal fun ArrowButton(options: List<PopupRow>, modifier: Modifier = Modifier) {
+  val list = remember { mutableStateOf(false) }
+  ButtonFrame(
+    { list.value = true },
+    modifier.opensWithDown(list).width(ButtonLook.arrowWidth).semantics {
+      contentDescription = IdeateBundle.message("option.button.arrow")
+    },
+    minWidth = ButtonLook.arrowWidth,
+  ) {
+    Arrow(Islands.text)
+    OptionList(options, list)
+  }
+}
+
+/**
  * IntelliJ's `FixedSizeButton`: "…" beside a field, as wide as it is high; [name] is for a screen
  * reader. It never has the focus.
  */
@@ -93,8 +147,135 @@ private fun Button(
   enabled: Boolean,
   default: Boolean,
   small: Boolean = false,
+  options: List<PopupRow>? = null,
 ) {
   val fonts = LocalClientFonts.current
+  val content =
+    when {
+      !enabled -> Islands.textDisabled
+      default -> Islands.textOverAccent
+      else -> Islands.text
+    }
+  val list = remember { mutableStateOf(false) }
+  ButtonFrame(
+    onClick,
+    if (options == null) modifier else modifier.opensWithDown(list),
+    enabled,
+    default,
+    small,
+    minWidth =
+      when {
+        options != null -> ButtonLook.minWidth + optionArrowWidth
+        small -> ButtonLook.smallMinWidth
+        else -> ButtonLook.minWidth
+      },
+  ) {
+    val style = if (small) fonts.label(content).copy(fontSize = 11.sp) else fonts.label(content)
+    val label =
+      @Composable {
+        BasicText(
+          text,
+          Modifier.padding(
+              horizontal =
+                if (small) ButtonLook.smallHorizontalPadding else ButtonLook.horizontalPadding,
+            )
+            .stringWidth(text, style),
+          style = style,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    if (options == null) label()
+    else {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).padding(end = 3.dp), contentAlignment = Alignment.Center) {
+          label()
+        }
+        val separator =
+          if (default && enabled) Islands.color("Button.Split.default.separatorColor")
+          else Islands.controlBorder
+        Box(
+          Modifier.size(ButtonLook.arrowWidth, ButtonLook.height.withLargerText())
+            .drawBehind {
+              val inset = 4.dp.toPx()
+              drawRect(
+                separator,
+                Offset(0f, inset),
+                Size(1.dp.toPx(), size.height - inset * 2),
+              )
+            }
+            .focusProperties { canFocus = false }
+            .clickable(
+              remember { MutableInteractionSource() },
+              indication = null,
+              enabled = enabled,
+              role = Role.DropdownList,
+            ) {
+              list.value = true
+            }
+            .semantics { contentDescription = IdeateBundle.message("option.button.arrow") },
+          contentAlignment = Alignment.Center,
+        ) {
+          Arrow(content)
+        }
+      }
+      OptionList(options, list)
+    }
+  }
+}
+
+/** Down opens the [list], as `BasicOptionButtonUI.installPopup` registers it. */
+private fun Modifier.opensWithDown(list: MutableState<Boolean>) = onKeyEvent { event ->
+  val down = event.key == Key.DirectionDown
+  if (down && event.type == KeyEventType.KeyDown) list.value = true
+  down
+}
+
+/** `General.ChevronDown` in [color], as `Button.Split.default.iconColor` colours it. */
+@Composable
+private fun Arrow(color: Color) {
+  LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
+    Image(it, null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(color))
+  }
+}
+
+/** [options] under the button around it, 9 lower, at least as wide; over it without room. */
+@Composable
+private fun BoxScope.OptionList(options: List<PopupRow>, open: MutableState<Boolean>) {
+  if (!open.value) return
+  val density = LocalDensity.current
+  var width by remember { mutableStateOf(0.dp) }
+  Box(Modifier.matchParentSize().onSizeChanged { width = with(density) { it.width.toDp() } }) {
+    val gap = with(density) { ButtonLook.listGap.roundToPx() }
+    AppPopup(
+      remember(gap) { DropDownPosition(beside = false, gap = gap) },
+      onDismissRequest = { open.value = false },
+    ) {
+      val list = remember { PopupList(options, listPopup = true) }
+      ClientListPopupView(
+        list,
+        onChoose = { row ->
+          open.value = false
+          row.onChoose?.invoke()
+        },
+        onCancel = { open.value = false },
+        minimumWidth = width,
+      )
+    }
+  }
+}
+
+/** `DarculaButtonPainter`: one fill, one border and one focus ring around [content]. */
+@Composable
+private fun ButtonFrame(
+  onClick: () -> Unit,
+  modifier: Modifier,
+  enabled: Boolean = true,
+  default: Boolean = false,
+  small: Boolean = false,
+  minWidth: Dp = ButtonLook.minWidth,
+  content: @Composable BoxScope.() -> Unit,
+) {
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
   val shape = RoundedCornerShape(ButtonLook.radius)
@@ -114,16 +295,10 @@ private fun Button(
       default -> Islands.controlBrandBackground
       else -> Islands.controlBorder
     }
-  val content =
-    when {
-      !enabled -> Islands.textDisabled
-      default -> Islands.textOverAccent
-      else -> Islands.text
-    }
   Box(
     modifier
       .defaultMinSize(
-        if (small) ButtonLook.smallMinWidth else ButtonLook.minWidth,
+        minWidth,
         (if (small) ButtonLook.smallHeight else ButtonLook.height).withLargerText(),
       )
       .drawBehind {
@@ -145,16 +320,17 @@ private fun Button(
         indication = null,
         enabled = enabled,
         onClick = onClick,
-      )
-      .padding(
-        horizontal = if (small) ButtonLook.smallHorizontalPadding else ButtonLook.horizontalPadding,
       ),
     contentAlignment = Alignment.Center,
-  ) {
-    val style = if (small) fonts.label(content).copy(fontSize = 11.sp) else fonts.label(content)
-    BasicText(text, Modifier.stringWidth(text, style), style = style, maxLines = 1)
-  }
+    content = content,
+  )
 }
+
+/** What an [OptionButton] is wider than the same button without options: 3 and the arrow's 28. */
+internal val optionArrowWidth = 3.dp + ButtonLook.arrowWidth
+
+/** An [ArrowButton]'s width. */
+internal val arrowButtonWidth = ButtonLook.arrowWidth
 
 /** A button's width for a label [textWidth] wide: the 14 padding each side, at least 72. */
 internal fun buttonWidth(textWidth: Dp): Dp =
@@ -180,6 +356,8 @@ private object ButtonLook {
   val height // Button.minimumSize 72,28; compact 72,24
     get() = Islands.byDensity(28.dp, 24.dp)
 
+  val arrowWidth = 28.dp // Component.arrowAreaWidth
+  val listGap = 9.dp // JBOptionButton.showPopupYOffset 6 and the button's 3 inset
   val horizontalPadding = 14.dp // DarculaButtonUI.HORIZONTAL_PADDING
   val smallMinWidth = 68.dp
   val smallHeight = 24.dp

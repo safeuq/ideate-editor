@@ -198,7 +198,8 @@ private fun RemoveQuestion(
     )
   val keep =
     DialogAction(IdeateBundle.message("conflict.shortcut.dialog.keep.button"), onClick = onKeep)
-  val cancel = DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel)
+  val cancel =
+    DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true, onClick = onCancel)
   MessageDialog(
     IdeateBundle.message("conflict.shortcut.dialog.title"),
     message,
@@ -394,7 +395,7 @@ private fun ShortcutDialog(
       DialogAction(IdeateBundle.message("dialog.ok"), enabled = shortcut != null) {
         shortcut?.let { onChosen(it, conflicts.isNotEmpty()) }
       },
-      DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel),
+      DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true, onClick = onCancel),
     ),
     onCancel,
     width = 300.dp,

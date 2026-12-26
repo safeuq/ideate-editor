@@ -142,7 +142,7 @@ fun FolderChooser(
     actions =
       listOf(
         DialogAction(IdeateBundle.message("dialog.ok")) { onChoose(path.trim().trimEnd('/')) },
-        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel),
+        DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true, onClick = onCancel),
       ),
     onCancel = onCancel,
     modifier = Modifier.fillMaxHeight(),

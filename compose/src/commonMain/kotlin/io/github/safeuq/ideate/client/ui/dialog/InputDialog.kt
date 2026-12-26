@@ -71,7 +71,7 @@ internal fun InputDialog(
     title,
     listOf(
       DialogAction(okText, enabled = valid, onClick = ::enter),
-      DialogAction(IdeateBundle.message("dialog.cancel"), onClick = onCancel),
+      DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true, onClick = onCancel),
     ),
     onCancel,
     width = max(360.dp, messageWidth + 44.dp),

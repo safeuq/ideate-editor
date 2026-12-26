@@ -27,6 +27,10 @@ internal fun PasswordAccessQuestions(session: ClientSession, onShow: () -> Unit)
  */
 @Composable
 internal fun PasswordAccessDialog(onAnswer: (PasswordAccessAnswer) -> Unit) {
+  val session =
+    DialogAction(IdeateBundle.message("button.password.storage.access.session")) {
+      onAnswer(PasswordAccessAnswer.SESSION)
+    }
   MessageDialog(
     title = IdeateBundle.message("dialog.title.password.storage.access"),
     message = IdeateBundle.message("dialog.message.password.storage.access"),
@@ -36,10 +40,11 @@ internal fun PasswordAccessDialog(onAnswer: (PasswordAccessAnswer) -> Unit) {
         DialogAction(IdeateBundle.message("button.password.storage.access.deny")) {
           onAnswer(PasswordAccessAnswer.DENY)
         },
-        DialogAction(IdeateBundle.message("button.password.storage.access.session")) {
-          onAnswer(PasswordAccessAnswer.SESSION)
-        },
-        DialogAction(IdeateBundle.message("button.password.storage.access.always")) {
+        session,
+        DialogAction(
+          IdeateBundle.message("button.password.storage.access.always"),
+          variantOf = session,
+        ) {
           onAnswer(PasswordAccessAnswer.ALWAYS)
         },
       ),

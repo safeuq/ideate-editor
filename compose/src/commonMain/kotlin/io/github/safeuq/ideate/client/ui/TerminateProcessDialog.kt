@@ -27,7 +27,10 @@ internal fun TerminateProcessDialog(
   var doNotAsk by remember { mutableStateOf(false) }
   val terminate =
     DialogAction(IdeateBundle.message("process.terminate")) { onAnswer(true, doNotAsk) }
-  val cancel = DialogAction(IdeateBundle.message("dialog.cancel")) { onAnswer(false, doNotAsk) }
+  val cancel =
+    DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true) {
+      onAnswer(false, doNotAsk)
+    }
   val single = question.titles.singleOrNull()
   MessageDialog(
     title =
@@ -45,7 +48,10 @@ internal fun TerminateProcessDialog(
       listOfNotNull(
         terminate,
         onDisconnect?.let { disconnect ->
-          DialogAction(IdeateBundle.message("process.disconnect")) { disconnect(doNotAsk) }
+          // Both end the session here.
+          DialogAction(IdeateBundle.message("process.disconnect"), variantOf = terminate) {
+            disconnect(doNotAsk)
+          }
         },
         cancel,
       ),

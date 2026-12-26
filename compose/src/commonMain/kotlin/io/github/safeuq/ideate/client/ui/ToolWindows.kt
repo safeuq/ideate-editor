@@ -963,6 +963,8 @@ class DropDownPosition(
   private val offsetX: Int = 0,
   /** Over the button even with room under it. */
   private val above: Boolean = false,
+  /** Between the button and the popup, px. */
+  private val gap: Int = 0,
 ) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
@@ -976,9 +978,9 @@ class DropDownPosition(
         beside -> anchorBounds.right
         else -> anchorBounds.left
       } + offsetX
-    var y = if (beside) anchorBounds.top else anchorBounds.bottom
+    var y = if (beside) anchorBounds.top else anchorBounds.bottom + gap
     if (above || y + popupContentSize.height > windowSize.height)
-      y = (if (beside) anchorBounds.bottom else anchorBounds.top) - popupContentSize.height
+      y = (if (beside) anchorBounds.bottom else anchorBounds.top - gap) - popupContentSize.height
     return windowSize.keep(x, y, popupContentSize)
   }
 }

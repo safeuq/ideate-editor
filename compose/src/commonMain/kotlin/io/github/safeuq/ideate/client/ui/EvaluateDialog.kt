@@ -198,7 +198,11 @@ internal fun EvaluateDialog(
     // shortcut: no Help button, as Ideate's other dialogs; add it once they open web pages.
     listOf(
       DialogAction(IdeateBundle.message("debug.evaluate.dialog.evaluate"), onClick = evaluate),
-      DialogAction(IdeateBundle.message("debug.evaluate.dialog.close"), onClick = close),
+      DialogAction(
+        IdeateBundle.message("debug.evaluate.dialog.close"),
+        isCancel = true,
+        onClick = close,
+      ),
     ),
     onCancel = close,
     width = if (isPage) PHONE_SMALLEST_SIDE else 500.dp,

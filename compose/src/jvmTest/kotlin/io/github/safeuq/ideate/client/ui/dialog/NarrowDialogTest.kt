@@ -3,6 +3,10 @@ package io.github.safeuq.ideate.client.ui.dialog
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.LxDialog
 import com.jetbrains.rd.ide.model.LxSize
@@ -59,7 +63,8 @@ class NarrowDialogTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/887
    *
-   * Ideate's own dialogs stay in the window with every button.
+   * Ideate's own dialogs stay in the window with every button, or with the arrow button that has
+   * the rest (issue 908).
    */
   @Test
   fun ideatesOwnDialogsFit() {
@@ -67,7 +72,7 @@ class NarrowDialogTest {
     val buttons = names.map { DialogAction(it) {} }
     for (width in listOf(413, 360)) {
       showUi(width, 850, content = { DialogWrapper("Title", buttons, {}) { BasicText("Text") } }) {
-        for (name in names) assertInside(name, width)
+        assertButtonsInside(names, width)
       }
       val message = "word ".repeat(60).trim()
       showUi(
@@ -75,9 +80,21 @@ class NarrowDialogTest {
         850,
         content = { MessageDialog("Title", message, MessageKind.ERROR, buttons, {}) },
       ) {
-        for (text in names + message) assertInside(text, width)
+        assertButtonsInside(names, width)
+        assertInside(message, width)
       }
     }
+  }
+
+  private fun ComposeUiTest.assertButtonsInside(names: List<String>, width: Int) {
+    val shown = names.filter { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+    for (name in shown) assertInside(name, width)
+    if (shown == names) return
+    val arrow = onNodeWithContentDescription("Show drop-down menu").getBoundsInRoot()
+    assertTrue(arrow.left >= 0.dp && arrow.right <= width.dp, "$arrow")
+    onNodeWithContentDescription("Show drop-down menu").performClick()
+    waitForIdle()
+    for (name in names - shown.toSet()) assertInside(name, width)
   }
 
   private fun ComposeUiTest.assertInside(text: String, width: Int) {

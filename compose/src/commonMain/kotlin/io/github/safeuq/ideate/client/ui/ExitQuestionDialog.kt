@@ -9,6 +9,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ExitAnswer
 import io.github.safeuq.ideate.client.session.ExitQuestion
+import io.github.safeuq.ideate.client.session.STOP_OR_KEEP_RUNNING
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
 import io.github.safeuq.ideate.client.ui.dialog.MessageKind
@@ -30,11 +31,17 @@ internal fun ExitQuestionDialog(
   onAnswer: (ExitAnswer, doNotAsk: Boolean) -> Unit,
 ) {
   var doNotAsk by remember { mutableStateOf(false) }
-  fun action(label: String, answer: ExitAnswer) = DialogAction(label) { onAnswer(answer, doNotAsk) }
+  fun action(label: String, answer: ExitAnswer, variantOf: DialogAction? = null) =
+    DialogAction(label, variantOf = variantOf, isCancel = answer == ExitAnswer.CANCEL) {
+      onAnswer(answer, doNotAsk)
+    }
   val primary = action(question.primary, ExitAnswer.PRIMARY)
   val others =
     listOfNotNull(
-      question.secondary?.let { action(it, ExitAnswer.SECONDARY) },
+      question.secondary?.let {
+        // Both close the window. What another question's second answer means isn't known.
+        action(it, ExitAnswer.SECONDARY, primary.takeIf { question.key == STOP_OR_KEEP_RUNNING })
+      },
       question.third?.let { action(it, ExitAnswer.THIRD) },
       action(IdeateBundle.message("dialog.cancel"), ExitAnswer.CANCEL),
     )

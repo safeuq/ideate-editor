@@ -507,3 +507,42 @@ and its tree were also measured on JetBrains Client in Islands Light (`#F7F8F9`)
 - Seen in the running app: Settings and Breakpoints in Islands Light; Settings and Evaluate in Islands
   Dark. Evaluate in dark is the same picture as before, except for the blinking caret.
 - The line beside the tree in Settings from the addendum above was also seen, in light and dark.
+
+## Addendum (2026-12-26 15:06 IST): buttons that don't fit in one row (issue 908)
+
+### Measured: `JBOptionButton` in IntelliJ 263.7307.200
+
+The Push button of the Push dialog, Islands Dark; "drawn" is without the 3 around every button.
+
+| Part | IntelliJ |
+|---|---|
+| The whole button | 103 × 28 drawn; a normal button with the same text is 72, so 31 wider |
+| Arrow half | 28 wide (`Component.arrowAreaWidth`), the other 3 are at the right of the text half |
+| Line between the halves | 1 wide, 4 from the top and the bottom; `Button.Split.default.separatorColor` `#3BFFFFFF` in the default button, else the border's colour |
+| Arrow | `General.ChevronDown`, 16 × 16, centred; `Button.Split.default.iconColor` in the default button |
+| Fill, border, focus ring | one around both halves (`DarculaButtonPainter`) |
+| List | 9 below the drawn button, at its left edge, at least as wide; above it when there is no room below |
+| Rows of the list | 24 high, 8 above the first and below the last, text 16 from the left and at least 16 from the right, no icons, a line between two options |
+| Mouse | the arrow opens the list, a second click closes it |
+| Keys | the whole button is one Tab stop; Down opens the list with the first row selected; Up, Down, Enter; Escape closes only the list |
+
+### What was built
+
+| Window | Exit question | Password question |
+|---|---|---|
+| wide | Cancel, Close and Keep Running, Close and Stop (as before) | Always Allow for This Backend, Allow for This Session, Deny (as before) |
+| 413 and 360 dp | Cancel, Close and Stop ▾ | Allow for This Session ▾, Deny |
+
+- `buttonsThatFit` decides: all buttons; else variants share a button; else as few as needed of the
+  others go behind the arrow button, which stands left of Cancel. If even that is too wide, the
+  widest buttons get narrower and their text ends in "…".
+- Variants are named per dialog: Close and Keep Running of Close and Stop, Always Allow of Allow for
+  This Session, Disconnect of Terminate, Copy File of Copy. Remove and Keep in the shortcut question
+  are opposites, so they are not. OK, Cancel and Apply in Settings are not either.
+- The arrow button is a Tab stop of its own; Enter, Space and Down open its list. Both arrows are
+  called "Show drop-down menu" for screen readers.
+- A message dialog's buttons may now also stand below the icon, which gives them 40 dp more on a phone.
+- Different from IntelliJ: the list opens when the mouse button is released, not when it is pressed.
+- Seen in the running app at 360 and 413 dp with the exit question: Down, Enter, Escape, the mouse on
+  the arrow twice, and Close and Keep Running from the list. Not seen: Android, and a light theme.
+- Still open: the dialogs the backend paints, e.g. Update Project.

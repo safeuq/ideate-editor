@@ -725,7 +725,7 @@ internal fun FindInFilesPopup(
           actions =
             listOf(
               DialogAction(IdeateBundle.message("find.replace")) { replaceAllNow(replaceQuery) },
-              DialogAction(IdeateBundle.message("dialog.cancel"), onClick = close),
+              DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true, onClick = close),
             ),
           onCancel = close,
         )

@@ -608,7 +608,7 @@ private fun KeymapGear(keymaps: KeymapSchemes) {
           close()
           keymaps.delete()
         },
-        DialogAction(IdeateBundle.message("dialog.cancel"), onClick = close),
+        DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true, onClick = close),
       ),
       onCancel = close,
     )

@@ -288,7 +288,7 @@ fun SettingsWindow(
   val actions =
     listOf(
       DialogAction(IdeateBundle.message("dialog.ok")) { close(ok = true) },
-      DialogAction(IdeateBundle.message("dialog.cancel")) { close(ok = false) },
+      DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true) { close(ok = false) },
       DialogAction(
         IdeateBundle.message("dialog.apply"),
         enabled =

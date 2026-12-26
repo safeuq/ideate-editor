@@ -273,7 +273,7 @@ internal fun MergeWindow(
           question = null
           it.onYes()
         },
-        DialogAction(it.no, onClick = no),
+        DialogAction(it.no, isCancel = true, onClick = no),
       ),
       onCancel = no,
     )

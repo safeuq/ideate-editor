@@ -75,40 +75,45 @@ fun MessageDialog(
   val icons = LocalIcons.current
   val width = alertDialogWidth(message, buttonsWidth(actions))
   DialogWindow(actions, onCancel, focusFrame = focused == null && details == null) {
-    Row(
+    Column(
       Modifier.width(width)
         // Its PopupBorder in popup-border.
         .dialogFrame(Islands.alertBackground, Islands.popupBorder)
         .padding(20.dp), // createContentPaneBorder: 20 all round
-      horizontalArrangement = Arrangement.spacedBy(12.dp), // the icon panel's hgap
     ) {
-      // The icon at its own size: expui/general/informationDialog.svg and the others are 28 × 28.
-      icons.painter(kind.iconPath)?.let { Image(it, null, Modifier.size(28.dp)) }
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicText(title, Modifier.widthIn(max = ALERT_TEXT_WIDTH), style = fonts.h4())
-        // In a low window the message gives way to the buttons, or the details do.
-        BasicText(
-          message,
-          Modifier.widthIn(max = ALERT_TEXT_WIDTH)
-            .then(
-              if (details != null) Modifier
-              else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            ),
-          style = fonts.uiWrappedText(),
-        )
-        if (details != null) Box(Modifier.weight(1f, fill = false)) { details() }
-        // 12 between the message and the check box: 8 from the column plus 4. Its 4 inset lies left
-        // of the text (checkBoxLeftOffset), so that the box itself lines up with it.
-        if (doNotAsk != null)
-          CheckboxRow(
-            doNotAskText,
-            doNotAsk,
-            Modifier.padding(top = 4.dp).offset(x = (-4).dp).height(25.dp),
-            onCheckedChange = onDoNotAsk,
+      Row(
+        Modifier.weight(1f, fill = false),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), // the icon panel's hgap
+      ) {
+        // The icon at its own size: expui/general/informationDialog.svg and the others are 28 × 28.
+        icons.painter(kind.iconPath)?.let { Image(it, null, Modifier.size(28.dp)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          BasicText(title, Modifier.widthIn(max = ALERT_TEXT_WIDTH), style = fonts.h4())
+          // In a low window the message gives way to the buttons, or the details do.
+          BasicText(
+            message,
+            Modifier.widthIn(max = ALERT_TEXT_WIDTH)
+              .then(
+                if (details != null) Modifier
+                else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+              ),
+            style = fonts.uiWrappedText(),
           )
-        // 22 between the message (or the check box) and the buttons: 8 from the column plus 14.
-        DialogButtons(actions, Modifier.padding(top = 14.dp), focused, alert = true)
+          if (details != null) Box(Modifier.weight(1f, fill = false)) { details() }
+          // 12 between the message and the check box: 8 from the column plus 4. Its 4 inset lies
+          // left
+          // of the text (checkBoxLeftOffset), so that the box itself lines up with it.
+          if (doNotAsk != null)
+            CheckboxRow(
+              doNotAskText,
+              doNotAsk,
+              Modifier.padding(top = 4.dp).offset(x = (-4).dp).height(25.dp),
+              onCheckedChange = onDoNotAsk,
+            )
+        }
       }
+      // 22 between the message (or the check box) and the buttons. They may reach under the icon.
+      DialogButtons(actions, Modifier.padding(top = 22.dp), focused, alert = true)
     }
   }
 }

@@ -108,7 +108,7 @@ internal fun ToolWindowLayoutDialogs(actions: ToolWindowLayoutActions) {
             close()
             ToolWindowDefaultLayoutManager.deleteLayout(dialog.name)
           },
-          DialogAction(IdeateBundle.message("dialog.cancel"), onClick = close),
+          DialogAction(IdeateBundle.message("dialog.cancel"), isCancel = true, onClick = close),
         ),
         onCancel = close,
       )
