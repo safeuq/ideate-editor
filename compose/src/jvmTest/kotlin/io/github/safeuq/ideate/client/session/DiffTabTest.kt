@@ -25,6 +25,7 @@ import com.jetbrains.rd.ide.model.BeDiffFilePathLabel
 import com.jetbrains.rd.ide.model.BeSideBySideDiffViewer
 import com.jetbrains.rd.ide.model.ChangeReason
 import com.jetbrains.rd.ide.model.DiffExtensionData
+import com.jetbrains.rd.ide.model.DiffRange
 import com.jetbrains.rd.ide.model.DiffSide as DiffSideModel
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
 import com.jetbrains.rd.ide.model.ImageIconModel
@@ -47,6 +48,7 @@ import com.jetbrains.rd.ide.model.RdPatchWithMetadata
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdSelection
+import com.jetbrains.rd.ide.model.SideBySideDiffMapping
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.requestResponseModel
@@ -681,7 +683,9 @@ class DiffTabTest {
   }
 
   /** A diff whose right side is a file without a tab. */
-  private fun sessionWithUntabbedSide(): ClientSession {
+  private fun sessionWithUntabbedSide(
+    shown: (BeSideBySideDiffViewer) -> Unit = {},
+  ): ClientSession {
     val project = RdProjectId("p-demo")
     val fileId = RdFileIdNew(7, 7, 0)
     val documentId = RdDocumentIdWithFileId(fileId)
@@ -712,11 +716,67 @@ class DiffTabTest {
         .set(false)
       protocol.showDiffTab(
         RdFileEditorCompositeId(RdFileIdOld("diff", "d"), "c", 5, project),
-        diffGrid(sideBySideViewer(control("left", 0, project), side)),
+        diffGrid(sideBySideViewer(control("left", 0, project), side).also(shown)),
       )
     }
     fakeBackend.settle()
     return session
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/919
+   *
+   * The backend takes a diff's mapping away on every edit. The strip between the sides was empty
+   * until the next one, which looked like black blinking while typing.
+   */
+  @Test
+  fun aDiffKeepsItsChangesWhileTheTextsAreCompared() {
+    lateinit var viewer: BeSideBySideDiffViewer
+    val session = sessionWithUntabbedSide { viewer = it }
+    fun changes() = session.state.value.diffs.values.single().changes
+    fun compared(vararg changes: DiffRange) {
+      val version = RdDocumentVersion(0, 0)
+      val mapping = SideBySideDiffMapping(0, version, version, changes.toList(), 6, 6)
+      fakeBackend.backend { viewer.mapping.set(mapping) }
+      fakeBackend.settle()
+    }
+    fun taken() {
+      fakeBackend.backend { viewer.mapping.set(null) }
+      fakeBackend.settle()
+    }
+    compared(DiffRange(0, 1, 0, 1), DiffRange(4, 4, 4, 6))
+    session.focusEmbedded("kernel:right")
+    session.type('x')
+    taken()
+    assertEquals(listOf(DiffChange(0, 1, 0, 1), DiffChange(4, 4, 4, 6)), changes())
+    session.key(EditorKey.ENTER)
+    fakeBackend.settle()
+    assertEquals(listOf(DiffChange(0, 1, 0, 2), DiffChange(4, 4, 5, 7)), changes(), "a new line")
+    compared()
+    assertEquals(emptyList(), changes(), "both texts are the same now")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/919
+   *
+   * `DiffUtil.updateRangeOnModification`: three lines 5 until 8, with an edit of the right text.
+   */
+  @Test
+  fun anEditMovesAChange() {
+    val change = DiffChange(5, 8, 5, 8)
+    fun right(first: Int, end: Int, shift: Int) =
+      change
+        .movedBy(1, first, end, shift)
+        .also { assertEquals(5 to 8, it.start1 to it.end1) }
+        .let {
+          it.start2 to it.end2
+        }
+    assertEquals(5 to 8, right(8, 9, 2), "after it")
+    assertEquals(7 to 10, right(1, 2, 2), "before it")
+    assertEquals(5 to 9, right(6, 7, 1), "inside it")
+    assertEquals(3 to 3, right(4, 9, -6), "all of it removed")
+    assertEquals(5 to 7, right(7, 10, -2), "its end removed")
+    assertEquals(4 to 6, right(3, 6, -2), "its start removed")
   }
 
   /**

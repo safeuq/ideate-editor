@@ -1049,3 +1049,22 @@ From the source one expects a refusal: `FindUtil.doReplace` sets the whole text 
 Ideate sends each match as its own change in one command, so the lines between them aren't touched and one Undo takes back all (`EditSession.replaceAll`). A file without a comparison still gets the one change of the whole text, as before.
 
 Live on the desktop with the same file: "5 occurrences replaced", after Save the file on disk differs in these five lines only, a second Replace All (only deleted lines match then) changed nothing, and one Undo took back all five. Matches in both kinds of lines at once were only checked by the test.
+
+## Addendum 2026-12-26 22:14 IST: the strip between the gutters keeps its shapes while typing (issue 919)
+
+The backend takes a two-side viewer's `mapping` away on every edit and sends a new one when it has compared the texts again. Ideate
+read a missing mapping as "no changes", so the strip was empty for that time and looked black in a dark theme. Recorded on the tablet
+with a letter every 200 ms:
+
+| | Color in the strip while typing |
+|---|---|
+| Before | `(55, 85, 111)`, then `(26, 25, 28)` from the first letter until after the last one, about 1.7 s |
+| Now | `(55, 85, 111)` all the time |
+
+IntelliJ keeps the changes during an edit and only moves their lines (`SimpleDiffModel.handleBeforeDocumentChange`,
+`DiffUtil.updateRangeOnModification`). Ideate does the same now: `DiffChange.movedBy` moves them on every edit that adds or removes
+lines, and a missing mapping leaves them as they are. The folds and the synced scrolling read the same list, so they keep it too.
+
+- An empty mapping still means that both texts are the same.
+- Edits at several carets move the changes as one edit, from the first caret to the last. The next comparison puts that right.
+- Not checked: whether the merge window has the same fault.

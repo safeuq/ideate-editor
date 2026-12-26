@@ -485,7 +485,30 @@ data class DiffFolding(val contextRange: Int, val isExpanded: Boolean)
  * A changed range of a two-side diff (`DiffRange`), in 0-based lines, end exclusive: left [start1]
  * until [end1], right [start2] until [end2]. E.g. (7, 7, 7, 9) is two lines inserted after line 7.
  */
-@Serializable data class DiffChange(val start1: Int, val end1: Int, val start2: Int, val end2: Int)
+@Serializable
+data class DiffChange(val start1: Int, val end1: Int, val start2: Int, val end2: Int) {
+  /**
+   * Where this is after an edit of the left ([side] 0) or right text, which replaced the lines
+   * [first] until [end] and made the text [shift] lines longer
+   * (`SimpleDiffChange.processDocumentChange`).
+   */
+  fun movedBy(side: Int, first: Int, end: Int, shift: Int): DiffChange {
+    val (start1, end1) = if (side == 0) moved(start1, end1, first, end, shift) else start1 to end1
+    val (start2, end2) = if (side == 1) moved(start2, end2, first, end, shift) else start2 to end2
+    return DiffChange(start1, end1, start2, end2)
+  }
+
+  /** `DiffUtil.updateRangeOnModification`. */
+  private fun moved(from: Int, to: Int, first: Int, end: Int, shift: Int): Pair<Int, Int> =
+    when {
+      to <= first -> from to to
+      from >= end -> from + shift to to + shift
+      from <= first && to >= end -> from to to + shift
+      from >= first && to <= end -> end + shift to end + shift
+      from < first -> from to first
+      else -> end + shift to to + shift
+    }
+}
 
 /**
  * A Unified diff's line numbers: `UnifiedDiffState.leftSegments` and `rightSegments`

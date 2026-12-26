@@ -9938,7 +9938,15 @@ class ClientSession(
         if (path !in state.diffs) return@update state
         val toolbar = views.firstOrNull()?.let { panels[it.luxId]?.surface }
         val painted = views.getOrNull(1)?.let { panels[it.luxId]?.surface }
-        val now = diff.copy(toolbar = toolbar, paintedViewer = painted)
+        // The backend takes the mapping away on every edit, until it has compared the texts again.
+        val before = state.diffs.getValue(path)
+        val awaitsComparison =
+          DiffViewerTree.sideBySideViewers(model.content).any { it.mapping.value == null }
+        val changes =
+          if (awaitsComparison && before.sides.map { it.key } == diff.sides.map { it.key })
+            before.changes
+          else diff.changes
+        val now = diff.copy(changes = changes, toolbar = toolbar, paintedViewer = painted)
         state.copy(diffs = state.diffs + (path to now))
       }
       diffPairing.viewerArrived(sideKeys)
@@ -10304,6 +10312,7 @@ class ClientSession(
           val sameText = editSessions[documentId]?.text == documentTexts[documentId]
           if (!replayingEarlyPatches && edits.isNotEmpty() && !sameText) {
             shiftHighlights(documentId, edits)
+            moveDiffChanges(documentId, edits)
             moveBreakpoints(documentId, edits)
             // Before the watches: they find their values in the new line then.
             moveExecutionPoint(documentId, edits)
@@ -10490,6 +10499,46 @@ class ClientSession(
   private fun shiftHighlights(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
     val highlights = documentHighlights[documentId] ?: return
     for ((key, highlight) in highlights.entries.toList()) highlights[key] = highlight.shifted(edits)
+  }
+
+  /**
+   * Keeps a diff's changed lines in place until the backend has compared the texts again
+   * (`SimpleDiffModel.handleBeforeDocumentChange`).
+   */
+  private fun moveDiffChanges(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+    val sides =
+      mutableState.value.diffs.mapValues { (_, diff) ->
+        diff.sides.indexOfFirst { it.editorId?.documentId == documentId }
+      }
+    if (sides.values.all { it < 0 }) return
+    val old = documentTexts[documentId] ?: return
+    val new = editSessions[documentId]?.text ?: return
+    // shortcut: edits at several carets count as one, from the first to the last; only for the
+    // moment until the new comparison is here.
+    val start = edits.minOf { it.offset }.coerceAtMost(minOf(old.length, new.length))
+    var after = 0
+    while (
+      after < minOf(old.length, new.length) - start &&
+        old[old.length - 1 - after] == new[new.length - 1 - after]
+    ) after++
+    fun lineBreaks(text: String, from: Int, to: Int) = (from until to).count { text[it] == '\n' }
+    val removed = lineBreaks(old, start, old.length - after)
+    val shift = lineBreaks(new, start, new.length - after) - removed
+    if (shift == 0) return
+    val first = lineBreaks(old, 0, start)
+    mutableState.update { state ->
+      state.copy(
+        diffs =
+          state.diffs.mapValues { (path, diff) ->
+            val side = sides[path] ?: -1
+            if (side < 0) diff
+            else
+              diff.copy(
+                changes = diff.changes.map { it.movedBy(side, first, first + removed + 1, shift) },
+              )
+          },
+      )
+    }
   }
 
   /**
