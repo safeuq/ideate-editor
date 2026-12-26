@@ -1014,3 +1014,19 @@ and at 360 dp the whole text and the three buttons are in the window.
 - A phone was not affected in full screen: the backend is told its width as the screen's.
 - Once narrowed, a dialog stays narrow when the window gets wider, because the backend then asks for the narrow width itself.
 - Ideate's own dialogs (`DialogWrapper`, `MessageDialog`) were inside the window at both widths already; `NarrowDialogTest` holds that.
+
+## Addendum (2026-12-26, 22:05 IST): a swipe chooses no row, a tap on a rolling list only stops it (issue 894)
+
+Two causes for a row chosen by a finger that scrolls, both in the pointer code that all backend panels share (`luxPointer`):
+
+| The finger | What arrived | What was sent before | Now |
+|---|---|---|---|
+| a quick swipe, e.g. 40 to 260 ms | sometimes only a press and a release far from it, no move | the long press, 0.4 s after the finger had left: a left press, which chooses a row in some lists | nothing is pressed; a release always cancels the long press |
+| a tap while the list still rolls | a press and a release at one place | two moves, a press, a release and a click: the row was chosen | the scroll begins on the press, which stops the roll; no move and no press |
+
+The second is what an Android list does. Moving on from that touch scrolls at once, without the 8 dp a finger at rest has to move first.
+A list counts as rolling for up to 1.5 s after a throw (IntelliJ's own duration), as long as the panel was painted in the last 0.2 s.
+A list that came to its end paints no more, so a tap there chooses at once.
+
+- Limit: a panel that paints by itself, e.g. a spinner, counts as rolling until the 1.5 s are over.
+- A thumb of a scroll bar and other handles are still dragged, also while the list rolls.
