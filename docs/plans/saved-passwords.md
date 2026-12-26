@@ -1,0 +1,107 @@
+# Saved passwords (issue 906)
+
+State of 2026-12-26 12:18 IST: built for macOS, Windows and Linux; Android keeps logins in memory until it
+has its own store. The backend keeps no passwords itself: it asks the client that is connected. Before
+Ideate answered, Git | Update Project over HTTPS waited two minutes.
+
+## What the backend sends and expects
+
+1. **Request.** An application topic, `com.intellij.credentialStore.CredentialsRequest`, on the
+   subscription Ideate already has (`RemoteTopicApi.subscribe`):
+
+   | Field | Example (made up) |
+   |---|---|
+   | `backendId` | `"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"`, made once by the backend and kept in its settings |
+   | `type` | `"GET"` or `"SET"` |
+   | `attributes` | `{"serviceName": "IntelliJ Platform Git HTTP — http://someone@localhost:8080", "userName": "http://someone@localhost:8080", "isPasswordMemoryOnly": false, "cacheDeniedItems": true}` |
+   | `credentials` | absent or null for GET and for removing; for saving `{"userName": "…", "password": ["a", "B", "="]}`: the encrypted text as an array of single characters |
+   | `requestId` | an id for the answer |
+
+2. **Key.** `com.intellij.credentialStore.CredentialStoreCallbackApi.getEncryptionKey(publicKey)`:
+   the client sends the public half of a new RSA key (2048 bits, X.509) and gets the backend's AES
+   key (256 bits), encrypted with `RSA/ECB/OAEPWithSHA-256AndMGF1Padding`. The backend makes its
+   key once per run. MGF1 uses SHA-1. Only the password is encrypted, with `AES/ECB/PKCS5Padding` and then Base64;
+   service and account names are not.
+3. **Answer.** `callback(requestId, {"value": credentials or null, "status": …}, error)`.
+
+   | Status | What the backend makes of it |
+   |---|---|
+   | `OK` with a value | that login |
+   | `OK` without a value | no saved login |
+   | `ACCESS_DENIED` | empty credentials, so no password |
+   | `ERROR` | no saved login |
+
+   A text in `error` is written to the backend's log as an error. The same answer also goes to
+   other open requests for the same entry.
+4. **Kind of store.** `setRemoteProviderType("KEYCHAIN")` or `("MEMORY_ONLY")` when the client
+   connects. The backend uses it to say whether a password is only kept in memory.
+
+**Waiting.** Two minutes, or ten seconds when the backend's own UI waits (a progress "Retrieving
+Credentials" is shown). After that it goes on without a password. An answer that comes later is
+ignored.
+
+**Git.** Without a password (`OK` without a value, `ACCESS_DENIED`, `ERROR`) Git asks its next
+source and in the end shows its login dialog. A login the server refuses is removed again with a SET
+without credentials (`GitHttpGuiAuthenticator`). Git asks only when it remembers a user name for the
+address or the address has one.
+
+## What JetBrains Client does
+
+- It only touches entries whose service name starts with `IntelliJ Platform`; every other request
+  gets `ACCESS_DENIED`.
+- It has the question "Password Storage Access" (Always Allow for This Backend, Allow for This
+  Session, Deny), but the registry key `ide.remote.credential.store.access.dialog` is **off** by
+  default: then it reads and saves without asking.
+- With the question on: "always" is kept by `backendId` in the application's settings, without an
+  end; "this session" and Deny last until the client ends, and Deny isn't asked again. Requests that
+  come while the question is open wait for the one answer.
+- The entries are IntelliJ's own (`KeyChainCredentialStore`): on macOS generic passwords of the
+  login Keychain, service = `serviceName`, account = `userName`. A login saved in IntelliJ is found.
+
+## What Ideate does
+
+1. **Answering** (`SavedPasswords`, one per connection): one request after the other, so that a login
+   saved and then removed ends as removed. Every request gets an answer, also after a failure, and
+   `error` stays empty. An entry whose service name doesn't start with `IntelliJ Platform` is refused
+   with `ACCESS_DENIED` before anything else, for reading, saving and removing.
+2. **Question** (`PasswordAccessDialog`, Deviation D106): asked before the first access, always.
+
+   | Answer | How long it lasts |
+   |---|---|
+   | Always Allow for This Backend | as long as the backend has the same id **and** the same certificate, also after Ideate restarts |
+   | Allow for This Session | until the connection ends |
+   | Deny (the default button) | until the connection ends; every request gets `ACCESS_DENIED` at once |
+
+   "Always" is kept in `password-access.json` in Ideate's data, e.g. `{"4c1f…": "F66A…"}`: the
+   backend's id with the fingerprint of its certificate, only the newest for each id. The id alone
+   proves nothing, because any backend can send it. A backend makes a new certificate at every start,
+   so Ideate asks once more after a restart (issue 907). An open question goes when the connection
+   ends.
+3. **macOS** (`KeychainPasswordStore`): the login Keychain, under IntelliJ's names and by its rules for
+   finding, saving and removing (`KeyChainCredentialStore`). Only the entry the backend names is
+   looked up; the Keychain is never listed.
+4. **Windows, Linux and, for now, Android** (`MemoryPasswordStore`, Deviation D107): memory only, until
+   the connection ends. The backend is told `MEMORY_ONLY`.
+5. **Android, still to do**: a file of its own, encrypted with a key of its own in the Android
+   Keystore.
+
+**Never in a log:** the topic's content, service and account names, the backend's id, keys, and the
+text of a failure. The log has the kind of a request, the user's answer and the type of a failure.
+`FleetRpc` names the method and the type of the error for a message it can't read, not the message.
+
+## Checked
+
+With a backend and a small Git server of the test's own and a made-up login (macOS):
+
+- Deny: the backend's login dialog comes at once, and nothing is saved.
+- "Always" with no saved login: the login dialog comes, and the login is saved in the Keychain.
+- After a restart of the backend: asked again; "Allow for This Session" uses the saved login, without
+  a login dialog, and the update goes through.
+
+`KeychainPasswordStoreTest` saves, reads, changes and removes one made-up entry in the real Keychain. It
+runs only with `IDEATE_KEYCHAIN_TEST=1`.
+
+## Not checked
+
+Whether macOS asks for permission when Ideate reads an entry that IntelliJ saved. The entries in the
+checks above were made by Ideate itself, and macOS didn't ask for those.

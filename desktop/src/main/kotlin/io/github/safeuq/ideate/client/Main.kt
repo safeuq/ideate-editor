@@ -34,6 +34,7 @@ import io.github.safeuq.ideate.client.desktop.DesktopResources
 import io.github.safeuq.ideate.client.desktop.FileSecretStore
 import io.github.safeuq.ideate.client.desktop.IdeateLocals
 import io.github.safeuq.ideate.client.desktop.KeepsItsPlace
+import io.github.safeuq.ideate.client.desktop.KeychainPasswordStore
 import io.github.safeuq.ideate.client.desktop.LocalShell
 import io.github.safeuq.ideate.client.desktop.LogFile
 import io.github.safeuq.ideate.client.desktop.MacFullScreenControlsManager
@@ -54,6 +55,7 @@ import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.NotificationsConfiguration
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.session.PasswordAccess
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.SettingsDialogState
 import io.github.safeuq.ideate.client.session.SwitcherPopupState
@@ -204,6 +206,12 @@ fun main(arguments: Array<String>) {
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))
   TrustedDomains.storage = trustedDomainsText
   TrustedDomains.loadState(trustedDomainsText.read(), workspace::trustedDomains)
+  val passwordAccessText = PrivateText(dataFolder.resolve("password-access.json"))
+  PasswordAccess.storage = passwordAccessText
+  PasswordAccess.loadState(passwordAccessText.read())
+  // Elsewhere passwords stay in memory (Deviation D107, docs/deviations.md).
+  if (System.getProperty("os.name").startsWith("Mac"))
+    PasswordAccess.newStore = ::KeychainPasswordStore
   // Not a FileText: a write that stops halfway must not lose the layouts.
   val layoutsText = PrivateText(dataFolder.resolve("tool-window-layouts.json"))
   ToolWindowDefaultLayoutManager.storage = layoutsText

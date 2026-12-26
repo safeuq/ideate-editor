@@ -1316,6 +1316,7 @@ fun ClientScreen(
     ReverseForwardingQuestions(session, state.connectionWidget?.name) {
       connectionOpen.value = false
     }
+    PasswordAccessQuestions(session) { connectionOpen.value = false }
     Column(Modifier.fillMaxSize()) {
       MainToolbar(
         state.projectName,

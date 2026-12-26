@@ -161,6 +161,8 @@ compose {
       if (isMac) javaHome = sdk26JbrHome.get().asFile.path
       // Fonts and icons are read from the same JetBrains Client install as the protocol jars.
       jvmArgs("-Djetbrains.client.lib=$jetbrainsClientLib")
+      // KeychainPasswordStore calls macOS directly; without this Java prints a warning.
+      jvmArgs("--enable-native-access=ALL-UNNAMED")
     }
   }
 }

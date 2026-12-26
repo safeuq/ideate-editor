@@ -157,6 +157,10 @@ class BackendConnection(
   /** The ports the backend forwards to this machine, for the connection. */
   internal val portForwarding = PortForwards(log)
 
+  /** The answers to the backend's requests for saved passwords. */
+  internal val savedPasswords =
+    SavedPasswords(lifetime, link.fingerprint, PasswordAccess.newStore(), log)
+
   /** IJent on the backend's machine, deployed once per connection. */
   internal val backendMachine = BackendMachine(lifetime, log)
 

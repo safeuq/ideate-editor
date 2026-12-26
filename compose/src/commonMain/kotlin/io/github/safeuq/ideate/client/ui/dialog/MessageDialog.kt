@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -84,12 +85,15 @@ fun MessageDialog(
       // The icon at its own size: expui/general/informationDialog.svg and the others are 28 × 28.
       icons.painter(kind.iconPath)?.let { Image(it, null, Modifier.size(28.dp)) }
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicText(title, style = fonts.h4())
+        BasicText(title, Modifier.widthIn(max = ALERT_TEXT_WIDTH), style = fonts.h4())
         // In a low window the message gives way to the buttons, or the details do.
         BasicText(
           message,
-          if (details != null) Modifier
-          else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+          Modifier.widthIn(max = ALERT_TEXT_WIDTH)
+            .then(
+              if (details != null) Modifier
+              else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            ),
           style = fonts.uiWrappedText(),
         )
         if (details != null) Box(Modifier.weight(1f, fill = false)) { details() }
@@ -108,6 +112,9 @@ fun MessageDialog(
     }
   }
 }
+
+/** `AlertDialog.wrapWithMinWidth`: title and message stay this narrow beside wider buttons. */
+private val ALERT_TEXT_WIDTH = 450.dp
 
 /**
  * `AlertDialog.calculateInitialSize`: 370 wide, 440 for a message over 130 characters or buttons

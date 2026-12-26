@@ -37,14 +37,14 @@ class FleetRpc(
 ) {
   private val origin = newUid()
   private val clockId = newUid()
-  private val pendingCalls = mutableMapOf<String, (JsonElement) -> Unit>()
+  private val pendingCalls = mutableMapOf<String, PendingCall>()
   private val incomingStreams = mutableMapOf<String, IncomingStream>()
   private val outgoingStreams = mutableMapOf<String, OutgoingStream>()
 
   init {
     model.incoming.adviseOn(lifetime, scheduler) { message ->
       runCatching { receive(message.message) }
-        .onFailure { log("Fleet RPC: cannot read ${message.message.take(300)}: $it") }
+        .onFailure { log("Fleet RPC: cannot read a message: ${it::class.simpleName}") }
     }
   }
 
@@ -55,7 +55,7 @@ class FleetRpc(
     onResult: (JsonElement) -> Unit = {},
   ) {
     val requestId = newUid()
-    pendingCalls[requestId] = onResult
+    pendingCalls[requestId] = PendingCall(method, onResult)
     send(
       buildJsonObject {
         put("type", "call")
@@ -129,6 +129,8 @@ class FleetRpc(
     }
   }
 
+  private class PendingCall(val method: String, val onResult: (JsonElement) -> Unit)
+
   private class IncomingStream(
     val method: String,
     val onClosed: () -> Unit,
@@ -141,14 +143,17 @@ class FleetRpc(
     val envelope = Json.parseToJsonElement(text).jsonObject
     // Besides "envelope" the backend may send "opened"/"closed" for routes; nothing to do for
     // those.
-    if (envelope.string("type") != "envelope") return log("Fleet RPC: $text")
+    if (envelope.string("type") != "envelope") return log("Fleet RPC: ${envelope.string("type")}")
     val message = Json.parseToJsonElement(envelope.string("payload")).jsonObject
     when (message.string("type")) {
       "call_result" ->
-        pendingCalls.remove(message.string("requestId"))?.invoke(message["result"] ?: JsonNull)
+        pendingCalls
+          .remove(message.string("requestId"))
+          ?.onResult
+          ?.invoke(message["result"] ?: JsonNull)
       "call_failure" ->
         pendingCalls.remove(message.string("requestId"))?.let {
-          log("Fleet RPC call failed: ${message["error"]}")
+          log("Fleet RPC call ${it.method} failed: ${errorType(message["error"])}")
         }
       "stream_data" -> {
         val streamId = message.string("streamId")
@@ -172,13 +177,20 @@ class FleetRpc(
         val streamId = message.string("streamId")
         val incoming = incomingStreams.remove(streamId)
         val method = incoming?.method ?: outgoingStreams.remove(streamId)?.method ?: return
-        log("Fleet RPC stream $streamId ($method) closed ${message["error"] ?: ""}")
+        log("Fleet RPC stream $streamId ($method) closed ${errorType(message["error"])}")
         incoming?.onClosed?.invoke()
       }
       "stream_init" -> Unit
       else -> log("Fleet RPC: unexpected ${message.string("type")}")
     }
   }
+
+  /**
+   * What kind of error, e.g. `requestError`: the names of the fields that are set. Their texts stay
+   * out of the log, they can hold what the call was about, e.g. the name of an account.
+   */
+  private fun errorType(error: JsonElement?): String =
+    (error as? JsonObject)?.filterValues { it !is JsonNull }?.keys?.joinToString().orEmpty()
 
   private fun meta() = buildJsonObject {
     // No Rhizome database here, so no transactions to report; JetBrains Client sends zeros too

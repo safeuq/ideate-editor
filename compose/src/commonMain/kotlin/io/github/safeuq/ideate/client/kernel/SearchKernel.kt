@@ -130,6 +130,7 @@ private constructor(
     val structureTree: DebuggerJsonApi,
     val recentFiles: DebuggerJsonApi,
     val remoteTopics: RemoteTopicApi,
+    val credentialStore: DebuggerJsonApi,
     val terminalHyperlinks: DebuggerJsonApi,
     val terminalHyperlinksSession: DebuggerJsonApi,
     val ijentDeploy: DebuggerJsonApi,
@@ -363,6 +364,14 @@ private constructor(
   /** Streams `RemoteTopicApi.subscribe()`'s `RemoteTopicEventDto` JSON to [onEvent]. */
   fun remoteTopicEvents(onEvent: (JsonElement) -> Unit): Job =
     inKernel("Remote topics") { it.remoteTopics.subscribe().collect(onEvent) }
+
+  /** Calls `CredentialStoreCallbackApi`. A failure goes to the caller: its text isn't for a log. */
+  internal suspend fun callCredentialStore(method: String, arguments: List<Any?>): Any? {
+    val connected = ready.await()
+    return withContext(connected.context) {
+      connected.credentialStore.call(method, *arguments.toTypedArray())
+    }
+  }
 
   /** The client's selection in the Build tree; the backend shows that step's output. */
   fun selectBuildNode(uid: Int, nodeId: Int?): Job =
@@ -1038,6 +1047,7 @@ private constructor(
       api(StructureTreeApiDescriptor),
       api(FileSwitcherApiDescriptor),
       api(RemoteTopicApiDescriptor),
+      api(CredentialStoreCallbackApiDescriptor),
       api(TerminalHyperlinksApiDescriptor),
       api(TerminalHyperlinksSessionApiDescriptor),
       api(IjentDeployRemoteApiDescriptor),

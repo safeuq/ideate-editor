@@ -87,6 +87,7 @@ docs/           all documentation (below)
 | [`plans/zoom-ide.md`](docs/plans/zoom-ide.md) | Zoom IDE (issue 740): the steps and actions, where the zoom is kept, what happens to painted panels, sizes and layouts, the balloon, dialogs and open popups |
 | [`plans/docked-popups.md`](docs/plans/docked-popups.md) | popups docked to the bottom edge on small screens (issue 858): what the user chose and rejected, the shared placement, the caret, the order, the checks |
 | [`plans/tree-several-rows.md`](docs/plans/tree-several-rows.md) | several selected rows in a tree (issue 842): which trees, clicks and keys, what the backend is told, new row ids, the menu, touch, the order of the pushes |
+| [`plans/saved-passwords.md`](docs/plans/saved-passwords.md) | saved passwords (issue 906): how the backend asks the client for a login, what each answer leads to, the question before the first access, and where Ideate keeps passwords on each system |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.

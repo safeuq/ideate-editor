@@ -72,7 +72,8 @@ class SavedTextsTest {
   fun theBackendsEventNamesFileAndVersion() {
     val file = RdFileIdNew(7398, 7398, 1796069611850)
     val events = mutableListOf<JsonObject>()
-    val topics = RemoteTopicsLog({}, showSettings = {}, documentSaved = events::add)
+    val topics =
+      RemoteTopicsLog({}, showSettings = {}, documentSaved = events::add, credentialsRequest = {})
     for (withVersion in listOf(true, false)) topics.event(
       buildJsonObject {
         put("topicId", "com.intellij.save.afterDocumentSaved")

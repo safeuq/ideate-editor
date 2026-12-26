@@ -5286,7 +5286,9 @@ class ClientSession(
           val saved = DocumentSaved(event)
           onRd { LIVE.filter { it.connection === connection }.forEach { it.documentSaved(saved) } }
         },
+        credentialsRequest = connection.savedPasswords::request,
       )
+    connection.savedPasswords.connect(kernel::callCredentialStore)
     val subscription = kernel.remoteTopicEvents(topics::event)
     solutionLifetime.onTermination {
       subscription.cancel()
