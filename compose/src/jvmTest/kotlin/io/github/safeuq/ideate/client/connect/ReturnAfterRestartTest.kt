@@ -58,6 +58,7 @@ class ReturnAfterRestartTest {
         RemoteHost::class.java.classLoader,
         arrayOf(RemoteHost::class.java),
       ) { _, method, _ ->
+        if (method.name == "getOrigin") return@newProxyInstance null
         check(method.name == "status") { "Not expected: ${method.name}" }
         val link = "tcp://127.0.0.1:${restarted.localPort}#jt=$token&fp=AB"
         HostStatus(1, IDE, true, false, link, listOf(HostStatus.Project(PROJECT, link, false)))

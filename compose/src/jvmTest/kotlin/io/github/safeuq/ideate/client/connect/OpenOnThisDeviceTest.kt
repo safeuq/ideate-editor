@@ -53,6 +53,7 @@ class OpenOnThisDeviceTest {
         "projectsAndIdes" -> HostProjects(listOf(listed), ides)
         "installedIdes" -> ides
         "home" -> "/Users/me"
+        "getOrigin" -> null
         "listFolders" -> emptyList<Any>()
         "status" -> {
           val (idePath, projectPath) = arguments.map { it as String }
@@ -80,7 +81,7 @@ class OpenOnThisDeviceTest {
           localHost = { thisComputer(ides.toList()) },
           projectDetails = { ProjectDetails() },
         ),
-        connect = { _, _, _, _, _ -> },
+        connect = { _, _, _, _, _, _ -> },
       )
     try {
       controller.refresh()

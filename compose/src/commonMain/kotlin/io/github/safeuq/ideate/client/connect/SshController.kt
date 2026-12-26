@@ -245,7 +245,7 @@ class SshController(
   /**
    * Opens [link]; `hostName` is the SSH host's name, e.g. `me@mac.local`, and `tunnel` what
    * [link]'s port goes through, null for this computer. No `projectPath`: whatever the backend has
-   * open. `firstAction` runs once the project is shown.
+   * open. `firstAction` runs once the project is shown. `origin`: of the host that named the link.
    */
   private val connect:
     (
@@ -254,6 +254,7 @@ class SshController(
       hostName: String,
       tunnel: SshPortForwarder?,
       firstAction: String?,
+      origin: String?,
     ) -> Unit,
 ) {
   private val deviceName = setup.deviceName
@@ -984,13 +985,13 @@ class SshController(
         val joinLink = JoinLink.parse(link)
         val moved = { hasMoved(entry, hostName, idePath, projectPath, joinLink.port) }
         // This computer's backend already listens on 127.0.0.1: its link is used as is.
-        if (isLocal) return@runCatching Triple(link, null, moved)
+        if (isLocal) return@runCatching Opened(link, null, remote.origin, moved)
         progress(IdeateBundle.message("ssh.progress.port.forwarding"))
         val forward = sessions.getValue(entry.id).forward(joinLink.port, hostKeys = knownHostKey)
         synchronized(forwards) { forwards += forward }
         // Gateway's rewrite: same fragment, local loopback port.
         val local = "tcp://127.0.0.1:${forward.localPort}#" + link.substringAfter('#')
-        Triple(local, forward, moved)
+        Opened(local, forward, remote.origin, moved)
       }
       main.launch {
         if (run != openRun) return@launch
@@ -998,10 +999,10 @@ class SshController(
         result.fold(
           // null: the user kept the other client's session.
           onSuccess = { local ->
-            local?.let { (link, tunnel, moved) ->
+            local?.let { (link, tunnel, origin, moved) ->
               backendMoved = moved
               openAgain = { openProject(entry, idePath, projectPath) }
-              connect(link, projectPath, hostName, tunnel, firstAction)
+              connect(link, projectPath, hostName, tunnel, firstAction, origin)
             }
           },
           onFailure = { failure ->
@@ -1015,6 +1016,14 @@ class SshController(
       }
     }
   }
+
+  private data class Opened(
+    val link: String,
+    val tunnel: SshPortForwarder?,
+    /** From the same [RemoteHost] as [link]: the entry's host may be another by now. */
+    val origin: String?,
+    val moved: () -> Boolean,
+  )
 
   private fun joinLinkOf(status: HostStatus, projectPath: String?) =
     status.joinLink?.takeIf { it.isNotEmpty() }

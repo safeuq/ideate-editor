@@ -2,6 +2,14 @@ package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.connect.StoredText
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * Which entry is meant (IntelliJ's `CredentialAttributes`). No `toString` on purpose: the names
@@ -73,10 +81,11 @@ class MemoryPasswordStore : PasswordStore {
 const val SERVICE_NAME_PREFIX = "IntelliJ Platform"
 
 /**
- * The backends with "Always Allow for This Backend": the backend's id with the fingerprint of its
- * certificate, e.g. `{"4c1f…": "F66A…"}`. The id alone proves nothing, any backend can send it; the
- * certificate is what the connection has checked. A backend makes a new one at every start, so it
- * is asked again then (Deviation D106, docs/deviations.md).
+ * The backends with "Always Allow for This Backend", by the backend's id, e.g. `{"4c1f…":
+ * {"certificate": "F66A…", "origin": "ssh:SHA256:…:me"}}`. The id alone proves nothing, any backend
+ * can send it. The certificate is what the connection has checked, but a backend makes a new one at
+ * every start. The origin outlasts that: the same account of the same host named the certificate
+ * (Deviation D106, docs/deviations.md).
  */
 object PasswordAccess {
   /** Where the list goes after each change. Set once at startup. */
@@ -85,23 +94,53 @@ object PasswordAccess {
   /** This device's store, made for each connection. Set once at startup. */
   var newStore: () -> PasswordStore = ::MemoryPasswordStore
 
-  private var always: Map<String, String> = emptyMap()
+  private class Allowed(val certificate: String, val origin: String?)
+
+  private var always: Map<String, Allowed> = emptyMap()
 
   /** A damaged [text] allows nothing, so Ideate asks again. */
   @Synchronized
   fun loadState(text: String?) {
     always =
-      runCatching { Json.decodeFromString<Map<String, String>>(text ?: "{}") }
+      runCatching {
+          Json.parseToJsonElement(text ?: "{}").jsonObject.mapValues { allowed(it.value) }
+        }
         .getOrDefault(emptyMap())
   }
 
-  @Synchronized
-  fun isAllowed(backendId: String, certificate: String) = always[backendId] == certificate
+  /** The first version wrote the certificate only. */
+  private fun allowed(value: JsonElement) =
+    if (value is JsonObject)
+      Allowed(
+        value.getValue("certificate").jsonPrimitive.content,
+        value["origin"]?.jsonPrimitive?.contentOrNull,
+      )
+    else Allowed(value.jsonPrimitive.content, null)
 
-  /** Only the newest certificate of each backend is kept. */
+  /** [origin]: null when the connection has none, which never counts as the same. */
   @Synchronized
-  fun allow(backendId: String, certificate: String) {
-    always = always + (backendId to certificate)
-    storage?.write(Json.encodeToString(always))
+  fun isAllowed(backendId: String, certificate: String, origin: String?): Boolean {
+    val allowed = always[backendId] ?: return false
+    if (allowed.certificate == certificate) return true
+    if (origin == null || allowed.origin != origin) return false
+    // The backend's new certificate, so that a reconnect by its link alone isn't asked either.
+    allow(backendId, certificate, origin)
+    return true
+  }
+
+  /** Only the newest certificate and origin of each backend are kept. */
+  @Synchronized
+  fun allow(backendId: String, certificate: String, origin: String?) {
+    // A yes for a pasted link doesn't take back the one for the host.
+    always = always + (backendId to Allowed(certificate, origin ?: always[backendId]?.origin))
+    storage?.write(
+      buildJsonObject {
+        for ((id, allowed) in always) putJsonObject(id) {
+          put("certificate", allowed.certificate)
+          allowed.origin?.let { put("origin", it) }
+        }
+      }
+        .toString(),
+    )
   }
 }

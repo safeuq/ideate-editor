@@ -4,12 +4,15 @@ import com.hierynomus.sshj.userauth.agent.AgentProxy
 import com.hierynomus.sshj.userauth.agent.AuthAgent
 import java.io.Closeable
 import java.io.IOException
+import java.security.MessageDigest
 import java.security.PublicKey
 import java.security.Security
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
+import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.common.IOUtils
 import net.schmizz.sshj.common.SecurityUtils
 import net.schmizz.sshj.connection.channel.direct.DirectConnection
@@ -66,7 +69,13 @@ private constructor(
   private val user: String,
   /** Kept in memory only, for [reopen]: a typed password isn't saved anywhere else. */
   private val logins: List<SshLogin>,
+  hostKey: PublicKey,
 ) : Closeable {
+  /**
+   * [RemoteHost.origin]: the key this connection's check accepted and the name it logged in with.
+   */
+  val origin = "ssh:${sha256(hostKey)}:$user"
+
   /**
    * Runs [command] the way Gateway runs its worker: through the user's login shell, so the PATH and
    * variables of the user's profile apply (Termux sets IDEA_JDK there), with a marker line so that
@@ -159,11 +168,12 @@ private constructor(
       require(logins.isNotEmpty()) { "No log-in method for $user@$host" }
       useFullBouncyCastle()
       val client = SSHClient(DefaultConfig())
+      var accepted: PublicKey? = null
       client.connectTimeout = CONNECT_TIMEOUT_MILLIS
       client.addHostKeyVerifier(
         object : HostKeyVerifier {
           override fun verify(hostname: String, port: Int, key: PublicKey): Boolean =
-            hostKeys.accept(hostname, port, key)
+            hostKeys.accept(hostname, port, key).also { if (it) accepted = key }
 
           override fun findExistingAlgorithms(hostname: String, port: Int): List<String> =
             emptyList()
@@ -214,7 +224,8 @@ private constructor(
           try {
             client.auth(user, methods)
             println("SSH log-in with ${login.javaClass.simpleName} succeeded")
-            return SshSession(client, host, port, user, logins)
+            val hostKey = checkNotNull(accepted) { "No accepted host key for $host:$port" }
+            return SshSession(client, host, port, user, logins, hostKey)
           } catch (failure: UserAuthException) {
             authFailure = failure
           } finally {
@@ -240,6 +251,13 @@ private constructor(
           login.passphrase?.let { PasswordUtils.createOneOff(it.toCharArray()) },
         ),
       )
+    }
+
+    /** As `ssh-keygen -l` shows it, e.g. `SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8`. */
+    private fun sha256(key: PublicKey): String {
+      val blob = Buffer.PlainBuffer().putPublicKey(key).compactData
+      val hash = MessageDigest.getInstance("SHA-256").digest(blob)
+      return "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(hash)
     }
 
     /**

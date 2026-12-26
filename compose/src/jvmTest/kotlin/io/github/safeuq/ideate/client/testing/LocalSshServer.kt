@@ -126,9 +126,19 @@ internal class LocalSshServer : Closeable {
         hiddenProjects = MemoryText(),
         secrets = secrets,
         openSsh = { null },
-        remoteHostFor = { remoteHost },
+        remoteHostFor = { session ->
+          object : RemoteHost by remoteHost {
+            override val origin = session.origin
+          }
+        },
         deviceName = "desktop",
       )
+  }
+
+  /** [SshSession.origin] of a new connection. */
+  fun origin(): String {
+    forward(echo.localPort).close()
+    return session!!.use { it.origin }
   }
 
   fun askOnce(port: Int, line: String) = Socket("127.0.0.1", port).use { it.ask(line) }

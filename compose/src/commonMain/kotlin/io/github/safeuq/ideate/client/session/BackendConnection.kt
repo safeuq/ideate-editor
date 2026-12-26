@@ -159,7 +159,7 @@ class BackendConnection(
 
   /** The answers to the backend's requests for saved passwords. */
   internal val savedPasswords =
-    SavedPasswords(lifetime, link.fingerprint, PasswordAccess.newStore(), log)
+    SavedPasswords(lifetime, link.fingerprint, link.origin, PasswordAccess.newStore(), log)
 
   /** IJent on the backend's machine, deployed once per connection. */
   internal val backendMachine = BackendMachine(lifetime, log)

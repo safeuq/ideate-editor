@@ -91,9 +91,9 @@ class SavedPasswordsTest {
   }
 
   /** Answers as the backend: its AES key goes out encrypted with the client's public key. */
-  private fun connection(certificate: String = "AA"): SavedPasswords {
+  private fun connection(certificate: String = "AA", origin: String? = null): SavedPasswords {
     val lifetime = LifetimeDefinition().also { lifetimes += it }
-    val passwords = SavedPasswords(lifetime, certificate, store, log::add)
+    val passwords = SavedPasswords(lifetime, certificate, origin, store, log::add)
     passwords.connect { method, arguments ->
       calls += method to arguments
       if (method != "getEncryptionKey") return@connect Unit
@@ -236,7 +236,7 @@ class SavedPasswordsTest {
     first.request(request("1"))
     first.answerQuestion(PasswordAccessAnswer.ALWAYS)
     assertEquals("OK", answer().second)
-    assertEquals("""{"backend-1":"AA"}""", storage.text)
+    assertEquals("""{"backend-1":{"certificate":"AA"}}""", storage.text)
 
     // Ideate restarts: only the stored text is left.
     PasswordAccess.loadState(storage.text)
@@ -253,14 +253,76 @@ class SavedPasswordsTest {
     restarted.request(request("4"))
     restarted.answerQuestion(PasswordAccessAnswer.ALWAYS)
     assertEquals("OK", answer().second)
-    assertEquals("""{"backend-1":"CC"}""", storage.text)
+    assertEquals("""{"backend-1":{"certificate":"CC"}}""", storage.text)
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/906 */
   @Test
   fun aDamagedListAllowsNothing() {
     PasswordAccess.loadState("""{"backend-1":""")
-    assertFalse(PasswordAccess.isAllowed("backend-1", "AA"))
+    assertFalse(PasswordAccess.isAllowed("backend-1", "AA", null))
+    PasswordAccess.loadState("""{"backend-1":{"origin":"$HOST"}}""")
+    assertFalse(PasswordAccess.isAllowed("backend-1", "AA", HOST))
+  }
+
+  /** Whether the user is asked, as each connection has it after a new start of Ideate. */
+  private fun isAsked(certificate: String, origin: String?): Boolean {
+    PasswordAccess.loadState(storage.text)
+    return !PasswordAccess.isAllowed("backend-1", certificate, origin)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/907
+   *
+   * A backend on an SSH host is restarted and has a new certificate. "Always" still counts when the
+   * same account of the same host names it, and then also for a reconnect by the link alone.
+   */
+  @Test
+  fun alwaysOutlastsARestartOfTheBackend() {
+    val first = connection("AA", HOST)
+    first.request(request("1"))
+    first.answerQuestion(PasswordAccessAnswer.ALWAYS)
+    assertEquals("OK", answer().second)
+
+    PasswordAccess.loadState(storage.text)
+    val restarted = connection("BB", HOST)
+    restarted.request(request("2"))
+    assertEquals("OK", answer().second)
+    assertFalse(isAsked("BB", null))
+    assertTrue(isAsked("AA", null))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/907
+   *
+   * The same id proves nothing: a pasted link, another host key, another account of the host and
+   * another id are asked.
+   */
+  @Test
+  fun onlyTheSameAccountOfTheSameHostIsNotAsked() {
+    PasswordAccess.allow("backend-1", "AA", HOST)
+    assertTrue(isAsked("BB", null))
+    assertTrue(isAsked("BB", "ssh:SHA256:other:someone"))
+    assertTrue(isAsked("BB", "ssh:SHA256:made-up:other"))
+    assertFalse(PasswordAccess.isAllowed("backend-2", "AA", HOST))
+    assertFalse(isAsked("BB", HOST))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/907
+   *
+   * An "always" without an origin, e.g. from the first version's list, gets one only from a yes on
+   * a connection that has one. A yes for a pasted link doesn't take it away again.
+   */
+  @Test
+  fun anOriginComesOnlyFromAYes() {
+    storage.text = """{"backend-1":"AA"}"""
+    assertFalse(isAsked("AA", HOST))
+    assertTrue(isAsked("BB", HOST))
+    PasswordAccess.allow("backend-1", "BB", HOST)
+    assertFalse(isAsked("CC", HOST))
+    PasswordAccess.allow("backend-1", "DD", null)
+    assertFalse(isAsked("EE", HOST))
   }
 
   /**
@@ -314,7 +376,7 @@ class SavedPasswordsTest {
    */
   @Test
   fun onlyEntriesOfIntelliJ() {
-    PasswordAccess.allow("backend-1", "AA")
+    PasswordAccess.allow("backend-1", "AA", null)
     val passwords = connection()
     val others = listOf("com.example.mail", "Not IntelliJ Platform", "")
     for (service in others) {
@@ -339,7 +401,7 @@ class SavedPasswordsTest {
   fun aLateAnswerDoesNoHarm() {
     saved()
     val lifetime = LifetimeDefinition().also { lifetimes += it }
-    val passwords = SavedPasswords(lifetime, "AA", store, log::add)
+    val passwords = SavedPasswords(lifetime, "AA", null, store, log::add)
     passwords.connect { method, arguments ->
       calls += method to arguments
       error("Unknown request of $ACCOUNT")
@@ -361,7 +423,7 @@ class SavedPasswordsTest {
   fun aKeyThatNeverComes() {
     saved()
     val lifetime = LifetimeDefinition().also { lifetimes += it }
-    val passwords = SavedPasswords(lifetime, "AA", store, log::add)
+    val passwords = SavedPasswords(lifetime, "AA", null, store, log::add)
     passwords.connect { method, arguments ->
       calls += method to arguments
       if (method == "getEncryptionKey") throw CancellationException("Timed out")
@@ -456,6 +518,7 @@ class SavedPasswordsTest {
     assertTrue(log.none { ACCOUNT in it || "localhost" in it }, "$log")
 
   private companion object {
+    const val HOST = "ssh:SHA256:made-up:someone"
     const val ACCOUNT = "made-up-account"
     const val SERVICE = "IntelliJ Platform Git HTTP — http://$ACCOUNT@localhost:1/r.git"
   }

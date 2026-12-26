@@ -145,6 +145,7 @@ class ConnectController(
     hostName: String,
     tunnel: SshPortForwarder?,
     firstAction: String? = null,
+    origin: String? = null,
   ) =
     connect(
       ConnectionKind.SSH,
@@ -155,6 +156,7 @@ class ConnectController(
       sshHost = hostName,
       tunnel = tunnel,
       firstAction = firstAction,
+      origin = origin,
     )
 
   var session by mutableStateOf<ClientSession?>(null)
@@ -1198,11 +1200,14 @@ class ConnectController(
     sshHost: String? = null,
     tunnel: SshPortForwarder? = null,
     firstAction: String? = null,
+    /** [JoinLink.origin]; only [SshController] knows one. */
+    origin: String? = null,
   ) {
     val joinLink = runCatching {
       val parsed = JoinLink.parse(text)
       // The link of an SSH connection leads to its tunnel, at 127.0.0.1.
-      if (sshHost == null) parsed else parsed.copy(remoteId = sshHost.substringAfterLast('@'))
+      if (sshHost == null) parsed
+      else parsed.copy(remoteId = sshHost.substringAfterLast('@'), origin = origin)
     }
       .getOrElse { failure ->
         fail(failure.message ?: failure.toString())

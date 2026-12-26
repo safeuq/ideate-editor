@@ -24,6 +24,12 @@ data class JoinLink(
    * `mac.local` for `127.0.0.1`.
    */
   val remoteId: String? = null,
+  /**
+   * Who named this link, and so [fingerprint], when Ideate asked for it itself, e.g.
+   * `ssh:SHA256:…:me` ([io.github.safeuq.ideate.client.ssh.RemoteHost.origin]). Never from a link's
+   * text: anybody can write that. No log: it names an account.
+   */
+  val origin: String? = null,
 ) {
   companion object {
     fun parse(link: String): JoinLink {

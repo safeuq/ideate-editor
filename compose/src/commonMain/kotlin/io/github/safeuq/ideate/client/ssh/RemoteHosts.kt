@@ -9,7 +9,8 @@ object RemoteHosts {
    * and passes `worker-check` (the newest one when there are several), else [ShellHost]. Usable for
    * the life of [session].
    */
-  fun forSession(session: SshSession): RemoteHost = forCommands(session::execInLoginShell)
+  fun forSession(session: SshSession): RemoteHost =
+    forCommands(session::execInLoginShell, origin = session.origin)
 
   /**
    * The same, for commands run some other way: this computer's `/bin/sh` (desktop LocalShell),
@@ -18,6 +19,7 @@ object RemoteHosts {
   fun forCommands(
     run: (String) -> ExecResult,
     leavesOutGoneFolders: Boolean = true,
+    origin: String? = null,
   ): RemoteHost {
     // One login shell for all of it: the OS, the RemoteDev folder and the worker (each login shell
     // costs about 0.3 to 2 s on a phone).
@@ -32,6 +34,7 @@ object RemoteHosts {
         remoteDevDir,
         field("@@HOME@@"),
         leavesOutGoneFolders = leavesOutGoneFolders,
+        origin = origin,
       )
     return field("@@WORKER@@")?.let { WorkerHost(it, run, shell) } ?: shell
   }

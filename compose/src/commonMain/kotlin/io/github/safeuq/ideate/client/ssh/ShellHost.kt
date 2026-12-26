@@ -23,6 +23,7 @@ class ShellHost(
    * for a folder on a network drive that doesn't answer.
    */
   private val leavesOutGoneFolders: Boolean = true,
+  override val origin: String? = null,
 ) : RemoteHost {
   /**
    * Keys of `recentProjects.xml` whose folder didn't answer in time. They are listed and not asked

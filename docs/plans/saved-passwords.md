@@ -68,15 +68,33 @@ address or the address has one.
 
    | Answer | How long it lasts |
    |---|---|
-   | Always Allow for This Backend | as long as the backend has the same id **and** the same certificate, also after Ideate restarts |
+   | Always Allow for This Backend | as long as the backend has the same id **and** either the same certificate or the same origin (below), also after Ideate restarts |
    | Allow for This Session | until the connection ends |
    | Deny (the default button) | until the connection ends; every request gets `ACCESS_DENIED` at once |
 
-   "Always" is kept in `password-access.json` in Ideate's data, e.g. `{"4c1f…": "F66A…"}`: the
-   backend's id with the fingerprint of its certificate, only the newest for each id. The id alone
-   proves nothing, because any backend can send it. A backend makes a new certificate at every start,
-   so Ideate asks once more after a restart (issue 907). An open question goes when the connection
-   ends.
+   "Always" is kept in `password-access.json` in Ideate's data, only the newest for each id, e.g.
+   `{"4c1f…": {"certificate": "F66A…", "origin": "ssh:SHA256:nThbg6…:someone"}}`. An open question
+   goes when the connection ends.
+
+   The id alone proves nothing, because any backend can send it. The certificate is checked by the
+   connection, but a backend makes a new one at every start. The **origin** outlasts a restart (issue
+   907). It says who named the certificate, when Ideate asked for the join link itself:
+
+   | The backend was opened from | Origin | After a restart of the backend |
+   |---|---|---|
+   | an SSH host | `ssh:` + SHA-256 of the host key accepted for this connection + the name used for the login | not asked |
+   | This device | none yet | asked once more |
+   | a pasted link, also one with `127.0.0.1` or through a forwarded port; Termux on Android | none | asked once more |
+
+   Another host key (also one the user accepted), another account of the same host and a pasted link
+   with the same id are asked. The text of a link can't hold an origin. An "always" without an origin
+   gets one only by a yes on a connection that has one.
+
+   What this doesn't stop: a program that runs on the host as the same user, or as root, can read the
+   id and answer Ideate's status command, so it can stand for the backend.
+   `password-access.json` isn't signed either: on the desktop only its owner can write it, so a program
+   running as the same user can put its own id and certificate there, and Ideate takes them at its
+   next start.
 3. **macOS** (`KeychainPasswordStore`): the login Keychain, under IntelliJ's names and by its rules for
    finding, saving and removing (`KeyChainCredentialStore`). Only the entry the backend names is
    looked up; the Keychain is never listed.

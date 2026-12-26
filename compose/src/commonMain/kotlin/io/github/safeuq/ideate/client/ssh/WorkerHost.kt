@@ -21,6 +21,9 @@ class WorkerHost(
 ) : RemoteHost {
   override fun os() = shell.os()
 
+  override val origin
+    get() = shell.origin
+
   override fun remoteDevDir() = shell.remoteDevDir()
 
   override fun home() = shell.home()

@@ -33,10 +33,16 @@ class MovedBackendTest {
    * A backend on an SSH host is restarted and listens on another port. The old connection was tried
    * again without an end. Now the host is asked, and the project is opened again with the new link.
    * While the host names the old port, or no backend (it may be starting), nothing changes.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/907
+   *
+   * Both links come from the same account of the same host, so they have the same origin.
    */
   @Test
   fun aBackendOnAnotherPortIsFollowed() =
-    LocalSshServer().use { server -> followsTheBackend(server::asHost) }
+    LocalSshServer().use { server ->
+      followsTheBackend(server.origin(), server::asHost)
+    }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/683
@@ -45,21 +51,25 @@ class MovedBackendTest {
    * tunnel.
    */
   @Test
-  fun aBackendOfThisDeviceIsFollowed() = followsTheBackend { host ->
-    localEntry to
-      SshSetup(
-        hosts = MemoryText(),
-        knownHosts = MemoryText(),
-        hiddenProjects = MemoryText(),
-        secrets = MemorySecrets(),
-        openSsh = { null },
-        remoteHostFor = { error("No SSH in this test") },
-        deviceName = "desktop",
-        localHost = { host },
-      )
-  }
+  fun aBackendOfThisDeviceIsFollowed() =
+    followsTheBackend(origin = null) { host ->
+      localEntry to
+        SshSetup(
+          hosts = MemoryText(),
+          knownHosts = MemoryText(),
+          hiddenProjects = MemoryText(),
+          secrets = MemorySecrets(),
+          openSsh = { null },
+          remoteHostFor = { error("No SSH in this test") },
+          deviceName = "desktop",
+          localHost = { host },
+        )
+    }
 
-  private fun followsTheBackend(hostSetup: (RemoteHost) -> Pair<SshHostEntry, SshSetup>) {
+  private fun followsTheBackend(
+    origin: String?,
+    hostSetup: (RemoteHost) -> Pair<SshHostEntry, SshSetup>,
+  ) {
     val statuses = AtomicInteger()
     var link: String? = "tcp://127.0.0.1:18301#jt=first&fp=AB"
     val host =
@@ -67,6 +77,7 @@ class MovedBackendTest {
         RemoteHost::class.java.classLoader,
         arrayOf(RemoteHost::class.java),
       ) { _, method, _ ->
+        if (method.name == "getOrigin") return@newProxyInstance null
         check(method.name == "status") { "Not expected: ${method.name}" }
         statuses.incrementAndGet()
         link?.let {
@@ -78,9 +89,11 @@ class MovedBackendTest {
     Dispatchers.setMain(main)
     val controller = testConnectController(ssh = setup)
     val tokens = CopyOnWriteArrayList<String>()
+    val origins = CopyOnWriteArrayList<String?>()
     controller.newSession =
       { link, openFile, identity, savedEditors, project, inForeground, onProjectSwitch, onAccepted
         ->
+        origins += link.origin
         tokens += link.joinToken
         onAccepted(ClientCertificate.create(link, "test"))
         ClientSession(
@@ -122,6 +135,7 @@ class MovedBackendTest {
       link = "tcp://127.0.0.1:18302#jt=second&fp=CD"
       waitFor("the project again") { tokens.size == 2 }
       assertEquals(listOf("first", "second"), tokens)
+      assertEquals(listOf(origin, origin), origins)
       assertNotSame(session, assertNotNull(controller.session))
     } finally {
       controller.close()

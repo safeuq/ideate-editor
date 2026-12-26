@@ -130,7 +130,7 @@ class ThisDevicePageTest {
           localHost = { thisComputer },
           projectDetails = projectDetails,
         ),
-        connect = { _, _, _, _, _ -> },
+        connect = { _, _, _, _, _, _ -> },
       )
     try {
       check(controller)

@@ -59,6 +59,8 @@ internal class SavedPasswords(
   lifetime: Lifetime,
   /** The fingerprint of the certificate the backend proved to have. */
   private val certificate: String,
+  /** [io.github.safeuq.ideate.client.connection.JoinLink.origin] */
+  private val origin: String?,
   private val store: PasswordStore,
   private val log: (String) -> Unit,
 ) {
@@ -134,7 +136,7 @@ internal class SavedPasswords(
     }
 
   private suspend fun isAllowed(backendId: String): Boolean {
-    if (PasswordAccess.isAllowed(backendId, certificate)) return true
+    if (PasswordAccess.isAllowed(backendId, certificate, origin)) return true
     allowedHere?.let {
       return it
     }
@@ -147,7 +149,7 @@ internal class SavedPasswords(
         mutableQuestion.value = null
       }
     log("Saved passwords: the user's answer is $answer")
-    if (answer == PasswordAccessAnswer.ALWAYS) PasswordAccess.allow(backendId, certificate)
+    if (answer == PasswordAccessAnswer.ALWAYS) PasswordAccess.allow(backendId, certificate, origin)
     return (answer != PasswordAccessAnswer.DENY).also { allowedHere = it }
   }
 

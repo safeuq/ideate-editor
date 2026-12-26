@@ -11,6 +11,13 @@ interface RemoteHost {
   fun os(): HostOs
 
   /**
+   * What proves that two answers come from the same account of the same host: `ssh:` with the host
+   * key of the connection and the login name, e.g. `ssh:SHA256:nThbg6…:me`. Null when nothing does.
+   */
+  val origin: String?
+    get() = null
+
+  /**
    * The RemoteDev cache folder, e.g. `/home/dev/.cache/JetBrains/RemoteDev` (Linux,
    * `$XDG_CACHE_HOME` first) or `/Users/dev/Library/Caches/JetBrains/RemoteDev` (macOS).
    */

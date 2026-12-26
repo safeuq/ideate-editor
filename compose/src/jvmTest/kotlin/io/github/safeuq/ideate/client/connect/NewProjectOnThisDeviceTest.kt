@@ -69,6 +69,8 @@ class NewProjectOnThisDeviceTest {
 
     override fun home() = "/Users/me"
 
+    override val origin = null
+
     override fun status(idePath: String, projectPath: String?) = backends[idePath]
 
     override fun runningBackends(idePaths: List<String>) = idePaths.mapNotNull { path ->
@@ -104,7 +106,7 @@ class NewProjectOnThisDeviceTest {
           localHost = { computer },
           projectDetails = { ProjectDetails() },
         ),
-        connect = { _, project, _, _, action -> connected += project to action },
+        connect = { _, project, _, _, action, _ -> connected += project to action },
       )
     try {
       controller.refresh()
