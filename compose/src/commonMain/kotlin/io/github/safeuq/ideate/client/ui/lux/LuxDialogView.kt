@@ -809,6 +809,9 @@ internal fun Modifier.luxPointer(
           val y = origin.y + (change.position.y * toBackend).roundToInt()
           val touch = change.type == PointerType.Touch
           if (event.type == PointerEventType.Press) downAt = change.position
+          // Also for a quick swipe that comes without a move: the long press after it chose a row
+          // (issue 894).
+          if (event.type == PointerEventType.Release) pressDeadline = null
           if (touch) speed.addPointerInputChange(change)
           val downX = origin.x + (downAt.x * toBackend).roundToInt()
           val downY = origin.y + (downAt.y * toBackend).roundToInt()
@@ -1015,7 +1018,6 @@ internal fun Modifier.luxPointer(
                 inside = false
                 mouse(LxMouseEventType.Exited, 0, 0)
               } else if (!panned) {
-                pressDeadline = null
                 if (pressHeld) press()
                 mouse(LxMouseEventType.Released, clicks, 0)
                 if ((change.position - downAt).getDistance() < 8 * density) {

@@ -72,4 +72,56 @@ class LuxLateSwipeTest {
   @Test
   fun aFingerHeldStillIsStillALongPress() =
     assertEquals(4 * 2, pressesOfFourSwipes(late = 0, holdMillis = 600))
+
+  /**
+   * What a finger's [steps] (type, y, millis from the start) send over a list; see [luxPointer].
+   */
+  private fun sentFor(
+    vararg steps: Triple<PointerEventType, Float, Long>,
+  ): List<LxEvent> {
+    val sent = mutableListOf<LxEvent>()
+    val dialog = LuxDialog(1, true, false, false, "Add New Configuration", 300, 400)
+    showUi(
+      300,
+      400,
+      { Box(Modifier.size(300.dp, 400.dp).luxPointer(dialog, 1f, { sent += it }, focus = null)) },
+    ) {
+      val scene = (this as SkikoComposeUiTest).scene
+      var last = 0L
+      steps.forEach { (type, y, at) ->
+        mainClock.advanceTimeBy(at - last)
+        last = at
+        scene.sendPointerEvent(
+          type,
+          Offset(100f, y),
+          timeMillis = 10_000L + at,
+          type = PointerType.Touch,
+        )
+      }
+      mainClock.advanceTimeBy(1_500)
+      waitForIdle()
+    }
+    return sent
+  }
+
+  private fun List<LxEvent>.mouse(type: LxMouseEventType) = count {
+    it is LxMouseEvent && it.type == type
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/894
+   *
+   * A quick swipe can come as a press and a release far from it, without a move. The long press
+   * went out 0.4 s after the finger had left, and chose a row.
+   */
+  @Test
+  fun aSwipeWithoutAMovePressesNothing() =
+    assertEquals(
+      0,
+      sentFor(
+          Triple(PointerEventType.Press, 340f, 0),
+          Triple(PointerEventType.Release, 76f, 90),
+        )
+        .mouse(LxMouseEventType.Pressed),
+    )
 }
