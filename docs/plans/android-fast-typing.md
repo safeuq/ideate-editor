@@ -145,3 +145,42 @@ new build, then main's:
 | Lost per run | 0 to 32, median 12 | 0 to 26, median 9 |
 
 The runs differ too much to call one build better. The lost letters are issue 911.
+
+## Addendum (2026-12-26, 23:50 IST): where the letters go, and large files (issues 911, 918)
+
+A test build logged each letter by its number: the key, the keyboard app handing it over, Ideate's text taking it, the
+screen. The same log ran in a plain Android text field (`EditText`). 45 keys, 80 ms from key to key, on the tablet, with a
+build that isn't debuggable. **Few runs: the counts show the direction, not exact rates.**
+
+| | Handed over by the keyboard app, of 45 | Longest pause between two draws |
+|---|---|---|
+| Plain field, empty | 37, 37, 42, 42 | 0.5 s (the blinking caret) |
+| Ideate, small file | 40, 42 | 0.5 s |
+| Ideate, 30,000 lines, before the change below | 28, 38 | 1.5 to 1.7 s |
+| Plain field, 30,000 lines | 17, 17, 17, 17 | 6.4 to 6.5 s |
+
+In these runs every letter handed over reached the text. The missing ones never left the keyboard app, and a plain field
+misses them too. So the aim is to lose no more than a plain field; counting lost letters again tells nothing new. In a
+later run of 45 keys Ideate lost 4 letters itself: the keyboard app named a place behind the caret, Ideate restarted the
+input, and the old connection dropped them (issue 918).
+
+### Large text files
+
+For each letter Ideate made all 30,000 rows of the screen anew and copied the text several times. IntelliJ keeps only the
+soft wraps, changes them where the edit is (`SoftWrapApplianceManager.documentChanged`) and works a row out when it is asked
+for one (`VisualLinesIterator`). Now Ideate does the same: `VisualLines` keeps the breaks of each line, counted from the
+line's start, and makes a row when it is asked for. The new text is made in one copy (`String.replaced`).
+
+| A letter in the file of 30,000 lines | Before | After |
+|---|---|---|
+| Longest pause between two draws | 1.5 to 1.7 s | 0.4 to 0.54 s (3 runs) |
+| Memory taken | 13.1 MB | 5.1 to 5.8 MB |
+| Making the rows, of the main thread's time | 34 % | 7 % |
+
+In the small file a letter takes 0.8 MB.
+
+### Still slow: a Java class with 20,000 lines and thousands of warnings
+
+A letter takes 92 MB there, and the pauses are 1.2 to 1.9 s. The cause is another one: all highlights of the file are made,
+sorted and compared again for each letter and each part of the backend's markup. IntelliJ keeps them in a tree and only
+moves them (`IntervalTreeImpl`). That needs its own plan.
