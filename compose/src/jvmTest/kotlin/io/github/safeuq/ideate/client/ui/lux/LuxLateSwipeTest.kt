@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxMouseEventType
+import com.jetbrains.rd.ide.model.LxMouseWheelEvent
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.testing.showUi
 import kotlin.test.Test
@@ -78,6 +79,7 @@ class LuxLateSwipeTest {
    */
   private fun sentFor(
     vararg steps: Triple<PointerEventType, Float, Long>,
+    beforeStep: (LuxDialog, Int) -> Unit = { _, _ -> },
   ): List<LxEvent> {
     val sent = mutableListOf<LxEvent>()
     val dialog = LuxDialog(1, true, false, false, "Add New Configuration", 300, 400)
@@ -88,9 +90,10 @@ class LuxLateSwipeTest {
     ) {
       val scene = (this as SkikoComposeUiTest).scene
       var last = 0L
-      steps.forEach { (type, y, at) ->
+      steps.forEachIndexed { index, (type, y, at) ->
         mainClock.advanceTimeBy(at - last)
         last = at
+        beforeStep(dialog, index)
         scene.sendPointerEvent(
           type,
           Offset(100f, y),
@@ -121,6 +124,55 @@ class LuxLateSwipeTest {
       sentFor(
           Triple(PointerEventType.Press, 340f, 0),
           Triple(PointerEventType.Release, 76f, 90),
+        )
+        .mouse(LxMouseEventType.Pressed),
+    )
+
+  private val throwing =
+    arrayOf(
+      Triple(PointerEventType.Press, 340f, 0L),
+      Triple(PointerEventType.Move, 310f, 16L),
+      Triple(PointerEventType.Move, 250f, 32L),
+      Triple(PointerEventType.Move, 190f, 48L),
+      Triple(PointerEventType.Move, 130f, 64L),
+      Triple(PointerEventType.Release, 76f, 80L),
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/894
+   *
+   * A tap on a list that still rolls stops it, as in an Android list: the scroll begins on the
+   * press, which stops the roll, and neither a move nor a press reaches the row.
+   */
+  @Test
+  fun aTapOnARollingListOnlyStopsIt() {
+    val sent =
+      sentFor(
+        *throwing,
+        Triple(PointerEventType.Press, 200f, 300),
+        Triple(PointerEventType.Release, 200f, 350),
+      ) { dialog, step ->
+        if (step == throwing.size) dialog.paint(emptyList())
+      }
+    assertEquals(0, sent.mouse(LxMouseEventType.Pressed), "presses")
+    assertEquals(2, sent.mouse(LxMouseEventType.Moved), "moves: only those of the first press")
+    val begins = sent.filterIsInstance<LxMouseWheelEvent>().count { it.scrollType == 2 }
+    assertEquals(4, begins, "each touch begins a scroll down and sideways")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/894
+   *
+   * The list came to its end and paints no more: a tap chooses its row, also soon after the throw.
+   */
+  @Test
+  fun aTapOnAListThatStoppedChooses() =
+    assertEquals(
+      1,
+      sentFor(
+          *throwing,
+          Triple(PointerEventType.Press, 200f, 600),
+          Triple(PointerEventType.Release, 200f, 650),
         )
         .mouse(LxMouseEventType.Pressed),
     )

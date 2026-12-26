@@ -696,6 +696,8 @@ internal fun Modifier.luxPointer(
     // The finger scrolls, as `TouchScroll` takes it: the finger's last place that was sent.
     var scrolling = false
     var scrolledTo = Offset.Zero
+    // Until when what the finger threw may roll on (uptime millis).
+    var rollsUntil = 0L
     val speed = VelocityTracker()
     // The pressed button, AWT's numbering: BUTTON3 for a right click, so the backend's
     // PopupHandler opens its menu, e.g. a commit's in the Git log.
@@ -871,8 +873,10 @@ internal fun Modifier.luxPointer(
           // went in 1/60 s: 1200 pixels a second is a step of 20, a finger that stopped is none.
           fun lastStep(pixelsPerSecond: Float, sideways: Boolean) {
             val step = -(pixelsPerSecond * toBackend / 60).roundToInt()
-            if (abs(step) >= FLING_FROM) touchScroll(TOUCH_UPDATE, step, sideways)
-            else {
+            if (abs(step) >= FLING_FROM) {
+              touchScroll(TOUCH_UPDATE, step, sideways)
+              rollsUntil = change.uptimeMillis + ROLL_MILLIS
+            } else {
               touchScroll(TOUCH_UPDATE, 1, sideways)
               touchScroll(TOUCH_UPDATE, -1, sideways)
             }
@@ -920,6 +924,13 @@ internal fun Modifier.luxPointer(
             if (focus != null) runCatching { focus.requestFocus() }
             mouse(LxMouseEventType.Pressed, clicks, downMask(button), downX, downY, popupTrigger)
           }
+          fun beginScroll() {
+            scrolling = true
+            pressHeld = false
+            scrolledTo = downAt
+            touchScroll(TOUCH_BEGIN, 1)
+            touchScroll(TOUCH_BEGIN, 1, sideways = true)
+          }
           when (event.type) {
             PointerEventType.Move ->
               if (panned) {
@@ -947,11 +958,7 @@ internal fun Modifier.luxPointer(
                     press()
                     drag()
                   } else {
-                    scrolling = true
-                    pressHeld = false
-                    scrolledTo = downAt
-                    touchScroll(TOUCH_BEGIN, 1)
-                    touchScroll(TOUCH_BEGIN, 1, sideways = true)
+                    beginScroll()
                   }
                 }
               } else if (change.pressed) drag()
@@ -971,6 +978,21 @@ internal fun Modifier.luxPointer(
             PointerEventType.Press -> {
               panned = false
               scrolling = false
+              // As in an Android list, a touch on what still rolls stops it (`FlingManager` does on
+              // the begin) and scrolls on from there; it chooses nothing (issue 894).
+              val stopsRoll =
+                touch &&
+                  change.uptimeMillis < rollsUntil &&
+                  dialog.isPainting &&
+                  Offset(downX.toFloat(), downY.toFloat()) !in dialog.handles
+              rollsUntil = 0
+              if (stopsRoll) {
+                if (!inside) mouse(LxMouseEventType.Entered, 0, 0)
+                inside = true
+                beginScroll()
+                event.changes.forEach { it.consume() }
+                continue
+              }
               // A finger has no hover: enter the window and move to the point first, as a mouse
               // would. Swing ignores a press in a window the pointer never entered, and
               // IntelliJ's
@@ -1362,6 +1384,9 @@ private const val TOUCH_END = 4
 
 /** `idea.inertial.touch.fling.pixelThreshold` */
 private const val FLING_FROM = 3
+
+/** `idea.inertial.smooth.scrolling.touch.duration` */
+private const val ROLL_MILLIS = 1500
 
 /** The platform's shortcut modifier, as for ⌘V / Ctrl+V and ⌘A / Ctrl+A. */
 private val PASTE_MODIFIER = if (io.github.safeuq.ideate.client.ui.IS_MAC) META else CTRL

@@ -49,10 +49,18 @@ import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** `Cursor.TEXT_CURSOR`. */
 private const val TEXT_CURSOR = 2
+
+// shortcut: a panel that paints on its own, e.g. a spinner, counts as rolling until the throw's
+// time
+// is up; have the backend tell when a roll ends if that is noticed.
+private val PAINT_GAP = 200.milliseconds
 
 /** `Cursor.SW_RESIZE_CURSOR` to `Cursor.E_RESIZE_CURSOR`. */
 private val RESIZE_CURSORS = 4..11
@@ -152,6 +160,19 @@ class LuxDialog(
   /** Bumped when [batches] gets more; the UI drains the queue then. */
   var version by mutableIntStateOf(0)
   internal val batches = ConcurrentLinkedQueue<List<LxDrawOperation>>()
+  @Volatile private var paintedAt: TimeMark? = null
+  /**
+   * The backend painted it a moment ago, as it does all along while a list in it rolls: every 50 to
+   * 170 ms on a tablet.
+   */
+  internal val isPainting: Boolean
+    get() = paintedAt?.let { it.elapsedNow() < PAINT_GAP } == true
+
+  internal fun paint(operations: List<LxDrawOperation>) {
+    batches += operations
+    paintedAt = TimeSource.Monotonic.markNow()
+    version++
+  }
 
   /**
    * Outlives the painter, as [diffBase] does: a Settings page that comes back or a turned phone
@@ -337,8 +358,7 @@ internal class LuxDialogs(
       dialog.room.advise(componentLifetime) { fit() }
       dialog.widths.advise(componentLifetime) { fit() }
       component.graphics.drawOperations.advise(componentLifetime) { operations ->
-        dialog.batches += operations
-        dialog.version++
+        dialog.paint(operations)
       }
       component.visible.advise(componentLifetime) { visible ->
         if (visible && dialogs.put(id, dialog) == null) {

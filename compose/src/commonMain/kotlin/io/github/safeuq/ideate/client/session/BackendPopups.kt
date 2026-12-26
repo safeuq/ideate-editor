@@ -679,8 +679,7 @@ internal class BackendPopups(
             surface.height = size.height
           }
           panel.graphics.drawOperations.advise(popupLifetime) { operations ->
-            surface.batches += operations
-            surface.version++
+            surface.paint(operations)
           }
           // Like a Lux window (LuxDialogs): drawn only once it has a screen and a place on it.
           if (panel.graphicsConfiguration.valueOrNull == null)

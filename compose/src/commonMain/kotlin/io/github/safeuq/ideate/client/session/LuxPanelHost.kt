@@ -110,8 +110,7 @@ internal class LuxPanelHost(
     panel.cursor.advise(lifetime) { surface.cursor = it }
     panel.unprocessedKeyEvents.advise(lifetime) { surface.unusedKeys.tryEmit(it) }
     panel.graphics.drawOperations.advise(lifetime) { operations ->
-      surface.batches += operations
-      surface.version++
+      surface.paint(operations)
     }
     panel.localComponents.view(lifetime) { entryLifetime, id, local ->
       if (local !is LxLocalBeControl) return@view
