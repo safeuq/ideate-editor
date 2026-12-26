@@ -49,10 +49,14 @@ class MovedBackendTest {
    *
    * The same for a project opened from This device, where this computer is asked and there is no
    * tunnel.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/907
+   *
+   * Both links have this computer's origin.
    */
   @Test
   fun aBackendOfThisDeviceIsFollowed() =
-    followsTheBackend(origin = null) { host ->
+    followsTheBackend("this-computer") { host ->
       localEntry to
         SshSetup(
           hosts = MemoryText(),
@@ -62,7 +66,11 @@ class MovedBackendTest {
           openSsh = { null },
           remoteHostFor = { error("No SSH in this test") },
           deviceName = "desktop",
-          localHost = { host },
+          localHost = {
+            object : RemoteHost by host {
+              override val origin = "this-computer"
+            }
+          },
         )
     }
 

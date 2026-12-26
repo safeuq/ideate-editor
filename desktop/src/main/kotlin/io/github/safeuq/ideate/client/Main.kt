@@ -251,10 +251,7 @@ fun main(arguments: Array<String>) {
             runCatching { java.net.InetAddress.getLocalHost().hostName.substringBefore('.') }
               .getOrDefault("desktop"),
           // This device page: the same scripts, run by this computer's /bin/sh (none on Windows).
-          localHost =
-            if (File("/bin/sh").canExecute())
-              ({ RemoteHosts.forCommands(LocalShell::run, leavesOutGoneFolders = false) })
-            else null,
+          localHost = if (File("/bin/sh").canExecute()) ({ LocalShell.host() }) else null,
         ),
     )
   arguments.firstOrNull()?.let { link -> controller.connectLink(link, arguments.getOrNull(1)) }

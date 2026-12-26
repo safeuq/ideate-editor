@@ -83,15 +83,16 @@ address or the address has one.
    | The backend was opened from | Origin | After a restart of the backend |
    |---|---|---|
    | an SSH host | `ssh:` + SHA-256 of the host key accepted for this connection + the name used for the login | not asked |
-   | This device | none yet | asked once more |
+   | This device (desktop) | `this-computer`: Ideate ran the status command itself, as its own user | not asked |
    | a pasted link, also one with `127.0.0.1` or through a forwarded port; Termux on Android | none | asked once more |
 
    Another host key (also one the user accepted), another account of the same host and a pasted link
    with the same id are asked. The text of a link can't hold an origin. An "always" without an origin
    gets one only by a yes on a connection that has one.
 
-   What this doesn't stop: a program that runs on the host as the same user, or as root, can read the
-   id and answer Ideate's status command, so it can stand for the backend.
+   What this doesn't stop: a program that runs on the host, or for This device on this computer, as the
+   same user or as root, can read the id and answer Ideate's status command, so it can stand for the
+   backend. The user accepted this for This device on 2026-12-26.
    `password-access.json` isn't signed either: on the desktop only its owner can write it, so a program
    running as the same user can put its own id and certificate there, and Ideate takes them at its
    next start.

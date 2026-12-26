@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.desktop
 
 import io.github.safeuq.ideate.client.ssh.ExecResult
+import io.github.safeuq.ideate.client.ssh.RemoteHost
+import io.github.safeuq.ideate.client.ssh.RemoteHosts
 import kotlin.concurrent.thread
 
 /**
@@ -8,6 +10,13 @@ import kotlin.concurrent.thread
  * This device page (docs/local-backends.md, "Build plan" item 1).
  */
 object LocalShell {
+  /**
+   * This computer as a host. Its answers come from commands Ideate ran itself as its own user, so
+   * they all have one [RemoteHost.origin] (Deviation D106, docs/deviations.md).
+   */
+  fun host(run: (String) -> ExecResult = ::run): RemoteHost =
+    RemoteHosts.forCommands(run, leavesOutGoneFolders = false, origin = "this-computer")
+
   fun run(commandLine: String): ExecResult {
     val process = ProcessBuilder("/bin/sh", "-c", commandLine).start()
     process.outputStream.close()
