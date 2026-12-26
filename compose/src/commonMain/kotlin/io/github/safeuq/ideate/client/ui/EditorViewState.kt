@@ -277,6 +277,15 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
 
   /** The lines a docked popup is about, highlighted because its place no longer shows them. */
   var dockedPopupLines by mutableStateOf<IntRange?>(null)
+
+  /**
+   * The soft keyboard is open, or was until a menu or dialog took the window's focus: it comes back
+   * with the focus.
+   */
+  var isKeyboardOpen by mutableStateOf(false)
+
+  /** A caret popup is open that left the editor the focus: Escape and Back come here. */
+  var hasUnfocusedPopup by mutableStateOf(false)
 }
 
 /** The editor's focus, and what takes it or waits for it; kept when another file shows. */

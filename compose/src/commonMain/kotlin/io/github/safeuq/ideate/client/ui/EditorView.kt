@@ -201,8 +201,10 @@ import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.htmlText
+import io.github.safeuq.ideate.client.ui.component.isDockingWindow
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import io.github.safeuq.ideate.client.ui.component.keep
+import io.github.safeuq.ideate.client.ui.component.softKeyboardHeight
 import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.MessageDialog
@@ -1241,6 +1243,7 @@ fun EditorView(
   }
   // Each file keeps its own scroll position, as each of IntelliJ's tabs does.
   val listState = sharedListState ?: place.listState
+  KeyboardWatch(memory)
   // HintManagerImpl.showInformationHint: it goes with any key (onKey), a change of the text or
   // caret, and scrolling.
   if (closeReadOnlyHint != null)
@@ -2694,6 +2697,7 @@ fun EditorView(
         { actions.lookupKey(LookupKey.CANCEL) }
       }
       parameterInfo != null -> actions.closeParameterInfo
+      memory.hasUnfocusedPopup -> onCaretPopupDismiss
       else -> null
     }
   LocalBackHandler.current(closeHint != null) { closeHint?.invoke() }
@@ -4872,12 +4876,14 @@ fun EditorView(
             (metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x)
               .roundToInt()
               .coerceAtLeast(0)
-          AppPopup(
+          CaretPopup(
+            memory,
             if (caretItem == null)
               PopupPlacement(IntOffset(viewport.width / 3, viewport.height / 2), 0)
             else PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
-            onDismissRequest = onCaretPopupDismiss,
-            docks = isCaretPopupText,
+            close = onCaretPopupDismiss,
+            isText = isCaretPopupText,
+            shownFor = file.text to caret,
           ) {
             CaretPopupContent(
               memory,
@@ -4975,6 +4981,45 @@ fun EditorView(
   }
 }
 
+/** Keeps [EditorCaretMemory.isKeyboardOpen]. */
+@Composable
+private fun KeyboardWatch(memory: EditorCaretMemory) {
+  val isShown = softKeyboardHeight() > 0
+  val isFocused = LocalWindowInfo.current.isWindowFocused
+  var wasShown by remember { mutableStateOf(false) }
+  LaunchedEffect(memory, isShown, isFocused) {
+    // Only a keyboard that goes while the window has the focus was closed by the user.
+    if (isFocused && (isShown || wasShown)) memory.isKeyboardOpen = isShown
+    wasShown = isFocused && isShown
+  }
+}
+
+/**
+ * The popup at the caret. One that [isText], Quick Documentation, docks. Opened with the soft
+ * keyboard open it leaves the editor the focus, or Android would close the keyboard, and closes
+ * when [shownFor] changes (deviation D100).
+ */
+@Composable
+private fun CaretPopup(
+  memory: EditorCaretMemory,
+  position: PopupPlacement,
+  close: () -> Unit,
+  isText: Boolean,
+  shownFor: Any,
+  content: @Composable () -> Unit,
+) {
+  val docks = isText && isDockingWindow()
+  val leavesFocus = remember(isText) { docks && memory.isKeyboardOpen }
+  if (leavesFocus) {
+    DisposableEffect(memory) {
+      memory.hasUnfocusedPopup = true
+      onDispose { memory.hasUnfocusedPopup = false }
+    }
+    ChangeCloser(shownFor, close)
+  }
+  AppPopup(position, close, focusable = !leavesFocus, docks = isText, content = content)
+}
+
 /**
  * The [content] of a popup that belongs to the caret. Docked, it tells the editor through [memory]
  * where it starts, so that the caret's line is scrolled above it, and it ends below [highest] px of
@@ -5067,8 +5112,14 @@ internal fun HintCloser(
       .drop(1)
       .collect { closeNow() }
   }
+  ChangeCloser(shownFor, close)
+}
+
+/** Calls [close] when [shownFor] changes. */
+@Composable
+private fun ChangeCloser(shownFor: Any, close: () -> Unit) {
   val first = remember { shownFor }
-  LaunchedEffect(shownFor) { if (shownFor != first) closeNow() }
+  LaunchedEffect(shownFor) { if (shownFor != first) close() }
 }
 
 /** `EditorLastActionTracker`: the action before, null after typing or a mouse press. */

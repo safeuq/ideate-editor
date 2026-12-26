@@ -313,3 +313,23 @@ Quick Documentation stay where they were before.
 - 656: dark strips beside a note over the text when the backend has a dark editor scheme.
 
 **Not seen**: a documentation text longer than the popup.
+
+## Addendum (2026-12-26, 21:42 IST): Quick Documentation keeps the keyboard open
+
+The user asked for it on 2026-12-26. It replaces "The popup takes the focus, which closes the keyboard"
+above for Quick Documentation. The values while debugging are not decided.
+
+- The popup is not focusable when the soft keyboard is open as it opens (`CaretPopup` in
+  `EditorView.kt`), because Android closes the keyboard when a window without a text field takes the
+  focus. With the keyboard closed it takes the focus as before.
+- It closes with Escape, Back, typing or a moved caret. The typed letter goes into the code.
+- A menu takes the focus too, so View > Quick Documentation starts with the keyboard closed. It comes
+  back with the focus. `EditorCaretMemory.isKeyboardOpen` therefore stays true when the keyboard goes
+  while the window has no focus, and turns false only when the user closes it.
+- Tests: `EditorDockedLookupTest.theDocumentationLeavesTheKeyboardOpen`,
+  `aMenuThatClosedTheKeyboardMakesNoDifference`, `withoutAKeyboardTheDocumentationTakesTheFocus`.
+- Seen on the same phone, dark and light, from the shortcut and from the View menu. Back first closes
+  the keyboard, the second Back closes the documentation. The popup's own menu closes the keyboard
+  while it is open; both are there again afterwards.
+
+**Not seen**: a documentation text longer than the popup.

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.session.DocumentationOptions
 import io.github.safeuq.ideate.client.session.DocumentationPage
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -59,6 +60,10 @@ import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.PopupFrame
+import io.github.safeuq.ideate.client.ui.component.PopupHost
+import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,10 +76,29 @@ import kotlin.test.assertTrue
 class EditorDockedLookupTest {
   private var size by mutableStateOf(DpSize(412.dp, 915.dp))
   private var keyboard by mutableStateOf(0)
+  private var isWindowFocused by mutableStateOf(true)
   private var caretRow by mutableStateOf(LAST_ROW)
   private var lookup by mutableStateOf<Lookup?>(null)
   private var hasDocumentation by mutableStateOf(false)
   private val outside = FocusRequester()
+  private var back: (() -> Unit)? = null
+  private var takesFocus: Boolean? = null
+  /** The app's own host, which also tells whether the last popup took the focus. */
+  private val host =
+    object : PopupHost {
+      @Composable
+      override fun Show(
+        position: PopupPositionProvider,
+        onDismissRequest: (() -> Unit)?,
+        focusable: Boolean,
+        frame: PopupFrame?,
+        docks: Boolean,
+        content: @Composable () -> Unit,
+      ) {
+        takesFocus = focusable
+        WindowLayerPopupHost.Show(position, onDismissRequest, focusable, frame, docks, content)
+      }
+    }
   private var isText by mutableStateOf(true)
   private val keys = mutableListOf<String>()
   private val rows = LazyListState(LAST_ROW)
@@ -99,7 +123,7 @@ class EditorDockedLookupTest {
       redo = {},
       lookupKey = { keys += "$it" },
     )
-  private val text = (0..LAST_ROW).joinToString("\n") { "line$it" }
+  private var text by mutableStateOf((0..LAST_ROW).joinToString("\n") { "line$it" })
 
   private fun items(count: Int, group: String? = null) =
     List(count) {
@@ -136,8 +160,10 @@ class EditorDockedLookupTest {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
           LocalPlatformWindowInsets provides insets,
+          LocalPopupHost provides host,
+          LocalBackHandler provides { enabled, onBack -> back = onBack.takeIf { enabled } },
         ) {
-          ResizableWindow(size) {
+          ResizableWindow(size, isWindowFocused) {
             val focus = remember { FocusRequester() }
             Column(Modifier.fillMaxSize().padding(bottom = keyboard.dp)) {
               Spacer(Modifier.height(EDITOR_TOP).focusRequester(outside).focusTarget())
@@ -157,6 +183,7 @@ class EditorDockedLookupTest {
                 lookup = lookup,
                 caretPopup = documentation.takeIf { hasDocumentation },
                 isCaretPopupText = isText,
+                onCaretPopupDismiss = { hasDocumentation = false },
                 sharedListState = rows,
               )
             }
@@ -343,8 +370,8 @@ class EditorDockedLookupTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
-   * Quick Documentation takes the focus, which closes the keyboard: its line is above it before and
-   * after that, highlighted until it closes.
+   * The line of Quick Documentation is above it with the keyboard open and after that closes,
+   * highlighted until the documentation closes.
    */
   @Test
   fun theDocumentationsLineIsHighlightedAboveIt() = editor {
@@ -389,10 +416,94 @@ class EditorDockedLookupTest {
       }
       hasDocumentation = true
       assertCaretIsAbove("about it")
-      // The popup's focus closes the keyboard.
       keyboard = 0
       assertCaretIsAbove("about it")
       assertEquals(listOf(50), highlighted())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Over an open keyboard the documentation leaves the editor the focus, or Android would close the
+   * keyboard. Escape, Back, typing and a moved caret close it.
+   */
+  @Test
+  fun theDocumentationLeavesTheKeyboardOpen() = editor {
+    val closing =
+      mapOf<String, () -> Unit>(
+        "Escape" to { press(Key.Escape) },
+        "Back" to { runOnIdle { back!!() } },
+        "a moved caret" to { caretRow-- },
+        "typing" to { text += "x" },
+      )
+    for ((name, close) in closing) {
+      keyboard = 336
+      waitForIdle()
+      hasDocumentation = true
+      assertCaretIsAbove("about it")
+      assertEquals(false, takesFocus, name)
+      // Closed by hand meanwhile: the documentation stays as it is.
+      keyboard = 0
+      assertCaretIsAbove("about it")
+      assertEquals(false, takesFocus, name)
+      close()
+      waitForIdle()
+      assertEquals(false, hasDocumentation, name)
+      assertEquals(null, back, name)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Quick Documentation chosen in a menu: the menu took the focus, so the keyboard closed, and it
+   * comes back when the menu gives the focus back. The documentation opens before that.
+   */
+  @Test
+  fun aMenuThatClosedTheKeyboardMakesNoDifference() = editor {
+    fun openFromMenu(): Boolean? {
+      isWindowFocused = false
+      waitForIdle()
+      keyboard = 0
+      waitForIdle()
+      isWindowFocused = true
+      waitForIdle()
+      hasDocumentation = true
+      waitForIdle()
+      return takesFocus.also {
+        hasDocumentation = false
+        waitForIdle()
+      }
+    }
+    keyboard = 336
+    waitForIdle()
+    assertEquals(false, openFromMenu())
+    keyboard = 336
+    waitForIdle()
+    // The user closes the keyboard.
+    keyboard = 0
+    waitForIdle()
+    assertEquals(true, openFromMenu())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Without the keyboard, and in a wide window with it, the documentation takes the focus and its
+   * keys, as in IntelliJ.
+   */
+  @Test
+  fun withoutAKeyboardTheDocumentationTakesTheFocus() = editor {
+    for ((window, height) in listOf(DpSize(412.dp, 915.dp) to 0, DpSize(700.dp, 915.dp) to 336)) {
+      hasDocumentation = false
+      size = window
+      keyboard = height
+      waitForIdle()
+      hasDocumentation = true
+      waitForIdle()
+      assertEquals(true, takesFocus, "$window")
+      assertEquals(null, back)
     }
   }
 

@@ -293,8 +293,7 @@ private fun dockPlace(): DockPlace? {
     with(density) { window.width.toDp() } < PHONE_SMALLEST_SIDE && window.height > window.width
   if (!isSmall) return null
   val navigationBar = WindowInsets.navigationBars.getBottom(density)
-  // A floating keyboard's inset is the navigation bar's, or a strip a little higher.
-  val keyboard = WindowInsets.ime.getBottom(density).takeIf { it > navigationBar } ?: 0
+  val keyboard = softKeyboardHeight()
   val bottom = window.height - keyboard
   // The main toolbar's lower edge; it draws into the title bar's area where there is one.
   val titleBar = LocalTitleBarArea.current
@@ -308,6 +307,21 @@ private fun dockPlace(): DockPlace? {
     (bottom - toolbarBottom).coerceAtLeast(0),
     Dock(if (keyboard > 0) 0 else navigationBar, bottom),
   )
+}
+
+/** Whether a popup that docks does so in this window; as [dockPlace], to be called in it. */
+@Composable internal fun isDockingWindow(): Boolean = dockPlace() != null
+
+/**
+ * The height of the soft keyboard at the window's lower edge in px, or 0. A floating keyboard's
+ * inset is the navigation bar's, or a strip a little higher.
+ */
+@Composable
+internal fun softKeyboardHeight(): Int {
+  val density = LocalDensity.current
+  return WindowInsets.ime.getBottom(density).takeIf {
+    it > WindowInsets.navigationBars.getBottom(density)
+  } ?: 0
 }
 
 val LocalPopupHost = staticCompositionLocalOf<PopupHost> { WindowLayerPopupHost }

@@ -65,13 +65,17 @@ fun showUi(
 
 /** [content] in a window of [size], which the user can resize by giving another one. */
 @Composable
-fun ResizableWindow(size: DpSize, content: @Composable () -> Unit) {
+fun ResizableWindow(
+  size: DpSize,
+  isFocused: Boolean = true,
+  content: @Composable () -> Unit,
+) {
   val pixels =
     with(LocalDensity.current) { IntSize(size.width.roundToPx(), size.height.roundToPx()) }
   val windowInfo =
-    remember(pixels) {
+    remember(pixels, isFocused) {
       object : WindowInfo {
-        override val isWindowFocused = true
+        override val isWindowFocused = isFocused
         override val containerSize = pixels
       }
     }
