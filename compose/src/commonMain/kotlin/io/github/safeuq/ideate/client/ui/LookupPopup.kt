@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -219,6 +220,8 @@ private fun LookupRow(
         .height(Lookups.rowHeight)
         .padding(horizontal = Lookups.selectionInset)
         .background(selection, RoundedCornerShape(Lookups.selectionRadius))
+        // The keys stay in the editor.
+        .focusProperties { canFocus = false }
         .clickable { onChoose(item.id) }
         .padding(
           start = Lookups.iconLeft - Lookups.selectionInset,

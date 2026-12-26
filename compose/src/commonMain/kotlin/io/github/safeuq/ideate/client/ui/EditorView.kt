@@ -1543,7 +1543,7 @@ fun EditorView(
     if (place.caretFollowed == null) place.caretFollowed = caretNow
     // A docked popup may have taken the focus.
     if (((readOnly || !focus.focused) && covered == 0) || viewportHeight == 0) return@LaunchedEffect
-    if (caret == memory.caretLeftOutOfView) return@LaunchedEffect
+    if (caret == memory.caretLeftOutOfView && covered == 0) return@LaunchedEffect
     memory.caretLeftOutOfView = -1
     // The rows of a new width are laid out first, and the view is put back to its place first: this
     // effect can start before the SideEffect above. The list also can't scroll into the room for a
@@ -1557,12 +1557,13 @@ fun EditorView(
     val isScrolledTo = place.caretScrolledTo == caret
     place.caretScrolledTo = -1
     if (isScrolledTo) return@LaunchedEffect
-    // Only the height or the focus changed: a caret that was out of view stays there.
+    // Only the height or the focus changed: a caret that was out of view stays there, unless a
+    // docked popup belongs to its line.
     val caretTop =
       mapper.visualLineToY(caretRow) -
         mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
     val wasInView = caretTop >= 0 && caretTop + mapper.lineHeight <= heightBefore
-    if (!isMoved && !wasInView) return@LaunchedEffect
+    if (!isMoved && !wasInView && covered == 0) return@LaunchedEffect
     // Rows that changed may still be to be laid out, so the layout can't tell this.
     if (caretTop >= 0 && caretTop + mapper.lineHeight <= viewportHeight) return@LaunchedEffect
     val layout = listState.layoutInfo

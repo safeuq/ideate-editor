@@ -27,8 +27,10 @@ import androidx.compose.ui.platform.LocalPlatformWindowInsets
 import androidx.compose.ui.platform.PlatformInsets
 import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isPopup
@@ -38,6 +40,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -309,6 +312,22 @@ class EditorDockedLookupTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * With a hardware keyboard a row took the focus and was drawn darker, as a second selected row.
+   */
+  @Test
+  fun theRowsTakeNoFocus() = editor {
+    lookup = lookup(items(3))
+    waitForIdle()
+    for (item in 0..2) {
+      val row = onNodeWithText("item$item")
+      row.performSemanticsAction(SemanticsActions.RequestFocus)
+      row.assertIsNotFocused()
+    }
+  }
+
   /** The lines with the highlighted background, seen at the right, where there is no text. */
   private fun ComposeUiTest.highlighted(): List<Int> {
     waitForIdle()
@@ -344,6 +363,37 @@ class EditorDockedLookupTest {
     assertEquals(listOf(1f, 1f), listOf(popup[0, left].alpha, popup[411, left].alpha))
     hasDocumentation = false
     assertEquals(emptyList(), highlighted())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Scrolled so that the caret's line is cut by the editor's lower edge, or is out of view: the
+   * documentation brings it into view, or its line would be highlighted where nobody sees it.
+   */
+  @Test
+  fun aLineThatWasCutOrOutOfViewIsAboveTheDocumentation() = editor {
+    caretRow = 50
+    for (before in listOf(0, 336)) for (scrolledTo in listOf(null, 5, 70)) {
+      hasDocumentation = false
+      keyboard = before
+      waitForIdle()
+      runOnIdle { rows.requestScrollToItem(scrolledTo ?: 40) }
+      waitForIdle()
+      // The caret's line half over the lower edge.
+      if (scrolledTo == null) {
+        val row = rows.layoutInfo.visibleItemsInfo.single { it.index == 50 }
+        val cut = rows.layoutInfo.viewportEndOffset - row.size / 2
+        runOnIdle { rows.dispatchRawDelta((row.offset - cut).toFloat()) }
+        waitForIdle()
+      }
+      hasDocumentation = true
+      assertCaretIsAbove("about it")
+      // The popup's focus closes the keyboard.
+      keyboard = 0
+      assertCaretIsAbove("about it")
+      assertEquals(listOf(50), highlighted())
+    }
   }
 
   /**
