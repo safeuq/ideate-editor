@@ -440,7 +440,8 @@ class EditSession(
     change =
       if (text === reportedText) TextChange(text, offset, end - offset, inserted.length)
       else change?.then(offset, end - offset, inserted.length)
-    text = text.replaceRange(offset, end, inserted)
+    // Not replaceRange: on Android it copies the text character by character.
+    text = text.substring(0, offset) + inserted + text.substring(end)
   }
 
   /** The edits [rollBackPending] made, not reported yet. */

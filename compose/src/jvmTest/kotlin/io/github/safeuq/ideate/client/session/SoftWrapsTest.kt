@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import java.lang.management.ManagementFactory
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -135,6 +136,30 @@ class SoftWrapsTest {
         }
       }
     }
+  }
+
+  /**
+   * A letter typed into a large file makes the rows of its line, not those of all 30,000. Rows made
+   * anew took several MB for each letter, and collecting them took most of a tablet's time.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/911
+   */
+  @Test
+  fun aLetterInALargeFileTakesLittleMemory() {
+    val lines = 30_000
+    val line = "amber river stone cloud forest window\n"
+    val before = line.repeat(lines - 1) + "end"
+    val after = before + "x"
+    val starts = IntArray(lines) { it * line.length }
+    val previous = SoftWraps(before, 20f, 1f, 1f).also { it.rows(starts, emptyList()) }
+    val change = TextChange(before, before.length, 0, 1)
+    val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+    val allocatedBefore = threads.currentThreadAllocatedBytes
+    val visual =
+      SoftWraps(after, 20f, 1f, 1f, previous = previous, change = change).rows(starts, emptyList())
+    assertEquals("endx", visual.text(visual.rowCount - 1, after))
+    val allocated = threads.currentThreadAllocatedBytes - allocatedBefore
+    assertTrue(allocated < 1_500_000, "$allocated bytes for one letter")
   }
 
   /**

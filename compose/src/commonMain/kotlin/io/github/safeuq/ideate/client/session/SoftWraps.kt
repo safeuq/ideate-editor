@@ -105,13 +105,21 @@ class SoftWraps(
   // Sorted arrays: a lookup in a map for every character takes longer than the wrapping.
   private val hintOffsets = hintWidths.keys.toIntArray().also { it.sort() }
   private val hintSizes = FloatArray(hintOffsets.size) { hintWidths.getValue(hintOffsets[it]) }
-  /** By the start of the line. */
-  private val wrapped = HashMap<Int, WrappedLine>()
+  private var starts = IntArray(0)
 
-  private class WrappedLine(val row: VisualLines.Row, val wraps: List<SoftWrap>)
+  private fun lineEnd(line: Int) = if (line + 1 < starts.size) starts[line + 1] - 1 else text.length
+
+  /** By the first line of a row, its breaks from the row's start; null for a row that has room. */
+  private var wraps = arrayOfNulls<List<SoftWrap>>(0)
+
+  /** By their first line, the rows with folds. */
+  private val folded = HashMap<Int, VisualLines.Row>()
 
   /** The rows of the whole text. */
   fun rows(lineStarts: IntArray, regions: List<FoldRegion>): VisualLines {
+    starts = lineStarts
+    wraps = arrayOfNulls(lineStarts.size)
+    folded.clear()
     val visual = VisualLines(lineStarts, text.length, regions, ::of)
     // Not kept longer: each one would keep the one before it.
     unchanged = null
@@ -156,17 +164,26 @@ class SoftWraps(
     val changed
       get() = before until text.length - after
 
-    /** The wraps [row] had before the edit; null when it or its folds or hints changed. */
-    fun of(row: VisualLines.Row): List<SoftWrap>? {
+    /**
+     * The breaks the row of [line], the text [start, end), had before the edit; null when it or its
+     * folds or hints changed.
+     */
+    fun of(line: Int, start: Int, end: Int, row: VisualLines.Row?): List<SoftWrap>? {
       val shift =
         when {
-          row.end <= before -> 0
-          row.start >= text.length - after -> moved
+          end <= before -> 0
+          start >= text.length - after -> moved
           else -> return null
         }
-      val line = old.wrapped[row.start - shift] ?: return null
-      if (!samePieces(row, line.row, shift) || !sameHints(row, line.row, shift)) return null
-      return if (shift == 0) line.wraps else line.wraps.map { it.copy(offset = it.offset + shift) }
+      val oldLine = if (end <= before) line else line - starts.size + old.starts.size
+      if (oldLine !in old.starts.indices || old.starts[oldLine] != start - shift) return null
+      // Asked only when there is one: each lookup makes an object of the number.
+      val oldRow = if (old.folded.isEmpty()) null else old.folded[oldLine]
+      val sameText =
+        if (row == null || oldRow == null)
+          row == null && oldRow == null && old.lineEnd(oldLine) == end - shift
+        else samePieces(row, oldRow, shift)
+      return old.wraps[oldLine]?.takeIf { sameText && sameHints(start, end, shift) }
     }
 
     private fun samePieces(row: VisualLines.Row, oldRow: VisualLines.Row, shift: Int) =
@@ -179,10 +196,10 @@ class SoftWraps(
             piece.region?.placeholder == oldPiece.region?.placeholder
         }
 
-    private fun sameHints(row: VisualLines.Row, oldRow: VisualLines.Row, shift: Int): Boolean {
-      var index = firstHint(row.start)
-      var oldIndex = old.firstHint(oldRow.start)
-      while (index < hintOffsets.size && hintOffsets[index] <= row.end) {
+    private fun sameHints(start: Int, end: Int, shift: Int): Boolean {
+      var index = firstHint(start)
+      var oldIndex = old.firstHint(start - shift)
+      while (index < hintOffsets.size && hintOffsets[index] <= end) {
         if (
           oldIndex == old.hintOffsets.size ||
             hintOffsets[index] - shift != old.hintOffsets[oldIndex] ||
@@ -192,18 +209,26 @@ class SoftWraps(
         index++
         oldIndex++
       }
-      return oldIndex == old.hintOffsets.size || old.hintOffsets[oldIndex] > oldRow.end
+      return oldIndex == old.hintOffsets.size || old.hintOffsets[oldIndex] > end - shift
     }
   }
 
-  /** The breaks in [row], a whole document line (or the lines a fold joins). */
-  private fun of(row: VisualLines.Row): List<SoftWrap> {
-    val firstHint = firstHint(row.start)
-    val hasHints = firstHint < hintOffsets.size && hintOffsets[firstHint] <= row.end
-    if (!hasHints && !hasWide && row.length * widestPlain <= visibleWidth) return emptyList()
-    val wraps = unchanged?.of(row) ?: wrap(row, firstHint)
-    wrapped[row.start] = WrappedLine(row, wraps)
-    return wraps
+  /** The breaks of a whole document line, or of the lines a fold joins ([LineWraps]). */
+  private fun of(line: Int, start: Int, end: Int, foldedRow: VisualLines.Row?): List<SoftWrap> {
+    if (foldedRow != null) folded[line] = foldedRow
+    val firstHint = firstHint(start)
+    val hasHints = firstHint < hintOffsets.size && hintOffsets[firstHint] <= end
+    val length = foldedRow?.length ?: (end - start)
+    if (!hasHints && !hasWide && length * widestPlain <= visibleWidth) return emptyList()
+    val breaks =
+      unchanged?.of(line, start, end, foldedRow)
+        ?: wrap(
+            foldedRow ?: VisualLines.Row(line, line, listOf(VisualLines.Piece(start, end))),
+            firstHint,
+          )
+          .map { it.copy(offset = it.offset - start) }
+    wraps[line] = breaks
+    return breaks
   }
 
   /** The index of the first hint at or after [offset]. */
