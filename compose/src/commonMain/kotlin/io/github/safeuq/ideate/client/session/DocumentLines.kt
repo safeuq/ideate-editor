@@ -57,6 +57,17 @@ class TextChange(
 }
 
 /**
+ * This text with [inserted] in place of [start, end). `replaceRange` and `+` go through a builder:
+ * on Android the first copies character by character, the second grows to twice the text; `concat`
+ * makes the new text at once.
+ */
+@Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+internal fun String.replaced(start: Int, end: Int, inserted: String): String {
+  val upToChange = (substring(0, start) as java.lang.String).concat(inserted)
+  return if (end == length) upToChange else (upToChange as java.lang.String).concat(substring(end))
+}
+
+/**
  * Where each line of [text] starts, and how wide it is; line i is `text[starts[i] until end(i)]`,
  * without its line break.
  *
