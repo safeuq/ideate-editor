@@ -123,6 +123,7 @@ fun main(arguments: Array<String>) {
         "System property jetbrains.client.lib is not set (the Gradle run task sets it)"
       },
     )
+  nameApplication()
   useSystemAppearance()
   MacFullScreenControlsManager.configureEnable()
   val fonts = DesktopResources.fonts(clientLib)
@@ -465,6 +466,14 @@ internal fun dataFolder(
   override: String? = System.getProperty("ideate.data"),
   home: String = System.getProperty("user.home"),
 ): File = override?.let(::File) ?: File(home, ".ideate")
+
+/**
+ * The name macOS shows for the app, e.g. in the Keychain's question; without it that is the main
+ * class, "MainKt". Call before AWT starts.
+ */
+internal fun nameApplication() {
+  System.setProperty("apple.awt.application.name", "Ideate")
+}
 
 /**
  * As JetBrains Client's jetbrains_client.vmoptions: AWT's own parts (menus, file choosers) follow

@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.desktop
 
 import androidx.compose.ui.graphics.Color
+import io.github.safeuq.ideate.client.nameApplication
 import io.github.safeuq.ideate.client.paintWindowBackground
 import io.github.safeuq.ideate.client.useSystemAppearance
 import java.awt.GraphicsEnvironment
@@ -10,6 +11,17 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class WindowAppearanceTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/909
+   *
+   * macOS shows the app as "Ideate", not by its main class.
+   */
+  @Test
+  fun macOsShowsTheAppAsIdeate() {
+    nameApplication()
+    assertEquals("Ideate", System.getProperty("apple.awt.application.name"))
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/120
    *
