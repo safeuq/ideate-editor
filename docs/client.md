@@ -61,7 +61,7 @@ Without arguments the window opens on the same connect screen as the Android app
 
 | Page | Desktop | Android |
 |---|---|---|
-| This computer / This phone | open ports 5990 to 5999 on 127.0.0.1; a tap on one asks for its join link | the same, plus Termux: running and recent projects, New Project, stop |
+| This computer / This phone | open ports 5990 to 5999 on 127.0.0.1; a tap on one asks for its join link | the same, plus Termux: running and recent projects, Open, stop |
 | Link | join link and file fields, history grouped by address | the same |
 
 History (client identity per backend, so a used link works again after a restart) is in `~/.ideate/connection-history.json`, in a folder only the user can read; the last typed link and file are in `join-link.txt` and `open-file.txt` next to it. A link argument connects at once, as the app's `joinLink` extra does; the optional second argument opens that file at start, otherwise double-click a file in the tree. On a Mac with Gateway connected to the phone, port 5990 is Gateway's forward to the phone: connecting there takes the phone's backend over. Fonts (JetBrains Mono, Inter) and icons (`intellij.platform.icons.jar`) are read from the same JetBrains Client install. The UI density (compact or normal) follows IntelliJ IDEA's own setting on this computer, read from its `ui.lnf.xml`; `IDEATE_UI_DENSITY=normal` or `compact` overrides it ([`intellij-look.md`](intellij-look.md) section 11).
@@ -244,7 +244,7 @@ Update (same day): the title now uses the tool window header title's style (`Cli
 ## Addendum (2026-11-25): This device page on the desktop
 
 Connections: on the desktop (macOS and Linux) the **This device** page lists this computer's IDE projects, the same
-way the SSH page lists a host's: "Recent Projects" with New Project (Choose IDE and folder browser), search, then one
+way the SSH page lists a host's: "Recent Projects" with Open (the folder browser; with several IDEs, Choose IDE and Project first), search, then one
 **This device** group. Opening a project uses the backend's link without a port forward; **Running** rows have the
 stop square. Windows keeps the old page with "Use SSH or Link." ([`local-backends.md`](local-backends.md)).
 

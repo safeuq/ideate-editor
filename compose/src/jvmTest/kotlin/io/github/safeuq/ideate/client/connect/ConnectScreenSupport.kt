@@ -31,7 +31,7 @@ internal fun testConnectActions(
     openSaved = openSaved,
     removeSaved = {},
     allowTermux = {},
-    newProject = {},
+    openFolder = {},
     stopTermux = stopTermux,
     listFolders = { _, _ -> },
     refresh = refresh,
@@ -61,6 +61,7 @@ internal fun testConnectController(
   storedLostEdits: StoredText? = null,
   storedKeptEdits: KeptEdits? = null,
   ssh: SshSetup? = null,
+  termux: Termux? = null,
 ) =
   ConnectController(
     ConnectionHistory(MemoryText()),
@@ -70,7 +71,7 @@ internal fun testConnectController(
       MemoryText(),
       JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile()),
     ),
-    termux = null,
+    termux = termux,
     storedLostEdits = storedLostEdits,
     storedKeptEdits = storedKeptEdits,
     ssh = ssh,
@@ -79,17 +80,18 @@ internal fun testConnectController(
 /** SSH page actions that do nothing. */
 internal val testSshActions = sshActions()
 
-/** SSH page actions that do nothing but [answerQuestion] and [openProject]. */
+/** SSH page actions that do nothing but the ones a test passes. */
 internal fun sshActions(
   answerQuestion: () -> Unit = {},
   openProject: (SshHostEntry, RecentProject) -> Unit = { _, _ -> },
+  newProjectOn: (SshHostEntry) -> Unit = {},
 ) =
   SshActions(
     poll = {},
     authenticateHost = {},
     reconnect = {},
     newConnection = {},
-    newProjectOn = {},
+    newProjectOn = newProjectOn,
     formChanged = {},
     checkAndContinue = {},
     ideChosen = {},

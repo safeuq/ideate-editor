@@ -55,6 +55,9 @@ fun FolderChooser(
   root: String = TERMUX_ROOT,
   /** Where the Home button goes. */
   home: String = Termux.HOME,
+  /** Why [onChoose] refused the folder; shown like an error of the listing. */
+  refused: String? = null,
+  onRefusedClosed: () -> Unit = {},
 ) {
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
@@ -147,8 +150,8 @@ fun FolderChooser(
     contentPadding = PaddingValues(0.dp),
     scrollable = false,
     style = folderChooserStyle,
-    error = error,
-    onErrorClosed = { error = null },
+    error = error ?: refused,
+    onErrorClosed = { if (error != null) error = null else onRefusedClosed() },
   ) {
     Row(
       Modifier.fillMaxWidth()

@@ -172,3 +172,21 @@ all at the same time, and the command waits 2 s for the answers at most (`ShellH
 - The waiting process holds only a pipe inside the script. If it held the script's output, the SSH channel would stay open.
 - The script gave the same answers in dash, bash, zsh (sh mode) and ksh, with a folder check that hangs.
 - Not tried with a real dead drive or on a phone.
+
+## Addendum (2026-12-26, 11:42 IST): Open instead of New Project (issue 905, D105)
+
+The button opened an existing folder, but was called New Project. IntelliJ's welcome screen calls that **Open**.
+
+| IDEs found on this computer | Open shows |
+|---|---|
+| none | Choose IDE and Project with its error, as before |
+| one | the folder chooser at once |
+| several | Choose IDE and Project, as before |
+
+- On Android, Open shows the folder chooser, as New Project did.
+- A folder that is in the list already opens as a click on its row does. Example: `/Users/me/work/alpha/` typed, with
+  `/Users/me/work/alpha` in the list as a PyCharm project: PyCharm opens `/Users/me/work/alpha`. In Choose IDE and Project
+  the row's IDE gets chosen with the folder; another one can still be picked.
+- On Android the chosen folder goes the way of a tapped row now: the backend's status first, and `start` only when the project
+  isn't open yet. Before, `start` always ran. Cancel can therefore no longer stop a backend that already serves another project.
+- The page for SSH hosts keeps Gateway's New Project.

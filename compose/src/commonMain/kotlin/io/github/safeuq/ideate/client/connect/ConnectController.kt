@@ -372,7 +372,7 @@ class ConnectController(
         saved = history.entries()
       },
       allowTermux = { termux?.requestPermission() },
-      newProject = ::startInTermux,
+      openFolder = { folder -> if (busy == null) openTermux(folder) },
       stopTermux = ::stopTermux,
       listFolders = { path, onResult -> requireTermux().listFolders(path, onResult) },
       refresh = ::refresh,

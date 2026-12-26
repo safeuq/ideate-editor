@@ -152,6 +152,11 @@ sealed interface SshDialog {
     val home: String,
     val root: String,
     val error: String? = null,
+    /**
+     * This computer has one IDE: only the folder is asked for, as Open on IntelliJ's welcome screen
+     * does.
+     */
+    val folderOnly: Boolean = false,
   ) : SshDialog
 
   /** Gateway's "Authentication": [prompt] is `Password:` or `Key passphrase for the file:`. */
@@ -284,7 +289,12 @@ class SshController(
       checkAndContinue = ::checkAndContinue,
       ideChosen = { ide -> updateDialog<SshDialog.ChooseIde> { it.copy(ide = ide, error = null) } },
       projectPathChanged = { path ->
-        updateDialog<SshDialog.ChooseIde> { it.copy(projectPath = path, error = null) }
+        updateDialog<SshDialog.ChooseIde> { dialog ->
+          // A listed folder brings its row's IDE; another one can still be chosen.
+          val listed = listedOnThisDevice(dialog.host, path)
+          val ide = dialog.ides.firstOrNull { it.idePath == listed?.idePath } ?: dialog.ide
+          dialog.copy(projectPath = path, ide = ide, error = null)
+        }
       },
       startAndConnect = ::startAndConnect,
       authenticate = ::authenticate,
@@ -748,11 +758,19 @@ class SshController(
             home = home,
             root = root,
             error = if (ides.isEmpty()) IdeateBundle.message("ssh.no.ide") else null,
+            folderOnly = entry.id == LOCAL_HOST_ID && ides.size == 1,
           ),
       )
   }
 
-  /** "+" on a host: Choose IDE and Project for it. */
+  /** [path]'s row on the This device page, whether or not [path] ends with a slash. */
+  private fun listedOnThisDevice(entry: SshHostEntry, path: String) =
+    state.local
+      ?.takeIf { entry.id == LOCAL_HOST_ID }
+      ?.projects
+      ?.firstOrNull { it.projectPath.trimEnd('/') == path.trim().trimEnd('/') }
+
+  /** "+" on a host, Open on the This device page: Choose IDE and Project, or only the folder. */
   private fun chooseIde(entry: SshHostEntry) {
     work.execute {
       val result = runCatching {
@@ -785,7 +803,8 @@ class SshController(
         state = state.copy(dialog = dialog.copy(error = IdeateBundle.message("ssh.path.error")))
       }
     state = state.copy(dialog = null)
-    openProject(dialog.host, ide.idePath, path)
+    val listed = listedOnThisDevice(dialog.host, path)
+    openProject(dialog.host, ide.idePath, listed?.projectPath ?: path)
   }
 
   private fun listFolders(

@@ -175,8 +175,8 @@ class ConnectActions(
   val openSaved: (SavedConnection) -> Unit,
   val removeSaved: (SavedConnection) -> Unit,
   val allowTermux: () -> Unit,
-  /** Starts a backend in Termux for the chosen folder. */
-  val newProject: (String) -> Unit,
+  /** Opens the chosen folder in Termux's backend, as a click on its row would. */
+  val openFolder: (String) -> Unit,
   val stopTermux: () -> Unit,
   val listFolders: (path: String, onResult: (Result<List<Termux.Folder>>) -> Unit) -> Unit,
   val refresh: () -> Unit,
@@ -212,8 +212,7 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
     fun Page(modifier: Modifier) =
       Column(modifier) {
         when (state.page) {
-          ConnectPage.PHONE ->
-            PhonePage(state, actions, styles, onNewProject = { choosingFolder = true })
+          ConnectPage.PHONE -> PhonePage(state, actions, styles, onOpen = { choosingFolder = true })
           ConnectPage.SSH -> actions.ssh?.let { SshPage(state.ssh, it, styles) }
           ConnectPage.LINK -> LinkPage(state, actions, styles)
         }
@@ -255,12 +254,12 @@ fun ConnectScreen(state: ConnectScreenState, actions: ConnectActions, fonts: Cli
   }
   if (choosingFolder) {
     FolderChooser(
-      title = IdeateBundle.message("connect.termux.select.folder"),
+      title = IdeateBundle.message("connect.select.folder"),
       initialPath = "${Termux.HOME}/",
       listFolders = actions.listFolders,
       onChoose = { folder ->
         choosingFolder = false
-        actions.newProject(folder)
+        actions.openFolder(folder)
       },
       onCancel = { choosingFolder = false },
     )
@@ -457,7 +456,7 @@ internal fun PhonePage(
   state: ConnectScreenState,
   actions: ConnectActions,
   styles: ConnectStyles,
-  onNewProject: () -> Unit,
+  onOpen: () -> Unit,
 ) {
   val local = state.ssh.local
   val ssh = actions.ssh
@@ -477,8 +476,7 @@ internal fun PhonePage(
       IdeateBundle.message("connect.refresh"),
       actions.refresh,
     )
-    if (termuxReady)
-      OutlinedButton(IdeateBundle.message("connect.new.project"), onClick = onNewProject)
+    if (termuxReady) OutlinedButton(IdeateBundle.message("connect.open"), onClick = onOpen)
   }
   val projects = termuxProjectItems(state, search, actions)
   val selection = remember { RecentProjectSelection() }
@@ -556,7 +554,7 @@ internal fun LocalPage(
   }
   Header(IdeateBundle.message("connect.recent.projects"), styles) {
     OutlinedButton(
-      IdeateBundle.message("connect.new.project"),
+      IdeateBundle.message("connect.open"),
       onClick = { actions.newProjectOn(localEntry) },
     )
   }

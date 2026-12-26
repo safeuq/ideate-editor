@@ -67,7 +67,7 @@ class TermuxProjectsTest {
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
           androidx.compose.foundation.layout.Column {
-            PhonePage(state, actions, ConnectStyles(testFonts, true), onNewProject = {})
+            PhonePage(state, actions, ConnectStyles(testFonts, true), onOpen = {})
           }
         }
       },
@@ -90,6 +90,59 @@ class TermuxProjectsTest {
         done,
       )
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/905
+   *
+   * The button is called Open, and the chosen folder goes the way of a tapped row: the backend's
+   * status first, so one that runs already isn't started again.
+   */
+  @Test
+  fun openGoesTheWayOfARow() {
+    var choosing = false
+    showUi(
+      360,
+      600,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          androidx.compose.foundation.layout.Column {
+            PhonePage(state, actions, ConnectStyles(testFonts, true), onOpen = { choosing = true })
+          }
+        }
+      },
+    ) {
+      onAllNodesWithText("New Project").assertCountEquals(0)
+      onNodeWithText("Open").performClick()
+      assertEquals(true, choosing)
+    }
+    val asked = mutableListOf<List<String>>()
+    val termux =
+      object : Termux {
+        override val isInstalled = true
+        override val hasPermission = true
+
+        override fun requestPermission() = error("Not expected")
+
+        override fun run(arguments: List<String>, onResult: (Result<Termux.Result>) -> Unit) {
+          asked += arguments
+        }
+
+        override fun listFolders(
+          path: String,
+          onResult: (Result<List<Termux.Folder>>) -> Unit,
+        ) = error("Not expected")
+
+        override fun readDetails(
+          paths: List<String>,
+          onResult: (Result<Map<String, ProjectDetails>>) -> Unit,
+        ) = Unit
+      }
+    val controller = testConnectController(termux = termux)
+    asked.clear() // the page's own refresh
+    controller.actions.openFolder("${Termux.HOME}/work/ledger")
+    assertEquals(listOf(listOf("status", "--json")), asked)
+    controller.close()
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/633

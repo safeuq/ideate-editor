@@ -243,18 +243,23 @@ internal fun SshOverlays(state: SshPageState, actions: SshActions, fonts: Client
         fonts,
       )
     is SshDialog.ChooseIde ->
-      if (browsing) {
+      if (browsing || dialog.folderOnly) {
         FolderChooser(
-          title = IdeateBundle.message("ssh.choose.remote.project"),
+          title =
+            if (dialog.folderOnly) IdeateBundle.message("connect.select.folder")
+            else IdeateBundle.message("ssh.choose.remote.project"),
           initialPath = dialog.projectPath.ifBlank { dialog.home },
           listFolders = actions.listFolders(dialog.host),
           onChoose = { folder ->
             browsing = false
             actions.projectPathChanged(folder)
+            if (dialog.folderOnly) actions.startAndConnect()
           },
-          onCancel = { browsing = false },
+          onCancel = { if (dialog.folderOnly) actions.cancelDialog() else browsing = false },
           root = dialog.root,
           home = dialog.home,
+          refused = dialog.error.takeIf { dialog.folderOnly },
+          onRefusedClosed = actions.dialogErrorClosed,
         )
       } else ChooseIdeDialog(dialog, actions, fonts, onBrowse = { browsing = true })
     is SshDialog.Authenticate -> AuthenticateDialog(dialog, actions, fonts)
