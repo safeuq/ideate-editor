@@ -120,3 +120,28 @@ Two rules to try, after the way IntelliJ keeps edits and actions in order:
 - A letter belongs to the field it was typed in. One that arrives after a tap on another field never goes there (issue 918).
 - A range that the keyboard app names counts only while the text has the version it had at the last caret report, and any
   other edit, key, tap or tab change drops it (issue 912).
+
+## Addendum (2026-12-26, 23:11 IST): tapped suggestions (issue 912)
+
+A tapped suggestion replaces the word before the caret again. The rule and Gboard's calls are in `docs/edit-protocol.md`,
+section 13. Checked on the tablet:
+
+| Suggestion for `aekk` tapped | Result |
+|---|---|
+| at the end of the text | 10 of 10 right (`sell `), and one Undo brings `aekk` back |
+| inside a word, `aekk\|dow` | nothing replaced, 3 of 3, text unchanged |
+| directly before a space | nothing replaced, 3 of 3, text unchanged |
+
+Before a space Gboard names the word and the space after it: `setSelection(237, 242)` with the caret at 241, then `commitText` of 5
+letters. The range ends one place after the caret, so it is refused. Accepting it would be a wider rule: open, issue 912.
+
+Fast typing in the file of 30,000 lines, a sentence of 45 characters with 80 ms from key to key, 22 runs per build, first the
+new build, then main's:
+
+| | Main (c838109f) | With tapped suggestions |
+|---|---|---|
+| Text in the wrong place | 0 of 22 runs | 0 of 22 runs |
+| Letters lost | 284 of 990 | 227 of 990 |
+| Lost per run | 0 to 32, median 12 | 0 to 26, median 9 |
+
+The runs differ too much to call one build better. The lost letters are issue 911.

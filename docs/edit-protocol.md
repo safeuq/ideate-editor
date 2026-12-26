@@ -553,6 +553,33 @@ caret to the keyboard" no longer holds.
   Whether the keyboard app has heard of the newest caret by then isn't known; that is a possible cause, not a proven one.
 - Numbers and what is left: `docs/plans/android-fast-typing.md`.
 
+**Addendum (2026-12-26 22:54 IST, issue 912): a tapped suggestion replaces the word before the caret.** Since the addendum of issue 896 a
+place that the keyboard app names restarts the input. That also blocked tapped suggestions, because Gboard names the word first:
+
+| Step | Gboard sends, with `aekk` before the caret at 246 |
+|---|---|
+| 1 | `setSelection(242, 246)` |
+| 2 | `commitText("sell ")`, 1 to 2 ms later |
+
+Ideate still doesn't go to that place. It keeps the range for the next `commitText` or `setComposingText` only, as "replace this
+word before the caret", if all of this is true:
+
+- The range ends exactly at the caret and is one whole word.
+- The editor shows every edit, no letter is waiting, and text and caret are those of the last caret report.
+- Every report of the last second with the caret at this place had the same word there. That a report was sent doesn't mean that
+  the keyboard app has read it, so its range can come from the one before.
+
+Any other call, key, tap or tab change drops the range, and so do 200 ms. The word is compared once more when it is replaced,
+after all waiting edits. If anything differs, nothing is replaced and the input restarts, as before. The replacement is an Undo step
+of its own.
+
+- Gboard's own undo (issue 783, `setSelection(247, 249)`, then `commitText("")`) can end at the caret too. An empty text replaces
+  nothing: the input restarts and the text stays as it is.
+- Inside a word nothing is replaced: with `aekk|dow` the range isn't a whole word.
+- Directly before a space nothing is replaced either: Gboard names the word and the space after it (`setSelection(237, 242)` with
+  the caret at 241), so the range doesn't end at the caret.
+- Shortcuts that go to Ideate before the keyboard app are deviation D111 in `docs/deviations.md`.
+
 ## 14. Android: words from the keyboard are no paste (2026-12-25 03:49 IST, issue 808)
 
 Until now everything longer than one character went through the backend's paste ("Pasting from the Android soft keyboard"). A swiped word or a picked suggestion comes that way too, so it was written into `ClipboardModel.content` first and replaced what the user had copied there; the backend could also reformat it or add imports.
