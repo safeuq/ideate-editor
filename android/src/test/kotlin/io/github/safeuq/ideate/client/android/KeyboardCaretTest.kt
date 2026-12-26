@@ -23,6 +23,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
 import io.github.safeuq.ideate.client.ui.EditorTextTarget
+import io.github.safeuq.ideate.client.ui.ShownText
 import java.time.Duration
 import kotlin.test.assertEquals
 import org.junit.Test
@@ -86,6 +87,13 @@ class KeyboardCaretTest {
       override fun selectedText() = text.substring(selected.min, selected.max)
 
       override fun selection() = selected
+
+      override fun shownText() = ShownText(text, selected)
+
+      override fun replaceWord(shown: String, word: TextRange, replacement: String) {
+        text = text.replaceRange(word.min, word.max, replacement)
+        selected = TextRange(word.min + replacement.length)
+      }
     }
 
   private val connection by lazy { newConnection() }
@@ -262,6 +270,151 @@ class KeyboardCaretTest {
     // The next connection starts with the text as it is.
     newConnection().commitText("0", 1)
     assertEquals("run10", text)
+  }
+
+  /** The keyboard was told of [text] with the caret at its `|`. */
+  private fun InputConnection.showAndTell(text: String) {
+    show(text.replace("|", ""), TextRange(text.indexOf('|')))
+    (this as EditorInputConnection).reportCaret()
+  }
+
+  /** The keyboard has read the report. */
+  private fun InputConnection.showLongAgo(text: String) {
+    showAndTell(text)
+    pass(1100)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/912
+   *
+   * A tapped suggestion names the word before the caret and hands over the new one. The input
+   * started over instead, and the suggestion was lost.
+   */
+  @Test
+  fun aSuggestionReplacesTheWordBeforeTheCaret() {
+    listOf("say aekk|" to "say sell |", "say aekk| b" to "say sell | b", "aekk|()" to "sell |()")
+      .forEach { (before, after) ->
+        val start = before.indexOf("aekk")
+        val calls =
+          listOf<InputConnection.() -> Unit>(
+            { setSelection(start, start + 4) },
+            { setComposingRegion(start, start + 4) },
+          )
+        calls.forEach { nameWord ->
+          val keyboard = newConnection()
+          keyboard.showAndTell(before)
+          keyboard.beginBatchEdit()
+          keyboard.nameWord()
+          keyboard.commitText("sell ", 1)
+          keyboard.endBatchEdit()
+          assertEquals(after, text.replaceRange(selected.min, selected.min, "|"))
+          // The same connection goes on.
+          keyboard.reportCaret()
+          keyboard.commitText("x", 1)
+          assertEquals(after.replace("|", "x"), text)
+        }
+      }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/912
+   *
+   * Whatever leaves a doubt about the place changes nothing, and the input starts over: a wrong
+   * place is worse than a lost suggestion. Each case names the range from 4 to 8.
+   */
+  @Test
+  fun aSuggestionForAnotherTextChangesNothing() {
+    val cases =
+      mapOf<String, EditorInputConnection.() -> Unit>(
+        "inside a word" to { showLongAgo("say aekk|foo") },
+        "the end of a word" to { showLongAgo("sayaaekk|") },
+        "repeated letters" to { showLongAgo("aaaaaaaa|") },
+        "two words" to { showLongAgo("say a kk|") },
+        "the caret is further on" to { showAndTell("say aekkk|") },
+        "the caret is before it" to { showAndTell("say aek|k") },
+        "never told" to { show("say aekk", TextRange(8)) },
+        "the text is another one since the report" to
+          {
+            showAndTell("say aekk|")
+            text = "say aekk "
+          },
+        // Of the two the keyboard may have read only the first: its word was another one.
+        "the report is sent and may not be read yet" to
+          {
+            showAndTell("say abcd|")
+            showAndTell("say abc|")
+            showAndTell("say aekk|")
+          },
+        "a letter is on its way from the keys" to
+          {
+            showAndTell("say aekk|")
+            letterPressed()
+          },
+        "a letter isn't in the text yet" to
+          {
+            showAndTell("say aek|")
+            commitText("k", 1)
+            showAndTell("say aek|")
+            commitText("k", 1)
+            show("say aekk", TextRange(8))
+            commitText("k", 1)
+            showAndTell("say aekk|")
+          },
+      )
+    cases.forEach { (case, prepare) ->
+      val keyboard = newConnection()
+      keyboard.prepare()
+      val before = text to selected
+      keyboard.setSelection(4, 8)
+      keyboard.commitText("sell ", 1)
+      pass(300)
+      assertEquals(before, text to selected, case)
+    }
+    // A second later the keyboard has read the last report.
+    val keyboard = newConnection()
+    keyboard.showAndTell("say abcd|")
+    keyboard.showLongAgo("say aekk|")
+    keyboard.setSelection(4, 8)
+    keyboard.commitText("sell ", 1)
+    assertEquals("say sell ", text)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/912
+   *
+   * Only the very next text replaces the word. The empty text is what Gboard's own undo sent (issue
+   * 783): it would delete the word.
+   */
+  @Test
+  fun aNamedWordIsDroppedByEverythingElse() {
+    val cases =
+      mapOf<String, EditorInputConnection.() -> Unit>(
+        "Gboard's undo" to { commitText("", 1) },
+        "Gboard's undo while composing" to { setComposingText("", 1) },
+        "a key" to { letterPressed() },
+        "a key from the keyboard" to
+          {
+            sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT))
+          },
+        "a deletion" to { deleteSurroundingText(1, 0) },
+        "a button" to { performContextMenuAction(android.R.id.copy) },
+        "a tap" to { dropNamed() },
+        "the caret moves" to { selected = TextRange(2) },
+        "the backend edits" to { text = "say aekk " },
+        "too late" to { pass(300) },
+        "lines, a clip" to { commitText("a\nb", 1) },
+      )
+    cases.forEach { (case, call) ->
+      val keyboard = newConnection()
+      keyboard.showAndTell("say aekk|")
+      keyboard.setSelection(4, 8)
+      keyboard.call()
+      val before = text to selected
+      keyboard.commitText("sell ", 1)
+      pass(300)
+      assertEquals(before, text to selected, case)
+      assertEquals("say aekk", text.trimEnd(), case)
+    }
   }
 
   private fun newActivity() = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()

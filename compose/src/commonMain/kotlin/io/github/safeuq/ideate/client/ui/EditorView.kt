@@ -414,6 +414,10 @@ class EditorActions(
   val insert: (String) -> Unit = {},
   /** The soft keyboard corrects a word it typed ([EditSession.correct]). */
   val correct: (typed: String, deleted: Int, text: String) -> Unit = { _, _, _ -> },
+  /** A suggestion picked on the soft keyboard ([EditSession.replaceWord]). */
+  val replaceWord: (shown: String, start: Int, end: Int, replacement: String) -> Unit =
+    { _, _, _, _ ->
+    },
   /** Text Ideate just copied, for the backend's clipboard. */
   val copied: (String) -> Unit = {},
   /** Ask the backend for the editor's context menu (the caret is already at the click). */
@@ -1890,6 +1894,15 @@ fun EditorView(
 
       override fun correct(typed: String, deleted: Int, text: String) {
         if (latest.file.editable) actions.correct(typed, deleted, text)
+      }
+
+      override fun replaceWord(shown: String, word: TextRange, replacement: String) =
+        actions.replaceWord(shown, word.min, word.max, replacement)
+
+      override fun shownText(): ShownText? {
+        val shown = latest.file
+        val isPlain = shown.otherCarets.isEmpty() && shown.primaryCaret.past == 0
+        return ShownText(shown.text, shown.selection).takeIf { shown.editable && isPlain }
       }
 
       override fun pasteClipboard() {

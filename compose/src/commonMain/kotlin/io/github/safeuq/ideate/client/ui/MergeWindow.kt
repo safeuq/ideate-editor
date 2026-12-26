@@ -657,6 +657,9 @@ private fun ResultPane(
         pasteSimple = { editor.act { paste(it) } },
         insert = { editor.act { insert(it) } },
         correct = { typed, deleted, text -> editor.act { correct(typed, deleted, text) } },
+        replaceWord = { shown, start, end, replacement ->
+          editor.act { replaceWord(shown, start, end, replacement) }
+        },
         deleteToWord = { actionId, toStart, camelWords ->
           editor.act { deleteToWord(actionId, toStart, camelWords) }
         },

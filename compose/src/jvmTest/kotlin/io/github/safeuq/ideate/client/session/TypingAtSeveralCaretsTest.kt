@@ -551,6 +551,36 @@ class TypingAtSeveralCaretsTest {
     assertEquals("fgh = fgk dfg", session.text, "an older refusal is over")
   }
 
+  /**
+   * A suggestion for "aekk" that comes after another edit or a caret move would replace what is
+   * there by then.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/912
+   */
+  @Test
+  fun aSuggestionReplacesOnlyTheWordItWasFor() {
+    val shown = "a = aekk aekk"
+    fun replaced(move: EditSession.() -> Unit): String {
+      val editor = OwnTextEditor(shown, {})
+      editor.act { moveCaret(8) }
+      editor.act(move)
+      editor.act { replaceWord(shown, 4, 8, "sell ") }
+      return editor.session.text
+    }
+    assertEquals("a = sell  aekk", replaced {})
+    assertEquals("a = aekkk aekk", replaced { type('k') })
+    assertEquals("a = aek aekk", replaced { backspace() })
+    assertEquals(shown, replaced { moveCaret(13) }, "the same word at another place")
+    assertEquals(shown, replaced { moveCaret(8, 4) }, "a selection")
+    val letters = OwnTextEditor("aaa", {})
+    letters.act { moveCaret(3) }
+    letters.act { replaceWord("aaa", 1, 3, "b") }
+    assertEquals("aaa", letters.session.text, "no whole word")
+    open("aekk aekk", caret(1, 4), caret(2, 9))
+    session.replaceWord("aekk aekk", 0, 4, "sell ")
+    assertEquals("aekk aekk", session.text, "two carets")
+  }
+
   private companion object {
     val CURSORS =
       """

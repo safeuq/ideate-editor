@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.ui.text.TextRange
+import io.github.safeuq.ideate.client.session.isWholeWord
 
 /**
  * What the editor offers a platform's text input (Android's soft keyboard): the same edits as its
@@ -32,6 +33,18 @@ interface EditorTextTarget {
     repeat(deleted) { backspace() }
     if (text.length == 1) type(text[0]) else if (text.isNotEmpty()) insert(text)
   }
+
+  /**
+   * A suggestion picked on the keyboard: [replacement] for [word], if the text is still [shown]
+   * then ([EditSession.replaceWord]).
+   */
+  fun replaceWord(shown: String, word: TextRange, replacement: String) = Unit
+
+  /**
+   * The text and its one caret, both of the same moment. Null for a shell, a dialog, a read-only
+   * file and several carets: there the keyboard replaces no word.
+   */
+  fun shownText(): ShownText? = null
 
   /** The system clipboard through the backend's paste: the keyboard's Paste button. */
   fun pasteClipboard()
@@ -66,6 +79,9 @@ interface EditorTextTarget {
   /** The selected text, empty when nothing is selected. */
   fun selectedText(): String
 }
+
+/** The same [text] object as before means that nothing edited it. */
+class ShownText(val text: String, val selection: TextRange)
 
 /**
  * Turns what a soft keyboard sends (`InputConnection.commitText`, `setComposingText`,
@@ -154,6 +170,56 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
     composing = ""
   }
 
+  private class Report(val time: Long, val shown: ShownText)
+
+  /** What the keyboard was told lately; the last one also when it is older. */
+  private val reports = ArrayDeque<Report>()
+
+  /** The keyboard was told of the caret at [time], in milliseconds. */
+  fun told(time: Long) {
+    while (reports.isNotEmpty() && time - reports.first().time > REPORT_WAIT_MS) reports
+      .removeFirst()
+    target().shownText()?.let { reports += Report(time, it) } ?: reports.clear()
+  }
+
+  /**
+   * The word from [start] to [end] that the keyboard names to put a suggestion there (issue 912),
+   * or null when it can't be known that the keyboard means the text as it is: a place in an older
+   * text put letters into the wrong one (issue 896). So the text is the one of the last report, the
+   * range is the whole word up to the caret, and no letter is on its way. The keyboard may not have
+   * read the last reports yet: those with the caret at the same place had the same word there.
+   */
+  fun namedWord(start: Int, end: Int, time: Long): NamedWord? {
+    val shown = target().shownText() ?: return null
+    val last = reports.lastOrNull()?.shown ?: return null
+    val isReported = shown.text === last.text && shown.selection == last.selection
+    val isAtCaret = shown.selection.collapsed && end == shown.selection.min
+    if (!isReported || !isAtCaret || !isWholeWord(shown.text, start, end)) return null
+    if (composing.isNotEmpty() || isMoved) return null
+    val word = shown.text.substring(start, end)
+    val isSame = reports.all {
+      (time - it.time > REPORT_WAIT_MS) || !it.shown.hasOtherWord(word, start, end)
+    }
+    return NamedWord(shown, TextRange(start, end)).takeIf { isSame }
+  }
+
+  private fun ShownText.hasOtherWord(word: String, start: Int, end: Int) =
+    selection.max == end && !(isWholeWord(text, start, end) && text.startsWith(word, start))
+
+  /** False when the text or the caret is another one by now, or [text] is no suggestion. */
+  fun replace(named: NamedWord, text: String, composes: Boolean): Boolean {
+    val shown = target().shownText()
+    val isSame = shown?.text === named.shown.text && shown.selection == named.shown.selection
+    if (!isSame || text.isEmpty() || '\n' in text || '\r' in text) return false
+    forgetWord()
+    target().replaceWord(named.shown.text, named.range, text)
+    if (composes) composing = text else typedWord = text
+    return true
+  }
+
+  /** A word the keyboard named, with the text it was in. */
+  class NamedWord internal constructor(val shown: ShownText, val range: TextRange)
+
   private fun replaceComposing(replacement: String) {
     val kept = composing.commonPrefixWith(replacement).length
     val added = replacement.substring(kept)
@@ -181,6 +247,9 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
   companion object {
     /** Longer words aren't resumed; the keyboard's own look back is shorter. */
     const val RESUME_LOOK_BACK = 64
+
+    /** Longer than Gboard needs to read a report on a tablet (up to 0.3 s, issue 795). */
+    private const val REPORT_WAIT_MS = 1000L
   }
 
   private fun typeOne(character: Char) {

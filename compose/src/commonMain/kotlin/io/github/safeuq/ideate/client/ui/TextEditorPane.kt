@@ -290,6 +290,7 @@ private fun editorActions(session: ClientSession, path: String, window: Int) =
     session::pasteSimple,
     session::insert,
     session::correct,
+    session::replaceWord,
     session::copied,
     session::editorMenu,
     session::runEditorAction,

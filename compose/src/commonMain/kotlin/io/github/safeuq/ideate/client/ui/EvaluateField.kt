@@ -90,6 +90,7 @@ internal fun expressionActions(session: ClientSession, onEnter: () -> Unit) =
     pasteSimple = session::pasteSimple,
     insert = session::insert,
     correct = session::correct,
+    replaceWord = session::replaceWord,
     copied = session::copied,
     focusEmbedded = session::focusEmbedded,
     openExpressionEditor = session::openExpressionEditor,

@@ -60,6 +60,9 @@ private const val MOVED_WAIT_MS = 200L
 /** Longer than Gboard needs for a letter on a tablet (up to 0.3 s, issue 795). */
 private const val LETTER_WAIT_MS = 1000L
 
+/** Longer than Gboard needs from naming a word to its suggestion (2 ms on a tablet, issue 912). */
+private const val SUGGESTION_WAIT_MS = 200L
+
 /** Longer than Gboard needs from emptying a selection to its letter (0.03 to 0.1 s, issue 896). */
 private const val REPLACE_WAIT_MS = 200L
 
@@ -129,6 +132,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
       PointerEventType.Press -> {
         pressedAt = change.position
         connection?.forgetLetters()
+        connection?.dropNamed()
       }
       PointerEventType.Release -> {
         val start = pressedAt ?: return
@@ -166,8 +170,9 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
   /** A letter the keyboard app didn't keep: it reaches the views as a key. */
   override fun onPreKeyEvent(event: KeyEvent): Boolean {
     val key = event.nativeKeyEvent
-    if (key.action == AndroidKeyEvent.ACTION_DOWN && key.unicodeChar > 0) {
-      connection?.lettersArrived(1)
+    if (key.action == AndroidKeyEvent.ACTION_DOWN) {
+      connection?.dropNamed()
+      if (key.unicodeChar > 0) connection?.lettersArrived(1)
     }
     return false
   }
@@ -197,7 +202,11 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
                 outAttributes.initialSelStart = it.min
                 outAttributes.initialSelEnd = it.max
               }
-              return EditorInputConnection(inputView) { target }.also { connection = it }
+              return EditorInputConnection(inputView) { target }
+                .also {
+                  connection = it
+                  it.toldCaret()
+                }
             }
           },
         )
@@ -227,7 +236,8 @@ internal fun isShortcut(keyCode: Int, metaState: Int, character: Int): Boolean =
  * shell and a dialog don't know their text. A place the keyboard names ([setSelection],
  * [setComposingRegion]) is one from its own, maybe old, copy of the text, also after a report:
  * going there put letters into the wrong place (issue 896). From then on this connection writes
- * nothing, and [restartInput] gives the keyboard a new one.
+ * nothing, and [restartInput] gives the keyboard a new one. The one exception is the word before
+ * the caret, named to put a suggestion there ([KeyboardText.namedWord]): the next text replaces it.
  */
 internal class EditorInputConnection(
   private val view: View,
@@ -262,6 +272,10 @@ internal class EditorInputConnection(
   private var isEmptied = false
   private val deleteEmptied = Runnable { finishEmptied() }
 
+  /** The word a suggestion is to replace; only the very next text does. */
+  private var named: KeyboardText.NamedWord? = null
+  private val restartWithoutSuggestion = Runnable { dropNamed() }
+
   /** Letters of a hardware keyboard that the keyboard app got and hasn't handed over yet. */
   private var lettersWaiting = 0
   private var letterPressedAt = 0L
@@ -281,6 +295,7 @@ internal class EditorInputConnection(
     get() = SystemClock.uptimeMillis() - letterAt >= MOVED_WAIT_MS && keyboardText.isMoved
 
   fun letterPressed() {
+    dropNamed()
     val now = SystemClock.uptimeMillis()
     // An older one won't come any more (a language that composes, for example).
     if (now - letterPressedAt >= LETTER_WAIT_MS) forgetLetters()
@@ -303,6 +318,7 @@ internal class EditorInputConnection(
    */
   override fun sendKeyEvent(event: AndroidKeyEvent): Boolean {
     if (event.action == AndroidKeyEvent.ACTION_DOWN) {
+      dropNamed()
       finishEmptied()
       if (event.keyCode == AndroidKeyEvent.KEYCODE_DEL && lettersWaiting > 0) {
         val isWaiting = SystemClock.uptimeMillis() - letterPressedAt < LETTER_WAIT_MS
@@ -335,7 +351,10 @@ internal class EditorInputConnection(
         else -> TextRange(selection.min - word.length, selection.min)
       }
     updateSelection(selection, composing)
+    toldCaret()
   }
+
+  fun toldCaret() = keyboardText.told(SystemClock.uptimeMillis())
 
   /** The caret left the keyboard's word. */
   fun leaveWord() {
@@ -357,17 +376,45 @@ internal class EditorInputConnection(
 
   override fun closeConnection() {
     batches = 0
+    named = null
     finishEmptied()
     super.closeConnection()
   }
 
   override fun setSelection(start: Int, end: Int): Boolean {
+    dropNamed()
     finishEmptied()
     if (isOld) return true
     val selection = target().selection()
     if (isInBatch && selection?.collapsed == false && start == end && end == selection.max)
       emptied = selection
-    else restartInput()
+    else nameWord(start, end)
+    return true
+  }
+
+  /** Keeps the word for its suggestion, or starts the input over. */
+  private fun nameWord(start: Int, end: Int) {
+    val now = SystemClock.uptimeMillis()
+    val isLetterWaiting = lettersWaiting > 0 && now - letterPressedAt < LETTER_WAIT_MS
+    named = if (isLetterWaiting) null else keyboardText.namedWord(start, end, now)
+    if (named == null) restartInput()
+    else view.postDelayed(restartWithoutSuggestion, SUGGESTION_WAIT_MS)
+  }
+
+  /** Something else came than the suggestion: the keyboard takes a word for selected that isn't. */
+  fun dropNamed() {
+    if (takeNamed() != null) restartInput()
+  }
+
+  private fun takeNamed(): KeyboardText.NamedWord? {
+    view.removeCallbacks(restartWithoutSuggestion)
+    return named.also { named = null }
+  }
+
+  /** Whether [text] was for a named word. An empty one is no suggestion (Gboard's undo, 783). */
+  private fun replaceNamed(text: String, composes: Boolean): Boolean {
+    val word = takeNamed() ?: return false
+    if (keyboardText.replace(word, text, composes)) checkForRefusal() else restartInput()
     return true
   }
 
@@ -389,13 +436,16 @@ internal class EditorInputConnection(
   }
 
   override fun setComposingRegion(start: Int, end: Int): Boolean {
-    restartInput()
+    dropNamed()
+    finishEmptied()
+    if (!isOld) nameWord(start, end)
     return true
   }
 
   override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
     lettersArrived(text.length)
     if (isOld) return false
+    if (replaceNamed(text.toString(), composes = false)) return true
     if (text.isEmpty()) finishEmptied() else forgetEmptied()
     keyboardText.commit(text.toString())
     checkForRefusal()
@@ -405,6 +455,7 @@ internal class EditorInputConnection(
   override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
     forgetLetters()
     if (isOld) return false
+    if (replaceNamed(text.toString(), composes = true)) return true
     if (text.isEmpty()) finishEmptied() else forgetEmptied()
     keyboardText.setComposing(text.toString())
     checkForRefusal()
@@ -418,11 +469,13 @@ internal class EditorInputConnection(
   }
 
   override fun finishComposingText(): Boolean {
+    dropNamed()
     keyboardText.finishComposing()
     return true
   }
 
   override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+    dropNamed()
     if (isOld) return false
     if (emptied?.length == beforeLength && afterLength == 0 && !isEmptied) {
       isEmptied = true
@@ -440,8 +493,9 @@ internal class EditorInputConnection(
    * The keyboard's Paste, Copy, Cut, Select all, Undo and Redo buttons (Gboard's Text Editing
    * panel).
    */
-  override fun performContextMenuAction(id: Int): Boolean =
-    when (id) {
+  override fun performContextMenuAction(id: Int): Boolean {
+    dropNamed()
+    return when (id) {
       android.R.id.paste -> {
         target().pasteClipboard()
         true
@@ -468,6 +522,7 @@ internal class EditorInputConnection(
       }
       else -> false
     }
+  }
 
   override fun getTextBeforeCursor(length: Int, flags: Int): CharSequence =
     target().textBeforeCaret(length)

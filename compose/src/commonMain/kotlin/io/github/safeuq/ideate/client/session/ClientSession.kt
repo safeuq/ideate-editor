@@ -2945,6 +2945,12 @@ class ClientSession(
     session.correct(typed, deleted, text, { typeIn(session, it) }, { backspaceIn(session) })
   }
 
+  /** A suggestion picked on the soft keyboard ([EditSession.replaceWord]). */
+  fun replaceWord(shown: String, start: Int, end: Int, replacement: String) = onRd {
+    completion?.cancel()
+    selectedEditSession()?.replaceWord(shown, start, end, replacement)
+  }
+
   /** Text the soft keyboard hands over in one piece ([EditSession.insert]); no paste. */
   fun insert(text: String) = onRd {
     completion?.cancel()

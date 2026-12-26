@@ -944,6 +944,25 @@ class EditSession(
   }
 
   /**
+   * A suggestion picked on the soft keyboard: [replacement] for the word from [start] to [end], in
+   * one piece and with an Undo of its own. Only while the text is still [shown] and the one caret
+   * stands behind that word; an edit or a caret move that was still waiting makes it do nothing.
+   */
+  fun replaceWord(shown: String, start: Int, end: Int, replacement: String) {
+    if (text != shown || carets.singleOrNull()?.offset != end) return
+    val word = shown.substring(start, end)
+    perform {
+      // Looked at again here: the edit may run once more on a newer text.
+      val caret = carets.singleOrNull() ?: return@perform
+      val from = caret.offset - word.length
+      if (caret.hasSelection || caret.past > 0 || !isWholeWord(text, from, caret.offset))
+        return@perform
+      if (!text.startsWith(word, from)) return@perform
+      editHere("#", "#Typing", null, null) { CaretEdit(from, word, replacement) }
+    }
+  }
+
+  /**
    * Cut at several carets, after the copy (`CutAction.Handler`): what [copiedRanges] gives goes,
    * and nothing at a caret without a selection when another has one. Sent as [replace] is.
    */
@@ -2838,3 +2857,26 @@ internal fun mergedCarets(
 }
 
 internal val FIRST_CARET = RdCaretId(true, 1)
+
+/**
+ * Whether [start] until [end] is a whole word of [text]: no letter goes on at either side. In `aaa`
+ * the last two letters are none.
+ */
+internal fun isWholeWord(text: String, start: Int, end: Int): Boolean =
+  start in 0..<end &&
+    end <= text.length &&
+    text.substring(start, end).none(Char::isWhitespace) &&
+    text.getOrNull(start - 1)?.isInWord() != true &&
+    text.getOrNull(end)?.isInWord() != true
+
+private fun Char.isInWord() =
+  isLetterOrDigit() || this == '_' || isSurrogate() || category in WORD_MARKS
+
+/** Vowel signs and the like, which several scripts write as characters of their own. */
+private val WORD_MARKS =
+  setOf(
+    CharCategory.NON_SPACING_MARK,
+    CharCategory.COMBINING_SPACING_MARK,
+    CharCategory.ENCLOSING_MARK,
+    CharCategory.FORMAT,
+  )
