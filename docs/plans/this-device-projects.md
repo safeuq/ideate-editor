@@ -190,3 +190,46 @@ The button opened an existing folder, but was called New Project. IntelliJ's wel
 - On Android the chosen folder goes the way of a tapped row now: the backend's status first, and `start` only when the project
   isn't open yet. Before, `start` always ran. Cancel can therefore no longer stop a backend that already serves another project.
 - The page for SSH hosts keeps Gateway's New Project.
+
+## Addendum (2026-12-26, 12:09 IST): New Project and Clone Repository (issue 360, D108)
+
+The page on the desktop has the three buttons of IntelliJ's welcome screen (`ProjectsTabFactory`), in its order.
+Measured in IntelliJ's welcome window, 800 × 650:
+
+| Part | Size in dp |
+|---|---|
+| New Project | 103 × 28 |
+| Open | 72 × 28 |
+| Clone Repository | 133 × 28 |
+| Between two buttons | 6 |
+| All three | 320 |
+| Right edge of the last button to the window's edge | 22 |
+| Text | Inter 13 |
+
+- The sizes are the same in Ideate. The buttons stay in the header beside the title, where Open was; in IntelliJ they stand beside the
+  search field.
+- From about 730 dp of window width the title is there in full. Below that it is shortened: "Recent P…" at 680, gone at 620.
+- Below about 600 dp, in a window that is wider than high, the buttons themselves are cut. IntelliJ's window can't get narrower than 800.
+
+What New Project and Clone Repository do:
+
+| IDEs found | Backends running | What happens |
+|---|---|---|
+| one | none | it is started with no project |
+| one | its own | it is used, whatever project it has open |
+| several | of one IDE | that one is used |
+| several | none, or of more than one IDE | Choose IDE and Project, without the field for the folder |
+
+- After joining, the backend runs its own action (`NewProject`, `Vcs.VcsClone`) once its project has loaded. It isn't run again after a
+  reconnect. Cancel in its dialog leaves the user on IntelliJ IDEA Home.
+- If another client is connected to any project of that backend, the question about taking over comes first.
+
+IntelliJ IDEA Home in the list:
+
+- IntelliJ hides its Home project from recent projects (`WelcomeScreenProjectProvider.doIsHiddenInRecentProjects`). The page does the
+  same, in its search too, but shows it while it runs, so that it can be stopped.
+- It is recognised by the name IntelliJ writes into its `.idea/.name`, e.g. "IntelliJ IDEA Home". A project of the user's in a folder
+  called `IdeaHome` stays in the list.
+
+Checked on a Mac with scratch settings: New Project with no backend running, Cancel, Clone Repository on the running backend after the
+question about the other client, Stop. A computer with several IDEs is covered by tests only.

@@ -66,14 +66,17 @@ class WorkerHost(
     )
   }
 
-  override fun status(idePath: String, projectPath: String): HostStatus? {
+  override fun status(idePath: String, projectPath: String?): HostStatus? {
+    // The worker's commands need a project.
+    if (projectPath == null) return shell.status(idePath, null)
     val result = run(command("host-status", "ide-path" to idePath, "project-path" to projectPath))
     // Exit 14: the backend is still starting.
     if (result.exitCode == 14) return null
     return HostData.workerReply(result.stdout).data.singleOrNull()?.let(HostData::status)
   }
 
-  override fun launch(idePath: String, projectPath: String): String {
+  override fun launch(idePath: String, projectPath: String?): String {
+    if (projectPath == null) return shell.launch(idePath, null)
     val productCode =
       installedIdes().firstOrNull { it.idePath == idePath }?.productCode
         ?: throw RemoteHostException("No IDE installed at $idePath")
@@ -109,7 +112,7 @@ class WorkerHost(
 
   override fun listFolders(path: String) = shell.listFolders(path)
 
-  override fun stop(idePath: String, projectPath: String) = shell.stop(idePath, projectPath)
+  override fun stop(idePath: String, projectPath: String?) = shell.stop(idePath, projectPath)
 
   override fun removeRecent(projectPath: String, productCode: String) {
     call("remove-recent-project", "project-path" to projectPath, "product-code" to productCode)

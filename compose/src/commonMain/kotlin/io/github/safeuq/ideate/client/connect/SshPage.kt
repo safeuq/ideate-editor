@@ -470,6 +470,7 @@ private fun ChooseIdeDialog(
         actions.ideChosen(ide)
       }
     }
+    if (dialog.firstAction != null) return@DialogWrapper
     BasicText(IdeateBundle.message("ssh.choose.ide.project.directory"), style = fonts.label())
     Row(verticalAlignment = Alignment.CenterVertically) {
       Box(Modifier.weight(1f)) {

@@ -80,7 +80,7 @@ class OpenOnThisDeviceTest {
           localHost = { thisComputer(ides.toList()) },
           projectDetails = { ProjectDetails() },
         ),
-        connect = { _, _, _, _ -> },
+        connect = { _, _, _, _, _ -> },
       )
     try {
       controller.refresh()
@@ -137,7 +137,6 @@ class OpenOnThisDeviceTest {
         }
       },
     ) {
-      onAllNodesWithText("New Project").assertCountEquals(0)
       onNodeWithText("Open").performClick()
       assertEquals(listOf(LOCAL_HOST_ID), asked)
     }

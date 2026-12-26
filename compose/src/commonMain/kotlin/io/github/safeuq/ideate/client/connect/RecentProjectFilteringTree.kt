@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.speedSearchMatcher
+import io.github.safeuq.ideate.client.ssh.InstalledIde
 import io.github.safeuq.ideate.client.ssh.ProjectColor
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.LocalIcons
@@ -94,7 +95,14 @@ internal fun recentProjectItems(
   actions: SshActions,
 ): List<RecentProjectItem> {
   // A running project stays, so that it can be stopped.
-  val projects = local.projects.filter { it.running || details[it.projectPath]?.isGone != true }
+  val projects =
+    local.projects.filter { project ->
+      val projectDetails = details[project.projectPath]
+      val ide = local.ides.firstOrNull { it.idePath == project.idePath }
+      // `WelcomeScreenProjectProvider`: Home is known by its name and hidden in recent projects.
+      val isHome = ide != null && projectDetails?.name == homeName(ide)
+      project.running || (projectDetails?.isGone != true && !isHome)
+    }
   val names = projects.associate { project ->
     val fileName = project.projectPath.trimEnd('/').substringAfterLast('/')
     project.projectPath to
@@ -104,40 +112,70 @@ internal fun recentProjectItems(
         ?: fileName.removeSuffix(".ipr"))
   }
   val duplicates = getDuplicateProjectNames(names.values)
-  return projects.mapNotNull { project ->
-    val path = project.projectPath
-    val ownName = names.getValue(path)
-    val location = local.home?.let { locationRelativeToUserHome(path, it) } ?: path
-    if (!matchesSearch(search, location, ownName)) return@mapNotNull null
-    val projectDetails = details[path] ?: ProjectDetails()
-    val ide = local.ides.firstOrNull { it.idePath == project.idePath }
+  return unlistedBackendItems(local, search, actions) +
+    projects.mapNotNull { project ->
+      val path = project.projectPath
+      val ownName = names.getValue(path)
+      val location = local.home?.let { locationRelativeToUserHome(path, it) } ?: path
+      if (!matchesSearch(search, location, ownName)) return@mapNotNull null
+      val projectDetails = details[path] ?: ProjectDetails()
+      val ide = local.ides.firstOrNull { it.idePath == project.idePath }
+      RecentProjectItem(
+        projectPath = path,
+        name = if (ownName in duplicates) path else ownName,
+        location = location,
+        // `isBranchNameAllowed`: a display name stands for more than one folder.
+        branch = projectDetails.branch.takeIf { project.displayName == null },
+        lightIcons = projectDetails.lightIcons,
+        darkIcons = projectDetails.darkIcons,
+        color = project.color,
+        running = project.running,
+        tooltip =
+          listOfNotNull(
+              location,
+              ide?.let { "${it.name} ${it.version}" },
+              IdeateBundle.message(
+                "connect.last.active",
+                lastActive(project.dateLastOpened, System.currentTimeMillis()),
+              ),
+            )
+            .joinToString("\n"),
+        enabled = local.phase == SshHostView.Phase.READY,
+        onOpen = { actions.openProject(local.entry, project) },
+        onStop = if (project.running) ({ actions.stopProject(local.entry, project) }) else null,
+        onRemove = { actions.removeRecent(local.entry, project) },
+      )
+    }
+}
+
+/** `WelcomeScreenProjectProvider.getWelcomeScreenProjectName`, e.g. `IntelliJ IDEA Home`. */
+private fun homeName(ide: InstalledIde) = IdeateBundle.message("connect.ide.home", ide.name)
+
+/**
+ * A backend nobody has joined yet has no project: it is shown as the Home project that joining it
+ * opens, so that it can be stopped (docs/deviations.md D108).
+ */
+private fun unlistedBackendItems(local: SshHostView, search: String, actions: SshActions) =
+  local.unlistedBackends.mapNotNull { backend ->
+    val ide = local.ides.firstOrNull { it.idePath == backend.idePath } ?: return@mapNotNull null
+    val version = "${ide.name} ${ide.version}"
+    if (!matchesSearch(search, "", homeName(ide))) return@mapNotNull null
     RecentProjectItem(
-      projectPath = path,
-      name = if (ownName in duplicates) path else ownName,
-      location = location,
-      // `isBranchNameAllowed`: a display name stands for more than one folder.
-      branch = projectDetails.branch.takeIf { project.displayName == null },
-      lightIcons = projectDetails.lightIcons,
-      darkIcons = projectDetails.darkIcons,
-      color = project.color,
-      running = project.running,
-      tooltip =
-        listOfNotNull(
-            location,
-            ide?.let { "${it.name} ${it.version}" },
-            IdeateBundle.message(
-              "connect.last.active",
-              lastActive(project.dateLastOpened, System.currentTimeMillis()),
-            ),
-          )
-          .joinToString("\n"),
+      projectPath = ide.idePath,
+      name = homeName(ide),
+      location = version,
+      branch = null,
+      lightIcons = emptyList(),
+      darkIcons = emptyList(),
+      color = null,
+      running = true,
+      tooltip = version,
       enabled = local.phase == SshHostView.Phase.READY,
-      onOpen = { actions.openProject(local.entry, project) },
-      onStop = if (project.running) ({ actions.stopProject(local.entry, project) }) else null,
-      onRemove = { actions.removeRecent(local.entry, project) },
+      onOpen = { actions.openBackend(backend) },
+      onStop = { actions.stopBackend(backend) },
+      onRemove = null,
     )
   }
-}
 
 /** Projects of the same name show their full path instead. */
 private fun getDuplicateProjectNames(names: Collection<String>): Set<String> =

@@ -39,16 +39,18 @@ interface RemoteHost {
 
   /**
    * The worker's `host-status`: the backend for [projectPath] started from [idePath], or null when
-   * none runs.
+   * none runs. Without a project: the backend that runs with [idePath]'s settings, whatever it has
+   * open.
    */
-  fun status(idePath: String, projectPath: String): HostStatus?
+  fun status(idePath: String, projectPath: String?): HostStatus?
 
   /**
    * The worker's `host-launch`: starts a backend for [projectPath], detached; poll [status] for its
    * link and [launchFailure] for an early end. Returns the launch's log folder, e.g.
-   * `/Users/dev/Library/Caches/JetBrains/RemoteDev-IU/_Users_dev_xtool/log`.
+   * `/Users/dev/Library/Caches/JetBrains/RemoteDev-IU/_Users_dev_xtool/log`. Without a project the
+   * backend opens IntelliJ's Home project once a client joins.
    */
-  fun launch(idePath: String, projectPath: String): String
+  fun launch(idePath: String, projectPath: String?): String
 
   /**
    * How the backend that [launch] started ended, read from its log folder [logsDir]; null while it
@@ -56,14 +58,21 @@ interface RemoteHost {
    */
   fun launchFailure(logsDir: String): LaunchFailure?
 
+  /**
+   * Backends of [idePaths] that the launcher confirms, by the user's own processes. One that no
+   * client has joined yet has no status file, so [recentProjects] doesn't know it. Only [ShellHost]
+   * looks.
+   */
+  fun runningBackends(idePaths: List<String>): List<RunningBackend> = emptyList()
+
   /** Sub-folders of [path] for the folder browser, like `Termux.listFolders`. */
   fun listFolders(path: String): List<RemoteFolder>
 
   /**
    * Stops the backend for [projectPath] started from [idePath]: `remote-dev-server.sh stop`, which
-   * saves and exits.
+   * saves and exits. Without a project: the backend that runs with [idePath]'s settings.
    */
-  fun stop(idePath: String, projectPath: String)
+  fun stop(idePath: String, projectPath: String?)
 
   /** The worker's `remove-recent-project`: forgets [projectPath] on the host, for every client. */
   fun removeRecent(projectPath: String, productCode: String)
@@ -139,6 +148,9 @@ data class RecentProject(
  * `Color9`; [customColor], e.g. `3574F0`, is one the user picked and wins.
  */
 data class ProjectColor(val associatedIndex: Int?, val customColor: String?)
+
+/** A backend that runs with [idePath]'s settings, whatever it has open. */
+data class RunningBackend(val idePath: String, val pid: Long)
 
 /** What the SSH page shows for a host: its recent projects, newest first, and its IDEs. */
 data class HostProjects(val recent: List<RecentProject>, val ides: List<InstalledIde>)

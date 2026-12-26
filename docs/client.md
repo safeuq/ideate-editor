@@ -816,3 +816,9 @@ Only in an Ideate started with hot reload (`hotRunAsync`, `hotRunAgentAsync`); a
 The Keymap page's find button, the button of a header's hidden tabs, the search history button and the drag of a watch use `boundsInWindow()` too, so a wrong place seen there in a hot reload run since 390742aa may have had this cause.
 
 Checked with a Mac backend: Line Separator and File Encoding at 1400 dp, Indents Detection at 480 dp. Not checked: Language Level, which the test project doesn't show, and Android.
+
+## Addendum (2026-12-26, 12:09 IST): New Project and Clone Repository on this computer
+
+On the desktop the **This device** page has New Project, Open and Clone Repository. The first and the last join a running backend, or start
+one without a project, and run the backend's own action there ([plans/this-device-projects.md](plans/this-device-projects.md), D108).
+Android has Open only.

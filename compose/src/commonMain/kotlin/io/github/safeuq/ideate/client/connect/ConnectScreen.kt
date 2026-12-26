@@ -553,10 +553,22 @@ internal fun LocalPage(
     }
   }
   Header(IdeateBundle.message("connect.recent.projects"), styles) {
-    OutlinedButton(
-      IdeateBundle.message("connect.open"),
-      onClick = { actions.newProjectOn(localEntry) },
-    )
+    // `ProjectsTabFactory`'s toolbar: WelcomeScreen.QuickStart.ProjectsState, 6 between the
+    // borders.
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      OutlinedButton(
+        IdeateBundle.message("connect.new.project"),
+        onClick = { actions.runWithoutProject("NewProject") },
+      )
+      OutlinedButton(
+        IdeateBundle.message("connect.open"),
+        onClick = { actions.newProjectOn(localEntry) },
+      )
+      OutlinedButton(
+        IdeateBundle.message("connect.clone.repository"),
+        onClick = { actions.runWithoutProject("Vcs.VcsClone") },
+      )
+    }
   }
   val projects =
     remember(local, details, search) { recentProjectItems(local, details, search, actions) }
@@ -661,7 +673,7 @@ internal fun Header(
       style = styles.title,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.weight(1f).padding(end = 6.dp),
     )
     trailing()
   }

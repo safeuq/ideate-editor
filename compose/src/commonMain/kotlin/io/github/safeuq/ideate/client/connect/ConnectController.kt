@@ -141,9 +141,10 @@ class ConnectController(
 
   internal fun connectSsh(
     link: String,
-    projectPath: String,
+    projectPath: String?,
     hostName: String,
     tunnel: SshPortForwarder?,
+    firstAction: String? = null,
   ) =
     connect(
       ConnectionKind.SSH,
@@ -153,6 +154,7 @@ class ConnectController(
       identity = null,
       sshHost = hostName,
       tunnel = tunnel,
+      firstAction = firstAction,
     )
 
   var session by mutableStateOf<ClientSession?>(null)
@@ -1195,6 +1197,7 @@ class ConnectController(
     /** The SSH host's name, e.g. `me@mac.local`; SSH connections only. */
     sshHost: String? = null,
     tunnel: SshPortForwarder? = null,
+    firstAction: String? = null,
   ) {
     val joinLink = runCatching {
       val parsed = JoinLink.parse(text)
@@ -1225,15 +1228,20 @@ class ConnectController(
         editorsKey(kind, joinLink, project, sshHost),
         tunnel,
       )
-    startSession(current, certificate)
+    startSession(current, certificate, firstAction)
   }
 
   /**
    * Makes [current] the attempt and starts its session. The connect screen shows "Connecting to …"
    * until the backend accepts; only then does the session become [session] and the editor window
-   * open. A failure before that shows its message on the connect screen.
+   * open. A failure before that shows its message on the connect screen. [firstAction] runs once,
+   * when the backend shows its project; not again after a reconnect.
    */
-  private fun startSession(current: Attempt, certificate: ClientCertificate?) {
+  private fun startSession(
+    current: Attempt,
+    certificate: ClientCertificate?,
+    firstAction: String? = null,
+  ) {
     // Like JetBrains Client, where a second join that the backend declines fails in a window of its
     // own and the first stays connected: a session that is open stays if this one fails (issue
     // 457).
@@ -1277,6 +1285,10 @@ class ConnectController(
           closedProjects = emptyList()
           showOpened(candidate)
           onAccepted(current, encoded)
+          if (firstAction != null) {
+            val state = candidate.state.first { it.loaded || it.connectionLost != null }
+            if (state.connectionLost == null) runFirstAction(candidate, firstAction)
+          }
         }
       }
     pending = candidate
@@ -1296,6 +1308,9 @@ class ConnectController(
     }
     candidate.start()
   }
+
+  /** Runs an action for the project shown; a test looks at what is asked for. */
+  internal var runFirstAction: (ClientSession, String) -> Unit = ClientSession::runProjectAction
 
   private fun projectSwitch(current: Attempt): (String) -> Unit = { hostPath ->
     main.launch { switchProject(current, hostPath) }
@@ -1495,7 +1510,7 @@ class ConnectController(
       ConnectionKind.TERMUX ->
         "termux:${requireNotNull(project) { "A Termux connection has a project" }}"
       ConnectionKind.SSH ->
-        "ssh:${requireNotNull(sshHost) { "An SSH connection has a host" }}:${requireNotNull(project) { "An SSH connection has a project" }}"
+        "ssh:${requireNotNull(sshHost) { "An SSH connection has a host" }}:${project ?: "/"}"
     }
 
   private fun onAccepted(current: Attempt, identity: String) {

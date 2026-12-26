@@ -84,3 +84,22 @@ Open decisions for the user (through intellij-head):
 ## Addendum (2026-12-10, 13:54 IST): no active file after a client joins
 
 intellij-android asked whether a `~/Library/Caches/JetBrains/RemoteDev/active/<pid>` file appears for IdeaHome once a client joins a backend started without a project. It does not. I started the scratch backend with `remote-dev-server.sh run` and no path (scratch config, port 5999), and the Ideate desktop app joined it. The app logged `Project … (…/projects/IdeaHome) added`, and 20 seconds later `active/` held only the two files that were already there before the backend started. Neither file belongs to the scratch backend. So the Termux script's `project_of` will not see IdeaHome as the project.
+
+## Addendum (2026-12-26, 12:09 IST): this computer can do it (issue 360)
+
+On the desktop, `RemoteHost.launch`, `status` and `stop` take no project now, and the log folder of such a start is called `no-project`.
+Home, the wizard and the finished project work live, and so does a clone.
+
+| Moment | What tells about the backend |
+|---|---|
+| started, nobody joined | nothing in `RemoteDev/active` or `RemoteDev/recent`; only the process and `remote-dev-server.sh status` |
+| about 6 s after a client joined | a file in `RemoteDev/recent` for the Home project |
+| another project opened from Home | a file in `recent` for that project; `status` lists only that project |
+
+- The page looks for the first case at each refresh, after the list is shown (`ShellHost.runningBackends`): the user's own processes that
+  run an installed IDE's launcher, then the launcher's status, which has to name the same process. The status takes 0.7 s and is asked
+  only when there is such a process.
+- Stop asks the status again and does nothing if another process has taken over.
+
+Left for Android (issue 360 stays open): the four changes to Termux's `intellij-backend` listed above, i.e. `start`, `status`, `stop` and
+`status --json` without a project. Then the page there can get New Project and Clone Repository.

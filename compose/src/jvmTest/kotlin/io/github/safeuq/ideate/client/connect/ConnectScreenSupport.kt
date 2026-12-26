@@ -85,6 +85,7 @@ internal fun sshActions(
   answerQuestion: () -> Unit = {},
   openProject: (SshHostEntry, RecentProject) -> Unit = { _, _ -> },
   newProjectOn: (SshHostEntry) -> Unit = {},
+  runWithoutProject: (String) -> Unit = {},
 ) =
   SshActions(
     poll = {},
@@ -92,6 +93,9 @@ internal fun sshActions(
     reconnect = {},
     newConnection = {},
     newProjectOn = newProjectOn,
+    runWithoutProject = runWithoutProject,
+    openBackend = {},
+    stopBackend = {},
     formChanged = {},
     checkAndContinue = {},
     ideChosen = {},

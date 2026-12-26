@@ -289,9 +289,10 @@ internal object HostData {
    * Gateway's per-project log folder (the worker's `get-logs-dir`): `<cache>/JetBrains/
    * RemoteDev-<code>/<project path with '/' as '_'>/log`, e.g.
    * `/data/data/com.termux/files/home/.cache/JetBrains/RemoteDev-IU/_data_data_com.termux_files_home_intellij_smoke/log`.
+   * A backend without a project logs to `no-project/log`; a project's folder starts with `_`.
    */
-  fun logsDir(remoteDevDir: String, productCode: String, projectPath: String) =
-    "$remoteDevDir-$productCode/${projectPath.replace('/', '_')}/log"
+  fun logsDir(remoteDevDir: String, productCode: String, projectPath: String?) =
+    "$remoteDevDir-$productCode/${projectPath?.replace('/', '_') ?: "no-project"}/log"
 
   /** Written to `stdout.log` and `stderr.log` before each launch: the logs are appended to. */
   const val LAUNCH_START = "@@IDEATE_LAUNCH@@"

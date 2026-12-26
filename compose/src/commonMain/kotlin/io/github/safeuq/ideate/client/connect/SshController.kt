@@ -20,6 +20,7 @@ import io.github.safeuq.ideate.client.ssh.RecentProject
 import io.github.safeuq.ideate.client.ssh.RemoteFolder
 import io.github.safeuq.ideate.client.ssh.RemoteHost
 import io.github.safeuq.ideate.client.ssh.RemoteHostException
+import io.github.safeuq.ideate.client.ssh.RunningBackend
 import io.github.safeuq.ideate.client.ssh.SecretNames
 import io.github.safeuq.ideate.client.ssh.SecretStore
 import io.github.safeuq.ideate.client.ssh.SshHostEntry
@@ -102,7 +103,15 @@ data class SshHostView(
   val ides: List<InstalledIde> = emptyList(),
   /** The host's `$HOME`, e.g. `/Users/me`; null until the first refresh. */
   val home: String? = null,
+  /** This computer's backends that none of [projects] runs in: nobody has joined them yet. */
+  val unlistedBackends: List<RunningBackend> = emptyList(),
 ) {
+  /** The IDEs that have a backend running. */
+  val runningIdes: Set<String>
+    get() =
+      (projects.filter { it.running }.map { it.idePath } + unlistedBackends.map { it.idePath })
+        .toSet()
+
   enum class Phase {
     /** Gateway's "Connecting…" / "Getting projects…". */
     CONNECTING,
@@ -157,6 +166,11 @@ sealed interface SshDialog {
      * does.
      */
     val folderOnly: Boolean = false,
+    /**
+     * New Project and Clone Repository: the backend's action to run once connected. No project
+     * directory is asked for.
+     */
+    val firstAction: String? = null,
   ) : SshDialog
 
   /** Gateway's "Authentication": [prompt] is `Password:` or `Key passphrase for the file:`. */
@@ -195,6 +209,11 @@ class SshActions(
   val reconnect: (SshHostEntry) -> Unit,
   val newConnection: () -> Unit,
   val newProjectOn: (SshHostEntry) -> Unit,
+  /** New Project or Clone Repository on this computer: the backend's action of that id. */
+  val runWithoutProject: (actionId: String) -> Unit,
+  /** A click on, and Stop for, one of [SshHostView.unlistedBackends]. */
+  val openBackend: (RunningBackend) -> Unit,
+  val stopBackend: (RunningBackend) -> Unit,
   val formChanged: (SshForm) -> Unit,
   val checkAndContinue: () -> Unit,
   val ideChosen: (InstalledIde) -> Unit,
@@ -225,10 +244,17 @@ class SshController(
   private val setup: SshSetup,
   /**
    * Opens [link]; `hostName` is the SSH host's name, e.g. `me@mac.local`, and `tunnel` what
-   * [link]'s port goes through, null for this computer.
+   * [link]'s port goes through, null for this computer. No `projectPath`: whatever the backend has
+   * open. `firstAction` runs once the project is shown.
    */
   private val connect:
-    (link: String, projectPath: String, hostName: String, tunnel: SshPortForwarder?) -> Unit,
+    (
+      link: String,
+      projectPath: String?,
+      hostName: String,
+      tunnel: SshPortForwarder?,
+      firstAction: String?,
+    ) -> Unit,
 ) {
   private val deviceName = setup.deviceName
   var state by
@@ -282,7 +308,10 @@ class SshController(
           SshForm(method = defaultLoginMethod(offered, setup.openSshIsDefault)),
         )
       },
-      newProjectOn = ::chooseIde,
+      newProjectOn = { entry -> chooseIde(entry) },
+      runWithoutProject = { actionId -> chooseIde(localEntry, firstAction = actionId) },
+      openBackend = { backend -> openProject(localEntry, backend.idePath, projectPath = null) },
+      stopBackend = ::stopBackend,
       formChanged = { form ->
         updateDialog<SshDialog.NewConnection> { it.copy(form = form, error = null) }
       },
@@ -383,7 +412,8 @@ class SshController(
                 withTimeoutOrNull(FOLDER_ANSWER_MILLIS) { reads.joinAll() }
               }
             }
-            setHost(entry) {
+            val running = projects.filter { it.running }.map { it.idePath }.toSet()
+            setHost(entry) { shown ->
               SshHostView(
                 entry,
                 SshHostView.Phase.READY,
@@ -391,13 +421,28 @@ class SshController(
                 projects.sortedByDescending { p -> p.dateLastOpened },
                 ides,
                 home,
+                shown.unlistedBackends.filter { it.idePath !in running },
               )
             }
+            if (entry.id == LOCAL_HOST_ID)
+              findUnlistedBackends(ides.map { it.idePath }.filter { it !in running })
           },
           onFailure = { failure ->
             setHost(entry) { it.copy(phase = phaseOf(failure), error = failure.message) }
           },
         )
+      }
+    }
+  }
+
+  /** After the list is shown, so that it doesn't wait for the launcher. */
+  private fun findUnlistedBackends(idePaths: List<String>) {
+    work.execute {
+      val found = runCatching { remoteFor(localEntry).runningBackends(idePaths) }
+      main.launch {
+        found
+          .onSuccess { backends -> setHost(localEntry) { it.copy(unlistedBackends = backends) } }
+          .onFailure { println("Can't look for running backends: ${it.javaClass.name}") }
       }
     }
   }
@@ -508,12 +553,22 @@ class SshController(
     }
   }
 
-  private fun stopProject(entry: SshHostEntry, project: RecentProject) {
+  private fun stopProject(entry: SshHostEntry, project: RecentProject) =
+    stop(entry, project.projectPath) { it.stop(project.idePath, project.projectPath) }
+
+  /** Only the backend the row stands for: another may have taken its place since. */
+  private fun stopBackend(backend: RunningBackend) =
+    stop(localEntry, "the backend without a project") { remote ->
+      if (remote.status(backend.idePath, null)?.appPid == backend.pid)
+        remote.stop(backend.idePath, null)
+    }
+
+  private fun stop(entry: SshHostEntry, what: String, stop: (RemoteHost) -> Unit) {
     work.execute {
-      val result = runCatching { remoteFor(entry).stop(project.idePath, project.projectPath) }
+      val result = runCatching { stop(remoteFor(entry)) }
       main.launch {
         result.exceptionOrNull()?.let { failure ->
-          println("Couldn't stop ${project.projectPath} on ${entry.name}: $failure")
+          println("Couldn't stop $what on ${entry.name}: $failure")
           state =
             state.copy(
               message =
@@ -745,7 +800,12 @@ class SshController(
     }
   }
 
-  private fun showChooseIde(entry: SshHostEntry, ides: List<InstalledIde>, home: String) {
+  private fun showChooseIde(
+    entry: SshHostEntry,
+    ides: List<InstalledIde>,
+    home: String,
+    firstAction: String? = null,
+  ) {
     val root = if (home.startsWith(TERMUX_FILES)) TERMUX_FILES else "/"
     state =
       state.copy(
@@ -758,7 +818,8 @@ class SshController(
             home = home,
             root = root,
             error = if (ides.isEmpty()) IdeateBundle.message("ssh.no.ide") else null,
-            folderOnly = entry.id == LOCAL_HOST_ID && ides.size == 1,
+            folderOnly = entry.id == LOCAL_HOST_ID && ides.size == 1 && firstAction == null,
+            firstAction = firstAction,
           ),
       )
   }
@@ -770,8 +831,12 @@ class SshController(
       ?.projects
       ?.firstOrNull { it.projectPath.trimEnd('/') == path.trim().trimEnd('/') }
 
-  /** "+" on a host, Open on the This device page: Choose IDE and Project, or only the folder. */
-  private fun chooseIde(entry: SshHostEntry) {
+  /**
+   * "+" on a host, Open on the This device page: Choose IDE and Project, or only the folder. With
+   * [firstAction] nothing is asked when one IDE has a running backend, or only one is installed
+   * (docs/deviations.md D108).
+   */
+  private fun chooseIde(entry: SshHostEntry, firstAction: String? = null) {
     work.execute {
       val result = runCatching {
         val remote = remoteFor(entry)
@@ -780,7 +845,13 @@ class SshController(
       }
       main.launch {
         result.fold(
-          onSuccess = { (ides, home) -> showChooseIde(entry, ides, home) },
+          onSuccess = { (ides, home) ->
+            val running = state.local?.runningIdes.orEmpty()
+            val ide = ides.filter { it.idePath in running }.ifEmpty { ides }.singleOrNull()
+            if (firstAction != null && ide != null)
+              openProject(entry, ide.idePath, projectPath = null, firstAction)
+            else showChooseIde(entry, ides, home, firstAction)
+          },
           onFailure = { failure ->
             setHost(entry) { it.copy(phase = phaseOf(failure), error = failure.message) }
           },
@@ -797,6 +868,10 @@ class SshController(
           state =
             state.copy(dialog = dialog.copy(error = IdeateBundle.message("ssh.choose.ide.error")))
         }
+    if (dialog.firstAction != null) {
+      state = state.copy(dialog = null)
+      return openProject(dialog.host, ide.idePath, projectPath = null, dialog.firstAction)
+    }
     val path = dialog.projectPath.trim().replaceFirst(Regex("^~(?=/|$)"), dialog.home)
     if (!path.startsWith("/"))
       return run {
@@ -827,11 +902,16 @@ class SshController(
   /**
    * Gateway's flow (docs/ssh-connections.md, "Opening a project"): the backend's status; if none
    * runs, start one and poll its status once a second; then forward its port and connect to the
-   * forwarded link.
+   * forwarded link. Without a [projectPath]: the backend that runs, else one started without a
+   * project, which opens IntelliJ's Home; [firstAction] is run there once.
    */
-  private fun openProject(entry: SshHostEntry, idePath: String, projectPath: String) {
+  private fun openProject(
+    entry: SshHostEntry,
+    idePath: String,
+    projectPath: String?,
+    firstAction: String? = null,
+  ) {
     val run = ++openRun
-    val name = projectPath.trimEnd('/').substringAfterLast('/')
     val isLocal = entry.id == LOCAL_HOST_ID
     val hostName = if (isLocal) THIS_DEVICE else entry.name
     val ideName =
@@ -867,7 +947,8 @@ class SshController(
         // project shows up in projects[].
         fun hasProject(candidate: HostStatus?) =
           candidate?.isReady == true &&
-            candidate.projects.any { it.projectPath.trimEnd('/') == projectPath.trimEnd('/') }
+            (projectPath == null ||
+              candidate.projects.any { it.projectPath.trimEnd('/') == projectPath.trimEnd('/') })
         val wasRunning = status?.isReady == true
         if (!hasProject(status)) {
           progress(IdeateBundle.message("ssh.progress.starting"))
@@ -893,7 +974,8 @@ class SshController(
         }
         checkNotNull(status)
         val link =
-          joinLinkOf(status, projectPath) ?: error("The backend for $projectPath has no join link")
+          joinLinkOf(status, projectPath)
+            ?: error("The backend for ${projectPath ?: "no project"} has no join link")
         if (
           otherClientConnected(wasRunning, status, projectPath) &&
             !ask(TAKE_OVER, IdeateBundle.message("connect.take.over"))
@@ -919,7 +1001,7 @@ class SshController(
             local?.let { (link, tunnel, moved) ->
               backendMoved = moved
               openAgain = { openProject(entry, idePath, projectPath) }
-              connect(link, projectPath, hostName, tunnel)
+              connect(link, projectPath, hostName, tunnel, firstAction)
             }
           },
           onFailure = { failure ->
@@ -934,15 +1016,17 @@ class SshController(
     }
   }
 
-  private fun joinLinkOf(status: HostStatus, projectPath: String) =
+  private fun joinLinkOf(status: HostStatus, projectPath: String?) =
     status.joinLink?.takeIf { it.isNotEmpty() }
-      ?: status.projects.firstOrNull { it.projectPath == projectPath }?.joinLink
+      ?: status.projects
+        .firstOrNull { projectPath == null || it.projectPath == projectPath }
+        ?.joinLink
 
   private fun hasMoved(
     entry: SshHostEntry,
     hostName: String,
     idePath: String,
-    projectPath: String,
+    projectPath: String?,
     port: Int,
   ): Boolean =
     try {
@@ -974,7 +1058,7 @@ class SshController(
     remote: RemoteHost,
     hostName: String,
     idePath: String,
-    projectPath: String,
+    projectPath: String?,
   ): HostStatus? =
     try {
       remote.status(idePath, projectPath)
@@ -1013,15 +1097,18 @@ class SshController(
 /**
  * Whether [projectPath] on a backend that was already running has another client (Gateway on a
  * laptop, or Ideate on another device): as for Termux's backend, it is handed over only if the user
- * says so. A backend this connection just started has none.
+ * says so. A backend this connection just started has none. Without a [projectPath]: whether any of
+ * its projects has one.
  */
 internal fun otherClientConnected(
   wasRunning: Boolean,
   status: HostStatus,
-  projectPath: String,
+  projectPath: String?,
 ): Boolean =
   wasRunning &&
-    status.projects.firstOrNull { it.projectPath == projectPath }?.controllerConnected == true
+    status.projects.any {
+      (projectPath == null || it.projectPath == projectPath) && it.controllerConnected
+    }
 
 /**
  * Gateway's question for a host not in known_hosts, e.g. "The authenticity of host 'mac' cannot be

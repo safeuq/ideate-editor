@@ -137,9 +137,8 @@ class ShellHost(
       statuses.filter { it.alive }.map { it.pid }.toSet(),
     )
 
-  override fun status(idePath: String, projectPath: String): HostStatus? {
-    val result =
-      run("${shellQuote("$idePath/bin/remote-dev-server.sh")} status ${shellQuote(projectPath)}")
+  override fun status(idePath: String, projectPath: String?): HostStatus? {
+    val result = run(command(idePath, "status", projectPath))
     val json = HostData.statusCommandOutput(result.stdout)
     if (json == null) {
       checked(result, "remote-dev-server.sh status", "Couldn't check for a running IDE Backend.")
@@ -148,7 +147,7 @@ class ShellHost(
     return HostData.status(json)
   }
 
-  override fun launch(idePath: String, projectPath: String): String {
+  override fun launch(idePath: String, projectPath: String?): String {
     val productCode =
       installedIdes().firstOrNull { it.idePath == idePath }?.productCode
         ?: throw RemoteHostException("No IDE installed at $idePath")
@@ -157,13 +156,12 @@ class ShellHost(
     // close. The inner sh waits for the launcher, which runs as long as the backend does, then
     // writes its exit code for launchFailure.
     val runAndRecord =
-      "${shellQuote("$idePath/bin/remote-dev-server.sh")} run \"\$0\"; " +
-        "echo \"${HostData.LAUNCH_EXIT} \$?\""
+      "${command(idePath, "run", projectPath)}; echo \"${HostData.LAUNCH_EXIT} \$?\""
     checked(
       run(
         // Braces: a trailing & would put the whole && list in the background, and that subshell
         // keeps the channel's output open until the backend exits.
-        "${markLaunch(logs)} && { nohup sh -c ${shellQuote(runAndRecord)} ${shellQuote(projectPath)} " +
+        "${markLaunch(logs)} && { nohup sh -c ${shellQuote(runAndRecord)} " +
           ">> ${shellQuote("$logs/stdout.log")} 2>> ${shellQuote("$logs/stderr.log")} < /dev/null & }",
       ),
       "remote-dev-server.sh run",
@@ -172,13 +170,40 @@ class ShellHost(
     return logs
   }
 
-  override fun stop(idePath: String, projectPath: String) {
+  override fun stop(idePath: String, projectPath: String?) {
     checked(
-      run("${shellQuote("$idePath/bin/remote-dev-server.sh")} stop ${shellQuote(projectPath)}"),
+      run(command(idePath, "stop", projectPath)),
       "remote-dev-server.sh stop",
       "Couldn't stop the IDE Backend.",
     )
   }
+
+  /**
+   * The processes only say whether asking the launcher is worth its 0.7 s; its status decides, as a
+   * process can belong to other settings.
+   */
+  override fun runningBackends(idePaths: List<String>): List<RunningBackend> {
+    val processes = run("ps -U \"\$(id -u)\" -o pid= -o command=").stdout.lines().map { it.trim() }
+    return idePaths.mapNotNull { idePath ->
+      val pids =
+        processes
+          .filter { it.substringAfter(' ').trim().startsWith("$idePath/bin/remote-dev-server run") }
+          .mapNotNull { it.substringBefore(' ').toLongOrNull() }
+      if (pids.isEmpty()) return@mapNotNull null
+      // Fails while the backend is still starting: it is asked again at the next refresh.
+      val status = runCatching { status(idePath, null) }.getOrNull()
+      status?.takeIf { it.isReady && it.appPid in pids }?.let { RunningBackend(idePath, it.appPid) }
+    }
+  }
+
+  /** IntelliJ's launcher with [verb], and [projectPath] when there is one. */
+  private fun command(idePath: String, verb: String, projectPath: String?) =
+    listOfNotNull(
+        shellQuote("$idePath/bin/remote-dev-server.sh"),
+        verb,
+        projectPath?.let(::shellQuote),
+      )
+      .joinToString(" ")
 
   /** The shell commands that create [logs] and write [HostData.LAUNCH_START] to both logs. */
   internal fun markLaunch(logs: String) =

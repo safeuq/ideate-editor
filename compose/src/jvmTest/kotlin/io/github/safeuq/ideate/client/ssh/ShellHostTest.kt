@@ -48,7 +48,7 @@ class ShellHostTest {
         """
         #!/bin/sh
         case "${'$'}1" in
-          status) echo "starting…"; echo "STATUS:"; printf '{"appPid": 42, "unattendedMode": true, "backendUnresponsive": false, "idePath": "%s", "joinLink": "tcp://127.0.0.1:5990#jt=x", "projects": []}\n' "${'$'}(cd "${'$'}(dirname "${'$'}0")/.." && pwd -P)" ;;
+          status) echo "starting…"; echo "STATUS:"; echo "${'$'}#" > "${'$'}HOME/status-arguments"; printf '{"appPid": '; cat "${'$'}HOME/pid" 2>/dev/null || printf 42; printf ', "unattendedMode": true, "backendUnresponsive": false, "idePath": "%s", "joinLink": "tcp://127.0.0.1:5990#jt=x", "projects": []}\n' "${'$'}(cd "${'$'}(dirname "${'$'}0")/.." && pwd -P)" ;;
           run)
             case "${'$'}2" in
               */in-use) echo "The command 'remoteDevHost' requires Remote Development backend"; exit 1 ;;
@@ -56,6 +56,7 @@ class ShellHostTest {
               */slow) sleep 3 ;;
               *) echo "run ${'$'}2" > "${'$'}HOME/launched" ;;
             esac ;;
+          stop) echo "${'$'}#" > "${'$'}HOME/stop-arguments" ;;
         esac
         """
           .trimIndent(),
@@ -63,6 +64,65 @@ class ShellHostTest {
       setExecutable(true)
     }
     return ide.canonicalFile
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/360
+   *
+   * Without a project the launcher gets no path at all: an empty one would be opened as a folder.
+   */
+  @Test
+  fun withoutAProjectTheLauncherGetsNoPath() {
+    val ide = installIde()
+    val link = File(host.remoteDevDir()).resolve("userProvidedDist/_intellij")
+    link.parentFile.mkdirs()
+    Files.createSymbolicLink(link.toPath(), ide.toPath())
+    assertEquals(true, host.status(ide.path, null)?.isReady)
+    assertEquals("1", home.resolve("status-arguments").readText().trim())
+    host.stop(ide.path, null)
+    assertEquals("1", home.resolve("stop-arguments").readText().trim())
+
+    val logs = host.launch(ide.path, null)
+    val launched = home.resolve("launched")
+    waitFor { launched.exists() && launched.readText().isNotEmpty() }
+    assertEquals("run", launched.readText().trim())
+    assertTrue(logs.endsWith("-IU/no-project/log"))
+    waitFor { host.launchFailure(logs) != null }
+    assertEquals(0, host.launchFailure(logs)?.exitCode)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/360
+   *
+   * A backend counts only when the launcher's status names the process: one with other settings
+   * looks the same in the list of processes.
+   */
+  @Test
+  fun aRunningBackendIsTheOneTheLauncherConfirms() {
+    val ide = installIde()
+    assertEquals(emptyList(), host.runningBackends(listOf(ide.path)))
+    assertFalse(home.resolve("status-arguments").exists(), "asked without a process")
+
+    // `sh run` with a `read` in it: a process that is called as IntelliJ's launcher is.
+    val server = ide.resolve("bin/remote-dev-server")
+    Files.createSymbolicLink(server.toPath(), File("/bin/sh").toPath())
+    home.resolve("run").writeText("read line\n")
+    val process = ProcessBuilder(server.path, "run").directory(home).start()
+    try {
+      assertEquals(emptyList(), host.runningBackends(listOf(ide.path)))
+      home.resolve("pid").writeText("${process.pid()}")
+      assertEquals(
+        listOf(RunningBackend(ide.path, process.pid())),
+        host.runningBackends(listOf("/other/ide", ide.path)),
+      )
+    } finally {
+      process.destroy()
+    }
+  }
+
+  private fun waitFor(condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + 5_000
+    while (!condition() && System.currentTimeMillis() < deadline) Thread.sleep(20)
   }
 
   /**
