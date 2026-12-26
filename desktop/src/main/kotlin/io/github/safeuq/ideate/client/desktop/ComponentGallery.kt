@@ -135,6 +135,7 @@ object ComponentGallery {
     for (width in listOf(360, 413)) page(File("$base-narrow-$width.png"), width, 400) {
       Backdrop { SampleNarrowMessage() }
     }
+    page(File("$base-narrow-arrow.png"), 360, 400) { Backdrop { SampleArrowMessage() } }
     page(File("$base-lux.png")) { Backdrop { SampleLuxDialog() } }
     page(File("$base-progress.png")) { Backdrop { SampleProgress() } }
     // A phone held upright (411 dp): the round × after the bar instead of the Cancel button.
@@ -205,6 +206,22 @@ private fun SampleNarrowMessage() {
       DialogAction("Deny") {},
       session,
       DialogAction("Always Allow for This Backend", variantOf = session) {},
+    ),
+    onCancel = {},
+  )
+}
+
+/** Three unrelated buttons in a window too narrow for them: one is behind the arrow button. */
+@Composable
+private fun SampleArrowMessage() {
+  MessageDialog(
+    "Update Project",
+    "Merge incoming changes into the current branch?",
+    MessageKind.QUESTION,
+    listOf(
+      DialogAction("OK") {},
+      DialogAction("Cancel", isCancel = true) {},
+      DialogAction("Reset to the Remote Branch") {},
     ),
     onCancel = {},
   )

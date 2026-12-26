@@ -546,3 +546,53 @@ The Push button of the Push dialog, Islands Dark; "drawn" is without the 3 aroun
 - Seen in the running app at 360 and 413 dp with the exit question: Down, Enter, Escape, the mouse on
   the arrow twice, and Close and Keep Running from the list. Not seen: Android, and a light theme.
 - Still open: the dialogs the backend paints, e.g. Update Project.
+
+## Addendum (2026-12-26 15:48 IST): trial, the bottom row of a dialog the backend paints (issue 908)
+
+Question: can Ideate find the buttons of the bottom row in the drawing operations, cut them out and
+place them anew in a narrow window? Yes, for the usual `DialogWrapper` row. It was a trial, nothing
+of it is in Ideate.
+
+### How a button is known
+
+| What | Painted as |
+|---|---|
+| Button | a round rectangle filled with `Button.startBackground`; the default one `Button.default.startBackground`. Its place is that rectangle and 3 on each side |
+| Disabled button | no fill, only a border in `Button.disabledBorderColor`; the text comes before it. The default button has no colour of its own then |
+| Focus | a ring in `Component.focusColor` or `Button.default.focusColor`; the focused border's colour alone isn't enough |
+| Button with an arrow (`JBOptionButton`) | several pieces that touch |
+| Two buttons of one group | 6 between their places; any wider gap parts the left-side actions from the others (20 in Update Project, 12 in Run/Debug Configurations) |
+| Cancel | by its place, not its text: on a Mac backend the first of the right group, with the default last (`sortActionsOnMac`); elsewhere second, after the default |
+
+When a dialog is laid out narrower, nothing is painted over what stood further right before, so
+buttons outside the new size have to be dropped.
+
+### Tried, with a Mac backend
+
+| Dialog | Width | Window | Result |
+|---|---|---|---|
+| Update Project | 594 | 413, 360 | Reset to the Remote Branch behind the arrow; Cancel and OK in sight; dark and light |
+| Run/Debug Configurations | 389 | 290 | Run behind the arrow; Cancel, Apply, OK in sight; dark and light. Fits at 360 and 413 |
+| Tag | 665 | 413 | Cancel and Create Tag in sight, nothing hidden; before, both were outside the window. Dark and light |
+| Reset Head | 665 | 413 | Cancel and Reset in sight, nothing hidden; only light |
+| Project Structure | 803 | 413 | Cancel, Apply, OK in sight, nothing hidden; only light |
+| Push Commits | 512 | 290 | not recognised ("Push tags:" and its list reach up to Cancel), looks as before. Fits at 413 |
+| Git Remotes, Specify Inspection Scope | 274 | 290 | fit, nothing changes |
+
+In most of them no button has to be hidden: it is enough that the row stays in the window while the
+content above it scrolls.
+
+### Clicks and keys
+
+- Worked in Update Project: the check box, Cancel at its new place, the arrow by mouse, Space on the
+  arrow, choosing Reset from the list (its question opened), Escape closing only the list.
+- The backend's focus can be on a hidden button. The arrow shows the ring then, and Enter, Space and
+  Down open the list instead of pressing the button.
+- Enter or Space pressed quickly after Tab reached the hidden button before Ideate knew where the
+  focus was, and opened the question that drops local commits. So after Tab both keys have to wait
+  until the backend has painted the new focus. With that, the same quick keys opened the list.
+- Known limits: with several hidden buttons Tab stays on the arrow once for each; a button's
+  Alt+letter still reaches it while it is hidden; the list has the dialog's scale (0.75), not the
+  size of Ideate's other lists.
+- Not tried: a Linux or Windows backend, whose order of buttons is another one, a phone or a
+  tablet, scrolling the content by touch, and tooltips.
