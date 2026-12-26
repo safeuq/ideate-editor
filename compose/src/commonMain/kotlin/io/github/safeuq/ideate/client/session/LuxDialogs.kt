@@ -37,6 +37,7 @@ import com.jetbrains.rd.util.reactive.viewNotNull
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.DialogWidths
+import io.github.safeuq.ideate.client.ui.lux.LuxButtons
 import io.github.safeuq.ideate.client.ui.lux.LuxDiffBase
 import io.github.safeuq.ideate.client.ui.lux.LuxGraphicsState
 import io.github.safeuq.ideate.client.ui.lux.LuxHandles
@@ -160,6 +161,8 @@ class LuxDialog(
   val diffBase = LuxDiffBase()
   /** The thumbs painted in it, which a finger drags; see [LuxHandles]. */
   val handles = LuxHandles()
+  /** The buttons painted in it; see [LuxButtons]. */
+  internal val buttons = LuxButtons()
 
   /**
    * The keys sent to a panel that nothing in it used (`LxPanel.unprocessedKeyEvents`), e.g. Escape

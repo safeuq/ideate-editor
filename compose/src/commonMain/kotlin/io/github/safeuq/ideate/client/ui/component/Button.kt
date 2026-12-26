@@ -102,14 +102,20 @@ internal fun OptionButton(
 
 /** Only the arrow of an [OptionButton], for [options] that have no button of their own. */
 @Composable
-internal fun ArrowButton(options: List<PopupRow>, modifier: Modifier = Modifier) {
-  val list = remember { mutableStateOf(false) }
+internal fun ArrowButton(
+  options: List<PopupRow>,
+  modifier: Modifier = Modifier,
+  list: MutableState<Boolean> = remember { mutableStateOf(false) },
+  /** The backend keeps the focus: whether it is on the arrow. Null: Compose has it. */
+  focusShown: Boolean? = null,
+) {
   ButtonFrame(
     { list.value = true },
     modifier.opensWithDown(list).width(ButtonLook.arrowWidth).semantics {
       contentDescription = IdeateBundle.message("option.button.arrow")
     },
     minWidth = ButtonLook.arrowWidth,
+    focusShown = focusShown,
   ) {
     Arrow(Islands.text)
     OptionList(options, list)
@@ -274,10 +280,12 @@ private fun ButtonFrame(
   default: Boolean = false,
   small: Boolean = false,
   minWidth: Dp = ButtonLook.minWidth,
+  focusShown: Boolean? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
   val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
+  val hasFocus by interaction.collectIsFocusedAsState()
+  val focused = focusShown ?: hasFocus
   val shape = RoundedCornerShape(ButtonLook.radius)
   val background =
     when {
@@ -315,6 +323,7 @@ private fun ButtonFrame(
       }
       .background(background, shape)
       .border(1.dp, border, shape)
+      .then(if (focusShown == null) Modifier else Modifier.focusProperties { canFocus = false })
       .clickable(
         interactionSource = interaction,
         indication = null,

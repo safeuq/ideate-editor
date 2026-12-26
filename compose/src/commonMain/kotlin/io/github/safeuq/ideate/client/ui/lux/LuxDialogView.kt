@@ -352,6 +352,9 @@ private fun LuxDialogWindow(
       Modifier.escapeCloses(popup).reachesPopup(popup),
       contentAlignment = Alignment.Center,
     ) {
+      val scope = rememberCoroutineScope()
+      val input = remember(dialog.id) { DialogRowInput(dialog, scope, ::send) }
+      val parts = remember(dialog.id) { DialogParts(input) }
       val luxDensity = luxDensity(LocalDensity.current).density
       val factor = luxDensity / LocalDensity.current.density
       val room = (maxWidth.value - 16f) / factor
@@ -368,6 +371,13 @@ private fun LuxDialogWindow(
       )
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
       val background = if (dialog.popup) Islands.islandBackground else Islands.dialogBackground
+      val painted = dialog.buttons.shown
+      val row =
+        remember(painted, dialog.width, dialog.height, room, fit) {
+          if (dialog.popup || dialog.width * fit <= room + 0.5f) null
+          else dialogRow(painted, dialog.width.toFloat(), dialog.height.toFloat(), room / fit)
+        }
+      SideEffect { input.row = row }
       Column(
         Modifier.width((min(dialog.width * fit, room) * factor).dp).dialogFrame(background),
       ) {
@@ -387,9 +397,25 @@ private fun LuxDialogWindow(
             .verticalScroll(vertical, enabled = vertical.maxValue > 0)
             .horizontalScroll(horizontal, enabled = horizontal.maxValue > 0),
         ) {
-          LuxSurface(dialog, session, fit, ::send, softKeyboard = !dialog.popup)
-          for (popup in popups) key(popup.id) { LuxPopup(popup, dialog, fit, session) }
+          Box(if (row == null) Modifier else Modifier.cutBelow(row.top * fit * luxDensity)) {
+            LuxSurface(
+              dialog,
+              session,
+              fit,
+              input::send,
+              softKeyboard = !dialog.popup,
+              parts = parts,
+            )
+          }
+          for (popup in popups) key(popup.id) {
+            // A list of a button in the row opens where that button stands now.
+            val shift = remember(popup.id) { input.shift }
+            // The row doesn't scroll sideways with the content.
+            val moved = shift?.let { (it * scale).roundToInt() + horizontal.value } ?: 0
+            LuxPopup(popup, dialog, fit, session, moved)
+          }
         }
+        if (row != null) DialogButtonRow(dialog, row, parts, fit)
       }
       overlays()
     }
@@ -437,14 +463,20 @@ internal const val LEAST_FIT = 0.75f
  * keeps the focus.
  */
 @Composable
-private fun LuxPopup(popup: LuxDialog, owner: LuxDialog, fit: Float, session: ClientSession) {
+private fun LuxPopup(
+  popup: LuxDialog,
+  owner: LuxDialog,
+  fit: Float,
+  session: ClientSession,
+  shift: Int = 0,
+) {
   val density = luxDensity(LocalDensity.current).density
   fun send(event: LxEvent) = session.luxEvent(popup.id, event)
   KeepInWindow(popup, fit * density, session)
   Popup(
     offset =
       IntOffset(
-        ((popup.x - owner.x) * fit * density).roundToInt(),
+        ((popup.x - owner.x) * fit * density).roundToInt() + shift,
         ((popup.y - owner.y) * fit * density).roundToInt(),
       ),
     onDismissRequest = if (popup.focusableWindowState) ({ closeWindow(::send) }) else null,
@@ -487,6 +519,8 @@ internal fun rememberLuxFrame(
   dialog: LuxDialog,
   session: ClientSession,
   onNewBitmap: (() -> Unit)?,
+  /** Told of the buttons painted; see [LuxButtons]. */
+  buttons: LuxButtons? = null,
 ): LuxFrame? {
   val images = session.luxImages ?: return null
   val density = luxDensity(LocalDensity.current)
@@ -502,6 +536,7 @@ internal fun rememberLuxFrame(
         dialog.graphicsState,
         dialog.diffBase,
         dialog.handles,
+        buttons,
       )
     }
   val pixelSize =
@@ -529,6 +564,7 @@ internal fun rememberLuxFrame(
       painter.paint(canvas, density.density, batch)
     }
     painted.intValue++
+    buttons?.publish()
   }
   return LuxFrame(bitmap, painted)
 }
@@ -551,12 +587,17 @@ internal fun LuxSurface(
    * `LuxFrontendPanelAdapter.forceHostToRepaint` does.
    */
   onNewBitmap: (() -> Unit)? = null,
+  /** What a row of buttons cut out of the dialog needs; see [DialogButtonRow]. */
+  parts: DialogParts? = null,
 ) {
-  val frame = rememberLuxFrame(dialog, session, onNewBitmap) ?: return
+  val frame =
+    rememberLuxFrame(dialog, session, onNewBitmap, dialog.buttons.takeIf { parts != null })
+      ?: return
+  if (parts != null) SideEffect { parts.frame = frame }
   val painted = frame.painted
   val bitmap = frame.bitmap
   LuxScale {
-    LuxContent(dialog, bitmap, painted, fit, send, softKeyboard, pane)
+    LuxContent(dialog, bitmap, painted, fit, send, softKeyboard, pane, parts)
   }
 }
 
@@ -569,6 +610,7 @@ private fun LuxContent(
   send: (LxEvent) -> Unit,
   softKeyboard: Boolean,
   pane: Boolean,
+  parts: DialogParts?,
 ) {
   val clipboard = LocalClipboardManager.current
   val keyboard = remember(dialog.id) { LuxKeyboard(send) { clipboard.getText()?.text } }
@@ -583,7 +625,7 @@ private fun LuxContent(
   val scope = rememberCoroutineScope()
   val keyboardRoom = WindowInsets.ime
   val screenDensity = LocalDensity.current
-  val focus = remember(dialog.id) { FocusRequester() }
+  val focus = remember(dialog.id) { parts?.focus ?: FocusRequester() }
   // As LuxFrontendPanel.setFocusable: LuxEventSynchronizer.mousePressed asks for the focus on every
   // press, and Swing gives it to a focusable panel only.
   Box(
@@ -1288,11 +1330,11 @@ private const val KEY_BACKSPACE = 8
 private const val KEY_DELETE = 127
 private const val UNDEFINED_CHAR = '￿'
 private const val SHIFT = 64 // SHIFT_DOWN_MASK
-private const val CTRL = 128 // CTRL_DOWN_MASK
-private const val META = 256 // META_DOWN_MASK
-private const val ALT = 512 // ALT_DOWN_MASK
-private const val BUTTON1 = 1 // MouseEvent.BUTTON1
-private const val BUTTON1_DOWN = 1024 // BUTTON1_DOWN_MASK
+internal const val CTRL = 128 // CTRL_DOWN_MASK
+internal const val META = 256 // META_DOWN_MASK
+internal const val ALT = 512 // ALT_DOWN_MASK
+internal const val BUTTON1 = 1 // MouseEvent.BUTTON1
+internal const val BUTTON1_DOWN = 1024 // BUTTON1_DOWN_MASK
 private const val BUTTON3 = 3 // MouseEvent.BUTTON3
 private const val BUTTON3_DOWN = 4096 // BUTTON3_DOWN_MASK
 

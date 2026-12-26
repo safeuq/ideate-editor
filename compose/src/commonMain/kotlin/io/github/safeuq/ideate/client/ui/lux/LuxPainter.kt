@@ -117,6 +117,8 @@ class LuxPainter(
   private val state: LuxGraphicsState = LuxGraphicsState(),
   private val diffBase: LuxDiffBase = LuxDiffBase(),
   private val handles: LuxHandles = LuxHandles(),
+  /** Told of everything painted; null where nobody looks for buttons. */
+  private val buttons: LuxButtons? = null,
 ) {
   private val textMeasurer =
     TextMeasurer(fontFamilyResolver, Density(1f, 1f), LayoutDirection.Ltr, cacheSize = 64)
@@ -189,6 +191,7 @@ class LuxPainter(
   }
 
   private fun draw(canvas: Canvas, command: LxDrawCommand) {
+    if (buttons != null) noteButtons(buttons, command)
     when (command) {
       is LxFillShapeCommand -> {
         val path = pathOf(command.shape)
@@ -207,6 +210,71 @@ class LuxPainter(
       // Copying pixels needs the backing bitmap, which the canvas doesn't expose; Lux uses it to
       // scroll, which Rename/New/Delete don't.
       else -> skip("command ${command::class.simpleName}")
+    }
+  }
+
+  /** Tells [buttons] what [command] paints, and where in the backend's pixels. */
+  private fun noteButtons(buttons: LuxButtons, command: LxDrawCommand) {
+    fun pixels(rect: Rect) =
+      Rect(
+        rect.left / luxScreenScale,
+        rect.top / luxScreenScale,
+        rect.right / luxScreenScale,
+        rect.bottom / luxScreenScale,
+      )
+    val paint = state.paint
+    val color =
+      when (paint) {
+        is LxColorPaint -> paint.color
+        is LxGradientPaint -> paint.color1
+        else -> null
+      }
+    val clip = state.clip?.let { pixels(pathOf(it).getBounds()) }
+    fun painted(kind: LuxButtons.Kind, bounds: Rect, text: String = "") =
+      buttons.painted(
+        kind,
+        pixels(matrixOf(state.transform).map(bounds)),
+        clip,
+        (color as? NamedColor)?.name,
+        text,
+      )
+    // About the height of IntelliJ's 13 point text over and under its baseline.
+    fun text(text: String, x: Float, y: Float, width: Float) =
+      painted(LuxButtons.Kind.TEXT, Rect(x, y - 10f, x + width, y + 3f), text)
+    when (command) {
+      is LxFillShapeCommand -> {
+        val kind =
+          when (command.shape) {
+            is LxRectShape -> {
+              val opaque = paint is LxColorPaint && colorOf(paint.color).alpha == 1f
+              if (!opaque || state.alpha != 1f) return
+              LuxButtons.Kind.BACKGROUND
+            }
+            is LxRoundRectShape -> LuxButtons.Kind.ROUND
+            else -> LuxButtons.Kind.SHAPE
+          }
+        painted(kind, pathOf(command.shape).getBounds())
+      }
+      is LxDrawShapeCommand -> painted(LuxButtons.Kind.SHAPE, pathOf(command.shape).getBounds())
+      is LxDrawGlyphShapeCommand ->
+        painted(LuxButtons.Kind.SHAPE, pathOf(command.shape).getBounds())
+      is LxDrawTextCommand -> text(command.text, command.x, command.y, command.width)
+      // It has no width: about 7 for a letter.
+      is LxDrawGlyphTextCommand ->
+        text(command.text, command.x, command.y, command.text.length * 7f)
+      is LxDrawImageCommand -> {
+        val place = command.dst
+        painted(
+          LuxButtons.Kind.SHAPE,
+          Rect(
+            place.x.toFloat(),
+            place.y.toFloat(),
+            (place.x + place.width).toFloat(),
+            (place.y + place.height).toFloat(),
+          ),
+        )
+      }
+      else -> Unit
     }
   }
 
