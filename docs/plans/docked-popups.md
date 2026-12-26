@@ -288,3 +288,28 @@ on main by itself (issue 904, `SearchEverywherePopupTest`).
    `HintCloser` closes the latter on any scroll, so bringing its line into view would close it.
 3. `InlineValuePopup` and `FullValuePopup`, then the balloons, then the dialogs (steps 3.2, 3.3).
 4. Pictures from a real phone of every kind before anything goes to main.
+
+## Addendum (2026-12-26, 20:06 IST): seen on a phone
+
+A phone with Android 15, 393 dp wide, with its own keyboard (Gboard), in light and dark: completion,
+Search Everywhere, Find in Files, Replace in Files and Quick Documentation. The theme and the
+orientation were switched by a temporary build, not by turning the phone. Sideways, Find in Files and
+Quick Documentation stay where they were before.
+
+**Two faults found and corrected**
+
+- Quick Documentation highlighted its line but did not bring it into view when the line had been
+  scrolled away or was cut by the editor's lower edge: a caret that was out of view was left there.
+  A docked popup of the caret now always brings its line into view
+  (`EditorDockedLookupTest.aLineThatWasCutOrOutOfViewIsAboveTheDocumentation`, with the keyboard
+  open and closed).
+- With a hardware keyboard a row of the completion list could take the focus and was drawn darker, as
+  a second selected row. The rows take no focus now (`theRowsTakeNoFocus`).
+
+**Not part of docking, own issues**
+
+- 914: the editor's caret goes on blinking behind a popup that has the focus.
+- 915: sideways, the caret's line can be out of view after the keyboard closes.
+- 656: dark strips beside a note over the text when the backend has a dark editor scheme.
+
+**Not seen**: a documentation text longer than the popup.
