@@ -2959,7 +2959,7 @@ internal fun isWholeWord(text: String, start: Int, end: Int): Boolean =
     text.getOrNull(start - 1)?.isInWord() != true &&
     text.getOrNull(end)?.isInWord() != true
 
-private fun Char.isInWord() =
+internal fun Char.isInWord() =
   isLetterOrDigit() || this == '_' || isSurrogate() || category in WORD_MARKS
 
 /** Vowel signs and the like, which several scripts write as characters of their own. */

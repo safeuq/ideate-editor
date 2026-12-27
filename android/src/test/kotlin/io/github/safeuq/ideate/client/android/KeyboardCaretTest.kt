@@ -46,6 +46,9 @@ class KeyboardCaretTest {
   private var selected by mutableStateOf(TextRange.Zero)
   private val keys = mutableListOf<String>()
 
+  /** False with several carets and in a read-only file. */
+  private var knowsText = true
+
   private val reported = mutableListOf<Pair<TextRange, TextRange?>>()
 
   private val target =
@@ -88,7 +91,7 @@ class KeyboardCaretTest {
 
       override fun selection() = selected
 
-      override fun shownText() = ShownText(text, selected)
+      override fun shownText() = ShownText(text, selected).takeIf { knowsText }
 
       override fun replaceWord(shown: String, word: TextRange, replacement: String) {
         text = text.replaceRange(word.min, word.max, replacement)
@@ -414,6 +417,93 @@ class KeyboardCaretTest {
       pass(300)
       assertEquals(before, text to selected, case)
       assertEquals("say aekk", text.trimEnd(), case)
+    }
+  }
+
+  /** The text with `|` at the caret. */
+  private fun shown() = text.replaceRange(selected.min, selected.max, "|")
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/932
+   *
+   * Gboard marks the word at the caret in every new connection. The input started over for it, got
+   * the same mark, and so on: no letter arrived inside a word. The calls are those a plain
+   * `EditText` gets, with the caret inside, in front of and at the end of a word.
+   */
+  @Test
+  fun aMarkedWordTakesLetters() {
+    val inside: InputConnection.() -> Unit = {
+      finishComposingText()
+      commitText("a", 1)
+      commitText("s", 1)
+    }
+    val inFront: InputConnection.() -> Unit = {
+      finishComposingText()
+      setComposingText("a", 1)
+      setComposingText("as", 1)
+    }
+    val atTheEnd: InputConnection.() -> Unit = {
+      setComposingText("gardena", 1)
+      setComposingText("gardenas", 1)
+    }
+    val backspace: InputConnection.() -> Unit = { setComposingText("garde", 1) }
+    val cases =
+      listOf(
+        Triple("say gar|den b", inside, "say garas|den b"),
+        Triple("say |garden b", inFront, "say as|garden b"),
+        Triple("say garden| b", atTheEnd, "say gardenas| b"),
+        Triple("say garden| b", backspace, "say garde| b"),
+      )
+    for (knows in listOf(true, false)) {
+      knowsText = knows
+      cases
+        .filter { knows || it.second !== backspace }
+        .forEach { (before, type, after) ->
+          val keyboard = newConnection()
+          keyboard.showLongAgo(before)
+          // Again and again, as after each arrow key.
+          repeat(3) { keyboard.setComposingRegion(4, 10) }
+          pass(1100)
+          keyboard.type()
+          assertEquals(after, shown(), "knows the text: $knows")
+        }
+    }
+    // Letters are typed one by one, as without a mark.
+    assertEquals(listOf("type a", "type s"), keys.takeLast(2))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/932
+   *
+   * The mark stays until the keyboard ends it. A suggestion tapped later takes the marked word's
+   * place, also with the caret inside it, and nothing changes when the text is another one by then.
+   */
+  @Test
+  fun aSuggestionTakesTheMarkedWordsPlace() {
+    listOf("say gar|den b", "say garden| b", "say |garden b").forEach { before ->
+      fun marked() =
+        newConnection().also {
+          it.showLongAgo(before)
+          it.setComposingRegion(4, 10)
+          pass(1100)
+        }
+      marked().commitText("gardens", 1)
+      assertEquals("say gardens| b", shown())
+      marked().let {
+        it.commitText("", 1)
+        it.commitText("x", 1)
+      }
+      assertEquals(before, shown())
+      marked().let {
+        show("oh say garden b", TextRange(13))
+        it.commitText("gardens", 1)
+      }
+      assertEquals("oh say garden| b", shown())
+      marked().let {
+        it.letterPressed()
+        it.commitText("gardens", 1)
+      }
+      assertEquals(before, shown())
     }
   }
 

@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.ui.text.TextRange
+import io.github.safeuq.ideate.client.session.isInWord
 import io.github.safeuq.ideate.client.session.isWholeWord
 
 /**
@@ -187,24 +188,26 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
    * or null when it can't be known that the keyboard means the text as it is: a place in an older
    * text put letters into the wrong one (issue 896). So the text is the one of the last report, the
    * range is the whole word up to the caret, and no letter is on its way. The keyboard may not have
-   * read the last reports yet: those with the caret at the same place had the same word there.
+   * read the last reports yet: those with the caret at the same place had the same word there. A
+   * word that is only marked ([isMark]) may also go on behind the caret.
    */
-  fun namedWord(start: Int, end: Int, time: Long): NamedWord? {
+  fun namedWord(start: Int, end: Int, time: Long, isMark: Boolean = false): NamedWord? {
     val shown = target().shownText() ?: return null
     val last = reports.lastOrNull()?.shown ?: return null
     val isReported = shown.text === last.text && shown.selection == last.selection
-    val isAtCaret = shown.selection.collapsed && end == shown.selection.min
+    val caret = shown.selection.min
+    val isAtCaret = shown.selection.collapsed && (end == caret || isMark && caret in start..end)
     if (!isReported || !isAtCaret || !isWholeWord(shown.text, start, end)) return null
     if (composing.isNotEmpty() || isMoved) return null
     val word = shown.text.substring(start, end)
     val isSame = reports.all {
-      (time - it.time > REPORT_WAIT_MS) || !it.shown.hasOtherWord(word, start, end)
+      (time - it.time > REPORT_WAIT_MS) || !it.shown.hasOtherWord(word, start, end, caret)
     }
     return NamedWord(shown, TextRange(start, end)).takeIf { isSame }
   }
 
-  private fun ShownText.hasOtherWord(word: String, start: Int, end: Int) =
-    selection.max == end && !(isWholeWord(text, start, end) && text.startsWith(word, start))
+  private fun ShownText.hasOtherWord(word: String, start: Int, end: Int, caret: Int) =
+    selection.max == caret && !(isWholeWord(text, start, end) && text.startsWith(word, start))
 
   /** False when the text or the caret is another one by now, or [text] is no suggestion. */
   fun replace(named: NamedWord, text: String, composes: Boolean): Boolean {
@@ -215,6 +218,24 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
     target().replaceWord(named.shown.text, named.range, text)
     if (composes) composing = text else typedWord = text
     return true
+  }
+
+  /**
+   * Whether [text] is the word at the caret with letters more or fewer at its end, so that
+   * [setComposing] types or deletes just those. [marked] is the word the keyboard marked, null when
+   * its place is in doubt: then letters may only be added.
+   */
+  fun continuesWord(marked: NamedWord?, text: String): Boolean {
+    if (target().textAfterCaret(1).firstOrNull()?.isInWord() == true) return false
+    val before = target().textBeforeCaret(RESUME_LOOK_BACK)
+    val word = marked?.let { it.shown.text.substring(it.range.min, it.range.max) }
+    val resumed = composing.ifEmpty { word ?: wordBefore() }
+    if (resumed.isEmpty() || !before.endsWith(resumed)) return false
+    // An empty text for a longer word is no Backspace but Gboard's undo (issue 783).
+    val isShorter = resumed.startsWith(text) && (text.isNotEmpty() || resumed.length == 1)
+    val continues = text.startsWith(resumed) || word != null && isShorter
+    if (continues) composing = resumed
+    return continues
   }
 
   /** A word the keyboard named, with the text it was in. */
@@ -239,10 +260,12 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
 
   /** The letters and digits just before the caret, if [text] continues them; else empty. */
   private fun resumedWord(text: String): String {
-    val word =
-      target().textBeforeCaret(RESUME_LOOK_BACK).takeLastWhile { it.isLetterOrDigit() || it == '_' }
+    val word = wordBefore()
     return if (word.isNotEmpty() && text.startsWith(word)) word else ""
   }
+
+  private fun wordBefore() =
+    target().textBeforeCaret(RESUME_LOOK_BACK).takeLastWhile { it.isLetterOrDigit() || it == '_' }
 
   companion object {
     /** Longer words aren't resumed; the keyboard's own look back is shorter. */

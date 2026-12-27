@@ -217,3 +217,39 @@ running desktop app in a file of 30,000 lines.
 a hardware key pressed meanwhile can come after the next letter. The keys then reach Ideate in the wrong order, and
 `InputOrder` can't know that. On an emulator, with 150 ms between the keys, a plain Android field gives `abcdeXf` and Ideate
 often `abcdefX`; with 1 s between them Ideate is right too. It was the same before this change.
+
+## Addendum (2026-12-27, 17:00 IST): no letter arrived inside a word (issue 932)
+
+The caret report (5751d2089, issue 896) brought this fault. Gboard marks the word at the caret (`setComposingRegion`) in
+every new connection. Ideate took each mark for a place in an old text and started the input over, the new connection got
+the same mark, and so on without end. **The series for issue 896 typed at line ends and never inside a word, so nobody
+saw it. Typing inside, in front of and at the end of a word is part of every keyboard series from now on.**
+
+Phone emulator, Gboard, `asd` typed by touch:
+
+| Build | Input starts in 5 s, caret inside a word, nothing typed | `asd` inside a word |
+|---|---|---|
+| 65e3250b0, before the report | 0 | arrives |
+| 5751d2089 | 79, 260 | nothing arrives |
+| 091ce299a | 282, 285 | nothing arrives |
+| With the change below | 0 | arrives |
+
+What Gboard sends to a plain `EditText` after its mark:
+
+| Caret | Letters arrive as |
+|---|---|
+| inside the word | each letter alone (`commitText`) |
+| in front of it | a new word (`setComposingText("a")`, `"as"`) |
+| at its end | the whole word and the letter (`setComposingText("gardena")`) |
+
+**Now** `EditorInputConnection` remembers the mark, as an `EditText` does, and does nothing else. A mark alone never starts
+the input over. When text comes while the word is still marked: a letter more or less at the word's end is typed or
+deleted; another text replaces the word if text and caret are the ones the keyboard was told of (the checks of issue 912);
+if not, nothing is written and the input starts over.
+
+Checked on the emulator: eight cases (inside, in front, at the end, each after a tap and after arrow keys, and Backspace
+inside and at the end), with 0.3 s between the letters and with none: 16 of 16 right, no other line changed.
+
+**Not solved:** a suggestion tapped with the caret inside or in front of a word does nothing (the text stays as it is). After
+a cut and a paste with a hardware keyboard, an arrow key can still come after the next letter; the endless restarts weren't
+the only cause.

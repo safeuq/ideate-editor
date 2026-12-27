@@ -233,11 +233,15 @@ internal fun isShortcut(keyCode: Int, metaState: Int, character: Int): Boolean =
  * of the text; the text around the caret comes from the editor's document.
  *
  * An editor tells the keyboard where its caret is ([reportCaret]), as Android's own `EditText`. A
- * shell and a dialog don't know their text. A place the keyboard names ([setSelection],
- * [setComposingRegion]) is one from its own, maybe old, copy of the text, also after a report:
- * going there put letters into the wrong place (issue 896). From then on this connection writes
- * nothing, and [restartInput] gives the keyboard a new one. The one exception is the word before
- * the caret, named to put a suggestion there ([KeyboardText.namedWord]): the next text replaces it.
+ * shell and a dialog don't know their text. A place the keyboard names ([setSelection]) is one from
+ * its own, maybe old, copy of the text, also after a report: going there put letters into the wrong
+ * place (issue 896). From then on this connection writes nothing, and [restartInput] gives the
+ * keyboard a new one. The one exception is the word before the caret, named to put a suggestion
+ * there ([KeyboardText.namedWord]): the next text replaces it.
+ *
+ * A word the keyboard only marks ([setComposingRegion]) is remembered, as in an `EditText`. Gboard
+ * marks the word at the caret in every new connection, so starting over for a mark never ended, and
+ * no letter arrived inside a word (issue 932).
  */
 internal class EditorInputConnection(
   private val view: View,
@@ -276,6 +280,12 @@ internal class EditorInputConnection(
   private var named: KeyboardText.NamedWord? = null
   private val restartWithoutSuggestion = Runnable { dropNamed() }
 
+  /** [word] is null when it is in doubt which word the keyboard means. */
+  private class Mark(val word: KeyboardText.NamedWord?)
+
+  /** Until the keyboard ends it, the next text goes in the marked word's place. */
+  private var marked: Mark? = null
+
   /** Letters of a hardware keyboard that the keyboard app got and hasn't handed over yet. */
   private var lettersWaiting = 0
   private var letterPressedAt = 0L
@@ -296,6 +306,7 @@ internal class EditorInputConnection(
 
   fun letterPressed() {
     dropNamed()
+    if (marked != null) marked = Mark(null)
     val now = SystemClock.uptimeMillis()
     // An older one won't come any more (a language that composes, for example).
     if (now - letterPressedAt >= LETTER_WAIT_MS) forgetLetters()
@@ -394,11 +405,15 @@ internal class EditorInputConnection(
 
   /** Keeps the word for its suggestion, or starts the input over. */
   private fun nameWord(start: Int, end: Int) {
-    val now = SystemClock.uptimeMillis()
-    val isLetterWaiting = lettersWaiting > 0 && now - letterPressedAt < LETTER_WAIT_MS
-    named = if (isLetterWaiting) null else keyboardText.namedWord(start, end, now)
+    named = wordAt(start, end)
     if (named == null) restartInput()
     else view.postDelayed(restartWithoutSuggestion, SUGGESTION_WAIT_MS)
+  }
+
+  private fun wordAt(start: Int, end: Int, isMark: Boolean = false): KeyboardText.NamedWord? {
+    val now = SystemClock.uptimeMillis()
+    val isLetterWaiting = lettersWaiting > 0 && now - letterPressedAt < LETTER_WAIT_MS
+    return if (isLetterWaiting) null else keyboardText.namedWord(start, end, now, isMark)
   }
 
   /** Something else came than the suggestion: the keyboard takes a word for selected that isn't. */
@@ -413,8 +428,14 @@ internal class EditorInputConnection(
 
   /** Whether [text] was for a named word. An empty one is no suggestion (Gboard's undo, 783). */
   private fun replaceNamed(text: String, composes: Boolean): Boolean {
-    val word = takeNamed() ?: return false
-    if (keyboardText.replace(word, text, composes)) checkForRefusal() else restartInput()
+    val mark = marked
+    marked = null
+    val word = takeNamed() ?: mark?.word
+    if (word == null && mark == null) return false
+    // Gboard goes on with the marked word: a letter more, or one less for Backspace.
+    if (mark != null && composes && keyboardText.continuesWord(word, text)) return false
+    if (word != null && keyboardText.replace(word, text, composes)) checkForRefusal()
+    else restartInput()
     return true
   }
 
@@ -438,7 +459,7 @@ internal class EditorInputConnection(
   override fun setComposingRegion(start: Int, end: Int): Boolean {
     dropNamed()
     finishEmptied()
-    if (!isOld) nameWord(start, end)
+    marked = if (isOld || start == end) null else Mark(wordAt(start, end, isMark = true))
     return true
   }
 
@@ -470,6 +491,7 @@ internal class EditorInputConnection(
 
   override fun finishComposingText(): Boolean {
     dropNamed()
+    marked = null
     keyboardText.finishComposing()
     return true
   }
