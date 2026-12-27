@@ -236,6 +236,8 @@ class EditSession(
   /** Whether the file indents with tabs (`EditorSettings.isUseTabCharacter`). */
   private val indentsWithTabs: () -> Boolean = { false },
   private val tabSize: () -> Int = { IndentGuides.TAB_SIZE },
+  /** The view gets a changed text only later, with a call of [shown]. */
+  private val isShownLater: () -> Boolean = { false },
   /** Runs the block after so many milliseconds, on the thread the session is used on. */
   private val later: (Long, () -> Unit) -> Unit = { _, _ -> },
 ) {
@@ -433,8 +435,13 @@ class EditSession(
   var change: TextChange? = null
     private set
 
-  /** [text] when [changed] was last told. */
+  /** [text] when [changed] was last told, or when it was last [shown]. */
   private var reportedText: String? = null
+
+  /** The view gets [text] now, so the next [change] starts here. */
+  fun shown() {
+    reportedText = text
+  }
 
   private fun replaceText(offset: Int, end: Int, inserted: String) {
     change =
@@ -499,7 +506,7 @@ class EditSession(
   }
 
   private fun report(edits: List<TextEdit>) {
-    reportedText = text
+    if (!isShownLater()) shown()
     val all = rolledBack + edits
     rolledBack.clear()
     if (all.isNotEmpty()) {

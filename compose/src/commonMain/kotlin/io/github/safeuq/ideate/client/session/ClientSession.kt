@@ -2717,6 +2717,8 @@ class ClientSession(
 
   /** Closes a file's tab, or a terminal in the window or the editor. On the rd thread. */
   private fun closeNow(path: String, window: Int? = null) {
+    // Shown later, they would bring the tab back.
+    showEdits()
     val before = mutableState.value
     // `ToolWindowEditorTabManager`: closing a terminal's editor tab ends the terminal, and the tab
     // goes with it ([withTerminals]). Its shell may have ended while the question was open.
@@ -2757,7 +2759,7 @@ class ClientSession(
   // Editing the selected file (docs/split-protocol.md, "Typing"). All local first, then confirmed
   // by the backend.
 
-  fun type(character: Char) = onRd {
+  fun type(character: Char) = onTyping {
     selectedEditSession()?.let { typeIn(it, character) }
   }
 
@@ -2783,8 +2785,8 @@ class ClientSession(
     }
   }
 
-  fun key(key: EditorKey) = onRd {
-    val session = selectedEditSession() ?: return@onRd
+  fun key(key: EditorKey) = onTyping {
+    val session = selectedEditSession() ?: return@onTyping
     when (key) {
       EditorKey.ENTER -> {
         completion?.cancel()
@@ -2945,19 +2947,19 @@ class ClientSession(
    * A correction of the soft keyboard ([EditSession.correct]), as one step after the caret moves
    * before it.
    */
-  fun correct(typed: String, deleted: Int, text: String) = onRd {
-    val session = selectedEditSession() ?: return@onRd
+  fun correct(typed: String, deleted: Int, text: String) = onTyping {
+    val session = selectedEditSession() ?: return@onTyping
     session.correct(typed, deleted, text, { typeIn(session, it) }, { backspaceIn(session) })
   }
 
   /** A suggestion picked on the soft keyboard ([EditSession.replaceWord]). */
-  fun replaceWord(shown: String, start: Int, end: Int, replacement: String) = onRd {
+  fun replaceWord(shown: String, start: Int, end: Int, replacement: String) = onTyping {
     completion?.cancel()
     selectedEditSession()?.replaceWord(shown, start, end, replacement)
   }
 
   /** Text the soft keyboard hands over in one piece ([EditSession.insert]); no paste. */
-  fun insert(text: String) = onRd {
+  fun insert(text: String) = onTyping {
     completion?.cancel()
     selectedEditSession()?.insert(text)
   }
@@ -6209,25 +6211,29 @@ class ClientSession(
     }
 
   /** Takes the paused program's line and the values behind the lines along with [edits]. */
-  private fun moveExecutionPoint(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+  private fun movedExecutionPoint(
+    documentId: RdDocumentId,
+    oldText: String,
+    newText: String,
+    edits: List<EditSession.TextEdit>,
+  ): (SessionState) -> SessionState {
     val point =
-      mutableState.value.executionPoint?.takeIf { it.path == pathOf(documentId) } ?: return
-    val oldText = documentTexts[documentId] ?: return
-    val newText = editSessions[documentId]?.text ?: return
+      mutableState.value.executionPoint?.takeIf { it.path == pathOf(documentId) } ?: return { it }
     debugSessions?.moveInlineValues { Breakpoints.movedLineEnd(it, oldText, newText, edits) }
     val moved =
       point.copy(line = Breakpoints.movedLineStart(point.line, oldText, newText, edits) ?: -1)
-    mutableState.update {
-      if (it.executionPoint == point) it.copy(executionPoint = moved) else it
-    }
+    return { if (it.executionPoint == point) it.copy(executionPoint = moved) else it }
   }
 
   /** `XDebuggerWatchesManagerImpl.MyDocumentListener`. */
-  private fun moveInlineWatches(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+  private fun moveInlineWatches(
+    documentId: RdDocumentId,
+    oldText: String,
+    newText: String,
+    edits: List<EditSession.TextEdit>,
+  ) {
     val path = pathOf(documentId)
     val sessions = debugSessions?.takeIf { it.hasInlineWatches(path) } ?: return
-    val oldText = documentTexts[documentId] ?: return
-    val newText = editSessions[documentId]?.text ?: return
     sessions.moveInlineWatches(path) { Breakpoints.movedLineEnd(it, oldText, newText, edits) }
   }
 
@@ -6235,12 +6241,16 @@ class ClientSession(
    * Takes the breakpoints of [documentId] along with [edits] that were just made, whoever made them
    * (FrontendXLineBreakpointVisualizationManager.MyDocumentListener).
    */
-  private fun moveBreakpoints(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+  private fun movedBreakpoints(
+    documentId: RdDocumentId,
+    oldText: String,
+    newText: String,
+    edits: List<EditSession.TextEdit>,
+  ): (SessionState) -> SessionState {
     val path = pathOf(documentId)
     val here = mutableState.value.breakpoints.filterValues { it.path == path }
-    if (here.isEmpty()) return
-    val oldText = documentTexts[documentId] ?: return
-    val newText = editSessions[documentId]?.text ?: return
+    if (here.isEmpty()) return { it }
+    val lines = mutableMapOf<String, Int>()
     Breakpoints.moved(here, oldText, newText, edits).forEach { (key, line) ->
       val breakpoint = here.getValue(key)
       if (line == null) {
@@ -6248,17 +6258,15 @@ class ClientSession(
         return@forEach findKernel?.let { removeBreakpoint(it, breakpoint.id) } ?: Unit
       }
       breakpointMoves.moved(key, line.takeIf { it != breakpoint.line })
-      if (line != breakpoint.line)
-        mutableState.update {
-          it.copy(
-            breakpoints =
-              Breakpoints.withState(
-                it.breakpoints,
-                key,
-                it.breakpoints[key]?.copy(line = line),
-              ),
-          )
-        }
+      if (line != breakpoint.line) lines[key] = line
+    }
+    return { state ->
+      state.copy(
+        breakpoints =
+          lines.entries.fold(state.breakpoints) { breakpoints, (key, line) ->
+            Breakpoints.withState(breakpoints, key, breakpoints[key]?.copy(line = line))
+          },
+      )
     }
   }
 
@@ -7050,6 +7058,14 @@ class ClientSession(
 
   private fun onRd(action: () -> Unit) = onRdOr({}, action)
 
+  /** As [onRd], for a letter or a word: the screen shows those that wait together ([showSoon]). */
+  private fun onTyping(action: () -> Unit) {
+    val rdScheduler = scheduler ?: return log("Not connected yet")
+    rdScheduler.queueOrDrop(::log, ::fail, dropped = {}) {
+      if (collectingChanges(action).isNotEmpty()) showSoon()
+    }
+  }
+
   /**
    * One round trip to the backend in ms, as `ProtocolPingTracker.doPing` measures `pingDirect`.
    * While the connection is down it waits for the answer.
@@ -7070,11 +7086,14 @@ class ClientSession(
 
   /**
    * Runs [action] on the rd thread; [dropped] instead when there is none (not connected, or
-   * stopped).
+   * stopped). [state] has every letter typed before.
    */
   private fun onRdOr(dropped: () -> Unit, action: () -> Unit) {
     val rdScheduler = scheduler ?: return log("Not connected yet").also { dropped() }
-    rdScheduler.queueOrDrop(::log, ::fail, dropped, action)
+    rdScheduler.queueOrDrop(::log, ::fail, dropped) {
+      showEdits()
+      action()
+    }
   }
 
   private fun createModels(protocol: IProtocol) {
@@ -7173,7 +7192,7 @@ class ClientSession(
       val patch = patchWithMetadata.patch
       consoles.apply(patch).forEach(::publishDocument)
       val handled = editSessions.values.filter { it.concerns(patch) }
-      handled.forEach { it.backendPatch(patch) }
+      showOnce { handled.forEach { it.backendPatch(patch) } }
       // Kept for a document whose edit session doesn't exist yet, and replayed into it
       // (createEditSession). That includes a caret-only patch: a new diff's sides get their caret
       // on the first change before their sessions exist (row 106).
@@ -7235,7 +7254,9 @@ class ClientSession(
             }
           },
         applyPatch = { patch ->
-          editSessions.values.filter { it.concerns(patch) }.forEach { it.backendPatch(patch) }
+          showOnce {
+            editSessions.values.filter { it.concerns(patch) }.forEach { it.backendPatch(patch) }
+          }
         },
         hold = { actionId, run ->
           actionId in TICK_ACTIONS && changesView?.hold({ onRd(run) }) == true
@@ -7255,22 +7276,24 @@ class ClientSession(
         if (actionMenus?.response(response) == true) continue
         val session =
           editSessions.values.firstOrNull { it.hasPending(response.requestId) } ?: continue
-        when (response) {
-          is RdSuccessResponse ->
-            editSessions.values.toList().answered(session, response.requestId, response.patch)
-          is RdRetryResponse -> {
-            log("Request ${response.requestId} to be sent again: ${response.message}")
-            var resent = false
-            session.retry(response.requestId, response.message) {
-              resent = true
-              resendInOrder(response.requestId)
+        showOnce {
+          when (response) {
+            is RdSuccessResponse ->
+              editSessions.values.toList().answered(session, response.requestId, response.patch)
+            is RdRetryResponse -> {
+              log("Request ${response.requestId} to be sent again: ${response.message}")
+              var resent = false
+              session.retry(response.requestId, response.message) {
+                resent = true
+                resendInOrder(response.requestId)
+              }
+              // Given up: the session sent its other edits again itself.
+              if (!resent) resendInOrder(response.requestId, sentAlready = session)
             }
-            // Given up: the session sent its other edits again itself.
-            if (!resent) resendInOrder(response.requestId, sentAlready = session)
-          }
-          else -> {
-            log("Request ${response.requestId} not applied: $response")
-            session.failure(response.requestId)
+            else -> {
+              log("Request ${response.requestId} not applied: $response")
+              session.failure(response.requestId)
+            }
           }
         }
       }
@@ -10320,39 +10343,27 @@ class ClientSession(
         commands,
         ::sendRequest,
         changed = { edits ->
-          val before = selectedFile()?.takeIf { it.path == pathOf(documentId) && it.editable }
           // A tab opened over a preview takes the text the highlights refer to already.
-          val sameText = editSessions[documentId]?.text == documentTexts[documentId]
-          if (!replayingEarlyPatches && edits.isNotEmpty() && !sameText) {
+          val textBefore = documentTexts[documentId]
+          val open = editSessions[documentId]
+          val waiting = editsToShow.getOrPut(documentId) { EditsToShow(textBefore) }
+          waiting.edits += edits
+          if (!replayingEarlyPatches && edits.isNotEmpty() && open?.text != textBefore) {
+            waiting.moving += edits
             shiftHighlights(documentId, edits)
-            moveDiffChanges(documentId, edits)
-            moveBreakpoints(documentId, edits)
-            // Before the watches: they find their values in the new line then.
-            moveExecutionPoint(documentId, edits)
-            moveInlineWatches(documentId, edits)
             // The backend can't be the one who edits then.
-            val compared = editSessions[documentId]?.let(::comparedPathOf)
-            offlineEditNotice.edited(compared ?: pathOf(documentId))
+            offlineEditNotice.edited(open?.let(::comparedPathOf) ?: pathOf(documentId))
             filePathOf(documentId)?.let(savedTexts::edited)
-            if (!documentTexts[documentId].isNullOrEmpty())
-              recentPlaces.textChanged(pathOf(documentId), edits)
           }
+          if (open?.isReady == true) documentTexts[documentId] = open.text
           caretsTyped(documentId, edits)
           heldHighlighters[documentId]?.forEach(HeldHighlighters::flush)
-          publishDocument(documentId)
-          val movedByBackend = editSessions[documentId]?.backendCaretMoves ?: 0
-          val after = selectedFile()?.takeIf { it.path == before?.path }
-          if (before != null && after != null)
-            when {
-              edits.isEmpty() ->
-                if (movedByBackend > backendCaretMoves) recentPlaces.moves(before, after.caret)
-              edits.none { it.wholeText } -> recentPlaces.changed(after, after.caret)
-            }
+          val movedByBackend = open?.backendCaretMoves ?: 0
+          if (movedByBackend > backendCaretMoves) waiting.movedByBackend = true
           backendCaretMoves = movedByBackend
-          editSessions[documentId]?.let { restoreCaret(pathOf(documentId), it) }
-          textMayBeThere(pathOf(documentId))
-          saveEditorsSoon()
+          changedTogether?.add(documentId) ?: showEdits(documentId)
         },
+        isShownLater = { changedTogether != null },
         outOfStep = { reason ->
           log("Out of step with the backend ($reason)")
           recoverEditors()
@@ -10518,14 +10529,17 @@ class ClientSession(
    * Keeps a diff's changed lines in place until the backend has compared the texts again
    * (`SimpleDiffModel.handleBeforeDocumentChange`).
    */
-  private fun moveDiffChanges(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
+  private fun movedDiffChanges(
+    documentId: RdDocumentId,
+    old: String,
+    new: String,
+    edits: List<EditSession.TextEdit>,
+  ): (SessionState) -> SessionState {
     val sides =
       mutableState.value.diffs.mapValues { (_, diff) ->
         diff.sides.indexOfFirst { it.editorId?.documentId == documentId }
       }
-    if (sides.values.all { it < 0 }) return
-    val old = documentTexts[documentId] ?: return
-    val new = editSessions[documentId]?.text ?: return
+    if (sides.values.all { it < 0 }) return { it }
     // shortcut: edits at several carets count as one, from the first to the last; only for the
     // moment until the new comparison is here.
     val start = edits.minOf { it.offset }.coerceAtMost(minOf(old.length, new.length))
@@ -10537,9 +10551,9 @@ class ClientSession(
     fun lineBreaks(text: String, from: Int, to: Int) = (from until to).count { text[it] == '\n' }
     val removed = lineBreaks(old, start, old.length - after)
     val shift = lineBreaks(new, start, new.length - after) - removed
-    if (shift == 0) return
+    if (shift == 0) return { it }
     val first = lineBreaks(old, 0, start)
-    mutableState.update { state ->
+    return { state ->
       state.copy(
         diffs =
           state.diffs.mapValues { (path, diff) ->
@@ -10835,8 +10849,108 @@ class ClientSession(
     )
   }
 
+  /**
+   * Edits of a document that [state] doesn't have yet, each in the text the one before left. The
+   * first was made in [textBefore].
+   */
+  private class EditsToShow(val textBefore: String?) {
+    val edits = mutableListOf<EditSession.TextEdit>()
+
+    /** Those of [edits] that take breakpoints and the like along. */
+    val moving = mutableListOf<EditSession.TextEdit>()
+    var movedByBackend = false
+  }
+
+  private val editsToShow = LinkedHashMap<RdDocumentId, EditsToShow>()
+  private var isShowQueued = false
+
+  /** Set while [collectingChanges] runs: the documents that changed. */
+  private var changedTogether: MutableSet<RdDocumentId>? = null
+
+  /** Runs [action] and shows nothing of it; the documents it changed. */
+  private fun collectingChanges(action: () -> Unit): Set<RdDocumentId> {
+    // The outer one shows them.
+    if (changedTogether != null) return emptySet<RdDocumentId>().also { action() }
+    val changed = mutableSetOf<RdDocumentId>()
+    changedTogether = changed
+    try {
+      action()
+    } finally {
+      changedTogether = null
+    }
+    return changed
+  }
+
+  /**
+   * An edit or an answer of the backend takes back the letters it doesn't have yet and makes them
+   * again after it: shown once, or they would be gone for a moment.
+   */
+  private fun showOnce(action: () -> Unit) = collectingChanges(action).forEach(::showEdits)
+
+  /**
+   * Shows the letters that wait on the rd thread together, once they are all in the text. Making
+   * the state takes up to a second for a file with 80,000 highlights, and each letter waited for
+   * those before it (issue 927). As IntelliJ: a letter changes the document at once, and
+   * `RepaintManager` collects what is to be painted.
+   */
+  private fun showSoon() {
+    if (isShowQueued) return
+    val rdScheduler = scheduler ?: return showEdits()
+    isShowQueued = true
+    rdScheduler.queueOrDrop(::log, ::fail, dropped = {}) {
+      isShowQueued = false
+      showEdits()
+    }
+  }
+
+  private fun showEdits() {
+    for (documentId in editsToShow.keys.toList())
+    // Without its session the editor is closed.
+    if (documentId in editSessions) showEdits(documentId) else editsToShow -= documentId
+  }
+
+  private fun showEdits(documentId: RdDocumentId) {
+    val waiting = editsToShow.remove(documentId) ?: return
+    val before = selectedFile()?.takeIf { it.path == pathOf(documentId) && it.editable }
+    if (!waiting.textBefore.isNullOrEmpty() && waiting.moving.isNotEmpty())
+      recentPlaces.textChanged(pathOf(documentId), waiting.moving)
+    marksToMove = waiting
+    publishDocument(documentId)
+    // The document has no editor to show.
+    if (marksToMove != null) mutableState.update(movedMarks(documentId))
+    val after = selectedFile()?.takeIf { it.path == before?.path }
+    if (before != null && after != null)
+      when {
+        waiting.edits.isEmpty() ->
+          if (waiting.movedByBackend) recentPlaces.moves(before, after.caret)
+        waiting.edits.none { it.wholeText } -> recentPlaces.changed(after, after.caret)
+      }
+    editSessions[documentId]?.let { restoreCaret(pathOf(documentId), it) }
+    textMayBeThere(pathOf(documentId))
+    saveEditorsSoon()
+  }
+
+  private var marksToMove: EditsToShow? = null
+
+  /** What stands at a line of the text goes along with the edits, in the state that shows them. */
+  private fun movedMarks(documentId: RdDocumentId): (SessionState) -> SessionState {
+    val waiting = marksToMove ?: return { it }
+    marksToMove = null
+    val edits = waiting.moving
+    val oldText = waiting.textBefore ?: return { it }
+    val newText = editSessions[documentId]?.text ?: return { it }
+    if (edits.isEmpty()) return { it }
+    val diffs = movedDiffChanges(documentId, oldText, newText, edits)
+    val breakpoints = movedBreakpoints(documentId, oldText, newText, edits)
+    // Before the watches: they find their values in the new line then.
+    val executionPoint = movedExecutionPoint(documentId, oldText, newText, edits)
+    moveInlineWatches(documentId, oldText, newText, edits)
+    return { executionPoint(breakpoints(diffs(it))) }
+  }
+
   /** As the file's tab shows it, or the diff side that stands for it, wherever the user works. */
   private fun publishDocument(documentId: RdDocumentId) {
+    if (documentId in editsToShow) return showEdits(documentId)
     val session = editSessions[documentId] ?: return publishInEditor(documentId)
     val side = sideOf(embeddedKeys[documentId])?.second?.controlId?.takeIf(session::hasEditor)
     session.inEditor(side ?: session.tabEditorId) { publishInEditor(documentId) }
@@ -10972,9 +11086,19 @@ class ClientSession(
           shown
         }
     val embedded = if (sideKey == null) others else others + (sideKey to file)
-    if (embedded.isNotEmpty())
-      mutableState.update { it.copy(embeddedEditors = it.embeddedEditors + embedded) }
-    if (sideKey != null) return
+    session?.shown()
+    // In one state with the text, or a mark would stand for a moment on a line the text lacks.
+    fun show(change: (SessionState) -> SessionState = { it }) {
+      val moved = movedMarks(documentId)
+      mutableState.update {
+        val state = moved(it)
+        change(
+          if (embedded.isEmpty()) state
+          else state.copy(embeddedEditors = state.embeddedEditors + embedded),
+        )
+      }
+    }
+    if (sideKey != null) return show()
     // The file's other windows: the same text with their own carets and marks.
     // shortcut: colours are resolved once more per window at each change, share them if it's slow
     val inWindows =
@@ -10999,9 +11123,11 @@ class ClientSession(
         .toMap()
     val hasTab = mutableState.value.editors.any { it.path == file.path }
     val wasAwaited = file.path in mutableState.value.awaited
-    if (!hasTab && !opensFileTab(controlKinds(documentId)))
+    if (!hasTab && !opensFileTab(controlKinds(documentId))) {
+      show()
       return log("Document $documentId has no EditorTab control: no file tab")
-    mutableState.update { state ->
+    }
+    show { state ->
       val editors =
         if (state.editors.any { it.path == file.path })
           state.editors.map { if (it.path == file.path) file else it }

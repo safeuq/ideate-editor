@@ -596,3 +596,21 @@ IntelliJ types what an input method commits, character by character (`EditorImpl
 - A suggestion that corrects the word before the caret (`helo`, then `hello ` with the keyboard's space) is one Backspace per letter that differs, then typed letters. Letters and spaces never meet the bracket and quote rules, so what stands behind the caret stays.
 - A clip of one line from the clipboard bar can't be told from a suggestion, so it is inserted as it is, without the backend's paste processing (imports). Ctrl+V and the keyboard's Paste button still paste.
 - The terminal and dialogs keep their own way; neither used the backend's clipboard.
+
+## Addendum 2026-12-27 09:12 IST: letters that wait are shown together (issue 927)
+
+Each letter is still its own edit: it changes the document and goes to the backend at once, in order,
+with its own version and Undo. Only the state the editor draws is made once for all the letters that
+wait. The first letter puts "show" at the end of the protocol thread's queue; letters that are in
+the queue before it are in the same state. One letter alone is shown as fast as before, and no fixed
+time is waited. While letters keep coming, a state is still made after each one before is done.
+
+- Everything else on that thread (a click, a closed tab) first shows what waits.
+- An edit or an answer of the backend takes back the letters it doesn't have yet and makes them again.
+  That gives one state too, with the backend's edit and all letters, never one without them.
+- Breakpoints, the paused program's line and a diff's changes move in the same state as the text.
+
+Example, on a tablet with a Java file of 20,002 lines and about 80,000 highlights, 36 letters 80 ms
+apart: before, 15 to 20 s from the last key to the last letter shown, now 2.5 to 4 s. One state of
+that file still takes 0.3 to 0.6 s, sometimes more, and moving its highlights 0.07 to 0.08 s for each
+letter.

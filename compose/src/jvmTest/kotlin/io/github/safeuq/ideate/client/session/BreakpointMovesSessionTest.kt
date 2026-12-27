@@ -24,9 +24,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -197,5 +201,31 @@ class BreakpointMovesSessionTest {
     fakeBackend.settle()
     assertEquals(null, shown())
     waitFor("the backend to be told") { removed.toList() == listOf<Any?>(breakpointId) }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/927
+   *
+   * Lines typed above a breakpoint are shown together, and it moves in the very state that has
+   * them: before, it stood on another line for a moment, at the end of a file on none.
+   */
+  @Test
+  fun aBreakpointMovesInTheStateWithTheText() {
+    open()
+    session.moveCaret(text.indexOf("int b;"))
+    fakeBackend.settle()
+    val linesOfIt = CopyOnWriteArrayList<String?>()
+    val watching = CoroutineScope(Dispatchers.Unconfined)
+    watching.launch {
+      session.state.collect { state ->
+        val lines = state.editors.single().text.lines()
+        state.breakpoints[key]?.let { linesOfIt += lines.getOrNull(it.line) }
+      }
+    }
+    fakeBackend.client { repeat(6) { session.key(EditorKey.ENTER) } }
+    fakeBackend.settle()
+    watching.cancel()
+    assertEquals(7, shown()?.line)
+    assertEquals(setOf<String?>("int b;"), linesOfIt.toSet())
   }
 }
