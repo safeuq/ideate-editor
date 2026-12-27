@@ -745,3 +745,9 @@ row's right end with its icon, as `GotoTargetRendererNew` lays it out. A list po
 sends; a selected or greyed row has one colour. In a tree the location is appended to the text.
 
 Tried with two tests of a class in the light theme and compared with JetBrains Client in the dark one.
+
+## Addendum (2026-12-28, 03:46 IST): a submenu's icon (issue 886)
+
+The backend sends an icon for a group as for an action, e.g. the globe of Open in Browser in the menu of an HTML file.
+Ideate's menus had it but never drew it. They do now, as `ActionMenu.updateIcon` does, so other groups show theirs as
+well, e.g. Diagrams. Seen in the editor's menu in the light theme.
