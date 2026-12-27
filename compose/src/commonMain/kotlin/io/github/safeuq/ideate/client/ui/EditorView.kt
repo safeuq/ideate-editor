@@ -1239,6 +1239,7 @@ fun EditorView(
   // IntentionsUIImpl.update: only the editor that has the focus (not a Log box in it) shows one.
   // Each window of the system keeps a Compose focus, so the window in use counts too.
   val ownsFocus = isCurrentWindow && focus.focused && !focus.focusInChild
+  val windowInfo = LocalWindowInfo.current
   LaunchedEffect(caret) { memory.bulb = null }
   LaunchedEffect(caret, file.text, Same(highlights), ownsFocus) {
     if (readOnly || !ownsFocus) return@LaunchedEffect
@@ -4328,8 +4329,10 @@ fun EditorView(
               caretRowShown = caretRowShown,
               hasCaretBand = hasCaretBand(row),
               isCaretLine = caretInRows && caretLine in visualRow.firstLine..visualRow.lastLine,
+              // EditorImpl.isCaretShown asks isEditorInputFocusOwner. Under a popup that has the
+              // focus, a window of its own, the editor keeps its Compose focus.
               caretColumns =
-                if (!readOnly && ownsFocus && focus.caretOn)
+                if (!readOnly && ownsFocus && windowInfo.isWindowFocused && focus.caretOn)
                   caretsByRow[row]?.map { visualRow.columnOf(it.offset) + it.past }.orEmpty()
                 else emptyList(),
               hintsPassed =

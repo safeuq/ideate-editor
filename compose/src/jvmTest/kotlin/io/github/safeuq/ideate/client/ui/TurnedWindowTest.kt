@@ -7,9 +7,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
@@ -18,11 +21,13 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -47,6 +52,46 @@ class TurnedWindowTest {
   private var file by mutableStateOf(EditorFile("/A.txt", "", emptyList(), emptyList()))
   private val actions =
     EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/914
+   *
+   * A popup with the focus is a window of its own, and the editor under it keeps its Compose focus.
+   */
+  @Test
+  fun theCaretIsDrawnOnlyInAFocusedWindow() {
+    var isWindowFocused by mutableStateOf(true)
+    file = EditorFile("/A.txt", "line", emptyList(), emptyList(), editable = true, caret = 2)
+    showUi(
+      400,
+      400,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ResizableWindow(DpSize(400.dp, 400.dp), isWindowFocused) {
+            EditorView(file, scheme, actions, Modifier.testTag("editor"), places = places)
+          }
+        }
+      },
+    ) {
+      // Over more than one blink.
+      fun isDrawn() =
+        (1..15).any {
+          mainClock.advanceTimeBy(100)
+          val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+          (0 until pixels.width).any { x ->
+            (0 until pixels.height).any { y -> pixels[x, y] == Color.Red }
+          }
+        }
+      onNodeWithTag("editor").performMouseInput { click() }
+      assertTrue(isDrawn())
+      isWindowFocused = false
+      waitForIdle()
+      assertFalse(isDrawn(), "a popup has the focus")
+      isWindowFocused = true
+      waitForIdle()
+      assertTrue(isDrawn(), "the popup closed")
+    }
+  }
 
   /** Two views in turn, as ClientScreen's layouts have; null size: neither is there. */
   private fun showEditor(check: ComposeUiTest.() -> Unit) =

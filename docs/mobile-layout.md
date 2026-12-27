@@ -402,3 +402,9 @@ On a phone held sideways the soft keyboard slides over the whole editor, so for 
 The effect that keeps the caret's line on screen scrolled in that moment too, which left the line partly above the view.
 From then on it counted as out of view and wasn't brought back when the keyboard closed. Now a view lower than one line
 is left alone, like one without height.
+
+## Addendum (2026-12-27, 17:24 IST): no caret in the editor behind a popup with the focus (issue 914)
+
+A popup with the focus (Find in Files, Recent Files) is a window of its own, and the editor behind it keeps its Compose
+focus. The editor draws its caret only while its own window has the focus too, as IntelliJ (`EditorImpl.isCaretShown`).
+Popups that leave the editor the focus, such as code completion, leave it the caret.
