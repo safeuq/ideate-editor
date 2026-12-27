@@ -392,6 +392,33 @@ class DiffTabTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/935
+   *
+   * A Unified diff shows the file, then the file opens (F4 in the Commit window): the backend sends
+   * the tab's editor without the text, traced live. Ideate asks for it, else there is no tab.
+   */
+  @Test
+  fun aTabWithoutItsTextAsksForIt() {
+    val text = "class Main {}"
+    val project = RdProjectId("p-demo")
+    val fileId = RdFileIdOld("file", "A.java")
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      protocol.answerEditorStates(RdDocumentIdWithFileId(fileId), text)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { it.openDocument(project, "/A.java", text = null, fileId = fileId) }
+    val deadline = System.nanoTime() + 5_000_000_000
+    do {
+      Thread.sleep(50)
+      fakeBackend.settle()
+    } while (session.state.value.editors.isEmpty() && System.nanoTime() < deadline)
+    assertEquals(listOf(text), session.state.value.editors.map { it.text })
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/649
    *
    * `no usages` and the author show in the file's tab only: `CodeVisionHost.isEditorApplicable`
@@ -878,23 +905,7 @@ class DiffTabTest {
       KernelAwareTextControlId("unified", documentId, 24, TextControlLocation.Diff, "c", project)
     fakeBackend.backend { protocol ->
       protocol.addSolution(1, "/home/demo")
-      protocol.documentsOperationModel.requestResponseModel.getEditorStates.set { _ ->
-        val version = RdDocumentVersion(0, VersionHashes.reset("class Main {}"))
-        RdPatch(
-          listOf(
-            RdResetDocumentChange(
-              "class Main {}",
-              documentId,
-              version,
-              RdDocumentVersion(-1, 0),
-              "",
-            ),
-          ),
-          emptyList(),
-          emptyList(),
-          listOf(RdPatchDocumentVersion(version, "", documentId)),
-        )
-      }
+      protocol.answerEditorStates(documentId, "class Main {}")
       protocol.openDocument(
         project,
         "",
@@ -931,6 +942,18 @@ class DiffTabTest {
       session.state.value.embeddedEditors.getValue(embeddedEditorKey(unified)).editable,
     )
   }
+
+  /** `getEditorStates` gives [text] for [documentId]. */
+  private fun IProtocol.answerEditorStates(documentId: RdDocumentId, text: String) =
+    documentsOperationModel.requestResponseModel.getEditorStates.set { _ ->
+      val version = RdDocumentVersion(0, VersionHashes.reset(text))
+      RdPatch(
+        listOf(RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), "")),
+        emptyList(),
+        emptyList(),
+        listOf(RdPatchDocumentVersion(version, "", documentId)),
+      )
+    }
 
   private companion object {
     const val PATH = "/home/demo/Main.java"

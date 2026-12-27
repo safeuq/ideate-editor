@@ -296,8 +296,13 @@ fun ProjectTreeView(
       }
       // EditSource opens all selected files.
       val files = tree.selectedFiles
-      if (tree.alsoSelected.isNotEmpty() && files.isNotEmpty() && opensFiles(event)) {
-        onOpenFiles?.invoke(files, false)
+      if (
+        onOpenFiles != null &&
+          tree.alsoSelected.isNotEmpty() &&
+          files.isNotEmpty() &&
+          opensFiles(event)
+      ) {
+        onOpenFiles(files, false)
         return true
       }
     }

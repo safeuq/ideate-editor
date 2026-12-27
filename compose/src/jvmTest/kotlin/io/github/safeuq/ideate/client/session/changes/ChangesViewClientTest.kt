@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -270,6 +271,137 @@ class ChangesViewClientTest {
     val tree = changesTree(view, "/p") { "icon.svg" }
     val group = tree.children(null).first()
     return group to tree.children(group.id).single()
+  }
+
+  private fun textOf(selection: JsonObject, key: String) =
+    (selection[key] as? JsonObject)
+      ?.getValue("filePath")
+      ?.jsonObject
+      ?.getValue("path")
+      ?.jsonPrimitive
+      ?.content
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/935
+   *
+   * Several selected rows are sent with an action, a selected list's files once and in the list's
+   * order; the lead is the row the arrow keys go on from.
+   */
+  @Test
+  fun severalSelectedRowsAreAllSentWithAnAction() {
+    val main = "list-1:$MAIN_PATH"
+    val base =
+      ChangesView(lists = parseChangeLists(lists), unversioned = parseUnversioned(unversioned))
+    fun sent(view: ChangesView) =
+      changesViewSelection(view).let { selection ->
+        val rows =
+          selection["selectedPaths"]!!.jsonArray.map { row ->
+            val path = textOf(row.jsonObject, "selectionPath")
+            "$path ${row.jsonObject["exactlySelected"]}"
+          }
+        val lead = (selection["leadSelection"] as? JsonObject)?.get("path")?.jsonPrimitive?.content
+        Triple(selection["selectedChangeListsIds"].toString(), rows, lead)
+      }
+    assertEquals(
+      Triple("[]", listOf("$MAIN_PATH true", "/p/notes/b.txt true"), MAIN_PATH),
+      sent(base.copy(selected = main, alsoSelected = setOf("/p/notes/b.txt"))),
+    )
+    assertEquals(
+      Triple("[\"list-1\"]", listOf("$MAIN_PATH true", "/p/a.txt true"), "/p/a.txt"),
+      sent(base.copy(selected = "/p/a.txt", alsoSelected = setOf("list-1", main))),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/935
+   *
+   * Of several selected files the diff preview walks and counts only these, and keeps the one it
+   * shows (`ChangesViewDiffableSelectionHelper`).
+   */
+  @Test
+  fun theDiffPreviewStaysAmongSeveralSelectedFiles() {
+    val view =
+      ChangesView(
+        lists = parseChangeLists(lists),
+        unversioned = parseUnversioned(unversioned),
+        selected = "/p/notes/b.txt",
+        alsoSelected = setOf("list-1:$MAIN_PATH"),
+      )
+    fun shown(current: String?) =
+      diffableSelection(view, current)!!.let { selection ->
+        listOf("selectedChange", "previousChange", "nextChange").map { textOf(selection, it) } +
+          "${selection["selectedIndex"]} of ${selection["changesCount"]}"
+      }
+    assertEquals(listOf(MAIN_PATH, null, "/p/notes/b.txt", "0 of 2"), shown(null))
+    assertEquals(listOf("/p/notes/b.txt", MAIN_PATH, null, "1 of 2"), shown("/p/notes/b.txt"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/935
+   *
+   * Rows selected in the list are the view's, through a refresh too; a file that went leaves the
+   * selection, a group that closes takes its files' place, and a plain click selects one row.
+   */
+  @Test
+  fun severalRowsStaySelectedUntilTheyGo() {
+    val window = CommitWindow()
+    val main = "list-1:$MAIN_PATH"
+    val first = lists.jsonArray[0]
+    val second = Json.parseToJsonElement(first.toString().replace("list-1", "list-2"))
+    val twoLists = JsonArray(listOf(first, second))
+    window.backend.sendLists(twoLists)
+    fun tree() = changesTree(window.view, "/p") { "icon.svg" }
+    fun rowOf(key: String) =
+      tree().let { tree -> tree.nodes.values.single { window.view.keyOf(tree, it) == key }.id }
+    window.client.select(main)
+    window.client.selectRows(tree().clicked(rowOf("list-2"), extend = true, toggle = false))
+    assertEquals("list-2" to setOf(main), window.view.selected to window.view.alsoSelected)
+    window.backend.sendLists(twoLists)
+    assertEquals(setOf(rowOf(main), rowOf("list-2")), tree().selectedRows.toSet())
+    assertEquals(rowOf(main), tree().anchor)
+
+    window.client.toggleGroup("list-1")
+    assertEquals("list-2" to setOf("list-1"), window.view.selected to window.view.alsoSelected)
+
+    window.client.select(main)
+    window.client.selectRows(tree().clicked(rowOf("list-2"), extend = false, toggle = true))
+    // The first list is empty now: its row went too.
+    window.client.selectRows(tree().clicked(rowOf("list-1"), extend = false, toggle = true))
+    val emptied = JsonObject(first.jsonObject + ("changes" to JsonArray(emptyList())))
+    window.backend.sendLists(JsonArray(listOf(emptied, second)))
+    assertEquals("list-2" to emptySet(), window.view.selected to window.view.alsoSelected)
+
+    window.backend.sendLists(twoLists)
+    window.client.selectRows(tree().clicked(rowOf("list-1"), extend = false, toggle = true))
+    window.client.select(main)
+    assertEquals(main to emptySet(), window.view.selected to window.view.alsoSelected)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/935
+   *
+   * Space ticks the files of all selected rows, and unticks them when all are ticked
+   * (`ChangesTree.toggleChanges`).
+   */
+  @Test
+  fun spaceTicksTheFilesOfAllSelectedRows() {
+    val window = CommitWindow()
+    val main = "list-1:$MAIN_PATH"
+    val other = "list-1:/p/Other.java"
+    window.backend.sendLists(
+      Json.parseToJsonElement(
+        lists.toString().let { json ->
+          val change = lists.jsonArray[0].jsonObject["changes"]!!.jsonArray[0].toString()
+          json.replace(change, "$change,${change.replace(MAIN_PATH, "/p/Other.java")}")
+        },
+      ),
+    )
+    window.client.select("list-1")
+    // One of the two is ticked: both are then.
+    window.client.toggleIncluded()
+    assertEquals(setOf(main, other), window.view.included)
+    window.client.toggleIncluded()
+    assertEquals(emptySet(), window.view.included)
   }
 
   /**

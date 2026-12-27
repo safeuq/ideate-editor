@@ -1775,6 +1775,7 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
       // A tap selects a row, and F4 on a file row opens the file. A double click and Enter show its
       // diff, as IntelliJ's `ChangesViewInputHandler.handleEnterOrDoubleClick` does.
       onSelect = { node -> view.keyOf(tree, node)?.let(client::select) },
+      onSelectRows = client::selectRows,
       onOpen = { node -> node.path?.takeIf { node.parentId != null }?.let(session::open) },
       onDoubleClick = { node ->
         view.keyOf(tree, node)?.let(client::select)
@@ -1785,12 +1786,26 @@ private fun ChangesListView(state: SessionState, session: ClientSession, modifie
       onMenu = { session.changesMenu() },
       speedSearch = remember { TreeSpeedSearch() },
       menuEntries = { state.contextMenu?.entries },
-      modifier = Modifier.fillMaxWidth().weight(1f),
+      modifier =
+        Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { event ->
+          val hasModifiers =
+            event.isShiftPressed || event.isCtrlPressed || event.isMetaPressed || event.isAltPressed
+          when {
+            hasModifiers || event.type != KeyEventType.KeyDown -> false
+            event.key == Key.Spacebar -> true.also { client.toggleIncluded() }
+            // EditSource opens all selected files; one row is the tree's own.
+            event.key == Key.F4 && view.alsoSelected.isNotEmpty() ->
+              true.also { session.openFiles(view.selectedFiles.map { it.path }) }
+            else -> false
+          }
+        },
       fileStatusColor = { status ->
         state.scheme?.color("FILESTATUS_$status")?.let { androidx.compose.ui.graphics.Color(it) }
       },
       onCheck = { node ->
         val key = view.keyOf(tree, node) ?: return@ProjectTreeView
+        // ChangesTree.installCheckBoxClickHandler: the ticked row is the only selected one.
+        client.select(key)
         val keys = if (node.parentId == null) client.groupKeys(key) else listOf(key)
         client.setIncluded(keys, node.checked != true)
       },

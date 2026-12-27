@@ -162,3 +162,36 @@ Seen live in Ideate on the Mac with a scratch project: the bands, the menu on tw
 two files, ⇧↓, ⌘A with and without Speed Search, and Delete on two files, which removed just those two. The selection
 stayed on its files when a new file appeared above them. Not checked live: Delete after a change of the sort order, and
 Android with a mouse or a keyboard.
+
+## Addendum 2026-12-27 16:55 IST: the Commit window's list (issue 935)
+
+The list takes the same clicks and keys as the Project tree, through `ProjectTreeView.onSelectRows`.
+Read from the sources of 263.7307.200:
+
+| What | IntelliJ | Ideate |
+|---|---|---|
+| Selection sent with an action | `ChangesViewSelection.create`: every selected row and the files under it, once; `exactlySelected` per file; `leadSelection` is the lead row's file, or null for a group | `changesViewSelection` |
+| Diff preview, 2+ files selected | `ChangesViewDiffableSelectionHelper`: previous, next and the counter stay among the selected files; the file it shows is kept while it is selected; the preview's Next File doesn't change the selection | `diffableSelection`, `SelectPath` |
+| Space | `ChangesTree.MyToggleSelectionAction`: ticks the files of all selected rows; unticks them when all are ticked; without a selection it takes all files | `ChangesViewClient.toggleIncluded` |
+| Click on a check box | `installCheckBoxClickHandler`: selects this row only, then ticks it | `onCheck` selects the row first |
+| Right click on a selected row | the selection stays | as in the Project tree |
+| F4 | `EditSource` opens all selected files | `ClientSession.openFiles` |
+
+The rows are kept by their keys (`list-1:/p/Main.java`), not by the tree's numbers, which change
+with every refresh. A file that goes, e.g. by Rollback, leaves the selection; a group that closes takes
+the place of its selected files.
+
+### 2026-12-27 17:22 IST: live round on the Mac
+
+Seen in a scratch Java project: ⇧↓ and ⌘-click, Space on several files, the menu on a selection, Rollback of two of
+four files, which reverted just these, a click with an open Commit diff, and F4 on two files.
+
+- ⌘D on two files opens Compare Files, not their changes: `CompareTwoFiles` comes before `Diff.ShowDiff` on that key.
+  This is from IntelliJ's sources, not looked at in JetBrains Client. Show Diff in the toolbar shows the changes.
+- F4 on two files showed one tab at first. `openFiles` now gives the files their tabs in row order before it opens them,
+  as the Project tree does (`placeTabs`).
+- With a Unified diff of One.java in front, F4 on One.java and Three.java left One.java without a tab: the backend sent
+  its text control but no `RdResetDocumentChange`, so the client had no text. A tab without its text after 300 ms now asks
+  for it with `getEditorStates` (`takeStateIfMissed`). Whether F4 on that one file alone had the same fault was not checked.
+
+Not checked live: Next File in a diff with several files selected, and Android with a mouse or a keyboard.

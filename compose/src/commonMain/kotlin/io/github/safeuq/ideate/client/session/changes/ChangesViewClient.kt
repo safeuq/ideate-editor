@@ -89,9 +89,63 @@ data class ChangesView(
   val commitHold: CommitHold? = null,
   /** The selected row: a file's [ChangedFile.key], or a group's key; null: none. */
   val selected: String? = null,
+  /** The other selected rows, as [ProjectTree.alsoSelected]. */
+  val alsoSelected: Set<String> = emptySet(),
+  /** [ProjectTree.anchor]'s row. */
+  val anchor: String? = null,
 ) {
   val files: List<ChangedFile>
     get() = lists.flatMap { it.changes } + unversioned
+
+  /**
+   * The files of the selected rows from top to bottom, a group's too (`VcsTreeModelData.selected`).
+   */
+  val selectedFiles: List<ChangedFile>
+    get() =
+      (lists.map { it.id to it.changes } + (GROUP_UNVERSIONED to unversioned)).flatMap { (id, files)
+        ->
+        if (isSelected(id)) files else files.filter { isSelected(it.key) }
+      }
+
+  fun isSelected(key: String) = key == selected || key in alsoSelected
+
+  /** [tree], this view's [changesTree], has the selection. */
+  fun selecting(tree: ProjectTree): ChangesView {
+    fun key(id: Int) = tree.nodes[id]?.let { keyOf(tree, it) }
+    return copy(
+      selected = tree.selected?.let(::key),
+      alsoSelected = tree.alsoSelected.mapNotNull(::key).toSet(),
+      anchor = tree.anchor?.let(::key),
+    )
+  }
+
+  /** The groups [closing] close: each takes the place of its selected files, as in `JTree`. */
+  fun selectionClosing(closing: Collection<String>): ChangesView {
+    val groups = closing.flatMap { id -> filesOf(id).orEmpty().map { it.key to id } }.toMap()
+    val lead = selected?.let { groups[it] ?: it }
+    return copy(
+      selected = lead,
+      alsoSelected = alsoSelected.map { groups[it] ?: it }.toSet() - setOfNotNull(lead),
+      anchor = anchor?.let { groups[it] ?: it },
+    )
+  }
+
+  /**
+   * Of several selected rows those that went leave the selection, so they don't come back in it.
+   */
+  fun withoutGoneRows(): ChangesView {
+    if (alsoSelected.isEmpty()) return this
+    // A list without files has no row.
+    val groups = (lists.map { it.id } + GROUP_UNVERSIONED).filter { !filesOf(it).isNullOrEmpty() }
+    val rows = files.map { it.key } + groups
+    val left = alsoSelected.intersect(rows.toSet())
+    val lead = selected?.takeIf { it in rows } ?: left.firstOrNull()
+    return copy(
+      selected = lead,
+      alsoSelected = left - setOfNotNull(lead),
+      anchor = anchor?.takeIf { it in rows },
+    )
+  }
 
   /** The files of the group [key] (a list id or [GROUP_UNVERSIONED]); null: no such group. */
   fun filesOf(key: String?): List<ChangedFile>? =
@@ -349,7 +403,7 @@ private fun filesText(count: Int) = if (count == 1) "  1 file" else "  $count fi
 fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> String): ProjectTree {
   val nodes = linkedMapOf<Int, TreeNode>()
   val expanded = mutableSetOf<Int>()
-  var selected: Int? = null
+  val ids = mutableMapOf<String, Int>()
   val groups =
     view.lists.filter { it.changes.isNotEmpty() } +
       listOfNotNull(
@@ -388,7 +442,7 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
         partlyChecked =
           ticks.any { it != ToggleableState.Off } && ticks.any { it != ToggleableState.On },
       )
-    if (view.selected == key) selected = groupId
+    ids[key] = groupId
     val open = if (key == GROUP_UNVERSIONED) view.expandedUnversioned else key !in view.collapsed
     if (open) expanded += groupId
     files.forEachIndexed { place, file ->
@@ -415,14 +469,20 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
           checked = ticks[place] == ToggleableState.On,
           partlyChecked = ticks[place] == ToggleableState.Indeterminate,
         )
-      if (view.selected == file.key && open) selected = id
+      if (open) ids[file.key] = id
     }
   }
-  return ProjectTree(nodes, expanded, selected)
+  return ProjectTree(
+    nodes,
+    expanded,
+    view.selected?.let(ids::get),
+    view.alsoSelected.mapNotNull(ids::get).toSet(),
+    view.anchor?.let(ids::get),
+  )
 }
 
 /**
- * The selected row as JetBrains Client's `ChangesViewSelection`, which it sends with every action
+ * The selected rows as JetBrains Client's `ChangesViewSelection`, which it sends with every action
  * as the custom data `VcsTransferableDataKeys.CHANGES_VIEW_SELECTION`; the backend's
  * `VcsBackendTransferableKeysRule` turns it into `CHANGES`, `CHANGE_LISTS`, `FILE_PATHS`, ….
  *
@@ -432,31 +492,31 @@ fun changesTree(view: ChangesView, projectRoot: String?, iconOf: (String) -> Str
  * |the `Changes` list |`["<list id>"]`       |its files (false)              |null                   |
  * |`Unversioned Files`|`[]`                  |its files (false)              |null                   |
  * |none               |`[]`                  |`[]`                           |null                   |
+ *
+ * Several rows: all their lists and files, a file once; the lead is the row the arrow keys go on
+ * from.
  */
 fun changesViewSelection(view: ChangesView): JsonObject {
-  val key = view.selected
-  val list = view.lists.firstOrNull { it.id == key }
-  val group = view.filesOf(key)
-  val file = view.files.firstOrNull { it.key == key }
-  fun selection(files: List<ChangedFile>, exactly: Boolean) = buildJsonArray {
-    for (each in files) add(
-      buildJsonObject {
-        put("selectionPath", each.treePath)
-        put("exactlySelected", exactly)
+  val lead = view.files.firstOrNull { it.key == view.selected }
+  return buildJsonObject {
+    put(
+      "selectedChangeListsIds",
+      buildJsonArray {
+        view.lists.filter { view.isSelected(it.id) }.forEach { add(JsonPrimitive(it.id)) }
       },
     )
-  }
-  return buildJsonObject {
-    put("selectedChangeListsIds", buildJsonArray { list?.let { add(JsonPrimitive(it.id)) } })
     put(
       "selectedPaths",
-      when {
-        group != null -> selection(group, false)
-        file != null -> selection(listOf(file), true)
-        else -> buildJsonArray {}
+      buildJsonArray {
+        for (file in view.selectedFiles) add(
+          buildJsonObject {
+            put("selectionPath", file.treePath)
+            put("exactlySelected", view.isSelected(file.key))
+          },
+        )
       },
     )
-    put("leadSelection", file?.treePath?.get("filePath") ?: JsonNull)
+    put("leadSelection", lead?.treePath?.get("filePath") ?: JsonNull)
   }
 }
 
@@ -470,16 +530,16 @@ fun changesViewSelection(view: ChangesView): JsonObject {
  * | `B.java`     | B.java                 | A.java         | c.txt      | 2 of 2  |
  * | `Changes`    | [current], else A.java | null           | B.java     | 1 of 2  |
  *
- * [current] is the [ChangedFile.key] the preview shows now: a group that holds it keeps it.
+ * [current] is the [ChangedFile.key] the preview shows now: a selection that holds it keeps it.
+ * Several selected files are walked and counted among themselves, as a group's.
  */
 fun diffableSelection(view: ChangesView, current: String?): JsonObject? {
   val groups = view.lists.map { it.changes } + listOf(view.unversioned)
-  val selected = view.filesOf(view.selected) ?: view.files.filter { it.key == view.selected }
+  val selected = view.selectedFiles
   val shown = selected.firstOrNull { it.key == current } ?: selected.firstOrNull() ?: return null
-  // Several selected files are walked among themselves, a single one through the whole list.
   val walked = if (selected.size > 1) selected else groups.flatten()
   val place = walked.indexOf(shown)
-  val group = groups.first { shown in it }
+  val group = if (selected.size > 1) selected else groups.first { shown in it }
   return buildJsonObject {
     put("selectedChange", shown.treePath)
     put("previousChange", walked.getOrNull(place - 1)?.treePath ?: JsonNull)
@@ -586,13 +646,13 @@ class ChangesViewClient(
       listOf(
         kernel.changeLists(
           guarded("getChangeLists") { json ->
-            update { it.copy(lists = parseChangeLists(json)) }
+            update { it.copy(lists = parseChangeLists(json)).withoutGoneRows() }
             kernel.synchronizeInclusion()
           },
         ),
         kernel.unversionedFiles(
           guarded("getUnversionedFiles") { json ->
-            update { it.copy(unversioned = parseUnversioned(json)) }
+            update { it.copy(unversioned = parseUnversioned(json)).withoutGoneRows() }
             kernel.synchronizeInclusion()
           },
         ),
@@ -718,13 +778,13 @@ class ChangesViewClient(
       }
       // `{"path": {"filePath": {"path": "/p/src/Main.java", …}, "changeId": …}}`: the backend asks
       // for that row to be selected (e.g. Commit File… from the editor, or the preview's Compare
-      // Next File); its group opens. In a selected group only the preview moves
+      // Next File); its group opens. Among several selected files only the preview moves
       // (`ChangesViewDiffableSelectionHelper.moveWithinExplicitSelection`).
       type.endsWith("SelectPath") -> {
         val treePath =
           requireNotNull(event["path"] as? JsonObject) { "SelectPath without a path: $event" }
         val key = fileKey(treePath)
-        val group = view.selected?.let(::groupKeys).orEmpty()
+        val group = view.selectedFiles.map { it.key }
         if (group.size > 1 && key in group) preview(key) else select(key)
       }
       else -> log("Changes view: event not handled: ${event.toString().take(300)}")
@@ -769,11 +829,35 @@ class ChangesViewClient(
       val list = current.lists.firstOrNull { list -> list.changes.any { it.key == key } }
       current.copy(
         selected = key,
+        alsoSelected = emptySet(),
+        anchor = null,
         expandedUnversioned = current.expandedUnversioned || unversioned,
         collapsed = list?.let { current.collapsed - it.id } ?: current.collapsed,
       )
     }
     selectionChanged()
+  }
+
+  /** Selects the rows that [tree], this view's [changesTree], has selected. */
+  fun selectRows(tree: ProjectTree) {
+    update { it.selecting(tree) }
+    selectionChanged()
+  }
+
+  /**
+   * Space (`ChangesTree.MyToggleSelectionAction`): the files of the selected rows, or all without
+   * one, are ticked; when all are already, they are unticked.
+   */
+  @Synchronized
+  fun toggleIncluded() {
+    val files =
+      if (view.selected == null && view.alsoSelected.isEmpty()) view.files else view.selectedFiles
+    if (files.isEmpty()) return
+    val isTicked = files.all { file ->
+      val list = view.lists.firstOrNull { file in it.changes }?.id ?: GROUP_UNVERSIONED
+      view.tickOf(file, list) == ToggleableState.On
+    }
+    setIncluded(files.map { it.key }, !isTicked)
   }
 
   @Synchronized
@@ -802,16 +886,26 @@ class ChangesViewClient(
   fun expandAll() = update { it.copy(collapsed = emptySet(), expandedUnversioned = true) }
 
   /** The toolbar's Collapse All: every group closed. */
-  fun collapseAll() = update { current ->
-    current.copy(
-      collapsed = current.lists.mapTo(mutableSetOf()) { it.id },
-      expandedUnversioned = false,
-    )
+  fun collapseAll() = fold { current ->
+    val lists = current.lists.map { it.id }
+    current
+      .selectionClosing(lists + GROUP_UNVERSIONED)
+      .copy(collapsed = lists.toSet(), expandedUnversioned = false)
   }
 
-  fun toggleGroup(key: String) = update {
-    if (key == GROUP_UNVERSIONED) it.copy(expandedUnversioned = !it.expandedUnversioned)
-    else it.copy(collapsed = if (key in it.collapsed) it.collapsed - key else it.collapsed + key)
+  fun toggleGroup(key: String) = fold {
+    val isOpen = if (key == GROUP_UNVERSIONED) it.expandedUnversioned else key !in it.collapsed
+    val view = if (isOpen) it.selectionClosing(listOf(key)) else it
+    if (key == GROUP_UNVERSIONED) view.copy(expandedUnversioned = !isOpen)
+    else view.copy(collapsed = if (isOpen) view.collapsed + key else view.collapsed - key)
+  }
+
+  @Synchronized
+  private fun fold(change: (ChangesView) -> ChangesView) {
+    val before = view
+    update(change)
+    if (view.selected != before.selected || view.alsoSelected != before.alsoSelected)
+      selectionChanged()
   }
 
   @Synchronized

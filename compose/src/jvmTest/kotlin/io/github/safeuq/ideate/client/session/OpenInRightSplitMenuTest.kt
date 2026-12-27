@@ -139,6 +139,24 @@ class OpenInRightSplitMenuTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/935
+   *
+   * F4 in the Commit window with several selected files: each has a tab and the last is in front.
+   */
+  @Test
+  fun severalChangedFilesOpenInTheOrderOfTheirRows() {
+    val session = session()
+    val selected = checkNotNull(session.state.value.selectedEditor)
+    val known = mutableMapOf("/C.java" to 9)
+    fakeBackend.backend { it.answerFileOpen(projectId, "/B.java", 7, 24, known = known) }
+    session.openFiles(listOf("/B.java", "/C.java"))
+    repeat(3) { fakeBackend.settle() }
+    val window = session.state.value.splitters.currentWindow
+    assertEquals(listOf(selected, "/B.java", "/C.java"), window.paths)
+    assertEquals("/C.java", window.selected)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/866
    *
    * Files dropped on an editor window open there, also when it isn't the current one.

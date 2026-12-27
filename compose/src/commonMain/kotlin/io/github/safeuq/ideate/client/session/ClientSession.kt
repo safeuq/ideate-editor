@@ -2613,6 +2613,14 @@ class ClientSession(
     }
   }
 
+  /** Opens [paths], the last in front. */
+  fun openFiles(paths: List<String>) = onRd {
+    val isOpen = mutableState.value.editors.mapTo(mutableSetOf()) { it.path }
+    placeTabs(paths, window = null)
+    paths.dropLast(1).filter { it !in isOpen }.forEach { openFile(it, select = false) }
+    paths.lastOrNull()?.let(::open)
+  }
+
   /**
    * Opens [path] with the caret at [line] and [column] (both from 0) and that line centred, as
    * `OpenFileDescriptor(project, file, line, column).navigate` does for a Project Errors row. The
@@ -2745,12 +2753,7 @@ class ClientSession(
     // Not a library's file, see [openNode].
     val paths = files.mapNotNull { it.path }.filter { "!/" !in it }
     if (inRightSplit) paths.firstOrNull()?.let(::showInRightSplit)
-    // The tabs first, each after the one before: the files come in any order.
-    paths.filter(mutableState.value::canSplit).forEach { path ->
-      if (path !in tabOrder) insertAfterSelected(path)
-      changeWindows { it.open(path, target ?: it.windowToOpen(path).id) }
-      requestWindowEditor(path)
-    }
+    placeTabs(paths, target)
     for (file in files) {
       val path = file.path ?: continue
       // Selected only when it is the last: one that loads longer would come to the front later.
@@ -2759,6 +2762,14 @@ class ClientSession(
     }
     if (window != null) focusEditor()
   }
+
+  /** The tabs of [paths] before their files, each after the one before: these come in any order. */
+  private fun placeTabs(paths: List<String>, window: Int?) =
+    paths.filter(mutableState.value::canSplit).forEach { path ->
+      if (path !in tabOrder) insertAfterSelected(path)
+      changeWindows { it.open(path, window ?: it.windowToOpen(path).id) }
+      requestWindowEditor(path)
+    }
 
   /**
    * Shows [path]'s tab: the one in editor window [window], or in the current one. With
@@ -7650,6 +7661,12 @@ class ClientSession(
       log("Editor tab for $documentId after a diff: taking its state from the backend")
       takeStateIfMissed(controlLifetime, documentId)
     }
+    // A Unified diff has no control for the file itself, and the backend sends no text either.
+    markupTimer.schedule(
+      { onRd { if (controlLifetime.isAlive) takeStateIfMissed(controlLifetime, documentId) } },
+      TEXT_WAIT_MS,
+      TimeUnit.MILLISECONDS,
+    )
   }
 
   /** An editor without a tab, e.g. a diff side; false when its diff viewer takes care of it. */
@@ -11772,6 +11789,9 @@ class ClientSession(
 
     /** Between two looks whether the backend knows a new file. */
     private const val FILE_KNOWN_MS = 200L
+
+    /** How long a tab waits for its text, which else comes within some milliseconds. */
+    private const val TEXT_WAIT_MS = 300L
 
     /** About two frames at 60 Hz. */
     const val MARKUP_DELAY_MS = 32L
