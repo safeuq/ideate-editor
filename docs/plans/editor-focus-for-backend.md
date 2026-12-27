@@ -73,3 +73,17 @@ laid out. It compared the new first line with the old layout and moved the line 
 caret that was just scrolled to (`EditorPlace.caretScrolledTo`). A caret far below the view is brought in by one
 scroll that puts its line at the bottom edge; before, line 728 of 728 stayed out of view. A soft-wrapped file (e.g.
 `.txt`) waits a frame there and never showed the first fault, so the test uses a `.java` file.
+
+## Addendum (2026-12-27 15:42 IST): on Android the app has the focus while one of its popups does (issue 891)
+
+An Android menu or popup that takes the focus is a window of its own, so the activity's window loses
+it. `ReportAppFocus` took that for leaving Ideate and sent `LostFocus`; IntelliJ then closes its popups
+(`IdePopupManager`, `cancelOnWindowDeactivation`). Go To > Test on a tablet emulator, soft keyboard closed:
+
+| | Before, 3 of 3 tries | Now, 3 of 3 tries |
+|---|---|---|
+| Menu closes, popup comes | `GainedFocus` | nothing sent |
+| Popup's window takes the focus | `LostFocus`, the backend closes it 10 to 22 ms later | nothing sent, it stays |
+
+`EditorActivity` now provides `LocalAppHasFocus`: true while it is the top resumed activity. Going to
+the home screen still sends `LostFocus`. Not tried: another app beside Ideate in split screen.

@@ -21,7 +21,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
@@ -37,6 +40,7 @@ import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.ui.DarkBars
 import io.github.safeuq.ideate.client.ui.FollowDarkBars
+import io.github.safeuq.ideate.client.ui.LocalAppHasFocus
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
@@ -120,6 +124,15 @@ class EditorActivity : ComponentActivity() {
   /** Where the window is, to open there again (`docs/plans/window-bounds.md`). */
   private var place: AndroidWindowPlace? = null
   private var shown: ClientSession? = null
+
+  /**
+   * The user works in this window or in a menu, popup or dialog of it: each of those is an Android
+   * window of its own that takes the focus from the activity's. For the backend that isn't leaving
+   * the IDE, which closes the popups (issue 891).
+   */
+  internal var isTopResumed by mutableStateOf(false)
+    private set
+
   private val settled = Runnable {
     val state = shown?.state?.value
     place?.settled(desktopWindow(), state?.projectId, state?.shownProject)
@@ -160,9 +173,16 @@ class EditorActivity : ComponentActivity() {
       }
       if (session != null)
         IdeateWindow(fonts, checkNotNull(IdeateProcess.icons), DarkBars::ofEditorWindow) {
-          EditorApp(controller, session, fonts, Modifier.windowInsetsPadding(appInsets()))
+          CompositionLocalProvider(LocalAppHasFocus provides { isTopResumed }) {
+            EditorApp(controller, session, fonts, Modifier.windowInsetsPadding(appInsets()))
+          }
         }
     }
+  }
+
+  override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+    super.onTopResumedActivityChanged(isTopResumedActivity)
+    isTopResumed = isTopResumedActivity
   }
 
   override fun onStart() {
