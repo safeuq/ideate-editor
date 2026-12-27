@@ -761,3 +761,14 @@ Live on the desktop (263.7307.200), with the greying of Analyze switched off for
 - The list of frames has the search too: last addendum of [debug-tool-window.md](plans/debug-tool-window.md).
 - A press on the search text went through to the window's title under it and opened the view menu. The field takes it now,
   as `SpeedSearchBase.SearchField` does; the tree keeps the keyboard.
+
+## Addendum (2026-12-28, 04:35 IST): a click below a tree's rows (issue 988)
+
+In IntelliJ any press on a tree gives it the focus, also one below the last row or beside a short one
+(`BasicTreeUI.mousePressed`); the selection stays. In Ideate only a row did, so a click on the empty part of
+Project left the focus where it was. Now `ProjectTreeView` asks for the focus itself, for a click and a tap; a
+swipe there still only scrolls. It counts for every tree drawn by `ProjectTreeView` (Project, Structure,
+Problems, the debugger's, Settings).
+
+Read from the sources, not compared live: the measuring window stays in the background, where the focus can't be
+seen.

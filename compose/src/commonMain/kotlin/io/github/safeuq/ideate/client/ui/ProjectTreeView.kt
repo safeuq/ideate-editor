@@ -376,6 +376,9 @@ fun ProjectTreeView(
       contentPadding = PaddingValues(top = topInset, bottom = topInset),
       modifier =
         Modifier.onSizeChanged { viewportWidth = it.width.toFloat() }
+          // BasicTreeUI.mousePressed: any press on the tree gives it the focus, also below the
+          // rows.
+          .pointerInput(Unit) { detectTapGestures { focusRequester.requestFocus() } }
           .then(
             if (onSelectRows == null) Modifier
             else Modifier.pointerInput(press) { press.watch(this) },

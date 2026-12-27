@@ -2,17 +2,20 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
@@ -351,6 +354,51 @@ class ProjectTreeGesturesTest {
       onNodeWithText("Main.kt").performMouseInput { click() }
       waitForIdle()
       assertEquals(listOf(1), toggled)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/988
+   *
+   * A click or tap below the last row gives the tree the focus and leaves the selection alone; a
+   * finger that moves there doesn't.
+   */
+  @Test
+  fun aClickBelowTheRowsFocusesTheTree() {
+    val file =
+      TreeNode(1, null, listOf(TextFragment("Main.kt", 0, null)), emptyList(), false, false, "/", 1)
+    val selected = mutableListOf<Int>()
+    var shown by mutableStateOf(0)
+    showUi(
+      240,
+      120,
+      {
+        key(shown) {
+          ProjectTreeView(
+            ProjectTree(mapOf(1 to file)),
+            onToggle = {},
+            onSelect = { selected += it.id },
+            onOpen = {},
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
+      },
+    ) {
+      val belowTheRow = Offset(120f, 100f)
+      onAllNodes(isFocused()).assertCountEquals(0)
+      onRoot().performTouchInput { swipe(belowTheRow, Offset(120f, 40f)) }
+      waitForIdle()
+      onAllNodes(isFocused()).assertCountEquals(0)
+      onRoot().performMouseInput { click(belowTheRow) }
+      waitForIdle()
+      onAllNodes(isFocused()).assertCountEquals(1)
+      shown = 1
+      waitForIdle()
+      onAllNodes(isFocused()).assertCountEquals(0)
+      onRoot().performTouchInput { click(belowTheRow) }
+      waitForIdle()
+      onAllNodes(isFocused()).assertCountEquals(1)
+      assertEquals(emptyList(), selected)
     }
   }
 }
