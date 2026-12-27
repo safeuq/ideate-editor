@@ -8693,23 +8693,16 @@ class ClientSession(
       candidate.items.view(paneLifetime) { itemLifetime, id, item ->
         val node = item.toNode(id)
         val name = node.fragments.firstOrNull()?.text.orEmpty()
-        mutableState.update {
-          it.copy(
-            projectName =
-              it.projectName
-                ?: node.takeIf { node.parentId == null }?.fragments?.firstOrNull()?.text,
-            tree = it.tree.copy(nodes = it.tree.nodes + (id to node)),
-          )
-        }
+        if (node.parentId == null) nameProject(node.fragments.firstOrNull()?.text)
+        updateTree { it.copy(nodes = it.nodes + (id to node)) }
         val former = node.path?.let { removedRows.remove(it to name) }
         if (former != null) {
           val (formerId, since) = former
           val tree = mutableState.value.tree
           val moved = System.nanoTime() - since < ROW_MOVES_MS * 1_000_000
-          if (tree.alsoSelected.isEmpty() || moved)
-            mutableState.update { it.copy(tree = it.tree.replaced(formerId, id)) }
+          if (tree.alsoSelected.isEmpty() || moved) updateTree { it.replaced(formerId, id) }
           if (moved && restoredRow == formerId to tree.selected && tree.alsoSelected.isEmpty())
-            mutableState.update { it.copy(tree = it.tree.select(id)) }
+            updateTree { it.select(id) }
           tellSelectedRow(tree.selected)
           if (formerId in tree.expanded && node.hasChildren) expand(id)
         }
@@ -8717,8 +8710,7 @@ class ClientSession(
         if (node.path != null && node.path in expandedPaths && node.hasChildren) expand(id)
         val follows =
           ProjectBehavior.ALWAYS_SELECT_OPENED_FILE in mutableState.value.projectBehavior
-        if (node.path != null && node.path == selectedPath && !follows)
-          mutableState.update { it.copy(tree = it.tree.select(id)) }
+        if (node.path != null && node.path == selectedPath && !follows) updateTree { it.select(id) }
         // IntelliJ opens with the project root expanded.
         if (
           node.parentId == null &&
@@ -8733,7 +8725,7 @@ class ClientSession(
           if (node.path != null && (selected || id in tree.expanded))
             removedRows[node.path to name] = id to System.nanoTime()
           loadedChildren -= id
-          mutableState.update { it.copy(tree = it.tree.copy(nodes = it.tree.nodes - id)) }
+          updateTree { it.copy(nodes = it.nodes - id) }
           if (id == tree.selected) goneRow = node
           if (selected)
             markupTimer.schedule(
@@ -8744,6 +8736,19 @@ class ClientSession(
         }
       }
     }
+  }
+
+  /** The project is called as its root, unless it has a name already. */
+  private fun nameProject(name: String?) = mutableState.update {
+    it.copy(projectName = it.projectName ?: name)
+  }
+
+  /**
+   * A function of its own, as each copy of [SessionState] written out in a method takes over 200 of
+   * the 255 registers a method may have on Android.
+   */
+  private fun updateTree(change: (ProjectTree) -> ProjectTree) = mutableState.update {
+    it.copy(tree = change(it.tree))
   }
 
   /**
