@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.BreakpointType
 import io.github.safeuq.ideate.client.session.BreakpointsDialogState
+import io.github.safeuq.ideate.client.session.BreakpointsState
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.LineBreakpoint
@@ -83,9 +84,10 @@ class BreakpointsDialogTest {
   private var readable = true
   private var closed = 0
   private var shown by mutableStateOf(true)
+  private var session by mutableStateOf(SessionState())
   private var state by
     mutableStateOf(
-      SessionState(
+      BreakpointsState(
         breakpointsDialog = BreakpointsDialogState(open = true),
         projectBreakpoints =
           listOf(
@@ -110,7 +112,7 @@ class BreakpointsDialogTest {
         ) {
           if (shown)
             BreakpointsDialog(
-              state,
+              session.copy(breakpoints = state),
               BreakpointsDialogActions(
                 enable = { _, _ -> },
                 save = { key, settings, master ->
@@ -441,9 +443,9 @@ class BreakpointsDialogTest {
   fun theSourceShowsForAnOpenFile() {
     assertEquals(4, offsetOfLine("one\ntwo", 1))
     assertEquals(null, offsetOfLine("one\ntwo", 2))
-    state =
-      state.copy(
-        breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")),
+    state = state.copy(breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")))
+    session =
+      SessionState(
         scheme = scheme,
         editors = listOf(EditorFile("/Main.java", "one\ntwo", emptyList(), emptyList())),
       )
@@ -463,11 +465,8 @@ class BreakpointsDialogTest {
    */
   @Test
   fun theSourceShowsForAFileWithoutATab() {
-    state =
-      state.copy(
-        breakpointsDialog = state.breakpointsDialog.copy(initial = key("always")),
-        scheme = scheme,
-      )
+    state = state.copy(breakpointsDialog = state.breakpointsDialog.copy(initial = key("always")))
+    session = SessionState(scheme = scheme)
     showDialog {
       assertEquals(emptyList(), previews)
       onNodeWithText("first").performClick()
@@ -485,11 +484,8 @@ class BreakpointsDialogTest {
   @Test
   fun aFileThatCannotBeReadSaysSo() {
     readable = false
-    state =
-      state.copy(
-        breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")),
-        scheme = scheme,
-      )
+    state = state.copy(breakpointsDialog = state.breakpointsDialog.copy(initial = key("first")))
+    session = SessionState(scheme = scheme)
     showDialog {
       onNodeWithText("This file can't be shown").assertExists()
       onNodeWithTag("breakpointSource").assertDoesNotExist()

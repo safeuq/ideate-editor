@@ -236,8 +236,8 @@ internal fun ColumnScope.TextEditorPane(
             },
         breakpoints =
           state.debug.selectedTab.let { tab ->
-            remember(state.breakpoints, selected.path, tab?.stopped, tab?.muted) {
-              state.breakpoints.values
+            remember(state.breakpoints.breakpoints, selected.path, tab?.stopped, tab?.muted) {
+              state.breakpoints.breakpoints.values
                 .filter { it.path == selected.path }
                 .map { Breakpoints.inSession(it, tab) }
             }
@@ -245,9 +245,9 @@ internal fun ColumnScope.TextEditorPane(
         executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
         inlineValues = inlineValues(state, selected.path, session),
         codeVision = state.codeVision,
-        breakpointEditor = state.breakpointEditor.takeIf { isCurrent },
-        logpointBoxes = state.logpointBoxes,
-        addedLogpointBox = state.addedLogpointBox,
+        breakpointEditor = state.breakpoints.breakpointEditor.takeIf { isCurrent },
+        logpointBoxes = state.breakpoints.logpointBoxes,
+        addedLogpointBox = state.breakpoints.addedLogpointBox,
         isCurrentWindow = isCurrent,
         embeddedEditors = state.embeddedEditors,
         embeddedLookup = state.lookup?.takeIf { isCurrent && it.path in state.embeddedEditors },

@@ -796,6 +796,30 @@ data class ProblemsState(
   val projectErrors: List<ProjectProblem> = emptyList(),
 )
 
+/** The project's breakpoints and what shows them; one field of [SessionState]. */
+data class BreakpointsState(
+  /** The project's line breakpoints (debugger API), by `XBreakpointId` JSON text. */
+  val breakpoints: Map<String, LineBreakpoint> = emptyMap(),
+  /**
+   * The project's breakpoints of every type, by the same keys; [breakpoints] has those on lines.
+   */
+  val projectBreakpoints: Map<String, ProjectBreakpoint> = emptyMap(),
+  val breakpointTypes: List<BreakpointType> = emptyList(),
+  /** The breakpoints that wait for another one, by [ProjectBreakpoint.key]. */
+  val masterBreakpoints: Map<String, MasterBreakpoint> = emptyMap(),
+  /** The user's group that new breakpoints go to. */
+  val defaultBreakpointGroup: String? = null,
+  val breakpointsDialog: BreakpointsDialogState = BreakpointsDialogState(),
+  /** The breakpoints (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
+  val logpointBoxes: Set<String> = emptySet(),
+  /**
+   * The last box a breakpoint change opened, which takes focus where its file shows (issue 472).
+   */
+  val addedLogpointBox: AddedLogpointBox? = null,
+  /** The open breakpoint editor balloon, if any. */
+  val breakpointEditor: BreakpointEditorRequest? = null,
+)
+
 /**
  * A project open on the backend, e.g. `OpenProject("beta", "/work/beta")`. [hostPath] is its folder
  * there (`RdCodeWithMeProject.hostProjectBasePath`); [name] is the folder's name.
@@ -833,28 +857,10 @@ data class SessionState(
   /** The tabs whose file has a preview, once the user chose a layout ([previewOf]). */
   val previewLayouts: Map<EditorTab, TabPreview> = emptyMap(),
   val previewDefaults: PreviewDefaults = PreviewDefaults(),
-  /** The project's line breakpoints (debugger API), by `XBreakpointId` JSON text. */
-  val breakpoints: Map<String, LineBreakpoint> = emptyMap(),
-  /**
-   * The project's breakpoints of every type, by the same keys; [breakpoints] has those on lines.
-   */
-  val projectBreakpoints: Map<String, ProjectBreakpoint> = emptyMap(),
-  val breakpointTypes: List<BreakpointType> = emptyList(),
-  /** The breakpoints that wait for another one, by [ProjectBreakpoint.key]. */
-  val masterBreakpoints: Map<String, MasterBreakpoint> = emptyMap(),
-  /** The user's group that new breakpoints go to. */
-  val defaultBreakpointGroup: String? = null,
-  val breakpointsDialog: BreakpointsDialogState = BreakpointsDialogState(),
+  /** The project's breakpoints, and the dialog, balloon and boxes that show them. */
+  val breakpoints: BreakpointsState = BreakpointsState(),
   /** The Evaluate dialog; null while it is closed. */
   val evaluateDialog: EvaluateDialogState? = null,
-  /** The breakpoints (keys) whose logpoint "Log:" box shows ([Breakpoints.logpointBoxes]). */
-  val logpointBoxes: Set<String> = emptySet(),
-  /**
-   * The last box a breakpoint change opened, which takes focus where its file shows (issue 472).
-   */
-  val addedLogpointBox: AddedLogpointBox? = null,
-  /** The open breakpoint editor balloon, if any. */
-  val breakpointEditor: BreakpointEditorRequest? = null,
   /**
    * The icons the backend gave for the open files and those shown in the changes list, e.g.
    * `/…/Main.java` to `nodes/class.svg`.

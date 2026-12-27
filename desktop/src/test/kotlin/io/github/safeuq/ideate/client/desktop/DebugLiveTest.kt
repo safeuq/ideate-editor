@@ -192,6 +192,7 @@ class DebugLiveTest {
         fun breakpointIcons() =
           state()!!
             .breakpoints
+            .breakpoints
             .values
             .map {
               Breakpoints.iconPath(Breakpoints.inSession(it, tab()))
@@ -220,7 +221,7 @@ class DebugLiveTest {
         Thread.sleep(2_000)
         for ((count, line) in listOf(4, 10).withIndex()) {
           controller.session!!.breakpointClick(BreakpointClick.Install(line))
-          poll("a breakpoint at $line") { state()?.breakpoints?.size == count + 1 }
+          poll("a breakpoint at $line") { state()?.breakpoints?.breakpoints?.size == count + 1 }
         }
 
         pressDebug()

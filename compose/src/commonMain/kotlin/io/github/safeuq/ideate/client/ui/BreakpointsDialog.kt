@@ -132,7 +132,7 @@ internal fun BreakpointsDialog(state: SessionState, session: ClientSession, keys
       minimum = DpSize(461.dp, 476.dp),
       bounds,
       onClosed = { if (project != null) places?.saveDialog(project, DIMENSION_KEY, it) },
-      toFront = state.breakpointsDialog.asked,
+      toFront = state.breakpoints.breakpointsDialog.asked,
       keys,
     )
   BreakpointsDialog(state, actions, session::filePreview, window) { breakpoint, field, onEnter ->
@@ -164,12 +164,16 @@ internal fun BreakpointsDialog(
     @Composable
     (ProjectBreakpoint, ExpressionField, onEnter: () -> Unit) -> BreakpointFieldEditor?,
 ) {
-  val dialog = state.breakpointsDialog
+  val dialog = state.breakpoints.breakpointsDialog
   val rows =
-    remember(state.projectBreakpoints, state.breakpointTypes, dialog.groupByFile) {
+    remember(
+      state.breakpoints.projectBreakpoints,
+      state.breakpoints.breakpointTypes,
+      dialog.groupByFile,
+    ) {
       ProjectBreakpoints.rows(
-        state.projectBreakpoints.values,
-        state.breakpointTypes,
+        state.breakpoints.projectBreakpoints.values,
+        state.breakpoints.breakpointTypes,
         dialog.groupByFile,
       ) {
         fileIconPath(state, it)
@@ -219,7 +223,8 @@ internal fun BreakpointsDialog(
     edited[0] = null
     row?.let { actions.remove(it.keys) }
   }
-  val removable = row?.keys.orEmpty().any { state.projectBreakpoints[it]?.isDefault == false }
+  val removable =
+    row?.keys.orEmpty().any { state.breakpoints.projectBreakpoints[it]?.isDefault == false }
 
   DialogWrapper(
     IdeateBundle.message("breakpoints.dialog.title"),
@@ -249,7 +254,10 @@ internal fun BreakpointsDialog(
         first = {
           Column(Modifier.fillMaxSize()) {
             Row(Modifier.height(24.dp).padding(horizontal = 2.dp), Arrangement.spacedBy(4.dp)) {
-              AddBreakpoint(state.breakpointTypes, Modifier.align(Alignment.CenterVertically)) {
+              AddBreakpoint(
+                state.breakpoints.breakpointTypes,
+                Modifier.align(Alignment.CenterVertically),
+              ) {
                 save()
                 actions.add(it.id) { key -> added = key }
               }
@@ -270,7 +278,7 @@ internal fun BreakpointsDialog(
             }
             BreakpointTree(
               rows,
-              state.defaultBreakpointGroup,
+              state.breakpoints.defaultBreakpointGroup,
               selected,
               collapsed,
               onCollapse = { collapsed = it },
@@ -309,19 +317,19 @@ internal fun BreakpointsDialog(
             key(breakpoint.key) {
               BreakpointFields(
                 breakpoint,
-                state.breakpointTypes.firstOrNull { it.id == breakpoint.fields.typeId },
+                state.breakpoints.breakpointTypes.firstOrNull { it.id == breakpoint.fields.typeId },
                 onEnabled = { actions.enable(breakpoint.key, it) },
                 onChange = { settings, master ->
                   edited[0] = EditedBreakpoint(breakpoint.key, settings, master)
                 },
-                master = state.masterBreakpoints[breakpoint.key],
+                master = state.breakpoints.masterBreakpoints[breakpoint.key],
                 others =
-                  remember(state.projectBreakpoints) {
-                    (state.projectBreakpoints - breakpoint.key)
+                  remember(state.breakpoints.projectBreakpoints) {
+                    (state.breakpoints.projectBreakpoints - breakpoint.key)
                       .values
                       .sortedWith(ProjectBreakpoints.masterOrder)
                   },
-                types = state.breakpointTypes,
+                types = state.breakpoints.breakpointTypes,
                 source = { SourcePreview(breakpoint, state, filePreview, it) },
                 expressionEditor = { expressionEditor(breakpoint, it) { close() } },
               )
@@ -395,7 +403,8 @@ private fun breakpointMenu(
 ): List<MenuEntry> {
   fun moveTo(group: String?, label: String) =
     MenuItem(label, onClick = { actions.move(row.keys, group) })
-  val groups = state.projectBreakpoints.values.mapNotNull { it.group }.distinct().sorted()
+  val groups =
+    state.breakpoints.projectBreakpoints.values.mapNotNull { it.group }.distinct().sorted()
   val move =
     listOf(moveTo(null, IdeateBundle.message("breakpoints.dialog.no.group"))) +
       groups.map { moveTo(it, it) } +
@@ -416,7 +425,7 @@ private fun breakpointMenu(
           }
         },
       )
-  val isDefault = row.group != null && row.group == state.defaultBreakpointGroup
+  val isDefault = row.group != null && row.group == state.breakpoints.defaultBreakpointGroup
   val breakpoint = row.breakpoint
   return listOfNotNull(
     SubMenu(IdeateBundle.message("breakpoints.dialog.move.to.group"), move),
@@ -499,7 +508,7 @@ private fun SourcePreview(
     EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {}),
     modifier.testTag("breakpointSource").border(1.dp, Islands.borders).padding(1.dp),
     kind = EditorKind.PREVIEW,
-    breakpoints = state.breakpoints.values.filter { it.path == file.path },
+    breakpoints = state.breakpoints.breakpoints.values.filter { it.path == file.path },
   )
 }
 

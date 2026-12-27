@@ -79,7 +79,7 @@ class LogpointFocusLiveTest {
         poll(50_000) { session.state.value.selectedEditor != null }
         Thread.sleep(3_000)
         session.breakpointClick(BreakpointClick.Install(3, interLine = true))
-        poll(20_000) { session.state.value.logpointBoxes.isNotEmpty() }
+        poll(20_000) { session.state.value.breakpoints.logpointBoxes.isNotEmpty() }
         Thread.sleep(1_000)
         waitForIdle()
         val shot = onRoot().captureToImage().asSkiaBitmap()
@@ -89,15 +89,15 @@ class LogpointFocusLiveTest {
           .writeBytes(Image.makeFromBitmap(shot).encodeToData()!!.bytes)
         // The field is the backend document's embedded editor (issue 444): focus is inside it.
         poll(10_000) { session.state.value.focusedEmbedded != null }
-        println("[added] ${session.state.value.addedLogpointBox}")
+        println("[added] ${session.state.value.breakpoints.addedLogpointBox}")
         onNodeWithTag("logpointField").performKeyInput { pressKey(Key.Escape) }
-        poll(20_000) { session.state.value.breakpoints.isEmpty() }
+        poll(20_000) { session.state.value.breakpoints.breakpoints.isEmpty() }
         // Issue 444: typing goes to the box's backend document, and the breakpoint keeps its text.
         session.breakpointClick(BreakpointClick.Install(3, interLine = true))
         poll(20_000) { session.state.value.focusedEmbedded != null }
         "1 + 2".forEach(session::type)
         poll(20_000) {
-          session.state.value.breakpoints.values.any { "1 + 2" in it.toString() }
+          session.state.value.breakpoints.breakpoints.values.any { "1 + 2" in it.toString() }
         }
         Thread.sleep(500)
         waitForIdle()
@@ -130,7 +130,9 @@ class LogpointFocusLiveTest {
         }
         session.lookupKey(LookupKey.ACCEPT)
         poll(20_000) {
-          session.state.value.breakpoints.values.any { "1 + 2 + total" in it.toString() }
+          session.state.value.breakpoints.breakpoints.values.any {
+            "1 + 2 + total" in it.toString()
+          }
         }
       }
     } finally {

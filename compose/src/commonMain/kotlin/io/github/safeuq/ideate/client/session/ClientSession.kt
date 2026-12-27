@@ -6217,14 +6217,14 @@ class ClientSession(
 
   /**
    * Loads the project's breakpoints and follows them: the initial set, the events (added, removed,
-   * presentation updated) and each breakpoint's state flow, into [SessionState.breakpoints].
+   * presentation updated) and each breakpoint's state flow, into [BreakpointsState].
    */
   private fun startBreakpoints(kernel: SearchKernel) {
     kernel.breakpointTypes { list ->
       val types = Breakpoints.interLineTypes(list)
       log("Breakpoint types between lines: $types")
       interLineTypes = types
-      mutableState.update { state ->
+      updateBreakpoints { state ->
         state.copy(
           breakpointTypes = ProjectBreakpoints.types(list),
           breakpoints =
@@ -6234,7 +6234,7 @@ class ClientSession(
         )
       }
       // Known only now whether each type may sit between lines: start every observer again.
-      refreshLogpointBoxes(kernel, mutableState.value.breakpoints.keys)
+      refreshLogpointBoxes(kernel, mutableState.value.breakpoints.breakpoints.keys)
     }
     followBreakpointDependencies(kernel)
     kernel.breakpoints { set ->
@@ -6242,7 +6242,7 @@ class ClientSession(
       log("Breakpoints: ${initial.size} at start ${withoutExpressions(set.json)}")
       // A new initial set (after a reconnect) replaces the old one: a breakpoint removed in between
       // must not stay drawn.
-      mutableState.update { it.copy(breakpoints = emptyMap(), projectBreakpoints = emptyMap()) }
+      updateBreakpoints { it.copy(breakpoints = emptyMap(), projectBreakpoints = emptyMap()) }
       initial.forEach { followBreakpoint(kernel, it.jsonObject, set) }
       val events =
         set.flow(set.json.jsonObject["breakpointEvents"])
@@ -6259,7 +6259,7 @@ class ClientSession(
             // As the frontend's proxy scope ends: stop following its state.
             breakpointStates.remove(key)?.cancel()
             breakpointMoves.forget(key)
-            mutableState.update {
+            updateBreakpoints {
               it.copy(
                 breakpoints = it.breakpoints - key,
                 projectBreakpoints = it.projectBreakpoints - key,
@@ -6272,8 +6272,8 @@ class ClientSession(
             val key = json.getValue("breakpointId").toString()
             val icon = customIcon(json["customPresentation"])
             val sessionIcon = customIcon(json["currentSessionCustomPresentation"])
-            mutableState.update { state ->
-              val project = state.projectBreakpoints[key] ?: return@update state
+            updateBreakpoints { state ->
+              val project = state.projectBreakpoints[key] ?: return@updateBreakpoints state
               val fields = project.fields.copy(customIcon = icon, sessionIcon = sessionIcon)
               val changed =
                 state.breakpoints[key]?.copy(customIcon = icon, sessionIcon = sessionIcon)
@@ -6292,11 +6292,11 @@ class ClientSession(
   /** The default group, and which breakpoint waits for which, now and as it changes. */
   private fun followBreakpointDependencies(kernel: SearchKernel) {
     kernel.defaultBreakpointGroup { group ->
-      mutableState.update { it.copy(defaultBreakpointGroup = group) }
+      updateBreakpoints { it.copy(defaultBreakpointGroup = group) }
     }
     kernel.breakpointDependencies { set ->
       val initial = set.json.jsonObject.getValue("initialDependencies").jsonArray
-      mutableState.update { state ->
+      updateBreakpoints { state ->
         state.copy(
           masterBreakpoints = initial.associate { ProjectBreakpoints.dependency(it.jsonObject) },
         )
@@ -6307,7 +6307,7 @@ class ClientSession(
       kernel.collect(events) { event ->
         val json = event.json.jsonObject
         val added = json["dependency"]?.let { ProjectBreakpoints.dependency(it.jsonObject) }
-        mutableState.update { state ->
+        updateBreakpoints { state ->
           state.copy(
             masterBreakpoints =
               if (added != null) state.masterBreakpoints + added
@@ -6326,7 +6326,7 @@ class ClientSession(
   private fun refreshLogpointBoxes(kernel: SearchKernel, initial: Set<String>) {
     var before = emptySet<String>()
     var after = emptySet<String>()
-    mutableState.update { state ->
+    updateBreakpoints { state ->
       before = state.logpointBoxes
       after = Breakpoints.logpointBoxes(state.logpointBoxes, state.breakpoints, initial)
       state.copy(
@@ -6334,16 +6334,16 @@ class ClientSession(
         addedLogpointBox = AddedLogpointBox.next(state.addedLogpointBox, before, after),
       )
     }
-    Breakpoints.placementChanges(before, after, mutableState.value.breakpoints).forEach {
-      (breakpoint, placement) ->
-      log("Logpoint ${breakpoint.id}: setPlacement $placement")
-      kernel.setBreakpoint(
-        "setPlacement",
-        breakpoint.id,
-        ++breakpointRequestId,
-        JsonPrimitive(placement),
-      )
-    }
+    Breakpoints.placementChanges(before, after, mutableState.value.breakpoints.breakpoints)
+      .forEach { (breakpoint, placement) ->
+        log("Logpoint ${breakpoint.id}: setPlacement $placement")
+        kernel.setBreakpoint(
+          "setPlacement",
+          breakpoint.id,
+          ++breakpointRequestId,
+          JsonPrimitive(placement),
+        )
+      }
   }
 
   /**
@@ -6352,7 +6352,7 @@ class ClientSession(
    * expression is saved; null for the plain field.
    */
   fun saveLogpointExpression(key: String, text: String, editorKey: String? = null) = onRd {
-    val breakpoint = mutableState.value.breakpoints[key] ?: return@onRd
+    val breakpoint = mutableState.value.breakpoints.breakpoints[key] ?: return@onRd
     val kernel = findKernel ?: return@onRd log("No project kernel; logpoint not saved")
     val documentExpression = editorKey?.let(expressionEditors::expression)
     Breakpoints.logpointExpressionChanges(breakpoint, text, documentExpression).forEach { change ->
@@ -6366,7 +6366,8 @@ class ClientSession(
    * document ([ExpressionEditors]). [onShown] gets the editor's `embeddedEditors` key.
    */
   fun openExpressionEditor(key: String, field: ExpressionField, onShown: (String) -> Unit) = onRd {
-    val path = mutableState.value.breakpoints[key]?.path ?: return@onRd log("No breakpoint $key")
+    val path =
+      mutableState.value.breakpoints.breakpoints[key]?.path ?: return@onRd log("No breakpoint $key")
     val tabFileId = compositeIds[path]?.fileId
     if (tabFileId != null)
       whenTextIsThere(path) { text -> openExpressionEditor(key, field, tabFileId, text, onShown) }
@@ -6402,7 +6403,8 @@ class ClientSession(
     text: String,
     onShown: (String) -> Unit,
   ) {
-    val breakpoint = mutableState.value.breakpoints[key] ?: return log("No breakpoint $key")
+    val breakpoint =
+      mutableState.value.breakpoints.breakpoints[key] ?: return log("No breakpoint $key")
     val kernel = findKernel ?: return log("No project kernel; no expression editor")
     val fileId =
       file as? RdFileIdNew
@@ -6499,20 +6501,20 @@ class ClientSession(
     fun projectBreakpoint(state: JsonObject) =
       ProjectBreakpoints.fromState(id, state, icon, typeId, expressions)
     val initial = projectBreakpoint(dto.getValue("initialState").jsonObject)
-    mutableState.update {
+    updateBreakpoints {
       it.copy(projectBreakpoints = it.projectBreakpoints + (key to initial))
     }
     Breakpoints.fromState(id, dto.getValue("initialState").jsonObject, icon, typeId, interLineTypes)
       ?.copy(sessionIcon = sessionIcon)
       ?.let { breakpoint ->
-        mutableState.update { it.copy(breakpoints = it.breakpoints + (key to breakpoint)) }
+        updateBreakpoints { it.copy(breakpoints = it.breakpoints + (key to breakpoint)) }
       }
     refreshLogpointBoxes(kernel, setOf(key))
     val stateFlow = flows.flow(dto["state"]) ?: return log("Breakpoint $key: no state stream")
     breakpointStates[key] =
       kernel.collect(stateFlow) { state ->
         log("Breakpoint $key state ${withoutExpressions(state.json)}")
-        mutableState.value.projectBreakpoints[key]?.fields?.let {
+        mutableState.value.breakpoints.projectBreakpoints[key]?.fields?.let {
           icon = it.customIcon ?: icon
           sessionIcon = it.sessionIcon
         }
@@ -6520,7 +6522,7 @@ class ClientSession(
         val breakpoint =
           Breakpoints.fromState(id, state.json.jsonObject, icon, typeId, interLineTypes)
             ?.copy(sessionIcon = sessionIcon)
-        mutableState.update { shown ->
+        updateBreakpoints { shown ->
           // Asked in here: a move meanwhile runs this again.
           val line =
             shown.breakpoints[key]?.line.takeIf { !breakpointMoves.takesLine(key, requestId) }
@@ -6545,7 +6547,7 @@ class ClientSession(
   private val breakpointMoves =
     BreakpointMoves({ ++breakpointRequestId }) { key, move, answer ->
       onRdOr({ answer(null) }) {
-        val breakpoint = mutableState.value.breakpoints[key]
+        val breakpoint = mutableState.value.breakpoints.breakpoints[key]
         val kernel = findKernel
         if (breakpoint == null || kernel == null) return@onRdOr answer(null)
         // Our text's version, edits the backend hasn't confirmed included: it refuses the line
@@ -6605,7 +6607,7 @@ class ClientSession(
     edits: List<EditSession.TextEdit>,
   ): (SessionState) -> SessionState {
     val path = pathOf(documentId)
-    val here = mutableState.value.breakpoints.filterValues { it.path == path }
+    val here = mutableState.value.breakpoints.breakpoints.filterValues { it.path == path }
     if (here.isEmpty()) return { it }
     val lines = mutableMapOf<String, Int>()
     Breakpoints.moved(here, oldText, newText, edits).forEach { (key, line) ->
@@ -6618,12 +6620,11 @@ class ClientSession(
       if (line != breakpoint.line) lines[key] = line
     }
     return { state ->
-      state.copy(
-        breakpoints =
-          lines.entries.fold(state.breakpoints) { breakpoints, (key, line) ->
-            Breakpoints.withState(breakpoints, key, breakpoints[key]?.copy(line = line))
-          },
-      )
+      val moved =
+        lines.entries.fold(state.breakpoints.breakpoints) { breakpoints, (key, line) ->
+          Breakpoints.withState(breakpoints, key, breakpoints[key]?.copy(line = line))
+        }
+      state.copy(breakpoints = state.breakpoints.copy(breakpoints = moved))
     }
   }
 
@@ -6658,7 +6659,7 @@ class ClientSession(
     val fileId = mutableState.value.selectedEditor?.let { compositeIds[it]?.fileId as? RdFileIdNew }
     if (fileId == null) return@onRd answer(false)
     findKernel?.breakpointsInfo(virtualFileIdJson(fileId), line, line) { info ->
-      answer(Breakpoints.canRunTo(info, mutableState.value.breakpointTypes))
+      answer(Breakpoints.canRunTo(info, mutableState.value.breakpoints.breakpointTypes))
     }
   }
 
@@ -6671,13 +6672,13 @@ class ClientSession(
   private val breakpointStates = ConcurrentHashMap<String, Job>()
 
   /** Opens the editor balloon on a breakpoint, as a right click on its icon. */
-  fun editBreakpoint(key: String) = mutableState.update {
+  fun editBreakpoint(key: String) = updateBreakpoints {
     it.copy(breakpointEditor = BreakpointEditorRequest(key))
   }
 
   /** The balloon's Enabled checkbox, sent at once as XLightBreakpointPropertiesPanel does. */
   fun setBreakpointEnabled(key: String, enabled: Boolean) = onRd {
-    val breakpoint = mutableState.value.projectBreakpoints[key]?.fields ?: return@onRd
+    val breakpoint = mutableState.value.breakpoints.projectBreakpoints[key]?.fields ?: return@onRd
     val kernel = findKernel ?: return@onRd
     kernel.setBreakpoint("setEnabled", breakpoint.id, ++breakpointRequestId, JsonPrimitive(enabled))
   }
@@ -6687,10 +6688,10 @@ class ClientSession(
    * saveProperties on close; null closes without saving (the breakpoint went away).
    */
   fun closeBreakpointEditor(settings: BreakpointSettings?) = onRd {
-    val request = mutableState.value.breakpointEditor ?: return@onRd
+    val request = mutableState.value.breakpoints.breakpointEditor ?: return@onRd
     // Before the balloon goes: that closes the documents the texts are read from.
     settings?.let { saveBreakpoint(request.key, it) }
-    mutableState.update { it.copy(breakpointEditor = null) }
+    updateBreakpoints { it.copy(breakpointEditor = null) }
   }
 
   /**
@@ -6698,18 +6699,18 @@ class ClientSession(
    * balloon's More, which saves the balloon's fields first. One that is open comes to the front
    * (`BreakpointsDialogFactory.selectInDialogShowing`).
    */
-  fun viewBreakpoints(key: String? = null) = mutableState.update {
+  fun viewBreakpoints(key: String? = null) = updateBreakpoints {
     val dialog = it.breakpointsDialog
     it.copy(
       breakpointsDialog = dialog.copy(open = true, initial = key, asked = dialog.asked + 1),
     )
   }
 
-  fun closeBreakpointsDialog() = mutableState.update {
+  fun closeBreakpointsDialog() = updateBreakpoints {
     it.copy(breakpointsDialog = it.breakpointsDialog.copy(open = false))
   }
 
-  fun groupBreakpointsByFile(on: Boolean) = mutableState.update {
+  fun groupBreakpointsByFile(on: Boolean) = updateBreakpoints {
     it.copy(breakpointsDialog = it.breakpointsDialog.copy(groupByFile = on))
   }
 
@@ -6731,26 +6732,26 @@ class ClientSession(
     val kernel = findKernel ?: return@onRd log("No project kernel; breakpoints not changed")
     // Without the value: it can hold private text.
     log("Breakpoints: $method for ${keys.size}")
-    keys.mapNotNull(mutableState.value.projectBreakpoints::get).forEach {
+    keys.mapNotNull(mutableState.value.breakpoints.projectBreakpoints::get).forEach {
       kernel.setBreakpoint(method, it.fields.id, ++breakpointRequestId, JsonPrimitive(value))
     }
   }
 
   fun setDefaultBreakpointGroup(group: String?) = onRd {
     val kernel = findKernel ?: return@onRd log("No project kernel; default group not changed")
-    mutableState.update { it.copy(defaultBreakpointGroup = group) }
+    updateBreakpoints { it.copy(defaultBreakpointGroup = group) }
     kernel.setDefaultBreakpointGroup(group)
   }
 
   /** [key] waits for the breakpoint [master] to be hit; null: for none. */
   fun setMasterBreakpoint(key: String, master: MasterBreakpoint?) = onRd {
-    val state = mutableState.value
+    val state = mutableState.value.breakpoints
     val breakpoint = state.projectBreakpoints[key] ?: return@onRd
     if (state.masterBreakpoints[key] == master) return@onRd
     val kernel = findKernel ?: return@onRd log("No project kernel; dependency not changed")
     // It may have been removed since it was chosen.
     val masterId = master?.let { state.projectBreakpoints[it.key]?.fields?.id ?: return@onRd }
-    mutableState.update {
+    updateBreakpoints {
       it.copy(
         masterBreakpoints =
           if (master == null) it.masterBreakpoints - key
@@ -6764,7 +6765,9 @@ class ClientSession(
   fun removeBreakpoints(keys: List<String>) = onRd {
     val kernel = findKernel ?: return@onRd log("No project kernel; no breakpoint removed")
     val removed =
-      keys.mapNotNull(mutableState.value.projectBreakpoints::get).filter { !it.isDefault }
+      keys.mapNotNull(mutableState.value.breakpoints.projectBreakpoints::get).filter {
+        !it.isDefault
+      }
     log("Breakpoints: remove ${removed.size}")
     removed.forEach { removeBreakpoint(kernel, it.fields.id) }
   }
@@ -6773,7 +6776,7 @@ class ClientSession(
   private fun removeBreakpoint(kernel: SearchKernel, id: JsonElement) {
     val key = id.toString()
     breakpointMoves.forget(key)
-    mutableState.update {
+    updateBreakpoints {
       it.copy(
         breakpoints = it.breakpoints - key,
         projectBreakpoints = it.projectBreakpoints - key,
@@ -6784,7 +6787,7 @@ class ClientSession(
 
   /** Sends what [settings] change in breakpoint [key] (the panels' `saveProperties`). */
   fun saveBreakpoint(key: String, settings: BreakpointSettings) = onRd {
-    val breakpoint = mutableState.value.projectBreakpoints[key]?.fields ?: return@onRd
+    val breakpoint = mutableState.value.breakpoints.projectBreakpoints[key]?.fields ?: return@onRd
     val kernel = findKernel ?: return@onRd log("No project kernel; breakpoint not saved")
     // The documents' own text: the last keys may not have reached the balloon's fields yet.
     val editors = mutableState.value.embeddedEditors
@@ -6854,7 +6857,7 @@ class ClientSession(
             if (id != null && click.add != BreakpointAdd.PLAIN) {
               val editor =
                 BreakpointEditorRequest(id.toString(), click.add == BreakpointAdd.LOGGING)
-              mutableState.update { it.copy(breakpointEditor = editor) }
+              updateBreakpoints { it.copy(breakpointEditor = editor) }
             }
           }
         }
@@ -8118,7 +8121,10 @@ class ClientSession(
         mutableState.update {
           it.copy(
             project = it.project.copy(welcomeProject = false),
-            breakpointsDialog = it.breakpointsDialog.copy(open = false),
+            breakpoints =
+              it.breakpoints.copy(
+                breakpointsDialog = it.breakpoints.breakpointsDialog.copy(open = false),
+              ),
           )
         }
         // The tree's rows went with the project. A project opened again gets new rows, whose
@@ -8945,6 +8951,12 @@ class ClientSession(
   private fun updateProjectViews(change: (ProjectViews) -> ProjectViews) = mutableState.update {
     it.copy(projectViews = change(it.projectViews))
   }
+
+  /** As [updateTree]. */
+  private fun updateBreakpoints(change: (BreakpointsState) -> BreakpointsState) =
+    mutableState.update {
+      it.copy(breakpoints = change(it.breakpoints))
+    }
 
   /** The project is called as its root, unless it has a name already. */
   private fun nameProject(name: String?) = updateProject {

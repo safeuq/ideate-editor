@@ -136,16 +136,18 @@ class BreakpointBalloonLiveTest {
           shot("$tag-typed")
           onNodeWithTag(tag).performKeyInput { pressKey(Key.Enter) }
           poll(20_000) {
-            session.state.value.breakpoints.values.any { "1 + 2 > total" in it.toString() }
+            session.state.value.breakpoints.breakpoints.values.any {
+              "1 + 2 > total" in it.toString()
+            }
           }
-          assertEquals(null, session.state.value.breakpointEditor)
-          val breakpoint = session.state.value.breakpoints.values.single()
+          assertEquals(null, session.state.value.breakpoints.breakpointEditor)
+          val breakpoint = session.state.value.breakpoints.breakpoints.values.single()
           println("[saved] $breakpoint")
           // The balloon's documents go with it; a logpoint's own Log box then opens one.
           val left = if (add == BreakpointAdd.LOGGING) 1 else 0
           poll(10_000) { session.state.value.embeddedEditors.size == left }
           session.breakpointClick(BreakpointClick.Remove(breakpoint))
-          poll(20_000) { session.state.value.breakpoints.isEmpty() }
+          poll(20_000) { session.state.value.breakpoints.breakpoints.isEmpty() }
         }
         // The history and the expanded field (issue 503).
         session.breakpointClick(BreakpointClick.Install(4, BreakpointAdd.CONDITIONAL))
@@ -175,7 +177,7 @@ class BreakpointBalloonLiveTest {
         println("[expanded] ${typed.replace("\n", "\\n")}")
         onNodeWithTag("conditionField").performKeyInput { pressKey(Key.Enter) }
         poll(20_000) {
-          session.state.value.breakpoints.values.any { "&& total" in it.toString() }
+          session.state.value.breakpoints.breakpoints.values.any { "&& total" in it.toString() }
         }
         assertEquals(
           listOf(typed, "1 + 2 > total"),

@@ -122,7 +122,7 @@ class BreakpointMovesSessionTest {
     waitFor("the breakpoint") { shown()?.line == 1 }
   }
 
-  private fun shown() = session.state.value.breakpoints[key]
+  private fun shown() = session.state.value.breakpoints.breakpoints[key]
 
   /** The services' answers come on threads of their own, which `settle` doesn't wait for. */
   private fun waitFor(what: String, met: () -> Boolean) {
@@ -219,7 +219,7 @@ class BreakpointMovesSessionTest {
     watching.launch {
       session.state.collect { state ->
         val lines = state.editors.single().text.lines()
-        state.breakpoints[key]?.let { linesOfIt += lines.getOrNull(it.line) }
+        state.breakpoints.breakpoints[key]?.let { linesOfIt += lines.getOrNull(it.line) }
       }
     }
     fakeBackend.client { repeat(6) { session.key(EditorKey.ENTER) } }

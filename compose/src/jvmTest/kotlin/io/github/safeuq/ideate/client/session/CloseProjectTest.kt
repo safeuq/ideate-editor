@@ -95,14 +95,14 @@ class CloseProjectTest {
 
     session.closeProject("/work/beta")
     fakeBackend.settle()
-    assertTrue(session.state.value.breakpointsDialog.open)
+    assertTrue(session.state.value.breakpoints.breakpointsDialog.open)
 
     // Closing the last one would ask a question first.
     fakeBackend.backend { it.addSolution(3, "/work/gamma") }
     fakeBackend.settle()
     session.closeProject("/work/alpha")
     fakeBackend.settle()
-    assertFalse(session.state.value.breakpointsDialog.open)
+    assertFalse(session.state.value.breakpoints.breakpointsDialog.open)
   }
 
   /**

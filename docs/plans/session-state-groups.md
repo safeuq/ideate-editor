@@ -74,3 +74,9 @@ Groups 4 and 5 are still open.
 The panes and the options come from different messages of the backend. So what replaces the panes keeps the options
 (`ProjectViews.withPanes`), in two places: when the backend sends the panes again, and after a reconnect, where the old
 session's panes stay on screen for a moment. The old session's menu rows would run on a closed connection.
+
+## Addendum, 2026-12-28, 02:21 IST: group 4 is in
+
+The nine breakpoint fields are in `BreakpointsState` (`SessionState.breakpoints`), changed through
+`ClientSession.updateBreakpoints`. The line breakpoints are `state.breakpoints.breakpoints` now, so a `remember` that
+follows only them needs both names. `SessionState` has 80 fields and `copy` 163 registers instead of 179.
