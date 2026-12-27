@@ -13,7 +13,9 @@ import io.github.safeuq.ideate.client.connect.FolderChooser
 import io.github.safeuq.ideate.client.connect.Termux
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DownloadFolders
+import io.github.safeuq.ideate.client.session.DownloadTarget
 import io.github.safeuq.ideate.client.session.NotificationBalloon
+import io.github.safeuq.ideate.client.session.moveInto
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -24,7 +26,7 @@ import kotlinx.coroutines.withContext
 /** Asks for the folder on this computer that files from the backend go to. */
 // shortcut: one tree from `/`, as on macOS and Linux; Windows' other drives need the path typed.
 @Composable
-internal fun DownloadFolderChooser(onChoose: (File) -> Unit, onCancel: () -> Unit) {
+internal fun DownloadFolderChooser(onChoose: (DownloadTarget) -> Unit, onCancel: () -> Unit) {
   var refused by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
   FolderChooser(
@@ -37,7 +39,7 @@ internal fun DownloadFolderChooser(onChoose: (File) -> Unit, onCancel: () -> Uni
       val folder = File(path.ifEmpty { "/" })
       if (folder.isAbsolute && folder.isDirectory && Files.isWritable(folder.toPath())) {
         DownloadFolders.storage?.write(folder.path)
-        onChoose(folder)
+        onChoose { name, file -> moveInto(folder, name, file) }
       } else refused = IdeateBundle.message("remote.files.folder.refused", path)
     },
     onCancel = onCancel,

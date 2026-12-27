@@ -29,8 +29,10 @@ object DownloadFolders {
    * Holds a file until all of it has arrived. Null: this platform can't save files yet, and
    * Download File to Local Machine is greyed.
    */
-  // shortcut: Android leaves it null, set it with the system's file dialogs (issue 869, push 3).
   var unfinished: File? = null
+    internal set
+
+  private var processId = 0L
 
   /** The folder chosen last. */
   var storage: StoredText? = null
@@ -48,16 +50,30 @@ object DownloadFolders {
   internal fun newUnfinished(): File {
     val folder = checkNotNull(unfinished) { "No folder for unfinished downloads" }
     folder.mkdirs()
-    return File.createTempFile("${ProcessHandle.current().pid()}-", ".tmp", folder)
+    return File.createTempFile("$processId-", ".tmp", folder)
   }
 
-  /** Removes what an Ideate that was killed left behind; another one may be running. */
-  fun removeLeftovers() {
-    unfinished?.listFiles().orEmpty().forEach { file ->
+  /**
+   * Files can be saved from now on. Removes what an Ideate that was killed left in [unfinished];
+   * another one may be running. The caller names the process: Android has no `ProcessHandle`.
+   */
+  fun start(unfinished: File, processId: Long, isRunning: (processId: Long) -> Boolean) {
+    this.processId = processId
+    this.unfinished = unfinished
+    unfinished.listFiles().orEmpty().forEach { file ->
       val owner = file.name.substringBefore('-').toLongOrNull() ?: return@forEach
-      if (ProcessHandle.of(owner).isEmpty) file.delete()
+      if (!isRunning(owner)) file.delete()
     }
   }
+}
+
+/** Where the files of one download go. Not called on the main thread. */
+fun interface DownloadTarget {
+  /** Puts the whole [file] there under [name], which comes from the backend; may move it. */
+  fun save(name: String, file: File)
+
+  /** The download is over, whether or not everything was saved. */
+  fun close() {}
 }
 
 /**
@@ -85,8 +101,8 @@ internal class FileDownloads(
     model.experimentalMode.set(false)
   }
 
-  /** Saves [files] in [folder]; on the rd thread. Nothing there is overwritten. */
-  fun start(files: List<RemoteFileAddress>, folder: File) {
+  /** Saves [files] in [target]; on the rd thread. */
+  fun start(files: List<RemoteFileAddress>, target: DownloadTarget) {
     val id = --lastTask
     // Not a child of the session's job: the end of the connection must still give its message.
     val job = Job()
@@ -109,7 +125,7 @@ internal class FileDownloads(
         files.forEachIndexed { index, file ->
           onRd { if (job.isActive) show(file, index) }
           try {
-            download(file, folder)
+            download(file, target)
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (failure: Exception) {
@@ -119,6 +135,7 @@ internal class FileDownloads(
           }
         }
       } finally {
+        target.close()
         // Not through [onRd]: it drops what comes after the connection's end.
         showTask(id, null) {}
         if (failed.isNotEmpty())
@@ -130,11 +147,11 @@ internal class FileDownloads(
     }
   }
 
-  private suspend fun download(address: RemoteFileAddress, folder: File) {
+  private suspend fun download(address: RemoteFileAddress, target: DownloadTarget) {
     val unfinished = DownloadFolders.newUnfinished()
     try {
       receive(FileTransmissionRequest(address.name, address.uuid), unfinished)
-      moveInto(folder, address.name, unfinished)
+      target.save(address.name, unfinished)
     } finally {
       unfinished.delete()
     }
@@ -175,12 +192,15 @@ internal class FileDownloads(
   }
 }
 
+/** [name] comes from the other computer: without what could lead out of a folder. */
+fun cleanFileName(name: String): String = name.replace("/", "").replace("\\", "").replace("..", "")
+
 /**
  * Moves [file] into [folder] as [name], or as `name_1.txt`, `name_2.txt`, … when that is taken.
  * [name] comes from the backend, so it may not lead out of [folder].
  */
 internal fun moveInto(folder: File, name: String, file: File): File {
-  val clean = name.replace("/", "").replace("\\", "").replace("..", "")
+  val clean = cleanFileName(name)
   val base = clean.substringBeforeLast('.')
   val extension = clean.substring(base.length)
   var number = 0

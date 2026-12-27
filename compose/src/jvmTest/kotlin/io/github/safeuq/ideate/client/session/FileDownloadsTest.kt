@@ -9,6 +9,7 @@ import com.jetbrains.rd.ide.model.remoteFileDownloadModel
 import com.jetbrains.rd.ide.model.solutionModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
+import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
@@ -28,13 +29,30 @@ class FileDownloadsTest {
   private val target = scratch.resolve("target").apply { mkdirs() }
   private val unfinished = scratch.resolve("unfinished")
 
+  private var closed = 0
+  private val intoTarget =
+    object : DownloadTarget {
+      override fun save(name: String, file: File) {
+        moveInto(target, name, file)
+      }
+
+      override fun close() {
+        closed++
+      }
+    }
+
   /** What the backend sends of each file by name; a null chunk: nothing more, and no end. */
   private val sent = mutableMapOf<String, List<FileTransmissionChunk?>>()
 
   @BeforeTest
   fun keepUnfinishedInScratch() {
-    DownloadFolders.unfinished = unfinished
+    start()
   }
+
+  private fun start() =
+    DownloadFolders.start(unfinished, ProcessHandle.current().pid()) {
+      ProcessHandle.of(it).isPresent
+    }
 
   @AfterTest
   fun close() {
@@ -90,11 +108,13 @@ class FileDownloadsTest {
 
   private fun waitForEnd(session: ClientSession) =
     waitUntil("the download's end") {
-      session.state.value.tasks.isEmpty() && unfinished.listFiles().orEmpty().isEmpty()
+      closed == 1 &&
+        session.state.value.tasks.isEmpty() &&
+        unfinished.listFiles().orEmpty().isEmpty()
     }
 
   private fun download(session: ClientSession) {
-    session.downloadTo(target)
+    session.downloadTo(intoTarget)
     waitUntil("the download's start") { session.state.value.filesToDownload.isEmpty() }
     fakeBackend.settle()
   }
@@ -209,8 +229,9 @@ class FileDownloadsTest {
     sent["a.txt"] = listOf(end)
     val session = askedToDownload()
     session.cancelDownload()
-    session.downloadTo(target)
+    session.downloadTo(intoTarget)
     fakeBackend.settle()
+    assertEquals(1, closed)
     assertEquals(emptyList(), session.state.value.tasks)
     assertEquals(0, target.list()!!.size)
   }
@@ -247,7 +268,7 @@ class FileDownloadsTest {
     val running = DownloadFolders.newUnfinished()
     val ended = ProcessBuilder("true").start().also { it.waitFor() }.pid()
     val left = unfinished.resolve("$ended-1.tmp").apply { writeText("half") }
-    DownloadFolders.removeLeftovers()
+    start()
     assertFalse(left.exists())
     assertTrue(running.exists())
   }

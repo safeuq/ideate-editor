@@ -43,6 +43,7 @@ import io.github.safeuq.ideate.client.ui.FollowDarkBars
 import io.github.safeuq.ideate.client.ui.LocalAppHasFocus
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalDialog
+import io.github.safeuq.ideate.client.ui.LocalDownloadChooser
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
@@ -280,6 +281,10 @@ internal fun IdeateWindow(
       LocalClientFonts provides fonts,
       LocalIcons provides remember(icons, zoom) { icons.zoomed(zoom) },
       LocalPictureDecoder provides AndroidPictureDecoder,
+      LocalDownloadChooser provides
+        { names, onChoose, onCancel ->
+          DownloadDocumentChooser(names, onChoose, onCancel)
+        },
       LocalEditorTextInput provides ::editorTextInput,
       LocalSoftKeyboardOpen provides remember(view) { { view.isSoftKeyboardOpen() } },
       LocalKeyboardIsNotOutside provides { KeyboardIsNotOutside() },

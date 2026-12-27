@@ -12,11 +12,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.session.DownloadFolders
+import io.github.safeuq.ideate.client.session.DownloadTarget
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -55,7 +55,7 @@ class DownloadFolderChooserTest {
     val last = scratch.resolve("folder-79")
     val storage = InMemory(last.path)
     DownloadFolders.storage = storage
-    val chosen = mutableListOf<File>()
+    val chosen = mutableListOf<DownloadTarget>()
     showUi(
       1000,
       700,
@@ -79,7 +79,9 @@ class DownloadFolderChooserTest {
       waitForIdle()
       onNodeWithText("OK").performClick()
       waitForIdle()
-      assertEquals(listOf(last), chosen)
+      val file = scratch.resolve("a.txt").apply { writeText("a") }
+      chosen.single().save("a.txt", file)
+      assertEquals("a", last.resolve("a.txt").readText())
       assertEquals(last.path, storage.text)
     }
   }

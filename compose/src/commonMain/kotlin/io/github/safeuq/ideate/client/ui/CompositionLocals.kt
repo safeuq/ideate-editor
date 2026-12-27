@@ -11,6 +11,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.DockPlace
+import io.github.safeuq.ideate.client.session.DownloadTarget
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 
@@ -32,6 +33,18 @@ val LocalIcons = staticCompositionLocalOf { IconProvider { null } }
 
 /** Reads a picture file; the platform supplies it. Null for a broken one. */
 val LocalPictureDecoder = staticCompositionLocalOf { PictureDecoder { null } }
+
+/**
+ * Asks where the files with these names go. Desktop: a folder of this computer. Android: the
+ * system's own dialogs.
+ */
+val LocalDownloadChooser =
+  staticCompositionLocalOf<
+    @Composable
+    (names: List<String>, onChoose: (DownloadTarget) -> Unit, onCancel: () -> Unit) -> Unit,
+  > {
+    { _, onChoose, onCancel -> DownloadFolderChooser(onChoose, onCancel) }
+  }
 
 /**
  * Added to the editor so the platform's text input can reach it: given the editor's

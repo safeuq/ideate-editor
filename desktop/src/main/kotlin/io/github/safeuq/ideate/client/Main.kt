@@ -204,8 +204,9 @@ fun main(arguments: Array<String>) {
   IdeScale.storage = zoomText
   IdeScale.loadState(zoomText.read())
   DownloadFolders.storage = FileText(dataFolder.resolve("download-folder.txt"))
-  DownloadFolders.unfinished = dataFolder.resolve("downloads")
-  DownloadFolders.removeLeftovers()
+  DownloadFolders.start(dataFolder.resolve("downloads"), ProcessHandle.current().pid()) {
+    ProcessHandle.of(it).isPresent
+  }
   // JetBrains Client's TrustedDomainsSettings; its own list is read at the first start only.
   val workspace = jetBrainsWorkspace(dataFolder)
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))

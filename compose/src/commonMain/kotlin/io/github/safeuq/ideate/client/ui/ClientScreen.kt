@@ -1758,7 +1758,11 @@ internal fun ScreenDialogs(state: SessionState, session: ClientSession, windowKe
     key(url) { CannotFindFileDialog(url, session::closeCannotFindFile) }
   }
   if (state.filesToDownload.isNotEmpty())
-    DownloadFolderChooser(session::downloadTo, session::cancelDownload)
+    LocalDownloadChooser.current(
+      state.filesToDownload.map { it.name },
+      session::downloadTo,
+      session::cancelDownload,
+    )
   UrlsToOpen(state.urlsToOpen, session::closeUrlQuestion, session::urlNotOpened)
   state.assignShortcut?.let { actionId ->
     key(actionId) {

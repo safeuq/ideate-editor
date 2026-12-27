@@ -27,6 +27,7 @@ import io.github.safeuq.ideate.client.connect.StoredText
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.DoNotAskNotifications
+import io.github.safeuq.ideate.client.session.DownloadFolders
 import io.github.safeuq.ideate.client.session.EncryptedPasswordStore
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.FullValuePopupState
@@ -192,6 +193,11 @@ class MainActivity : ComponentActivity() {
       NotificationsConfiguration.storage = notificationsText
       NotificationsConfiguration.loadState(notificationsText.read())
     }
+    // Once per process, as each can have a download running.
+    if (DownloadFolders.unfinished == null)
+      DownloadFolders.start(cacheDir.resolve("downloads"), android.os.Process.myPid().toLong()) {
+        false
+      }
     val fonts = AndroidResources.fonts(this)
     val icons =
       AndroidResources.SvgIcons(AndroidResources.iconJar(this), resources.displayMetrics.density)

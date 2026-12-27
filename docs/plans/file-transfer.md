@@ -160,3 +160,27 @@ Tried on the desktop with a scratch project and a scratch target folder:
 | the folder loses its write permission midway | "Not downloaded: huge.bin", nothing is left |
 
 Not tried live: a session that ends midway and is followed by another (a test covers it), and a full disk.
+
+## Push 3, Android, is built (2026-12-27 20:10 IST)
+
+`DownloadDocuments.kt` in the Android app. `LocalDownloadChooser` picks the question for the platform, and its answer is
+a `DownloadTarget`, which saves one whole file after another.
+
+- The system must be told the type that belongs to the name's extension. With `application/octet-stream` for
+  everything, a second `note.txt` became `note.txt (1)`; with the right type it is `note (1).txt`.
+- The dialog for one file makes the document at once, empty. It is removed again when the download fails or is
+  cancelled, unless the user chose to replace a file that has something in it. If Android ends the process midway,
+  the empty document stays.
+- Android has no `ProcessHandle` in every version Ideate runs on, so the start-up code passes the process's id.
+
+Tried on an emulator (Pixel 3a, Android 14):
+
+| Case | Result |
+|---|---|
+| one file | the dialog has its name; saved, identical |
+| the window is made anew under the open dialog (font size changed) | one dialog only, its answer arrives |
+| Cancel midway in a file of 600 MB | no document and no temporary file is left |
+| four files into a folder, 603 MB | identical; `note.txt` that was there stays as it is |
+| Back from the dialog | nothing is saved, and the entry asks again the next time |
+
+Not tried: a real device, a cloud folder (Drive) as the target, a full storage.

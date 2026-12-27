@@ -2686,13 +2686,14 @@ class ClientSession(
   }
 
   /** The answer to [SessionState.filesToDownload]. */
-  fun downloadTo(folder: File) = onRd {
+  fun downloadTo(target: DownloadTarget) = onRd {
     val files =
       mutableState.value.filesToDownload.ifEmpty {
+        target.close()
         return@onRd
       }
     cancelDownload()
-    fileDownloads?.start(files, folder)
+    fileDownloads?.start(files, target) ?: target.close()
   }
 
   fun cancelDownload() = mutableState.update { it.copy(filesToDownload = emptyList()) }
