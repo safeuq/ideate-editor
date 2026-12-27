@@ -1263,3 +1263,6 @@ Checked on the desktop with a scratch backend: open `alpha` second, go to `gamma
 was made to count as focused all the time, because test windows stay in the background. Not checked: Android,
 a phone's sliding pages, and JetBrains Client with two projects (its behaviour is taken from the table
 "What JetBrains Client sends" above). While Ideate itself is in the background, no project has the focus.
+
+**Addendum, 2026-12-27, 22:39 IST (issue 959): Android.** On a tablet emulator a file of the second project is analysed
+right after the switch, and the first project's again on the way back. A phone's sliding pages are still unchecked.

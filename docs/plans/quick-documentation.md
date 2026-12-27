@@ -186,3 +186,11 @@ although popups are windows of their own there and never dock. It now asks the p
 Only tests cover a list above the caret (the lower edges are level), the place left of the list and the Documentation
 tool window. Not checked on a device or an emulator yet: the page beside the list in a wide window, and over the docked
 list in a narrow one.
+
+## Addendum (2026-12-27, 22:39 IST): seen on a tablet emulator (issue 947)
+
+Android 16, the tablet's desktop window: the page stands beside the list, left of it as there is more room, and
+follows the selection. Below the caret the upper edges are level, above it the lower edges are. Not checked: the page
+over the docked list in a narrow window, and a real device.
+
+With the soft keyboard open the list itself can cover the line being typed; that is issue 961.

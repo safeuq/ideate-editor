@@ -48,3 +48,12 @@ The seven tool window fields are in `ToolWindowsState` (`SessionState.toolWindow
 The five connection fields are in `ConnectionState` (`SessionState.connectionState`), changed through
 `ClientSession.updateConnection`. `SessionState` has 94 fields and `copy` 191 registers, against 110 and 223 before.
 Groups 4 to 7 follow once the branches that use breakpoints and the debugger are in.
+
+## Addendum, 2026-12-27, 22:39 IST: groups 1 to 3 looked at
+
+In the desktop app and on a tablet emulator, against a scratch backend: a second project opened and back to the first,
+tool windows opened and hidden, the backend stopped and joined again. All of it behaves as before. Not seen on the
+emulator: a reconnect without restarting the app, and one project closed while another stays open.
+
+Found on the way, older than the groups: the wide layout's screen keeps the first project's session for Recent Files
+and Recent Locations (issue 962).
