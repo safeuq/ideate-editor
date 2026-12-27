@@ -135,19 +135,21 @@ internal fun ReplacementPreview(
 private val GRAPHITE = Color(100, 100, 100, 230)
 
 /** Where [BalloonPosition] put the pointer: [x] in the balloon in px, null for its middle. */
-private class BalloonPointer {
+internal class BalloonPointer {
   var x by mutableStateOf<Float?>(null)
   var atBottom by mutableStateOf(false)
 }
 
 /**
  * `Balloon.Position.below`: the balloon centred under [tip]; with no room there it is above it, and
- * at the window's side it moves in while its pointer stays at [tip]. [isAbove]: above it at once.
+ * at the window's side it moves in while its pointer stays at [tip]. [isAbove]: above it at once,
+ * or [lineHeight] px lower and below it with no room there.
  */
-private data class BalloonPosition(
+internal data class BalloonPosition(
   val tip: IntOffset,
   val pointer: BalloonPointer,
   val isAbove: Boolean,
+  val lineHeight: Int = 0,
 ) : PopupPositionProvider {
   override fun calculatePosition(
     anchorBounds: IntRect,
@@ -162,7 +164,7 @@ private data class BalloonPosition(
     val place =
       windowSize.keep(
         x - popupContentSize.width / 2,
-        if (above) y - popupContentSize.height else y,
+        if (above) y - popupContentSize.height else y + lineHeight,
         popupContentSize,
       )
     pointer.x = (x - place.x).toFloat()

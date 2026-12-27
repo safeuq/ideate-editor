@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +45,7 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.session.stripsIn
 import io.github.safeuq.ideate.client.ui.component.blankUnderDock
+import io.github.safeuq.ideate.client.ui.popup.BackendBalloonView
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlinx.coroutines.flow.map
@@ -69,6 +71,16 @@ internal fun ColumnScope.TextEditorPane(
 ) {
   val editorPlaces = windowState.places
   val editorFocus = windowState.focus
+  val balloons by session.backendBalloons.collectAsState()
+  val balloon = balloons.lastOrNull { isCurrent && it.path == selected.path }
+  val caretBalloon =
+    remember(balloon) {
+      balloon?.let {
+        CaretBalloon({ if (it.settings.hideOnKeyOutside) session.hideBalloon(it) }) { tip, height ->
+          BackendBalloonView(it, tip, height, session)
+        }
+      }
+    }
   // The floating toolbar's auto-hiding boxes show on pointer moves and hide on Esc.
   var editorPointerMoves by remember { mutableIntStateOf(0) }
   var editorPointer by remember { mutableStateOf(Offset.Unspecified) }
@@ -139,6 +151,7 @@ internal fun ColumnScope.TextEditorPane(
           session::closeReadOnlyHint.takeIf {
             isCurrent && state.readOnlyHint == selected.path
           },
+        caretBalloon = caretBalloon,
         closeNotFoundHint =
           session::closeNotFoundHint.takeIf {
             isCurrent && state.notFoundHint == selected.path

@@ -52,6 +52,7 @@ import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BePoint
 import com.jetbrains.ide.model.uiautomation.BeToolWindowIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeneluxView
+import com.jetbrains.ide.model.uiautomation.HyperlinkEventModel
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.framework.SerializationCtx
@@ -339,6 +340,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -948,6 +950,18 @@ class ClientSession(
         },
       )
   }
+
+  private val mutableBackendBalloons = MutableStateFlow<List<BackendBalloon>>(emptyList())
+
+  /** The balloons the backend shows at a place, oldest first. */
+  val backendBalloons: StateFlow<List<BackendBalloon>> = mutableBackendBalloons.asStateFlow()
+
+  /** A click on the link to [url]: the backend's listener acts, nothing opens here. */
+  fun popupLink(page: PopupHtml, url: String) = onRd {
+    page.viewer.linkClicked.fire(HyperlinkEventModel(url, url))
+  }
+
+  fun hideBalloon(balloon: BackendBalloon) = onRd { backendPopups?.hideBalloon(balloon) }
 
   /** The notifications on this project's screen. */
   val balloons = BalloonLayout()
@@ -7454,6 +7468,13 @@ class ClientSession(
           ::log,
           { icon -> iconPaths(icon).firstOrNull() },
           onUnknownContent = ::popupAfterMainMenu,
+          editorPath = { place ->
+            (place.editorId as? KernelAwareTextControlId)
+              ?.takeIf { it.kind == TextControlLocation.EditorTab }
+              ?.let { pathOf(it.documentId) }
+          },
+          activeDock = { state.value.splitters.activeDock },
+          publishBalloons = { mutableBackendBalloons.value = it },
         ) { popups ->
           mutableState.update { it.copy(backendPopups = popups) }
         }

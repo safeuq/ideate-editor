@@ -152,6 +152,7 @@ import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.lux.PopupOwner
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.topmostDialog
+import io.github.safeuq.ideate.client.ui.popup.BackendBalloons
 import io.github.safeuq.ideate.client.ui.popup.BackendPopups
 import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
@@ -384,7 +385,7 @@ fun ClientScreen(
       }
       .then(insets),
   ) {
-    ScreenDialogs(shownHere, session, keys.window)
+    ScreenDialogs(shownHere, session, keys.window, dock = null)
     val layout = screenLayout()
     val screenWidth = maxWidth.value
     // A phone, not a tablet: narrower than Android's tablet line (sw600dp), as in screenLayout.
@@ -1705,9 +1706,10 @@ internal fun FrameOverlays(
   // The topmost open dialog draws the popups and menus ([topmostDialog]).
   val popupOwner = topmostDialog(state)
   LuxDialogs(state, session) {
-    if (popupOwner == PopupOwner.LUX_DIALOG) BackendOverlays(state, session, Modifier.overWindow())
+    if (popupOwner == PopupOwner.LUX_DIALOG)
+      BackendOverlays(state, session, Modifier.overWindow(), frame.dock)
   }
-  if (popupOwner == null) BackendOverlays(state, session, Modifier.fillMaxSize())
+  if (popupOwner == null) BackendOverlays(state, session, Modifier.fillMaxSize(), frame.dock)
   ScreenPopups(
     state,
     session,
@@ -1720,7 +1722,12 @@ internal fun FrameOverlays(
 
 /** The questions and dialogs of the client's own that stand over the whole window. */
 @Composable
-internal fun ScreenDialogs(state: SessionState, session: ClientSession, windowKeys: WindowKeys) {
+internal fun ScreenDialogs(
+  state: SessionState,
+  session: ClientSession,
+  windowKeys: WindowKeys,
+  dock: Int?,
+) {
   state.exitQuestion?.let { question -> key(question) { ExitQuestionDialog(question, session) } }
   state.terminateQuestions.firstOrNull()?.let { question ->
     key(question) {
@@ -1783,7 +1790,15 @@ internal fun ScreenDialogs(state: SessionState, session: ClientSession, windowKe
   }
   // The Settings window (row 157): the client's own dialog, never the backend's action.
   state.settings?.let { open ->
-    key(open) { SettingsWindow(state, session, open, onClose = session::settingsWindowClosed) }
+    key(open) {
+      SettingsWindow(
+        state,
+        session,
+        open,
+        onClose = session::settingsWindowClosed,
+        dock = dock,
+      )
+    }
   }
 }
 
@@ -1867,10 +1882,17 @@ private fun ScreenPopups(
  * from: the screen's, or [overWindow] in a dialog.
  */
 @Composable
-internal fun BackendOverlays(state: SessionState, session: ClientSession, modifier: Modifier) {
+internal fun BackendOverlays(
+  state: SessionState,
+  session: ClientSession,
+  modifier: Modifier,
+  /** The window's [EditorFrame.dock]. */
+  dock: Int? = null,
+) {
   val popups = state.backendPopups.filterNot { it.atCaret }
   val menu = state.contextMenu?.takeIf { it.sentByBackend }
   BackendPopups(popups, session, modifier) // no box around it, see PopupLayer
+  BackendBalloons(session, dock, modifier)
   menu?.let {
     Box(modifier) {
       val anchor =

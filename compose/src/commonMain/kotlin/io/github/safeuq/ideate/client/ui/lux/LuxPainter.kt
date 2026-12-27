@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import com.jetbrains.rd.ide.model.AbstractColor
+import com.jetbrains.rd.ide.model.ColorId
 import com.jetbrains.rd.ide.model.DualColor
 import com.jetbrains.rd.ide.model.LxAffineTransform
 import com.jetbrains.rd.ide.model.LxAliasingStateChange
@@ -83,6 +84,7 @@ import com.jetbrains.rd.ide.model.LxSubFamilyFont
 import com.jetbrains.rd.ide.model.LxTransformStateChange
 import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.RgbaColor
+import com.jetbrains.rd.ide.model.ThemeColorId
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -480,6 +482,9 @@ class LuxPainter(
  * backend sent: `NamedColor(name, fallback)` → … → `RgbaColor`; a `DualColor` gives its dark or
  * light color by the current theme, as `JBColor` does. A name without a fallback is transparent, as
  * `JBColor.namedColor(name)` is.
+ *
+ * A `ThemeColorId` names a colour both sides know: only the fills of `MessageType`'s balloons.
+ * shortcut: every other id gives null; add it when something the backend sends uses it.
  */
 internal fun resolveLuxColor(color: AbstractColor?): Color? =
   when (color) {
@@ -491,6 +496,13 @@ internal fun resolveLuxColor(color: AbstractColor?): Color? =
     is RgbaColor -> Color(color.red, color.green, color.blue, color.alpha)
     is DualColor ->
       resolveLuxColor(if (LafManager.currentTheme.isDark) color.darkColor else color.lightColor)
+    is ThemeColorId ->
+      when (color.id) {
+        ColorId.PopupInformationBg -> "informative"
+        ColorId.PopupWarningBg -> "warning"
+        ColorId.PopupErrorBg -> "error"
+        else -> null
+      }?.let { ThemeKeys.color("Notification.ToolWindow.${it}Background") }
     else -> null
   }
 

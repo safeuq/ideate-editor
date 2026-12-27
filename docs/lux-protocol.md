@@ -1055,3 +1055,29 @@ What the backend sends on a phone 393 dp wide (room for 502 of its pixels at the
   Configurations at 389.
 - Checked on an emulator (Pixel 3a, Mac backend): the table's rows but the short path; upright again
   after closing; held sideways, Update Project and Tag leave the screen as it is.
+
+## Addendum (2026-12-27 23:20 IST): balloons at a place (issue 884)
+
+Go To, Related Symbol without a result answers with the balloon "No related symbols" at the caret. The
+backend sends every such balloon (`JBPopupFactory`'s balloon builders) in
+`UIAutomationInteractionModel.beBalloons`, a map from a number to a `BeBalloon`. Ideate didn't read it, so
+none of them was seen. Notifications take another way and were never missing.
+
+What came for "No related symbols":
+
+| Part | Value |
+|---|---|
+| `content` | `BeBehaviorControl` > `BeStyleControl` > `BeHtmlViewer` with the text "No related symbols"; no icon and no text colour |
+| `context` | `BePopupPositionEditorContext`, position TOP |
+| `fillColor` | `ThemeColorId(PopupErrorBg)`, the theme's `Notification.ToolWindow.errorBackground` |
+| `borderColor` | `NamedColor("Notification.ToolWindow.errorBorderColor")` |
+| `fadeoutTime` | 3000 |
+| `hideOnClickOutside`, `hideOnKeyOutside` | true |
+
+- `BackendPopups` keeps them, `BackendBalloonView` draws them with the measures of `BalloonImpl`: pointer
+  14 wide and 10 long, corners 4. A dialog's balloon has 24, 16 and 6.
+- The time stops while the pointer is in the balloon. Shift, Ctrl, Alt and Cmd don't close it.
+- When it closes here, `hideWithResult` is fired and the backend takes its entry back.
+- A link in the text goes to the backend (`BeHtmlViewer.linkClicked`); Ideate opens nothing itself.
+- At an unknown place it stands at the window's lower left corner.
+- Not done: another line than the caret's, the close button, a key pressed outside an editor.

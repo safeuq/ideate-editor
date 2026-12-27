@@ -17,6 +17,7 @@ import com.jetbrains.ide.model.uiautomation.BeEmptyData
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridLayoutPanel
 import com.jetbrains.ide.model.uiautomation.BeHeader
+import com.jetbrains.ide.model.uiautomation.BeHtmlViewer
 import com.jetbrains.ide.model.uiautomation.BeIcon
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeMargin
@@ -38,6 +39,7 @@ import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.ActionPopupContent
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
+import com.jetbrains.rd.ide.model.BeBalloon
 import com.jetbrains.rd.ide.model.BeIntentionPopupLine
 import com.jetbrains.rd.ide.model.BeListPopupLine
 import com.jetbrains.rd.ide.model.BePopupPositionComponentContext
@@ -100,6 +102,12 @@ sealed interface PopupItem
 
 class PopupLabel(text: String) : PopupItem {
   var text by mutableStateOf(text)
+}
+
+/** A `BeHtmlViewer`, e.g. the text of `JBPopupFactory.createHtmlTextBalloonBuilder`. */
+class PopupHtml(internal val viewer: BeHtmlViewer) : PopupItem {
+  var html by mutableStateOf(viewer.text.value.orEmpty())
+    internal set
 }
 
 /**
@@ -420,9 +428,15 @@ internal class BackendPopups(
   private val iconPath: (IconModel) -> String?,
   /** A popup is shown with content Ideate can't draw, e.g. Quick Definition's editor. */
   private val onUnknownContent: (BackendPopup) -> Unit = {},
+  /** The file in whose editor tab a popup placed there goes; null outside the tabs. */
+  private val editorPath: (BePopupPositionEditorContext) -> String? = { null },
+  private val activeDock: () -> Int? = { null },
+  private val publishBalloons: (List<BackendBalloon>) -> Unit = {},
   private val publish: (List<BackendPopup>) -> Unit,
 ) {
   private val shown = linkedMapOf<Int, BackendPopup>()
+
+  private val balloons = linkedMapOf<Int, BackendBalloon>()
 
   /** The last click on each button with a popup of the backend's, by [clickedPopupButton]'s id. */
   private val popupClicks = mutableMapOf<String, PopupClick>()
@@ -625,6 +639,38 @@ internal class BackendPopups(
       model.result.advise(popupLifetime) { result -> if (result == DialogResult.CLOSE) closed(id) }
       popupLifetime.onTermination { close(id) }
     }
+    protocol.uIAutomationInteractionModel.beBalloons.view(lifetime, ::showBalloon)
+  }
+
+  /** The backend sets the balloon's place before it sends it. */
+  private fun showBalloon(balloonLifetime: Lifetime, id: Int, model: BeBalloon) {
+    val items = mutableListOf<PopupItem>()
+    val unknown = mutableListOf<String>()
+    flatten(model.content, items, mutableMapOf(), unknown, balloonLifetime)
+    val context = model.context.valueOrNull
+    // shortcut: at the caret also when the backend names another line; place it there when an
+    // action needs it.
+    val path = (context as? BePopupPositionEditorContext)?.let(editorPath)
+    val anchor = if (path == null) anchorOf(context) else null
+    log(
+      "Backend balloon $id at ${context?.let { it::class.simpleName }}, " +
+        "known = ${path != null || anchor != null}, items ${items.map { it::class.simpleName }}, " +
+        "not shown $unknown",
+    )
+    balloons[id] = BackendBalloon(id, items, path, anchor, activeDock(), model)
+    publishBalloons(balloons.values.toList())
+    balloonLifetime.onTermination { removeBalloon(id) }
+  }
+
+  private fun removeBalloon(id: Int) {
+    if (balloons.remove(id) != null) publishBalloons(balloons.values.toList())
+  }
+
+  /** The balloon closed here: the backend then takes it back. */
+  fun hideBalloon(balloon: BackendBalloon) {
+    if (balloons[balloon.id] !== balloon) return
+    removeBalloon(balloon.id)
+    balloon.model.hideWithResult.fire(false)
   }
 
   private fun flatten(
@@ -642,6 +688,11 @@ internal class BackendPopups(
         items +=
           PopupLabel(control.text.value).also { label ->
             control.text.advise(popupLifetime) { label.text = it }
+          }
+      is BeHtmlViewer ->
+        items +=
+          PopupHtml(control).also { page ->
+            control.text.advise(popupLifetime) { page.html = it.orEmpty() }
           }
       is BeSpacer -> Unit
       is BeTreeGrid -> {

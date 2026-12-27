@@ -81,7 +81,7 @@ private fun DockScreen(
   ) {
     val isPhoneWidth = maxWidth < 600.dp
     val shown = shared.popups.shownIn(dock, state)
-    ScreenDialogs(shown, session, keys.window)
+    ScreenDialogs(shown, session, keys.window, frame.dock)
     Column(Modifier.fillMaxSize()) {
       Box(Modifier.weight(1f).fillMaxWidth().padding(start = 1.dp, top = 2.dp, end = 1.dp)) {
         EditorIsland(

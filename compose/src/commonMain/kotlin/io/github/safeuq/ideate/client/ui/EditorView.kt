@@ -700,6 +700,8 @@ fun EditorView(
   closeReadOnlyHint: (() -> Unit)? = null,
   /** The same for "Not found" of Add Selection for Next Occurrence. */
   closeNotFoundHint: (() -> Unit)? = null,
+  /** The backend's balloon at the caret. */
+  caretBalloon: CaretBalloon? = null,
   /** Where the file's Code Vision entries go. */
   codeVision: CodeVisionLayout = CodeVisionLayout(),
   /** Replace in Files' preview: the balloon with what the match would become. */
@@ -2769,6 +2771,7 @@ fun EditorView(
     // Typing on in a read-only file shows it again.
     if (key !in MODIFIER_KEYS) {
       closeReadOnlyHint?.invoke()
+      caretBalloon?.onKey?.invoke()
       hover.hintTooltip = null
       inlineValues.quick.closeTip()
       val isOpen = hover.hoverShown?.problems?.isNotEmpty() == true || hoverDocumentation != null
@@ -4642,6 +4645,17 @@ fun EditorView(
             InformationHint(AnnotatedString(text))
           }
         }
+        // PopupFactoryImpl.guessBestPopupLocation: over the caret's line; with the caret out of
+        // view
+        // a third in from the left, halfway down.
+        @Composable
+        fun BalloonAtCaret(balloon: CaretBalloon) {
+          val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow }
+          if (item == null) return balloon.at(IntOffset(viewport.width / 3, viewport.height / 2), 0)
+          val x = metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x
+          balloon.at(IntOffset(x.roundToInt().coerceAtLeast(0), item.offset), item.size)
+        }
+        caretBalloon?.let { BalloonAtCaret(it) }
         if (closeReadOnlyHint != null)
           CaretHint(IdeateBundle.message("editing.read.only.file.hint"), above = true)
         if (closeNotFoundHint != null)
@@ -5210,6 +5224,15 @@ internal fun HintCloser(
   }
   ChangeCloser(shownFor, close)
 }
+
+/**
+ * A balloon that points at the caret: [at] draws it with its tip at a place in the editor, or lower
+ * by the line's height when it goes under the line. [onKey]: a key was pressed in the editor.
+ */
+class CaretBalloon(
+  val onKey: () -> Unit,
+  val at: @Composable (tip: IntOffset, lineHeight: Int) -> Unit,
+)
 
 /** Calls [close] when [shownFor] changes. */
 @Composable

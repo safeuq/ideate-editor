@@ -1,12 +1,15 @@
 package io.github.safeuq.ideate.client.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.jetbrains.rd.ide.model.ColorId
 import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.RgbaColor
+import com.jetbrains.rd.ide.model.ThemeColorId
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class ThemeKeysTest {
@@ -47,6 +50,19 @@ class ThemeKeysTest {
     )
     assertEquals(Color(207, 207, 207), resolveLuxColor(NamedColor("Made.Up.nothing", grayXcf)))
     assertEquals(Color.Transparent, resolveLuxColor(NamedColor("Made.Up.nothing", null)))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/884
+   *
+   * The backend names the fill of its error balloons by a `ColorId`.
+   */
+  @Test
+  fun aBalloonsFillIsNamedByItsColorId() {
+    assertEquals(
+      ThemeKeys.color("Notification.ToolWindow.errorBackground"),
+      assertNotNull(resolveLuxColor(ThemeColorId(ColorId.PopupErrorBg))),
+    )
   }
 
   /**

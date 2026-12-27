@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.PopupHtml
 import io.github.safeuq.ideate.client.session.PopupItem
 import io.github.safeuq.ideate.client.session.PopupLabel
 import io.github.safeuq.ideate.client.session.PopupList
@@ -343,6 +344,7 @@ private fun BackendPopupView(
     popup.items.forEach { item ->
       when (item) {
         is PopupLabel -> BasicText(item.text, style = LocalClientFonts.current.uiWrappedText())
+        is PopupHtml -> PopupHtmlText(item, session)
         is PopupLux -> LuxScale { LuxSurface(item, session) }
         is PopupList ->
           PopupListView(
@@ -913,7 +915,7 @@ internal fun PopupListView(
 
 /** A Lux panel inside a popup, painted as the backend draws it; display only. */
 @Composable
-private fun LuxSurface(panel: PopupLux, session: ClientSession) {
+internal fun LuxSurface(panel: PopupLux, session: ClientSession) {
   val surface = panel.surface
   val images = session.luxImages ?: return
   if (surface.width == 0 || surface.height == 0) return

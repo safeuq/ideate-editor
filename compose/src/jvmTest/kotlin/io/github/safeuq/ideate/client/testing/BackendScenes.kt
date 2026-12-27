@@ -42,6 +42,7 @@ import com.jetbrains.ide.model.uiautomation.BeFontSize
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridElement
 import com.jetbrains.ide.model.uiautomation.BeHeader
+import com.jetbrains.ide.model.uiautomation.BeHtmlViewer
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeMargin
 import com.jetbrains.ide.model.uiautomation.BeMarginItem
@@ -88,6 +89,8 @@ import com.jetbrains.rd.ide.model.BackendControlCenterPanel
 import com.jetbrains.rd.ide.model.BackgroundType
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeAbstractPopupSettings
+import com.jetbrains.rd.ide.model.BeBalloon
+import com.jetbrains.rd.ide.model.BeBalloonSettings
 import com.jetbrains.rd.ide.model.BeIdeaToolWindow
 import com.jetbrains.rd.ide.model.BeListPopupLine
 import com.jetbrains.rd.ide.model.BePopupContent
@@ -176,6 +179,7 @@ import com.jetbrains.rd.ide.model.RdResetDocumentChange
 import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.RdSimpleTextAttributes
 import com.jetbrains.rd.ide.model.RgbColor
+import com.jetbrains.rd.ide.model.RgbaColor
 import com.jetbrains.rd.ide.model.RichStringModel
 import com.jetbrains.rd.ide.model.RichTextModel
 import com.jetbrains.rd.ide.model.Solution
@@ -1147,6 +1151,44 @@ internal fun IProtocol.showBackendPopup(
     cancelOnClickOutside,
     closeOnEnter = closeOnEnter,
   )
+
+/**
+ * The backend shows balloon [id] with [html] at [position], as "No related symbols"
+ * (`GotoRelatedSymbolAction`): above its place, gone after 3 s, at a key or a press outside.
+ */
+internal fun IProtocol.showBackendBalloon(
+  id: Int,
+  html: BeHtmlViewer,
+  position: BePopupPositionContext,
+): BeBalloon {
+  val color = RgbaColor(255, 204, 204, 255)
+  val settings =
+    BeBalloonSettings(
+      title = null,
+      borderColor = color,
+      fillColor = color,
+      shadow = true,
+      showCallout = true,
+      closeButtonEnabled = false,
+      fadeoutTime = 3000,
+      animationCycle = 500,
+      requestFocus = false,
+      blockClicks = false,
+      closeOnClick = false,
+      hideOnAction = true,
+      hideOnCloseClick = true,
+      hideOnClickOutside = true,
+      hideOnKeyOutside = true,
+      hideOnFrameResize = true,
+      hideOnLinkClick = false,
+      dialogMode = false,
+      smallVariant = false,
+    )
+  val balloon = BeBalloon(html, settings)
+  balloon.context.set(position)
+  uIAutomationInteractionModel.beBalloons[id] = balloon
+  return balloon
+}
 
 /**
  * The backend shows list popup [id] titled [title] with one row per [rows] text, as a `ListPopup`

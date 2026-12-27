@@ -130,6 +130,8 @@ fun SettingsWindow(
   state: SessionState,
   session: ClientSession,
   open: SettingsOpen,
+  /** The [EditorFrame.dock] of the window it belongs to. */
+  dock: Int? = null,
   onClose: () -> Unit,
 ) {
   var roots by remember { mutableStateOf<List<SettingsNode>?>(null) }
@@ -452,7 +454,7 @@ fun SettingsWindow(
       )
     }
     if (topmostDialog(state) == PopupOwner.SETTINGS)
-      BackendOverlays(state, session, Modifier.overWindow())
+      BackendOverlays(state, session, Modifier.overWindow(), dock)
   }
 }
 
