@@ -39,6 +39,7 @@ import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.resetDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
@@ -377,6 +378,76 @@ class UnsavedPreviewTest {
       isReplacing = false
       settle()
       assertEquals(8, rows.single().navigationOffset)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/942
+   *
+   * A drag in the preview without a click before it selected in the main editor's file, and the
+   * next letter went there too.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun aDragInThePopupsPreviewSelectsThere() {
+    start(unsaved = "class A {}")
+    fakeBackend.backend { it.sendEditorSchemes() }
+    fakeBackend.settle()
+    fakeBackend.backend {
+      it.openDocument(projectId, "/home/demo/Tab.java", "class Tab {}")
+    }
+    fakeBackend.settle()
+    val preview = PopupPreview()
+    showUi(
+      600,
+      400,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          PreviewedFile(preview, row, listOf(row), session, false) { _, _ ->
+            listOf(row)
+          }
+          PopupPreviewView(
+            preview,
+            listOf(row),
+            session.state.collectAsState().value.scheme,
+            session,
+            FindInFilesQuery("A"),
+            Modifier.fillMaxSize(),
+          )
+        }
+      },
+    ) {
+      fun file() = session.state.value.embeddedEditors[preview.key]
+      fun mainFile() = session.state.value.editors.single()
+      fun settle() =
+        repeat(3) {
+          mainClock.advanceTimeBy(100)
+          waitForIdle()
+          fakeBackend.settle()
+        }
+      waitUntil(timeoutMillis = 5_000) {
+        settle()
+        file()?.caret == 7
+      }
+      assertEquals(null, session.state.value.focusedEmbedded)
+      val mainBefore = mainFile().run { listOf<Any>(text, selectionStart, selectionEnd) }
+      // The first line, under the title: from behind its end to its start.
+      onRoot().performMouseInput {
+        moveTo(Offset(400f, 48f))
+        press()
+        moveTo(Offset(300f, 48f))
+        moveTo(Offset(10f, 48f))
+        release()
+      }
+      settle()
+      assertEquals(listOf(0, 10), file()?.run { listOf(selectionStart, selectionEnd) })
+      onNode(isFocused()).performKeyInput { pressKey(Key.X) }
+      settle()
+      assertEquals("x", file()?.text)
+      assertEquals(
+        mainBefore,
+        mainFile().run { listOf<Any>(text, selectionStart, selectionEnd) },
+      )
     }
   }
 }

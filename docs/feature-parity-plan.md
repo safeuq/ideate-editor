@@ -1326,3 +1326,8 @@ dialog "No Test Roots Found", which was cancelled. Not tried: a list with severa
 - A shortcut's second stroke still goes to the editor when that took the first.
 - Checked on the Mac: `println` stayed without a selection; with `field1` selected in the preview, Replace in Files opened with `field1`.
 - Left: a drag in a preview without the focus selects in the main editor's file (issue 942).
+
+## Addendum 2026-12-27 17:59 IST: a drag gives the editor the focus (issue 942)
+
+- A drag over text with the mouse now gives that editor the focus before it selects, as a click does (`EditorImpl.MyMouseAdapter`). Dragging a rectangle or over the line numbers did so already.
+- Before, with the focus in the search field of Find in Files, a drag in the preview selected in the main editor's file: caret moves go to the embedded editor with the focus, else to the selected tab.

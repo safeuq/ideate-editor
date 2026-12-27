@@ -3099,6 +3099,14 @@ fun EditorView(
     return KeymapDispatcher.dispatch(stroke, latest.mouseContext)
   }
 
+  /** The mouse at [position] gives this editor the focus (`EditorImpl.MyMouseAdapter`). */
+  fun focusAt(position: Offset) {
+    focus.textClicked =
+      latest.unifiedLineNumbers?.let { it.right(latest.lines.lineOf(offsetAt(position))) != null }
+        ?: true
+    focus.focusRequester.requestFocus()
+  }
+
   /**
    * The drags of the keymap that make several carets (`EditorImpl.processMouseDragged`, its
    * multiCaretSelection): a rectangle, one more rectangle beside the carets there are, or one more
@@ -3995,13 +4003,7 @@ fun EditorView(
                     // finger's in the gutter doesn't, as the keyboard would cover the code (D41).
                     val onBreakpoint =
                       !press.middlePress && breakpointAreaAt(position) != GutterArea.OTHER
-                    if (!press.fingerPress || position.x >= metrics.gutterWidth) {
-                      focus.textClicked =
-                        latest.unifiedLineNumbers?.let {
-                          it.right(latest.lines.lineOf(offsetAt(position))) != null
-                        } ?: true
-                      focus.focusRequester.requestFocus()
-                    }
+                    if (!press.fingerPress || position.x >= metrics.gutterWidth) focusAt(position)
                     // The icons area off an icon: a breakpoint, the caret stays (EditorImpl doesn't
                     // move it in the line markers area). A finger on a line number too; the mouse
                     // has its own handler there, which takes the press.
@@ -4141,8 +4143,12 @@ fun EditorView(
                     if (modifiers.isOnlyShift) selectionAnchor() else offsetAt(down.position)
                   // Letters typed before the press can be drawn during the drag.
                   val pressedText = latest.file.text
+                  var isFirstMove = true
                   drag(down.id) { change ->
                     change.consume()
+                    // Before the selection, which goes to the editor with the focus.
+                    if (isFirstMove) focusAt(down.position)
+                    isFirstMove = false
                     val held = modifiersOf(currentEvent.keyboardModifiers)
                     if (!selectCarets(change.position, held)) {
                       moveTo(
