@@ -4667,16 +4667,16 @@ class ClientSession(
 
   /**
    * The quick fixes of the problem at highlight [highlightId] in [path], as JetBrains Client loads
-   * them when a problem is selected, into [SessionState.problemFixes].
+   * them when a problem is selected, into [ProblemsState.problemFixes].
    */
   fun loadProblemQuickFixes(path: String, highlightId: Long) = onRd {
     val fixes = problemQuickFixes ?: return@onRd
     val fileId =
       compositeIds[path]?.fileId as? RdFileIdNew
         ?: return@onRd log("No backend file id for $path; no quick fixes")
-    mutableState.update { it.copy(problemFixes = null) }
+    updateProblems { it.copy(problemFixes = null) }
     fixes.load(fileId, highlightId) { loaded ->
-      mutableState.update { it.copy(problemFixes = ProblemFixes(highlightId, loaded)) }
+      updateProblems { it.copy(problemFixes = ProblemFixes(highlightId, loaded)) }
     }
   }
 
@@ -4685,7 +4685,7 @@ class ClientSession(
     moveCaret(offset)
     onRd {
       problemQuickFixes?.execute(intentionId)
-      mutableState.update { it.copy(problemFixes = null) }
+      updateProblems { it.copy(problemFixes = null) }
     }
   }
 
@@ -4694,7 +4694,7 @@ class ClientSession(
    * `ProblemsViewState` (read back in [reopenEditors]).
    */
   fun setProblemsOptions(options: ProblemsOptions) {
-    mutableState.update { it.copy(problemsOptions = options) }
+    updateProblems { it.copy(problemsOptions = options) }
     projectId?.value?.let { id -> savedEditors?.saveProblemsOptions(id, options) }
   }
 
@@ -8161,7 +8161,7 @@ class ClientSession(
       ProjectErrors(
           rpc,
           kernelProjectId,
-          { problems -> mutableState.update { it.copy(projectErrors = problems) } },
+          { problems -> updateProblems { it.copy(projectErrors = problems) } },
           ::log,
         )
         .start()
@@ -8928,6 +8928,11 @@ class ClientSession(
     it.copy(project = change(it.project))
   }
 
+  /** As [updateTree]. */
+  private fun updateProblems(change: (ProblemsState) -> ProblemsState) = mutableState.update {
+    it.copy(problems = change(it.problems))
+  }
+
   /** The project is called as its root, unless it has a name already. */
   private fun nameProject(name: String?) = updateProject {
     it.copy(projectName = it.projectName ?: name)
@@ -9122,7 +9127,7 @@ class ClientSession(
     val splitSettings = slot.splitSettings(id)
     mutableState.update { it.copy(splitters = it.splitters.copy(settings = splitSettings)) }
     slot.readProblemsOptions(id)?.let { options ->
-      mutableState.update { it.copy(problemsOptions = options) }
+      updateProblems { it.copy(problemsOptions = options) }
     }
     slot.readStructureTab(id)?.let { tab -> mutableState.update { it.copy(structureTab = tab) } }
     var nextId = 0
@@ -11904,7 +11909,7 @@ class ClientSession(
           )
         }
         .sortedByDescending { it.value }
-    mutableState.update { it.copy(severities = severities) }
+    updateProblems { it.copy(severities = severities) }
   }
 
   /** The scheme [theme] brings along, once the backend has sent it. */

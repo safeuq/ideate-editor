@@ -57,3 +57,9 @@ emulator: a reconnect without restarting the app, and one project closed while a
 
 Found on the way, older than the groups: the wide layout's screen keeps the first project's session for Recent Files
 and Recent Locations (issue 962).
+
+## Addendum, 2026-12-28, 01:58 IST: group 6 is in
+
+The severities and the three fields about the Problems window are in `ProblemsState` (`SessionState.problems`), changed
+through `ClientSession.updateProblems`. `SessionState` has 91 fields and `copy` 185 registers instead of 191. Groups 4 and
+5 are still open.

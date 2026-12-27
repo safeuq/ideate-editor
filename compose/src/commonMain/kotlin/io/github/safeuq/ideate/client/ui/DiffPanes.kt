@@ -335,8 +335,8 @@ internal fun DiffPanes(
                 if (listStates.size == 2) {
                   {
                     InspectionsIcon(
-                      remember(file.highlights, state.severities) {
-                        ProblemsView.statusItems(file.highlights, state.severities)
+                      remember(file.highlights, state.problems.severities) {
+                        ProblemsView.statusItems(file.highlights, state.problems.severities)
                       },
                       file.daemon,
                       onToggleProblems,

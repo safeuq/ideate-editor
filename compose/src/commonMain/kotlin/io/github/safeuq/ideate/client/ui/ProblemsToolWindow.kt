@@ -116,18 +116,27 @@ fun ProblemsToolWindow(
   }
   var selection by remember(file.path) { mutableStateOf(ProblemsSelection()) }
   var collapsed by remember(file.path) { mutableStateOf(false) }
-  val options = state.problemsOptions
+  val options = state.problems.problemsOptions
   val arranged = remember(problems, options) { ProblemsView.arrange(problems, options) }
   val gray = Islands.textSecondary.toArgb().toLong() and 0xFFFFFFFFL
   val iconPath = state.tabIcons[file.path]
   val tree =
-    remember(file.path, arranged, selection, collapsed, state.severities, gray, iconPath, options) {
+    remember(
+      file.path,
+      arranged,
+      selection,
+      collapsed,
+      state.problems.severities,
+      gray,
+      iconPath,
+      options,
+    ) {
       selection.on(
         problemsTree(
           file.path,
           iconPath,
           arranged,
-          state.severities,
+          state.problems.severities,
           gray,
           collapsed,
           options.groupByTool,
@@ -166,13 +175,13 @@ fun ProblemsToolWindow(
   val quickFixes =
     quickFixesEntry(
       selectedProblem,
-      state.problemFixes?.takeIf { it.highlightId == selected }?.fixes.orEmpty(),
+      state.problems.problemFixes?.takeIf { it.highlightId == selected }?.fixes.orEmpty(),
       session::runProblemQuickFix,
     )
   val toolbar =
     problemsToolbar(
       options,
-      state.severities,
+      state.problems.severities,
       session::setProblemsOptions,
       quickFixes,
       expandAll = { collapsed = false },
@@ -449,11 +458,11 @@ private fun ProjectErrorsPanel(
   modifier: Modifier,
   scroll: SidewaysScroll,
 ) {
-  val problems = state.projectErrors
+  val problems = state.problems.projectErrors
   var selected by remember { mutableStateOf<String?>(null) }
   var collapsed by remember { mutableStateOf(emptySet<String>()) }
   val gray = Islands.textSecondary.toArgb().toLong() and 0xFFFFFFFFL
-  val options = state.problemsOptions
+  val options = state.problems.problemsOptions
   val rows =
     remember(problems, state.tabIcons, gray, options.byName) {
       projectErrorRows(problems, state.tabIcons, gray, options.byName)
@@ -472,7 +481,7 @@ private fun ProjectErrorsPanel(
   val toolbar =
     problemsToolbar(
       options,
-      state.severities,
+      state.problems.severities,
       session::setProblemsOptions,
       quickFixesEntry(null, emptyList()) { _, _ -> },
       expandAll = { collapsed = emptySet() },

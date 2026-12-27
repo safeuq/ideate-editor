@@ -255,8 +255,8 @@ internal fun ColumnScope.TextEditorPane(
         topEndOverlay = {
           InspectionsWidget(
             selected.path,
-            remember(selected.highlights, state.severities) {
-              ProblemsView.statusItems(selected.highlights, state.severities)
+            remember(selected.highlights, state.problems.severities) {
+              ProblemsView.statusItems(selected.highlights, state.problems.severities)
             },
             selected.daemon,
             onToggleProblems,

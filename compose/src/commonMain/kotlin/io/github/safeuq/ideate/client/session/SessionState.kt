@@ -784,6 +784,18 @@ data class ConnectionState(
   val startFailure: String? = null,
 )
 
+/** The severities and what the Problems window shows; one field of [SessionState]. */
+data class ProblemsState(
+  /** Every severity the backend knows, highest [HighlightSeverity.value] first. */
+  val severities: List<HighlightSeverity> = emptyList(),
+  /** The selected problem's quick fixes; null while none are loaded. */
+  val problemFixes: ProblemFixes? = null,
+  /** The Problems view's View Options. */
+  val problemsOptions: ProblemsOptions = ProblemsOptions(),
+  /** The Problems window's Project Errors rows, in the order they appeared. */
+  val projectErrors: List<ProjectProblem> = emptyList(),
+)
+
 /**
  * A project open on the backend, e.g. `OpenProject("beta", "/work/beta")`. [hostPath] is its folder
  * there (`RdCodeWithMeProject.hostProjectBasePath`); [name] is the folder's name.
@@ -901,12 +913,8 @@ data class SessionState(
    */
   val backendClipboard: ClipboardText? = null,
   val scheme: EditorScheme? = null,
-  /** Every severity the backend knows, highest [HighlightSeverity.value] first. */
-  val severities: List<HighlightSeverity> = emptyList(),
-  /** The selected problem's quick fixes; null while none are loaded. */
-  val problemFixes: ProblemFixes? = null,
-  /** The Problems view's View Options. */
-  val problemsOptions: ProblemsOptions = ProblemsOptions(),
+  /** The severities and what the Problems window shows. */
+  val problems: ProblemsState = ProblemsState(),
   /** The rows of Project's ⋮ > Behavior that are on. */
   val projectBehavior: Set<ProjectBehavior> = emptySet(),
   /** `AbstractRdProjectViewPane.dndEnabled`: Project's rows can be dragged. */
@@ -1020,8 +1028,6 @@ data class SessionState(
   val crumbBar: CrumbBar? = null,
   /** The backend's running tasks, newest last. */
   val tasks: List<BackgroundTask> = emptyList(),
-  /** The Problems window's Project Errors rows, in the order they appeared. */
-  val projectErrors: List<ProjectProblem> = emptyList(),
   /** The Terminal tool window's tabs, in the order they opened. */
   val terminals: List<TerminalTabState> = emptyList(),
   /** A terminal tab can open: the project is bound (its terminal model exists). */
