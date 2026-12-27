@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class FocusBackToEditorTest {
+class FocusBackAfterPopupTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/238
    *
@@ -13,7 +13,7 @@ class FocusBackToEditorTest {
   @Test
   fun `escape leaves the focus nowhere, so the editor gets it back`() {
     assertTrue(
-      focusBackToEditor(editorHadKeys = true, popupStillShown = false, somethingFocused = false),
+      focusBackAfterPopup(hadKeys = true, popupStillShown = false, somethingFocused = false),
     )
   }
 
@@ -25,7 +25,7 @@ class FocusBackToEditorTest {
   @Test
   fun `a click that focused another view keeps the focus there`() {
     assertFalse(
-      focusBackToEditor(editorHadKeys = true, popupStillShown = false, somethingFocused = true),
+      focusBackAfterPopup(hadKeys = true, popupStillShown = false, somethingFocused = true),
     )
   }
 
@@ -37,10 +37,10 @@ class FocusBackToEditorTest {
   @Test
   fun `not while a popup still shows or when the editor did not have the keys`() {
     assertFalse(
-      focusBackToEditor(editorHadKeys = true, popupStillShown = true, somethingFocused = false),
+      focusBackAfterPopup(hadKeys = true, popupStillShown = true, somethingFocused = false),
     )
     assertFalse(
-      focusBackToEditor(editorHadKeys = false, popupStillShown = false, somethingFocused = false),
+      focusBackAfterPopup(hadKeys = false, popupStillShown = false, somethingFocused = false),
     )
   }
 }

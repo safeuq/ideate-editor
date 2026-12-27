@@ -115,6 +115,13 @@ internal class ToolWindowKeys {
   var focusEditor: () -> Boolean = { false }
 }
 
+/** A view that gets the focus back when a popup closes. */
+internal sealed interface FocusOwner {
+  data object Editor : FocusOwner
+
+  data class Window(val id: String) : FocusOwner
+}
+
 /** What has the keyboard focus in one window, and what the window shows for a moment. */
 internal class EditorFrame(
   /** The dock it is; null: the main window. */
@@ -140,8 +147,11 @@ internal class EditorFrame(
   /** The editor had the focus before it went to no view, e.g. when a file is opened anew. */
   var editorHadLast by mutableStateOf(false)
 
-  /** The editor had the focus when the first of the backend's popups opened. */
-  var editorBeforePopup by mutableStateOf(false)
+  /** What had the focus before the popup that shows now, for [FocusAfterPopup]. */
+  var focusBeforePopup: FocusOwner? = null
+
+  /** The soft keyboard was open then. */
+  var keyboardBeforePopup = false
 
   /**
    * Counts the requests to focus the editor. Asked for after the window closes; the editor composed
@@ -472,40 +482,64 @@ internal fun KeepEditorFocus(
   }
 }
 
+/** The tool windows' part of the focus, for [FocusAfterPopup]; an editor dock has none. */
+internal interface ToolWindowsFocus {
+  /** The window the focus is in, by id; null: none. */
+  val activeWindow: String?
+
+  /** The window that is to take the focus, by id. */
+  var windowRequest: String?
+}
+
 /**
- * A backend popup opened from the editor (a status bar widget's list) takes the keys; when the last
- * one closes they go back to the editor, as AWT gives the frame's focus back to the component that
- * had it before IntelliJ's popup window took it (row 124). The File Structure popup and the
+ * A popup opened from the editor or a tool window takes the keys; when the last one closes they go
+ * back to the view that had them, as AWT gives the frame's focus back to the component that had it
+ * before IntelliJ's popup window took it (row 124, issue 892). The File Structure popup and the
  * Switcher are windows of their own as well.
  */
 @Composable
-internal fun FocusEditorAfterPopup(
+internal fun FocusAfterPopup(
   state: SessionState,
   frame: EditorFrame,
   shared: SharedByFrames,
+  toolWindows: ToolWindowsFocus?,
 ) {
-  val backendPopupShown =
+  val popupShown =
     state.backendPopups.any { !it.atCaret } ||
       state.fileStructure != null ||
       state.crumbBar?.hasKeyboard == true && frame.dock == null ||
       shared.popups.isIn(frame.dock, shared.switcher.host) ||
       shared.popups.isIn(frame.dock, shared.switcher.locations) ||
       shared.popups.isIn(frame.dock, shared.quickSwitch)
-  // After composition, before the popup's own focus request runs.
-  SideEffect { if (backendPopupShown && frame.inEditor) frame.editorBeforePopup = true }
-  LaunchedEffect(backendPopupShown) {
-    if (!backendPopupShown && frame.editorBeforePopup) {
-      frame.editorBeforePopup = false
-      // Not when the click that closed it gave the focus to another view (the terminal), nor
-      // while a backend dialog the popup's item opened has it (row 132).
-      if (
-        focusBackToEditor(
-          editorHadKeys = true,
-          popupStillShown = false,
-          somethingFocused = frame.inScreen || state.luxDialogs.any { !it.popup },
-        )
-      )
-        frame.editorRequests++
+  val softKeyboard = rememberSoftKeyboard()
+  fun noteFocus() {
+    val before =
+      if (frame.inEditor) FocusOwner.Editor
+      else toolWindows?.activeWindow?.let(FocusOwner::Window) ?: return
+    if (before == frame.focusBeforePopup) return
+    frame.focusBeforePopup = before
+    frame.keyboardBeforePopup = softKeyboard.isOpen
+  }
+  // While composing: this stands before the popups, which take the focus once composed. And later,
+  // when the user goes to another view while a popup stays open.
+  remember(popupShown) { if (popupShown) noteFocus() }
+  SideEffect { if (popupShown) noteFocus() }
+  LaunchedEffect(popupShown) {
+    if (popupShown) return@LaunchedEffect
+    val before = frame.focusBeforePopup ?: return@LaunchedEffect
+    frame.focusBeforePopup = null
+    // Not when the click that closed it gave the focus to another view (the terminal), nor
+    // while a backend dialog the popup's item opened has it (row 132), nor when the item opened
+    // a tool window.
+    val somethingFocused =
+      frame.inScreen || state.luxDialogs.any { !it.popup } || toolWindows?.windowRequest != null
+    if (!focusBackAfterPopup(hadKeys = true, popupStillShown = false, somethingFocused))
+      return@LaunchedEffect
+    softKeyboard.giveFocus(frame.keyboardBeforePopup, { frame.inScreen }) {
+      when (before) {
+        FocusOwner.Editor -> frame.editorRequests++
+        is FocusOwner.Window -> toolWindows?.windowRequest = before.id
+      }
     }
   }
 }

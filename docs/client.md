@@ -822,3 +822,16 @@ Checked with a Mac backend: Line Separator and File Encoding at 1400 dp, Indents
 On the desktop the **This device** page has New Project, Open and Clone Repository. The first and the last join a running backend, or start
 one without a project, and run the backend's own action there ([plans/this-device-projects.md](plans/this-device-projects.md), D108).
 Android has Open only.
+
+## Addendum (2026-12-27 15:30 IST): the keys go back to a tool window too when a popup closes (issue 892)
+
+Until now only the editor got the focus back when a backend popup, File Structure, the Switcher or
+Quick Switch Scheme closed. A tool window that had it, e.g. Project with New's list, lost it to the
+root: no keys, and `Active tool window: null` to the backend. `FocusAfterPopup` (`EditorFrame.kt`, was
+`FocusEditorAfterPopup`) now notes whichever had the focus and gives it back, as AWT does.
+
+- It notes the focus while composing, before the popup in the tree: a `SideEffect` runs only after the
+  popup has taken the focus.
+- The rule of row 132 holds for both: nothing is given back when a click, a backend dialog or a tool
+  window the popup opened has the focus (`focusBackAfterPopup`).
+- Android's soft keyboard stays closed if it was closed when the popup opened.

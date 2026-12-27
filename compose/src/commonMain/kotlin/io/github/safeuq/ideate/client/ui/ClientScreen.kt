@@ -1664,7 +1664,15 @@ fun ClientScreen(
     IdeScaleIndicator()
     ToolWindowDragOverlay(drag)
     EditorTabDragOverlay(tabDrag)
-    FrameOverlays(shownHere, session, frame, shared, screenHeight = maxHeight, ::onNavigated)
+    FrameOverlays(
+      shownHere,
+      session,
+      frame,
+      shared,
+      screenHeight = maxHeight,
+      toolWindows = focus,
+      ::onNavigated,
+    )
   }
 }
 
@@ -1677,9 +1685,10 @@ internal fun FrameOverlays(
   frame: EditorFrame,
   shared: SharedByFrames,
   screenHeight: Dp,
+  toolWindows: ToolWindowsFocus? = null,
   onNavigated: () -> Unit,
 ) {
-  FocusEditorAfterPopup(state, frame, shared)
+  FocusAfterPopup(state, frame, shared, toolWindows)
   // The backend's dialogs (Rename, New, Delete, …): windows of their own (docs/lux-protocol.md).
   // Here, over the screen, because a focusable popup with no dialog is drawn in the window on
   // Android (issue 453).
@@ -3103,7 +3112,7 @@ private fun PaneWeights.split(side: Side) =
   }
 
 /** Which tool window has the keyboard focus, and which gets it next; [EditorFrame] has the rest. */
-private class ScreenFocus(private val isInDock: () -> Boolean) {
+private class ScreenFocus(private val isInDock: () -> Boolean) : ToolWindowsFocus {
   /** The one that has the main window's focus. */
   private var focused by mutableStateOf<String?>(null)
 
@@ -3111,7 +3120,7 @@ private class ScreenFocus(private val isInDock: () -> Boolean) {
    * The window the focus is in, IntelliJ's activeToolWindowId; null: the editor, nothing or a dock,
    * where no key is for a tool window.
    */
-  var activeWindow: String?
+  override var activeWindow: String?
     get() = focused.takeUnless { isInDock() }
     set(value) {
       focused = value
@@ -3123,7 +3132,7 @@ private class ScreenFocus(private val isInDock: () -> Boolean) {
   }
 
   /** The window that is to take the focus, by id. */
-  var windowRequest by mutableStateOf<String?>(null)
+  override var windowRequest by mutableStateOf<String?>(null)
 
   /** Each window on screen's focus, by id; a window that comes on screen takes it once composed. */
   val windows = mutableStateMapOf<String, FocusRequester>()
@@ -3138,16 +3147,16 @@ internal fun activateToolWindowActionId(windowId: String) =
   "Activate${windowId.replace(" ", "")}ToolWindow"
 
 /**
- * Whether the editor gets the keys back when a backend popup closes (rows 124, 132): it had them
- * before the popup opened, the popup is gone, and nothing else took the focus meanwhile. A popup
- * closed by Escape or by choosing an item leaves the focus nowhere; one closed by a click on the
- * terminal leaves it there, and AWT keeps it there too.
+ * Whether a view gets the keys back when a popup closes (rows 124, 132): it had them before the
+ * popup opened, the popup is gone, and nothing else took the focus meanwhile. A popup closed by
+ * Escape or by choosing an item leaves the focus nowhere; one closed by a click on the terminal
+ * leaves it there, and AWT keeps it there too.
  */
-internal fun focusBackToEditor(
-  editorHadKeys: Boolean,
+internal fun focusBackAfterPopup(
+  hadKeys: Boolean,
   popupStillShown: Boolean,
   somethingFocused: Boolean,
-) = editorHadKeys && !popupStillShown && !somethingFocused
+) = hadKeys && !popupStillShown && !somethingFocused
 
 /**
  * Calls [at] with the pointer's place in the window, in dp, on every move, press and enter inside
