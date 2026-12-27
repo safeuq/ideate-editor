@@ -55,6 +55,12 @@ internal class KeyOrder(private val view: () -> View) {
   val isLetterWaiting
     get() = letters.isNotEmpty() && SystemClock.uptimeMillis() - pressedAt < LETTER_WAIT_MS
 
+  /** Whether [text] is the letters pressed first of those on their way, and nothing else. */
+  fun isNext(text: CharSequence) =
+    text.isNotEmpty() &&
+      isLetterWaiting &&
+      letters.take(text.length).map { it.character } == text.toList()
+
   fun letterPressed(character: Char) {
     val now = SystemClock.uptimeMillis()
     // An older one won't come any more (a language that composes, for example).

@@ -101,11 +101,58 @@ class KeyboardCaretTest {
 
   private val connection by lazy { newConnection() }
 
+  private lateinit var order: KeyOrder
+
   private fun newConnection(): EditorInputConnection {
     // In a window, or its delayed calls never run.
     val view = newActivity().let { activity -> View(activity).also(activity::setContentView) }
-    return EditorInputConnection(view, { caret, word -> reported += caret to word }) {
+    order = KeyOrder { view }
+    return EditorInputConnection(view, { caret, word -> reported += caret to word }, order) {
       target
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/918
+   *
+   * The keyboard named a place that can't be right, so its input started over. The letters pressed
+   * before that were still on their way and got lost.
+   */
+  @Test
+  fun aLetterOnItsWayOutlivesANewStart() {
+    fun startOver(vararg pressed: Char) {
+      show("say hello", TextRange(9))
+      connection.toldCaret()
+      pressed.forEach(connection::letterPressed)
+      // Not a whole word.
+      connection.setSelection(6, 9)
+    }
+    startOver('a', 'b')
+    connection.commitText("llo there", 1)
+    assertEquals("say hello", text, "a correction for the old copy")
+    connection.commitText("a", 1)
+    connection.commitText("b", 1)
+    assertEquals("say helloab", text)
+    connection.commitText("b", 1)
+    assertEquals("say helloab", text, "each letter once")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/918
+   *
+   * After a tap, in this field or another, a letter from before it has no place any more.
+   */
+  @Test
+  fun aLetterOnItsWayStaysOutAfterATap() {
+    for (leave in listOf(KeyOrder::tapped, KeyOrder::focusLost)) {
+      val connection = newConnection()
+      show("say hello", TextRange(9))
+      connection.letterPressed('a')
+      connection.setSelection(6, 9)
+      leave(order)
+      selected = TextRange(0)
+      connection.commitText("a", 1)
+      assertEquals("say hello", text, leave.name)
     }
   }
 

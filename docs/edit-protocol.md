@@ -691,3 +691,18 @@ With this, on the same busy emulator: 0 of 210 runs wrong (60 with a paste, 60 w
 between letters and with Enter). A key waited in 27 of them, 19 ms in the middle and 194 ms at most; the limit was never reached.
 
 Test: `KeyOrderTest`.
+
+## Addendum 2026-12-28 01:32 IST: Android, letters on their way when the input starts over (issue 918)
+
+When the keyboard app names a place that can't be right, Ideate writes nothing more from that connection and `restartInput`
+gives the keyboard a new one (section 13). Letters pressed just before were still on their way to the old connection and got
+lost: 4 letters in one logged run on a tablet.
+
+**Now** the old connection still writes a text that is exactly the letters pressed first of those that haven't come yet
+(`KeyOrder.isNext`). They go to the caret, as any typed letter does. Everything else it sends is for the keyboard's old copy
+of the text and stays refused. After a tap, a change of focus or 1 s, or once the new connection is there, no letter counts as
+on its way, so none of them is written later or into another field. A Backspace in that time takes such a letter back.
+
+Only a hardware keyboard's letters are known like that. A letter of the soft keyboard is refused as before.
+
+Test: `KeyboardCaretTest`.

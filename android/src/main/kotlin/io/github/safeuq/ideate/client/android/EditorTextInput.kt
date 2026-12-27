@@ -268,9 +268,10 @@ internal fun isShortcut(keyCode: Int, metaState: Int, character: Int): Boolean =
  * An editor tells the keyboard where its caret is ([reportCaret]), as Android's own `EditText`. A
  * shell and a dialog don't know their text. A place the keyboard names ([setSelection]) is one from
  * its own, maybe old, copy of the text, also after a report: going there put letters into the wrong
- * place (issue 896). From then on this connection writes nothing, and [restartInput] gives the
- * keyboard a new one. The one exception is the word before the caret, named to put a suggestion
- * there ([KeyboardText.namedWord]): the next text replaces it.
+ * place (issue 896). From then on this connection writes nothing but the letters already pressed
+ * (issue 918), and [restartInput] gives the keyboard a new one. The one exception is the word
+ * before the caret, named to put a suggestion there ([KeyboardText.namedWord]): the next text
+ * replaces it.
  *
  * A word the keyboard only marks ([setComposingRegion]) is remembered, as in an `EditText`. Gboard
  * marks the word at the caret in every new connection, so starting over for a mark never ended, and
@@ -361,7 +362,6 @@ internal class EditorInputConnection(
   fun restartInput() {
     if (isOld) return
     isOld = true
-    order.forgetLetters()
     // Posted: not from inside one of the keyboard's calls.
     view.post {
       view.context.getSystemService(InputMethodManager::class.java)?.restartInput(view)
@@ -480,11 +480,19 @@ internal class EditorInputConnection(
     return true
   }
 
-  override fun commitText(text: CharSequence, newCursorPosition: Int) =
-    order.arriving(text) { commit(text) }
+  override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+    // A letter on its way when the input started over. Anything else is for the keyboard's old
+    // copy.
+    if (isOld && !order.isNext(text)) return false
+    return order.arriving(text) { if (isOld) commitLate(text) else commit(text) }
+  }
+
+  private fun commitLate(letters: CharSequence): Boolean {
+    letters.forEach(target()::type)
+    return true
+  }
 
   private fun commit(text: CharSequence): Boolean {
-    if (isOld) return false
     if (replaceNamed(text.toString(), composes = false)) return true
     if (text.isEmpty()) finishEmptied() else forgetEmptied()
     keyboardText.commit(text.toString())

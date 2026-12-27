@@ -216,8 +216,8 @@ class ShortcutsBeforeKeyboardTest {
     assertTrue(backspaceDeletes(), "a tap in between")
 
     press(1)
-    connection.restartInput()
-    assertTrue(backspaceDeletes(), "the keyboard's copy was started anew")
+    order.forgetLetters()
+    assertTrue(backspaceDeletes(), "the keyboard has a new connection")
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/784 */
