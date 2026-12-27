@@ -902,6 +902,39 @@ Ideate shows one project per screen: `ClientSession(project = …)` binds the so
 - ~~No automatic reconnect~~: since 2026-11-17 a dropped connection is retried with the same link and identity for 2 minutes, under JetBrains Client's "No connection to IDE Backend. Trying to reconnect…" ([`android-app.md`](android-app.md), "Screen off and reconnecting").
 - A history entry keeps the client's private key in the app's private storage. It is only useful with that backend's `jt`, until the backend restarts.
 
+### Addendum (2026-12-28, 02:48 IST): hierarchies after a second session (issue 968)
+
+Tried on macOS with one backend (263.7307.200) that kept running, and Call Hierarchy in the first session each time.
+
+| Then | Client id | Call Hierarchy after it |
+|---|---|---|
+| Ideate: connection gone for 4 s | the same, session resumed | works |
+| Ideate: connection gone for 40 s | the same, session resumed | not called again; the open hierarchy stayed, none of the errors below |
+| Ideate: process ended, started again | the same, new session | does nothing |
+| Ideate: "Close and Keep Running", started again | the same, new session | does nothing |
+| JetBrains Client: process ended, started again with a new join link | a new one | does nothing |
+
+So it is a fault of the backend, for every client, and Ideate stays as it is. The way round is a restart of the backend.
+The backend's log in the last three cases:
+
+- when the new session starts: `Conflicting component name 'HierarchyBrowserManager'` and
+  `window with id="Hierarchy" is already registered`
+- when the action runs: `No handler could handle the action: Call Hierarchy`
+
+`HierarchyBrowserManager` is a project service with `client="all"`: every client session makes its own, and each one
+registers the tool window "Hierarchy" for the whole project. The tool window of the session before is still there.
+Ending the old session first doesn't help: "Close and Keep Running" ends it at once, and the errors come all the same.
+
+When the backend ends the old session: at once after "Close and Keep Running". After the process just ended, the
+backend kept it (`controllerConnected` was still `true` after 224 s) until the next client connected
+(`Active controller connection has been detected. Terminate existing connection.`).
+
+A new join link for a running backend comes from `remote-dev-server.sh status <project>`, run with the backend's own
+config and system paths.
+
+Commit, Structure, Database and Git came back in Ideate after a restart of the app, without new errors in the log.
+Terminal and Services were not tried.
+
 ## Reopening the last open editors (2026-11-17)
 
 Gateway (JetBrains Client) shows the tabs that were open when the project was last left. That list

@@ -397,6 +397,7 @@ Items that act on the backend's machine are left as the real client has them. Tr
 - Windows and Linux desktop were not run; the button was checked on the Mac with `CLIENT_MAIN_MENU_BUTTON=1`. Alt+\ is off on macOS, so it was not tried. The phone was not run.
 - Ideate's own Navigate items have no accelerator in the macOS bar (their keys are handled in `ClientScreen`; an accelerator would run them twice), so the bar shows no shortcut for them.
 - "Menu … not built: Task finished in Cancelled state" shows in the log for a few `New` groups when refreshes overlap; the next refresh fills them.
+- Type, Method and Call Hierarchy do nothing after a client started a second session on the same backend, until the backend is restarted. It is a fault of the backend, JetBrains Client has it too (2026-12-28, issue 968, [`split-protocol.md`](split-protocol.md)).
 
 ## Addendum (2026-11-26, 11:30 IST): the main menu's follow-up items (docs/plans/main-menu.md, 11:00 addendum)
 
