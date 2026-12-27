@@ -31,6 +31,7 @@ import kotlin.test.assertNull
 class QuickDocumentationTest {
   private val fakeBackend = FakeBackend()
   private val offsets = mutableListOf<Int>()
+  private val suggestions = mutableListOf<Pair<String, String>>()
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
@@ -82,6 +83,10 @@ class QuickDocumentationTest {
       protocol.setCompositeEditor(composite, 24)
       protocol.solutionFor(project).quickDocHostModel.startQuickDocSession.set { request ->
         offsets += request.offset
+        if (request.completionItemId.isNotEmpty()) {
+          suggestions += request.completionRequestId to request.completionItemId
+          return@set QuickDocSession(info("page of ${request.completionItemId}"), request.editorId)
+        }
         if (!hasSymbol || request.offset == NO_SYMBOL) null
         else
           QuickDocSession(info(pageAt(request.offset)), request.editorId).apply {
@@ -117,6 +122,75 @@ class QuickDocumentationTest {
   private fun ClientSession.pressF1() {
     openQuickDocumentation()
     fakeBackend.settle()
+  }
+
+  private fun lookup(selected: Int) =
+    Lookup(
+      PATH,
+      listOf("one", "two").map { LookupItem(it, it, it, "", "", null, false, false) },
+      selected,
+      "",
+      true,
+      null,
+      "list",
+    )
+
+  private fun ClientSession.showList(lookup: Lookup?) {
+    fakeBackend.client { showLookup(lookup) }
+    fakeBackend.settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/947
+   *
+   * With the completion list open F1 shows the selected suggestion's page without the focus. The
+   * page follows the selection, F1 again gives it the focus, and it closes with the list.
+   */
+  @Test
+  fun thePageFollowsTheSelectedSuggestion() {
+    val session = session()
+    session.closeQuickDocumentation()
+    session.showList(lookup(0))
+    session.pressF1()
+    assertEquals("page of one", session.shown()?.page?.html)
+    assertEquals(false, session.shown()?.isFocused)
+
+    session.showList(lookup(1))
+    // The same item in a list that changed: not asked for again.
+    session.showList(lookup(1).copy(prefix = "t"))
+    assertEquals("page of two", session.shown()?.page?.html)
+    assertEquals(listOf("list" to "one", "list" to "two"), suggestions)
+    session.pressF1()
+    assertEquals(true, session.shown()?.isFocused)
+    assertEquals(2, suggestions.size)
+
+    session.showList(null)
+    assertNull(session.shown())
+    session.pressF1()
+    assertEquals("first", session.shown()?.page?.html)
+    assertEquals(true, session.shown()?.isFocused)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/947
+   *
+   * The tool window on screen shows the selected suggestion instead of a popup, and the symbol at
+   * the caret again once the list is closed.
+   */
+  @Test
+  fun theToolWindowFollowsTheSelectedSuggestion() {
+    val session = session()
+    session.moveDocumentationToWindow()
+    session.windowIsShown()
+    session.showList(lookup(0))
+    session.showList(lookup(1))
+    session.showList(lookup(1).copy(prefix = "t"))
+    session.pressF1()
+    assertNull(session.shown())
+    assertEquals("page of two", session.inWindow()?.page?.html)
+    assertEquals(listOf("list" to "one", "list" to "two"), suggestions)
+    session.showList(null)
+    assertEquals("first", session.inWindow()?.page?.html)
   }
 
   /**

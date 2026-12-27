@@ -73,7 +73,8 @@ enum class DocumentationFontSize(private val size: Int) {
  * `DocumentationBrowser` with its `DocumentationBrowserHistory`. [index] is the shown one of
  * [pages]; -1 while the first page is still loading. [isHover]: of the symbol under the mouse
  * pointer, in the editor's hover popup. [isSizing]: the slider of Adjust Font Size… is open, with
- * its middle at [sizingAt] on the screen, px (null: in the middle of the page).
+ * its middle at [sizingAt] on the screen, px (null: in the middle of the page). Not [isFocused]:
+ * beside the completion list, which keeps the keys until it is asked for again.
  */
 data class QuickDocumentation(
   val path: String,
@@ -82,6 +83,7 @@ data class QuickDocumentation(
   val isHover: Boolean = false,
   val isSizing: Boolean = false,
   val sizingAt: Pair<Float, Float>? = null,
+  val isFocused: Boolean = true,
 ) {
   val page: DocumentationPage?
     get() = pages.getOrNull(index)

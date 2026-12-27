@@ -431,6 +431,9 @@ Seen on the tablet emulator: the list closes for Find in Files; it stays with th
 Quick Documentation, beside Parameter Info, and until a tap on a row takes the suggestion. Turning the tablet closes it,
 as before this change.
 
+Note (2026-12-27, 19:54 IST): "under it" is now true only where popups dock. Elsewhere Quick Documentation opens beside the list without
+the focus, see the addenda on issue 947 in [plans/quick-documentation.md](plans/quick-documentation.md).
+
 IntelliJ's part comes from its sources. A client in the background shows no list at all
 (`LocalHintManager.showEditorHint` returns while the application isn't active), so it can't be measured there.
 

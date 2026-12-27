@@ -4839,11 +4839,16 @@ class ClientSession(
   private class DocumentationBrowser(
     val lifetime: LifetimeDefinition,
     val isHover: Boolean = false,
+    /** The suggestion it is about: the ids of the completion list and of the item. */
+    val suggestion: Pair<String, String>? = null,
   ) {
     var session: QuickDocSession? = null
   }
 
   private var documentationPopup: DocumentationBrowser? = null
+
+  /** The suggestion the tool window was last asked for, also if it has no page. */
+  private var documentationWindowSuggestion: Pair<String, String>? = null
   private var documentationWindow: DocumentationBrowser? = null
   /** Asked for, for the window, which keeps its page until the answer. */
   private var documentationNext: DocumentationBrowser? = null
@@ -4860,6 +4865,15 @@ class ClientSession(
   fun openQuickDocumentation() = onRd {
     if (selectedEditSession() == null) return@onRd
     val options = mutableState.value.documentationOptions
+    if (selectedSuggestion() != null) {
+      // DocumentationManager.actionPerformed: again, it focuses the popup beside the list.
+      if (documentationPopup?.suggestion != null)
+        mutableState.update {
+          it.copy(quickDocumentation = it.quickDocumentation?.copy(isFocused = true))
+        }
+      else if (!documentationWindowShown || !options.autoUpdate) openDocumentationPopup()
+      return@onRd
+    }
     val isSecond =
       documentationShownAt?.let { System.nanoTime() - it < DOCUMENTATION_FOCUS_NANOS } == true
     if (documentationWindowShown && (options.autoUpdate || isSecond)) {
@@ -4879,17 +4893,58 @@ class ClientSession(
   private fun openDocumentationPopup() {
     val path = mutableState.value.selectedEditor ?: return
     documentationPopup?.lifetime?.terminate()
-    val browser = DocumentationBrowser(lifetime.createNested())
+    val suggestion = selectedSuggestion()
+    val browser = DocumentationBrowser(lifetime.createNested(), suggestion = suggestion)
     documentationPopup = browser
     mutableState.update { it.copy(quickDocumentation = null) }
+    val empty = QuickDocumentation(path, isFocused = suggestion == null)
     val showLoading = {
-      if (browser.lifetime.isAlive) changeDocumentation(browser) { it ?: QuickDocumentation(path) }
+      if (browser.lifetime.isAlive) changeDocumentation(browser) { it ?: empty }
     }
     markupTimer.schedule({ onRd(showLoading) }, DOCUMENTATION_WAIT_MS, TimeUnit.MILLISECONDS)
     loadDocumentation(browser, path, offset = null) { page ->
       // Without a symbol there's no session: "No documentation found.", an empty page.
-      changeDocumentation(browser) {
-        QuickDocumentation(path).opened(page ?: DocumentationPage(""))
+      changeDocumentation(browser) { empty.opened(page ?: DocumentationPage("")) }
+    }
+  }
+
+  /** The ids of the completion list in the selected editor and of its selected item. */
+  private fun selectedSuggestion(): Pair<String, String>? {
+    val state = mutableState.value
+    val lookup = state.lookup?.takeIf { it.path == state.selectedEditor } ?: return null
+    return lookup.items.getOrNull(lookup.selected)?.let { lookup.requestId to it.id }
+  }
+
+  /**
+   * The completion list as it is now, null once it is closed. Its documentation closes with it and
+   * follows its selected item, keeping the page until the next one is there (`LookupPopupContext`).
+   */
+  internal fun showLookup(lookup: Lookup?) {
+    val shown = documentationPopup?.takeIf { it.suggestion != null }
+    if (lookup == null && shown != null) {
+      shown.lifetime.terminate()
+      documentationPopup = null
+      // In one step: without the list the documentation would show at the caret for a moment.
+      mutableState.update { it.copy(quickDocumentation = null, lookup = null) }
+    }
+    mutableState.update { it.copy(lookup = lookup) }
+    val suggestion = selectedSuggestion()
+    if (
+      documentationWindowShown &&
+        mutableState.value.documentationOptions.autoUpdate &&
+        suggestion != documentationWindowSuggestion
+    )
+      loadDocumentationWindow(isAsked = false)
+    val path = lookup?.path
+    if (shown == null || path == null || suggestion == null || suggestion == shown.suggestion)
+      return
+    shown.lifetime.terminate()
+    val browser = DocumentationBrowser(lifetime.createNested(), suggestion = suggestion)
+    documentationPopup = browser
+    loadDocumentation(browser, path, offset = null) { page ->
+      changeDocumentation(browser) { before ->
+        QuickDocumentation(path, isFocused = before?.isFocused == true)
+          .opened(page ?: DocumentationPage(""))
       }
     }
   }
@@ -4929,10 +4984,11 @@ class ClientSession(
   ) {
     val editor = (if (offset == null) selectedEditSession() else sessionOf(path)) ?: return
     val model = solution?.quickDocHostModel ?: return
+    val (list, item) = browser.suggestion ?: ("" to "")
     model.startQuickDocSession
       .start(
         browser.lifetime,
-        SessionRequest(editor.editorId, offset ?: editor.caret, false, "", ""),
+        SessionRequest(editor.editorId, offset ?: editor.caret, false, list, item),
       )
       .result
       .advise(browser.lifetime) { result ->
@@ -4966,7 +5022,9 @@ class ClientSession(
   ) {
     val path = file ?: mutableState.value.selectedEditor ?: return
     documentationNext?.lifetime?.terminate()
-    val browser = DocumentationBrowser(lifetime.createNested())
+    val suggestion = if (offset == null) selectedSuggestion() else null
+    documentationWindowSuggestion = suggestion
+    val browser = DocumentationBrowser(lifetime.createNested(), suggestion = suggestion)
     documentationNext = browser
     loadDocumentation(browser, path, offset) { page ->
       documentationNext = null
@@ -5013,7 +5071,11 @@ class ClientSession(
     documentationNext = null
     documentationPopup = null
     mutableState.update { it.copy(quickDocumentation = null) }
-    setDocumentationWindow(browser, documentation.copy(isHover = false), show = true)
+    setDocumentationWindow(
+      browser,
+      documentation.copy(isHover = false, isFocused = true),
+      show = true,
+    )
   }
 
   /** Close Tab: without its page the window goes away. */
@@ -7913,7 +7975,7 @@ class ClientSession(
           connection.completionCommands,
           kernelProjectId,
           editSessionFor = ::completionEditor,
-          publish = { lookup -> mutableState.update { it.copy(lookup = lookup) } },
+          publish = ::showLookup,
           log = ::log,
           whenIconReady = { id, use ->
             backendPopups?.whenIconReady(id) { icon -> iconPaths(icon).firstOrNull()?.let(use) }

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -41,6 +42,7 @@ class HoverDocumentationTest {
     )
   private val asked = mutableListOf<Int?>()
   private var page by mutableStateOf<Int?>(null)
+  private var lookup by mutableStateOf<Lookup?>(null)
 
   private fun show(test: ComposeUiTest.() -> Unit) {
     val file =
@@ -67,6 +69,7 @@ class HoverDocumentationTest {
             scheme,
             actions,
             Modifier.size(400.dp, 200.dp).testTag("editor"),
+            lookup = lookup,
             hoverDocumentation =
               page?.let { offset ->
                 { BasicText("page at $offset", Modifier.size(80.dp, 40.dp).testTag("page")) }
@@ -110,6 +113,23 @@ class HoverDocumentationTest {
     mainClock.advanceTimeBy(500)
     onNodeWithText("page at 0").assertDoesNotExist()
     assertEquals(listOf(0, null), asked)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/947
+   *
+   * With the completion list open the mouse shows no page over it, and after it only once it moves.
+   */
+  @Test
+  fun anOpenCompletionListKeepsThePageAway() = show {
+    lookup = Lookup("/A.java", emptyList(), 0, "", true, null)
+    mainClock.advanceTimeBy(100)
+    restAt("editor", 100f, 10f)
+    lookup = null
+    mainClock.advanceTimeBy(1500)
+    assertEquals(emptyList(), asked)
+    restAt("editor", 104f, 10f)
+    assertEquals(listOf<Int?>(0), asked)
   }
 
   /**

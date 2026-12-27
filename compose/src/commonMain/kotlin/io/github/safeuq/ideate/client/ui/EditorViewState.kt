@@ -284,6 +284,9 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
    */
   var isKeyboardOpen by mutableStateOf(false)
 
+  /** Where the completion list is, for the documentation beside it. */
+  val lookupPlace = LookupPlace()
+
   /** A caret popup is open that left the editor the focus: Escape and Back come here. */
   var hasUnfocusedPopup by mutableStateOf(false)
 }

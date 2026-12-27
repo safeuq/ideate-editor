@@ -154,3 +154,35 @@ The popup with a problem and the documentation below it (`ProblemHoverPanel`) is
 asks the page for its size without a limit. The sections' table gave its second column what was left of the unlimited
 width, a number Compose can't hold, and threw on the UI thread. Without a limit `TableView` now takes the width of its
 columns on one line. With a limit nothing changes. Tested with `QuickDocumentationPopupTest`, not looked at live.
+
+## Addendum (2026-12-27, 19:28 IST): the page of the selected suggestion (issue 947)
+
+With the completion list open, F1 (Ctrl+Q) shows the page of the selected suggestion beside the list, as
+`LookupPopupContext` does. In a window where popups dock (D100) there is one dock at a time: the same page covers the list
+and has the focus, and closing it shows the list again.
+
+| | IntelliJ's sources | Ideate |
+|---|---|---|
+| Which page | the selected item (`elementFlow`), again at each change | `SessionRequest(editorId, offset, false, requestId, itemId)`, with the list's request id (`Lookup.requestId`) and the item's id; until the next page is there the last one stays |
+| Place (`LookupPopupBoundsHandler`, `PositionAdjuster`) | right of the list with a gap of 5, else left, else where more room is; the tops level, or the bottoms when the list is above the caret | the same (`LookupDocumentation.kt`) |
+| Size | 450 wide (`lookupDocPopupWidth`); as high as the page, at most the list or 300 (`lookupDocPopupMinHeight`) | the same |
+| Focus | stays in the editor; F1 again gives it to the page (`DocumentationPopupFocusService`) | the same (`QuickDocumentation.isFocused`) |
+| Escape | in the page closes the page; in the editor closes both | the same |
+| End | with the list, or when an item is taken | the same (`ClientSession.showLookup`) |
+| Documentation tool window on screen with Auto-Update | no popup | the same: the window shows the suggestion, and the symbol at the caret again after the list |
+
+The mouse on a symbol shows no page or problem while the list is open (`EditorMouseHoverPopupManager.isPopupDisabled`);
+it came up over the list before.
+
+Seen in the desktop app against a backend: a list of 526 x 268 at x 715 has the page of `flush()` at x 1246, 450 wide;
+Down changes it to that of `println(int)`.
+
+## Addendum (2026-12-27, 19:54 IST): a narrow window on the desktop (issue 947)
+
+`isDockingWindow` went by the window's width alone, so in a desktop window of phone width the page covered the list
+although popups are windows of their own there and never dock. It now asks the popup host as well
+(`PopupHost.framesPopups`). Seen in the desktop app at 400 x 750: the list at x 356, 526 wide, and the page at x 887.
+
+Only tests cover a list above the caret (the lower edges are level), the place left of the list and the Documentation
+tool window. Not checked on a device or an emulator yet: the page beside the list in a wide window, and over the docked
+list in a narrow one.

@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
@@ -19,6 +20,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditSession
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -40,6 +43,10 @@ import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.PopupHost
+import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
+import io.github.safeuq.ideate.client.ui.component.isDockingWindow
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -167,6 +174,140 @@ class EditorLookupTest {
       waitForIdle()
       assertEquals(listOf("choose 1"), keys)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/947
+   *
+   * In a wide window the documentation is beside the list, 5 dp from it and 450 dp wide, and leaves
+   * the editor the keys. Another window with the focus closes the list then.
+   */
+  @Test
+  fun theDocumentationIsBesideTheList() {
+    var isWindowFocused by mutableStateOf(true)
+    showUi(
+      1600,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ResizableWindow(DpSize(1600.dp, 800.dp), isWindowFocused) {
+            EditorView(
+              file,
+              scheme,
+              actions,
+              Modifier.testTag("editor"),
+              lookup = shownLookup,
+              caretPopup =
+                if (shownLookup != null) {
+                  { Box(Modifier.testTag("documentation").height(900.dp)) }
+                } else null,
+              isCaretPopupText = shownLookup != null,
+              isCaretPopupFocused = false,
+            )
+          }
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performClick()
+      shownLookup = lookup
+      waitForIdle()
+      val row = onNodeWithText("toString", substring = true).getBoundsInRoot()
+      val page = onNodeWithTag("documentation").getBoundsInRoot()
+      assertEquals(450.dp, page.right - page.left)
+      assertEquals(300.dp, page.bottom - page.top)
+      assertEquals(true, page.left > row.right)
+      onNodeWithTag("editor").performKeyInput { pressKey(Key.DirectionDown) }
+      waitForIdle()
+      assertEquals(listOf("lookup DOWN"), keys)
+      isWindowFocused = false
+      waitForIdle()
+      assertEquals(listOf("lookup DOWN", "lookup CANCEL"), keys)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/947
+   *
+   * A narrow window docks its popups, but not where they are windows of their own.
+   */
+  @Test
+  fun aNarrowWindowOnTheDesktopDoesNotDock() {
+    val desktop =
+      object : PopupHost by WindowLayerPopupHost {
+        override val framesPopups = true
+      }
+    val docking = mutableListOf<Boolean>()
+    showUi(
+      400,
+      800,
+      {
+        ResizableWindow(DpSize(400.dp, 800.dp)) {
+          docking += isDockingWindow()
+          CompositionLocalProvider(LocalPopupHost provides desktop) { docking += isDockingWindow() }
+        }
+      },
+    ) {
+      waitForIdle()
+      assertEquals(listOf(true, false), docking.take(2))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/947
+   *
+   * Where the list is above the caret's line, the lower edges are level, not the upper ones.
+   */
+  @Test
+  fun theDocumentationEndsWithAListAboveTheCaret() {
+    val text = (0..14).joinToString("\n") { "line$it" }
+    val items = List(10) { lookup.items.single().copy(id = "$it", itemText = "item$it") }
+    showUi(
+      1600,
+      400,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ResizableWindow(DpSize(1600.dp, 400.dp)) {
+            EditorView(
+              file.copy(text = text, caret = text.length),
+              scheme,
+              actions,
+              Modifier.testTag("editor"),
+              lookup = shownLookup,
+              caretPopup = { Box(Modifier.testTag("documentation").height(100.dp)) },
+              isCaretPopupText = true,
+              isCaretPopupFocused = false,
+            )
+          }
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performClick()
+      shownLookup = lookup.copy(items = items)
+      waitForIdle()
+      val first = onNodeWithText("item0", substring = true).getBoundsInRoot()
+      val last = onNodeWithText("item9", substring = true).getBoundsInRoot()
+      val page = onNodeWithTag("documentation").getBoundsInRoot()
+      assertEquals(true, page.top > first.bottom, "$first $page")
+      assertEquals(
+        true,
+        page.bottom >= last.bottom && page.bottom < last.bottom + 12.dp,
+        "$last $page",
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/947
+   *
+   * Right of the list, else left of it, else narrower on the side with more room.
+   */
+  @Test
+  fun theDocumentationTakesTheSideWithRoom() {
+    fun beside(left: Int, right: Int) = besideLookup(IntRect(left, 40, right, 240), 1000, 450, 5)
+    assertEquals(305 to 450, beside(100, 300))
+    assertEquals(145 to 450, beside(600, 900))
+    assertEquals(705 to 295, beside(200, 700))
+    assertEquals(0 to 295, beside(300, 800))
   }
 
   /**

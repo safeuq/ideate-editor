@@ -545,6 +545,7 @@ class Completion(
         current.prefix,
         current.focused,
         current.advertisement,
+        current.requestId,
       ),
     )
   }

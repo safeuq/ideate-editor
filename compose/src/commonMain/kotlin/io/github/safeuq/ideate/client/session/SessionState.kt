@@ -1164,6 +1164,8 @@ data class Lookup(
   val focused: Boolean,
   /** The tip in the popup's footer ("Press ^. to choose the selected (or first) suggestion…"). */
   val advertisement: String?,
+  /** The backend's id of the list, for what is asked about an item of it. */
+  val requestId: String = "",
 ) {
   /**
    * False while there is nothing to suggest, or not yet: the popup isn't drawn then, and takes no

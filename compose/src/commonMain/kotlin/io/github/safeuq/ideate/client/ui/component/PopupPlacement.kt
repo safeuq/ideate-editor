@@ -316,8 +316,13 @@ private fun dockPlace(): DockPlace? {
   )
 }
 
-/** Whether a popup that docks does so in this window; as [dockPlace], to be called in it. */
-@Composable internal fun isDockingWindow(): Boolean = dockPlace() != null
+/**
+ * Whether a popup that docks does so in this window, so never on the desktop, where popups are
+ * windows of their own; as [dockPlace], to be called in it.
+ */
+@Composable
+internal fun isDockingWindow(): Boolean =
+  !LocalPopupHost.current.framesPopups && dockPlace() != null
 
 /**
  * The height of the soft keyboard at the window's lower edge in px, or 0. A floating keyboard's
@@ -393,6 +398,9 @@ class PopupPlacement(
   /** The button that opens it, px in the window, if one does (as [DropDownPosition.button]). */
   val button: IntRect? = null,
 ) : PopupPositionProvider {
+  /** The popup's upper edge under the line, before anything moves it. */
+  internal fun top(anchorBounds: IntRect) = anchorBounds.top + offset.y
+
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,
