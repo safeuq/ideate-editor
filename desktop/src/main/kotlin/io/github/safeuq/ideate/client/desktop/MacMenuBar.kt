@@ -13,12 +13,17 @@ import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.component.swingText
+import java.awt.Component
+import java.awt.event.ActionEvent
+import java.awt.event.ActionListener
+import java.awt.event.HierarchyEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import javax.swing.JCheckBoxMenuItem
 import javax.swing.JMenu
 import javax.swing.JMenuBar
 import javax.swing.JMenuItem
+import javax.swing.JSeparator
 import javax.swing.KeyStroke
 import javax.swing.event.MenuEvent
 import javax.swing.event.MenuListener
@@ -112,8 +117,23 @@ internal class PreferencesHandlers(private val set: ((() -> Unit)?) -> Unit) {
   }
 }
 
-private class MainMenuBar(private val onOpen: () -> Unit) {
-  val menuBar = JMenuBar()
+/**
+ * The Swing menus behind the system menu bar. Making a native item takes macOS a moment, and a full
+ * bar has over 600, so what is there stays: `PeerBasedIdeMenuBarHelper.doUpdateVisibleActions`
+ * leaves the bar alone while its groups are the same, and `Menu.listenPresentationChanges` changes
+ * a shown menu in place. Here a row gets its new text, state, shortcut and click in place, and only
+ * a menu whose own rows came, went or changed their kind is filled again.
+ */
+internal class MainMenuBar(private val onOpen: () -> Unit) {
+  val menuBar =
+    JMenuBar().apply {
+      // Its layout gives the bar to macOS (AquaMenuBarUI.getPreferredSize). The window's first one
+      // leaves it out, as the bar is composed while that layout runs.
+      addHierarchyListener { event ->
+        val isShowingChange = event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L
+        if (isShowingChange && isShowing) revalidate()
+      }
+    }
   private var shown: List<MenuEntry>? = null
   /** A tree that came in while a menu was open. */
   private var waiting: List<MenuEntry>? = null
@@ -126,14 +146,17 @@ private class MainMenuBar(private val onOpen: () -> Unit) {
       return
     }
     shown = menus
+    val topLevel = menus.filterIsInstance<SubMenu>()
+    if (updateInPlace(menuBar.components, topLevel)) return
     menuBar.removeAll()
-    for (entry in menus) if (entry is SubMenu) menuBar.add(topLevel(entry))
+    for (entry in topLevel) menuBar.add(topLevelMenu(entry))
     menuBar.revalidate()
     menuBar.repaint()
   }
 
-  private fun topLevel(entry: SubMenu): JMenu =
-    menu(entry).apply {
+  private fun topLevelMenu(entry: SubMenu): JMenu =
+    JMenu().apply {
+      update(entry)
       addMenuListener(
         object : MenuListener {
           override fun menuSelected(event: MenuEvent) {
@@ -164,33 +187,64 @@ private class MainMenuBar(private val onOpen: () -> Unit) {
       .start()
   }
 
-  private fun menu(entry: SubMenu): JMenu =
-    // A JMenu has no check mark of its own; as text it has the menu's colour, dark or light.
-    JMenu((if (entry.checked) "✓ " else "") + plain(entry.label)).apply {
-      isEnabled = entry.enabled
-      fill(entry.entries)
+  /** Gives [rows] what [entries] say now; false, with nothing changed, when the rows don't fit. */
+  private fun updateInPlace(rows: Array<Component>, entries: List<MenuEntry>): Boolean {
+    if (rows.size != entries.size) return false
+    if (!rows.indices.all { fits(rows[it], entries[it]) }) return false
+    rows.forEachIndexed { index, row ->
+      when (val entry = entries[index]) {
+        is SubMenu -> (row as JMenu).update(entry)
+        is MenuItem -> (row as JMenuItem).update(entry)
+        MenuSeparator,
+        is MenuHeading -> {}
+      }
+    }
+    return true
+  }
+
+  private fun fits(row: Component, entry: MenuEntry): Boolean =
+    when (entry) {
+      is SubMenu -> row is JMenu
+      is MenuItem ->
+        row is JMenuItem && row !is JMenu && (row is JCheckBoxMenuItem) == (entry.checked != null)
+      MenuSeparator,
+      is MenuHeading -> row is JSeparator
     }
 
-  private fun JMenu.fill(entries: List<MenuEntry>) {
-    for (entry in entries) {
-      when (entry) {
-        is SubMenu -> add(menu(entry))
-        is MenuItem -> add(item(entry))
+  private fun JMenu.update(entry: SubMenu) {
+    // A JMenu has no check mark of its own; as text it has the menu's colour, dark or light.
+    text = (if (entry.checked) "✓ " else "") + plain(entry.label)
+    isEnabled = entry.enabled
+    if (updateInPlace(menuComponents, entry.entries)) return
+    removeAll()
+    for (child in entry.entries) {
+      when (child) {
+        is SubMenu -> add(JMenu().apply { update(child) })
+        is MenuItem -> add(item(child))
         MenuSeparator,
         is MenuHeading -> addSeparator()
       }
     }
   }
 
-  private fun item(entry: MenuItem): JMenuItem {
-    val label = plain(entry.label)
-    val item = entry.checked?.let { JCheckBoxMenuItem(label, it) } ?: JMenuItem(label)
-    item.isEnabled = entry.enabled
-    entry.keyStroke?.let { stroke ->
-      item.accelerator = KeyStroke.getKeyStroke(stroke.keyCode, stroke.modifiers)
+  private fun item(entry: MenuItem): JMenuItem =
+    (if (entry.checked != null) JCheckBoxMenuItem() else JMenuItem()).apply {
+      addActionListener(EntryClick(entry.onClick))
+      update(entry)
     }
-    item.addActionListener { entry.onClick() }
-    return item
+
+  private fun JMenuItem.update(entry: MenuItem) {
+    text = plain(entry.label)
+    isEnabled = entry.enabled
+    entry.checked?.let { isSelected = it }
+    val stroke = entry.keyStroke?.let { KeyStroke.getKeyStroke(it.keyCode, it.modifiers) }
+    if (accelerator != stroke) accelerator = stroke
+    actionListeners.filterIsInstance<EntryClick>().single().onClick = entry.onClick
+  }
+
+  /** Runs what the row's newest entry says. */
+  private class EntryClick(var onClick: () -> Unit) : ActionListener {
+    override fun actionPerformed(event: ActionEvent) = onClick()
   }
 
   private companion object {

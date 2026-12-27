@@ -570,3 +570,28 @@ missing. Ideate then used the state the action was registered with, which is ena
   (`show(once = true)`), the main menu is loaded before it opens, and the line numbers' menu is put together from two answers.
 - **An open menu that is asked for again** after a choice (`KEEP_POPUP_ACTIONS`) waits too, so a grey row doesn't turn
   live for a moment.
+
+## Addendum (2026-12-27, 15:31 IST): the Mac's menu bar is changed in place (issue 922)
+
+**Cause.** A letter composes the editor, and the editor gives its menu entries new click functions (`withLocalClipboard`).
+So the new menu tree is never equal to the last one, and `MainMenuBar.show` removed and made all native items again.
+
+Measured with a project of 638 menu entries, 100 letters typed at once into a Java file, on the main thread:
+
+| | Before (091ce299a) | Now |
+|---|---|---|
+| Updates with another tree | 83 | 46 |
+| Of these with a changed text, state or row | 0 | 0 |
+| Menus made again | the whole bar, 83 times | 0 |
+| Time in the updates | 23,495 ms, up to 441 ms each | under 1 ms each |
+| From the first update to the last | 24.3 s | 0.5 s |
+
+- **IntelliJ:** `PeerBasedIdeMenuBarHelper.doUpdateVisibleActions` leaves the bar alone while its groups are the same, and
+  `Menu.listenPresentationChanges` changes a shown menu in place. It also updates at most every 500 ms
+  (`IdeMenuBarHelper`) and fills a menu when it opens; Ideate needs neither for this.
+- **Now:** `MainMenuBar` sets text, state, shortcut and click of the rows that are there. Only a menu whose own rows came,
+  went or changed their kind is filled again. After such a change the native items were compared with Swing's: the same.
+- **The bar needs one more layout when the window shows.** `AquaMenuBarUI.getPreferredSize` gives the bar to macOS, so
+  it happens in a layout. The bar is composed inside the window's first layout, which leaves it out. Until now the next
+  full rebuild hid this. With changes in place the app had no menus, until the bar asked for a layout on showing.
+- **Not measured:** the packaged app. The numbers are from a test app that runs without a Dock icon.
