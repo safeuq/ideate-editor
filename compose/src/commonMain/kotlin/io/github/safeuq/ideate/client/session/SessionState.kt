@@ -96,6 +96,7 @@ data class ProjectTree(
   /**
    * The selected rows for an action, none that went. Several: those the user sees as selected, from
    * top to bottom, so none in a closed folder; one that is scrolled out of the window counts.
+   * IntelliJ's order is that of the clicks (D117).
    */
   val selectedRows: List<Int>
     get() =

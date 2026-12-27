@@ -163,7 +163,7 @@ data class DebugValue(
  */
 data class VariablesMemory(
   val expanded: Set<List<String>> = emptySet(),
-  val selected: List<String>? = null,
+  val selected: Set<List<String>> = emptySet(),
   val values: Map<List<String>, String> = emptyMap(),
   /** The values the editor showed, by name and line (`InlineDebugRenderer.LinePainter.CACHE`). */
   val inline: Map<Pair<String, Int>, InlineText> = emptyMap(),
@@ -180,6 +180,9 @@ data class DebugVariables(
   val rows: Map<Int, DebugValue> = emptyMap(),
   val expanded: Set<Int> = emptySet(),
   val selected: Int? = null,
+  /** The other selected rows, and where Shift's range starts, as in [ProjectTree]. */
+  val alsoSelected: Set<Int> = emptySet(),
+  val anchor: Int? = null,
   /**
    * The row with a field in it: a watch's for its expression, where a row without a [DebugWatch] is
    * a new one's, any other for its value.
@@ -191,6 +194,9 @@ data class DebugVariables(
   private val before: VariablesMemory? = null,
   private val nextId: Int = 0,
 ) {
+  private val selectedRows
+    get() = setOfNotNull(selected) + alsoSelected
+
   /** While the program runs, and after it: a watch then shows without a value. */
   private val isWithoutFrame
     get() = frame == JsonNull
@@ -374,30 +380,36 @@ data class DebugVariables(
     fun isEvaluated(watch: DebugWatch) = !watch.paused && !isWithoutFrame
     val grouped = copy(rows = left).withInlineWatches(watches.any { it.place != null })
     val group = grouped.inlineWatches?.id
-    return grouped.adding(
-      (watches - known).map { watch ->
-        val name = watch.expression.text
-        val text =
-          if (watch.paused)
-            nameText(name, false) +
-              ValueText(
-                " ${IdeateBundle.message("debug.watch.paused")}",
-                ValueStyle.COMMENT,
-              )
-          else if (isWithoutFrame) nameText(name, false) else collecting(name)
-        DebugValue(
-          0,
-          group.takeIf { watch.place != null },
-          DebugValue.Place.WATCH,
-          name,
-          text,
-          iconPath = if (watch.paused) PAUSED_ICON else WATCH_ICON,
-          waiting = isEvaluated(watch),
-          watch = watch,
-          order = orderOf(watch),
-        )
-      },
-    )
+    val all =
+      grouped.adding(
+        (watches - known).map { watch ->
+          val name = watch.expression.text
+          val text =
+            if (watch.paused)
+              nameText(name, false) +
+                ValueText(
+                  " ${IdeateBundle.message("debug.watch.paused")}",
+                  ValueStyle.COMMENT,
+                )
+            else if (isWithoutFrame) nameText(name, false) else collecting(name)
+          DebugValue(
+            0,
+            group.takeIf { watch.place != null },
+            DebugValue.Place.WATCH,
+            name,
+            text,
+            iconPath = if (watch.paused) PAUSED_ICON else WATCH_ICON,
+            waiting = isEvaluated(watch),
+            watch = watch,
+            order = orderOf(watch),
+          )
+        },
+      )
+    // A paused one gets no value that would restore it (`showPausedPresentation`).
+    return (grouped.nextId until all.nextId)
+      .map(all.rows::getValue)
+      .filter { it.watch?.paused == true }
+      .fold(all) { variables, row -> variables.restoring(row) }
   }
 
   /** [watch] now is at another line: its row keeps the value until it is evaluated again. */
@@ -421,13 +433,13 @@ data class DebugVariables(
     changing(watch) { it.copy(text = collecting(it.name), iconPath = WATCH_ICON, waiting = true) }
 
   /**
-   * `WatchesRootNode.editWatch(null)`: an empty row below the selected watch, else below them all,
-   * for the new one's expression.
+   * `WatchesRootNode.editWatch(null)`: an empty row below the first selected watch, else below them
+   * all, for the new one's expression.
    */
   fun addingWatch(): DebugVariables {
     val now = notEditing()
     val watches = now.rows.values.filter { it.watch != null && it.watch.place == null }
-    val above = watches.firstOrNull { it.id == now.selected }
+    val above = watches.filter { it.id in now.selectedRows }.minByOrNull { it.order }
     val last = watches.maxOfOrNull { it.order } ?: 0
     val row =
       DebugValue(
@@ -442,6 +454,8 @@ data class DebugVariables(
     return now.copy(
       rows = now.rows + (row.id to row),
       selected = null,
+      alsoSelected = emptySet(),
+      anchor = null,
       editing = row.id,
       nextId = row.id + 1,
     )
@@ -494,7 +508,7 @@ data class DebugVariables(
   fun selecting(watch: DebugWatch?): DebugVariables {
     val row =
       rows.values.firstOrNull { watch != null && it.watch === watch }
-        ?: return copy(selected = null)
+        ?: return copy(selected = null, alsoSelected = emptySet(), anchor = null)
     val opened = if (row.parent == null || row.parent in expanded) this else toggled(row.parent)
     return opened.selecting(row.id)
   }
@@ -571,7 +585,7 @@ data class DebugVariables(
     return copy(
       rows = rows + (id to result.copy(id = id)),
       expanded = if (result.id in old.expanded) expanded + id else expanded,
-      selected = if (old.selected == result.id) id else selected,
+      selected = if (result.id in old.selectedRows) id else selected,
       nextId = nextId + 1,
     )
   }
@@ -583,10 +597,17 @@ data class DebugVariables(
     val row = rows[id] ?: return this
     val open = id !in expanded
     val path = path(row)
-    return copy(
+    // JTree.setExpandedState: a closed row takes the place of the selected ones in it.
+    val closed =
+      if (open || alsoSelected.isEmpty()) this
+      else
+        replacingSelected(id) { selected ->
+          generateSequence(rows[selected]) { it.parent?.let(rows::get) }.drop(1).any { it.id == id }
+        }
+    return closed.copy(
       expanded = if (open) expanded + id else expanded - id,
       memory =
-        memory.copy(
+        closed.memory.copy(
           expanded =
             if (open) memory.expanded + listOf(path) else memory.expanded - listOf(path).toSet(),
         ),
@@ -599,11 +620,11 @@ data class DebugVariables(
     val gone = mutableSetOf(row.id)
     while (gone.addAll(rows.values.filter { it.parent in gone }.map { it.id })) Unit
     gone -= row.id
-    return copy(
-      rows = rows - gone + (row.id to row.copy(renewed = row.renewed + 1)),
-      expanded = expanded - gone,
-      selected = if (selected in gone) row.id else selected,
-    )
+    return replacingSelected(row.id) { it in gone }
+      .copy(
+        rows = rows - gone + (row.id to row.copy(renewed = row.renewed + 1)),
+        expanded = expanded - gone,
+      )
   }
 
   /**
@@ -612,15 +633,37 @@ data class DebugVariables(
    */
   fun rebuilt(): DebugVariables {
     val container = rows[ROOT]?.container ?: return this
-    return renewing(container).copy(selected = selected.takeIf { it == ROOT })
+    return renewing(container)
+      .copy(
+        memory = memory,
+        selected = ROOT.takeIf { it in selectedRows },
+        alsoSelected = emptySet(),
+        anchor = null,
+      )
   }
 
   /** [DebugValue.renewed] of a row that can be open; null for one without children. */
   fun childrenToLoad(id: Int): Int? = rows[id]?.takeIf { it.hasChildren }?.renewed
 
-  fun selecting(id: Int): DebugVariables {
-    val row = rows[id] ?: return this
-    return copy(selected = id, memory = memory.copy(selected = path(row)))
+  fun selecting(id: Int): DebugVariables = if (id in rows) selecting(id, emptySet(), null) else this
+
+  /** Several rows are selected, [selected] is the one the arrow keys go on from. */
+  fun selecting(selected: Int?, alsoSelected: Set<Int>, anchor: Int?): DebugVariables {
+    val now = copy(selected = selected, alsoSelected = alsoSelected, anchor = anchor)
+    val paths = now.selectedRows.mapNotNull(rows::get).map(::path).toSet()
+    return now.copy(memory = memory.copy(selected = paths))
+  }
+
+  /** Row [id] is selected in place of the selected ones that [isGone]. */
+  private fun replacingSelected(id: Int, isGone: (Int) -> Boolean): DebugVariables {
+    if (selectedRows.none(isGone)) return this
+    fun left(row: Int) = if (isGone(row)) id else row
+    val lead = selected?.let(::left)
+    return selecting(
+      lead,
+      alsoSelected.map(::left).toSet() - setOfNotNull(lead),
+      anchor?.let(::left),
+    )
   }
 
   /** With an event about the children of [parent]; null for an event Ideate doesn't know. */
@@ -820,9 +863,12 @@ data class DebugVariables(
   /** [row] opened and selected as it was at the pause before (`XDebuggerTreeRestorer`). */
   private fun restoring(row: DebugValue): DebugVariables {
     val path = path(row)
+    // Of several rows with one name only the first is selected again.
+    val again = path in memory.selected && selectedRows.none { rows[it]?.let(::path) == path }
     return copy(
       expanded = if (row.hasChildren && path in memory.expanded) expanded + row.id else expanded,
-      selected = if (selected == null && path == memory.selected) row.id else selected,
+      selected = if (again) selected ?: row.id else selected,
+      alsoSelected = if (again && selected != null) alsoSelected + row.id else alsoSelected,
     )
   }
 
@@ -840,7 +886,7 @@ data class DebugVariables(
     val opened = ofValue(frame, new)
     return opened.copy(
       memory = memory,
-      selected = ROOT.takeIf { selected == ROOT },
+      selected = ROOT.takeIf { it in selectedRows },
       expanded = if (ROOT in expanded) opened.expanded else emptySet(),
     )
   }
@@ -899,6 +945,10 @@ internal constructor(
   fun toggle(row: Int) = change { it.toggled(row) }
 
   fun select(row: Int) = change { it.selecting(row) }
+
+  fun selectRows(tree: ProjectTree) = change {
+    it.selecting(tree.selected, tree.alsoSelected, tree.anchor)
+  }
 
   /** A double click on "more items". */
   fun more(row: Int) {

@@ -1060,3 +1060,8 @@ Measured in JetBrains Client 263.7307, in a dialog of 500 × 350:
 - The entry in a value's menu shows the key now.
 - Not the same as IntelliJ: from Ideate's own main menu, whose popup takes the focus, the action
   still uses the editor's expression.
+
+## Addendum (2026-12-28 01:21 IST): several selected values (issue 952)
+
+The variables and the Evaluate dialog's result can have several selected rows. What each action does with them, and
+the difference in their order (D117), is in the last addendum of [tree-several-rows.md](tree-several-rows.md).

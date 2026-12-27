@@ -310,9 +310,10 @@ private fun VariablesView(
   val treeFocus = remember { FocusRequester() }
   val clicks = remember(session, tab.id) { WatchClicks(scope) { session.editWatch(tab.id, it) } }
   clicks.interval = LocalViewConfiguration.current.doubleTapTimeoutMillis
-  LaunchedEffect(shown?.selected) { clicks.quiet() }
+  LaunchedEffect(shown?.selected, shown?.alsoSelected) { clicks.quiet() }
   val density = LocalDensity.current
   val tree = remember(shown, scheme, theme) { shown?.asTree(scheme) ?: ProjectTree() }
+  val selected = tree.selectedRows.mapNotNull { shown?.rows?.get(it) }
   val watchDrag = LocalWatchDrag.current
   val currentTab by rememberUpdatedState(tab.id)
   DisposableEffect(watchDrag) { onDispose { watchDrag.target = null } }
@@ -321,18 +322,18 @@ private fun VariablesView(
     remember(session, tab.id, paused) {
       ValueActions(
         edit = { session.editDebugValue(tab.id, it) },
-        copy = { row ->
+        copy = { rows ->
           scope.launch {
-            session.debugValueToCopy(tab.id, row)?.let { clipboard.setText(AnnotatedString(it)) }
+            session.debugValuesToCopy(tab.id, rows)?.let { clipboard.setText(AnnotatedString(it)) }
           }
         },
         copyName = { clipboard.setText(AnnotatedString(it)) },
         evaluate = { row: Int? -> session.evaluateDebugValue(tab.id, row) }.takeIf { paused },
         focused = session.focusedValues,
-        watch = { session.watchDebugValue(tab.id, it) },
+        watch = { session.watchDebugValues(tab.id, it) },
         jump = { row, type -> session.jumpToDebugSource(tab.id, row, type) },
         createRenderer = { session.createRenderer(tab.id, it) },
-        setRenderer = { row, renderer -> session.setRenderer(tab.id, row, renderer) },
+        setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer) },
       )
     }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
@@ -351,14 +352,15 @@ private fun VariablesView(
       Modifier.fillMaxSize()
         .focusRequester(treeFocus)
         .onFocusChanged { if (it.hasFocus) clicks.quiet() else clicks.cancel() }
-        .then(with(actions) { Modifier.evaluatesSelected(shown?.selected?.let(shown.rows::get)) })
+        .then(with(actions) { Modifier.evaluatesSelected(selected.firstOrNull()) })
         // The rows take their own clicks: this is the space below them.
         .pointerInput(session, tab.id) {
           detectTapGestures(onDoubleTap = { session.newWatch(tab.id) })
         }
         .onPreviewKeyEvent { event ->
-          val selected = shown?.selected?.let(shown.rows::get)
-          val row = selected?.id?.takeIf { selected.watch != null }
+          val watches = selected.filter { it.watch != null }.map { it.id }
+          // XEditWatchAction, XMoveWatchUp and XMoveWatchDown.
+          val row = watches.singleOrNull()
           val action: (() -> Unit)? =
             actions.ofKey(event, selected)
               ?: when {
@@ -368,8 +370,11 @@ private fun VariablesView(
                 shown != null && event.isMenuKey(Key.V) -> {
                   { clipboard.getText()?.let { session.pasteWatch(tab.id, it.text) } }
                 }
-                selected != null && event.isMenuKey(Key.D) -> {
-                  { session.duplicateWatch(tab.id, selected.id) }
+                selected.isNotEmpty() && event.isMenuKey(Key.D) -> {
+                  { session.duplicateWatches(tab.id, selected.map { it.id }) }
+                }
+                watches.isNotEmpty() && event.isDelete() -> {
+                  { session.removeWatches(tab.id, watches) }
                 }
                 row == null -> null
                 event.isMoveLine(Key.DirectionUp) -> {
@@ -377,9 +382,6 @@ private fun VariablesView(
                 }
                 event.isMoveLine(Key.DirectionDown) -> {
                   { session.moveWatch(tab.id, row, 1) }
-                }
-                event.isDelete() -> {
-                  { session.removeWatch(tab.id, row) }
                 }
                 event.key == Key.F2 && !event.hasModifiers() -> {
                   { session.editWatch(tab.id, row) }
@@ -394,41 +396,43 @@ private fun VariablesView(
       onMenu = { menuRow = it.id },
       menuEntries = {
         val watches = shown?.rows?.values?.any { it.watch != null } == true
-        val onWatch = shown?.rows?.get(menuRow)?.watch != null
-        val pausable =
-          shown?.rows?.get(menuRow)?.takeIf {
-            it.watch?.canBePaused == true && it.watch.place == null
-          }
-        val paused = pausable?.watch?.paused == true
+        val values = shown?.valuesFor(menuRow, tree).orEmpty()
+        val chosen = values.filter { it.watch != null }.map { it.id }
+        val pausable = values.filter { it.watch?.canBePaused == true && it.watch.place == null }
+        val paused = pausable.all { it.watch?.paused == true }
         listOfNotNull(
           // XDebugger.Watches.Tree.Popup.
           MenuItem(IdeateBundle.message("debug.watch.new"), enabled = shown != null) {
             session.newWatch(tab.id)
           },
           MenuItem(IdeateBundle.message("debug.watch.remove")) {
-              session.removeWatch(tab.id, menuRow)
+              session.removeWatches(tab.id, chosen)
             }
-            .takeIf { onWatch },
+            .takeIf { chosen.isNotEmpty() },
           MenuItem(IdeateBundle.message("debug.watch.remove.all"), enabled = watches) {
             session.removeAllWatches(tab.id)
           },
           MenuItem(IdeateBundle.message("debug.watch.edit")) {
-              session.editWatch(tab.id, menuRow)
+              session.editWatch(tab.id, chosen.single())
             }
-            .takeIf { onWatch },
-          pausable?.let {
-            MenuItem(
-              if (paused) IdeateBundle.message("debug.watch.resume")
-              else IdeateBundle.message("debug.watch.pause"),
-              enabled = !it.waiting,
+            .takeIf { chosen.size == 1 },
+          MenuItem(
+              when {
+                pausable.size > 1 && paused -> IdeateBundle.message("debug.watches.resume")
+                pausable.size > 1 -> IdeateBundle.message("debug.watches.pause")
+                paused -> IdeateBundle.message("debug.watch.resume")
+                else -> IdeateBundle.message("debug.watch.pause")
+              },
+              enabled = pausable.any { !it.waiting },
               iconPath = if (paused) "expui/toolwindows/run.svg" else "expui/run/pause.svg",
             ) {
-              session.pauseWatch(tab.id, it.id)
+              session.pauseWatches(tab.id, pausable.map { it.id })
             }
-          },
+            .takeIf { pausable.isNotEmpty() },
           MenuSeparator,
-        ) + actions.entries(shown?.rows?.get(menuRow))
+        ) + actions.entries(values)
       },
+      onSelectRows = { session.selectDebugValues(tab.id, it) },
       onTrailingLink = { node, place ->
         val row = shown?.rows?.get(node.id)
         val watchPlace = row?.watch?.place
@@ -442,7 +446,8 @@ private fun VariablesView(
       },
       onClick = {
         // [shown] is still from before the click: its selection is the one the click found.
-        if (shown?.selected == it.id && shown.rows[it.id]?.watch != null) clicks.click(it.id)
+        val wasSelected = shown?.selected == it.id && shown.alsoSelected.isEmpty()
+        if (wasSelected && shown.rows[it.id]?.watch != null) clicks.click(it.id)
       },
       placedRow = editing ?: tree.selected,
       onRowPlaced =
@@ -454,16 +459,25 @@ private fun VariablesView(
         },
       rowModifier = { node ->
         Modifier.dragsToWatches(node.id, watchDrag) { own ->
-          shown
-            ?.rows
-            ?.get(node.id)
-            ?.takeIf { it.canBeWatched }
-            ?.let { value ->
-              val text = value.text.joinToString("") { it.text }
-              WatchDrag.Dragged(text, node.iconPaths.firstOrNull(), own) {
-                session.watchDebugValue(tab.id, value.id)
-              }
+          val values = shown?.valuesFor(node.id, tree).orEmpty().filter { it.canBeWatched }
+          val add = { _: WatchDrag.Target ->
+            session.watchDebugValues(tab.id, values.map { it.id })
+          }
+          when (values.size) {
+            0 -> null
+            1 -> {
+              val text = values.single().text.joinToString("") { it.text }
+              WatchDrag.Dragged(text, node.iconPaths.firstOrNull(), own, add)
             }
+            // XDebuggerTreePanel.createDraggedImage.
+            else ->
+              WatchDrag.Dragged(
+                IdeateBundle.message("debug.watch.dragged", values.size),
+                iconPath = null,
+                own = null,
+                drop = add,
+              )
+          }
         }
       },
     )
@@ -595,8 +609,14 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
     },
     expanded,
     selected,
+    alsoSelected,
+    anchor,
   )
 }
+
+/** What a press on [row] of [tree] is for: all selected values if it is one of them. */
+internal fun DebugVariables.valuesFor(row: Int, tree: ProjectTree): List<DebugValue> =
+  (if (row in tree.selectedRows) tree.selectedRows else listOf(row)).mapNotNull(rows::get)
 
 /** IntelliJ's `XFramesView`: the thread box, a line, and the selected thread's frames. */
 @Composable
@@ -988,32 +1008,42 @@ private fun KeyEvent.isMoveLine(key: Key) =
   this.key == key && isAltPressed && isShiftPressed && !isMetaPressed && !isCtrlPressed
 
 /**
- * `ViewAsGroup`, which only a Java value has. It can't be opened while no renderer fits, as an
- * IntelliJ group without entries. [onRenderer] with null is Auto.
+ * `ViewAsGroup` with the renderers that all Java values of [selected] have. It can't be opened
+ * while no renderer fits, as an IntelliJ group without entries. [onRenderer] with null is Auto.
  */
 internal fun viewAs(
-  value: DebugValue?,
+  selected: List<DebugValue>,
   onCreate: (row: Int) -> Unit,
-  onRenderer: (row: Int, JavaRenderer?) -> Unit,
+  onRenderer: (rows: List<Int>, JavaRenderer?) -> Unit,
 ): SubMenu? {
-  if (value?.isJava != true) return null
+  val values = selected.filter { it.isJava }
+  if (values.isEmpty()) return null
+  val rows = values.map { it.id }
+  val common =
+    values.first().renderers.filter { renderer ->
+      values.all { value -> value.renderers.any { it.id == renderer.id } }
+    }
   val auto =
-    MenuItem(IdeateBundle.message("debug.view.as.auto")) { onRenderer(value.id, null) }
-      .takeIf { value.renderers.size > 1 }
-  val renderers =
-    value.renderers.map {
-      val isUsed = it.id == value.renderer?.id
-      MenuItem(it.name, checked = isUsed) { if (!isUsed) onRenderer(value.id, it) }
+    MenuItem(IdeateBundle.message("debug.view.as.auto")) { onRenderer(rows, null) }
+      .takeIf { common.size > 1 }
+  val renderers = common.map { renderer ->
+    val isUsed = values.all { it.renderer?.id == renderer.id }
+    MenuItem(renderer.name, checked = isUsed) { if (!isUsed) onRenderer(rows, renderer) }
+  }
+  // CreateRendererAction is there for one value only.
+  val create =
+    values.singleOrNull()?.let { value ->
+      MenuItem(IdeateBundle.message("debug.view.as.create")) { onCreate(value.id) }
     }
   return SubMenu(
     IdeateBundle.message("debug.view.as"),
     if (renderers.isEmpty()) emptyList()
     else
       listOfNotNull(
-        MenuItem(IdeateBundle.message("debug.view.as.create")) { onCreate(value.id) },
-        MenuSeparator.takeIf { auto != null },
+        create,
+        MenuSeparator.takeIf { create != null && auto != null },
         auto,
-        MenuSeparator,
+        MenuSeparator.takeIf { create != null || auto != null },
       ) + renderers,
     enabled = renderers.isNotEmpty(),
   )

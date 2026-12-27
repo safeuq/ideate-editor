@@ -33,6 +33,8 @@ import io.github.safeuq.ideate.client.session.EvaluationMode
 import io.github.safeuq.ideate.client.session.FocusedValues
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.ValueStyle
+import io.github.safeuq.ideate.client.session.ValueText
 import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -202,6 +204,45 @@ class EvaluateDialogTest {
   }
 
   /**
+   * Shift with a click selects several rows of the result, and Copy Value gets all of them.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/952
+   */
+  @Test
+  fun severalRowsOfTheResult() {
+    fun value(id: Int, parent: Int?, name: String) =
+      DebugValue(
+        id,
+        parent,
+        DebugValue.Place.VALUE,
+        name,
+        listOf(ValueText(name, ValueStyle.PLAIN)),
+        raw = name,
+      )
+    val variables =
+      DebugVariables(
+        JsonNull,
+        rows =
+          listOf(value(0, null, "zero"), value(1, null, "one"), value(2, null, "two")).associateBy {
+            it.id
+          },
+        selected = 0,
+      )
+    dialog = dialog.copy(result = ValueTree(variables) { _, _ -> })
+    show {
+      waitForIdle()
+      onNodeWithText("zero").performClick()
+      onNodeWithTag("evaluateDialogResult").performKeyInput {
+        keyDown(Key.ShiftLeft)
+        pressKey(Key.DirectionDown)
+        keyUp(Key.ShiftLeft)
+        withKeyDown(if (IS_MAC) Key.MetaLeft else Key.CtrlLeft) { pressKey(Key.C) }
+      }
+      assertEquals("copy [0, 1]", done.last())
+    }
+  }
+
+  /**
    * On a phone the dialog takes the page, so that the result has room.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/755
@@ -305,12 +346,12 @@ class EvaluateDialogTest {
       onNodeWithText("Set Value…").assertExists()
       onNodeWithText("Add to Watches").assertExists()
       onNodeWithText("Copy Value").performClick()
-      assertEquals(listOf("copy 0"), done)
+      assertEquals(listOf("copy [0]"), done)
       row.performClick()
       onNodeWithTag("evaluateDialogResult").performKeyInput { pressKey(Key.F2) }
       waitForIdle()
       onNodeWithText("field of result").assertExists()
-      assertEquals(listOf("copy 0"), done)
+      assertEquals(listOf("copy [0]"), done)
     }
   }
 

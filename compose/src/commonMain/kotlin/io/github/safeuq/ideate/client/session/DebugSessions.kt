@@ -272,7 +272,7 @@ internal class DebugSessions(
   private val pausedEvaluations = MutableSharedFlow<DebugWatch>(extraBufferCapacity = 8)
 
   /** The text of the watch that Copy Value copied last, and its expression. */
-  @Volatile private var copiedWatch: Pair<String, RecentExpression>? = null
+  @Volatile private var copiedWatches: Pair<String, List<RecentExpression>>? = null
 
   /** `XDebuggerUtilImpl.rebuildAllSessionsViews`: a value was set, so others may have changed. */
   private val rebuilds = MutableSharedFlow<Unit>()
@@ -913,12 +913,10 @@ internal class DebugSessions(
    * `XWatchesViewImpl.addWatchExpression`: below [above], else below the other watches, and
    * selected.
    */
-  fun addWatch(id: String, expression: RecentExpression, above: DebugWatch? = null) {
+  /** A watch of [expression], the [index]th one or else the last. */
+  fun addWatch(id: String, expression: RecentExpression, index: Int = Int.MAX_VALUE) {
     val watch = DebugWatch(expression)
-    changeWatches(id) { before ->
-      val index = above?.let { before.indexOf(it) + 1 }?.takeIf { it > 0 } ?: before.size
-      before.take(index) + watch + before.drop(index)
-    }
+    changeWatches(id) { it.take(index) + watch + it.drop(index) }
     onVariables(id) { it.selecting(watch) }
   }
 
@@ -927,16 +925,31 @@ internal class DebugSessions(
 
   /**
    * `XPauseWatchAction`: a paused watch keeps the value it has until the next pause of the program;
-   * a resumed one is evaluated again. Nothing while it is being evaluated.
+   * a resumed one is evaluated again. Nothing while it is being evaluated. Of several [rows] the
+   * watches are resumed when all of them are paused, else those that aren't yet are paused.
    */
-  fun pauseWatch(id: String, row: Int) {
-    val value = watchRow(id, row)?.takeIf { !it.waiting } ?: return
-    val watch = checkNotNull(value.watch).takeIf { it.canBePaused } ?: return
-    val changed = DebugWatch(watch.expression, paused = !watch.paused, place = watch.place)
-    // The row of a paused watch stays: known before the list changes, no new one comes for it.
-    if (changed.paused) onVariables(id) { it.pausing(row, changed) }
-    changeWatchesWith(watch, id) { before -> before.map { if (it === watch) changed else it } }
-    if (!changed.paused) onVariables(id) { it.selecting(changed) }
+  fun pauseWatches(id: String, rows: List<Int>) {
+    val values = rows.mapNotNull { watchRow(id, it) }.filter { it.watch?.canBePaused == true }
+    val resumes = values.all { it.watch?.paused == true }
+    val changed = mutableMapOf<Int, DebugWatch>()
+    for (value in values) {
+      val watch = checkNotNull(value.watch)
+      if (value.waiting || watch.paused != resumes) continue
+      val now = DebugWatch(watch.expression, paused = !resumes, place = watch.place)
+      changed[value.id] = now
+      // The row of a paused watch stays: known before the list changes, no new one comes for it.
+      if (now.paused) onVariables(id) { it.pausing(value.id, now) }
+      changeWatchesWith(watch, id) { before -> before.map { if (it === watch) now else it } }
+    }
+    if (!resumes || changed.isEmpty()) return
+    // A resumed watch has a new row, which is selected as the old one was.
+    onVariables(id) { variables ->
+      val selected = rows.mapNotNull { row ->
+        val watch = changed[row] ?: return@mapNotNull row
+        variables.rows.values.firstOrNull { it.watch === watch }?.id
+      }
+      variables.selecting(selected.firstOrNull(), selected.drop(1).toSet(), null)
+    }
   }
 
   /** `WatchNodeImpl.EvaluateLink`. */
@@ -966,22 +979,34 @@ internal class DebugSessions(
    * `XCopyWatchAction`: a new watch of a value's expression, else of its name; a watch's own is
    * right below it.
    */
-  fun duplicateWatch(id: String, row: Int) {
-    val value = pauseOf(id)?.variables?.rows?.get(row) ?: return
-    value.watch?.let {
-      return addWatch(id, it.expression, above = it)
+  fun duplicateWatches(id: String, rows: List<Int>) {
+    val rowsNow = pauseOf(id)?.variables?.rows ?: return
+    val before = watches.value[configurationNameOf(id)].orEmpty()
+    val (watched, values) = rows.mapNotNull(rowsNow::get).partition { it.watch != null }
+    // As in XCopyWatchAction each place is from before the first copy.
+    for (watch in watched.mapNotNull { it.watch }) {
+      val index = before.indexOf(watch).takeIf { it >= 0 }?.plus(1) ?: Int.MAX_VALUE
+      addWatch(id, watch.expression, index)
     }
-    if (value.container?.jsonObject?.let(::typeOf) != "XValueId") return
     launch {
-      val expression = expressionOf(value)
-      if (expression != null || value.place != DebugValue.Place.RESULT)
-        addWatch(id, expression ?: RecentExpression(value.name))
+      for (value in values) {
+        if (value.container?.jsonObject?.let(::typeOf) != "XValueId") continue
+        val expression = expressionOf(value)
+        if (expression != null || value.place != DebugValue.Place.RESULT)
+          addWatch(id, expression ?: RecentExpression(value.name))
+      }
     }
   }
 
-  /** `DebuggerUIUtil.addToWatches`: a value dropped on the variables, below the other watches. */
-  fun watchValue(id: String, row: Int, tree: ValueTree? = null) {
-    withExpression(id, row, tree) { expression -> expression?.let { addWatch(id, it) } }
+  /** `DebuggerUIUtil.addToWatches`: values dropped on the variables, below the other watches. */
+  fun watchValues(id: String, rows: List<Int>, tree: ValueTree? = null) {
+    val values = variablesIn(id, tree)?.rows?.let { rows.mapNotNull(it::get) }.orEmpty()
+    // One after the other: the answers of several questions come in any order.
+    launch {
+      for (value in values.filter { it.canBeWatched }) {
+        (value.watch?.expression ?: expressionOf(value))?.let { addWatch(id, it) }
+      }
+    }
   }
 
   /** Tells [onAnswer] the expression of a row's watch or value; null when there is none. */
@@ -1012,22 +1037,31 @@ internal class DebugSessions(
     }
 
   /**
-   * Paste in the variables, with [text] on the clipboard: a watch that Copy Value copied is added
-   * below the others (`XWatchTransferable`).
+   * Paste in the variables, with [text] on the clipboard: the watches that Copy Value copied are
+   * added below the others (`XWatchTransferable`).
    */
   // shortcut: a watch copied in another window isn't known here; when users ask for it.
   fun pasteWatch(id: String, text: String) {
-    copiedWatch?.takeIf { it.first == text }?.let { addWatch(id, it.second) }
+    copiedWatches?.takeIf { it.first == text }?.second?.forEach { addWatch(id, it) }
   }
 
-  /** Remove Watch; the watch that takes its place is selected, else the last one. */
-  fun removeWatch(id: String, row: Int) {
-    val watch = variablesOf(id)?.rows?.get(row)?.watch ?: return
+  /**
+   * Remove Watch (`XWatchesViewImpl.removeWatches`); the watch that takes the first one's place is
+   * selected, else the last one.
+   */
+  fun removeWatches(id: String, rows: List<Int>) {
+    val (ordinary, inline) =
+      rows.mapNotNull { watchRow(id, it)?.watch }.partition { it.place == null }
     var next: DebugWatch? = null
-    changeWatchesWith(watch, id) { before ->
-      (before - watch).also { next = it.getOrNull(before.indexOf(watch)) ?: it.lastOrNull() }
+    for (gone in listOf(inline, ordinary)) {
+      changeWatchesWith(gone.firstOrNull() ?: continue, id) { before ->
+        val left = before - gone.toSet()
+        val first = before.indexOfFirst { it in gone }
+        next = left.getOrNull(first) ?: left.lastOrNull() ?: next
+        left
+      }
     }
-    onVariables(id) { it.selecting(next) }
+    if (inline.isNotEmpty() || ordinary.isNotEmpty()) onVariables(id) { it.selecting(next) }
   }
 
   /** New Watch: a row for its expression, which [finishWatch] puts there. */
@@ -1439,13 +1473,19 @@ internal class DebugSessions(
   }
 
   /** `ViewAsGroup.setRendererForNodes`: shows a Java value with [renderer], or null for Auto. */
-  fun setRenderer(id: String, row: Int, renderer: JavaRenderer?, tree: ValueTree? = null) {
-    val value = variablesIn(id, tree)?.rows?.get(row) ?: return
+  fun setRenderer(
+    id: String,
+    rows: List<Int>,
+    renderer: JavaRenderer?,
+    tree: ValueTree? = null,
+  ) {
+    val values = variablesIn(id, tree)?.rows?.let { rows.mapNotNull(it::get) }.orEmpty()
+    if (values.isEmpty()) return
     val change = changeIn(id, tree) ?: return
     launch {
       try {
-        apis.javaSession.call("setRenderer", renderer?.id, JsonArray(listOf(value.valueId)))
-        change { it.renewing(value.container) }
+        apis.javaSession.call("setRenderer", renderer?.id, JsonArray(values.map { it.valueId }))
+        change { values.fold(it) { now, value -> now.renewing(value.container) } }
       } catch (failure: Exception) {
         currentCoroutineContext().ensureActive()
         log("Debug: a renderer wasn't set, ${failure::class.simpleName}")
@@ -1467,6 +1507,9 @@ internal class DebugSessions(
   fun toggleValue(id: String, row: Int) = onVariables(id) { it.toggled(row) }
 
   fun selectValue(id: String, row: Int) = onVariables(id) { it.selecting(row) }
+
+  fun selectValues(id: String, tree: ProjectTree) =
+    onVariables(id) { it.selecting(tree.selected, tree.alsoSelected, tree.anchor) }
 
   /** A double click on "more items": the next ones come, with "Collecting data…" until then. */
   fun moreValues(id: String, row: Int) {
@@ -1501,13 +1544,28 @@ internal class DebugSessions(
    * What Copy Value copies (`AbstractXFetchValueAction`), also the backend's words for a failure;
    * null when the row has no value yet.
    */
-  suspend fun textToCopy(id: String, row: Int, tree: ValueTree? = null): String? {
-    val value = variablesIn(id, tree)?.rows?.get(row) ?: return null
-    val full = value.fullValue?.takeIf { it.popup }
+  suspend fun textToCopy(id: String, rows: List<Int>, tree: ValueTree? = null): String? {
+    val all = variablesIn(id, tree)?.rows ?: return null
+    val values = rows.mapNotNull(all::get)
     val text =
-      if (full == null) value.raw else value.raw?.let { fullText(full).firstOrNull()?.text }
-    if (text != null) copiedWatch = value.watch?.let { text to it.expression }
+      if (values.size > 1) textOf(values, all) else values.singleOrNull()?.let { textOf(it) }
+    if (text != null) copiedWatches = text to values.mapNotNull { it.watch?.expression }
     return text
+  }
+
+  /** `ValueCollector.finish`: a line for each row as it shows, those inside another indented. */
+  private fun textOf(values: List<DebugValue>, all: Map<Int, DebugValue>): String {
+    val depths = values.map { value ->
+      generateSequence(value) { row -> row.parent?.let(all::get) }.count()
+    }
+    return values.zip(depths).joinToString("\n") { (value, depth) ->
+      " ".repeat(depth - depths.min()) + value.text.joinToString("") { it.text }
+    }
+  }
+
+  private suspend fun textOf(value: DebugValue): String? {
+    val full = value.fullValue?.takeIf { it.popup }
+    return if (full == null) value.raw else value.raw?.let { fullText(full).firstOrNull()?.text }
   }
 
   /** Tells whether the Threads & Variables view shows. */

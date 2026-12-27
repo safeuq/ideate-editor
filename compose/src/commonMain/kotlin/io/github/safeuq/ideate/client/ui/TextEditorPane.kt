@@ -402,7 +402,7 @@ private fun inlineValues(
     rememberInlineValueLinks(
       path,
       values,
-      remove = { value -> tab?.let { session.removeWatch(it.id, value) } },
+      remove = { value -> tab?.let { session.removeWatches(it.id, listOf(value)) } },
       fieldLine = field?.place?.line,
       field = { width ->
         if (field != null) {

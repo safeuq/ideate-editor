@@ -1341,6 +1341,8 @@ class ClientSession(
 
   fun selectDebugValue(id: String, row: Int) = debugSessions?.selectValue(id, row)
 
+  fun selectDebugValues(id: String, tree: ProjectTree) = debugSessions?.selectValues(id, tree)
+
   fun moreDebugValues(id: String, row: Int) = debugSessions?.moreValues(id, row)
 
   fun debugValueTree(id: String, value: DebugValue) = debugSessions?.valueTree(id, value)
@@ -1738,9 +1740,12 @@ class ClientSession(
     debugSessions?.jumpToSource(id, row, type, tree)
   }
 
-  fun setRenderer(id: String, row: Int, renderer: JavaRenderer?, tree: ValueTree? = null) = onRd {
-    debugSessions?.setRenderer(id, row, renderer, tree)
-  }
+  fun setRenderer(
+    id: String,
+    rows: List<Int>,
+    renderer: JavaRenderer?,
+    tree: ValueTree? = null,
+  ) = onRd { debugSessions?.setRenderer(id, rows, renderer, tree) }
 
   fun createRenderer(id: String, row: Int, tree: ValueTree? = null) = onRd {
     debugSessions?.createRenderer(id, row, tree)
@@ -1797,12 +1802,12 @@ class ClientSession(
     debugSessions?.addWatch(id, recentExpression(text, expression))
   }
 
-  fun removeWatch(id: String, row: Int) = onRd { debugSessions?.removeWatch(id, row) }
+  fun removeWatches(id: String, rows: List<Int>) = onRd { debugSessions?.removeWatches(id, rows) }
 
   fun removeAllWatches(id: String) = onRd { debugSessions?.removeAllWatches(id) }
 
   /** Pause Watch, and Resume Watch for a paused one. */
-  fun pauseWatch(id: String, row: Int) = onRd { debugSessions?.pauseWatch(id, row) }
+  fun pauseWatches(id: String, rows: List<Int>) = onRd { debugSessions?.pauseWatches(id, rows) }
 
   /** The link in a paused watch's row: its value for once. */
   fun evaluatePausedWatch(id: String, row: Int) = onRd {
@@ -1811,11 +1816,13 @@ class ClientSession(
 
   fun moveWatch(id: String, row: Int, by: Int) = onRd { debugSessions?.moveWatch(id, row, by) }
 
-  fun duplicateWatch(id: String, row: Int) = onRd { debugSessions?.duplicateWatch(id, row) }
+  fun duplicateWatches(id: String, rows: List<Int>) = onRd {
+    debugSessions?.duplicateWatches(id, rows)
+  }
 
-  /** A value of the variables dropped on them. */
-  fun watchDebugValue(id: String, row: Int, tree: ValueTree? = null) = onRd {
-    debugSessions?.watchValue(id, row, tree)
+  /** Values of the variables dropped on them. */
+  fun watchDebugValues(id: String, rows: List<Int>, tree: ValueTree? = null) = onRd {
+    debugSessions?.watchValues(id, rows, tree)
   }
 
   /** Text dropped on the variables (`XWatchesViewImpl.drop`). */
@@ -1829,8 +1836,8 @@ class ClientSession(
   /** The expressions evaluated before, newest first. */
   fun recentEvaluations() = recentExpressions(EVALUATE_HISTORY)
 
-  suspend fun debugValueToCopy(id: String, row: Int, tree: ValueTree? = null) =
-    debugSessions?.textToCopy(id, row, tree)
+  suspend fun debugValuesToCopy(id: String, rows: List<Int>, tree: ValueTree? = null) =
+    debugSessions?.textToCopy(id, rows, tree)
 
   fun fullDebugValue(value: FullValue) = debugSessions?.fullText(value) ?: emptyFlow()
 

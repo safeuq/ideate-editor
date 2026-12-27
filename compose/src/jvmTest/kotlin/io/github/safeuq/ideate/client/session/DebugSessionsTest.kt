@@ -120,6 +120,9 @@ class DebugSessionsTest {
   /** The answers of `computeExpression`, by the value's uid. */
   private val expressions = mutableMapOf<Int, JsonElement>()
 
+  /** The uids whose `computeExpression` waits for this. */
+  private val slowExpressions = mutableMapOf<Int, CompletableDeferred<Unit>>()
+
   /** The answer of `expressionInfoAtOffset`. */
   private var expressionInfo: JsonElement? = null
 
@@ -159,7 +162,10 @@ class DebugSessionsTest {
             }
             calls += "value.$method ${args.last()}"
             if (method == "evaluateFullValue") return@fake fullValues.receiveAsFlow()
-            if (method == "computeExpression") return@fake expressions[uid]
+            if (method == "computeExpression") {
+              slowExpressions[uid]?.await()
+              return@fake expressions[uid]
+            }
             Channel<JsonWithFlows>(Channel.UNLIMITED).also { children[uid] = it }.receiveAsFlow()
           },
         tab =
@@ -389,9 +395,12 @@ class DebugSessionsTest {
     pauseAt(9, 18)
     debug.watch(true)
     addValues(20, 31 to "short", 32 to "long")
-    assertNull(debug.textToCopy(tab().id, row("short").id), "copied before the value was there")
+    assertNull(
+      debug.textToCopy(tab().id, listOf(row("short").id)),
+      "copied before the value was there",
+    )
     present(20, 31, part("StringValue", "a\\nb"))
-    assertEquals("a\nb", debug.textToCopy(tab().id, row("short").id))
+    assertEquals("a\nb", debug.textToCopy(tab().id, listOf(row("short").id)))
     assertTrue(calls.none { "evaluateFullValue" in it }, "asked for a text that is all there")
 
     present(20, 32, part("StringValue", "start"))
@@ -399,13 +408,13 @@ class DebugSessionsTest {
     fullValueLink(20, 32, """$evaluator,"isShowValuePopup":true}""")
     assertEquals("View", row("long").fullValue?.link)
     answerFullValue("Evaluated", "fullValue", "start and end")
-    assertEquals("start and end", debug.textToCopy(tab().id, row("long").id))
+    assertEquals("start and end", debug.textToCopy(tab().id, listOf(row("long").id)))
     assertEquals("""value.evaluateFullValue {"uid":77}""", calls.last())
     answerFullValue("EvaluationError", "errorMessage", "gone")
     assertEquals(FullText("gone", failed = true), debug.fullText(row("long").fullValue!!).first())
     // Without a popup the link only loads something: the row's own value is copied.
     fullValueLink(20, 32, """$evaluator,"isShowValuePopup":false}""")
-    assertEquals("start", debug.textToCopy(tab().id, row("long").id))
+    assertEquals("start", debug.textToCopy(tab().id, listOf(row("long").id)))
     fullValueLink(20, 32, null)
     assertNull(row("long").fullValue)
     assertTrue(log.none { "start" in it }, "a value is in the log: $log")
@@ -1114,7 +1123,7 @@ class DebugSessionsTest {
     assertEquals(1, asked(), "asked again after its own evaluation")
     fun field() = tree.variables.value.rows.values.single { it.name == "field" }
     tree.select(field().id)
-    assertEquals("1", runBlocking { debug.textToCopy(id, field().id, tree) })
+    assertEquals("1", runBlocking { debug.textToCopy(id, listOf(field().id), tree) })
     debug.jumpToSource(id, field().id, type = false, tree)
     assertContains(calls.last(), "navigateToXValue")
     assertContains(calls.last(), "\"uid\":42")
@@ -1285,10 +1294,10 @@ class DebugSessionsTest {
     pausedWithTotal()
     listOf("a", "a", "b").forEach(::watch)
     val rows = pause().variables!!.rows.values.filter { it.watch != null }.map { it.id }
-    debug.removeWatch(tab().id, rows[0])
+    debug.removeWatches(tab().id, listOf(rows[0]))
     assertEquals(rows[1], pause().variables?.selected)
     assertEquals("Application" to listOf("a", "b"), saved.last())
-    debug.removeWatch(tab().id, rows[2])
+    debug.removeWatches(tab().id, listOf(rows[2]))
     assertEquals(rows[1], pause().variables?.selected)
     assertEquals(listOf("a = Collecting data…", "total = 3"), variables())
     assertEquals(3, answers.size)
@@ -1339,7 +1348,7 @@ class DebugSessionsTest {
 
     debug.moveWatch(tab().id, row("total * 2").id, 1)
     assertEquals("  total * 2 = 6", variables()[1])
-    debug.duplicateWatch(tab().id, row("total * 2").id)
+    debug.duplicateWatches(tab().id, listOf(row("total * 2").id))
     assertEquals(listOf("ordinary", "total * 2"), saved.last().second)
     assertEquals(1, savedInline.size)
 
@@ -1579,11 +1588,11 @@ class DebugSessionsTest {
     fun watchIcon() = row("a").iconPath
     pausedWithTotal()
     watch("a")
-    debug.pauseWatch(tab().id, row("a").id)
+    debug.pauseWatches(tab().id, listOf(row("a").id))
     assertEquals(false, row("a").watch?.paused, "paused while it was evaluated")
     answers.single().complete(evaluated(41))
     presentResult(part("NumericValue", "6"))
-    debug.pauseWatch(tab().id, row("a").id)
+    debug.pauseWatches(tab().id, listOf(row("a").id))
     assertEquals(listOf("a = 6", "total = 3"), variables())
     assertEquals("expui/run/pause.svg", watchIcon())
     assertEquals(false, row("a").canEvaluateOnce)
@@ -1601,7 +1610,7 @@ class DebugSessionsTest {
     debug.evaluatePausedWatch(tab().id, row("a").id)
     assertEquals(2, answers.size)
 
-    debug.pauseWatch(tab().id, row("a").id)
+    debug.pauseWatches(tab().id, listOf(row("a").id))
     assertEquals("a = Collecting data…", variables().first())
     assertEquals(false, row("a").watch?.paused)
     assertEquals(row("a").id, pause().variables?.selected)
@@ -1632,15 +1641,177 @@ class DebugSessionsTest {
     assertEquals(moved, pause().variables?.selected)
     assertEquals(3, answers.size, "a moved watch was evaluated again")
 
-    debug.duplicateWatch(tab().id, moved)
+    debug.duplicateWatches(tab().id, listOf(moved))
     assertEquals("Application" to listOf("a", "c", "c", "b"), saved.last())
     // A value's expression, else its name.
     expressions[31] = expressionJson("this.total")
-    debug.duplicateWatch(tab().id, row("total").id)
+    debug.duplicateWatches(tab().id, listOf(row("total").id))
     assertEquals("this.total", saved.last().second.last())
     expressions.clear()
-    debug.duplicateWatch(tab().id, row("total").id)
+    debug.duplicateWatches(tab().id, listOf(row("total").id))
     assertEquals("total", saved.last().second.last())
+  }
+
+  private fun select(vararg names: String) {
+    val rows = names.map { row(it).id }
+    debug.selectValues(
+      tab().id,
+      ProjectTree(selected = rows.first(), alsoSelected = rows.drop(1).toSet()),
+    )
+  }
+
+  private fun selected() =
+    pause().variables!!.run {
+      (setOfNotNull(selected) + alsoSelected).mapNotNull { rows[it]?.name }.sorted()
+    }
+
+  private fun idsOf(vararg names: String) = names.map { row(it).id }
+
+  /**
+   * Only one row of the variables could be selected. Several stay selected at the next pause, and
+   * Remove Watch takes all the watches among them.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/952
+   */
+  @Test
+  fun severalRowsAreSelected() {
+    pausedWithTotal()
+    listOf("a", "b", "c", "d").forEach(::watch)
+    select("b", "c", "total")
+    assertEquals(listOf("b", "c", "total"), selected())
+    pauseAt(9, 19)
+    addValues(20, 31 to "total")
+    present(20, 31, part("NumericValue", "3"))
+    // Both wait for a value before the first one comes: the test's channel is one for all.
+    listOf(5, 6).forEach { answers[it].complete(evaluated(41 + it)) }
+    repeat(2) { presentResult(part("NumericValue", "7")) }
+    assertEquals(listOf("b", "c", "total"), selected())
+
+    debug.removeWatches(tab().id, idsOf("b", "c", "total"))
+    assertEquals(listOf("a", "d"), saved.last().second)
+    assertEquals(listOf("d"), selected())
+    debug.removeWatches(tab().id, idsOf("total"))
+    assertEquals(listOf("d"), selected())
+    debug.removeWatches(tab().id, idsOf("a", "d"))
+    assertEquals(emptyList(), saved.last().second)
+    assertEquals(emptyList(), selected())
+  }
+
+  /**
+   * Pause Watches pauses those that aren't yet; when all are, they are resumed and stay selected.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/952
+   */
+  @Test
+  fun severalWatchesArePausedAndResumed() {
+    fun paused() = listOf("a", "b", "c").filter { row(it).watch?.paused == true }
+    fun pauseAll() = debug.pauseWatches(tab().id, idsOf("a", "b", "c", "total"))
+    pausedWithTotal()
+    listOf("a", "b", "c").forEach(::watch)
+    answers[0].complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    select("a", "b", "c", "total")
+    // b and c are still being evaluated.
+    pauseAll()
+    assertEquals(listOf("a"), paused())
+    // Both wait for a value before the first one comes: the test's channel is one for all.
+    listOf(1, 2).forEach { answers[it].complete(evaluated(41 + it)) }
+    repeat(2) { presentResult(part("NumericValue", "7")) }
+    pauseAll()
+    assertEquals(listOf("a", "b", "c"), paused())
+    // At the next pause they are selected again, though no value comes for them.
+    pauseAt(9, 19)
+    addValues(20, 31 to "total")
+    present(20, 31, part("NumericValue", "3"))
+    assertEquals(listOf("a", "b", "c", "total"), selected())
+    pauseAll()
+    assertEquals(emptyList(), paused())
+    assertEquals(listOf("a", "b", "c", "total"), selected())
+  }
+
+  /**
+   * Copy Value of several rows has a line for each, as it shows, and Paste adds the watches among
+   * them. The copies of Ctrl+D go where their watches were.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/952
+   */
+  @Test
+  fun severalValuesAreCopied() {
+    pausedWithTotal()
+    listOf("a", "b").forEach(::watch)
+    answers[0].complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    val rows = idsOf("a", "total")
+    assertEquals("a = 6\ntotal = 3", runBlocking { debug.textToCopy(tab().id, rows) })
+    debug.pasteWatch(tab().id, "a = 6\ntotal = 3")
+    assertEquals(listOf("a", "b", "a"), saved.last().second)
+    debug.removeAllWatches(tab().id)
+
+    listOf("a", "b").forEach(::watch)
+    fun watches() =
+      pause().variables!!.rows.values.filter { it.watch != null }.sortedBy { it.order }
+    val before = watches().map { it.watch }
+    debug.duplicateWatches(tab().id, idsOf("a", "b"))
+    assertEquals(listOf("a", "a", "b", "b"), saved.last().second)
+    // The copy of b is above b: both places are counted before the first copy is there.
+    assertEquals(listOf(true, false, false, true), watches().map { it.watch in before })
+    assertEquals(listOf("b"), selected())
+  }
+
+  /**
+   * A row that is closed is selected in place of the selected ones in it, and Copy Value indents
+   * the rows that are inside another one.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/952
+   */
+  @Test
+  fun rowsInsideAnotherAreSelected() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "list", 35 to "other")
+    present(20, 32, part("Value", "size = 1"), hasChildren = true)
+    present(20, 35, part("Value", "x"))
+    debug.toggleValue(tab().id, row("list").id)
+    addValues(32, 33 to "0")
+    present(32, 33, part("Value", "one"))
+    val rows = idsOf("list", "0")
+    assertEquals("list = size = 1\n 0 = one", runBlocking { debug.textToCopy(tab().id, rows) })
+    select("0", "other")
+    debug.toggleValue(tab().id, row("list").id)
+    assertEquals(listOf("list", "other"), selected())
+  }
+
+  /**
+   * "View as" of several Java values has the renderers all of them can have, without Create
+   * Renderer.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/952
+   */
+  @Test
+  fun severalJavaValuesShareTheirRenderers() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "one", 33 to "two")
+    present(20, 32, part("Value", "1"))
+    present(20, 33, part("Value", "2"))
+    fun renderer(id: Int, name: String) = JavaRenderer(JsonPrimitive(id), name)
+    fun java(name: String, vararg renderers: JavaRenderer) =
+      row(name).copy(kind = "JavaValue", renderers = renderers.toList())
+    val both = renderer(1, "Both")
+    val one = java("one", renderer(2, "Mine"), both).copy(renderer = both)
+    val two = java("two", both, renderer(3, "Other"))
+    val item = checkNotNull(menuOf(one, two)).entries.single() as MenuItem
+    assertEquals("Both", item.label)
+    assertEquals(false, item.checked)
+    item.onClick()
+    assertEquals(
+      """java.setRenderer 1 [{"uid":32},{"uid":33}]""",
+      calls.last { "setRenderer" in it },
+    )
   }
 
   /**
@@ -1652,15 +1823,40 @@ class DebugSessionsTest {
   fun aDroppedValueBecomesAWatch() {
     pausedWithTotal()
     listOf("a", "b").forEach(::watch)
-    debug.watchValue(tab().id, row("a").id)
+    debug.watchValues(tab().id, listOf(row("a").id))
     assertEquals("Application" to listOf("a", "b", "a"), saved.last())
     val before = saved.size
     // Without an expression there is none.
-    debug.watchValue(tab().id, row("total").id)
+    debug.watchValues(tab().id, listOf(row("total").id))
     assertEquals(before, saved.size)
     expressions[31] = expressionJson("this.total")
-    debug.watchValue(tab().id, row("total").id)
+    debug.watchValues(tab().id, listOf(row("total").id))
     assertEquals("Application" to listOf("a", "b", "a", "this.total"), saved.last())
+  }
+
+  /**
+   * Several values become watches in the order of their rows, also when the first one's expression
+   * comes last.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/952
+   */
+  @Test
+  fun severalValuesBecomeWatchesInOrder() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 31 to "alpha", 32 to "beta")
+    present(20, 31, part("NumericValue", "1"))
+    present(20, 32, part("NumericValue", "2"))
+    expressions += mapOf(31 to expressionJson("alpha"), 32 to expressionJson("beta"))
+    for (add in listOf(debug::duplicateWatches, { id, rows -> debug.watchValues(id, rows) })) {
+      val slow = CompletableDeferred<Unit>().also { slowExpressions[31] = it }
+      add(tab().id, idsOf("alpha", "beta"))
+      slow.complete(Unit)
+      assertEquals(listOf("alpha", "beta"), saved.last().second.takeLast(2))
+      debug.removeAllWatches(tab().id)
+    }
   }
 
   /**
@@ -1712,7 +1908,7 @@ class DebugSessionsTest {
     assertEquals(listOf("a", "b"), shown())
     assertEquals(asked, answers.size, "a watch was evaluated without a frame")
     val added = tab().variables!!.rows.values.single { it.name == "b" }
-    debug.removeWatch(tab().id, added.id)
+    debug.removeWatches(tab().id, listOf(added.id))
     assertEquals("Application" to listOf("a"), saved.last())
     val running = "The application is running"
     val saying = tab().variables!!.saying("Connecting").saying(running)
@@ -1733,7 +1929,7 @@ class DebugSessionsTest {
     listOf("a", "b").forEach(::watch)
     answers[0].complete(evaluated(41))
     presentResult(part("NumericValue", "6"))
-    fun copy(name: String) = runBlocking { debug.textToCopy(tab().id, row(name).id) }
+    fun copy(name: String) = runBlocking { debug.textToCopy(tab().id, listOf(row(name).id)) }
     assertEquals("6", copy("a"))
     debug.pasteWatch(tab().id, "something else")
     assertEquals(listOf("a", "b"), saved.last().second)
@@ -1982,7 +2178,7 @@ class DebugSessionsTest {
     val value = row("point")
     val renderers = listOf(JavaRenderer(JsonNull, "Object"))
     assertNull(menuOf(value.copy(kind = "PyValue", renderers = renderers)))
-    assertNull(menuOf(null))
+    assertNull(menuOf())
     val menu = checkNotNull(menuOf(value.copy(kind = "JavaValue", renderers = renderers)))
     assertEquals("View as", menu.label)
     val item = menu.entries.first() as MenuItem
@@ -1991,11 +2187,11 @@ class DebugSessionsTest {
     assertEquals("""java.showCreateRendererDialog {"uid":32}""", calls.last())
   }
 
-  private fun menuOf(value: DebugValue?) =
+  private fun menuOf(vararg values: DebugValue) =
     viewAs(
-      value,
+      values.toList(),
       onCreate = { debug.createRenderer(tab().id, it, tree = null) },
-      onRenderer = { row, renderer -> debug.setRenderer(tab().id, row, renderer) },
+      onRenderer = { rows, renderer -> debug.setRenderer(tab().id, rows, renderer) },
     )
 
   /**

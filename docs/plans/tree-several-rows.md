@@ -244,3 +244,47 @@ start a system drag. Known from the sources only: IntelliJ's own drag code (`ide
   a test covers it.
 - Project: `Four` and `Three` deleted together, then their folder `second` was selected.
 - The debugger's variables are issue 952.
+
+## Addendum, 2026-12-28 01:20 IST: the debugger's variables (issue 952)
+
+The variables and the result in the Evaluate dialog now have several selected rows, by Shift, ⌘ (Ctrl) and ⌘A as in
+the other trees. A finger still selects one. What each action does with them is from IntelliJ's sources
+(`platform/xdebugger-impl/ui`, `java/debugger/shared`):
+
+| Action | With several rows |
+|---|---|
+| Remove Watch (`XWatchesViewImpl.removeWatches`) | removes all watches among them; the one now at the topmost one's place is selected, else the last |
+| Pause Watches, Resume Watches (`XPauseWatchAction`) | Resume only if all of them are paused, else Pause those that aren't yet; one that is being evaluated is left alone |
+| Edit…, Move Up, Move Down | only with exactly one watch among them |
+| Copy Value (`AbstractXFetchValueAction`) | one line for each row, as it shows: `a = 6`, `total = 3`; a row inside another one is indented by a space for each level; Paste adds the watches among them |
+| Add to Watches, ⌘D, a drag on the variables | all of them; the drag's picture says "3 elements" |
+| View as (`ViewAsGroup`) | the renderers that all the Java values have, for all of them; Create Renderer only with one |
+| Set Value…, Copy Name, Evaluate Expression…, Jump to Source, Jump to Type Source (`XDebuggerTreeSplitActionBase`) | the first one |
+
+- "First", and the order in Copy Value, is the order on screen, as in Problems (issue 936). IntelliJ's is the order in
+  which the rows were selected, which differs after ⌘ with a click (D117 in [deviations.md](../deviations.md)).
+- With `a` and `b` selected, ⌘D gives `a, a, b, b` where the second `a` is the copy, but the last two are the copy
+  of `b` and then `b`: `XCopyWatchAction` counts all places before it adds the first copy.
+- At the next pause all rows that were selected are selected again, each when its value is there
+  (`XDebuggerTreeRestorer`).
+- A row that is closed is selected in place of the selected ones in it (`JTree.setExpandedState`).
+- The popups of a value in the editor keep one row: they have no menu, and their links take one value.
+
+**Checked live on the desktop (01:42 IST)**, with a small Java class at a breakpoint: selecting by Shift and by ⌘ with a
+click, a right click on a selected row, the labels of the menu, Add to Watches, ⌘D, ⌫, Pause and Resume Watches, View as
+Hex, the drag ("2 elements") and the selection after a step. This showed two faults, both fixed here:
+
+- Add to Watches on `alpha`, `beta`, `gamma` gave `gamma`, `alpha`, `beta`: each row asked the backend by itself, and
+  the answers came in any order. The rows now ask one after another. IntelliJ asks for each row by itself too
+  (`DebuggerUIUtil.addToWatches`), so its order is by chance: in JetBrains Client `alpha`, then `gamma` gave `gamma`,
+  `alpha`. Ideate always keeps the order on screen.
+- Paused watches weren't selected again after a step: no value comes for them, and the selection came back with the
+  value. A paused row now gets it when it is added (`WatchNodeImpl.showPausedPresentation` also shows it at once).
+
+Not checked live: Copy Value and Copy Name (they would replace what is in the clipboard; tests only), and Android.
+
+**Compared with JetBrains Client (263.7307.200, 01:45 IST)**, with two watches selected; Ideate does the same in each:
+
+- After Step Over both are still selected, also when both are paused.
+- A right click on one of them keeps both. The menu says New Watch…, Remove Watch, Remove All Watches, Pause Watches;
+  Edit… is there only for one watch.

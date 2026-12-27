@@ -120,9 +120,9 @@ internal fun EvaluateDialog(
       else
         ValueActions(
           edit = { session.editDebugValue(tab.id, it, tree) },
-          copy = { row ->
+          copy = { rows ->
             scope.launch {
-              session.debugValueToCopy(tab.id, row, tree)?.let {
+              session.debugValuesToCopy(tab.id, rows, tree)?.let {
                 clipboard.setText(AnnotatedString(it))
               }
             }
@@ -133,10 +133,10 @@ internal fun EvaluateDialog(
               tab.pause != null
             },
           focused = session.focusedValues,
-          watch = { session.watchDebugValue(tab.id, it, tree) },
+          watch = { session.watchDebugValues(tab.id, it, tree) },
           jump = { row, type -> session.jumpToDebugSource(tab.id, row, type, tree) },
           createRenderer = { session.createRenderer(tab.id, it, tree) },
-          setRenderer = { row, renderer -> session.setRenderer(tab.id, row, renderer, tree) },
+          setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer, tree) },
         ) { row, at, width, onClosed ->
           RowField(row, at, tab, state, session, width, tree, onClosed)
         }
@@ -381,6 +381,7 @@ private fun ResultTree(
 ) {
   val variables by tree.variables.collectAsState()
   val shown = remember(variables, scheme) { variables.asTree(scheme) }
+  val selected = shown.selectedRows.mapNotNull(variables.rows::get)
   val scope = rememberCoroutineScope()
   var origin by remember { mutableStateOf(Offset.Zero) }
   var reading by remember { mutableStateOf<Pair<Flow<FullText>, Offset>?>(null) }
@@ -402,17 +403,16 @@ private fun ResultTree(
         .testTag("evaluateDialogResult")
         .focusRequester(focus)
         .then(
-          with(actions) {
-            Modifier.evaluatesSelected(variables.selected?.let(variables.rows::get))
-          },
+          with(actions) { Modifier.evaluatesSelected(selected.firstOrNull()) },
         )
         .onPreviewKeyEvent { event ->
-          val action = actions.ofKey(event, variables.selected?.let(variables.rows::get))
+          val action = actions.ofKey(event, selected)
           if (event.type == KeyEventType.KeyDown) action?.invoke()
           action != null
         },
       onMenu = { menuRow = it.id },
-      menuEntries = { actions.entries(variables.rows[menuRow]) },
+      menuEntries = { actions.entries(variables.valuesFor(menuRow, shown)) },
+      onSelectRows = tree::selectRows,
       onTrailingLink = { node, place ->
         variables.rows[node.id]?.fullValue?.let { value ->
           if (value.popup) reading = fullText(value) to place.center - origin

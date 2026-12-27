@@ -31,20 +31,21 @@ import io.github.safeuq.ideate.client.session.FocusedValues
 import io.github.safeuq.ideate.client.session.JavaRenderer
 
 /**
- * `XDebugger.ValueGroup`: what the menu and the keys do with a value of the variables or of the
- * Evaluate dialog's result.
+ * `XDebugger.ValueGroup`: what the menu and the keys do with the selected values of the variables
+ * or of the Evaluate dialog's result. What takes one value gets the first
+ * (`XDebuggerTreeSplitActionBase.getSelectedNode`).
  */
 internal class ValueActions(
   private val edit: (row: Int) -> Unit = {},
-  private val copy: (row: Int) -> Unit = {},
+  private val copy: (rows: List<Int>) -> Unit = {},
   private val copyName: (name: String) -> Unit = {},
   /** Opens the Evaluate dialog with a row's expression; null while nothing can be evaluated. */
   private val evaluate: ((row: Int?) -> Unit)? = null,
   private val focused: FocusedValues = FocusedValues(),
-  private val watch: (row: Int) -> Unit = {},
+  private val watch: (rows: List<Int>) -> Unit = {},
   private val jump: (row: Int, type: Boolean) -> Unit = { _, _ -> },
   private val createRenderer: (row: Int) -> Unit = {},
-  private val setRenderer: (row: Int, JavaRenderer?) -> Unit = { _, _ -> },
+  private val setRenderer: (rows: List<Int>, JavaRenderer?) -> Unit = { _, _ -> },
   /** The field in a row for its new value, at a place of the tree, which is so wide. */
   val field:
     @Composable
@@ -52,9 +53,15 @@ internal class ValueActions(
     { _, _, _, _ ->
     },
 ) {
-  /** The menu of [value]'s row. */
-  fun entries(value: DebugValue?): List<MenuEntry> {
-    val viewAs = viewAs(value, createRenderer, setRenderer)
+  /** `AbstractXFetchValueAction.isEnabled`. */
+  private fun canCopy(values: List<DebugValue>) = values.any {
+    it.raw != null || values.size > 1 && it.watch != null
+  }
+
+  /** The menu of the rows with [values]. */
+  fun entries(values: List<DebugValue>): List<MenuEntry> {
+    val value = values.firstOrNull()
+    val viewAs = viewAs(values, createRenderer, setRenderer)
     fun item(text: String, shortcut: String?, enabled: Boolean?, action: (row: Int) -> Unit) =
       MenuItem(text, shortcut = shortcut, enabled = enabled == true) {
         value?.let { action(it.id) }
@@ -66,9 +73,10 @@ internal class ValueActions(
       item(
         IdeateBundle.message("debug.copy.value"),
         shortcut("⌘C", "Ctrl+C"),
-        value?.raw != null,
-        copy,
-      ),
+        canCopy(values),
+      ) {
+        copy(values.map { it.id })
+      },
       item(IdeateBundle.message("debug.copy.name"), null, value?.canBeWatched) {
         copyName(checkNotNull(value).name)
       },
@@ -80,7 +88,9 @@ internal class ValueActions(
       ) {
         evaluate?.invoke(it)
       },
-      item(IdeateBundle.message("debug.watch.add"), null, value?.canBeWatched, watch),
+      item(IdeateBundle.message("debug.watch.add"), null, value?.canBeWatched) {
+        watch(values.map { it.id })
+      },
       MenuSeparator,
       item(
         IdeateBundle.message("debug.jump.to.source"),
@@ -138,9 +148,10 @@ internal class ValueActions(
       }
   }
 
-  /** What [event]'s key does with the selected [value]; null when it isn't one of these. */
-  fun ofKey(event: KeyEvent, value: DebugValue?): (() -> Unit)? =
-    when {
+  /** What [event]'s key does with the selected [values]; null when it isn't one of these. */
+  fun ofKey(event: KeyEvent, values: List<DebugValue>): (() -> Unit)? {
+    val value = values.firstOrNull()
+    return when {
       value == null -> null
       value.canBeModified && event.key == Key.F2 && !event.hasModifiers() -> {
         { edit(value.id) }
@@ -152,10 +163,11 @@ internal class ValueActions(
         { jump(value.id, true) }
       }
       event.isMenuKey(Key.C) -> {
-        { copy(value.id) }
+        { copy(values.map { it.id }) }
       }
       else -> null
     }
+  }
 }
 
 /** `EditSource`'s keys: F4, and on a Mac also ⌘↓. */
