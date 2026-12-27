@@ -58,6 +58,8 @@ fun HelpTooltip(
   shortcut: String? = null,
   /** How long the mouse has to stay over [content] first; `ide.tooltip.initialDelay` is 1200. */
   delayMillis: Long = 0,
+  /** Off while there is nothing to tell, e.g. a name that is not cut. */
+  enabled: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   var hovered by remember { mutableStateOf(false) }
@@ -91,7 +93,7 @@ fun HelpTooltip(
     },
   ) {
     content()
-    if (hovered && shown && !pressed)
+    if (enabled && hovered && shown && !pressed)
       AppPopup(TooltipPosition(alignment, LocalDensity.current), focusable = false) {
         TooltipPanel(title, shortcut)
       }

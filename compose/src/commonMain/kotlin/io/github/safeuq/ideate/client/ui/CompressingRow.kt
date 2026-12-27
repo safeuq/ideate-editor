@@ -1,0 +1,164 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+
+/** What follows this child of a [CompressingRow] stands at the row's right end. */
+internal val restAtTheRight = Modifier.layoutId(REST_AT_THE_RIGHT)
+
+private const val REST_AT_THE_RIGHT = "restAtTheRight"
+
+/** An empty place in a [CompressingRow] that is given up before the names get illegible. */
+internal val emptySlot = Modifier.layoutId(EMPTY_SLOT)
+
+private const val EMPTY_SLOT = "emptySlot"
+
+/** How many px a child of a [CompressingRow] loses with its text cut, and with none of it left. */
+private class Compressible(val saved: Int, val text: Int) : ParentDataModifier {
+  override fun Density.modifyParentData(parentData: Any?) = this@Compressible
+}
+
+/**
+ * Lets a [CompressingRow] cut this child's [text] down to its first [letters] and an ellipsis
+ * (`AbstractToolbarComboUI.getMinimumSize`, `DefaultCutStrategy.MIN_TEXT_LENGTH`).
+ */
+internal fun Modifier.compressible(
+  measurer: TextMeasurer,
+  text: String,
+  style: TextStyle,
+  letters: Int = 4,
+  /** The widest the text is ever drawn, in px. */
+  maxWidth: Int = Int.MAX_VALUE,
+): Modifier {
+  fun width(shown: String) =
+    measurer.measure(shown, style, maxLines = 1).size.width.coerceAtMost(maxWidth)
+  val whole = width(text)
+  return then(Compressible((whole - width(text.take(letters) + "…")).coerceAtLeast(0), whole))
+}
+
+/** The [text] of a [CompressingRow]'s child; where it is cut, the mouse shows all of it. */
+@Composable
+internal fun RowScope.CompressibleText(
+  text: String,
+  style: TextStyle,
+  modifier: Modifier = Modifier,
+) {
+  var isCut by remember { mutableStateOf(false) }
+  // Without room for a letter and the "…" nothing at all would be drawn: the letters alone then.
+  var lettersOnly by remember { mutableStateOf(false) }
+  val measurer = rememberTextMeasurer()
+  val shortest =
+    remember(text, style, measurer) {
+      measurer.measure(text.take(1) + "…", style, maxLines = 1).size.width
+    }
+  HelpTooltip(
+    text,
+    TooltipAlignment.BOTTOM,
+    Modifier.weight(1f, fill = false).then(modifier),
+    delayMillis = TOOLTIP_DELAY_MILLIS,
+    enabled = isCut,
+  ) {
+    BasicText(
+      text,
+      style = style,
+      maxLines = 1,
+      overflow = if (lettersOnly) TextOverflow.Clip else TextOverflow.Ellipsis,
+      onTextLayout = {
+        isCut = it.hasVisualOverflow
+        lettersOnly = it.layoutInput.constraints.maxWidth < shortest
+      },
+    )
+  }
+}
+
+/** The registry's `ide.tooltip.initialDelay`. */
+private const val TOOLTIP_DELAY_MILLIS = 1200L
+
+/**
+ * A toolbar row that is short of room as IntelliJ's (`CompressingLayoutStrategy`): the children
+ * with [compressible] get narrower, the widest first; the others, e.g. icon buttons, keep their
+ * width. Where IntelliJ's row would run out of the window, the texts get shorter still (D114 in
+ * docs/deviations.md).
+ */
+@Composable
+internal fun CompressingRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+  Layout(content, modifier) { measurables, constraints ->
+    val height = constraints.maxHeight
+    val preferred = measurables.map { it.maxIntrinsicWidth(height) }
+    // Not below 0: the parent data is still the old one while a child is changing.
+    fun less(lost: (Compressible) -> Int) = measurables.mapIndexed { index, child ->
+      val loss = (child.parentData as? Compressible)?.let(lost) ?: 0
+      (preferred[index] - loss).coerceAtLeast(0)
+    }
+    val minimum = less { it.saved }.toMutableList()
+    val widths =
+      if (minimum.sum() <= constraints.maxWidth)
+        compressedWidths(constraints.maxWidth, preferred, minimum)
+      else {
+        // First the empty slot goes, then the texts share what the rest leaves over.
+        val slot = measurables.indexOfFirst { it.layoutId == EMPTY_SLOT }
+        if (slot >= 0)
+          minimum[slot] = (minimum[slot] - (minimum.sum() - constraints.maxWidth)).coerceAtLeast(0)
+        val rest = less { it.text }.toMutableList()
+        if (slot >= 0) rest[slot] = minimum[slot]
+        val texts = minimum.zip(rest, Int::minus)
+        rest.zip(
+          compressedWidths(constraints.maxWidth - rest.sum(), texts, texts.map { 0 }),
+          Int::plus,
+        )
+      }
+    val placeables = measurables.mapIndexed { index, child ->
+      child.measure(Constraints(maxWidth = widths[index], maxHeight = height))
+    }
+    layout(constraints.maxWidth, height) {
+      val left = (constraints.maxWidth - placeables.sumOf { it.width }).coerceAtLeast(0)
+      var x = 0
+      placeables.forEachIndexed { index, placeable ->
+        val y = Alignment.CenterVertically.align(placeable.height, height)
+        placeable.placeRelative(x, y)
+        x += placeable.width
+        if (measurables[index].layoutId == REST_AT_THE_RIGHT) x += left
+      }
+    }
+  }
+}
+
+/**
+ * `CompressingLayoutStrategy.calculateResizableComponentWidths`: from [minimum], the narrowest
+ * child grows first until [available] is used up, none beyond [preferred]. Children that can't
+ * shrink have the same [minimum] and [preferred].
+ */
+internal fun compressedWidths(
+  available: Int,
+  preferred: List<Int>,
+  minimum: List<Int>,
+): List<Int> {
+  if (available >= preferred.sum()) return preferred
+  val widths = minimum.toMutableList()
+  repeat((available - minimum.sum()).coerceAtLeast(0)) {
+    val narrowest =
+      widths.indices
+        .filter { widths[it] < preferred[it] }
+        .minWith(compareBy({ widths[it] }, { -preferred[it] }))
+    widths[narrowest]++
+  }
+  return widths
+}

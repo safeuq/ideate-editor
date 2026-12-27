@@ -366,3 +366,19 @@ could be typed (seen in tests, not on a device).
 keyboard and the system bars in it, as Android's `sw600dp` has. Adding the keyboard's height to the room left was tried
 first and isn't enough: when the keyboard closes, the inset is 0 one frame before the room has grown, and that one frame
 of the other layout loses the focus.
+
+## Addendum (2026-12-27, 16:55 IST): the toolbar's names share the shortage (issue 916)
+
+Replaces "the run controls make room for it" and "the project widget keeps its width up to 200 dp" above. The main
+toolbar gets narrower as IntelliJ's (`CompressingLayoutStrategy`), on every device:
+
+| Part | When room is short |
+|---|---|
+| connection, project, run configuration | the widest name is cut first, down to 4 letters and "…" (run configuration 5) |
+| Run, Debug, ⋮, Search Everywhere, the way back to the editor, every ⌄ | keep their size |
+
+- Still too narrow, where IntelliJ's row runs out of the window (D114): the empty place Stop has while nothing runs goes
+  first, then the names get even shorter. Without room for a letter and "…" the first letters are drawn alone. Example: a
+  desktop window of 360 dp, where the window buttons take 78, shows "ga" and "Cu" for `gamma` and `Current File`.
+- With enough room nothing changes; a project's name is still cut where its widget would be wider than 200 dp.
+- The whole name of a cut one: the mouse shows it after 1.2 s; on a phone it is in the widget's popup.

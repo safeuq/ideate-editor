@@ -1,0 +1,163 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
+import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
+import io.github.safeuq.ideate.client.session.RunSelector
+import io.github.safeuq.ideate.client.session.RunToolbarButton
+import io.github.safeuq.ideate.client.testing.assertScreenshot
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+private const val LONG_NAME = "a-longer-name"
+
+/** The main toolbar with too little room (`CompressingLayoutStrategy`). */
+@OptIn(ExperimentalTestApi::class)
+class NarrowMainToolbarTest {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/916
+   *
+   * The names get shorter; Run, More and the magnifier keep their size and stay in the window.
+   */
+  @Test
+  fun iconsKeepTheirSize() {
+    for (width in listOf(1000, 393, 360, 330)) toolbar(width, LONG_NAME.repeat(5)) {
+      for (button in listOf("Run", "Debug", "More", "Search Everywhere")) {
+        val bounds = onNodeWithContentDescription(button).getUnclippedBoundsInRoot()
+        val expected =
+          if (button == "Search Everywhere") Islands.toolbarButton else Islands.runButtonWidth
+        assertEquals(expected, bounds.width, "$button at $width")
+        assertTrue(bounds.right <= width.dp, "$button at $width ends at ${bounds.right}")
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/916
+   *
+   * The stored picture is of the row before this change.
+   */
+  @Test
+  fun aWideWindowLooksAsBefore() =
+    toolbar(800, LONG_NAME) { assertScreenshot("main-toolbar-wide", maxDifferent = 0.0) }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/916
+   *
+   * Only a cut name has a tooltip with all of it.
+   */
+  @Test
+  fun aCutNameShowsInATooltip() {
+    for (width in listOf(1000, 360)) toolbar(width, LONG_NAME) {
+      mainClock.autoAdvance = false
+      onNodeWithText(LONG_NAME, useUnmergedTree = true).performMouseInput { moveTo(center) }
+      mainClock.advanceTimeBy(1500)
+      onAllNodesWithText(LONG_NAME, useUnmergedTree = true)
+        .assertCountEquals(if (width == 360) 2 else 1)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/916
+   *
+   * When the window gets narrow and a name goes, its place is empty before the row hears that there
+   * is no text to shorten any more.
+   */
+  @Test
+  fun aNameThatIsAlreadyGoneLeavesTheRowStanding() =
+    showUi(
+      60,
+      40,
+      {
+        val measurer = rememberTextMeasurer()
+        CompressingRow(Modifier.size(60.dp, 40.dp)) {
+          Box(Modifier.compressible(measurer, LONG_NAME, TextStyle.Default))
+          Box(Modifier.size(100.dp, 20.dp).testTag("button"))
+        }
+      },
+    ) {
+      onNodeWithTag("button").assertExists()
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/916
+   *
+   * While nothing runs, Stop's empty place goes before the names get illegible.
+   */
+  @Test
+  fun theEmptySlotGoesBeforeTheNames() {
+    val run = RunToolbarButton("Run", "Run", null, "expui/run/run.svg", true)
+    val slot = RunToolbarButton("InactiveStopActionPlaceholder", null, null, null, false)
+    fun widthOfName(width: Int, buttons: List<RunToolbarButton>): Dp {
+      var name = 0.dp
+      toolbar(width, LONG_NAME, buttons) {
+        name = onNodeWithText(LONG_NAME, useUnmergedTree = true).getUnclippedBoundsInRoot().width
+      }
+      return name
+    }
+    assertEquals(widthOfName(250, listOf(run)), widthOfName(250, listOf(run, slot)))
+  }
+
+  private fun toolbar(
+    width: Int,
+    name: String,
+    buttons: List<RunToolbarButton> =
+      listOf("Run", "Debug", "More").map {
+        RunToolbarButton(it, it, null, "expui/run/run.svg", true)
+      },
+    check: ComposeUiTest.() -> Unit,
+  ) =
+    showUi(
+      width,
+      60,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          MainToolbar(
+            name,
+            null,
+            true,
+            connection = ConnectionWidgetLook(null, "127.0.0.1"),
+            runSelector = RunSelector("Current File"),
+            runButtons = buttons,
+            onSearch = {},
+          )
+        }
+      },
+      check,
+    )
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/916 */
+  @Test
+  fun theWidestShrinksFirst() {
+    assertEquals(
+      listOf(100, 30, 60),
+      compressedWidths(200, listOf(100, 30, 60), listOf(40, 30, 40)),
+    )
+    assertEquals(listOf(70, 30, 60), compressedWidths(160, listOf(100, 30, 60), listOf(40, 30, 40)))
+    assertEquals(listOf(50, 30, 50), compressedWidths(130, listOf(100, 30, 60), listOf(40, 30, 40)))
+    assertEquals(listOf(40, 30, 40), compressedWidths(90, listOf(100, 30, 60), listOf(40, 30, 40)))
+  }
+}

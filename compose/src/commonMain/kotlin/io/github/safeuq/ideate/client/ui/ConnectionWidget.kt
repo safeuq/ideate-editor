@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
@@ -121,9 +122,12 @@ internal fun ConnectionWidget(
   val icons = LocalIcons.current
   val fonts = LocalClientFonts.current
   val noConnection = IdeateBundle.message("toolbar.no.connection")
+  val nameStyle = fonts.label(Islands.headerText).copy(fontSize = Islands.toolbarFontSize.sp)
+  val nameShown = look?.name?.takeIf { !narrow }
+  val compressible = nameShown?.let { Modifier.compressible(rememberTextMeasurer(), it, nameStyle) }
   var isOpen by open
   // As high as the button when that is hidden: the popup goes under it.
-  Box(Modifier.height(Islands.toolbarButton)) {
+  Box((compressible ?: Modifier).height(Islands.toolbarButton)) {
     if (!narrow || disconnected)
       ToolbarDropdown(control, onClick = { isOpen = look != null }, selected = isOpen) {
         val iconPath = if (disconnected) "expui/status/error.svg" else look?.iconPath
@@ -145,13 +149,8 @@ internal fun ConnectionWidget(
             maxLines = 1,
           )
         if (look == null) return@ToolbarDropdown
-        BasicText(
-          look.name,
-          // The icon label's 5 after the icon, then the name label's own 5.
-          Modifier.padding(start = 10.dp),
-          style = fonts.label(Islands.headerText).copy(fontSize = Islands.toolbarFontSize.sp),
-          maxLines = 1,
-        )
+        // The icon label's 5 after the icon, then the name label's own 5.
+        CompressibleText(look.name, nameStyle, Modifier.padding(start = 10.dp))
         icons.painter("expui/general/chevronDown.svg")?.let {
           Image(it, null, Modifier.padding(start = 4.dp, end = 4.dp).size(16.dp))
         }
