@@ -125,7 +125,8 @@ class FindInFilesDockedTest {
     )
   }
 
-  private fun ComposeUiTest.waitForMatches() = waitFor("match0")
+  /** The matches arrive one by one: until number [last] is shown. */
+  private fun ComposeUiTest.waitForMatches(last: Int = 0) = waitFor("match$last")
 
   private fun ComposeUiTest.waitFor(text: String) {
     waitUntil(timeoutMillis = 10_000) {
@@ -158,7 +159,7 @@ class FindInFilesDockedTest {
    */
   @Test
   fun dockedTheResultsAreOverTheField() = find {
-    waitForMatches()
+    waitForMatches(2)
     val lowest = boundsOfText("match0")
     assertDownwards(
       "title" to boundsOfText("Find in Files"),
@@ -189,7 +190,7 @@ class FindInFilesDockedTest {
       val place = field().getBoundsInRoot()
       matches = 90
       opened = FindInFilesOpen("matc", false, asked = 1)
-      waitForMatches()
+      waitForMatches(5)
       assertEquals(place, field().getBoundsInRoot())
       assertEquals(Islands.toolbarHeight, popupRows().start)
       onNodeWithText("match5").assertIsDisplayed()
@@ -250,7 +251,7 @@ class FindInFilesDockedTest {
   fun dockedThePreviewIsOverTheResults() {
     keyboard = 0
     find {
-      waitForMatches()
+      waitForMatches(2)
       waitFor("This file can't be shown")
       assertDownwards(
         "title" to boundsOfText("Find in Files"),
@@ -341,7 +342,7 @@ class FindInFilesDockedTest {
    */
   @Test
   fun elsewhereNothingChanges() = find {
-    waitForMatches()
+    waitForMatches(1)
     field().performClick()
     for (window in listOf(DpSize(700.dp, 915.dp), DpSize(916.dp, 412.dp))) {
       keyboard = 0
