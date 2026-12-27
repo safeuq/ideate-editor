@@ -63,3 +63,14 @@ and Recent Locations (issue 962).
 The severities and the three fields about the Problems window are in `ProblemsState` (`SessionState.problems`), changed
 through `ClientSession.updateProblems`. `SessionState` has 91 fields and `copy` 185 registers instead of 191. Groups 4 and
 5 are still open.
+
+## Addendum, 2026-12-28, 02:11 IST: group 7 is in
+
+The three fields about the Project window's options are in `ProjectViews`, changed through
+`ClientSession.updateProjectViews`. `plans/tree-row-dragging.md` still calls one of them `SessionState.projectRowsDrag`;
+it is `ProjectViews.projectRowsDrag` now. `SessionState` has 88 fields and `copy` 179 registers, under the aim of 180.
+Groups 4 and 5 are still open.
+
+The panes and the options come from different messages of the backend. So what replaces the panes keeps the options
+(`ProjectViews.withPanes`), in two places: when the backend sends the panes again, and after a reconnect, where the old
+session's panes stay on screen for a moment. The old session's menu rows would run on a closed connection.

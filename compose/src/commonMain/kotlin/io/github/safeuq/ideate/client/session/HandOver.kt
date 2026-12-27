@@ -72,7 +72,7 @@ private val panelFields =
       new.copy(debug = old.debug, debugConsoles = old.debugConsoles)
     },
     PanelField("projectViews", { new, _ -> new.projectViews.options.isNotEmpty() }) { old, new ->
-      new.copy(projectViews = old.projectViews)
+      new.copy(projectViews = new.projectViews.withPanes(old.projectViews))
     },
     PanelField("backendViews", { new, _ -> new.toolWindowsState.backendViews.isNotEmpty() }) {
       old,

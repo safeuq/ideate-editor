@@ -13,6 +13,7 @@ import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.SequentialLifetimes
+import io.github.safeuq.ideate.client.ui.MenuEntry
 
 /**
  * One entry of the Project tool window's view selector (docs/tool-windows.md): a pane, e.g.
@@ -27,7 +28,8 @@ data class ProjectViewOption(
 )
 
 /**
- * The selector's entries, the current one, and the current pane's tree when the backend draws it.
+ * The selector's entries, the current one, the current pane's tree when the backend draws it, and
+ * the window's options.
  */
 data class ProjectViews(
   val options: List<ProjectViewOption> = emptyList(),
@@ -42,7 +44,17 @@ data class ProjectViews(
    * "Projects and Files" (`NonModalWelcomeScreenProjectPane`, a `BeneluxView`). Null otherwise.
    */
   val panel: LuxDialog? = null,
-)
+  /** The rows of Project's ⋮ > Behavior that are on. */
+  val projectBehavior: Set<ProjectBehavior> = emptySet(),
+  /** `AbstractRdProjectViewPane.dndEnabled`: Project's rows can be dragged. */
+  val projectRowsDrag: Boolean = false,
+  /** Project's ⋮ > Appearance and Sort By, as the backend last sent them. */
+  val projectViewGroups: List<MenuEntry> = emptyList(),
+) {
+  /** The panes of [views] with this one's options, which don't come with the panes. */
+  fun withPanes(views: ProjectViews) =
+    copy(options = views.options, current = views.current, tree = views.tree, panel = views.panel)
+}
 
 /**
  * Follows `ProjectViewModel.panes` and `currentPane` for the selector, and the current pane's

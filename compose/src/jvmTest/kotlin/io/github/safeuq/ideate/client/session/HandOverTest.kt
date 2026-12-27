@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.ui.MenuSeparator
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -62,6 +63,25 @@ class HandOverTest {
     val ready =
       handOver(previous, SessionState(editors = listOf(editor("/a", true, "new"))), emptySet())
     assertEquals(editor("/a", true, "new"), ready.shown.editors.single())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/810
+   *
+   * The Project window's views stay until the new session has some, but its options and menu rows
+   * come from the new session at once: the old one's rows would run on a closed connection.
+   */
+  @Test
+  fun theProjectWindowsOptionsComeFromTheNewSession() {
+    val option = ProjectViewOption("ProjectPane", null, "Project", null)
+    val old =
+      SessionState(
+        projectViews =
+          ProjectViews(listOf(option), option, projectViewGroups = listOf(MenuSeparator)),
+      )
+    val new = SessionState(projectViews = ProjectViews(projectRowsDrag = true))
+    val shown = handOver(old, new, emptySet()).shown.projectViews
+    assertEquals(ProjectViews(listOf(option), option, projectRowsDrag = true), shown)
   }
 
   /**

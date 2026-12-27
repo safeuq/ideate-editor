@@ -170,7 +170,7 @@ class ProjectTreeHeaderTest {
     fakeBackend.settle()
     assertEquals(
       setOf(ProjectBehavior.ALWAYS_SELECT_OPENED_FILE),
-      session.state.value.projectBehavior,
+      session.state.value.projectViews.projectBehavior,
       "the backend's value",
     )
     received.clear()
@@ -180,7 +180,7 @@ class ProjectTreeHeaderTest {
     assertEquals(listOf(null, "true"), received.toList())
     assertEquals(
       setOf(ProjectBehavior.ALWAYS_SELECT_OPENED_FILE),
-      session.state.value.projectBehavior,
+      session.state.value.projectViews.projectBehavior,
     )
   }
 
@@ -338,7 +338,7 @@ class ProjectTreeHeaderTest {
       // Asked for after `TOOLBAR_REFRESH_MILLIS`.
       Thread.sleep(700)
       fakeBackend.settle()
-      return session.state.value.projectViewGroups.map { it as SubMenu }
+      return session.state.value.projectViews.projectViewGroups.map { it as SubMenu }
     }
     val before = groups()
     assertEquals(listOf("Appearance", "Sort By"), before.map { it.label })

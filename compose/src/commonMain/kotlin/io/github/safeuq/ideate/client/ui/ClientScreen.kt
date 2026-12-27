@@ -2013,7 +2013,9 @@ internal fun headerActions(
       HeaderAction("expui/general/locate.svg", "Select Opened File") {
           session.selectOpenedFile()
         }
-        .takeIf { ProjectBehavior.ALWAYS_SELECT_OPENED_FILE !in state.projectBehavior },
+        .takeIf {
+          ProjectBehavior.ALWAYS_SELECT_OPENED_FILE !in state.projectViews.projectBehavior
+        },
       HeaderAction("expui/general/expandAll.svg", "Expand Selected") { session.expandSelected() },
       HeaderAction("expui/general/collapseAll.svg", IdeateBundle.message("tree.collapse.all")) {
         session.collapseProjectTree()
@@ -2033,11 +2035,11 @@ internal fun projectGearMenu(
     SubMenu(
       IdeateBundle.message("project.view.behavior"),
       ProjectBehavior.entries.map { behavior ->
-        val on = behavior in state.projectBehavior
+        val on = behavior in state.projectViews.projectBehavior
         MenuItem(behavior.label(), checked = on) { setBehavior(behavior, !on) }
       },
     ),
-  ) + state.projectViewGroups + MenuSeparator
+  ) + state.projectViews.projectViewGroups + MenuSeparator
 
 private fun ProjectBehavior.label() =
   when (this) {
@@ -2115,8 +2117,10 @@ private fun ToolWindowContent(
   tabDrag: EditorTabDrag,
 ) {
   // The trees' functions hold these and not the state, which is another one for each typed letter.
-  val opensFilesWithClick = ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectBehavior
-  val togglesOnClick = ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectBehavior
+  val opensFilesWithClick =
+    ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectViews.projectBehavior
+  val togglesOnClick =
+    ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectViews.projectBehavior
   val contextMenu = state.contextMenu
   val scheme = state.scheme
   val navigated by rememberUpdatedState(onNavigated)
@@ -2177,7 +2181,8 @@ private fun ToolWindowContent(
           navigated()
         },
         rowDrops =
-          if (state.projectRowsDrag) projectRowDrops(session, tabDrag, onOpened = { navigated() })
+          if (state.projectViews.projectRowsDrag)
+            projectRowDrops(session, tabDrag, onOpened = { navigated() })
           else null,
         // shortcut: not a library's file, as for the right split ([ClientSession.openNode]).
         onOpenInNewWindow = { node ->

@@ -170,6 +170,20 @@ class ProjectTreeSeveralRowsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/810
+   *
+   * Project's rows can still be dragged after its views were sent again.
+   */
+  @Test
+  fun chosenViewKeepsTheProjectWindowsOptions() {
+    val session = session()
+    val option = session.state.value.projectViews.options.first()
+    session.chooseProjectView(option)
+    fakeBackend.settle()
+    assertTrue(session.state.value.projectViews.projectRowsDrag)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/866
    *
    * Rows dropped on another one: the backend gets their ids, the target's and what to do. A row
@@ -179,7 +193,7 @@ class ProjectTreeSeveralRowsTest {
   fun droppedRowsGoToTheBackend() {
     val drops = CopyOnWriteArrayList<AbstractRdProjectViewDndAction>()
     val session = session()
-    assertTrue(session.state.value.projectRowsDrag)
+    assertTrue(session.state.value.projectViews.projectRowsDrag)
     fakeBackend.backend {
       pane.dnd.set { action ->
         drops += action

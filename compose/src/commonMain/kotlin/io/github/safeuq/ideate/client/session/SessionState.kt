@@ -915,12 +915,6 @@ data class SessionState(
   val scheme: EditorScheme? = null,
   /** The severities and what the Problems window shows. */
   val problems: ProblemsState = ProblemsState(),
-  /** The rows of Project's ⋮ > Behavior that are on. */
-  val projectBehavior: Set<ProjectBehavior> = emptySet(),
-  /** `AbstractRdProjectViewPane.dndEnabled`: Project's rows can be dragged. */
-  val projectRowsDrag: Boolean = false,
-  /** Project's ⋮ > Appearance and Sort By, as the backend last sent them. */
-  val projectViewGroups: List<MenuEntry> = emptyList(),
   /**
    * Structure's chosen tab when the file has two views, kept per project as IntelliJ's
    * `StructureViewState.selectedTab`.
@@ -1016,7 +1010,9 @@ data class SessionState(
   val backendPopups: List<BackendPopup> = emptyList(),
   /** The tool windows and the focus among them. */
   val toolWindowsState: ToolWindowsState = ToolWindowsState(),
-  /** The Project tool window's views (Project, Packages, scopes) and the current one. */
+  /**
+   * The Project tool window's views (Project, Packages, scopes), the current one and its options.
+   */
   val projectViews: ProjectViews = ProjectViews(),
   /**
    * The backend's status bar widgets in IntelliJ's order, the visible ones (docs/status-bar.md).

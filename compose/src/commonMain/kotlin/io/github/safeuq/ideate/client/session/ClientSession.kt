@@ -564,7 +564,7 @@ class ClientSession(
       { id -> luxProtocol?.luxModel?.components?.get(id) },
       ::log,
     ) { views ->
-      mutableState.update { it.copy(projectViews = views) }
+      updateProjectViews { it.withPanes(views) }
     }
   private val toolWindows =
     BackendToolWindows({ icon -> iconPaths(icon).firstOrNull() }) { windows ->
@@ -2345,7 +2345,11 @@ class ClientSession(
    */
   private fun openChosenRowSoon(open: () -> Unit) {
     chosenRowOpen?.cancel(false)
-    if (ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK !in mutableState.value.projectBehavior) return
+    if (
+      ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK !in
+        mutableState.value.projectViews.projectBehavior
+    )
+      return
     chosenRowOpen = markupTimer.schedule({ onRd(open) }, FOLLOW_DELAY_MS, TimeUnit.MILLISECONDS)
   }
 
@@ -2387,7 +2391,7 @@ class ClientSession(
       model.projectIsReady.remove(id)
       if (projectViewSettings === settings) {
         projectViewSettings = null
-        mutableState.update {
+        updateProjectViews {
           it.copy(projectBehavior = emptySet(), projectViewGroups = emptyList())
         }
       }
@@ -2398,7 +2402,7 @@ class ClientSession(
   private fun projectViewSettingChanged(option: String, json: String?) {
     refreshProjectViewGroupsSoon()
     val behavior = ProjectBehavior.entries.firstOrNull { it.option == option } ?: return
-    mutableState.update {
+    updateProjectViews {
       it.copy(
         projectBehavior =
           if (json == "true") it.projectBehavior + behavior else it.projectBehavior - behavior,
@@ -2458,7 +2462,7 @@ class ClientSession(
             },
         )
       }
-      mutableState.update { it.copy(projectViewGroups = running) }
+      updateProjectViews { it.copy(projectViewGroups = running) }
     }
   }
 
@@ -2495,7 +2499,10 @@ class ClientSession(
 
   /** Unlike [selectOpenedFile], never changes the pane: a pane without the file stays as it is. */
   private fun followOpenedFile() {
-    if (ProjectBehavior.ALWAYS_SELECT_OPENED_FILE !in mutableState.value.projectBehavior) return
+    if (
+      ProjectBehavior.ALWAYS_SELECT_OPENED_FILE !in mutableState.value.projectViews.projectBehavior
+    )
+      return
     val path = mutableState.value.selectedEditor ?: return
     if (terminalIdOf(path) != null) return
     if (!projectViews.selectFile(lifetime, path, inProjectPane = null)) selectInProjectPane(path)
@@ -8859,7 +8866,7 @@ class ClientSession(
       // "ProjectPane" is the Project view; others are Packages, Project Files, Scopes, ….
       if (candidate !is RdProjectViewAsyncPane || candidate.id != PROJECT_PANE) return@view
       pane = candidate
-      mutableState.update { it.copy(projectRowsDrag = candidate.dndEnabled) }
+      updateProjectViews { it.copy(projectRowsDrag = candidate.dndEnabled) }
       followOpenedFileSoon()
       // Unless the backend's default pane (e.g. the welcome project's) is already showing.
       if ((projectView.currentPane.value as String?) == null)
@@ -8883,7 +8890,8 @@ class ClientSession(
         if (node.parentId in expandingAll && node.hasChildren) expandAll(id)
         if (node.path != null && node.path in expandedPaths && node.hasChildren) expand(id)
         val follows =
-          ProjectBehavior.ALWAYS_SELECT_OPENED_FILE in mutableState.value.projectBehavior
+          ProjectBehavior.ALWAYS_SELECT_OPENED_FILE in
+            mutableState.value.projectViews.projectBehavior
         if (node.path != null && node.path == selectedPath && !follows) updateTree { it.select(id) }
         // IntelliJ opens with the project root expanded.
         if (
@@ -8931,6 +8939,11 @@ class ClientSession(
   /** As [updateTree]. */
   private fun updateProblems(change: (ProblemsState) -> ProblemsState) = mutableState.update {
     it.copy(problems = change(it.problems))
+  }
+
+  /** As [updateTree]. */
+  private fun updateProjectViews(change: (ProjectViews) -> ProjectViews) = mutableState.update {
+    it.copy(projectViews = change(it.projectViews))
   }
 
   /** The project is called as its root, unless it has a name already. */
