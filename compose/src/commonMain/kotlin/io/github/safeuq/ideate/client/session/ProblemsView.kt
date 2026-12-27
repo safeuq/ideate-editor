@@ -155,6 +155,7 @@ object ProblemsView {
   ): List<StatusItem> {
     val counts =
       highlights
+        .ofKind(MarkKind.PROBLEM)
         // TrafficLightRenderer counts the document's project markup only, never an editor's own.
         .filterNot { it.editorMarkup }
         .mapNotNull { it.info }
@@ -282,6 +283,7 @@ object ProblemsView {
     level: Int = FILE_LEVEL,
   ): List<HighlightingProblem> =
     highlights
+      .ofKind(MarkKind.PROBLEM)
       .mapNotNull { highlight ->
         val info = highlight.info ?: return@mapNotNull null
         val description = info.description ?: return@mapNotNull null
@@ -353,7 +355,7 @@ object ProblemsView {
   fun problemsAt(highlights: List<Highlight>, offset: Int): List<Highlight> {
     val tooltips = HashSet<String>()
     val infos: MutableList<Highlight> = mutableListOf()
-    for (highlight in highlights) {
+    for (highlight in highlights.touching(offset, offset)) {
       val info = highlight.info
       val tooltip = info?.toolTip ?: info?.description
       if (

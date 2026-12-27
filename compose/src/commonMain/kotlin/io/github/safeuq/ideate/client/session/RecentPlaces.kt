@@ -174,7 +174,7 @@ class RecentPlaces {
         val start = lines.starts[index]
         val end = start + minOf(lines.text(index).length, LONGEST_LINE)
         val shift = shown.length - start
-        for (highlight in file.highlights) {
+        for (highlight in file.highlights.touching(start, end)) {
           // `calcItemHighlights`: no warnings, so unused code isn't grey.
           if (highlight.info != null || highlight.start >= end || highlight.end <= start) continue
           highlights +=

@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.ide.model.DiffMarkerType
+import io.github.safeuq.ideate.client.ui.HighlightsByLine
+import io.github.safeuq.ideate.client.ui.onExecutionLine
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -154,12 +156,49 @@ class MarkBlockTest {
         ProblemsView.highlightingProblems(text, all),
         ProblemsView.highlightingProblems(text, asked),
       )
+      checkLines(all, asked, DocumentLines.of(text), random, step)
       assertEquals(all, asked.toList(), "as a list at step $step")
       // A state that is shown stays as it is, whatever comes after it.
       earlier?.let { (then, its) -> assertEquals(then, its.toList(), "changed before step $step") }
       earlier = all to asked
     }
     assertTrue(plain.size > 4 * MarkBlock.SIZE, "only ${plain.size} marks")
+  }
+
+  /** The lists by line, against all lines filled in one pass as it was before. */
+  private fun checkLines(
+    all: List<Highlight>,
+    asked: List<Highlight>,
+    lines: DocumentLines,
+    random: Random,
+    step: Int,
+  ) {
+    val byLine = HashMap<Int, MutableList<Highlight>>()
+    for (highlight in all) {
+      if (highlight.end <= highlight.start && !highlight.wholeLines) continue
+      val last = if (highlight.wholeLines) highlight.end else highlight.end - 1
+      for (line in lines.lineOf(highlight.start)..lines.lineOf(last)) byLine
+        .getOrPut(line) { mutableListOf() }
+        .add(highlight)
+    }
+    val executionLine = random.nextInt(lines.count)
+    val answers = HighlightsByLine(asked, lines, executionLine, HashMap())
+    for (line in 0 until lines.count) {
+      val expected = byLine[line].orEmpty()
+      assertEquals(
+        if (line == executionLine) onExecutionLine(expected) else expected,
+        answers[line],
+        "line $line at step $step",
+      )
+    }
+    val first = random.nextInt(lines.count)
+    val rows = first..minOf(first + 4, lines.count - 1)
+    if (executionLine !in rows)
+      assertEquals(
+        rows.flatMap { byLine[it].orEmpty() }.toSet(),
+        answers.of(rows).toSet(),
+        "lines $rows at step $step",
+      )
   }
 
   /**

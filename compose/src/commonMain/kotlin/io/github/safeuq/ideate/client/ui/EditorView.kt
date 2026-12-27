@@ -184,6 +184,7 @@ import io.github.safeuq.ideate.client.session.LineNumeration
 import io.github.safeuq.ideate.client.session.LinePlace
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
+import io.github.safeuq.ideate.client.session.MarkKind
 import io.github.safeuq.ideate.client.session.ParameterInfoState
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SoftWraps
@@ -201,7 +202,10 @@ import io.github.safeuq.ideate.client.session.blockSelection
 import io.github.safeuq.ideate.client.session.copiedRanges
 import io.github.safeuq.ideate.client.session.copiedText
 import io.github.safeuq.ideate.client.session.movedPlace
+import io.github.safeuq.ideate.client.session.ofKind
 import io.github.safeuq.ideate.client.session.placeOf
+import io.github.safeuq.ideate.client.session.touching
+import io.github.safeuq.ideate.client.session.with
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
@@ -1161,11 +1165,12 @@ fun EditorView(
         listOfNotNull(
           range?.let { Highlight(-1, it.first, it.last + 1, Int.MAX_VALUE, style) },
         )
-      highlights +
+      highlights.with(
         listOfNotNull(executionText) +
-        searchHighlights +
-        over(evaluated, scheme.style(listOf(listOf(evaluatedKey)))) +
-        over(link ?: inlineValues.quick.link, linkStyle)
+          searchHighlights +
+          over(evaluated, scheme.style(listOf(listOf(evaluatedKey)))) +
+          over(link ?: inlineValues.quick.link, linkStyle),
+      )
     }
   // Keyed on the lists, not the file: a caret move must not rebuild them (every line would redraw).
   // A line keeps its previous list when its highlights didn't change, so only lines whose
@@ -1173,10 +1178,7 @@ fun EditorView(
   val previousBuckets = remember(lines) { HashMap<Int, List<Highlight>>() }
   val highlightsByLine =
     remember(Same(shownHighlights), lines, executionPoint?.line) {
-      highlightsByLine(shownHighlights, lines, executionPoint?.line, previousBuckets).also {
-        previousBuckets.clear()
-        previousBuckets.putAll(it)
-      }
+      HighlightsByLine(shownHighlights, lines, executionPoint?.line, previousBuckets)
     }
   // The mouse handlers outlive a composition.
   latest.hints = hintsByRow
@@ -1764,7 +1766,7 @@ fun EditorView(
   val stripeTop = with(density) { errorStripeTop.toPx() }
   fun errorStripeSpots(trackHeight: Float, minMarkHeight: Float) =
     ErrorStripe.spots(
-      latest.file.highlights + latest.searchHighlights,
+      latest.file.highlights.ofKind(MarkKind.STRIPE) + latest.searchHighlights,
       { latest.visual.visualRowOf(it) },
       latest.mapper,
       trackHeight - stripeTop,
@@ -3200,6 +3202,7 @@ fun EditorView(
       return null
     val offset = offsetAt(position)
     return latest.file.highlights
+      .touching(offset, offset)
       .asReversed()
       .filter { it.link && offset >= it.start && offset < it.end }
       .minWithOrNull(compareBy({ it.end - it.start }, { it.start }))
@@ -3622,8 +3625,8 @@ fun EditorView(
           val visualRow = visual.row(row)
           val line = visualRow.firstLine
           fun ofLines() =
-            if (visualRow.lastLine == line) highlightsByLine[line].orEmpty()
-            else (line..visualRow.lastLine).flatMap { highlightsByLine[it].orEmpty() }.distinct()
+            if (visualRow.lastLine == line) highlightsByLine[line]
+            else highlightsByLine.of(line..visualRow.lastLine)
           if (visualRow.wrap == null && !visualRow.endsWithWrap) return ofLines()
           val rows = visual.rowOfLine(line)..visual.lastRowOfLine(line)
           return highlightsOfRows
@@ -4507,7 +4510,7 @@ fun EditorView(
                     .height(metrics.lineHeight.toDp())
                     .background(stickyBackground)
                     .drawBehind {
-                      drawRowBackgrounds(0f, size.height, highlightsByLine[pinnedLine].orEmpty())
+                      drawRowBackgrounds(0f, size.height, highlightsByLine[pinnedLine])
                     }
                     .pointerInput(pinned) {
                       // StickyLineComponent: a click puts the caret at the scope's name and scrolls
@@ -4531,7 +4534,7 @@ fun EditorView(
                     line = pinnedLine,
                     lines = lines,
                     font = font,
-                    highlights = highlightsByLine[pinnedLine].orEmpty(),
+                    highlights = highlightsByLine[pinnedLine],
                     guides = guidesByLine[pinnedLine].orEmpty(),
                     selectedGuideLevel = -1,
                     gutterIcons = gutterIconsByLine[line].orEmpty(),
@@ -6255,12 +6258,10 @@ internal fun onExecutionLine(highlights: List<Highlight>): List<Highlight> = hig
 
 /** The hints among [highlights], their lists opened and closed as in [switchedLists]. */
 private fun hintsIn(highlights: List<Highlight>, switchedLists: Map<Long, Set<Int>>) =
-  highlights
-    .filter { it.hint != null }
-    .map { highlight ->
-      val switched = switchedLists[highlight.id] ?: return@map highlight
-      highlight.copy(hint = highlight.hint?.switched(switched))
-    }
+  highlights.ofKind(MarkKind.HINT).map { highlight ->
+    val switched = switchedLists[highlight.id] ?: return@map highlight
+    highlight.copy(hint = highlight.hint?.switched(switched))
+  }
 
 /** The Code Vision entries above the rows and those after them, by row. */
 private fun visionsByRow(
@@ -6272,7 +6273,7 @@ private fun visionsByRow(
   val above = HashMap<Int, List<Highlight>>()
   val after = HashMap<Int, List<Highlight>>()
   for ((line, entries) in
-    highlights.filter { it.codeVision != null }.groupBy { lines.lineOf(it.start) }) {
+    highlights.ofKind(MarkKind.CODE_VISION).groupBy { lines.lineOf(it.start) }) {
     val row = visual.visualRowOf(lines.starts[line])
     if (visual.lineOfRow(row) != line) continue
     val (first, second) = codeVision.ofLine(entries)
@@ -6282,55 +6283,11 @@ private fun visionsByRow(
   return above to after
 }
 
-/** [bucketByLine]; a line whose highlights are as in [previous] keeps its list from there. */
-private fun highlightsByLine(
-  highlights: List<Highlight>,
-  lines: DocumentLines,
-  executionLine: Int?,
-  previous: Map<Int, List<Highlight>>,
-): Map<Int, List<Highlight>> =
-  bucketByLine(highlights, lines).mapValues { (line, ofLine) ->
-    val shown = if (line == executionLine) onExecutionLine(ofLine) else ofLine
-    previous[line]?.takeIf { it == shown } ?: shown
-  }
-
 /** A key of `remember` that is equal only for the same [value], not for one with equal content. */
 private class Same(private val value: Any) {
   override fun equals(other: Any?) = other is Same && other.value === value
 
   override fun hashCode() = 0
-}
-
-/**
- * Highlights per line, in layer order. ponytail: one pass over all highlights; fine for files of a
- * few thousand lines.
- */
-private fun bucketByLine(
-  highlights: List<Highlight>,
-  lines: DocumentLines,
-): Map<Int, List<Highlight>> {
-  val result = HashMap<Int, MutableList<Highlight>>()
-  for (highlight in highlights) {
-    val lineRange =
-      when {
-        // An empty block's line goes below the line before it, or above line 0.
-        highlight.emptyBlock -> {
-          val line = lines.lineOf(highlight.start)
-          val atLineStart = highlight.start == lines.starts[line]
-          if (atLineStart && line > 0) (line - 1)..(line - 1) else line..line
-        }
-        // LINES_IN_RANGE: every line from the start's to the end's, an empty line too.
-        highlight.wholeLines -> lines.lineOf(highlight.start)..lines.lineOf(highlight.end)
-        highlight.end <= highlight.start -> continue
-        else -> lines.lineOf(highlight.start)..lines.lineOf(highlight.end - 1)
-      }
-    for (line in lineRange) result.getOrPut(
-      line,
-    ) {
-      mutableListOf()
-    } += highlight
-  }
-  return result
 }
 
 /** How long a caret outside the Parameter Info range waits for the backend's wider range. */
@@ -6502,7 +6459,8 @@ private fun EditorFragment(
   // One row of labels per line, in the order the problems start.
   val labels =
     file.highlights
-      .filter { it.errorStripeColor != null && it.start < end && it.end > start }
+      .ofKind(MarkKind.STRIPE)
+      .filter { it.start < end && it.end > start }
       .mapNotNull { highlight ->
         val text = highlight.info?.description?.replace(Regex("\\s+"), " ")
         if (text.isNullOrBlank()) null else lines.lineOf(highlight.end) to (highlight.start to text)
