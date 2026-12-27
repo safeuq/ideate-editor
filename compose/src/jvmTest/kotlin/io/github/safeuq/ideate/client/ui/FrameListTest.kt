@@ -1,13 +1,19 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -15,18 +21,21 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.DebugPause
 import io.github.safeuq.ideate.client.session.TextFragment
+import io.github.safeuq.ideate.client.testing.showUi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class FrameListTest {
   private fun frame(id: Int, name: String) =
     DebugFrame(JsonPrimitive(id), listOf(TextFragment(name, 0, null)))
@@ -111,5 +120,60 @@ class FrameListTest {
     assertEquals(emptyList(), dropped)
     arrow.performClick()
     assertEquals(listOf(allowed), dropped)
+  }
+
+  /**
+   * Typing in the list did nothing. It selects the next frame with the text, ↑ and ↓ go through
+   * those frames, and Backspace takes a letter away instead of resetting the frame.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/844
+   */
+  @Test
+  fun typingFindsAFrame() {
+    val frames =
+      listOf(
+        frame(1, "main:5, Main").copy(canDrop = true),
+        frame(2, "forEach:75, Iterable"),
+        frame(3, "run:11, Other").copy(canDrop = true),
+        frame(4, "format:9, Main"),
+      )
+    var pause by mutableStateOf(pause(1, *frames.toTypedArray()))
+    val searches = mutableStateListOf<TreeSpeedSearch>()
+    val dropped = mutableListOf<DebugFrame>()
+    showUi(
+      400,
+      240,
+      {
+        CompositionLocalProvider(LocalTreeSpeedSearches provides searches) {
+          FrameList(
+            pause,
+            { pause = pause.copy(frame = it.id) },
+            Modifier.padding(top = 40.dp).size(400.dp, 200.dp),
+            onDrop = dropped::add,
+          )
+        }
+      },
+    ) {
+      fun press(key: Key, character: Int = 0xFFFF) {
+        onNode(isFocused()).performKeyPress(KeyEvent(key, KeyEventType.KeyDown, character))
+        waitForIdle()
+      }
+      fun selected() = frames.first { it.id == pause.frame }.text.single().text
+      onNodeWithText("main:5, Main").performClick()
+      press(Key.F, 'f'.code)
+      press(Key.O, 'o'.code)
+      assertEquals("forEach:75, Iterable", selected())
+      press(Key.DirectionDown)
+      assertEquals("format:9, Main", selected())
+      press(Key.DirectionDown)
+      assertEquals("forEach:75, Iterable", selected())
+      press(Key.Backspace)
+      assertEquals("f", searches.single().text)
+      assertEquals(emptyList(), dropped)
+      press(Key.Escape)
+      assertNull(searches.single().text)
+      press(Key.DirectionDown)
+      assertEquals("run:11, Other", selected())
+    }
   }
 }

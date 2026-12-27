@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -32,6 +33,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -299,9 +301,11 @@ internal fun TreeSpeedSearchField(search: TreeSpeedSearch, hasMatch: Boolean, on
   val placeholder = IdeateBundle.message("search.field.placeholder")
   Box(
     Modifier.layout { measurable, constraints ->
-      val field = measurable.measure(Constraints(maxWidth = constraints.maxWidth))
-      layout(constraints.minWidth, constraints.minHeight) { field.place(0, -field.height) }
-    },
+        val field = measurable.measure(Constraints(maxWidth = constraints.maxWidth))
+        layout(constraints.minWidth, constraints.minHeight) { field.place(0, -field.height) }
+      }
+      // A press on the text isn't one on the title under it.
+      .pointerInput(Unit) { detectTapGestures {} },
   ) {
     SpeedSearchField(text, hasMatch) { style ->
       if (text.isEmpty()) BasicText(placeholder, style = style.copy(Islands.textSecondary))

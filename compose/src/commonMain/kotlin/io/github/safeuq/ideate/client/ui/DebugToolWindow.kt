@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -68,6 +70,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -648,7 +651,7 @@ internal fun FramesView(
 
 private val NO_PAUSE = DebugPause(JsonNull, null, framesLoading = false)
 
-/** IntelliJ's `XDebuggerFramesList`. */
+/** IntelliJ's `XDebuggerFramesList`, with the `ListSpeedSearch` that `XFramesView` gives it. */
 @Composable
 internal fun FrameList(
   pause: DebugPause,
@@ -662,6 +665,22 @@ internal fun FrameList(
   val focusRequester = remember { FocusRequester() }
   var focused by remember { mutableStateOf(false) }
   val selected = pause.frames.indexOfFirst { it.id == pause.frame }
+  val search = remember { TreeSpeedSearch(searchesGreyText = true) }
+  val nodes = remember(pause.frames) { pause.frames.mapIndexed(::searchedNode) }
+  val matcher = remember(search.text) { search.matcher() }
+  SideEffect {
+    search.rows = nodes
+    search.selectedId = selected
+    search.select = { node -> pause.frames.getOrNull(node.id)?.let(onSelect) }
+    search.focusTree = focusRequester::requestFocus
+  }
+  val searches = LocalTreeSpeedSearches.current
+  DisposableEffect(search, searches) {
+    searches?.add(search)
+    onDispose { searches?.remove(search) }
+  }
+  // As in ProjectTreeView: not in onFocusChanged (issue 857).
+  LaunchedEffect(focused) { if (!focused) search.focusLeft() }
   var hovered by remember { mutableStateOf<FrameHover?>(null) }
   // The row with Reset Frame's arrow: the one under the mouse, without one the selected row.
   val arrow = hovered?.index ?: selected
@@ -674,11 +693,11 @@ internal fun FrameList(
       // scrollToItem would lay the list out at once, inside the composition that starts this.
       listState.requestScrollToItem(selected)
   }
-  LazyColumn(
+  Box(
     modifier
-      .focusRequester(focusRequester)
       .onFocusChanged { focused = it.hasFocus }
-      .focusable()
+      // Before the list's keys: Backspace resets a frame on macOS.
+      .onPreviewKeyEvent(search::onKey)
       .onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && event.isDelete()) {
           pause.frames.getOrNull(selected)?.takeIf { it.canDrop == true }?.let(onDrop)
@@ -694,36 +713,61 @@ internal fun FrameList(
         pause.frames.getOrNull(next)?.let { onSelect(it) }
         true
       },
-    listState,
-    PaddingValues(vertical = 4.dp),
   ) {
-    items(pause.frames.size) { index ->
-      val frame = pause.frames[index]
-      if (frame.separatorAbove) GroupHeaderSeparator(frame.caption, hideLine = index == 0)
-      val canDrop = index == arrow && frame.canDrop == true
-      FrameRow(
-        frame,
-        index == selected,
-        focused,
-        // The frames that Reset Frame would leave.
-        goes =
-          hovered?.let { it.onIcon && index <= it.index } == true &&
-            pause.frames.getOrNull(arrow)?.canDrop == true,
-        onHover = { onIcon ->
-          if (onIcon != null) hovered = FrameHover(index, onIcon)
-          else if (hovered?.index == index) hovered = null
-        },
-        onDrop = { onDrop(frame) }.takeIf { canDrop },
-      ) {
-        focusRequester.requestFocus()
-        onSelect(frame)
+    LazyColumn(
+      Modifier.fillMaxSize().focusRequester(focusRequester).focusable(),
+      listState,
+      PaddingValues(vertical = 4.dp),
+    ) {
+      items(pause.frames.size) { index ->
+        val frame = pause.frames[index]
+        if (frame.separatorAbove) GroupHeaderSeparator(frame.caption, hideLine = index == 0)
+        val canDrop = index == arrow && frame.canDrop == true
+        FrameRow(
+          frame,
+          if (matcher == null) frame.text else search.marked(nodes[index], matcher),
+          index == selected,
+          focused,
+          // The frames that Reset Frame would leave.
+          goes =
+            hovered?.let { it.onIcon && index <= it.index } == true &&
+              pause.frames.getOrNull(arrow)?.canDrop == true,
+          onHover = { onIcon ->
+            if (onIcon != null) hovered = FrameHover(index, onIcon)
+            else if (hovered?.index == index) hovered = null
+          },
+          onDrop = { onDrop(frame) }.takeIf { canDrop },
+        ) {
+          focusRequester.requestFocus()
+          onSelect(frame)
+        }
       }
+      if (pause.framesLoading)
+        item { ListText(IdeateBundle.message("debug.loading"), fonts.label(Islands.textSecondary)) }
+      pause.framesError?.let { item { ListText(it, fonts.label(Islands.textError)) } }
     }
-    if (pause.framesLoading)
-      item { ListText(IdeateBundle.message("debug.loading"), fonts.label(Islands.textSecondary)) }
-    pause.framesError?.let { item { ListText(it, fonts.label(Islands.textError)) } }
+    if (search.text != null)
+      TreeSpeedSearchField(
+        search,
+        hasMatch =
+          remember(nodes, matcher) { matcher == null || nodes.any { search.matches(it, matcher) } },
+        onEnter = {},
+      )
   }
 }
+
+/** `XFramesView.getStackFramePresentableText`: all of the row's text. */
+private fun searchedNode(position: Int, frame: DebugFrame) =
+  TreeNode(
+    position,
+    null,
+    frame.text,
+    emptyList(),
+    hasChildren = false,
+    isDirectory = false,
+    path = null,
+    position,
+  )
 
 /** `CommonShortcuts.getDelete()`; a Mac's Delete key is Backspace. */
 internal fun KeyEvent.isDelete() =
@@ -762,6 +806,7 @@ private fun Modifier.frameHover(onHover: (Boolean?) -> Unit) =
 @Composable
 private fun FrameRow(
   frame: DebugFrame,
+  text: List<TextFragment>,
   selected: Boolean,
   focused: Boolean,
   goes: Boolean,
@@ -796,25 +841,31 @@ private fun FrameRow(
       Box(Modifier.size(16.dp)) { icon?.let { Image(it, null, Modifier.size(16.dp)) } }
     else ResetFrameArrow(selected && goes, onDrop)
     Spacer(Modifier.width(4.dp))
-    BasicText(
-      buildAnnotatedString {
-        for (fragment in frame.text) {
-          // A selected row's text is all in the selection's colour while the list has the focus.
-          val color = fragment.foreground?.takeIf { !(selected && focused) }?.let { Color(it) }
-          withStyle(
-            SpanStyle(
-              color = color ?: Islands.text,
-              fontWeight = if (fragment.style and 1 != 0) FontWeight.SemiBold else null,
-              fontStyle = if (fragment.style and 2 != 0) FontStyle.Italic else null,
-            ),
-          ) {
-            append(fragment.text)
-          }
+    val label = buildAnnotatedString {
+      for (fragment in text) {
+        // A selected row's text is all in the selection's colour while the list has the focus.
+        val color = fragment.foreground?.takeIf { !(selected && focused) }?.let { Color(it) }
+        val start = length
+        withStyle(
+          SpanStyle(
+            color = if (fragment.searchMatch) Islands.searchMatchText else color ?: Islands.text,
+            fontWeight = if (fragment.style and 1 != 0) FontWeight.SemiBold else null,
+            fontStyle = if (fragment.style and 2 != 0) FontStyle.Italic else null,
+          ),
+        ) {
+          append(fragment.text)
         }
-      },
+        if (fragment.searchMatch) addStringAnnotation(SEARCH_MATCH, "", start, length)
+      }
+    }
+    var laidOut by remember { mutableStateOf<TextLayoutResult?>(null) }
+    BasicText(
+      label,
+      Modifier.drawBehind { laidOut?.let { drawSearchMatches(it, label, FRAME_ROW_HEIGHT) } },
       style = LocalClientFonts.current.label(),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
+      onTextLayout = { laidOut = it },
     )
   }
 }

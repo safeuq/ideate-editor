@@ -755,3 +755,9 @@ backend tab's name comes, now passes it to `swingText`, the converter of menus a
 "field side". A name that only contains `<`, e.g. `List<String>`, isn't touched. Bold and code are left out: the
 tabs, their widths and the list of hidden tabs all work with a plain string.
 Live on the desktop (263.7307.200), with the greying of Analyze switched off for the try: the tab reads "field fooBar".
+
+## Addendum (2026-12-28 03:13 IST): the search in Debug's frames, and a press on the search text (issues 844, 978)
+
+- The list of frames has the search too: last addendum of [debug-tool-window.md](plans/debug-tool-window.md).
+- A press on the search text went through to the window's title under it and opened the view menu. The field takes it now,
+  as `SpeedSearchBase.SearchField` does; the tree keeps the keyboard.

@@ -1065,3 +1065,15 @@ Measured in JetBrains Client 263.7307, in a dialog of 500 × 350:
 
 The variables and the Evaluate dialog's result can have several selected rows. What each action does with them, and
 the difference in their order (D117), is in the last addendum of [tree-several-rows.md](tree-several-rows.md).
+
+## Addendum (2026-12-28 03:13 IST): typing in the list of frames finds a frame (issue 844)
+
+`XFramesView.installSpeedSearch` gives the list a `ListSpeedSearch`. `FrameList` uses the trees' `TreeSpeedSearch` for it,
+with the same field, keys and marks (table in [tool-windows.md](../tool-windows.md), issue 837).
+
+- It searches all the text a row shows, the grey part too (`getStackFramePresentableText`). Example: with `main:5, Main`
+  selected and `forEach:75, Iterable` below it, `fo` selects `forEach:75, Iterable` and shows its variables, as a click does.
+- While the field is open Backspace takes a letter away; on macOS it resets the frame otherwise.
+- Speed Search in ⋮ opens the field of the frames, the first list of the window, not the one of the variables.
+- Not there: the search in the thread box's list. IntelliJ also has it in the list of threads of its other layout
+  (`XThreadsFramesView`), which Ideate doesn't have.

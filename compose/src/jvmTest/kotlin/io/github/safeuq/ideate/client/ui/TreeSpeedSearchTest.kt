@@ -1,13 +1,18 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -52,6 +57,8 @@ class TreeSpeedSearchTest {
   private val opened = mutableListOf<Int>()
   private val toggled = mutableListOf<Int>()
 
+  private var titleClicks = 0
+
   /** Keys the search let through to the window, and those that got to the caller's own keys. */
   private val left = mutableListOf<Key>()
   private val otherView = FocusRequester()
@@ -92,6 +99,14 @@ class TreeSpeedSearchTest {
               false
             },
           ) {
+            Box(
+              Modifier.offset(y = (-40).dp).size(300.dp, 40.dp).clickable(
+                remember { MutableInteractionSource() },
+                indication = null,
+              ) {
+                titleClicks++
+              },
+            )
             Box(Modifier.testTag(OTHER_VIEW).focusRequester(otherView).focusable())
             ProjectTreeView(
               tree,
@@ -346,6 +361,22 @@ class TreeSpeedSearchTest {
       nodes.copy(fragments = listOf(TextFragment("Alp", 1, null), TextFragment("ha.iml", 0, null)))
     assertEquals(listOf("lp", "ha"), marks(split, "lpha"))
     assertEquals("Alpha.iml", search.marked(split, search.matcher()!!).joinToString("") { it.text })
+  }
+
+  /**
+   * A click on the search text went through to the window's title under it and opened its menu.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/978
+   */
+  @Test
+  fun aClickOnTheSearchTextStaysThere() = showTree {
+    focusTree()
+    typeText("alp")
+    onNodeWithText("alp").performMouseInput { click() }
+    waitForIdle()
+    assertEquals(0, titleClicks)
+    typeText("h")
+    assertEquals("alph", search.text)
   }
 }
 
