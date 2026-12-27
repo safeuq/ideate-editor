@@ -68,7 +68,7 @@ class SecondJoinLiveTest {
       Thread.sleep(8_000)
 
       assertSame(first, onUi { controller.session })
-      assertNull(first.state.value.connectionLost)
+      assertNull(first.state.value.connectionState.connectionLost)
       assertNull(onUi { controller.reconnecting })
     } finally {
       onUi { controller.close() }

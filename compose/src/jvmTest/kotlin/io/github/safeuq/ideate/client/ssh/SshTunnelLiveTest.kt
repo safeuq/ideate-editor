@@ -51,12 +51,12 @@ class SshTunnelLiveTest {
         poll("text") { text() == before }
         Thread.sleep(3_000)
         server.stop()
-        poll("disconnected") { session.state.value.disconnected }
+        poll("disconnected") { session.state.value.connectionState.disconnected }
         "// away ".forEach(session::type)
         Thread.sleep(20_000)
         server.start()
-        poll("connected") { !session.state.value.disconnected }
-        assertNull(session.state.value.connectionLost)
+        poll("connected") { !session.state.value.connectionState.disconnected }
+        assertNull(session.state.value.connectionState.connectionLost)
         assertEquals("// away $before", text())
         session.runEditorAction("SaveAll")
         poll("saved") { file.readText() != before }

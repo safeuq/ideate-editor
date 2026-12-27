@@ -42,3 +42,9 @@ The seven project fields are in `ProjectState` (`SessionState.project`), changed
 The seven tool window fields are in `ToolWindowsState` (`SessionState.toolWindowsState`), changed through
 `ClientSession.updateToolWindows`. Updates that also set the debug sessions or the documentation window stay one update.
 `SessionState` has 98 fields and `copy` 199 registers.
+
+## Addendum, 2026-12-27, 20:49 IST: group 3 is in
+
+The five connection fields are in `ConnectionState` (`SessionState.connectionState`), changed through
+`ClientSession.updateConnection`. `SessionState` has 94 fields and `copy` 191 registers, against 110 and 223 before.
+Groups 4 to 7 follow once the branches that use breakpoints and the debugger are in.

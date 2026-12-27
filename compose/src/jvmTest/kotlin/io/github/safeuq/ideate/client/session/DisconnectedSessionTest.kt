@@ -55,19 +55,20 @@ class DisconnectedSessionTest {
   @Test
   fun anEditWhileDisconnectedWarnsUntilTheConnectionIsBack() {
     val session = sessionWithAFile()
-    assertFalse(session.state.value.disconnected)
+    assertFalse(session.state.value.connectionState.disconnected)
     fakeBackend.connectionDown(true)
-    assertTrue(session.state.value.disconnected)
+    assertTrue(session.state.value.connectionState.disconnected)
     session.type('x')
     fakeBackend.settle()
     val deadline = System.nanoTime() + 8_000_000_000
     while (
-      session.state.value.editedWhileDisconnected.isEmpty() && System.nanoTime() < deadline
+      session.state.value.connectionState.editedWhileDisconnected.isEmpty() &&
+        System.nanoTime() < deadline
     ) Thread.sleep(20)
-    assertEquals(setOf(path), session.state.value.editedWhileDisconnected)
+    assertEquals(setOf(path), session.state.value.connectionState.editedWhileDisconnected)
     fakeBackend.connectionDown(false)
-    assertFalse(session.state.value.disconnected)
-    assertEquals(emptySet(), session.state.value.editedWhileDisconnected)
+    assertFalse(session.state.value.connectionState.disconnected)
+    assertEquals(emptySet(), session.state.value.connectionState.editedWhileDisconnected)
   }
 
   /**
@@ -86,7 +87,7 @@ class DisconnectedSessionTest {
     }
     fakeBackend.settle()
     assertEquals(listOf(listOf(LostEdit("Main.java", 1, "x"))), lostWith)
-    assertTrue("gone" in session.state.value.connectionLost.orEmpty())
+    assertTrue("gone" in session.state.value.connectionState.connectionLost.orEmpty())
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/516 */

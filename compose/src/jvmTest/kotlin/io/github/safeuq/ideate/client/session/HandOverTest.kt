@@ -74,14 +74,13 @@ class HandOverTest {
     val current =
       SessionState(
         editors = listOf(editor("/b", true)),
-        failure = "boom",
-        connectionLost = "x",
+        connectionState = ConnectionState(failure = "boom", connectionLost = "x"),
         lookup = null,
       )
     val result = handOver(previous, current, emptySet())
     assertEquals(listOf("/a", "/b"), result.shown.editors.map { it.path })
-    assertEquals("boom", result.shown.failure)
-    assertEquals("x", result.shown.connectionLost)
+    assertEquals("boom", result.shown.connectionState.failure)
+    assertEquals("x", result.shown.connectionState.connectionLost)
   }
 
   /**

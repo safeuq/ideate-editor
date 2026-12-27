@@ -154,7 +154,7 @@ class LeaveProjectTest {
       fakeBackend.connection.connectionLost(IOException("gone")) {}
       settle()
       waitForIdle()
-      assertNotNull(session.state.value.connectionLost)
+      assertNotNull(session.state.value.connectionState.connectionLost)
       onNodeWithText(title).assertDoesNotExist()
     }
   }

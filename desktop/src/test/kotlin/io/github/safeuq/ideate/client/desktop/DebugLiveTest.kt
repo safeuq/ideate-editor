@@ -264,7 +264,9 @@ class DebugLiveTest {
         val text = console()!!.text
         relay.drop()
         // Too quick to be seen as disconnected.
-        poll("the connection again") { relay.isConnected && state()?.disconnected == false }
+        poll("the connection again") {
+          relay.isConnected && state()?.connectionState?.disconnected == false
+        }
         assertSame(before, controller.session)
         assertTrue(tab()?.paused == true && console()?.text == text)
         poll("the line again") { state()?.executionPoint?.line == 4 }

@@ -20,7 +20,7 @@ class StartStepTest {
       session.runStartStep("createModels") { throw IllegalStateException("two keymaps") }
       assertEquals(
         "createModels: java.lang.IllegalStateException: two keymaps",
-        session.state.value.startFailure,
+        session.state.value.connectionState.startFailure,
       )
       // ConnectController.projectFailed closes the project with JetBrains Client's message.
       assertEquals("Project closed: beta", closedProjectMessage("/work/beta/").title)

@@ -78,7 +78,7 @@ internal fun ColumnScope.TextEditorPane(
     remember(session, selected.path, window.id) {
       editorActions(session, selected.path, window.id)
     }
-  if (selected.path in state.editedWhileDisconnected)
+  if (selected.path in state.connectionState.editedWhileDisconnected)
     EditorNotificationPanel(IdeateBundle.message("editor.waiting.for.network"))
   EditorStrips(
     state.stripsIn(window.id, selected.path).filter { it.top },

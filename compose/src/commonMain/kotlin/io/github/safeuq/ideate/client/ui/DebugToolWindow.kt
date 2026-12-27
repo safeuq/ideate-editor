@@ -140,7 +140,7 @@ internal fun DebugToolWindow(
     Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
       // On a phone the toolbar gives way to the tabs: its last buttons go behind ».
       ToolWindowToolbar(
-        debugToolbar(tab, session, state.disconnected),
+        debugToolbar(tab, session, state.connectionState.disconnected),
         Modifier.weight(1f, fill = false).widthIn(max = DEBUG_TOOLBAR_WIDTH),
         buttonSize = DpSize(26.dp, 24.dp),
       )

@@ -43,8 +43,8 @@ class FakeBackendTest {
   fun oneSessionMakesItsModelsOnASilentBackend() {
     val session = fakeBackend.session("/work/alpha")
     fakeBackend.settle()
-    assertNull(session.state.value.startFailure)
-    assertNull(session.state.value.failure)
+    assertNull(session.state.value.connectionState.startFailure)
+    assertNull(session.state.value.connectionState.failure)
   }
 
   /**
@@ -64,8 +64,8 @@ class FakeBackendTest {
     val beta = fakeBackend.session("/work/beta")
     fakeBackend.settle()
     for (session in listOf(alpha, beta)) {
-      assertNull(session.state.value.startFailure)
-      assertNull(session.state.value.failure)
+      assertNull(session.state.value.connectionState.startFailure)
+      assertNull(session.state.value.connectionState.failure)
       assertEquals(
         setOf("/work/alpha", "/work/beta"),
         session.state.value.project.openProjects.map { it.hostPath }.toSet(),
@@ -117,8 +117,8 @@ class FakeBackendTest {
     assertEquals("/work/beta", beta.state.value.project.shownProject)
     fakeBackend.close()
     assertEquals(emptyList(), switches.toList())
-    assertNull(alpha.state.value.failure)
-    assertNull(beta.state.value.failure)
+    assertNull(alpha.state.value.connectionState.failure)
+    assertNull(beta.state.value.connectionState.failure)
   }
 
   /** The patch an edit request carries, null for requests that are not edits. */
@@ -164,8 +164,8 @@ class FakeBackendTest {
     fakeBackend.settle()
     val session = fakeBackend.session("/work/alpha")
     fakeBackend.settle()
-    assertNull(session.state.value.startFailure)
-    assertNull(session.state.value.failure)
+    assertNull(session.state.value.connectionState.startFailure)
+    assertNull(session.state.value.connectionState.failure)
 
     val requests = CopyOnWriteArrayList<RdRequest>()
     fakeBackend.backend { protocol ->
@@ -226,8 +226,8 @@ class FakeBackendTest {
     fakeBackend.settle()
     val session = fakeBackend.session("/work/alpha")
     fakeBackend.settle()
-    assertNull(session.state.value.startFailure)
-    assertNull(session.state.value.failure)
+    assertNull(session.state.value.connectionState.startFailure)
+    assertNull(session.state.value.connectionState.failure)
 
     val requests = CopyOnWriteArrayList<RdRequest>()
     fakeBackend.backend { protocol ->

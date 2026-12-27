@@ -764,13 +764,8 @@ data class ToolWindowsState(
   val buildTrees: Map<Int, ProjectTree> = emptyMap(),
 )
 
-/**
- * A project open on the backend, e.g. `OpenProject("beta", "/work/beta")`. [hostPath] is its folder
- * there (`RdCodeWithMeProject.hostProjectBasePath`); [name] is the folder's name.
- */
-data class OpenProject(val name: String, val hostPath: String)
-
-data class SessionState(
+/** Whether a session is connected, and what failed; one field of [SessionState]. */
+data class ConnectionState(
   val failure: String? = null,
   /**
    * Set when the connection failed or dropped; [failure] also holds errors the session carries on
@@ -779,8 +774,6 @@ data class SessionState(
   val connectionLost: String? = null,
   /** The connection is down and is being resumed; the session goes on. */
   val disconnected: Boolean = false,
-  /** Where Code Vision entries go in every editor. */
-  val codeVision: CodeVisionLayout = CodeVisionLayout(),
   /** The files whose editors warn that edits might be lost ([OfflineEditNotice]). */
   val editedWhileDisconnected: Set<String> = emptySet(),
   /**
@@ -788,6 +781,19 @@ data class SessionState(
    * java.lang.IllegalStateException: …`; the project is closed and the user told (row 118).
    */
   val startFailure: String? = null,
+)
+
+/**
+ * A project open on the backend, e.g. `OpenProject("beta", "/work/beta")`. [hostPath] is its folder
+ * there (`RdCodeWithMeProject.hostProjectBasePath`); [name] is the folder's name.
+ */
+data class OpenProject(val name: String, val hostPath: String)
+
+data class SessionState(
+  /** Whether the session is connected, and what failed. */
+  val connectionState: ConnectionState = ConnectionState(),
+  /** Where Code Vision entries go in every editor. */
+  val codeVision: CodeVisionLayout = CodeVisionLayout(),
   /** The shown project and the others open on the backend. */
   val project: ProjectState = ProjectState(),
   /** The main toolbar's connection widget; null until the backend has named it. */
@@ -1063,7 +1069,7 @@ data class SessionState(
 
   /** The selected debug session, while it is paused and the backend can be asked. */
   val pausedTab: DebugTab?
-    get() = debug.selectedTab?.takeIf { it.paused && !disconnected }
+    get() = debug.selectedTab?.takeIf { it.paused && !connectionState.disconnected }
 
   /** Only the welcome project is open: no Close Project then (`CloseProjectAction.shouldShow`). */
   val onlyWelcomeProject

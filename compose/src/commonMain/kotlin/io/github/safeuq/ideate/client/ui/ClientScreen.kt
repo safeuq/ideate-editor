@@ -1333,7 +1333,7 @@ fun ClientScreen(
         state.project.projectName,
         state.project.projectWidget,
         windowInfo.isWindowFocused,
-        disconnected = state.disconnected,
+        disconnected = state.connectionState.disconnected,
         connection = state.connectionWidget,
         // Beside the project and the run widget there is no room for the text.
         connectionNarrow = layout == ScreenLayout.PORTRAIT,
@@ -1343,7 +1343,7 @@ fun ClientScreen(
           details?.let {
             ConnectionDetailsPopup(
               it,
-              state.disconnected,
+              state.connectionState.disconnected,
               narrow = layout == ScreenLayout.PORTRAIT,
               scheme = state.scheme,
               ping = session::pingBackend,
@@ -1646,8 +1646,8 @@ fun ClientScreen(
         StatusBar(
           withOwnFile(state, dock = null),
           session,
-          info = frame.notice ?: state.failure.orEmpty(),
-          infoIsError = frame.notice == null && state.failure != null,
+          info = frame.notice ?: state.connectionState.failure.orEmpty(),
+          infoIsError = frame.notice == null && state.connectionState.failure != null,
           infoIsNotice = frame.notice != null,
           narrow = layout == ScreenLayout.PORTRAIT,
           windowFocused = windowInfo.isWindowFocused,

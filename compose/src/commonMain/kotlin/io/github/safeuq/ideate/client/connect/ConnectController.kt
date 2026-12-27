@@ -454,7 +454,9 @@ class ConnectController(
 
   /** The session shown, when it can still ask the user something. */
   private fun connectedSession() = session?.takeIf {
-    accepted && it.state.value.connectionLost == null && it.connection.lifetime.isAlive
+    accepted &&
+      it.state.value.connectionState.connectionLost == null &&
+      it.connection.lifetime.isAlive
   }
 
   private fun closeAndExit(exit: () -> Unit) {
@@ -741,7 +743,7 @@ class ConnectController(
     val current = attempt?.takeIf { accepted } ?: return
     val shownState = shownSession.state.value
     val project = projectPath(shownSession)
-    if (!shownState.loaded || shownState.disconnected || project == null) return
+    if (!shownState.loaded || shownState.connectionState.disconnected || project == null) return
     if (lostEdits.isNotEmpty() && !toldOfLostEdits) {
       toldOfLostEdits = true
       shownSession.balloons.add(
@@ -1292,14 +1294,20 @@ class ConnectController(
           showOpened(candidate)
           onAccepted(current, encoded)
           if (firstAction != null) {
-            val state = candidate.state.first { it.loaded || it.connectionLost != null }
-            if (state.connectionLost == null) runFirstAction(candidate, firstAction)
+            val state =
+              candidate.state.first { it.loaded || it.connectionState.connectionLost != null }
+            if (state.connectionState.connectionLost == null) runFirstAction(candidate, firstAction)
           }
         }
       }
     pending = candidate
     failure = main.launch {
-      val lost = candidate.state.first { it.connectionLost != null }.connectionLost.orEmpty()
+      val lost =
+        candidate.state
+          .first { it.connectionState.connectionLost != null }
+          .connectionState
+          .connectionLost
+          .orEmpty()
       if (pending !== candidate) return@launch
       pending = null
       candidate.stop()
@@ -1451,10 +1459,11 @@ class ConnectController(
   internal var closedProjects by mutableStateOf<List<ConnectMessage>>(emptyList())
 
   /**
-   * A project's session failed to start (SessionState.startFailure, row 118). As JetBrains Client's
-   * IJ Light handover (IjLightHandoverNotifications): the project is closed, as its tab's close
-   * button does, through the session that opened the connection (the failed one has no models), and
-   * the user is told. The connection's only project shows the same text on the connect page.
+   * A project's session failed to start (ConnectionState.startFailure, row 118). As JetBrains
+   * Client's IJ Light handover (IjLightHandoverNotifications): the project is closed, as its tab's
+   * close button does, through the session that opened the connection (the failed one has no
+   * models), and the user is told. The connection's only project shows the same text on the connect
+   * page.
    */
   internal fun projectFailed(failed: ClientSession) {
     val current = attempt ?: return
@@ -1683,7 +1692,7 @@ class ConnectController(
       }
     pending = candidate
     val failure = main.launch {
-      candidate.state.first { it.connectionLost != null }
+      candidate.state.first { it.connectionState.connectionLost != null }
       accepted.complete(false)
     }
     candidate.start()
@@ -1695,7 +1704,7 @@ class ConnectController(
         pending = null
       }
     if (!connected) {
-      backendRestarted = isBackendRestart(candidate.state.value.connectionLost)
+      backendRestarted = isBackendRestart(candidate.state.value.connectionState.connectionLost)
       candidate.stop()
       return false
     }
@@ -2152,14 +2161,14 @@ fun EditorApp(
     val shown = handedOver?.shown ?: current
     // A session that broke clears its own state; keep showing what was there before.
     val state =
-      if (current.connectionLost != null)
+      if (current.connectionState.connectionLost != null)
         controller.lastShown
           ?.takeIf { it.first === session }
           ?.second
           // Windows of their own would stay above the reconnect message.
           ?.copy(breakpointsDialog = BreakpointsDialogState(), evaluateDialog = null) ?: shown
       else shown
-    if (current.connectionLost == null && (source == null || incoming))
+    if (current.connectionState.connectionLost == null && (source == null || incoming))
       controller.lastShown = session to shown
     LaunchedEffect(handedOver?.switched, handedOver?.done) {
       handedOver?.let {
@@ -2168,11 +2177,11 @@ fun EditorApp(
       }
     }
     LocalBackHandler.current(true) { controller.closeEditorWindow() }
-    LaunchedEffect(current.connectionLost) {
-      current.connectionLost?.let(controller::connectionLost)
+    LaunchedEffect(current.connectionState.connectionLost) {
+      current.connectionState.connectionLost?.let(controller::connectionLost)
     }
-    LaunchedEffect(session, current.disconnected) {
-      if (current.disconnected) controller.limitResume(session)
+    LaunchedEffect(session, current.connectionState.disconnected) {
+      if (current.connectionState.disconnected) controller.limitResume(session)
     }
     // The last project closed: the connect screen is Ideate's welcome (docs/deviations.md D15).
     LaunchedEffect(current.exited) { if (current.exited) controller.leave() }
@@ -2261,8 +2270,8 @@ fun EditorApp(
       }
     }
     // The connection's first project failed to start (row 118); the joined ones close themselves.
-    LaunchedEffect(current.startFailure) {
-      if (current.startFailure != null) controller.projectFailed(session)
+    LaunchedEffect(current.connectionState.startFailure) {
+      if (current.connectionState.startFailure != null) controller.projectFailed(session)
     }
     controller.joinFailed?.let { failed ->
       val close = { controller.joinFailed = null }

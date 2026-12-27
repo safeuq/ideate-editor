@@ -171,7 +171,7 @@ class NotificationBalloonsTest {
           val reason = "The backend no longer has our wire"
           fakeBackend.connection.connectionLost(WireMismatchException(reason)) {}
           fakeBackend.settle()
-          assertTrue(reason in session.state.value.connectionLost.orEmpty())
+          assertTrue(reason in session.state.value.connectionState.connectionLost.orEmpty())
         }
         session.balloons.balloons.value.map { it.balloon.title }
       }

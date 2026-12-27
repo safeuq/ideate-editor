@@ -235,7 +235,7 @@ class EditorSplitsTest {
               .collectAsState()
               .value
               .copy(
-                failure = statusText,
+                connectionState = session.state.value.connectionState.copy(failure = statusText),
                 findInFiles = findInFiles,
                 fileStructure = fileStructure,
                 recentFiles = recentFiles,

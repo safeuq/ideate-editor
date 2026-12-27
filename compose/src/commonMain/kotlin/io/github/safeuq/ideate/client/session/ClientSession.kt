@@ -706,7 +706,7 @@ class ClientSession(
       later = { delayMillis, action ->
         markupTimer.schedule({ onRd(action) }, delayMillis, TimeUnit.MILLISECONDS)
       },
-      show = { paths -> mutableState.update { it.copy(editedWhileDisconnected = paths) } },
+      show = { paths -> updateConnection { it.copy(editedWhileDisconnected = paths) } },
     )
   /** The backend's analysis state per document (`RdMarkupModel.daemon`). */
   private val daemonStates = mutableMapOf<RdDocumentId, DaemonStatus>()
@@ -2090,7 +2090,7 @@ class ClientSession(
   private val ended = kotlinx.coroutines.Job()
 
   /**
-   * Runs [action] in [scope] once a start-up step failed ([SessionState.startFailure]); the wait
+   * Runs [action] in [scope] once a start-up step failed ([ConnectionState.startFailure]); the wait
    * ends with [stop], so a session that started fine and later ended is not kept by it (row 127).
    */
   internal fun onStartFailure(
@@ -2098,7 +2098,7 @@ class ClientSession(
     action: () -> Unit,
   ): kotlinx.coroutines.Job {
     val wait = scope.launch {
-      state.first { it.startFailure != null }
+      state.first { it.connectionState.startFailure != null }
       action()
     }
     // A child of [scope], so cancelling the scope ends it too, and ended with this session (row
@@ -7310,7 +7310,7 @@ class ClientSession(
    * One start-up step on the rd thread, e.g. [createModels] when the connection opens or a second
    * project joins it (row 118). It runs before [onRd] can catch anything, so a throw used to escape
    * into rd and leave a blank project. Here it is logged with its stack trace (the app log,
-   * row 115) and [SessionState.startFailure] is set; ConnectController.projectFailed then closes
+   * row 115) and [ConnectionState.startFailure] is set; ConnectController.projectFailed then closes
    * the project and tells the user.
    */
   internal fun runStartStep(name: String, step: () -> Unit) {
@@ -7319,7 +7319,7 @@ class ClientSession(
     } catch (failure: Exception) {
       log("FAILED to start ($name): $failure")
       failure.printStackTrace()
-      mutableState.update { it.copy(startFailure = "$name: $failure") }
+      updateConnection { it.copy(startFailure = "$name: $failure") }
     }
   }
 
@@ -7381,7 +7381,7 @@ class ClientSession(
       )
       .bind(lifetime, protocol.newNotificationsModel)
     connection.disconnected.advise(lifetime) { disconnected ->
-      mutableState.update { it.copy(disconnected = disconnected) }
+      updateConnection { it.copy(disconnected = disconnected) }
       offlineEditNotice.connectionChanged(disconnected)
       actionSearch.disconnected = disconnected
     }
@@ -8790,6 +8790,11 @@ class ClientSession(
     mutableState.update {
       it.copy(toolWindowsState = change(it.toolWindowsState))
     }
+
+  /** As [updateTree]. */
+  private fun updateConnection(change: (ConnectionState) -> ConnectionState) = mutableState.update {
+    it.copy(connectionState = change(it.connectionState))
+  }
 
   /** As [updateTree]. */
   private fun updateProject(change: (ProjectState) -> ProjectState) = mutableState.update {
@@ -11656,7 +11661,7 @@ class ClientSession(
       log("FAILED: $failure")
       failure.printStackTrace()
     }
-    mutableState.update {
+    updateConnection {
       it.copy(
         failure = failure.toString(),
         connectionLost = if (connectionLost) failure.toString() else it.connectionLost,
