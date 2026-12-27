@@ -41,8 +41,11 @@ import kotlinx.coroutines.delay
 // What each window of the system with editors needs of its own: the keys, the focus, the notices.
 // The main window is the only one so far (docs/plans/editor-windows.md).
 
-/** What there is once for all windows: a key pressed in any of them finds the same popups. */
-internal class SharedByFrames(session: ClientSession) {
+/**
+ * What there is once for all windows: a key pressed in any of them finds the same popups. The wide
+ * layout has one screen for all projects, so [session] gives the project's on screen at the moment.
+ */
+internal class SharedByFrames(session: () -> ClientSession) {
   /** One per editor window, each with its own scroll places and focus. */
   val editorWindows = EditorWindowStates()
 
@@ -62,7 +65,7 @@ internal class SharedByFrames(session: ClientSession) {
   /** Opens the Problems window, or closes it. */
   var showProblems: () -> Unit = {}
 
-  private val activeDock = { session.state.value.splitters.activeDock }
+  private val activeDock = { session().state.value.splitters.activeDock }
 
   val activeFrame: EditorFrame?
     get() = frames[activeDock()]
@@ -81,8 +84,8 @@ internal class SharedByFrames(session: ClientSession) {
 
   /** The user works in the window [dock] from now on: it got the focus or a press. */
   val activate = { dock: Int? ->
-    val splitters = session.state.value.splitters
-    if (dock == null || dock in splitters.docked) session.selectWindow(splitters.currentIn(dock))
+    val splitters = session().state.value.splitters
+    if (dock == null || dock in splitters.docked) session().selectWindow(splitters.currentIn(dock))
   }
 
   /**
@@ -94,15 +97,15 @@ internal class SharedByFrames(session: ClientSession) {
   /** Recent Files (⌘E) and the Switcher (⌃Tab). */
   val switcher = ScreenSwitcher(session)
   val quickSwitch = QuickSwitchScheme {
-    session.openSettingsWindow(SettingsOpen(SettingsTree.KEYMAP))
+    session().openSettingsWindow(SettingsOpen(SettingsTree.KEYMAP))
   }
   val layoutActions = ToolWindowLayoutActions()
   val selectIn =
     SelectIn(
-      { session.state.value },
+      { session().state.value },
       { switcher.openWindow(it) },
-      session::selectOpenedFile,
-      session::selectEditor,
+      { session().selectOpenedFile(it) },
+      { session().selectEditor(it) },
     )
 }
 

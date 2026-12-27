@@ -236,7 +236,8 @@ fun ClientScreen(
   // shows a main editor); the backend's items stay as they are without one.
   // One per editor window, each with its own scroll places and focus; most below asks the current
   // window's.
-  val shared = remember { SharedByFrames(session) }
+  val sessionOnScreen by rememberUpdatedState(session)
+  val shared = remember { SharedByFrames { sessionOnScreen } }
   val editorWindows = shared.editorWindows
   remember(state.splitters, state.renamedFiles) {
     editorWindows.settle(state.splitters, state.renamedFiles)
@@ -315,7 +316,7 @@ fun ClientScreen(
       session.runFoundAction(actionId)
   }
   val focus = remember {
-    ScreenFocus { session.state.value.splitters.activeDock != null }
+    ScreenFocus { sessionOnScreen.state.value.splitters.activeDock != null }
   }
   LaunchedEffect(chosenStripeNames) {
     val chosen = chosenStripeNames ?: return@LaunchedEffect

@@ -254,7 +254,7 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
 }
 
 /** The Switcher and Recent Locations of a project's screen, which gives them its tool windows. */
-internal class ScreenSwitcher(private val session: ClientSession) :
+internal class ScreenSwitcher(private val session: () -> ClientSession) :
   SwitcherActions, RecentLocationsActions {
   val host = SwitcherHost(this)
   val locations = RecentLocationsHost(this)
@@ -263,26 +263,26 @@ internal class ScreenSwitcher(private val session: ClientSession) :
   var hideWindow: (ToolWindow) -> Unit = {}
   var fileChosen: () -> Unit = {}
 
-  override fun lists() = session.state.value.recentFiles
+  override fun lists() = session().state.value.recentFiles
 
   override fun windows() = stripeWindows()
 
   override fun opened() {
-    session.recentFilesOpened()
+    session().recentFilesOpened()
   }
 
   override fun open(file: RecentFile, inRightSplit: Boolean) {
-    session.openRecentFile(file, inRightSplit)
+    session().openRecentFile(file, inRightSplit)
     fileChosen()
   }
 
   override fun openInNewWindow(file: RecentFile) {
-    session.openRecentFileInNewWindow(file)
+    session().openRecentFileInNewWindow(file)
     fileChosen()
   }
 
   override fun close(kind: RecentFileKind, file: RecentFile) {
-    session.closeRecentFile(kind, file)
+    session().closeRecentFile(kind, file)
   }
 
   override fun open(window: ToolWindow) = openWindow(window)
@@ -292,20 +292,20 @@ internal class ScreenSwitcher(private val session: ClientSession) :
   override fun openLocations(onlyEdited: Boolean) = locations.show(onlyEdited)
 
   override fun places(onlyEdited: Boolean, found: (List<ShownPlace>) -> Unit) =
-    session.recentPlaces(onlyEdited, found)
+    session().recentPlaces(onlyEdited, found)
 
   override fun open(place: ShownPlace) {
-    session.openRecentPlace(place)
+    session().openRecentPlace(place)
     fileChosen()
   }
 
-  override fun remove(place: ShownPlace) = session.removeRecentPlace(place)
+  override fun remove(place: ShownPlace) = session().removeRecentPlace(place)
 
   /** Runs the action when it is one of these popups'. */
   fun perform(actionId: String) = host.perform(actionId) || locations.perform(actionId)
 
   override fun goToFile(text: String) {
-    val search = session.searchEverywhere ?: return
+    val search = session().searchEverywhere ?: return
     search.open(SearchTab.FILES)
     search.query(text)
   }

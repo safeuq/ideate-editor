@@ -128,3 +128,11 @@ file, the row in Recent Files. Not yet: the light theme, resizing, Android.
 ⇧Enter, Alt+click and the split icon of a row open the file in the right split; the notice for ⇧Enter is
 gone. The icon is on the selected row and the one under the mouse, with the tooltip "Open in Right Split
 ⇧⏎"; its place and size are JetBrains Client's (compared live). ⇧F4 still shows the notice.
+
+## Addendum, 2026-12-27, 22:51 IST: two projects in the wide layout (issue 962)
+
+The wide layout has one screen for all projects, and what its windows share (`SharedByFrames`) kept the session of the
+first one. After a switch, a file chosen in Recent Files was asked for in the first project, Recent Locations listed the
+first project's places, Select In and Go to File from the Switcher worked there too, and so did the choice of the current
+editor window. It now asks for the session on screen each time (`ProjectSwitchTest`: Recent Files and Select In; the
+others go the same way and have no test of their own). Not checked in a running app.
