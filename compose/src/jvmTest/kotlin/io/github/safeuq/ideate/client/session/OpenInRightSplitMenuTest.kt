@@ -199,7 +199,7 @@ class OpenInRightSplitMenuTest {
         fakeBackend.settle()
         menu(session).last().onClick()
         fakeBackend.settle()
-        val request = session.state.value.showRequest
+        val request = session.state.value.toolWindowsState.showRequest
         assertEquals("Terminal" to true, request?.windowId to request?.focus)
         val id = session.state.value.terminals.last().id
         session.moveTerminalToEditor(id)

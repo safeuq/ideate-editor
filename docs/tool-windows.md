@@ -265,7 +265,7 @@ run configurations) and `gradle-smoke`. The wire facts are in `terminal-and-cons
 - **Window and button.** Run, Debug and Build have bottom stripe buttons after Services (`DEFAULT_LAYOUT` in
   `ui/ToolWindows.kt`), shown while the backend lists the window as available. When a run starts the backend
   registers Run already `ActiveAndFocused`; `BackendToolWindowViews` turns that (and any later non-Hidden
-  state Ideate did not set) into `SessionState.showRequest`, and `ClientScreen` presses the window's button.
+  state Ideate did not set) into `ToolWindowsState.showRequest`, and `ClientScreen` presses the window's button.
   Build sends no state, so it opens with its button.
 - **Tabs.** `BackendToolWindowView` has `tabs` (each `BeTab.tabName`), `selectedTab`, `closeable` and `panel`.
   They are chips in the header after the title, like Terminal's (`HeaderTab` in `ui/HeaderTabs.kt`, shared by

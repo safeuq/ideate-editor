@@ -37,7 +37,7 @@ class BackendToolWindowTest {
     fakeBackend.settle()
     fakeBackend.backend { build.state.set(BeToolWindowState.Hidden) }
     fakeBackend.settle()
-    val request = session.state.value.showRequest
+    val request = session.state.value.toolWindowsState.showRequest
     assertEquals("Build" to false, request?.let { it.windowId to it.show }, "request $request")
   }
 
@@ -115,7 +115,7 @@ class BackendToolWindowTest {
       selectedIndex.set(tabs.size - 1)
     }
     fun shown() =
-      session.state.value.backendViews.getValue("Find").let { view ->
+      session.state.value.toolWindowsState.backendViews.getValue("Find").let { view ->
         view.tabs.zip(view.pinned) { name, pinned -> if (pinned) "$name pinned" else name }
       }
     backend { tabs.clear() }

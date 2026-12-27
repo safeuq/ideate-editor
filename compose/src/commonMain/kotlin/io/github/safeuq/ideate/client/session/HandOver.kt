@@ -39,8 +39,11 @@ private val panelFields =
     PanelField("consoles", { new, _ -> new.consoles.isNotEmpty() }) { old, new ->
       new.copy(consoles = old.consoles)
     },
-    PanelField("buildTrees", { new, _ -> new.buildTrees.isNotEmpty() }) { old, new ->
-      new.copy(buildTrees = old.buildTrees)
+    PanelField("buildTrees", { new, _ -> new.toolWindowsState.buildTrees.isNotEmpty() }) { old, new
+      ->
+      new.copy(
+        toolWindowsState = new.toolWindowsState.copy(buildTrees = old.toolWindowsState.buildTrees),
+      )
     },
     PanelField("changesView", { new, _ -> new.changesView != null }) { old, new ->
       new.copy(changesView = old.changesView)
@@ -54,9 +57,16 @@ private val panelFields =
     // The backend registers its tool windows one by one.
     PanelField(
       "toolWindows",
-      { new, old -> new.toolWindows.map { it.id }.containsAll(old.toolWindows.map { it.id }) },
+      { new, old ->
+        new.toolWindowsState.toolWindows
+          .map { it.id }
+          .containsAll(old.toolWindowsState.toolWindows.map { it.id })
+      },
     ) { old, new ->
-      new.copy(toolWindows = old.toolWindows)
+      new.copy(
+        toolWindowsState =
+          new.toolWindowsState.copy(toolWindows = old.toolWindowsState.toolWindows),
+      )
     },
     PanelField("debug", { new, _ -> new.debug.tabs.isNotEmpty() }) { old, new ->
       new.copy(debug = old.debug, debugConsoles = old.debugConsoles)
@@ -64,8 +74,13 @@ private val panelFields =
     PanelField("projectViews", { new, _ -> new.projectViews.options.isNotEmpty() }) { old, new ->
       new.copy(projectViews = old.projectViews)
     },
-    PanelField("backendViews", { new, _ -> new.backendViews.isNotEmpty() }) { old, new ->
-      new.copy(backendViews = old.backendViews)
+    PanelField("backendViews", { new, _ -> new.toolWindowsState.backendViews.isNotEmpty() }) {
+      old,
+      new ->
+      new.copy(
+        toolWindowsState =
+          new.toolWindowsState.copy(backendViews = old.toolWindowsState.backendViews),
+      )
     },
     PanelField("statusWidgets", { new, _ -> new.statusWidgets.isNotEmpty() }) { old, new ->
       new.copy(statusWidgets = old.statusWidgets)

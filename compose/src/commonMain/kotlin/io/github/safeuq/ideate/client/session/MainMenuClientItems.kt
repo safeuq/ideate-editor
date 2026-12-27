@@ -88,7 +88,9 @@ internal object MainMenuClientItems {
     HIDDEN_TABS({ EditorTabActions.SHOW_HIDDEN.isOn(it) }, isHiddenWhenOff = true),
     /** `OpenInRightSplitAction.update`: Project has the focus and a file is selected in it. */
     PROJECT_FILE(
-      { it.focusedPane == FocusedPane.PROJECT && it.tree.selectedFiles.isNotEmpty() },
+      {
+        it.toolWindowsState.focusedPane == FocusedPane.PROJECT && it.tree.selectedFiles.isNotEmpty()
+      },
       isHiddenWhenOff = true,
     ),
   }

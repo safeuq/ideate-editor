@@ -743,6 +743,27 @@ data class ProjectState(
   val projectClosing: ProjectClosing? = null,
 )
 
+/** The tool windows a session shows, and the focus in them; one field of [SessionState]. */
+data class ToolWindowsState(
+  /** The tool windows the backend has, in the order it registered them. */
+  val toolWindows: List<BackendToolWindow> = emptyList(),
+  /** What the backend's tool windows on screen show, by id, e.g. `Gradle`. */
+  val backendViews: Map<String, BackendToolWindowView> = emptyMap(),
+  /** Null: the focus is in the editor or nowhere. */
+  val toolWindowFocus: ToolWindowFocus? = null,
+  /** The editor windows whose tab row has no room for all tabs. */
+  val windowsWithHiddenTabs: Set<Int> = emptySet(),
+  /**
+   * The backend asked for a tool window to show (`BeToolWindow.state` went Active, e.g. Run when a
+   * run starts); `serial` is new each time so the same window can be asked again.
+   */
+  val showRequest: ShowRequest? = null,
+  /** The pane that had the focus last. */
+  val focusedPane: FocusedPane = FocusedPane.EDITOR,
+  /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
+  val buildTrees: Map<Int, ProjectTree> = emptyMap(),
+)
+
 /**
  * A project open on the backend, e.g. `OpenProject("beta", "/work/beta")`. [hostPath] is its folder
  * there (`RdCodeWithMeProject.hostProjectBasePath`); [name] is the folder's name.
@@ -860,8 +881,6 @@ data class SessionState(
    * [embeddedEditorKey] of their text control.
    */
   val previewFiles: Map<String, String> = emptyMap(),
-  /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
-  val buildTrees: Map<Int, ProjectTree> = emptyMap(),
   /** The Commit window's changes list, while it shows. */
   val changesView: io.github.safeuq.ideate.client.session.changes.ChangesView? = null,
   /** The Commit window's toolbar above the changes list, from the backend's action group. */
@@ -920,10 +939,6 @@ data class SessionState(
    * as a shortcut would, Ideate's own handler first ([foundActionTaken] clears it).
    */
   val chosenAction: String? = null,
-  /** Null: the focus is in the editor or nowhere. */
-  val toolWindowFocus: ToolWindowFocus? = null,
-  /** The editor windows whose tab row has no room for all tabs. */
-  val windowsWithHiddenTabs: Set<Int> = emptySet(),
   /** How often the backend asked for the focus in the editor (`OpenWithFocusRequest`). */
   val editorFocusRequests: Int = 0,
   /** The action whose "Keyboard Shortcut" dialog is open (Search Everywhere's Assign Shortcut). */
@@ -984,19 +999,10 @@ data class SessionState(
   val luxDialogs: List<LuxDialog> = emptyList(),
   /** The backend's open BeControl popups (BackendPopups), e.g. New ▸ File's name popup. */
   val backendPopups: List<BackendPopup> = emptyList(),
-  /** The tool windows the backend has, in the order it registered them. */
-  val toolWindows: List<BackendToolWindow> = emptyList(),
+  /** The tool windows and the focus among them. */
+  val toolWindowsState: ToolWindowsState = ToolWindowsState(),
   /** The Project tool window's views (Project, Packages, scopes) and the current one. */
   val projectViews: ProjectViews = ProjectViews(),
-  /** The pane that had the focus last. */
-  val focusedPane: FocusedPane = FocusedPane.EDITOR,
-  /**
-   * The backend asked for a tool window to show (`BeToolWindow.state` went Active, e.g. Run when a
-   * run starts); `serial` is new each time so the same window can be asked again.
-   */
-  val showRequest: ShowRequest? = null,
-  /** What the backend's tool windows on screen show, by id, e.g. `Gradle`. */
-  val backendViews: Map<String, BackendToolWindowView> = emptyMap(),
   /**
    * The backend's status bar widgets in IntelliJ's order, the visible ones (docs/status-bar.md).
    */

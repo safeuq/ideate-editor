@@ -70,7 +70,7 @@ class TerminalLiveTest {
 
   private fun ClientSession.openFirstTerminal(): String {
     // The project must be bound before a tab can open; its tool windows arrive with it.
-    waitFor("the project") { state.value.toolWindows.takeIf { it.isNotEmpty() } }
+    waitFor("the project") { state.value.toolWindowsState.toolWindows.takeIf { it.isNotEmpty() } }
     openTerminal()
     val tab = waitFor("a terminal tab") { tabs().firstOrNull() }
     settle(tab.id)

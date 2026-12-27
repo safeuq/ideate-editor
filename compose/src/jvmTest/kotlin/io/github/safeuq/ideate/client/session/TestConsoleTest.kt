@@ -58,7 +58,7 @@ class TestConsoleTest {
     fakeBackend.settle()
     session.setBackendToolWindowsShown(setOf("Run"))
     fakeBackend.settle()
-    val shown = session.state.value.backendViews["Run"]?.panel
+    val shown = session.state.value.toolWindowsState.backendViews["Run"]?.panel
     assertEquals(listOf<PanelLocal>(PanelConsole("console-1", bounds)), shown?.locals)
   }
 }

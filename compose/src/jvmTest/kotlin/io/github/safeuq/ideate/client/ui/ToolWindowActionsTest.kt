@@ -262,7 +262,10 @@ class ToolWindowActionsTest {
       assertEquals("Version Control", session.activeToolWindow)
       press(Key.W, listOf(Key.MetaLeft))
       settle()
-      assertEquals(1, session.state.value.backendViews["Version Control"]?.closeable?.size)
+      assertEquals(
+        1,
+        session.state.value.toolWindowsState.backendViews["Version Control"]?.closeable?.size,
+      )
       assertEquals("Version Control", session.activeToolWindow)
       press(Key.W, listOf(Key.MetaLeft))
       assertEquals(setOf("Structure"), open())

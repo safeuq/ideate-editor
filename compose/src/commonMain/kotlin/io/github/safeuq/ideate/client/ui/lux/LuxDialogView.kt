@@ -1905,7 +1905,7 @@ private fun BuildTreeView(
     session.openBuildTree(uid)
     onDispose { session.closeBuildTree(uid) }
   }
-  val tree = state.buildTrees[uid] ?: return
+  val tree = state.toolWindowsState.buildTrees[uid] ?: return
   ProjectTreeView(
     tree,
     onToggle = { session.toggleBuildStep(uid, it.id) },

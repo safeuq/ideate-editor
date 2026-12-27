@@ -84,7 +84,7 @@ class RunTabsLiveTest {
           // (a window with no tab has no panel: then the shot is taken after the wait)
           runCatching {
             waitUntil(timeoutMillis = 4_000) {
-              session.state.value.backendViews.values.any { it.panel != null }
+              session.state.value.toolWindowsState.backendViews.values.any { it.panel != null }
             }
           }
           Thread.sleep(1_500)
@@ -160,7 +160,7 @@ class RunTabsLiveTest {
   @Test
   fun runTabs() =
     drive("run") { session, shot ->
-      fun tabs() = session.state.value.backendViews["Run"]?.tabs.orEmpty()
+      fun tabs() = session.state.value.toolWindowsState.backendViews["Run"]?.tabs.orEmpty()
       val finished = "Process finished with exit code 0"
       waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       session.runConfiguration("Application.Main")
@@ -203,12 +203,13 @@ class RunTabsLiveTest {
       shot("run-4-two-tabs")
       onNodeWithText("Forever").performClick()
       waitUntil(timeoutMillis = 10_000) {
-        session.state.value.backendViews["Run"]?.selectedTab == tabs().indexOf("Forever")
+        session.state.value.toolWindowsState.backendViews["Run"]?.selectedTab ==
+          tabs().indexOf("Forever")
       }
       shot("run-5-forever-selected")
       onNodeWithText("Slow").performClick()
       waitUntil(timeoutMillis = 10_000) {
-        session.state.value.backendViews["Run"]?.selectedTab == slow
+        session.state.value.toolWindowsState.backendViews["Run"]?.selectedTab == slow
       }
       waitUntil(timeoutMillis = 30_000) {
         session.consoleText("done with an error line")?.contains(finished) == true
@@ -239,7 +240,7 @@ class RunTabsLiveTest {
   @Test
   fun closeRunningTab() =
     drive("run-running") { session, shot ->
-      fun tabs() = session.state.value.backendViews["Run"]?.tabs.orEmpty()
+      fun tabs() = session.state.value.toolWindowsState.backendViews["Run"]?.tabs.orEmpty()
       waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       session.runConfiguration("Application.Forever")
       // Does the backend ask for the Run window to show when a run starts? Wait, then look.
@@ -281,7 +282,7 @@ class RunTabsLiveTest {
   @Test
   fun terminateRunningTab() =
     drive("run-terminate") { session, shot ->
-      fun tabs() = session.state.value.backendViews["Run"]?.tabs.orEmpty()
+      fun tabs() = session.state.value.toolWindowsState.backendViews["Run"]?.tabs.orEmpty()
       waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       session.runConfiguration("Application.Forever")
       // The backend asks for the Run window when the run starts (state Active): no click.
@@ -310,20 +311,22 @@ class RunTabsLiveTest {
       waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       // Let Gradle import the project first; a build before that has nothing to compile.
       waitUntil(timeoutMillis = 40_000) {
-        session.state.value.toolWindows.any { it.id == "Gradle" && it.available }
+        session.state.value.toolWindowsState.toolWindows.any { it.id == "Gradle" && it.available }
       }
       session.runProjectAction("CompileDirty")
       // Does the backend ask for the Build window itself? If not, open it with its button.
       val shownByBackend = runCatching {
         waitUntil(timeoutMillis = 40_000) {
-          session.state.value.backendViews["Build"]?.panel != null
+          session.state.value.toolWindowsState.backendViews["Build"]?.panel != null
         }
       }
         .isSuccess
       println("[build shown by the backend] $shownByBackend")
       if (!shownByBackend) openStripe("Build")
-      waitUntil(timeoutMillis = 40_000) { session.state.value.backendViews["Build"]?.panel != null }
-      println("[build tabs] ${session.state.value.backendViews["Build"]?.tabs}")
+      waitUntil(timeoutMillis = 40_000) {
+        session.state.value.toolWindowsState.backendViews["Build"]?.panel != null
+      }
+      println("[build tabs] ${session.state.value.toolWindowsState.backendViews["Build"]?.tabs}")
       shot("build-1")
     }
 
@@ -338,14 +341,15 @@ class RunTabsLiveTest {
   @Test
   fun buildTree() =
     drive("build-tree") { session, shot ->
-      fun tree() = session.state.value.buildTrees.values.firstOrNull()
+      fun tree() = session.state.value.toolWindowsState.buildTrees.values.firstOrNull()
       fun rows() =
         tree()?.visibleRows()?.map { (node, depth) ->
           "$depth ${node.fragments.joinToString("") { it.text }} | ${node.iconPaths} | ${node.trailing}"
         }
       // The console on screen: the backend shows another console (another editor id) per step.
       fun consoleHas(text: String) =
-        session.state.value.backendViews["Run"]?.panel?.locals.orEmpty().any { local ->
+        session.state.value.toolWindowsState.backendViews["Run"]?.panel?.locals.orEmpty().any {
+          local ->
           local is PanelConsole &&
             session.state.value.consoles[local.kernelEditorId]?.text?.contains(text) == true
         }
@@ -354,7 +358,7 @@ class RunTabsLiveTest {
         waitUntil(timeoutMillis = timeoutMillis) { condition() }
       poll(60_000) { session.state.value.project.projectName != null }
       session.runConfiguration("Gradle.hello")
-      poll(60_000) { session.state.value.backendViews["Run"]?.panel != null }
+      poll(60_000) { session.state.value.toolWindowsState.backendViews["Run"]?.panel != null }
       poll(60_000) { rows()?.any { it.contains("hello: successful") } == true }
       println("[rows] ${rows()}")
       val root = tree()!!.visibleRows().first { it.first.fragments.first().text == "hello: " }.first
@@ -426,17 +430,18 @@ class RunTabsLiveTest {
   fun buildWindowTree() =
     drive("build-window-tree") { session, shot ->
       fun rows() =
-        session.state.value.buildTrees.values.firstOrNull()?.visibleRows()?.map { (node, depth) ->
+        session.state.value.toolWindowsState.buildTrees.values.firstOrNull()?.visibleRows()?.map {
+          (node, depth) ->
           "$depth ${node.fragments.joinToString("") { it.text }} | ${node.iconPaths} | ${node.trailing}"
         }
       waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       waitUntil(timeoutMillis = 40_000) {
-        session.state.value.toolWindows.any { it.id == "Gradle" && it.available }
+        session.state.value.toolWindowsState.toolWindows.any { it.id == "Gradle" && it.available }
       }
       session.runProjectAction("CompileDirty")
       val shownByBackend = runCatching {
         waitUntil(timeoutMillis = 40_000) {
-          session.state.value.backendViews["Build"]?.panel != null
+          session.state.value.toolWindowsState.backendViews["Build"]?.panel != null
         }
       }
         .isSuccess
@@ -458,15 +463,17 @@ class RunTabsLiveTest {
   @Test
   fun buildPortrait() =
     drive("build-portrait") { session, shot ->
-      fun panel() = session.state.value.backendViews["Build"]?.panel
+      fun panel() = session.state.value.toolWindowsState.backendViews["Build"]?.panel
       fun consoleTexts() =
         panel()?.locals.orEmpty().filterIsInstance<PanelConsole>().map {
           session.state.value.consoles[it.kernelEditorId]?.text.orEmpty()
         }
-      fun rowCount() = session.state.value.buildTrees.values.firstOrNull()?.visibleRows()?.size ?: 0
+      fun rowCount() =
+        session.state.value.toolWindowsState.buildTrees.values.firstOrNull()?.visibleRows()?.size
+          ?: 0
       waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       waitUntil(timeoutMillis = 40_000) {
-        session.state.value.toolWindows.any { it.id == "Gradle" && it.available }
+        session.state.value.toolWindowsState.toolWindows.any { it.id == "Gradle" && it.available }
       }
       session.runProjectAction("CompileDirty")
       openStripe("Build")

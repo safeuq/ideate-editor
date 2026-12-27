@@ -156,7 +156,7 @@ internal fun ToolWindowLayoutEffects(
   windowsRestored: Boolean,
   awaitWindowPlace: suspend (projectId: String) -> Unit,
 ) {
-  val latestToolWindows = rememberUpdatedState(state.toolWindows)
+  val latestToolWindows = rememberUpdatedState(state.toolWindowsState.toolWindows)
   val latestButtons = rememberUpdatedState(buttons)
   LaunchedEffect(state.project.projectId) {
     val projectId = state.project.projectId ?: return@LaunchedEffect

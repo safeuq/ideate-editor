@@ -38,7 +38,7 @@ class SavedScreen(
         tabIcons = tabIcons,
         selectedEditor = selectedEditor,
         scheme = scheme,
-        toolWindows = toolWindows,
+        toolWindowsState = ToolWindowsState(toolWindows = toolWindows),
         terminals = terminals,
       )
       .settled()
@@ -54,7 +54,7 @@ class SavedScreen(
         state.tabIcons,
         state.selectedEditor,
         state.scheme,
-        state.toolWindows,
+        state.toolWindowsState.toolWindows,
         state.terminals.map { tab ->
           tab.copy(screen = tab.screen.copy(lines = tab.screen.lines.takeLast(tab.screen.rows)))
         },

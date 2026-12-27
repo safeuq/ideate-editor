@@ -111,7 +111,7 @@ class QuickDocumentationTest {
   private fun ClientSession.inWindow() = state.value.documentationWindow
 
   private fun ClientSession.hasWindow() =
-    state.value.toolWindows.any { it.id == DOCUMENTATION_WINDOW }
+    state.value.toolWindowsState.toolWindows.any { it.id == DOCUMENTATION_WINDOW }
 
   /** As the screen does once the window is open. */
   private fun ClientSession.windowIsShown() {
@@ -209,7 +209,7 @@ class QuickDocumentationTest {
     assertNull(session.shown())
     assertEquals(2, session.inWindow()?.pages?.size)
     assertEquals(true, session.hasWindow())
-    assertEquals(DOCUMENTATION_WINDOW, session.state.value.showRequest?.windowId)
+    assertEquals(DOCUMENTATION_WINDOW, session.state.value.toolWindowsState.showRequest?.windowId)
 
     session.openDocumentationLink("psi_element://java.util.Map", inWindow = true)
     fakeBackend.settle()
@@ -235,7 +235,7 @@ class QuickDocumentationTest {
     session.windowIsShown()
     session.pressF1()
     assertNull(session.shown())
-    assertEquals(true, session.state.value.showRequest?.focus)
+    assertEquals(true, session.state.value.toolWindowsState.showRequest?.focus)
     assertEquals(listOf(8), offsets)
 
     session.moveCaret(3)
@@ -270,9 +270,9 @@ class QuickDocumentationTest {
     session.pressF1()
     assertEquals("page at 3", session.inWindow()?.page?.html)
     assertNull(session.shown())
-    assertEquals(false, session.state.value.showRequest?.focus)
+    assertEquals(false, session.state.value.toolWindowsState.showRequest?.focus)
     session.pressF1()
-    assertEquals(true, session.state.value.showRequest?.focus)
+    assertEquals(true, session.state.value.toolWindowsState.showRequest?.focus)
   }
 
   /**

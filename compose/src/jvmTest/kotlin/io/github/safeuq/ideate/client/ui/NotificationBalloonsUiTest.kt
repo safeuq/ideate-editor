@@ -195,7 +195,7 @@ class NotificationBalloonsUiTest {
     waitForIdle()
     onNodeWithText("2 more").performClick()
     waitForIdle()
-    assertEquals("Notifications", session.state.value.showRequest?.windowId)
+    assertEquals("Notifications", session.state.value.toolWindowsState.showRequest?.windowId)
   }
 
   /**

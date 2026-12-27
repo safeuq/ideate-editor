@@ -10,7 +10,7 @@ data class ToolWindowFocus(val id: String, val tabs: Int = 0)
  * `TabNavigationActionBase`, `CloseEditorsActionBase`, `CloseAllEditorsAction`,
  * `CloseAllEditorsButActiveAction`, `ReopenClosedTabAction` and `TabListAction`.
  *
- * With the focus in a tool window ([SessionState.toolWindowFocus]) there is no editor window in
+ * With the focus in a tool window ([ToolWindowsState.toolWindowFocus]) there is no editor window in
  * their context: the closing ones then count the tabs of all editor windows. Pinned tabs close only
  * with [CLOSE] and [CLOSE_ALL].
  */
@@ -50,11 +50,13 @@ enum class EditorTabActions(
   fun labelNow(state: SessionState): String =
     if (this == PIN && state.splitters.currentWindow.isSelectedPinned)
       IdeateBundle.message("action.unpin.tab")
-    else if (state.toolWindowFocus == null && state.splitters.inSplitter()) labelInGroup else label
+    else if (state.toolWindowsState.toolWindowFocus == null && state.splitters.inSplitter())
+      labelInGroup
+    else label
 
   fun isOn(state: SessionState): Boolean {
     val window = state.splitters.currentWindow
-    val focus = state.toolWindowFocus
+    val focus = state.toolWindowsState.toolWindowFocus
     return when (this) {
       NEXT,
       PREVIOUS -> (focus?.tabs ?: window.paths.size) > 1
@@ -63,7 +65,7 @@ enum class EditorTabActions(
       CLOSE_OTHERS -> window.paths.size > 1
       CLOSE -> focus != null || window.selected != null
       REOPEN -> window.closed.isNotEmpty() || focus != null && lastOpenedFile(state) != null
-      SHOW_HIDDEN -> focus == null && window.id in state.windowsWithHiddenTabs
+      SHOW_HIDDEN -> focus == null && window.id in state.toolWindowsState.windowsWithHiddenTabs
       else -> tabsToClose(state).isNotEmpty()
     }
   }
@@ -71,7 +73,7 @@ enum class EditorTabActions(
   /** What a closing action closes, but [CLOSE], which depends on the tool window. */
   fun tabsToClose(state: SessionState): List<EditorTab> {
     val current = state.splitters.currentWindow
-    val isInEditor = state.toolWindowFocus == null
+    val isInEditor = state.toolWindowsState.toolWindowFocus == null
     val windows =
       if (isInEditor || this == CLOSE_OTHERS) listOf(current) else state.splitters.orderedWindows
     return windows.flatMap { window ->

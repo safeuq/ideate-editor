@@ -248,7 +248,8 @@ class MainMenuClientItemsTest {
     assertEquals(listOf("/a", "/c"), closed(EditorTabActions.CLOSE_OTHERS))
     val split = state.copy(splitters = state.splitters.split(0, "/b", stacked = false))
     assertTrue("Close All Tabs In Group" in shown(split))
-    val hidden = shown(state.copy(windowsWithHiddenTabs = setOf(0)))
+    val hidden =
+      shown(state.copy(toolWindowsState = ToolWindowsState(windowsWithHiddenTabs = setOf(0))))
     assertTrue("Show Hidden Tabs" in hidden)
   }
 

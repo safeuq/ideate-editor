@@ -558,8 +558,11 @@ class ClientSession(
     BackendToolWindows({ icon -> iconPaths(icon).firstOrNull() }) { windows ->
       mutableState.update {
         it.copy(
-          toolWindows =
-            windows.withDebug(it.debug).withDocumentation(it.documentationWindow != null),
+          toolWindowsState =
+            it.toolWindowsState.copy(
+              toolWindows =
+                windows.withDebug(it.debug).withDocumentation(it.documentationWindow != null),
+            ),
         )
       }
     }
@@ -580,7 +583,7 @@ class ClientSession(
         toolbarSerials[serial] = windowId
         actionMenus?.show(serial, groupId, place, timestamps, once = true)
       },
-      publish = { views -> mutableState.update { it.copy(backendViews = views) } },
+      publish = { views -> updateToolWindows { it.copy(backendViews = views) } },
       loadHeader = { windowId, kind, actions, timestamps ->
         actionMenus?.listed(actions, kind.place, timestamps) { entries ->
           backendViews.headerLoaded(
@@ -592,7 +595,7 @@ class ClientSession(
       },
       showRequested = { windowId, show ->
         if (show) toolWindowAfterMainMenu(windowId)
-        mutableState.update {
+        updateToolWindows {
           it.copy(showRequest = ShowRequest(windowId, (it.showRequest?.serial ?: 0) + 1, show))
         }
       },
@@ -956,7 +959,7 @@ class ClientSession(
     }
 
   /** Shows tool window [windowId], the same request the backend's "activate tool window" makes. */
-  fun showToolWindow(windowId: String, focus: Boolean = false) = mutableState.update {
+  fun showToolWindow(windowId: String, focus: Boolean = false) = updateToolWindows {
     it.copy(
       showRequest = ShowRequest(windowId, (it.showRequest?.serial ?: 0) + 1, focus = focus),
     )
@@ -1109,7 +1112,13 @@ class ClientSession(
       launch {
         sessions.state.collect { debug ->
           mutableState.update {
-            it.copy(debug = debug, toolWindows = it.toolWindows.withDebug(debug))
+            it.copy(
+              debug = debug,
+              toolWindowsState =
+                it.toolWindowsState.copy(
+                  toolWindows = it.toolWindowsState.toolWindows.withDebug(debug),
+                ),
+            )
           }
         }
       }
@@ -1942,7 +1951,7 @@ class ClientSession(
   /** Stops following it. */
   fun closeBuildTree(uid: Int) {
     buildTrees?.close(uid)
-    mutableState.update { it.copy(buildTrees = it.buildTrees - uid) }
+    updateToolWindows { it.copy(buildTrees = it.buildTrees - uid) }
   }
 
   fun selectBuildStep(uid: Int, nodeId: Int) = buildTrees?.select(uid, nodeId)
@@ -1951,15 +1960,15 @@ class ClientSession(
 
   /** The tool window the focus is in; null: the editor or nothing. */
   val activeToolWindow: String?
-    get() = mutableState.value.toolWindowFocus?.id
+    get() = mutableState.value.toolWindowsState.toolWindowFocus?.id
 
   /** The screen's focus moved, or the tool window with the focus got or lost a tab. */
-  fun toolWindowFocused(focus: ToolWindowFocus?) = mutableState.update {
+  fun toolWindowFocused(focus: ToolWindowFocus?) = updateToolWindows {
     it.copy(toolWindowFocus = focus)
   }
 
   /** Whether the tab row of editor window [window] leaves tabs out. */
-  fun tabsHidden(window: Int, isHidden: Boolean) = mutableState.update {
+  fun tabsHidden(window: Int, isHidden: Boolean) = updateToolWindows {
     it.copy(
       windowsWithHiddenTabs =
         if (isHidden) it.windowsWithHiddenTabs + window else it.windowsWithHiddenTabs - window,
@@ -2209,7 +2218,7 @@ class ClientSession(
    */
   fun paneFocused(pane: FocusedPane) = onRd {
     if (pane == focusedPane) return@onRd
-    mutableState.update { it.copy(focusedPane = pane) }
+    updateToolWindows { it.copy(focusedPane = pane) }
     refreshMainMenu()
     // `ide.autoscroll.from.source.on.focus.gained`
     if (pane == FocusedPane.EDITOR) followOpenedFileSoon()
@@ -4563,7 +4572,7 @@ class ClientSession(
 
   /** The pane that had the focus last; set on the rd thread only. */
   private val focusedPane: FocusedPane
-    get() = mutableState.value.focusedPane
+    get() = mutableState.value.toolWindowsState.focusedPane
 
   /**
    * The main menu item that ran in the last few seconds, which what the backend opens now belongs
@@ -4611,7 +4620,7 @@ class ClientSession(
    */
   private fun toolWindowAfterMainMenu(windowId: String) {
     val run = recentMainMenuRun() ?: return
-    val buttons = toolWindowButtons(mutableState.value.toolWindows)
+    val buttons = toolWindowButtons(mutableState.value.toolWindowsState.toolWindows)
     if (buttons.all.any { it.id == windowId }) return
     notSupported(run, "tool window $windowId")
     backendViews.hideOnBackend(windowId)
@@ -5050,7 +5059,10 @@ class ClientSession(
     mutableState.update {
       it.copy(
         documentationWindow = documentation,
-        toolWindows = it.toolWindows.withDocumentation(true),
+        toolWindowsState =
+          it.toolWindowsState.copy(
+            toolWindows = it.toolWindowsState.toolWindows.withDocumentation(true),
+          ),
       )
     }
     if (!show) return
@@ -5086,7 +5098,13 @@ class ClientSession(
     documentationWindow?.lifetime?.terminate()
     documentationWindow = null
     mutableState.update {
-      it.copy(documentationWindow = null, toolWindows = it.toolWindows.withDocumentation(false))
+      it.copy(
+        documentationWindow = null,
+        toolWindowsState =
+          it.toolWindowsState.copy(
+            toolWindows = it.toolWindowsState.toolWindows.withDocumentation(false),
+          ),
+      )
     }
   }
 
@@ -5267,7 +5285,7 @@ class ClientSession(
     val send = {
       onRd { panelMouse.toSend(event)?.let { backendViews.panelEvent(windowId, it) } }
     }
-    fun panel() = mutableState.value.backendViews[windowId]?.panel
+    fun panel() = mutableState.value.toolWindowsState.backendViews[windowId]?.panel
     val showsChanges = panel()?.locals.orEmpty().any { it is PanelChangesView }
     val key = event as? LxKeyEvent
     val waits =
@@ -8025,7 +8043,7 @@ class ClientSession(
         BuildTrees(
           kernel,
           publish = { uid, tree ->
-            mutableState.update { it.copy(buildTrees = it.buildTrees + (uid to tree)) }
+            updateToolWindows { it.copy(buildTrees = it.buildTrees + (uid to tree)) }
           },
         )
       solutionLifetime.onTermination { buildTrees = null }
@@ -8738,6 +8756,12 @@ class ClientSession(
       }
     }
   }
+
+  /** As [updateTree]. */
+  private fun updateToolWindows(change: (ToolWindowsState) -> ToolWindowsState) =
+    mutableState.update {
+      it.copy(toolWindowsState = change(it.toolWindowsState))
+    }
 
   /** As [updateTree]. */
   private fun updateProject(change: (ProjectState) -> ProjectState) = mutableState.update {
@@ -9862,7 +9886,7 @@ class ClientSession(
   fun runTabAction(actionId: String): Boolean {
     val action = EditorTabActions.entries.firstOrNull { it.id == actionId } ?: return false
     val state = mutableState.value
-    val isInEditor = state.toolWindowFocus == null
+    val isInEditor = state.toolWindowsState.toolWindowFocus == null
     if (!action.isOn(state)) return false
     when (action) {
       EditorTabActions.CLOSE,

@@ -36,10 +36,10 @@ class WindowDriverTest {
       driver.waitUntil(60.seconds, "Main's console") { session.state.value.consoles.isNotEmpty() }
       // The panel's buttons change when the run ends, and the backend hides a tooltip then: wait
       // until the Run panel has not changed for 2 s.
-      var panel = session.state.value.backendViews["Run"]?.panel
+      var panel = session.state.value.toolWindowsState.backendViews["Run"]?.panel
       var changedAt = System.nanoTime()
       driver.waitUntil(30.seconds, "the Run panel to settle") {
-        val now = session.state.value.backendViews["Run"]?.panel
+        val now = session.state.value.toolWindowsState.backendViews["Run"]?.panel
         if (now != panel) {
           panel = now
           changedAt = System.nanoTime()

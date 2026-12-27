@@ -2196,7 +2196,9 @@ fun EditorApp(
     }
     val windows = remember {
       ToolWindowState().also { opened ->
-        controller.restoredWindows?.let { opened.restore(it, toolWindowButtons(state.toolWindows)) }
+        controller.restoredWindows?.let {
+          opened.restore(it, toolWindowButtons(state.toolWindowsState.toolWindows))
+        }
       }
     }
     controller.windows = windows

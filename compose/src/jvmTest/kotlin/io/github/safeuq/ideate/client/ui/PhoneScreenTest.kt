@@ -426,8 +426,11 @@ class PhoneScreenTest {
           ClientScreen(
             state.copy(
               debug = debug,
-              toolWindows = state.toolWindows.withDebug(debug),
-              showRequest = ShowRequest(DEBUG_WINDOW, 1),
+              toolWindowsState =
+                state.toolWindowsState.copy(
+                  toolWindows = state.toolWindowsState.toolWindows.withDebug(debug),
+                  showRequest = ShowRequest(DEBUG_WINDOW, 1),
+                ),
             ),
             session,
           )
@@ -466,7 +469,10 @@ class PhoneScreenTest {
               .value
               .copy(
                 editorFocusRequests = backendRequests,
-                showRequest = ShowRequest(ToolWindow.STRUCTURE.id, 1),
+                toolWindowsState =
+                  session.state.value.toolWindowsState.copy(
+                    showRequest = ShowRequest(ToolWindow.STRUCTURE.id, 1),
+                  ),
               ),
             session,
           )
@@ -513,7 +519,8 @@ class PhoneScreenTest {
               editors = if (noEditor) emptyList() else state.editors,
               editorFocusRequests = backendRequests,
               structure = structure,
-              showRequest = ShowRequest(ToolWindow.STRUCTURE.id, 1),
+              toolWindowsState =
+                state.toolWindowsState.copy(showRequest = ShowRequest(ToolWindow.STRUCTURE.id, 1)),
             ),
             session,
           )
@@ -712,7 +719,13 @@ class PhoneScreenTest {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
           val state = session.state.collectAsState().value
           ClientScreen(
-            state.copy(toolWindows = listOf(find), showRequest = ShowRequest("Find", 1)),
+            state.copy(
+              toolWindowsState =
+                state.toolWindowsState.copy(
+                  toolWindows = listOf(find),
+                  showRequest = ShowRequest("Find", 1),
+                ),
+            ),
             session,
           )
         }

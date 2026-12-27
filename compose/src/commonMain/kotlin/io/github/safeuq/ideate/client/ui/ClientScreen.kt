@@ -412,8 +412,8 @@ fun ClientScreen(
     // A "W" in the label font: IntelliJ's stretch step (WindowAction.getPreferredDelta), in px.
     val letterW = rememberTextMeasurer().measure("W", LocalClientFonts.current.label()).size
     val buttons =
-      remember(state.toolWindows, manager.buttonsLayout) {
-        toolWindowButtons(state.toolWindows, manager.buttonsLayout)
+      remember(state.toolWindowsState.toolWindows, manager.buttonsLayout) {
+        toolWindowButtons(state.toolWindowsState.toolWindows, manager.buttonsLayout)
       }
     val latestButtons = rememberUpdatedState(buttons)
     val latestLayout = rememberUpdatedState(layout)
@@ -720,7 +720,7 @@ fun ClientScreen(
       manager.maximized = null
       manager.showWindows(
         ToolWindowDefaultLayoutManager.layoutFor(buttons.all, manager.buttonsLayout),
-        state.toolWindows,
+        state.toolWindowsState.toolWindows,
         windows,
         panes,
       )
@@ -808,10 +808,10 @@ fun ClientScreen(
       }
       if (window == ToolWindow.TERMINAL) return false
       val debugTab = state.debug.selected.takeIf { window.id == DEBUG_WINDOW }
-      val view = state.backendViews[window.id]
+      val view = state.toolWindowsState.backendViews[window.id]
       fun tabCount(now: SessionState) =
         if (debugTab != null) now.debug.tabs.size
-        else now.backendViews[window.id]?.closeable.orEmpty().size
+        else now.toolWindowsState.backendViews[window.id]?.closeable.orEmpty().size
       when {
         debugTab != null -> session.closeDebugTab(debugTab)
         view?.closeable?.getOrNull(view.selectedTab) == true ->
@@ -885,7 +885,7 @@ fun ClientScreen(
     // phone's backend build the whole tree again.
     // When the backend serves Structure as Lux (structureIsLux) it builds that window instead, and
     // the native tree is not asked for.
-    val structureLux = structureIsLux(state.toolWindows)
+    val structureLux = structureIsLux(state.toolWindowsState.toolWindows)
     StructureVisibility(
       ToolWindow.STRUCTURE in shown && !structureLux,
       session::setStructureVisible,
@@ -909,8 +909,8 @@ fun ClientScreen(
     // opening.
     // The request can come before the window has its button, so it waits for the button.
     var handledRequest by remember { mutableStateOf(0) }
-    LaunchedEffect(state.showRequest, buttons) {
-      val request = state.showRequest ?: return@LaunchedEffect
+    LaunchedEffect(state.toolWindowsState.showRequest, buttons) {
+      val request = state.toolWindowsState.showRequest ?: return@LaunchedEffect
       if (request.serial == handledRequest) return@LaunchedEffect
       val window = buttons.all.firstOrNull { it.id == request.windowId } ?: return@LaunchedEffect
       handledRequest = request.serial
@@ -1007,7 +1007,7 @@ fun ClientScreen(
               session.chooseProjectView(views.options[it])
             }
           window == ToolWindow.STRUCTURE &&
-            !structureIsLux(state.toolWindows) &&
+            !structureIsLux(state.toolWindowsState.toolWindows) &&
             state.structurePhysical != null ->
             listOf(StructureViews.LOGICAL, StructureViews.PHYSICAL).let { names ->
               HeaderTabList(names, names.indexOf(state.structureTab)) {
@@ -1035,7 +1035,7 @@ fun ClientScreen(
               problemsTab = ProblemsTab.entries[it]
             }
           else ->
-            state.backendViews[window.id]
+            state.toolWindowsState.backendViews[window.id]
               ?.takeIf { it.panel != null && it.hasTabLabels() }
               ?.let { view ->
                 HeaderTabList(
@@ -1107,7 +1107,7 @@ fun ClientScreen(
           ToolWindow.PROJECT -> projectGearMenu(state, session::setProjectBehavior)
           else -> emptyList()
         } +
-          state.backendViews[window.id]
+          state.toolWindowsState.backendViews[window.id]
             ?.header
             ?.get(HeaderActions.GEAR)
             ?.takeIf { it.isNotEmpty() }
@@ -1127,7 +1127,7 @@ fun ClientScreen(
               bottom = window.place.side == Side.BOTTOM,
               tabCount = if (grouped) 0 else cell?.ids?.size ?: tabCount,
               toolbar =
-                state.backendViews[window.id]?.let {
+                state.toolWindowsState.backendViews[window.id]?.let {
                   it.panel == null && it.toolbar.isNotEmpty()
                 } == true,
               portrait = layout == ScreenLayout.PORTRAIT,
@@ -1184,9 +1184,16 @@ fun ClientScreen(
           titleButtons =
             if (window == ToolWindow.DOCUMENTATION)
               historyItems(state.documentationWindow, session::changeDocumentationWindow)
-            else state.backendViews[window.id]?.header?.get(HeaderActions.TITLE).orEmpty(),
+            else
+              state.toolWindowsState.backendViews[window.id]
+                ?.header
+                ?.get(HeaderActions.TITLE)
+                .orEmpty(),
           toolbarButtons =
-            state.backendViews[window.id]?.header?.get(HeaderActions.TOOLBAR).orEmpty(),
+            state.toolWindowsState.backendViews[window.id]
+              ?.header
+              ?.get(HeaderActions.TOOLBAR)
+              .orEmpty(),
           // The window is on screen, so its stripe button's tap hides it (and on a phone held
           // upright, the last one of a side page goes back to the editor).
           onHide = { barClick(window) }.takeIf { hasButtons },
@@ -2135,7 +2142,7 @@ private fun ToolWindowContent(
         // The scheme's FILESTATUS_<id> colour, e.g. FILESTATUS_IDEA_FILESTATUS_IGNORED D69A6B.
         fileStatusColor = { status -> scheme?.color("FILESTATUS_$status")?.let(::Color) },
       )
-    window == ToolWindow.STRUCTURE && !structureIsLux(state.toolWindows) ->
+    window == ToolWindow.STRUCTURE && !structureIsLux(state.toolWindowsState.toolWindows) ->
       StructureView(
         state,
         session,
@@ -2187,7 +2194,7 @@ private fun BackendToolWindowContent(
   scroll: SidewaysScroll,
   portrait: Boolean,
 ) {
-  val view = state.backendViews[window.id]
+  val view = state.toolWindowsState.backendViews[window.id]
   // Run, Build: the backend paints the panel; its console is drawn by the client inside it.
   if (view?.panel != null) {
     LuxPaneView(

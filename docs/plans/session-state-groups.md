@@ -8,7 +8,7 @@ commit, with no change in behaviour. Aim: under 80 fields, and `copy` under 180 
 | Order | Group | Fields that move | Into | Fields fewer | Uses (main / tests) |
 |---|---|---|---|---|---|
 | 1 | `project` | projectName, projectWidget, openProjects, shownProject, projectId, welcomeProject, projectClosing | new `ProjectState` | 6 | 76 / 75 |
-| 2 | `toolWindows` | toolWindows, backendViews, toolWindowFocus, windowsWithHiddenTabs, showRequest, focusedPane, buildTrees | new `ToolWindowsState` | 6 | 56 / 41 |
+| 2 | `toolWindows` | toolWindows, backendViews, toolWindowFocus, windowsWithHiddenTabs, showRequest, focusedPane, buildTrees | new `ToolWindowsState` (`SessionState.toolWindowsState`) | 6 | 56 / 41 |
 | 3 | `connection` | failure, connectionLost, disconnected, editedWhileDisconnected, startFailure | new `ConnectionState` | 4 | 40 / 42 |
 | 4 | `breakpoints` | breakpoints, projectBreakpoints, breakpointTypes, masterBreakpoints, defaultBreakpointGroup, breakpointsDialog, logpointBoxes, addedLogpointBox, breakpointEditor | new `BreakpointsState` | 8 | 104 / 71 |
 | 5 | `debug` | debugConsoles, executionPoint, evaluateDialog, evaluateEditor, watchEditor, inlineWatchField | `DebugState`, which exists | 6 | 71 / 10 |
@@ -36,3 +36,9 @@ Rules for each commit:
 
 The seven project fields are in `ProjectState` (`SessionState.project`), changed through `ClientSession.updateProject`.
 `SessionState` has 104 fields and `copy` 211 registers instead of 223: exactly 2 for each field fewer.
+
+## Addendum, 2026-12-27, 20:27 IST: group 2 is in
+
+The seven tool window fields are in `ToolWindowsState` (`SessionState.toolWindowsState`), changed through
+`ClientSession.updateToolWindows`. Updates that also set the debug sessions or the documentation window stay one update.
+`SessionState` has 98 fields and `copy` 199 registers.

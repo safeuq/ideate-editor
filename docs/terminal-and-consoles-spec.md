@@ -573,7 +573,7 @@ Gradle tasks also report to `solution.cWMExternalSystemModel` (read by JetBrains
 - *The backend asks for the window.* When a run starts, the backend registers the Run window with
   `BeToolWindow.state = ActiveAndFocused` (log line `Tool window Run state ActiveAndFocused`), as IntelliJ's
   "Activate tool window" does. Ideate follows it: a state other than Hidden that Ideate did not set itself shows
-  the window (`SessionState.showRequest`). A Gradle build sent no state for Build, so Build only opens with its
+  the window (`ToolWindowsState.showRequest`). A Gradle build sent no state for Build, so Build only opens with its
   button.
 - *A new run can take a finished run's tab.* Running `Slow` after `Main` finished made no second tab: the
   backend replaced the tab's content (a new `BeneluxView`) and renamed the tab (`tabName.text` Main to Slow).
