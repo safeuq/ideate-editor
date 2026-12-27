@@ -282,6 +282,10 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
 
   // The primary caret after the find bar's Select All Occurrences, which doesn't scroll to it.
   var caretLeftOutOfView by mutableIntStateOf(-1)
+
+  /** Where the last click put the caret; -1 once the caret has left [caretBeforeClick]. */
+  var caretClicked = -1
+  var caretBeforeClick = -1
   var heightFollowed by mutableIntStateOf(0)
 
   /**

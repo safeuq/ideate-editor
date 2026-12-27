@@ -226,7 +226,7 @@ class TurnedWindowTest {
       assertTrue(top.first in 201..220, "the keyboard over the caret: $top")
       file = file.copy(caret = 25)
       waitForIdle()
-      assertEquals(5, top.first, "the caret moved")
+      assertEquals(4, top.first, "the caret moved, a line above it stays visible (issue 979)")
     }
   }
 

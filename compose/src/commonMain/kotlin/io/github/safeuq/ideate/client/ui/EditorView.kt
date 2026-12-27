@@ -1604,7 +1604,14 @@ fun EditorView(
     // The scroll above to a caret put back or moved by the backend may still be to be laid out.
     val isScrolledTo = place.caretScrolledTo == caret
     place.caretScrolledTo = -1
+    val isClicked = memory.caretClicked == caret
+    // The focus comes before the click's caret: the old one isn't followed any more.
+    val isClickPending = memory.caretClicked >= 0 && caret == memory.caretBeforeClick
+    if (isClickPending && !isClicked && covered == 0) return@LaunchedEffect
+    if (caret != memory.caretBeforeClick) memory.caretClicked = -1
     if (isScrolledTo) return@LaunchedEffect
+    // A click never scrolls; a finger's does, as the soft keyboard may cover the line next.
+    if (isMoved && isClicked && !press.fingerPress && covered == 0) return@LaunchedEffect
     // Only the height or the focus changed: a caret that was out of view stays there, unless a
     // docked popup belongs to its line.
     val scrollY =
@@ -1615,27 +1622,47 @@ fun EditorView(
     val wasInView = caretTop >= sticky && caretTop + mapper.lineHeight <= heightBefore
     if (!isMoved && !wasInView && covered == 0) return@LaunchedEffect
     // Rows that changed may still be to be laid out, so the layout can't tell this.
-    if (caretTop >= sticky && caretTop + mapper.lineHeight <= viewportHeight) return@LaunchedEffect
+    val lineHeight = mapper.lineHeight
+    // The lines next to one that a key moved the caret to stay visible too, when the view has room
+    // (`ScrollPositionCalculatorImpl.getVerticalOffset`, `verticalScrollOffset` of 1). With soft
+    // wraps that is the start of the line before and the first row of the line after.
+    val shownLine = visual.lineOfRow(caretRow)
+    val rowAbove = visual.rowOfLine(visual.lineOfRow(visual.rowOfLine(shownLine) - 1))
+    val rowBelow = (visual.lastRowOfLine(shownLine) + 1).coerceAtMost(visual.rowCount - 1)
+    val roomAbove = mapper.visualLineToY(caretRow) - mapper.visualLineToY(rowAbove)
+    val roomBelow = mapper.visualLineToY(rowBelow) - mapper.visualLineToY(caretRow)
+    val isMovedByKey = isMoved && !isClicked && covered == 0
+    val viewHeight = viewportHeight - sticky
+    val hasRoom = roomAbove + lineHeight + roomBelow <= viewHeight
+    if (isMovedByKey && !hasRoom && viewHeight >= lineHeight) {
+      // The middle, or a third of the view when the line above fits there.
+      val third = viewHeight / 3
+      val middle = if (third > roomAbove) third else (viewHeight - lineHeight) / 2
+      listState.scrollToItem(caretRow, -(sticky + middle))
+      return@LaunchedEffect
+    }
+    val above = if (isMovedByKey && hasRoom) roomAbove else 0
+    val below = if (isMovedByKey && hasRoom) roomBelow else 0
+    if (caretTop >= sticky + above && caretTop + lineHeight + below <= viewportHeight)
+      return@LaunchedEffect
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
-    val lineHeight = mapper.lineHeight
+    val roomAtTop = maxOf(memory.stickyHeightOver(scrollY + caretTop), sticky + above)
     when {
       item == null && caretRow < listState.firstVisibleItemIndex ->
-        listState.scrollToItem(caretRow, -memory.stickyHeightOver(scrollY + caretTop))
+        listState.scrollToItem(caretRow, -roomAtTop)
       // In one step: the last row can't go to the view's top, and a step back from there would be
       // too far.
       item == null ->
         listState.scrollToItem(
           caretRow,
-          -(layout.viewportEndOffset - covered - layout.viewportStartOffset - lineHeight),
+          -(layout.viewportEndOffset - covered - layout.viewportStartOffset - lineHeight - below),
         )
-      item.offset < layout.viewportStartOffset + sticky ->
+      item.offset < layout.viewportStartOffset + sticky + above ->
+        listState.scrollBy((caretTop - roomAtTop).toFloat())
+      item.offset + item.size + below > layout.viewportEndOffset - covered ->
         listState.scrollBy(
-          (caretTop - memory.stickyHeightOver(scrollY + caretTop)).toFloat(),
-        )
-      item.offset + item.size > layout.viewportEndOffset - covered ->
-        listState.scrollBy(
-          (item.offset + item.size - layout.viewportEndOffset + covered).toFloat(),
+          (item.offset + item.size + below - layout.viewportEndOffset + covered).toFloat(),
         )
     }
   }
@@ -1807,6 +1834,8 @@ fun EditorView(
 
   /** As a click does, which Recent Locations counts, unlike a key. */
   fun clickTo(move: CaretMove) {
+    memory.caretClicked = move.offset
+    memory.caretBeforeClick = caretNow().offset
     actions.leavesFor(move.offset)
     moveTo(move, anchor = null)
   }

@@ -25,7 +25,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
-/** `ScrollingModelImpl.stickyPanelAdjust`: the sticky lines don't count as view for the caret. */
+/**
+ * `ScrollingModelImpl.stickyPanelAdjust`: the sticky lines don't count as view for the caret, and
+ * the line above it is visible under them ([CaretScrollOffsetTest]).
+ */
 @OptIn(ExperimentalTestApi::class)
 class CaretUnderStickyLinesTest {
   private val scheme =
@@ -93,7 +96,7 @@ class CaretUnderStickyLinesTest {
     file = file.copy(text = file.text.replaceRange(750, 750, "a"), caret = 751)
     waitForIdle()
     assertEquals(
-      148 to 0,
+      147 to 0,
       listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
     )
   }
@@ -105,7 +108,7 @@ class CaretUnderStickyLinesTest {
     file = file.copy(caret = 745)
     waitForIdle()
     assertEquals(
-      147 to 0,
+      146 to 0,
       listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
     )
   }
