@@ -657,3 +657,37 @@ Ours tells the view the pending edits as undone and made again, in one report. T
 a text of 30,000 lines was 48 to 97 ms, before 34 to 69 ms (phone emulator, three runs each).
 
 Not measured: which condition makes the backend take the extra step.
+
+## Addendum 2026-12-27 22:29 IST: Android, a key that overtakes a letter (issue 956)
+
+`abcdef`, Left, Left, `X` with a hardware keyboard gave `abcdXfe`. The keyboard app gets every key first (section 13). It
+hands a letter over as text, in a call of its own; an arrow or Enter comes back as a key. On a busy device the key came back
+before the letter. A shortcut doesn't go to the keyboard app at all, so it overtook letters too: Duplicate Line copied the
+line without its last letters.
+
+Tablet emulator (Android 16), 60 ms between keys, each run with a newly connected keyboard. "Busy": six endless loops beside
+the app, the same for both.
+
+| Wrong runs | plain `EditText` | Ideate before |
+|---|---|---|
+| quiet | 0 of 60 | 0 of 60 |
+| busy, after a paste | 0 of 60 | 13 of 60 |
+| busy, without a paste | not run | 4 of 30 |
+| busy, letters then Ctrl+D | not run | 5 of 30 |
+
+The missing letter was partly in our own queue already, partly still with the keyboard app, up to 0.4 s after it was pressed.
+
+**Now** (`KeyOrder.kt`) such a key waits until the letters pressed before it are in the text. Without a letter on its way
+nothing waits.
+- A letter counts as in when its text comes, when a later letter's text comes, when a word is composed, or when it comes back
+  as a key. A letter the keyboard app keeps for good costs one wait of at most 0.5 s.
+- Keys behind a waiting key wait too, and run in their order.
+- A tap runs what waits first. When the focus goes elsewhere, a waiting arrow or Enter is dropped, a shortcut still runs.
+- After a waiting shortcut the next key keeps the distance it was pressed at, so Down after Ctrl+F reaches the field it opens.
+
+The desktop app gets letters and arrows as keys in one queue, so nothing overtakes there (read in the code, not tried).
+
+With this, on the same busy emulator: 0 of 210 runs wrong (60 with a paste, 60 without, 30 each with Ctrl+D, with a paste
+between letters and with Enter). A key waited in 27 of them, 19 ms in the middle and 194 ms at most; the limit was never reached.
+
+Test: `KeyOrderTest`.

@@ -75,9 +75,6 @@ internal fun KeyboardIsNotOutside() {
 
 private const val MOVED_WAIT_MS = 200L
 
-/** Longer than Gboard needs for a letter on a tablet (up to 0.3 s, issue 795). */
-private const val LETTER_WAIT_MS = 1000L
-
 /** Longer than Gboard needs from naming a word to its suggestion (2 ms on a tablet, issue 912). */
 private const val SUGGESTION_WAIT_MS = 200L
 
@@ -118,6 +115,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
   private var session: Job? = null
   private var pressedAt: Offset? = null
   private var connection: EditorInputConnection? = null
+  private val order = KeyOrder { currentValueOf(LocalView) }
 
   fun restartInput() {
     connection?.restartInput()
@@ -146,6 +144,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
     session?.cancel()
     session = null
     connection = null
+    order.focusLost()
     if (focusState.isFocused) startSession()
   }
 
@@ -159,7 +158,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
     when (pointerEvent.type) {
       PointerEventType.Press -> {
         pressedAt = change.position
-        connection?.forgetLetters()
+        order.tapped()
         connection?.dropNamed()
       }
       PointerEventType.Release -> {
@@ -185,22 +184,26 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
   override fun onInterceptKeyBeforeSoftKeyboard(event: KeyEvent): Boolean {
     val key = event.nativeKeyEvent
     if (!isShortcut(key.keyCode, key.metaState, key.unicodeChar)) {
+      if (!typesLetter(key)) order.keySent(key)
       // Not Ctrl+Space, which types nothing.
       val types = key.unicodeChar > 0 && !key.isCtrlPressed
-      if (types && key.action == AndroidKeyEvent.ACTION_DOWN) connection?.letterPressed()
+      if (types && key.action == AndroidKeyEvent.ACTION_DOWN)
+        connection?.letterPressed(key.unicodeChar.toChar())
       return false
     }
+    if (order.waitsWhenPressed(key)) return true
     // The whole window, so that a key no view takes still reaches the activity.
     currentValueOf(LocalView).rootView.dispatchKeyEvent(key)
     return true
   }
 
-  /** A letter the keyboard app didn't keep: it reaches the views as a key. */
+  /** A key the keyboard app didn't keep: it reaches the views. */
   override fun onPreKeyEvent(event: KeyEvent): Boolean {
     val key = event.nativeKeyEvent
+    if (order.waitsWhenBack(key)) return true
     if (key.action == AndroidKeyEvent.ACTION_DOWN) {
       connection?.dropNamed()
-      if (key.unicodeChar > 0) connection?.lettersArrived(1)
+      order.letterIsBack(key)
     }
     return false
   }
@@ -230,7 +233,9 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
                 outAttributes.initialSelStart = it.min
                 outAttributes.initialSelEnd = it.max
               }
-              return EditorInputConnection(inputView) { target }
+              // What the old connection still had doesn't come any more.
+              order.forgetLetters()
+              return EditorInputConnection(inputView, order = order) { target }
                 .also {
                   connection = it
                   it.toldCaret()
@@ -285,6 +290,7 @@ internal class EditorInputConnection(
           composing?.max ?: -1,
         )
     },
+  private val order: KeyOrder = KeyOrder { view },
   private val target: () -> EditorTextTarget,
 ) : BaseInputConnection(view, false) {
   private val keyboardText = KeyboardText(target)
@@ -314,10 +320,6 @@ internal class EditorInputConnection(
   /** Until the keyboard ends it, the next text goes in the marked word's place. */
   private var marked: Mark? = null
 
-  /** Letters of a hardware keyboard that the keyboard app got and hasn't handed over yet. */
-  private var lettersWaiting = 0
-  private var letterPressedAt = 0L
-
   /**
    * A letter refused in a deleted line of a Unified diff or a read-only file changes no text, so
    * [EditorTextInputNode.restartWhenMoved] doesn't hear of it.
@@ -332,23 +334,11 @@ internal class EditorInputConnection(
   val isMoved
     get() = SystemClock.uptimeMillis() - letterAt >= MOVED_WAIT_MS && keyboardText.isMoved
 
-  fun letterPressed() {
+  /** Also for Enter and Tab: they change the text, but come back as keys. */
+  fun letterPressed(character: Char) {
     dropNamed()
     if (marked != null) marked = Mark(null)
-    val now = SystemClock.uptimeMillis()
-    // An older one won't come any more (a language that composes, for example).
-    if (now - letterPressedAt >= LETTER_WAIT_MS) forgetLetters()
-    lettersWaiting++
-    letterPressedAt = now
-  }
-
-  /** Counted twice is harmless: a Backspace then deletes, as without the count. */
-  fun lettersArrived(count: Int) {
-    lettersWaiting = maxOf(0, lettersWaiting - count)
-  }
-
-  fun forgetLetters() {
-    lettersWaiting = 0
+    if (!character.isISOControl()) order.letterPressed(character)
   }
 
   /**
@@ -359,11 +349,11 @@ internal class EditorInputConnection(
     if (event.action == AndroidKeyEvent.ACTION_DOWN) {
       dropNamed()
       finishEmptied()
-      if (event.keyCode == AndroidKeyEvent.KEYCODE_DEL && lettersWaiting > 0) {
-        val isWaiting = SystemClock.uptimeMillis() - letterPressedAt < LETTER_WAIT_MS
-        lettersArrived(1)
-        if (isWaiting) return true
-      } else if (event.unicodeChar > 0) lettersArrived(1)
+      if (event.keyCode == AndroidKeyEvent.KEYCODE_DEL && order.isLetterWaiting) {
+        order.letterTakenBack()
+        return true
+      }
+      order.letterIsBack(event)
     }
     return super.sendKeyEvent(event)
   }
@@ -371,7 +361,7 @@ internal class EditorInputConnection(
   fun restartInput() {
     if (isOld) return
     isOld = true
-    forgetLetters()
+    order.forgetLetters()
     // Posted: not from inside one of the keyboard's calls.
     view.post {
       view.context.getSystemService(InputMethodManager::class.java)?.restartInput(view)
@@ -439,9 +429,8 @@ internal class EditorInputConnection(
   }
 
   private fun wordAt(start: Int, end: Int, isMark: Boolean = false): KeyboardText.NamedWord? {
-    val now = SystemClock.uptimeMillis()
-    val isLetterWaiting = lettersWaiting > 0 && now - letterPressedAt < LETTER_WAIT_MS
-    return if (isLetterWaiting) null else keyboardText.namedWord(start, end, now, isMark)
+    if (order.isLetterWaiting) return null
+    return keyboardText.namedWord(start, end, SystemClock.uptimeMillis(), isMark)
   }
 
   /** Something else came than the suggestion: the keyboard takes a word for selected that isn't. */
@@ -491,8 +480,10 @@ internal class EditorInputConnection(
     return true
   }
 
-  override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-    lettersArrived(text.length)
+  override fun commitText(text: CharSequence, newCursorPosition: Int) =
+    order.arriving(text) { commit(text) }
+
+  private fun commit(text: CharSequence): Boolean {
     if (isOld) return false
     if (replaceNamed(text.toString(), composes = false)) return true
     if (text.isEmpty()) finishEmptied() else forgetEmptied()
@@ -501,8 +492,15 @@ internal class EditorInputConnection(
     return true
   }
 
-  override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
-    forgetLetters()
+  override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean =
+    try {
+      compose(text)
+    } finally {
+      // A language that composes changes the word once for several keys, or not at all.
+      order.forgetLetters()
+    }
+
+  private fun compose(text: CharSequence): Boolean {
     if (isOld) return false
     if (replaceNamed(text.toString(), composes = true)) return true
     if (text.isEmpty()) finishEmptied() else forgetEmptied()

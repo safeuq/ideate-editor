@@ -178,10 +178,12 @@ class ShortcutsBeforeKeyboardTest {
    */
   @Test
   fun aBackspaceForLettersTheKeyboardAppStillHasDeletesNothing() {
-    val connection = EditorInputConnection(View(newActivity())) { target }
+    val view = View(newActivity())
+    val order = KeyOrder { view }
+    val connection = EditorInputConnection(view, order = order) { target }
     // `BaseInputConnection.sendKeyEvent` answers false for a key it gives to the view.
     fun backspaceDeletes() = !connection.sendKeyEvent(key(KeyEvent.KEYCODE_DEL, 0))
-    fun press(letters: Int) = repeat(letters) { connection.letterPressed() }
+    fun press(letters: Int) = repeat(letters) { connection.letterPressed('z') }
 
     press(2)
     assertFalse(backspaceDeletes())
@@ -210,7 +212,7 @@ class ShortcutsBeforeKeyboardTest {
     assertTrue(backspaceDeletes(), "a letter that never came")
 
     press(1)
-    connection.forgetLetters()
+    order.tapped()
     assertTrue(backspaceDeletes(), "a tap in between")
 
     press(1)

@@ -351,7 +351,7 @@ class KeyboardCaretTest {
         "a letter is on its way from the keys" to
           {
             showAndTell("say aekk|")
-            letterPressed()
+            letterPressed('s')
           },
         "a letter isn't in the text yet" to
           {
@@ -394,7 +394,7 @@ class KeyboardCaretTest {
       mapOf<String, EditorInputConnection.() -> Unit>(
         "Gboard's undo" to { commitText("", 1) },
         "Gboard's undo while composing" to { setComposingText("", 1) },
-        "a key" to { letterPressed() },
+        "a key" to { letterPressed('s') },
         "a key from the keyboard" to
           {
             sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT))
@@ -500,7 +500,7 @@ class KeyboardCaretTest {
       }
       assertEquals("oh say garden| b", shown())
       marked().let {
-        it.letterPressed()
+        it.letterPressed('s')
         it.commitText("gardens", 1)
       }
       assertEquals(before, shown())
