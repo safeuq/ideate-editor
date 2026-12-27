@@ -184,3 +184,25 @@ Tried on an emulator (Pixel 3a, Android 14):
 | Back from the dialog | nothing is saved, and the entry asks again the next time |
 
 Not tried: a real device, a cloud folder (Drive) as the target, a full storage.
+
+## Push 4, rows out of the window, is built (2026-12-27 20:42 IST)
+
+`ClientScreen.projectRowDrops` asks `EditorTabDrag.isOverAWindow`, which knows where each of Ideate's windows is on
+the screen. Outside all of them `ClientSession.downloadRows` sends the rows, and the files in the answer go the way of
+Download File to Local Machine: the same question, the same transfer.
+
+Tried on the desktop with a scratch project; the drags were made by the test tool, inside the app:
+
+| Rows let go | Result |
+|---|---|
+| a folder and three files, left of the window | the question comes; the three files arrive identical, the folder is left out |
+| a folder alone, left of the window | nothing |
+| over the tool window bar | nothing |
+| beside the main window, over an editor in a window of its own | nothing |
+| beside the main window, below that other window | the question comes |
+
+- A window's title bar that the system draws counts as outside: only what Ideate draws is known. The question can be
+  cancelled.
+- On Android it is the same code, for a mouse in a window that doesn't fill the screen. Not tried.
+- Not tried: a drag by hand. That the mouse is still reported past the window's edge is what dragging an editor tab
+  out of its window rests on too.

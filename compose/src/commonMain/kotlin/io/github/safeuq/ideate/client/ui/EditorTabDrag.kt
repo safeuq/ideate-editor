@@ -27,6 +27,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DropSide
@@ -107,6 +109,15 @@ internal class EditorTabDrag(
   /** From the root to the screen's points, and back. */
   var toScreen: (Offset) -> Offset = { it }
   var fromScreen: (Offset) -> Offset = { it }
+
+  /** This window's, in px. */
+  var windowSize = IntSize.Zero
+
+  /** Whether any of Ideate's windows is at [position] of this one. */
+  fun isOverAWindow(position: Offset): Boolean {
+    val onScreen = toScreen(position)
+    return all().any { it.windowSize.toSize().toRect().contains(it.fromScreen(onScreen)) }
+  }
 
   /** The other window's drag that has a place for this one's tab. */
   private var over: EditorTabDrag? = null
@@ -454,6 +465,7 @@ internal fun Modifier.placesTabDrag(drag: EditorTabDrag): Modifier {
   val scale = LocalDensity.current.density / IdeScale.factor
   return onGloballyPositioned { coordinates ->
     val root = coordinates.findRootCoordinates()
+    drag.windowSize = root.size
     drag.toScreen = { root.localToScreen(it) / scale }
     drag.fromScreen = { root.screenToLocal(it * scale) }
   }

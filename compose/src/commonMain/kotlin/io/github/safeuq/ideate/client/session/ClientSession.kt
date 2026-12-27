@@ -10,7 +10,11 @@ import com.intellij.platform.ijent.impl.proto.FileType
 import com.intellij.platform.ijent.impl.proto.OpenFileErrorType
 import com.jediterm.core.input.MouseEvent
 import com.jediterm.core.util.TermSize
+import com.jetbrains.codeWithMe.model.AbstractRdProjectViewDndAction
+import com.jetbrains.codeWithMe.model.AbstractRdProjectViewDndResult
 import com.jetbrains.codeWithMe.model.CwmRunConfigurationExecuteArgs
+import com.jetbrains.codeWithMe.model.DndFileFromBackendToClientFs
+import com.jetbrains.codeWithMe.model.DndFileFromBackendToClientFsResult
 import com.jetbrains.codeWithMe.model.DndItemsInsideSelf
 import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
 import com.jetbrains.codeWithMe.model.RdFileIconParams
@@ -2173,17 +2177,41 @@ class ClientSession(
    * dropped on the row [target], in the dialog of its Move or Copy, or does nothing.
    */
   fun dropRows(rows: List<Int>, target: Int, copy: Boolean) = onRd {
-    val current = pane ?: return@onRd
     val nodes = mutableState.value.tree.nodes
     val dragged = rows.filter { it in nodes }
     if (dragged.isEmpty() || target !in nodes) return@onRd log("Not dropped: the rows are gone")
     val action = if (copy) RdDndActionType.Copy else RdDndActionType.Move
-    current.dnd
-      .start(lifetime, DndItemsInsideSelf(dragged, target, action, RdDndOrderType.None))
-      .result
-      .advise(lifetime) { answer ->
-        runCatching { answer.unwrap() }.onFailure { failure -> log("Rows not dropped: $failure") }
-      }
+    drop(DndItemsInsideSelf(dragged, target, action, RdDndOrderType.None)) {}
+  }
+
+  /**
+   * The Project rows [rows] were dropped outside Ideate: the backend names their files, without the
+   * folders, and [SessionState.filesToDownload] asks where to put them.
+   */
+  fun downloadRows(rows: List<Int>) = onRd {
+    if (DownloadFolders.unfinished == null) return@onRd
+    val nodes = mutableState.value.tree.nodes
+    val dragged = rows.filter { it in nodes }
+    if (dragged.isEmpty()) return@onRd log("Not dropped: the rows are gone")
+    drop(
+      DndFileFromBackendToClientFs(dragged, RdDndActionType.Copy, RdDndOrderType.None),
+    ) { result ->
+      // Another result: the backend doesn't allow it.
+      val files = (result as? DndFileFromBackendToClientFsResult)?.remoteFiles ?: return@drop
+      mutableState.update { it.copy(filesToDownload = files) }
+    }
+  }
+
+  private fun drop(
+    action: AbstractRdProjectViewDndAction,
+    onDropped: (AbstractRdProjectViewDndResult) -> Unit,
+  ) {
+    val current = pane ?: return
+    current.dnd.start(lifetime, action).result.advise(lifetime) { answer ->
+      runCatching { answer.unwrap() }
+        .onSuccess(onDropped)
+        .onFailure { failure -> log("Rows not dropped: $failure") }
+    }
   }
 
   fun select(nodeId: Int) = onRd {

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorTab
@@ -187,6 +188,21 @@ class EditorTabDragTest {
     drag = main
     place(part, 0f)
     return other to part
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/938
+   *
+   * Each window counts with its own place on the screen; the room between them is outside.
+   */
+  @Test
+  fun aPlaceIsInAWindowOrOutsideAll() {
+    val (other, _) = otherWindow()
+    drag.windowSize = IntSize(1000, 600)
+    other.windowSize = IntSize(500, 400)
+    val places = listOf(at(999, 599), at(1500, 300), at(2010, 110), at(2010, 90), at(-1, 10))
+    assertEquals(listOf(true, false, true, false, false), places.map(drag::isOverAWindow))
+    assertEquals(true, other.isOverAWindow(at(-1900, 0)), "asked from the other window")
   }
 
   /**
