@@ -83,13 +83,13 @@ class MovingSeveralCaretsTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { offset, anchor ->
+        moveCaret = { offset, anchor, _ ->
           moved(listOf(caret(1, offset, minOf(offset, anchor), maxOf(offset, anchor))))
         },
         undo = {},
         redo = {},
-        moveCarets = { carets -> moved(carets.sortedBy { it.id.number }) },
-        selectRanges = { selected = it },
+        moveCarets = { carets, _ -> moved(carets.sortedBy { it.id.number }) },
+        selectRanges = { ranges, _ -> selected = ranges },
       )
     showUi(
       300,

@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import com.jetbrains.rd.ide.model.RdCaretId
+import com.jetbrains.rd.ide.model.RdDocumentVersion
 import com.jetbrains.rd.ide.model.TextControlId
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
@@ -425,6 +426,8 @@ data class EditorFile(
   @Transient val typedAt: Set<Int> = emptySet(),
   /** How [text] came out of the one before, if known: the view then doesn't read all of it. */
   @Transient val change: TextChange? = null,
+  /** The version of [text], for the places taken from it ([EditSession.editsSince]). */
+  @Transient val version: RdDocumentVersion? = null,
 ) {
   val primaryCaret
     get() = EditorCaret(caretId, caret, selectionStart, selectionEnd, caretPast, anchorPast)

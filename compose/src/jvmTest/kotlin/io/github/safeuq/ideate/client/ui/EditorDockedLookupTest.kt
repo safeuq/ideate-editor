@@ -118,7 +118,7 @@ class EditorDockedLookupTest {
     EditorActions(
       type = {},
       key = {},
-      moveCaret = { _, _ -> },
+      moveCaret = { _, _, _ -> },
       undo = {},
       redo = {},
       lookupKey = { keys += "$it" },

@@ -43,6 +43,8 @@ class RectangleSelectionTest {
   private var file by mutableStateOf(editorFile(LINES))
   private var places = emptyList<CaretPlace>()
   private var clicked = 0
+  private var anchor = 0
+  private var placedIn: EditorFile? = null
 
   private fun editorFile(text: String) =
     EditorFile("/a.txt", text, emptyList(), emptyList(), editable = true)
@@ -53,11 +55,15 @@ class RectangleSelectionTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { caret, _ -> clicked = caret },
+        moveCaret = { caret, kept, shown ->
+          clicked = caret
+          anchor = kept
+          placedIn = shown
+        },
         undo = {},
         redo = {},
-        caretAction = { _, _, _ -> },
-        placeCarets = { places = it },
+        caretAction = { _, _, _, _ -> },
+        placeCarets = { placed, _ -> places = placed },
       )
     showUi(
       400,
@@ -121,6 +127,36 @@ class RectangleSelectionTest {
         listOf(CaretPlace(LAST + left, LAST + right), CaretPlace(left, right)),
         drag(200 to 5 * ROW, 120 to ROW, held = listOf(Key.AltLeft)),
       )
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/923
+   *
+   * Letters typed above just before the press are drawn during the drag: the selection still starts
+   * where the button went down, and the session hears which text the places are of.
+   */
+  @Test
+  fun `a drag keeps its start when letters above are drawn`() =
+    showEditor(LINES) {
+      val start = offsetAt(120, 5 * ROW)
+      assertEquals(file, placedIn)
+      val editor = onNodeWithTag("editor")
+      editor.performMouseInput {
+        moveTo(Offset(120.dp.toPx(), 5 * ROW.dp.toPx()))
+        press()
+        moveTo(Offset(160.dp.toPx(), 5 * ROW.dp.toPx()))
+      }
+      waitForIdle()
+      assertEquals(start, anchor)
+      file = editorFile("abc$LINES")
+      waitForIdle()
+      editor.performMouseInput {
+        moveTo(Offset(200.dp.toPx(), 5 * ROW.dp.toPx()))
+        release()
+      }
+      waitForIdle()
+      assertEquals(start + 3, anchor)
+      assertEquals(file, placedIn)
     }
 
   /**

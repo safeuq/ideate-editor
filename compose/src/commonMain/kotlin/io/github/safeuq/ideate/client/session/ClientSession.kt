@@ -2798,32 +2798,37 @@ class ClientSession(
     }
   }
 
-  /** Moves the caret of the selected file; a selection when [anchor] differs from [offset]. */
-  fun moveCaret(offset: Int, anchor: Int = offset) = onRd {
+  /**
+   * Moves the caret of the selected file; a selection when [anchor] differs from [offset]. [shown]:
+   * the file as drawn when the places were taken from it, here and below.
+   */
+  fun moveCaret(offset: Int, anchor: Int = offset, shown: EditorFile? = null) = onRd {
     completion?.cancel()
-    selectedEditSession()?.moveCaret(offset, anchor)
+    selectedEditSession()?.moveCaret(offset, anchor, shown)
   }
 
   /** The caret is about to go to [offset] by a click, not by a key: Recent Locations keeps it. */
   fun leavesFor(offset: Int) = onRd { selectedFile()?.let { recentPlaces.moves(it, offset) } }
 
   /** To [offset] of the selected file, from a list beside it. */
-  fun jumpTo(offset: Int) {
+  fun jumpTo(offset: Int, shown: EditorFile? = null) {
     leavesFor(offset)
-    moveCaret(offset)
+    moveCaret(offset, shown = shown)
   }
 
   /** Moves every caret of the selected file ([EditSession.moveCarets]). */
-  fun moveCarets(moved: List<EditorCaret>) = onRd {
+  fun moveCarets(moved: List<EditorCaret>, shown: EditorFile) = onRd {
     completion?.cancel()
-    selectedEditSession()?.moveCarets(moved)
+    selectedEditSession()?.moveCarets(moved, shown)
   }
 
   /** Adds or removes carets in the selected file ([EditSession.caretAction]). */
-  fun caretAction(actionId: String, offset: Int?, repeated: Boolean) = onRd {
+  fun caretAction(actionId: String, offset: Int?, repeated: Boolean, shown: EditorFile) = onRd {
     completion?.cancel()
     val session = selectedEditSession() ?: return@onRd
-    val found = session.caretAction(actionId, offset ?: session.caret, repeated)
+    val found =
+      if (offset == null) session.caretAction(actionId, repeated = repeated)
+      else session.caretAction(actionId, offset, repeated, shown)
     mutableState.update { it.copy(notFoundHint = completionPath().takeIf { !found }) }
   }
 
@@ -2842,9 +2847,9 @@ class ClientSession(
   }
 
   /** The find bar's Replace ([EditSession.replace]); the completion hides first. */
-  fun replaceText(change: TextChange, caretAfter: Int) = onRd {
+  fun replaceText(change: TextChange, caretAfter: Int, shown: EditorFile) = onRd {
     completion?.cancel()
-    selectedEditSession()?.replace(change.offset, change.oldText, change.newText, caretAfter, false)
+    selectedEditSession()?.replace(change, caretAfter, shown)
   }
 
   /** The find bar's Replace All in the selected file, and how many it replaced. */
@@ -2885,15 +2890,15 @@ class ClientSession(
   fun paste(text: String) = paste(text, "EditorPaste")
 
   /** The find bar's Select All Occurrences ([EditSession.selectRanges]). */
-  fun selectRanges(ranges: List<IntRange>) = onRd {
+  fun selectRanges(ranges: List<IntRange>, shown: EditorFile) = onRd {
     completion?.cancel()
-    selectedEditSession()?.selectRanges(ranges)
+    selectedEditSession()?.selectRanges(ranges, shown)
   }
 
   /** A rectangle selected with the mouse ([EditSession.placeCarets]). */
-  fun placeCarets(places: List<CaretPlace>) = onRd {
+  fun placeCarets(places: List<CaretPlace>, shown: EditorFile) = onRd {
     completion?.cancel()
-    selectedEditSession()?.placeCarets(places)
+    selectedEditSession()?.placeCarets(places, shown)
   }
 
   /** Column selection mode on or off in the selected file ([EditSession.toggleColumnMode]). */
@@ -6435,7 +6440,8 @@ class ClientSession(
     }
   }
 
-  fun breakpointClick(click: BreakpointClick) = onRd {
+  /** [shown]: the file as drawn when the line was taken from it ([EditSession.lineNow]). */
+  fun breakpointClick(click: BreakpointClick, shown: EditorFile? = null) = onRd {
     val kernel = findKernel ?: return@onRd log("No project kernel; no breakpoints")
     when (click) {
       BreakpointClick.None -> Unit
@@ -6449,13 +6455,14 @@ class ClientSession(
         val fileId =
           compositeIds[path]?.fileId as? RdFileIdNew
             ?: return@onRd log("No backend file id for $path; no breakpoint")
+        val line = if (shown == null) click.line else session.lineNow(click.line, shown)
         val lineStart =
-          TextAnnotations.lineStarts(session.text).getOrElse(click.line) {
+          TextAnnotations.lineStarts(session.text).getOrElse(line) {
             return@onRd
           }
         val fileJson = virtualFileIdJson(fileId)
-        kernel.breakpointsInfo(fileJson, click.line, click.line) { info ->
-          log("Breakpoints info line ${click.line}: $info")
+        kernel.breakpointsInfo(fileJson, line, line) { info ->
+          log("Breakpoints info line $line: $info")
           val types =
             (info as? JsonArray)?.firstOrNull()?.jsonObject?.get("availableTypes") as? JsonArray
           if (types.isNullOrEmpty()) return@breakpointsInfo log("No breakpoint possible here")
@@ -6463,11 +6470,11 @@ class ClientSession(
           val interLine = click.interLine && Breakpoints.lineTypes(info, interLineTypes).interLine
           // Add Logpoint: no fallback onto the line (its isEnabled is false there).
           if (click.interLine && !interLine && !click.onLineFallback)
-            return@breakpointsInfo log("No logpoint possible above line ${click.line}")
+            return@breakpointsInfo log("No logpoint possible above line $line")
           val request =
             Breakpoints.installationRequest(
               types,
-              click.line,
+              line,
               lineStart,
               fileJson,
               interLine,
@@ -10165,12 +10172,12 @@ class ClientSession(
   /**
    * The user moved the caret in the diff side [key]: the toolbar's next difference starts there.
    */
-  fun moveDiffCaret(key: String, offset: Int, anchor: Int) = onRd {
+  fun moveDiffCaret(key: String, offset: Int, anchor: Int, shown: EditorFile?) = onRd {
     if (focusedEmbedded == key) completion?.cancel()
     val (documentId, side) = sideOf(key) ?: return@onRd
     editSessions[documentId]
       ?.takeIf { it.hasEditor(side.controlId) }
-      ?.run { inEditor(side.controlId) { moveCaret(offset, anchor) } }
+      ?.run { inEditor(side.controlId) { moveCaret(offset, anchor, shown) } }
   }
 
   /** Gives a preview or diff side of [documentId] its own edit session, if the file has no tab. */
@@ -10919,6 +10926,7 @@ class ClientSession(
           annotations = resolveAnnotations(documentId, text, scheme),
           typedAt = typedAt[documentId].orEmpty(),
           change = session?.change,
+          version = session?.backendDocumentVersion,
           tabSize = tabSizes[documentId] ?: IndentGuides.TAB_SIZE,
           readOnly = documentFile(documentId)?.let { writable[it.backendId] } == false,
         )

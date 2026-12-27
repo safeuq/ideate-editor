@@ -47,11 +47,11 @@ class NextOccurrenceFindTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { caret, anchor -> select(minOf(caret, anchor), maxOf(caret, anchor)) },
+        moveCaret = { caret, anchor, _ -> select(minOf(caret, anchor), maxOf(caret, anchor)) },
         undo = {},
         redo = {},
-        moveCarets = {},
-        caretAction = { _, _, repeated ->
+        moveCarets = { _, _ -> },
+        caretAction = { _, _, repeated, _ ->
           pressed += repeated
           if (pressed.size == 1) select(0, 3)
         },

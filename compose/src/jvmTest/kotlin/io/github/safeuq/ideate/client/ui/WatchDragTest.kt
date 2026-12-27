@@ -86,7 +86,7 @@ class WatchDragTest {
                 EditorActions(
                   type = {},
                   key = {},
-                  moveCaret = { caret, anchor -> carets += caret to anchor },
+                  moveCaret = { caret, anchor, _ -> carets += caret to anchor },
                   undo = {},
                   redo = {},
                 ),
@@ -153,7 +153,7 @@ class WatchDragTest {
                 EditorActions(
                   type = {},
                   key = {},
-                  moveCaret = { caret, anchor -> carets += caret to anchor },
+                  moveCaret = { caret, anchor, _ -> carets += caret to anchor },
                   undo = {},
                   redo = {},
                   dropText = { drops += it },

@@ -91,10 +91,10 @@ class LogpointGapTest {
       EditorActions(
         type = { typed += it },
         key = {},
-        moveCaret = { offset, _ -> moved += offset },
+        moveCaret = { offset, _, _ -> moved += offset },
         undo = {},
         redo = {},
-        breakpointClick = { clicks += it },
+        breakpointClick = { click, _ -> clicks += click },
         saveLogpointExpression = { key, text, _ -> saved += key to text },
       )
     showUi(
@@ -331,7 +331,8 @@ class LogpointGapTest {
   fun aNewlyAddedLogpointsBoxTakesFocus() {
     val key = logpoint.id.toString()
     var added by mutableStateOf<AddedLogpointBox?>(AddedLogpointBox(key, 1))
-    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    val actions =
+      EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
     showUi(
       300,
       200,
@@ -375,7 +376,7 @@ class LogpointGapTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         saveLogpointExpression = { breakpoint, text, editorKey ->
@@ -432,10 +433,10 @@ class LogpointGapTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
-        breakpointClick = { clicks += it },
+        breakpointClick = { click, _ -> clicks += click },
         openExpressionEditor = { _, _, onShown -> show = onShown },
         focusEmbedded = { focusedEditors += it },
       )
@@ -488,7 +489,7 @@ class LogpointGapTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         openExpressionEditor = { _, _, onShown -> onShown("kernel:7") },
@@ -544,7 +545,7 @@ class LogpointGapTest {
       EditorActions(
         type = {},
         key = { keys += "key $it" },
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         lookupKey = { keys += "lookup $it" },

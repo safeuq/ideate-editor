@@ -68,7 +68,7 @@ class SoftWrappedEditorTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { offset, anchor ->
+        moveCaret = { offset, anchor, _ ->
           file =
             file.copy(
               caret = offset,
@@ -79,7 +79,7 @@ class SoftWrappedEditorTest {
         undo = {},
         redo = {},
         // As CaretActions: the new caret has the next number and is the primary one.
-        caretAction = { _, offset, _ ->
+        caretAction = { _, offset, _, _ ->
           val id = RdCaretId(true, file.carets.maxOf { it.id.number } + 1)
           val at = requireNotNull(offset)
           file =

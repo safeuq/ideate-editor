@@ -62,7 +62,7 @@ class EvaluateDialogTest {
     EditorActions(
       type = {},
       key = { if (it == EditorKey.ENTER) done += "enter" },
-      moveCaret = { _, _ -> },
+      moveCaret = { _, _, _ -> },
       undo = {},
       redo = {},
       focusEmbedded = { focused += it },

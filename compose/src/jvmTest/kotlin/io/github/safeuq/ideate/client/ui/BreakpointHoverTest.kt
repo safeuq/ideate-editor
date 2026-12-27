@@ -87,7 +87,7 @@ class BreakpointHoverTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         lookupKey = {},
@@ -138,11 +138,11 @@ class BreakpointHoverTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { caret, _ -> moves += caret },
+        moveCaret = { caret, _, _ -> moves += caret },
         undo = {},
         redo = {},
         lookupKey = {},
-        breakpointClick = { clicks += it },
+        breakpointClick = { click, _ -> clicks += click },
       )
     showUi(
       300,
@@ -189,10 +189,10 @@ class BreakpointHoverTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
-        breakpointClick = { clicks += it },
+        breakpointClick = { click, _ -> clicks += click },
       )
     // Lines of 7 characters: carets on lines 1, 1 and 3.
     val shown =
@@ -252,11 +252,11 @@ class BreakpointHoverTest {
         EditorActions(
           type = {},
           key = {},
-          moveCaret = { _, _ -> },
+          moveCaret = { _, _, _ -> },
           undo = {},
           redo = {},
           lookupKey = {},
-          breakpointClick = { clicks += it },
+          breakpointClick = { click, _ -> clicks += click },
           gutterAction = { _, _ -> iconRuns++ },
         )
       showUi(

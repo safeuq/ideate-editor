@@ -60,7 +60,7 @@ class EditorMouseShortcutTest {
 
       override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
     }
-  private var caretAction: ((String, Int?, Boolean) -> Unit)? = null
+  private var caretAction: ((String, Int?, Boolean, EditorFile) -> Unit)? = null
 
   @AfterTest
   fun reset() {
@@ -89,7 +89,7 @@ class EditorMouseShortcutTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { caret, anchor -> carets += caret to anchor },
+        moveCaret = { caret, anchor, _ -> carets += caret to anchor },
         undo = {},
         redo = {},
         lookupKey = {},
@@ -204,7 +204,7 @@ class EditorMouseShortcutTest {
   @Test
   fun `the keymap's click adds a caret`() {
     val added = mutableListOf<Pair<String, Int?>>()
-    caretAction = { actionId, offset, _ -> added += actionId to offset }
+    caretAction = { actionId, offset, _, _ -> added += actionId to offset }
     showEditor("EditorAddOrRemoveCaret" to "alt shift button1") {
       click(listOf(Key.AltLeft, Key.ShiftLeft))
       click()

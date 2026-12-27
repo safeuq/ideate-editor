@@ -98,7 +98,7 @@ internal fun DiffPanes(
   /** What a fold over a side's lines first to last ends in ([ClientSession.diffFoldLabel]). */
   foldLabel: suspend (editorId: TextControlId, first: Int, last: Int) -> String?,
   /** Tells the backend where the user put a side's caret ([ClientSession.moveDiffCaret]). */
-  moveCaret: (key: String, offset: Int, anchor: Int) -> Unit,
+  moveCaret: (key: String, offset: Int, anchor: Int, EditorFile?) -> Unit,
   /** Tells the backend which side has the focus ([ClientSession.diffSideFocused]). */
   sideFocused: (key: String) -> Unit,
   iconActions: DiffIconActions,
@@ -256,14 +256,15 @@ internal fun DiffPanes(
           remember(side.key, file.caretToShow) { mutableStateOf(file.caret to file.caret) }
         val selection = if (file.editable) file.caret to file.primaryCaret.anchor else ownSelection
         var differencesShown by remember(side.key) { mutableIntStateOf(0) }
-        fun select(moved: Pair<Int, Int>) {
-          ownSelection = moved
-          moveCaret(side.key, moved.first, moved.second)
+        fun select(offset: Int, anchor: Int, shown: EditorFile?) {
+          val end = file.text.length
+          ownSelection = offset.coerceIn(0, end) to anchor.coerceIn(0, end)
+          moveCaret(side.key, offset, anchor, shown)
         }
         showChange[index] = { change ->
           val line = changedLines[index][change].first
           val start = lineStarts[index].getOrElse(line) { file.text.length }
-          select(start to start)
+          select(start, start, file)
           differencesShown++
         }
         Row(
@@ -473,7 +474,7 @@ internal fun DiffSideEditor(
   scroll: SidewaysScroll,
   /** The caret and the selection's other end. */
   selection: Pair<Int, Int>,
-  select: (Pair<Int, Int>) -> Unit,
+  select: (offset: Int, anchor: Int, EditorFile?) -> Unit,
   nextDifference: (forward: Boolean) -> Boolean,
   /** Goes up when the caret went to a change: the side centres its line. */
   caretToShow: Int,
@@ -488,7 +489,7 @@ internal fun DiffSideEditor(
   iconActions: DiffIconActions,
   /** The file as this side shows it, with all its carets; null where nothing can be typed. */
   editedFile: EditorFile? = null,
-  typing: EditorActions = EditorActions({}, {}, { _, _ -> }, {}, {}),
+  typing: EditorActions = EditorActions({}, {}, { _, _, _ -> }, {}, {}),
   lookup: Lookup? = null,
   closeReadOnlyHint: (() -> Unit)? = null,
   /** Over the marks strip, which then begins below it. */
@@ -522,14 +523,13 @@ internal fun DiffSideEditor(
         canUndo = editedFile.canUndo,
         canRedo = editedFile.canRedo,
         change = editedFile.change,
+        version = editedFile.version,
       ),
     scheme,
     EditorActions(
       type = typing.type,
       key = typing.key,
-      moveCaret = { offset, anchor ->
-        select(offset.coerceIn(0, text.length) to anchor.coerceIn(0, text.length))
-      },
+      moveCaret = select,
       undo = typing.undo,
       redo = typing.redo,
       complete = typing.complete,
@@ -582,7 +582,7 @@ internal fun typingActions(session: ClientSession) =
   EditorActions(
     session::type,
     session::key,
-    { offset, anchor -> session.moveCaret(offset, anchor) },
+    session::moveCaret,
     session::undo,
     session::redo,
     session::complete,

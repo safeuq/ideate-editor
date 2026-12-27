@@ -50,7 +50,7 @@ class FoldsKeepThePlaceTest {
     EditorActions(
       type = {},
       key = {},
-      moveCaret = { _, _ -> },
+      moveCaret = { _, _, _ -> },
       undo = {},
       redo = {},
       setFoldsExpanded = { foldsSet = it },

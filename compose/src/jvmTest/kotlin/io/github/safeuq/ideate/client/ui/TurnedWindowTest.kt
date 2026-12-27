@@ -46,7 +46,7 @@ class TurnedWindowTest {
   private val places = EditorPlaces()
   private var file by mutableStateOf(EditorFile("/A.txt", "", emptyList(), emptyList()))
   private val actions =
-    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
 
   /** Two views in turn, as ClientScreen's layouts have; null size: neither is there. */
   private fun showEditor(check: ComposeUiTest.() -> Unit) =

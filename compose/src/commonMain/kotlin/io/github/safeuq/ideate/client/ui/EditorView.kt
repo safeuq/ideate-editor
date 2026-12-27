@@ -196,6 +196,7 @@ import io.github.safeuq.ideate.client.session.at
 import io.github.safeuq.ideate.client.session.blockSelection
 import io.github.safeuq.ideate.client.session.copiedRanges
 import io.github.safeuq.ideate.client.session.copiedText
+import io.github.safeuq.ideate.client.session.movedPlace
 import io.github.safeuq.ideate.client.session.placeOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LocalDock
@@ -396,8 +397,12 @@ internal fun displayedLineNumber(
 class EditorActions(
   val type: (Char) -> Unit,
   val key: (EditorKey) -> Unit,
-  /** New caret offset and selection anchor (equal to the offset when nothing is selected). */
-  val moveCaret: (Int, Int) -> Unit,
+  /**
+   * New caret offset and selection anchor (equal to the offset when nothing is selected), and the
+   * file they are places of: what the view draws is a moment behind what was typed. Null: places in
+   * the text after the actions before. The file goes with every action that has places.
+   */
+  val moveCaret: (Int, Int, EditorFile?) -> Unit,
   val undo: () -> Unit,
   val redo: () -> Unit,
   /** Ctrl+Space. */
@@ -479,7 +484,7 @@ class EditorActions(
   /** A right click on the annotation column, at this point in window dp. */
   val annotationMenu: (IntOffset) -> Unit = {},
   /** A gutter click that adds or removes a line breakpoint ([Breakpoints.click]). */
-  val breakpointClick: (BreakpointClick) -> Unit = {},
+  val breakpointClick: (BreakpointClick, EditorFile) -> Unit = { _, _ -> },
   /** Delete to Word Start / End: the action id, the direction, and the camel-words flag. */
   val deleteToWord: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
   /** Duplicate Line: copies the caret's line, as the session's [EditSession.duplicateLine] does. */
@@ -530,7 +535,7 @@ class EditorActions(
   /** A click on a link of the text ([Highlight.link]), by id; null: such links do nothing. */
   val followLink: ((Long) -> Unit)? = null,
   /** The find bar's Replace: the change and the caret after it. */
-  val replaceText: (TextChange, caretAfter: Int) -> Unit = { _, _ -> },
+  val replaceText: (TextChange, caretAfter: Int, EditorFile) -> Unit = { _, _, _ -> },
   /** The find bar's Replace All. */
   val replaceAll: (ReplaceAll) -> Unit = {},
   /** Keeps Scroll to Results During Typing for the next start. */
@@ -540,9 +545,10 @@ class EditorActions(
   /** A click is about to move the caret to this offset (ClientSession.leavesFor). */
   val leavesFor: (Int) -> Unit = {},
   /** Every caret's new place, for an editor that can have several; null for one with one caret. */
-  val moveCarets: ((List<EditorCaret>) -> Unit)? = null,
+  val moveCarets: ((List<EditorCaret>, EditorFile) -> Unit)? = null,
   /** Adds or removes carets (ClientSession.caretAction), null as for [moveCarets]. */
-  val caretAction: ((actionId: String, offset: Int?, repeated: Boolean) -> Unit)? = null,
+  val caretAction: ((actionId: String, offset: Int?, repeated: Boolean, EditorFile) -> Unit)? =
+    null,
   /** Deletes what a Cut at several carets just copied (ClientSession.cut). */
   val cutAtCarets: () -> Unit = {},
   /** Selected text dragged to another place (ClientSession.dropText); null: only to the watches. */
@@ -550,9 +556,9 @@ class EditorActions(
   /**
    * A caret for each range, with it selected (ClientSession.selectRanges); null as [moveCarets].
    */
-  val selectRanges: ((List<IntRange>) -> Unit)? = null,
+  val selectRanges: ((List<IntRange>, EditorFile) -> Unit)? = null,
   /** The carets of a rectangle (ClientSession.placeCarets); null as [moveCarets]. */
-  val placeCarets: ((List<CaretPlace>) -> Unit)? = null,
+  val placeCarets: ((List<CaretPlace>, EditorFile) -> Unit)? = null,
   /** Column selection mode on or off (ClientSession.toggleColumnMode); null as [moveCarets]. */
   val toggleColumnMode: ((LineColumns) -> Unit)? = null,
   /** Insert or overwrite (ClientSession.toggleInsertMode); null where nothing is typed. */
@@ -1744,7 +1750,7 @@ fun EditorView(
   fun select(offset: Int, anchor: Int = offset) {
     val moved = EditorCaret(caretNow().id, offset, minOf(offset, anchor), maxOf(offset, anchor))
     memory.sentMoves.sent(listOf(moved))
-    actions.moveCaret(offset, anchor)
+    actions.moveCaret(offset, anchor, latest.file)
   }
 
   /** Moves the primary caret; it is the only one left then. */
@@ -1755,7 +1761,7 @@ fun EditorView(
     val placeCarets = actions.placeCarets
     if (move.past > 0 && placeCarets != null) {
       memory.sentMoves.clear()
-      placeCarets(listOf(CaretPlace(target, anchor ?: target, move.past)))
+      placeCarets(listOf(CaretPlace(target, anchor ?: target, move.past)), latest.file)
     } else select(target, anchor ?: target)
   }
 
@@ -1789,8 +1795,8 @@ fun EditorView(
         )
       }
     memory.sentMoves.sent(moved)
-    if (moveCarets != null && (moved.size > 1 || now.columnMode)) moveCarets(moved)
-    else moved.single().let { actions.moveCaret(it.offset, it.anchor) }
+    if (moveCarets != null && (moved.size > 1 || now.columnMode)) moveCarets(moved, now)
+    else moved.single().let { actions.moveCaret(it.offset, it.anchor, now) }
   }
 
   /**
@@ -1850,7 +1856,7 @@ fun EditorView(
       return actions.cutAtCarets()
     val range = copiedRanges(now.text, now.carets).values.single()
     if (range.isEmpty()) return
-    actions.moveCaret(range.last + 1, range.first)
+    actions.moveCaret(range.last + 1, range.first, now)
     actions.key(EditorKey.BACKSPACE)
   }
 
@@ -2030,13 +2036,13 @@ fun EditorView(
    * EditorSearchSession.selectAllOccurrences and `close`: a caret at every match. The view stays,
    * or shows the next match when typing the query didn't (Scroll to Results During Typing off).
    */
-  fun selectAllMatches(select: (List<IntRange>) -> Unit) {
+  fun selectAllMatches(select: (List<IntRange>, EditorFile) -> Unit) {
     val now = latest.file
     val ranges = (findIn(now, find) as? FindResult.Matches)?.ranges.orEmpty()
     if (ranges.isEmpty()) return
     memory.sentMoves.clear()
     memory.caretLeftOutOfView = ranges.last().last + 1
-    select(ranges)
+    select(ranges, now)
     val next = ranges.firstOrNull { it.last + 1 >= now.caret }
     if (!scrollToResults && next != null) {
       val row = latest.visual.visualRowOf(next.last + 1)
@@ -2076,11 +2082,11 @@ fun EditorView(
     // The search after the change selects the first match from here.
     find.origin = end
     find.searched = null
-    actions.moveCaret(range.last + 1, range.last + 1)
-    actions.replaceText(change, end)
+    actions.moveCaret(range.last + 1, range.last + 1, now)
+    actions.replaceText(change, end, now)
     find.current = null
     if (find.inSelection)
-      actions.moveCaret(high + replacement.length - (range.last + 1 - range.first), low)
+      actions.moveCaret(high + replacement.length - (range.last + 1 - range.first), low, null)
   }
 
   /**
@@ -2165,7 +2171,7 @@ fun EditorView(
       else memory.lastAction.wholeWords = true
     }
     memory.sentMoves.clear()
-    run(actionId, offset, repeated)
+    run(actionId, offset, repeated, latest.file)
     return true
   }
 
@@ -2201,7 +2207,7 @@ fun EditorView(
     fun selectTo(place: LinePlace) {
       val from = if (carets.first().id == latest.file.caretId) carets.last() else carets.first()
       memory.sentMoves.clear()
-      actions.placeCarets?.invoke(rectangle(anchorPlace(from), place))
+      actions.placeCarets?.invoke(rectangle(anchorPlace(from), place), latest.file)
     }
     val pageRows = (viewport.height / metrics.lineHeight).toInt()
     when (actionId) {
@@ -2315,6 +2321,7 @@ fun EditorView(
         )
       actions.breakpointClick(
         Breakpoints.addLogpoint(lines.lineOf(caret), latest.breakpointList, selection),
+        latest.file,
       )
       return true
     }
@@ -2327,6 +2334,7 @@ fun EditorView(
           val existing = Breakpoints.onLineAt(line, latest.breakpointList)
           actions.breakpointClick(
             Breakpoints.click(GutterArea.LINE_NUMBERS, line, existing, alt = true),
+            latest.file,
           )
         }
       return true
@@ -3007,7 +3015,10 @@ fun EditorView(
     val placeCarets = actions.placeCarets
     if (latest.file.columnMode && placeCarets != null) {
       memory.sentMoves.clear()
-      placeCarets(rectangle(anchorPlace(latest.file.carets.first()), linePlaceAt(position)))
+      placeCarets(
+        rectangle(anchorPlace(latest.file.carets.first()), linePlaceAt(position)),
+        latest.file,
+      )
     } else moveTo(placeAt(position), selectionAnchor())
   }
 
@@ -3049,7 +3060,10 @@ fun EditorView(
         placeCarets != null
     ) {
       memory.sentMoves.clear()
-      placeCarets(rectangle(anchorPlace(latest.file.carets.first()), linePlaceAt(position)))
+      placeCarets(
+        rectangle(anchorPlace(latest.file.carets.first()), linePlaceAt(position)),
+        latest.file,
+      )
       focus.focusRequester.requestFocus()
       return true
     }
@@ -3076,6 +3090,8 @@ fun EditorView(
     fun adds(ids: Collection<String>) =
       "EditorAddOrRemoveCaret" in ids || "EditorAddRectangularSelectionOnMouseDrag" in ids
     val pressedOffset = offsetAt(down)
+    val pressedText = latest.file.text
+    fun placeNow(offset: Int) = movedPlace(pressedText, latest.file.text, offset)
     val pressModifiers = checkNotNull(press.mousePresses.stroke).modifiers
     val before =
       if (adds(idsWith(pressModifiers)))
@@ -3098,10 +3114,11 @@ fun EditorView(
         if (last == clicked) focus.focusRequester.requestFocus()
         memory.sentMoves.clear()
         placeCarets(
-          before +
+          before.map { it.copy(offset = placeNow(it.offset), anchor = placeNow(it.anchor)) } +
             if (replaces || "EditorAddRectangularSelectionOnMouseDrag" in ids)
               rectangle(pressed, target)
-            else listOf(CaretPlace(offsetAt(position), pressedOffset)),
+            else listOf(CaretPlace(offsetAt(position), placeNow(pressedOffset))),
+          latest.file,
         )
       }
       last = target
@@ -3155,6 +3172,7 @@ fun EditorView(
           shift = modifiers?.isShiftPressed == true,
           alt = modifiers?.isAltPressed == true,
         ),
+      latest.file,
     )
   }
 
@@ -4094,11 +4112,16 @@ fun EditorView(
                     return@awaitEachGesture
                   memory.dragAnchor =
                     if (modifiers.isOnlyShift) selectionAnchor() else offsetAt(down.position)
+                  // Letters typed before the press can be drawn during the drag.
+                  val pressedText = latest.file.text
                   drag(down.id) { change ->
                     change.consume()
                     val held = modifiersOf(currentEvent.keyboardModifiers)
                     if (!selectCarets(change.position, held)) {
-                      moveTo(placeAt(change.position), memory.dragAnchor)
+                      moveTo(
+                        placeAt(change.position),
+                        movedPlace(pressedText, latest.file.text, memory.dragAnchor),
+                      )
                     }
                   }
                 }
@@ -4188,7 +4211,7 @@ fun EditorView(
                           moveCaret = { offset ->
                             // The caret move goes to the focused embedded editor's session.
                             actions.focusEmbedded(logEditorKey)
-                            actions.moveCaret(offset, offset)
+                            actions.moveCaret(offset, offset, logDocument)
                           },
                         ) { fieldModifier ->
                           ExpressionEditor(
@@ -4204,7 +4227,8 @@ fun EditorView(
                         },
                     onEscape = { remove ->
                       focus.focusRequester.requestFocus()
-                      if (remove) actions.breakpointClick(BreakpointClick.Remove(logpoint))
+                      if (remove)
+                        actions.breakpointClick(BreakpointClick.Remove(logpoint), latest.file)
                     },
                     focusRequest = focus.logpointFocus?.takeIf { it.line == logpoint.line }?.column,
                     onFocusTaken = { focus.logpointFocus = null },
@@ -6371,7 +6395,7 @@ private fun EditorFragment(
         caretFromTop = null,
       ),
       scheme,
-      EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+      EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {}),
       Modifier.fillMaxSize(),
       kind = EditorKind.DIFF_SIDE,
       sharedListState = listState,

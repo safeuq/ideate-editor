@@ -68,7 +68,8 @@ class EditorFontSizeTest {
         emptyMap(),
       )
     val file = EditorFile("/A.java", "a\nb\n", emptyList(), emptyList(), editable = true)
-    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    val actions =
+      EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
     showUi(
       200,
       100,

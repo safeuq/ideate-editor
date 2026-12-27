@@ -568,7 +568,10 @@ private fun RowScope.SidePane(
     listState,
     scroll,
     selection,
-    select = { selection = it },
+    select = { offset, anchor, _ ->
+      selection =
+        offset.coerceIn(0, document.text.length) to anchor.coerceIn(0, document.text.length)
+    },
     nextDifference = round::nextDifference,
     caretToShow = 0,
     Modifier.weight(1f).fillMaxHeight().clipToBounds(),
@@ -636,6 +639,7 @@ private fun ResultPane(
       canUndo = round.model.canUndo,
       canRedo = round.model.canRedo,
       change = session.change,
+      version = session.backendDocumentVersion,
     ),
     scheme,
     remember(round, icons) {
@@ -650,7 +654,9 @@ private fun ResultPane(
             }
           }
         },
-        moveCaret = { offset, anchor -> editor.act { moveCaret(offset, anchor) } },
+        moveCaret = { offset, anchor, shown ->
+          editor.act { moveCaret(offset, anchor, shown) }
+        },
         undo = { round.act { undo() } },
         redo = { round.act { redo() } },
         paste = { editor.act { paste(it) } },
@@ -667,22 +673,23 @@ private fun ResultPane(
         deleteLine = { editor.act { deleteLine() } },
         startNewLine = { editor.act { startNewLine() } },
         splitLine = { editor.act { splitLine() } },
-        moveCarets = { editor.act { moveCarets(it) } },
-        caretAction = { actionId, offset, repeated ->
-          editor.act { caretAction(actionId, offset ?: caret, repeated) }
+        moveCarets = { moved, shown -> editor.act { moveCarets(moved, shown) } },
+        caretAction = { actionId, offset, repeated, shown ->
+          editor.act {
+            if (offset == null) caretAction(actionId, repeated = repeated)
+            else caretAction(actionId, offset, repeated, shown)
+          }
         },
         cutAtCarets = { editor.act { cut() } },
-        selectRanges = { editor.act { selectRanges(it) } },
-        placeCarets = { editor.act { placeCarets(it) } },
+        selectRanges = { ranges, shown -> editor.act { selectRanges(ranges, shown) } },
+        placeCarets = { places, shown -> editor.act { placeCarets(places, shown) } },
         toggleColumnMode = { editor.act { toggleColumnMode(it) } },
         toggleInsertMode = { editor.act { toggleInsertMode() } },
         cloneCarets = { above, times, repeated ->
           editor.act { cloneCarets(above, times, repeated) }
         },
-        replaceText = { change, caretAfter ->
-          editor.act {
-            replace(change.offset, change.oldText, change.newText, caretAfter, false)
-          }
+        replaceText = { change, caretAfter, shown ->
+          editor.act { replace(change, caretAfter, shown) }
         },
         replaceAll = { editor.act { replaceAll(it) } },
         gutterAction = { actionId, point -> iconActions.run("", actionId, point) },

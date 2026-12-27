@@ -247,7 +247,7 @@ internal fun PreviewEditor(
   modifier: Modifier,
   replacement: PreviewedReplacement? = null,
   typing: EditorActions =
-    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+    EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {}),
   textFocus: FocusRequester = remember { FocusRequester() },
   lookup: Lookup? = null,
   closeReadOnlyHint: (() -> Unit)? = null,

@@ -455,10 +455,47 @@ class EditSession(
   private val history = ArrayDeque<Pair<RdDocumentVersion, List<TextEdit>>>()
 
   /** The changes since [version]; none when it isn't known. */
-  fun editsSince(version: RdDocumentVersion): List<TextEdit> {
+  fun editsSince(version: RdDocumentVersion): List<TextEdit> = knownEditsSince(version).orEmpty()
+
+  /** [editsSince], null when [version] isn't known. */
+  private fun knownEditsSince(version: RdDocumentVersion): List<TextEdit>? {
     if (version == documentVersion) return emptyList()
     val first = history.indexOfLast { it.first == version }
-    return if (first < 0) emptyList() else history.drop(first).flatMap { it.second }
+    return if (first < 0) null else history.drop(first).flatMap { it.second }
+  }
+
+  /**
+   * Where [offset] of the file the view drew ([shown]) is in the text now. The view draws a letter
+   * a moment after it was typed, so a click then is at a place of an earlier text; IntelliJ always
+   * clicks into the finished one. So the place comes with the version it belongs to, and the
+   * changes since move it.
+   */
+  private fun placeNow(offset: Int, shown: EditorFile?): Int {
+    if (shown == null || shown.text == text) return offset
+    val edits =
+      shown.version?.let(::knownEditsSince)?.takeIf { all -> all.none { it.wholeText } }
+        ?: return movedPlace(shown.text, text, offset)
+    return movedPlace(shown.text, text, offset, edits)
+  }
+
+  /** The line [line] of [shown] is now. */
+  fun lineNow(line: Int, shown: EditorFile): Int {
+    val start = offsetOf(shown.text, TextPosition(line, 0))
+    return positionOf(text, placeNow(start, shown)).line
+  }
+
+  /**
+   * Places the view gave, for an action that can run again on another text ([rebase]): they are
+   * found once in the text now, and go with it from there. Without [shown] a place isn't from the
+   * view: a saved caret can be for a text the editor gets only later, so it stays the number it is.
+   */
+  private fun placesOf(shown: EditorFile?): (Int) -> () -> Int {
+    if (shown == null) return { offset -> { offset.coerceIn(0, text.length) } }
+    val asked = text
+    return { offset ->
+      val place = placeNow(offset, shown)
+      ({ movedPlace(asked, text, place).coerceIn(0, text.length) })
+    }
   }
 
   private fun report(edits: List<TextEdit>) {
@@ -1134,15 +1171,21 @@ class EditSession(
    * Moves the caret, with a selection when [anchor] differs from [offset]. The other carets go in
    * the same step: if they went first, the primary would be alone with its selection for a moment,
    * and the backend would mark that text's other places after the move (`BackgroundHighlighter`).
+   * [shown]: the file as drawn when the places were taken from it, here and below ([placeNow]).
    */
-  fun moveCaret(offset: Int, anchor: Int = offset) =
+  fun moveCaret(offset: Int, anchor: Int = offset, shown: EditorFile? = null) {
+    val placeOf = placesOf(shown)
+    val targetNow = placeOf(offset)
+    val anchorNow = placeOf(anchor)
     perform(atEveryCaret = true) {
-      val target = offset.coerceIn(0, text.length)
-      val from = minOf(anchor.coerceIn(0, text.length), target)
-      val to = maxOf(anchor.coerceIn(0, text.length), target)
-      val moved = listOf(EditorCaret(primary.id, target, from, to))
+      val target = targetNow()
+      val moved =
+        listOf(
+          EditorCaret(primary.id, target, minOf(anchorNow(), target), maxOf(anchorNow(), target)),
+        )
       if (moved != carets) sendCaretChange(moved)
     }
+  }
 
   /** [moveCaret], and the view shows it as it does a caret the backend moved. */
   fun showCaretAt(offset: Int) {
@@ -1154,26 +1197,41 @@ class EditSession(
    * Moves each caret to its place in [moved], found by id, as one command; carets that meet become
    * one.
    */
-  fun moveCarets(moved: List<EditorCaret>) =
+  fun moveCarets(moved: List<EditorCaret>, shown: EditorFile? = null) {
+    val placeOf = placesOf(shown)
+    val places = moved.map { caret ->
+      val offset = placeOf(caret.offset)
+      val start = placeOf(caret.selectionStart)
+      val end = placeOf(caret.selectionEnd)
+      ({ EditorCaret(caret.id, offset(), start(), end(), caret.past, caret.anchorPast) })
+    }
     perform(atEveryCaret = true) {
+      val movedNow = places.map { it() }
       val (after, kept) =
         mergedCarets(
-          carets.map { caret -> moved.find { it.id == caret.id }?.within(text.length) ?: caret },
+          carets.map { caret -> movedNow.find { it.id == caret.id } ?: caret },
           primary.id,
         )
       if (after != carets) sendCaretChange(after, kept)
     }
+  }
 
   /**
    * Runs [actionId] of [CaretActions]; [offset] is where the mouse was clicked, [repeated] whether
    * the action before was one of [CaretActions.SELECT_ACTIONS]. False when it looked for one more
    * occurrence and there is none.
    */
-  fun caretAction(actionId: String, offset: Int = caret, repeated: Boolean = false): Boolean {
+  fun caretAction(
+    actionId: String,
+    offset: Int = caret,
+    repeated: Boolean = false,
+    shown: EditorFile? = null,
+  ): Boolean {
+    val clicked = placesOf(shown)(offset)
     var found = true
     perform(atEveryCaret = true) {
       val changed =
-        caretActions.run(actionId, offset, text, carets, primary, newestNumber, repeated)
+        caretActions.run(actionId, clicked(), text, carets, primary, newestNumber, repeated)
       found = !caretActions.notFound
       val kept = changed.find { it.id == primary.id && actionId == "EditorSwapSelectionBoundaries" }
       setCarets(changed, kept)
@@ -1182,19 +1240,27 @@ class EditSession(
   }
 
   /** The find bar's Select All Occurrences: a caret at the end of each of [ranges], selected. */
-  fun selectRanges(ranges: List<IntRange>) =
+  fun selectRanges(ranges: List<IntRange>, shown: EditorFile? = null) {
+    val placeOf = placesOf(shown)
+    val places = ranges.map { placeOf(it.first) to placeOf(it.last + 1) }
     perform(atEveryCaret = true) {
-      val inText = ranges.filter { it.last < text.length }
+      val inText = places.map { (start, end) -> start() until end() }.filterNot { it.isEmpty() }
       setCarets(caretActions.selecting(inText, null, carets, newestNumber))
     }
+  }
 
   /** A caret at each of [places], the last one the primary, instead of those there are. */
-  fun placeCarets(places: List<CaretPlace>) =
-    perform(atEveryCaret = true) {
-      setCarets(
-        caretActions.placing(places, carets, newestNumber).map { it.within(text.length) },
-      )
+  fun placeCarets(places: List<CaretPlace>, shown: EditorFile? = null) {
+    val placeOf = placesOf(shown)
+    val placesNow = places.map { place ->
+      val offset = placeOf(place.offset)
+      val anchor = placeOf(place.anchor)
+      ({ place.copy(offset = offset(), anchor = anchor()) })
     }
+    perform(atEveryCaret = true) {
+      setCarets(caretActions.placing(placesNow.map { it() }, carets, newestNumber))
+    }
+  }
 
   /**
    * Turns [columnMode] on or off (`ToggleColumnModeAction.setSelected`). On: the oldest caret
@@ -1894,6 +1960,13 @@ class EditSession(
   ) = perform {
     makeReplacement(offset, oldText, newText, caretAfter, wholeTextReplaced, later)
     answered?.let(::afterPendingEdits)
+  }
+
+  /** The find bar's Replace of a match in [shown]; nothing when the match is no longer there. */
+  fun replace(change: TextReplacement, caretAfter: Int, shown: EditorFile) {
+    val offset = placeNow(change.offset, shown)
+    if (!text.startsWith(change.oldText, offset)) return
+    replace(offset, change.oldText, change.newText, caretAfter + offset - change.offset, false)
   }
 
   /**
@@ -2880,3 +2953,37 @@ private val WORD_MARKS =
     CharCategory.ENCLOSING_MARK,
     CharCategory.FORMAT,
   )
+
+/**
+ * Where [offset] of the text [earlier] is in [now], when nothing tells the changes between them; in
+ * the part that differs the line and column count.
+ */
+internal fun movedPlace(earlier: String, now: String, offset: Int): Int {
+  if (earlier == now) return offset
+  val change = DocumentLines.changeFrom(earlier, now, null)
+  if (offset > change.start && offset < change.start + change.removedLength)
+    return offsetOf(now, positionOf(earlier, offset))
+  val edit = EditSession.TextEdit(change.start, change.removedLength, change.insertedLength)
+  return movedPlace(earlier, now, offset, listOf(edit))
+}
+
+/**
+ * [offset] of [earlier] after [edits], which made it [now]. In text deleted since: where that was.
+ * Where text was inserted: behind it, but the end of a line stays on that line.
+ */
+private fun movedPlace(
+  earlier: String,
+  now: String,
+  offset: Int,
+  edits: List<EditSession.TextEdit>,
+): Int {
+  var before = offset
+  var after = offset
+  for (edit in edits) {
+    if (before != edit.offset || edit.removedLength > 0) before = edit.shiftedStart(before, before)
+    after = edit.shiftedStart(after, after)
+  }
+  val wasLineEnd = offset >= earlier.length || earlier[offset] == '\n'
+  val lineEnd = if (wasLineEnd && before < after) now.indexOf('\n', before) else -1
+  return if (lineEnd in before until after) lineEnd else after
+}

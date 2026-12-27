@@ -49,7 +49,7 @@ class EditorHighlightsTest {
           EditorView(
             file,
             scheme,
-            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
           )
         }

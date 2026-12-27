@@ -151,7 +151,7 @@ class TabStopsTest {
             EditorActions(
               type = {},
               key = {},
-              moveCaret = { offset, _ -> caret = offset },
+              moveCaret = { offset, _, _ -> caret = offset },
               undo = {},
               redo = {},
             ),

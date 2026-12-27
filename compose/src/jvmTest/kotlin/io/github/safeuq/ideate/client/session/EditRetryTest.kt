@@ -214,6 +214,34 @@ class EditRetryTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/923
+   *
+   * A click made before the last letters are answered keeps its place when the backend adds a line
+   * above and everything runs again.
+   */
+  @Test
+  fun aClickKeepsItsPlaceWhenTheActionsRunAgain() {
+    session.backendPatch(insert(0, "one\ntwo", 0, 0))
+    val drawn = drawn()
+    session.type('a')
+    session.moveCaret(5, 5, drawn)
+    session.type('X')
+    assertEquals("aone\ntXwo", session.text)
+    session.backendPatch(insert(0, "top\n", 0, 4))
+    assertEquals("top\naone\ntXwo", session.text)
+    assertTrue(outOfStep.isEmpty())
+  }
+
+  private fun drawn() =
+    EditorFile(
+      "Main.java",
+      session.text,
+      emptyList(),
+      emptyList(),
+      version = session.backendDocumentVersion,
+    )
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/796
    *
    * In a Unified diff the backend answers a letter with the change of the file too. That is no

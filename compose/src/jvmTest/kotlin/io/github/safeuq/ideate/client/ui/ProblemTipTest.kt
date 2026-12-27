@@ -57,7 +57,7 @@ class ProblemTipTest {
               editable = true,
             ),
             scheme,
-            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             caretPopup = if (withPopup) ({ Box(Modifier.size(60.dp, 40.dp)) }) else null,
           )

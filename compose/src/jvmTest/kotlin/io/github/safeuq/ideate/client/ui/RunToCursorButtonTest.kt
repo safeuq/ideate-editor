@@ -88,7 +88,7 @@ class RunToCursorButtonTest {
           EditorView(
             EditorFile("/A.java", text, emptyList(), emptyList()),
             scheme,
-            EditorActions({}, {}, { caret, _ -> carets += caret }, {}, {}),
+            EditorActions({}, {}, { caret, _, _ -> carets += caret }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             inlineValues =
               rememberInlineValueLinks(

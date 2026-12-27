@@ -268,7 +268,7 @@ class FindBarActionsTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { caret, anchor ->
+        moveCaret = { caret, anchor, _ ->
           file =
             file.copy(
               caret = caret,
@@ -331,10 +331,10 @@ class FindBarActionsTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = ::moveTo,
+        moveCaret = { caret, anchor, _ -> moveTo(caret, anchor) },
         undo = {},
         redo = {},
-        replaceText = { change, caret ->
+        replaceText = { change, caret, _ ->
           file =
             file.copy(
               text =
@@ -403,7 +403,7 @@ class FindBarActionsTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { caret, anchor ->
+        moveCaret = { caret, anchor, _ ->
           file =
             file.copy(
               caret = caret,
@@ -486,7 +486,7 @@ class FindBarActionsTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         saveScrollToResults = { saved += it },

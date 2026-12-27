@@ -74,7 +74,7 @@ fun ConsoleEditor(
     EditorActions(
       type = {},
       key = {},
-      moveCaret = { offset, anchor ->
+      moveCaret = { offset, anchor, _ ->
         selection =
           offset.coerceIn(0, console.text.length) to anchor.coerceIn(0, console.text.length)
       },

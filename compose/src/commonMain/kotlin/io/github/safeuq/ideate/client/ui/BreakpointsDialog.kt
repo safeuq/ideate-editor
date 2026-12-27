@@ -496,7 +496,7 @@ private fun SourcePreview(
       changeMarkers = emptyList(),
     ),
     scheme,
-    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+    EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {}),
     modifier.testTag("breakpointSource").border(1.dp, Islands.borders).padding(1.dp),
     kind = EditorKind.PREVIEW,
     breakpoints = state.breakpoints.values.filter { it.path == file.path },

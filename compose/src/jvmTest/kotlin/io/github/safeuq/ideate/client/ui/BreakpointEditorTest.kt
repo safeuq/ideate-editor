@@ -182,7 +182,7 @@ class BreakpointEditorTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         lookupKey = {},
@@ -244,7 +244,7 @@ class BreakpointEditorTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         lookupKey = {},
@@ -396,7 +396,7 @@ class BreakpointEditorTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         openExpressionEditor = { _, field, onShown ->
@@ -445,7 +445,7 @@ class BreakpointEditorTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         lookupKey = { lookupKeys += it },
@@ -494,7 +494,7 @@ class BreakpointEditorTest {
         EditorActions(
           type = {},
           key = {},
-          moveCaret = { _, _ -> },
+          moveCaret = { _, _, _ -> },
           undo = {},
           redo = {},
           openExpressionEditor = { _, opened, onShown -> shows[opened] = onShown },
@@ -554,7 +554,7 @@ class BreakpointEditorTest {
       EditorActions(
         type = {},
         key = { use.keys += it },
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         openExpressionEditor = { _, field, onShown -> onShown(field.name) },
@@ -734,7 +734,7 @@ class BreakpointEditorTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         openExpressionEditor = { _, field, onShown -> onShown(field.name) },

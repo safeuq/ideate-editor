@@ -49,7 +49,7 @@ class HoverDocumentationTest {
       EditorActions(
         {},
         {},
-        { _, _ -> },
+        { _, _, _ -> },
         {},
         {},
         hoverDocumentation = {

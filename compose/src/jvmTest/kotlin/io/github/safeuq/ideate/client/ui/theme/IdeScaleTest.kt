@@ -562,7 +562,7 @@ class IdeScaleTest {
                   listOf(emptyMap()),
                   emptyMap(),
                 ),
-                EditorActions({}, {}, { _, _ -> }, {}, {}),
+                EditorActions({}, {}, { _, _, _ -> }, {}, {}),
                 Modifier.fillMaxSize(),
                 inlineValues =
                   InlineValueLinks(

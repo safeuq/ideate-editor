@@ -280,7 +280,7 @@ private fun editorActions(session: ClientSession, path: String, window: Int) =
   EditorActions(
     session::type,
     session::key,
-    { offset, anchor -> session.moveCaret(offset, anchor) },
+    session::moveCaret,
     session::undo,
     session::redo,
     session::complete,

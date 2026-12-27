@@ -140,7 +140,7 @@ fun ProblemsToolWindow(
   fun goTo(node: TreeNode) {
     val problem = problemOf(node) ?: return
     select(node)
-    session.jumpTo(problem.offset)
+    session.jumpTo(problem.offset, file)
     onNavigated()
   }
   val clipboard = LocalClipboardManager.current
@@ -231,7 +231,7 @@ private fun PreviewBeside(
         editable = false,
       ),
       scheme,
-      EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+      EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {}),
       Modifier.weight(1f).fillMaxHeight(),
       kind = EditorKind.PREVIEW,
     )

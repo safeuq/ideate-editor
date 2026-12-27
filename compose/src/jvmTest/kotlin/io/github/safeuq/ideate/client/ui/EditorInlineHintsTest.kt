@@ -174,7 +174,7 @@ class EditorInlineHintsTest {
       EditorView(
         EditorFile("/A.java", text, hints, emptyList(), editable = true),
         scheme,
-        EditorActions({}, {}, { caret, _ -> carets += caret }, {}, {}),
+        EditorActions({}, {}, { caret, _, _ -> carets += caret }, {}, {}),
         Modifier.size(300.dp, 100.dp).testTag(tag),
       )
     }
@@ -278,7 +278,7 @@ class EditorInlineHintsTest {
       EditorActions(
         {},
         {},
-        { _, _ -> },
+        { _, _, _ -> },
         {},
         {},
         openMenu = { editorMenus++ },
@@ -361,7 +361,7 @@ class EditorInlineHintsTest {
       EditorActions(
         {},
         {},
-        { _, _ -> },
+        { _, _, _ -> },
         {},
         {},
         openMenu = { editorMenus++ },
@@ -421,7 +421,7 @@ class EditorInlineHintsTest {
         EditorActions(
           {},
           {},
-          { _, _ -> },
+          { _, _, _ -> },
           {},
           {},
           hintMenu = { _, _, action, _ -> asked += action },
@@ -484,7 +484,7 @@ class EditorInlineHintsTest {
       EditorActions(
         {},
         {},
-        { offset, _ -> carets += offset },
+        { offset, _, _ -> carets += offset },
         {},
         {},
         openMenu = { editorMenus++ },
@@ -563,7 +563,7 @@ class EditorInlineHintsTest {
       EditorActions(
         {},
         {},
-        { offset, _ -> carets += offset },
+        { offset, _, _ -> carets += offset },
         {},
         {},
         codeVisionClicked = { _, _, _ -> clicks++ },
@@ -633,7 +633,7 @@ class EditorInlineHintsTest {
       EditorActions(
         {},
         {},
-        { offset, anchor ->
+        { offset, anchor, _ ->
           file =
             file.copy(
               caret = offset,
@@ -644,7 +644,7 @@ class EditorInlineHintsTest {
         },
         {},
         {},
-        moveCarets = { carets ->
+        moveCarets = { carets, _ ->
           val primary = carets.first { it.id == file.caretId }
           file =
             file.copy(

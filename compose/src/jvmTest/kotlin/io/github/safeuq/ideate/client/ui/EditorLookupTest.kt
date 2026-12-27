@@ -60,7 +60,7 @@ class EditorLookupTest {
     EditorActions(
       type = { keys += "type $it" },
       key = { keys += "key $it" },
-      moveCaret = { _, _ -> },
+      moveCaret = { _, _, _ -> },
       undo = {},
       redo = {},
       lookupKey = { keys += "lookup $it" },
@@ -111,7 +111,7 @@ class EditorLookupTest {
       EditorActions(
         { edits += "$it" },
         {},
-        { _, _ -> },
+        { _, _, _ -> },
         {},
         {},
         paste = { edits += "paste" },
@@ -173,7 +173,7 @@ class EditorLookupTest {
       EditorActions(
         type = { editor.act { letter(it) } },
         key = { editor.act { back() } },
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         paste = { edits += "paste" },
@@ -228,7 +228,7 @@ class EditorLookupTest {
     fun file(text: String) =
       EditorFile("/$text.txt", text, emptyList(), emptyList(), editable = true, caret = text.length)
     var shownFile by mutableStateOf(file("a long file"))
-    val nothing = EditorActions({}, {}, { _, _ -> }, {}, {})
+    val nothing = EditorActions({}, {}, { _, _, _ -> }, {}, {})
     val targets = mutableListOf<EditorTextTarget>()
     showUi(
       300,

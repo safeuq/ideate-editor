@@ -104,7 +104,7 @@ class InlineValuesTest {
           EditorView(
             file,
             scheme,
-            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             executionPoint = ExecutionPoint("/A.java", 1, true),
             inlineValues =
@@ -173,7 +173,7 @@ class InlineValuesTest {
           EditorView(
             file,
             scheme,
-            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             inlineValues = links,
           )
@@ -230,7 +230,7 @@ class InlineValuesTest {
           EditorView(
             file,
             scheme,
-            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             inlineValues = links,
           )
@@ -275,7 +275,7 @@ class InlineValuesTest {
           EditorView(
             file,
             scheme,
-            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             inlineValues = links,
             codeVision = CodeVisionLayout(afterLineByDefault = true),
@@ -316,7 +316,7 @@ class InlineValuesTest {
           EditorView(
             file,
             scheme,
-            EditorActions({}, {}, { _, _ -> caret++ }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> caret++ }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             inlineValues =
               rememberInlineValueLinks(file.path, values) { value, _, _, _ ->
@@ -383,7 +383,7 @@ class InlineValuesTest {
           EditorView(
             file,
             scheme,
-            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             inlineValues = links,
           )
@@ -596,7 +596,7 @@ class InlineValuesTest {
           EditorView(
             file.copy(caret = 4),
             scheme,
-            EditorActions({}, {}, { _, _ -> }, {}, {}),
+            EditorActions({}, {}, { _, _, _ -> }, {}, {}),
             Modifier.size(400.dp, 200.dp),
             inlineValues =
               rememberInlineValueLinks(
@@ -650,7 +650,7 @@ class InlineValuesTest {
             EditorActions(
               {},
               {},
-              { _, _ -> },
+              { _, _, _ -> },
               {},
               {},
               setFoldsExpanded = { changes ->

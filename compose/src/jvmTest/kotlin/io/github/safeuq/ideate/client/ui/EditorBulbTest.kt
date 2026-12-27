@@ -48,7 +48,7 @@ class EditorBulbTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         bulbAt = { offset, found ->
@@ -87,7 +87,7 @@ class EditorBulbTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         bulbAt = { _, found -> found("bulb.svg") },

@@ -67,7 +67,7 @@ class NextChangeTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { caret, anchor ->
+        moveCaret = { caret, anchor, _ ->
           file = file.copy(caret = caret, selectionStart = anchor, selectionEnd = caret)
         },
         undo = {},
@@ -132,7 +132,7 @@ class NextChangeTest {
           EditorView(
             file,
             scheme,
-            EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {}),
+            EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {}),
             Modifier.size(400.dp, 300.dp),
             shownEditor = shownEditor,
           )

@@ -42,7 +42,7 @@ class ShortcutAnswerTest {
   @Test
   fun anEditorWithoutBackendActionsAnswersAtOnce() {
     val answers = mutableListOf<Boolean>()
-    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
       .runAction("GotoDeclaration", answers::add)
     assertEquals(listOf(false), answers)
   }

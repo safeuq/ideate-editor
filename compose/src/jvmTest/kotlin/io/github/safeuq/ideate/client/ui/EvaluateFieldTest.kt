@@ -77,7 +77,7 @@ class EvaluateFieldTest {
       EditorActions(
         type = {},
         key = { keys += it },
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         focusEmbedded = { focused += it },
@@ -126,7 +126,7 @@ class EvaluateFieldTest {
       EditorActions(
         type = {},
         key = {},
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         focusEmbedded = { focused += it },
@@ -157,7 +157,13 @@ class EvaluateFieldTest {
     var added = 0
     val keys = mutableListOf<EditorKey>()
     val actions =
-      EditorActions(type = {}, key = { keys += it }, moveCaret = { _, _ -> }, undo = {}, redo = {})
+      EditorActions(
+        type = {},
+        key = { keys += it },
+        moveCaret = { _, _, _ -> },
+        undo = {},
+        redo = {},
+      )
     showUi(
       600,
       300,
@@ -196,7 +202,7 @@ class EvaluateFieldTest {
       EditorActions(
         type = {},
         key = { ends += it.name },
-        moveCaret = { _, _ -> },
+        moveCaret = { _, _, _ -> },
         undo = {},
         redo = {},
         focusEmbedded = { focused += it },
@@ -262,7 +268,8 @@ class EvaluateFieldTest {
     val elsewhere = FocusRequester()
     val state = at("first").copy(evaluateEditor = null, watchEditor = "first")
     var field by mutableStateOf<InlineWatchField?>(edited)
-    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    val actions =
+      EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
     showUi(
       600,
       300,
@@ -336,7 +343,8 @@ class EvaluateFieldTest {
    */
   @Test
   fun theHintIsOneLine() {
-    val actions = EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    val actions =
+      EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
     fun lowestDrawnRow(width: Int): Int {
       var row = -1
       showUi(

@@ -38,7 +38,7 @@ class TypingWhileAFileLoadsTest {
     )
   private val places = EditorPlaces()
   private val actions =
-    EditorActions(type = {}, key = {}, moveCaret = { _, _ -> }, undo = {}, redo = {})
+    EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
 
   // Lines of 5 characters: line 150 starts at 750.
   private fun opened(path: String) =
