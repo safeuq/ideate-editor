@@ -417,3 +417,19 @@ Parameter Info leave the caret.
 
 Paste in a list popup with the focus is typed into its search, as `ListPopupImpl.replacePasteAction` does; `listKey` in
 `BackendPopupView.kt` handles it for the backend's lists and the client's own. A line break becomes a space.
+
+## Addendum (2026-12-27, 18:30 IST): completion closes when another window takes the focus (issue 941)
+
+In IntelliJ the completion list is a popup of its own (`LookupImpl` forces it) that closes when another window gets
+the focus: `AbstractPopup.Canceller` for a window of the IDE, `IdePopupManager` for another app. In Ideate it stayed
+open behind Find in Files, on a phone with its first rows showing above it, and was there again afterwards. The editor
+now closes it when its window loses the focus, not only when it loses the focus within the window. That covers every
+popup and dialog that takes the focus, except Quick Documentation: in IntelliJ that opens beside the list without the
+focus (`LookupPopupContext`), so the list stays under it here as well.
+
+Seen on the tablet emulator: the list closes for Find in Files; it stays with the soft keyboard opened or closed, under
+Quick Documentation, beside Parameter Info, and until a tap on a row takes the suggestion. Turning the tablet closes it,
+as before this change.
+
+IntelliJ's part comes from its sources. A client in the background shows no list at all
+(`LocalHintManager.showEditorHint` returns while the application isn't active), so it can't be measured there.

@@ -4,6 +4,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,10 +18,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditSession
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -29,7 +34,10 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
 import io.github.safeuq.ideate.client.session.OwnTextEditor
+import io.github.safeuq.ideate.client.session.ParameterInfoState
+import io.github.safeuq.ideate.client.session.SignatureRow
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -56,6 +64,7 @@ class EditorLookupTest {
       null,
     )
   private val keys = mutableListOf<String>()
+  private var shownLookup by mutableStateOf<Lookup?>(null)
   private val actions =
     EditorActions(
       type = { keys += "type $it" },
@@ -64,7 +73,101 @@ class EditorLookupTest {
       undo = {},
       redo = {},
       lookupKey = { keys += "lookup $it" },
+      chooseLookupItem = { keys += "choose $it" },
     )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/941
+   *
+   * The list stayed open behind Find in Files, which is a window of its own: the editor under it
+   * keeps its Compose focus.
+   */
+  @Test
+  fun theListClosesWhenAnotherWindowTakesTheFocus() {
+    var isWindowFocused by mutableStateOf(true)
+    showUi(
+      400,
+      400,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ResizableWindow(DpSize(400.dp, 400.dp), isWindowFocused) {
+            EditorView(file, scheme, actions, Modifier.testTag("editor"), lookup = shownLookup)
+          }
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performClick()
+      shownLookup = lookup
+      waitForIdle()
+      assertEquals(emptyList(), keys, "open in the focused window")
+      isWindowFocused = false
+      waitForIdle()
+      assertEquals(listOf("lookup CANCEL"), keys)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/941
+   *
+   * What leaves the editor the focus leaves the list open: Parameter Info, a press or the wheel in
+   * the list, less height for a soft keyboard, and a turned phone. So does Quick Documentation,
+   * which has the focus in Ideate and closes back to the list.
+   */
+  @Test
+  fun theListStaysOpenUnderWhatBelongsToTheEditor() {
+    var isWindowFocused by mutableStateOf(true)
+    var size by mutableStateOf(DpSize(400.dp, 800.dp))
+    var parameterInfo by mutableStateOf<ParameterInfoState?>(null)
+    var isDocumentationOpen by mutableStateOf(false)
+    showUi(
+      800,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ResizableWindow(size, isWindowFocused) {
+            EditorView(
+              file,
+              scheme,
+              actions,
+              Modifier.testTag("editor"),
+              lookup = shownLookup,
+              parameterInfo = parameterInfo,
+              caretPopup =
+                if (isDocumentationOpen) {
+                  { BasicText("documentation") }
+                } else null,
+              isCaretPopupText = isDocumentationOpen,
+            )
+          }
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performClick()
+      shownLookup = lookup
+      waitForIdle()
+      parameterInfo =
+        ParameterInfoState("/Main.java", 0, 4, listOf(SignatureRow("int a", null)), null)
+      waitForIdle()
+      onNodeWithText("int a").assertExists()
+      onNodeWithText("toString", substring = true).performMouseInput { scroll(3f) }
+      size = DpSize(400.dp, 400.dp)
+      waitForIdle()
+      size = DpSize(800.dp, 400.dp)
+      waitForIdle()
+      isDocumentationOpen = true
+      isWindowFocused = false
+      waitForIdle()
+      onNodeWithText("documentation").assertExists()
+      isWindowFocused = true
+      isDocumentationOpen = false
+      // In the first line it is over the list's row.
+      parameterInfo = null
+      waitForIdle()
+      onNodeWithText("toString", substring = true).performMouseInput { click() }
+      waitForIdle()
+      assertEquals(listOf("choose 1"), keys)
+    }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/44

@@ -1394,9 +1394,12 @@ fun EditorView(
   // The
   // popup is a window of its own, so on a phone held upright it would float over the tool window
   // page the pager slid to; the editor loses focus then, and with it the popup. Tapping a popup row
-  // doesn't take focus, so choosing an item still works.
-  LaunchedEffect(focus.focused) {
-    if (!focus.focused && lookup != null) actions.lookupKey(LookupKey.CANCEL)
+  // doesn't take focus, so choosing an item still works. Another window with the focus, such as a
+  // popup's, closes it too (AbstractPopup.Canceller, IdePopupManager). Quick Documentation over the
+  // list leaves it open (LookupPopupContext).
+  val takesKeys = focus.focused && windowInfo.isWindowFocused
+  LaunchedEffect(takesKeys) {
+    if (!takesKeys && lookup != null && !isCaretPopupText) actions.lookupKey(LookupKey.CANCEL)
   }
 
   // A step over a hint or a wrap moves the caret too, but not its offset.
