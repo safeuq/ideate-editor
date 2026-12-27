@@ -184,3 +184,36 @@ In the small file a letter takes 0.8 MB.
 A letter takes 92 MB there, and the pauses are 1.2 to 1.9 s. The cause is another one: all highlights of the file are made,
 sorted and compared again for each letter and each part of the backend's markup. IntelliJ keeps them in a tree and only
 moves them (`IntervalTreeImpl`). That needs its own plan.
+
+## Addendum (2026-12-27, 16:25 IST): a caret key, Copy or Cut right after a letter (issues 924, 885)
+
+A letter changes the session's text at once and the screen follows (issue 927). A caret key works with the rows, folds,
+soft wraps and hints on the screen, so right after a letter it started from the old caret:
+
+| Typed without a pause | Before | Now |
+|---|---|---|
+| `abcdef`, Left, `X` | `abcdefX` | `abcdeXf` |
+| `123456`, three times Left, `V` | `123456V` | `123V456` |
+
+**What happens now.** `InputOrder` (one for each connection) keeps what the user does in order. A key that needs the drawn
+text waits until the letters before it are drawn. Everything after it waits behind it: letters, Enter, Backspace, Undo,
+paste, Save, clicks. Several caret moves in a row run together on one drawing, so a held Left doesn't pile up.
+
+**What ends the wait.** The drawing. When none will come, what waits runs at once on the newest text, without rows:
+
+- the editor leaves the screen (tab closed or hidden, the other tab of a split),
+- the app goes to the background,
+- the connection ends.
+
+There is no timer. Without rows, Up and Down go by the text's lines and Page Up and Page Down leave the caret where it is.
+
+**Where it applies.** The main editor, both sides of a diff, the Evaluate field and the editors in backend dialogs. The
+merge window, consoles, the previews of Find, Problems and Breakpoints, and the small fields don't wait.
+
+**Checked.** Tests with the real session and editor (`WaitingKeysTest`, `InputOrderTest`), and the two texts above in the
+running desktop app in a file of 30,000 lines.
+
+**Still wrong on Android: issue 932.** While the caret is in a word, Ideate starts the text input over again and again, and
+a hardware key pressed meanwhile can come after the next letter. The keys then reach Ideate in the wrong order, and
+`InputOrder` can't know that. On an emulator, with 150 ms between the keys, a plain Android field gives `abcdeXf` and Ideate
+often `abcdefX`; with 1 s between them Ideate is right too. It was the same before this change.

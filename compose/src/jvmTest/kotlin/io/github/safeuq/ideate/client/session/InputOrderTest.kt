@@ -45,7 +45,7 @@ class InputOrderTest {
 
   private fun draw(view: String) = order.drawn(view, published) { ran += it }
 
-  /** Without letters before it, a key runs at once. */
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/924 — only a key behind letters waits. */
   @Test
   fun nothingToWaitFor() {
     assertEquals(false, order.waits(key("Left", "a"), file(0)))
