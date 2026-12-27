@@ -75,9 +75,10 @@ class DiffFocusTest {
         Triple(true, true, false),
         Triple(true, true, true),
       )
+    // The session's count, which only rises: a screen made anew does not answer the last one again.
+    var requests by mutableStateOf(0)
     for ((finger, editable, locked) in cases) {
       var keyboards = 0
-      var requests by mutableStateOf(0)
       var shownFile by mutableStateOf("first")
       var hasTexts by mutableStateOf(false)
       var isDiffShown by mutableStateOf(true)

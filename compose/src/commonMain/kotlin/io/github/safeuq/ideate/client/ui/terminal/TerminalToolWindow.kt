@@ -362,7 +362,7 @@ fun TerminalWindowEffects(
   val ordered = splits.cells.flatMap { it.ids }
   LaunchedEffect(ordered) { session.orderTerminals(ordered) }
   LaunchedEffect(splits.focusRequests) {
-    if (splits.focusRequests > 0) splits.active.focus.requestFocus()
+    if (splits.focusRequests > 0 && !session.isComingToFront) splits.active.focus.requestFocus()
   }
   TerminalWindowShown(session.state, session::terminalToolWindowShown)
   HideWithLastTab(tabs.isNotEmpty(), state.terminalsReady, onHide)
@@ -478,7 +478,7 @@ internal fun TerminalTabContent(
           actions,
           focus,
           Modifier.weight(1f),
-          takesFocus,
+          takesFocus && !session.isComingToFront,
           place ?: remember { TerminalPlace() },
         )
       }

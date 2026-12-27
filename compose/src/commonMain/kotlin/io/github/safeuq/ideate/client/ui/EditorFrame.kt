@@ -118,7 +118,7 @@ internal class ToolWindowKeys {
   var focusEditor: () -> Boolean = { false }
 }
 
-/** A view that gets the focus back when a popup closes. */
+/** A view that gets the focus back when a popup closes or its project comes to the front. */
 internal sealed interface FocusOwner {
   data object Editor : FocusOwner
 
@@ -461,6 +461,7 @@ private suspend fun EditorFrame.focusEditor(editor: EditorWindowState) {
 @Composable
 internal fun KeepEditorFocus(
   state: SessionState,
+  session: ClientSession,
   frame: EditorFrame,
   editor: EditorWindowState,
   softKeyboard: SoftKeyboard,
@@ -478,8 +479,13 @@ internal fun KeepEditorFocus(
   // EditSourceOnDoubleClickHandler
   // → OpenSourceUtil.navigate(requestFocus = true). In a window the backend paints (Structure) it
   // asks for the focus itself.
-  LaunchedEffect(state.editorFocusRequests) {
+  LaunchedEffect(session, state.editorFocusRequests) {
     if (state.editorFocusRequests == 0 || !isActive) return@LaunchedEffect
+    if (frame.dock == null) {
+      // An editor window that opens takes the focus with a request from before it was there.
+      if (state.editorFocusRequests == session.handledFocusRequests) return@LaunchedEffect
+      session.handledFocusRequests = state.editorFocusRequests
+    }
     val keyboardWasOpen = softKeyboard.isOpen
     onNavigated()
     bringToFront()

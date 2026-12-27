@@ -632,8 +632,9 @@ class PhoneScreenTest {
   @Test
   fun `before any press the backend's focus request is followed`() {
     val session = session(listOf("Main.java"))
+    // The session's count, which only rises: a screen made anew does not answer the last one again.
+    var backendRequests by mutableStateOf(0)
     for (isDesktop in listOf(true, false)) {
-      var backendRequests by mutableStateOf(0)
       showUi(
         1200,
         800,

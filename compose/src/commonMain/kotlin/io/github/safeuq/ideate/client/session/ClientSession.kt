@@ -1,6 +1,9 @@
 package io.github.safeuq.ideate.client.session
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
@@ -288,6 +291,7 @@ import io.github.safeuq.ideate.client.session.terminal.withTerminals
 import io.github.safeuq.ideate.client.ui.DiffFolds
 import io.github.safeuq.ideate.client.ui.FileReplacement
 import io.github.safeuq.ideate.client.ui.FloatingToolbar
+import io.github.safeuq.ideate.client.ui.FocusOwner
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.IconJar
 import io.github.safeuq.ideate.client.ui.MenuEntry
@@ -310,6 +314,7 @@ import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
 import io.github.safeuq.ideate.client.ui.placeInFile
 import io.github.safeuq.ideate.client.ui.replacementRefused
 import io.github.safeuq.ideate.client.ui.replacementsInFile
+import io.github.safeuq.ideate.client.ui.terminal.TerminalSplits
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
@@ -1993,6 +1998,43 @@ class ClientSession(
   fun toolWindowFocused(focus: ToolWindowFocus?) = updateToolWindows {
     it.copy(toolWindowFocus = focus)
   }
+
+  /**
+   * What has the focus in the project's main window, or had it when another project came to the
+   * front. JetBrains Client has a frame for each project, and `FocusManagerImpl.getLastFocusedFor`
+   * keeps this by frame; here the projects share one window.
+   */
+  @Volatile internal var lastFocused: FocusOwner = FocusOwner.Editor
+
+  /**
+   * The project comes to the front: the view that had the focus gets it back. Not with an editor
+   * window of its own as the current one: the request would bring that over the main window.
+   */
+  internal fun restoreFocus() {
+    if (mutableState.value.splitters.activeDock != null) return
+    isComingToFront = true
+    when (val owner = lastFocused) {
+      FocusOwner.Editor -> focusEditor()
+      is FocusOwner.Window -> showToolWindow(owner.id, focus = true)
+    }
+  }
+
+  /**
+   * From [restoreFocus] until the screen shows this project's own tool windows: a terminal that
+   * comes on screen with them doesn't take the focus.
+   */
+  @Volatile internal var isComingToFront = false
+
+  /** How the Terminal window is split; kept while another project is in front. */
+  internal val terminalSplits = TerminalSplits()
+
+  /**
+   * The last [SessionState.editorFocusRequests] and [ShowRequest.serial] the screen has carried
+   * out. Not kept by the screen: a phone has a new one each time the project comes back, and the
+   * wide layout has one for all projects.
+   */
+  internal var handledFocusRequests = 0
+  internal var handledShowRequest by mutableIntStateOf(0)
 
   /** Whether the tab row of editor window [window] leaves tabs out. */
   fun tabsHidden(window: Int, isHidden: Boolean) = updateToolWindows {

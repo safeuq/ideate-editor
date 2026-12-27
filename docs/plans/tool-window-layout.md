@@ -1266,3 +1266,36 @@ a phone's sliding pages, and JetBrains Client with two projects (its behaviour i
 
 **Addendum, 2026-12-27, 22:39 IST (issue 959): Android.** On a tablet emulator a file of the second project is analysed
 right after the switch, and the first project's again on the way back. A phone's sliding pages are still unchecked.
+
+## Addendum (2026-12-28, 00:21 IST): the focus and the windows after a project switch (issue 963)
+
+After a switch the letters were lost, or went to a Terminal. The paused debugger named in the issue has
+nothing to do with it.
+
+| Two projects, the editor focused in both | Before | Now |
+|---|---|---|
+| Switch, both files open since connecting | no focus: letters are lost | the editor has the focus |
+| Back to a project whose Terminal is open | the Terminal takes the focus | the editor keeps it |
+| Back to a project that was left in its Terminal | nothing asks for the focus | the Terminal has it |
+| To a project whose Terminal is closed, from one with an open Terminal | a shell of its own starts, unseen | no shell |
+| To a project saved with Debug open, not debugging now | the other project's windows stay for 5 s | its own windows at once |
+| To a project that has no saved layout | it takes over the other project's windows | the standard layout |
+
+**The focus.** JetBrains Client has a frame for each project, and `FocusManagerImpl.getLastFocusedFor(frame)`
+gives the focus back to what had it. Ideate has one window: `ClientSession.lastFocused` keeps the editor or
+the tool window, and `ConnectController.switchProject` calls `restoreFocus()`.
+
+**The Terminal.** A terminal asks for the focus whenever it comes on screen. `ClientSession.isComingToFront`
+stops that from the switch until the project's own windows are shown. The split cells
+(`TerminalSplits`) now belong to the session: one object for all projects took each project's tabs for new ones.
+
+**The windows (wide layout only, a phone has a screen for each project).** Until its layout is read, a project
+is shown with the windows of the one before. The switch no longer waits for saved windows that the backend
+doesn't list; the late restore opens them when they come.
+
+Until then the backend isn't told which of its windows are shown: it would hear `Hidden` for a Hierarchy
+window that is open in its project, and empty it (issue 880).
+
+Tests: `ProjectFocusTest`. Checked on the desktop with two projects, with and without a paused debugger. Not
+checked live: a phone or a tablet, and split terminals across a switch. An editor in a window of its own gets
+no focus back, as before. A Terminal restored when a project is first opened still takes the focus (issue 970).

@@ -162,7 +162,6 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalFocus
 import io.github.safeuq.ideate.client.ui.terminal.TerminalHeaderTabs
 import io.github.safeuq.ideate.client.ui.terminal.TerminalKeyBar
 import io.github.safeuq.ideate.client.ui.terminal.TerminalRenameBalloon
-import io.github.safeuq.ideate.client.ui.terminal.TerminalSplits
 import io.github.safeuq.ideate.client.ui.terminal.TerminalTabContent
 import io.github.safeuq.ideate.client.ui.terminal.TerminalToolWindow
 import io.github.safeuq.ideate.client.ui.terminal.TerminalWindowEffects
@@ -518,6 +517,14 @@ fun ClientScreen(
             .toSet()
         ScreenLayout.WIDE -> windows.open.values.toSet()
       }
+    SideEffect {
+      val window = focus.activeWindow
+      val last = session.lastFocused
+      if (window != null) session.lastFocused = FocusOwner.Window(window)
+      // Also with the focus nowhere once the tool window is off the screen.
+      else if (frame.inEditor || last is FocusOwner.Window && shown.none { it.id == last.id })
+        session.lastFocused = FocusOwner.Editor
+    }
 
     // Every way of showing, opening or closing a window goes through here: its button, the ⋯
     // popup, its header's hide button and the backend's show request (barAction).
@@ -905,21 +912,23 @@ fun ClientScreen(
             it != ToolWindow.PROBLEMS.id
         }
         .toSet()
+    // Also after a request that changed nothing: hidden and shown again before the screen looked.
+    // Not while the windows are still those of the project before: a false Hidden empties a window.
+    val showsOtherProject =
+      manager.layoutRestoredFor != null && manager.layoutRestoredFor != state.project.projectId
+    LaunchedEffect(session, showsOtherProject, backendShown, session.handledShowRequest) {
+      if (!showsOtherProject) session.setBackendToolWindowsShown(backendShown)
+    }
     val badges = toolWindowBadges(session, state.debug.running)
     // The backend asks for a window to show, e.g. Run when a run starts (IntelliJ's "Activate tool
     // window"), or to hide, e.g. Build when its last tab closed. The window's own button does the
     // opening.
     // The request can come before the window has its button, so it waits for the button.
-    var handledRequest by remember { mutableStateOf(0) }
-    // Also after a request that changed nothing: hidden and shown again before the screen looked.
-    LaunchedEffect(backendShown, handledRequest) {
-      session.setBackendToolWindowsShown(backendShown)
-    }
-    LaunchedEffect(state.toolWindowsState.showRequest, buttons) {
+    LaunchedEffect(session, state.toolWindowsState.showRequest, buttons) {
       val request = state.toolWindowsState.showRequest ?: return@LaunchedEffect
-      if (request.serial == handledRequest) return@LaunchedEffect
+      if (request.serial == session.handledShowRequest) return@LaunchedEffect
       val window = buttons.all.firstOrNull { it.id == request.windowId } ?: return@LaunchedEffect
-      handledRequest = request.serial
+      session.handledShowRequest = request.serial
       if (request.show && window !in shown) barClick(window)
       if (request.focus) focus.windowRequest = window.id
       if (!request.show && windows.isOpen(window)) closeWindow(window)
@@ -957,7 +966,7 @@ fun ClientScreen(
         }
       }
     }
-    KeepEditorFocus(state, frame, currentEditor, softKeyboard, ::onNavigated)
+    KeepEditorFocus(state, session, frame, currentEditor, softKeyboard, ::onNavigated)
     KeepFocusInNewLayout(
       softKeyboard,
       focusedView = {
@@ -984,7 +993,16 @@ fun ClientScreen(
       if (view is FindField) selectedHere?.let { currentEditor.places.of(it).find.focusAgain(view) }
       else frame.editorRequests++
     }
-    val terminalSplits = remember { TerminalSplits() }
+    val terminalSplits = session.terminalSplits
+    // After a project switch the other project's windows stay until this one's layout is read.
+    val hasOwnLayout =
+      manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.project.projectId
+    LaunchedEffect(session, hasOwnLayout) {
+      if (!hasOwnLayout) return@LaunchedEffect
+      // The restored windows are composed in the frame after.
+      repeat(2) { withFrameNanos {} }
+      session.isComingToFront = false
+    }
 
     // Structure's folded rows, kept while the window hides and shows.
     var structureCollapsed by remember { mutableStateOf(emptySet<String>()) }
@@ -1268,7 +1286,9 @@ fun ClientScreen(
         ) { cell, cellModifier ->
           Panel(cell, cellModifier)
         }
-        TerminalWindowEffects(state, session, terminalSplits, onHide = { barClick(window) })
+        // Else a project whose Terminal is closed gets a shell from the other project's open one.
+        if (hasOwnLayout)
+          TerminalWindowEffects(state, session, terminalSplits, onHide = { barClick(window) })
       } else Panel(null, windowModifier)
     }
 

@@ -1395,6 +1395,7 @@ class ConnectController(
     next.identity = attempt?.identity ?: current.identity
     attempt = next
     handOverFrom = null
+    target.restoreFocus()
     session = target
   }
 

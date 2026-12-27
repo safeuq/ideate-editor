@@ -34,6 +34,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.test.StandardTestDispatcher
 
 /** Two projects in the wide layout, which has one screen for both; macOS keymap. */
 @OptIn(ExperimentalTestApi::class)
@@ -104,6 +105,7 @@ class ProjectSwitchTest {
           ClientScreen(shown.state.collectAsState().value, shown, windows = windows)
         }
       },
+      StandardTestDispatcher(),
     ) {
       shown = beta
       waitForIdle()

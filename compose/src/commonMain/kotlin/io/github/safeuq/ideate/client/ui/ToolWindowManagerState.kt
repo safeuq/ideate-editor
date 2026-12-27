@@ -161,29 +161,31 @@ internal fun ToolWindowLayoutEffects(
   LaunchedEffect(state.project.projectId) {
     val projectId = state.project.projectId ?: return@LaunchedEffect
     if (manager.layoutRestoredFor == projectId) return@LaunchedEffect
-    if (manager.layoutRestoredFor != null) manager.isLayoutWanted = false
+    val isScreenUsed = manager.layoutRestoredFor != null
+    if (isScreenUsed) manager.isLayoutWanted = false
     awaitWindowPlace(projectId)
     // The previous project's sides and order must not apply to this one while its file is read.
     manager.buttonsLayout = null
     // Nothing saved: the defaults, or the older connection-keyed panes rememberPaneWeights read.
     // ponytail: parsed off the main thread; the tabs' own read still runs on the session's.
     val saved =
-      if (windowsRestored) null
+      if (windowsRestored && !isScreenUsed) null
       else
         withContext(Dispatchers.IO) { session.savedLayout() }
-          ?: ToolWindowDefaultLayoutManager.layoutForNewProject()
+          ?: ToolWindowDefaultLayoutManager.layoutForNewProject(isScreenUsed)
     manager.neverListed = emptyMap()
     manager.rememberSizeForEachWindow =
       withContext(Dispatchers.IO) { session.rememberSizeForEachToolWindow() }
     manager.buttonsLayout = saved
     if (saved != null) {
       // The backend's windows (Commit, Problems View) come some time after the client's own: wait
-      // for every saved one, at most LAYOUT_WAIT_MS, so none is left closed.
+      // for every saved one, at most LAYOUT_WAIT_MS, so none is left closed. After a project switch
+      // the other project's windows would stay that long: the late restore opens those that come.
       withTimeoutOrNull(LAYOUT_WAIT_MS) {
         snapshotFlow { toolWindowButtons(latestToolWindows.value, saved) }
           .first { buttons ->
             val ids = (buttons.byPlace.values.flatten() + buttons.more).map { it.id }.toSet()
-            ids.isNotEmpty() && ids.containsAll(saved.visible)
+            ids.isNotEmpty() && (isScreenUsed || ids.containsAll(saved.visible))
           }
       }
       manager.showWindows(saved, latestToolWindows.value, windows, panes)

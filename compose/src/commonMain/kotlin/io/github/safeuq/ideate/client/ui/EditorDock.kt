@@ -68,7 +68,7 @@ private fun DockScreen(
   LocalMainMenuBar.current?.let { SystemMainMenu(it, shared.mainMenu, session) }
   val editor = shared.editorWindows.of(state.splitters.currentIn(dock))
   FocusRequestedEditor(frame, editor)
-  KeepEditorFocus(state, frame, editor, rememberSoftKeyboard()) {}
+  KeepEditorFocus(state, session, frame, editor, rememberSoftKeyboard()) {}
   val terminalFocus = remember { TerminalFocus() }
   val tabDrag = rememberTabDrag(shared, dock, session)
   BoxWithConstraints(

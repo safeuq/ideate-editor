@@ -171,11 +171,12 @@ object ToolWindowDefaultLayoutManager {
 
   /**
    * What a project never shown before starts with; null for IntelliJ's standard layout, which is
-   * what the screen shows without one.
+   * what a screen shows without one. [isScreenUsed]: the screen shows another project's windows, so
+   * it needs the standard layout too.
    */
-  fun layoutForNewProject(): SavedLayout? =
+  fun layoutForNewProject(isScreenUsed: Boolean = false): SavedLayout? =
     activeLayout
-      .takeIf { it != FACTORY_DEFAULT }
+      .takeIf { isScreenUsed || it != FACTORY_DEFAULT }
       ?.let { layout ->
         val saved = layout.v2.toSavedLayout(layout.unifiedWeights)
         // Nothing open in it: Project opens, as `openProjectViewIfNeeded` does.

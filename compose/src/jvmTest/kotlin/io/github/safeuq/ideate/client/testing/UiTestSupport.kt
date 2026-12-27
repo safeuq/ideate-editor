@@ -31,6 +31,8 @@ import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
 
 /**
@@ -51,8 +53,22 @@ fun showUi(
   height: Int,
   content: @Composable () -> Unit,
   check: ComposeUiTest.() -> Unit,
+) = showUi(width, height, content, EmptyCoroutineContext, check)
+
+/**
+ * Without a dispatcher in [effectContext] an effect goes on in the thread its `withContext` ended
+ * in. A test that waits for such an effect (a project's saved layout) gives a
+ * `StandardTestDispatcher()`, which comes back to the test's thread.
+ */
+@OptIn(ExperimentalTestApi::class)
+fun showUi(
+  width: Int,
+  height: Int,
+  content: @Composable () -> Unit,
+  effectContext: CoroutineContext,
+  check: ComposeUiTest.() -> Unit,
 ) {
-  runDesktopComposeUiTest(width, height) {
+  runDesktopComposeUiTest(width, height, effectContext) {
     setContent {
       CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
         content()
