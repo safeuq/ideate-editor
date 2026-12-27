@@ -433,3 +433,27 @@ as before this change.
 
 IntelliJ's part comes from its sources. A client in the background shows no list at all
 (`LocalHintManager.showEditorHint` returns while the application isn't active), so it can't be measured there.
+
+## Addendum (2026-12-27, 19:03 IST): popups above the soft keyboard in a desktop window (issue 943)
+
+Android tells windows about the soft keyboard in two ways:
+
+| Window mode | Main window is told | Popup with the focus is told |
+|---|---|---|
+| full screen, split screen | 736 px | 736 px |
+| desktop window, bottom at 1488 px | 0 | what the keyboard covers of the popup |
+
+So in a desktop window the main window kept its height, and the buttons of Replace in Files were under the keyboard.
+While a popup has the focus and the keyboard is open, `PopupKeyboard` now tells the main window what the keyboard covers
+of it. The height comes from the activity's window metrics, e.g. 624 px for a window that ends at 1488 px and a keyboard
+that starts at 864 px, and 0 for a window above the keyboard. What Android tells the main window itself comes first.
+
+Find in Files and Search Everywhere are placed by `SearchPosition`, which used the window's size alone. It now also ends
+at the bottom of the area the main window draws in.
+
+Seen on the tablet emulator with Replace in Files: desktop windows of five sizes and places, turned, light and dark, in
+split screen and in full screen. The caret's line is in view after the popup closes. The search in Recent Files opens no
+soft keyboard, neither by typing nor by a tap into its field.
+
+Not checked: a phone, a popup that was dragged, an activity that Android creates again while the popup is open, and the
+usages popup's own search field.

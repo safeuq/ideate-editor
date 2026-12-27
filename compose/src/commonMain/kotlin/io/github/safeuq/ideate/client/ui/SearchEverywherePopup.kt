@@ -1090,8 +1090,12 @@ private fun matched(text: String, ranges: List<IntRange>): AnnotatedString = bui
 /**
  * Centred; the top a quarter down the window less half the popup's height (IntelliJ's place for the
  * popup while it shows no results), but not above [top] px. Measured once, on the first layout, so
- * the popup grows downward as results come; one that would grow past the window's bottom less
- * [bottomGap] px moves up, but not above [top].
+ * the popup grows downward as results come; one that would grow past the bottom less [bottomGap] px
+ * moves up, but not above [top].
+ *
+ * The bottom is the window's, or the anchor's if that is higher: the anchor is the area the main
+ * window draws in, which ends at the soft keyboard. In Android's desktop mode the window's size
+ * leaves the keyboard out. Both, and the place, count from the window's top, title bar included.
  */
 internal class SearchPosition(private val top: Int, private val bottomGap: Int = 0) :
   PopupPositionProvider {
@@ -1106,7 +1110,8 @@ internal class SearchPosition(private val top: Int, private val bottomGap: Int =
     val x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(0)
     val placed =
       y ?: maxOf(windowSize.height / 4 - popupContentSize.height / 2, top).also { y = it }
-    val lowest = windowSize.height - bottomGap - popupContentSize.height
+    val bottom = minOf(windowSize.height, anchorBounds.bottom)
+    val lowest = bottom - bottomGap - popupContentSize.height
     return IntOffset(x, minOf(placed, lowest).coerceAtLeast(top))
   }
 }

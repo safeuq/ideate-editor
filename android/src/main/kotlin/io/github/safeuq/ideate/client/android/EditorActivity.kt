@@ -46,6 +46,7 @@ import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
+import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.LocalPictureDecoder
 import io.github.safeuq.ideate.client.ui.LocalSoftKeyboardOpen
@@ -273,6 +274,7 @@ internal fun IdeateWindow(
   }
   val zoom = IdeScale.factor
   val view = LocalView.current
+  val popupKeyboard = remember(activity) { activity?.let(::PopupKeyboard) }
   ZoomedWindow {
     CompositionLocalProvider(
       LocalClientFonts provides fonts,
@@ -281,6 +283,7 @@ internal fun IdeateWindow(
       LocalEditorTextInput provides ::editorTextInput,
       LocalSoftKeyboardOpen provides remember(view) { { view.isSoftKeyboardOpen() } },
       LocalKeyboardIsNotOutside provides { KeyboardIsNotOutside() },
+      LocalKeyboardOfPopup provides { popupKeyboard?.Follow() },
       LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
       LocalDialog provides
         { onDismiss, properties, content ->

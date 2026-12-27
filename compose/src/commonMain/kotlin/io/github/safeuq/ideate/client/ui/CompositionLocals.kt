@@ -91,6 +91,12 @@ val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
 val LocalKeyboardIsNotOutside = staticCompositionLocalOf<@Composable () -> Unit> { {} }
 
 /**
+ * Composed in a popup that takes the focus: the main window gets the soft keyboard's height from it
+ * where Android tells only the window with the focus.
+ */
+val LocalKeyboardOfPopup = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
+/**
  * Whether any window of Ideate has the focus, where the platform knows: a menu, a dialog or a
  * window with editors has it for the whole app. Null: the window asked about is the only one.
  */

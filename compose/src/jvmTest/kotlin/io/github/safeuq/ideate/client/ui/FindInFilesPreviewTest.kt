@@ -157,17 +157,45 @@ class FindInFilesPreviewTest {
   @Test
   fun aPopupThatGrowsMovesUp() {
     val position = SearchPosition(top = 48, bottomGap = 8)
-    fun top(height: Int) =
-      position
-        .calculatePosition(
-          IntRect.Zero,
-          IntSize(1200, 800),
-          LayoutDirection.Ltr,
-          IntSize(684, height),
-        )
-        .y
-    assertEquals(115, top(170))
-    assertEquals(77, top(715))
-    assertEquals(48, top(790))
+    assertEquals(115, position.top(170))
+    assertEquals(77, position.top(715))
+    assertEquals(48, position.top(790))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/943
+   *
+   * A tablet's desktop window of 1360 px whose content ends 736 px down, at the soft keyboard:
+   * Android gives the window's size without the keyboard, and the popup's buttons were under it.
+   */
+  @Test
+  fun aPopupStaysAboveTheKeyboardOfADesktopWindow() {
+    val position = SearchPosition(top = 88, bottomGap = 16)
+    assertEquals(152, position.top(376, window = 1360), "opened before the keyboard")
+    assertEquals(104, position.top(616, window = 1360, content = 736))
+    assertEquals(152, position.top(616, window = 1360), "back with the keyboard closed")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/943
+   *
+   * In full screen the window's size already leaves the keyboard and the bars out, and the content
+   * starts under the status bar: its bottom doesn't count.
+   */
+  @Test
+  fun inFullScreenTheWindowsSizeCounts() {
+    val position = SearchPosition(top = 88, bottomGap = 16)
+    assertEquals(326, position.top(100, window = 1504, content = 1552))
+    assertEquals(168, position.top(1320, window = 1504, content = 1552))
+    assertEquals(200, position.top(600, window = 816, content = 864), "with the keyboard")
+  }
+
+  private fun SearchPosition.top(height: Int, window: Int = 800, content: Int = window) =
+    calculatePosition(
+        IntRect(0, 0, 1200, content),
+        IntSize(1200, window),
+        LayoutDirection.Ltr,
+        IntSize(684, height),
+      )
+      .y
 }
