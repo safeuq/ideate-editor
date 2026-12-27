@@ -14,12 +14,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.text.AnnotatedString
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.LookupKey
@@ -29,6 +32,8 @@ import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.testing.assertScreenshot
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,6 +72,12 @@ class UsagesSearchTest {
   private val code = mutableListOf<String>()
   private val opened = mutableListOf<Int>()
   private lateinit var softKeyboard: EditorTextTarget
+  private val clipboard =
+    object : ClipboardManager {
+      override fun getText() = AnnotatedString("turn\n")
+
+      override fun setText(annotatedString: AnnotatedString) = error("nothing is copied")
+    }
   private val actions =
     EditorActions(
       { code += it.toString() },
@@ -84,6 +95,11 @@ class UsagesSearchTest {
         }
       },
       selectUsage = { usages = usages?.copy(selected = it) },
+      paste = { code += it },
+      runAction = { id, answered ->
+        code += id
+        answered(true)
+      },
     )
 
   private fun editor(check: ComposeUiTest.() -> Unit) =
@@ -93,6 +109,7 @@ class UsagesSearchTest {
       {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
+          LocalClipboardManager provides clipboard,
           LocalEditorTextInput provides
             { target ->
               softKeyboard = target
@@ -188,5 +205,42 @@ class UsagesSearchTest {
     soft.commit("\n")
     assertEquals(listOf(2), opened)
     assertEquals(emptyList(), code)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/933
+   *
+   * The popup has the keys, so no shortcut runs in the editor behind it. Paste goes to the open
+   * search field and does nothing without one.
+   */
+  @Test
+  fun aShortcutDoesNotReachTheCode() {
+    KeymapManager.loadState("""<active_keymap name="${Keymap.DEFAULT_IDEA_KEYMAP}" />""")
+    try {
+      editor {
+        fun control(key: Key) {
+          onNode(isFocused())
+            .performKeyPress(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = true))
+          waitForIdle()
+        }
+        control(Key.V)
+        softKeyboard.pasteClipboard()
+        waitForIdle()
+        assertEquals(0, usages!!.selected)
+        typeText("re")
+        control(Key.V)
+        assertEquals(2, usages!!.selected)
+        onNodeWithText("return ").assertExists()
+        control(Key.D)
+        control(Key.Y)
+        assertEquals(emptyList(), code)
+        press(Key.Escape)
+        press(Key.Escape)
+        control(Key.V)
+        assertEquals(listOf("turn\n"), code)
+      }
+    } finally {
+      KeymapManager.loadState(null)
+    }
   }
 }

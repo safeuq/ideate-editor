@@ -1875,7 +1875,9 @@ fun EditorView(
   val copySelection = { latest.perform("\$Copy") }
   val cutSelection = { latest.perform("\$Cut") }
   val pasteFromClipboard = { paste() }
-  val usagesKeys = usages?.let { UsagesKeys(latest.usagesSearch, actions.usagesKey) }
+  val usagesKeys = usages?.let {
+    UsagesKeys(latest.usagesSearch, { clipboard.getText()?.text }, actions.usagesKey)
+  }
   val keyboardTarget =
     object : EditorTextTarget {
       override fun type(character: Char) {
@@ -2773,8 +2775,8 @@ fun EditorView(
       closeHint()
       return true
     }
-    if (usagesKeys != null)
-      return usagesKeys.key(event) || KeymapDispatcher.dispatch(event, keyContext)
+    // A shortcut goes on to the window's root, which runs it without the editor's context.
+    if (usagesKeys != null) return usagesKeys.key(event)
     if (lookup?.isShown == true) {
       // Docked, the list has its first entry at the bottom; the arrows go the way they show.
       val isInverted = memory.dockedPopupTop != null
