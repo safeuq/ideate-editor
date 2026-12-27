@@ -884,7 +884,11 @@ internal fun PopupListView(
             Image(
               it,
               IdeateBundle.message("toolwindow.options"),
-              Modifier.size(16.dp).clickable { onExpand(row) },
+              Modifier.size(16.dp).clickable {
+                // MyMouseListener opens the selected row's submenu; a finger selected none before.
+                list.selected = index
+                onExpand(row)
+              },
             )
           }
         }
