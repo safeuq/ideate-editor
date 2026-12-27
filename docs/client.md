@@ -835,3 +835,23 @@ root: no keys, and `Active tool window: null` to the backend. `FocusAfterPopup` 
 - The rule of row 132 holds for both: nothing is given back when a click, a backend dialog or a tool
   window the popup opened has the focus (`focusBackAfterPopup`).
 - Android's soft keyboard stays closed if it was closed when the popup opened.
+
+## Addendum (2026-12-27 16:06 IST): typing composes neither the project tree nor the tabs (issue 921)
+
+`SessionState` is a new object for each letter. Compose skips a function only when all its arguments
+are equal to the last ones, and a lambda that uses `state` counts as another one for each new state.
+`EditorTabs` took the whole state, and the lambdas `ToolWindowContent` gave to `ProjectTreeView` used it.
+100 letters typed at once into a Java file, on the Mac:
+
+| Composed | Before | Now |
+|---|---|---|
+| `EditorWindowView` (the editor itself) | 47 | 49 |
+| `EditorTabs` | 47 | 0 |
+| `ProjectTreeView` | 47 | 0 |
+| Its rows | 235 | 0 |
+
+- `EditorTabs` gets the tabs' paths, names and icons, and the state as a `State` it reads only when the
+  tab menu opens.
+- `ToolWindowContent` takes the single fields into vals before the Project tree's lambdas. The other
+  tool windows were not changed.
+- `ScreenCompositionTest.aTypedLetterDoesNotComposeTheTreeOrTheTabs` counts it.
