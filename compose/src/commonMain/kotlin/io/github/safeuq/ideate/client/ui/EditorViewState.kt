@@ -272,6 +272,25 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
   var caretLeftOutOfView by mutableIntStateOf(-1)
   var heightFollowed by mutableIntStateOf(0)
 
+  /**
+   * The height in px that the sticky lines have with the view scrolled to the given y
+   * (`EditorImpl.getStickyLinesPanelHeight`).
+   */
+  var stickyHeightAt: (Int) -> Int = { 0 }
+
+  /**
+   * The height of the sticky lines once the line at [lineTop] is right under them. They can be more
+   * there than now; IntelliJ's `verticalScrollOffset` leaves a line of room for that.
+   */
+  fun stickyHeightOver(lineTop: Int): Int {
+    var height = 0
+    while (true) {
+      val shown = stickyHeightAt(maxOf(0, lineTop - height))
+      if (shown <= height) return height
+      height = shown
+    }
+  }
+
   /** The upper edge, in px of the window, of the docked popup that belongs to the caret. */
   var dockedPopupTop by mutableStateOf<Int?>(null)
 

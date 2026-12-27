@@ -1508,7 +1508,14 @@ fun EditorView(
       val shown = layout.visibleItemsInfo.firstOrNull { it.index == row }
       if (
         shown != null &&
-          shown.offset >= layout.viewportStartOffset &&
+          shown.offset >=
+            layout.viewportStartOffset +
+              memory.stickyHeightAt(
+                latest.mapper.scrollY(
+                  listState.firstVisibleItemIndex,
+                  listState.firstVisibleItemScrollOffset,
+                ),
+              ) &&
           shown.offset + shown.size <= layout.viewportEndOffset
       )
         return@LaunchedEffect
@@ -1599,18 +1606,21 @@ fun EditorView(
     if (isScrolledTo) return@LaunchedEffect
     // Only the height or the focus changed: a caret that was out of view stays there, unless a
     // docked popup belongs to its line.
-    val caretTop =
-      mapper.visualLineToY(caretRow) -
-        mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-    val wasInView = caretTop >= 0 && caretTop + mapper.lineHeight <= heightBefore
+    val scrollY =
+      mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+    val caretTop = mapper.visualLineToY(caretRow) - scrollY
+    // The sticky lines hide what is under them (`ScrollingModelImpl.stickyPanelAdjust`).
+    val sticky = memory.stickyHeightAt(scrollY)
+    val wasInView = caretTop >= sticky && caretTop + mapper.lineHeight <= heightBefore
     if (!isMoved && !wasInView && covered == 0) return@LaunchedEffect
     // Rows that changed may still be to be laid out, so the layout can't tell this.
-    if (caretTop >= 0 && caretTop + mapper.lineHeight <= viewportHeight) return@LaunchedEffect
+    if (caretTop >= sticky && caretTop + mapper.lineHeight <= viewportHeight) return@LaunchedEffect
     val layout = listState.layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
     val lineHeight = mapper.lineHeight
     when {
-      item == null && caretRow < listState.firstVisibleItemIndex -> listState.scrollToItem(caretRow)
+      item == null && caretRow < listState.firstVisibleItemIndex ->
+        listState.scrollToItem(caretRow, -memory.stickyHeightOver(scrollY + caretTop))
       // In one step: the last row can't go to the view's top, and a step back from there would be
       // too far.
       item == null ->
@@ -1618,8 +1628,10 @@ fun EditorView(
           caretRow,
           -(layout.viewportEndOffset - covered - layout.viewportStartOffset - lineHeight),
         )
-      item.offset < layout.viewportStartOffset ->
-        listState.scrollBy((item.offset - layout.viewportStartOffset).toFloat())
+      item.offset < layout.viewportStartOffset + sticky ->
+        listState.scrollBy(
+          (caretTop - memory.stickyHeightOver(scrollY + caretTop)).toFloat(),
+        )
       item.offset + item.size > layout.viewportEndOffset - covered ->
         listState.scrollBy(
           (item.offset + item.size - layout.viewportEndOffset + covered).toFloat(),
@@ -4442,21 +4454,31 @@ fun EditorView(
               )
             }
           }
-        val sticky by
+        val stickyAt =
           remember(stickyScopes, mapper, viewportHeight, editorShown) {
-            derivedStateOf {
+            { scrollY: Int ->
               stickyPanelShown(
                 editorShown.stickyLines,
                 stickyScopes,
-                mapper
-                  .scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-                  .toFloat(),
+                scrollY.toFloat(),
                 mapper,
                 viewportHeight.toFloat(),
                 limit = editorShown.stickyLinesLimit,
               )
             }
           }
+        val sticky by
+          remember(stickyAt) {
+            derivedStateOf {
+              stickyAt(
+                mapper.scrollY(
+                  listState.firstVisibleItemIndex,
+                  listState.firstVisibleItemScrollOffset,
+                ),
+              )
+            }
+          }
+        memory.stickyHeightAt = { stickyAt(it).height.roundToInt() }
         val stickyShown = sticky.lines.isNotEmpty()
         DisposableEffect(stickyShown) {
           onStickyShown(stickyShown)
