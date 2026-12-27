@@ -2,41 +2,38 @@ package io.github.safeuq.ideate.client.session
 
 /**
  * A document's highlights as the backend sent them, moved along with the text. Each markup has its
- * own list ([Markup]), as `DocumentMarkupModel` and an editor's `MarkupModelImpl` do, and each list
- * stays in the order it is drawn in: by layer, then start, then arrival. A letter in a file with
- * 100,000 highlights then neither picks an editor's own out of all of them nor sorts them again.
+ * own blocks ([Markup]), as `DocumentMarkupModel` and an editor's `MarkupModelImpl` have their own
+ * trees.
  *
  * A markup's name is `document`, `editor`, `editor#<tab index>` or `diff:<side key>`.
  */
 internal class DocumentMarks {
-  internal class Kept(val arrival: Int, var mark: ClientSession.RawHighlight) {
-    var isRemoved = false
-  }
-
   private val markups = LinkedHashMap<String, Markup>()
   private var arrived = 0
+
+  /** What the marks are drawn with; another one lets go of all that is drawn. */
+  var scheme: EditorScheme? = null
+    set(value) {
+      if (field === value) return
+      field = value
+      markups.values.forEach { it.drawAgain() }
+    }
 
   val markupNames: Set<String>
     get() = markups.keys
 
   fun markup(name: String): Markup = markups.getOrPut(name) { Markup() }
 
-  /** Changes every highlight, e.g. to where it is after an edit. */
-  fun move(change: (ClientSession.RawHighlight) -> ClientSession.RawHighlight) =
-    markups.values.forEach { it.move(change) }
+  /** Moves every highlight to where it is after [edits]. */
+  fun move(edits: List<EditSession.TextEdit>) = markups.values.forEach { it.move(edits) }
 
-  /** What the markups that [isShown] names hold within the text's [length], in drawing order. */
-  fun inOrder(length: Int, isShown: (String) -> Boolean): List<ClientSession.RawHighlight> {
-    val lists = markups.filterKeys(isShown).values.map { it.inOrder() }.filter { it.isNotEmpty() }
-    // Each list is in order already, so the sort only merges them.
-    val kept = lists.singleOrNull() ?: lists.flatten().sortedWith(ORDER)
-    val marks = ArrayList<ClientSession.RawHighlight>(kept.size)
-    for (one in kept) {
-      val mark = one.mark
-      if (mark.start in 0..mark.end && mark.end <= length) marks += mark
-    }
-    return marks
-  }
+  /** What the markups that [isShown] names hold within the text's [length]. */
+  fun shown(length: Int, isShown: (String) -> Boolean): ShownMarks =
+    ShownMarks(markups.filterKeys(isShown).values.flatMap { it.pieces(length) })
+
+  /** [shown] as one list, in drawing order. */
+  fun inOrder(length: Int, isShown: (String) -> Boolean): List<ClientSession.RawHighlight> =
+    shown(length, isShown).all()
 
   /** What each diff side's own markup holds, by side key. */
   fun bySide(length: Int): Map<String, List<ClientSession.RawHighlight>> =
@@ -44,59 +41,157 @@ internal class DocumentMarks {
       .mapNotNull { name -> DiffMarks.sideKeyOf(name)?.let { it to name } }
       .associate { (side, name) -> side to inOrder(length) { it == name } }
 
+  /**
+   * The highlights in blocks, in drawing order. A letter makes the blocks around it anew and only
+   * counts up [MarkBlock.shift] of those behind it, as `IntervalTreeImpl` writes a node's `delta`
+   * (D113). Changes wait in [added] and [MarkBlock.hasRemoved] until the next question.
+   */
   inner class Markup {
     private val byId = HashMap<Long, Kept>()
-    private val ordered = ArrayList<Kept>()
-    private var isInOrder = true
-    private var hasRemoved = false
+    private var blocks: List<MarkBlock> = emptyList()
+    private val added = ArrayList<Kept>()
 
-    operator fun get(id: Long): ClientSession.RawHighlight? = byId[id]?.mark
+    operator fun get(id: Long): ClientSession.RawHighlight? = byId[id]?.placed()
 
     /** One that is here already keeps its place among those of the same layer and start. */
     operator fun set(id: Long, mark: ClientSession.RawHighlight) {
       val known = byId[id]
-      if (known != null) known.mark = mark
-      else
-        Kept(arrived++, mark).let {
-          byId[id] = it
-          ordered += it
-        }
-      isInOrder = false
+      known?.takeOut()
+      val kept = Kept(id, known?.arrival ?: arrived++, mark)
+      byId[id] = kept
+      added += kept
     }
 
     fun remove(id: Long): ClientSession.RawHighlight? {
       val gone = byId.remove(id) ?: return null
-      gone.isRemoved = true
-      hasRemoved = true
-      return gone.mark
+      gone.takeOut()
+      return gone.placed()
     }
 
     fun clear() {
       byId.clear()
-      ordered.clear()
-      isInOrder = true
-      hasRemoved = false
+      added.clear()
+      blocks = emptyList()
     }
 
-    fun move(change: (ClientSession.RawHighlight) -> ClientSession.RawHighlight) {
-      for (kept in ordered) kept.mark = change(kept.mark)
-      // Two can fall together when the text between them goes: the layer decides then.
-      isInOrder = false
+    fun drawAgain() {
+      blocks = blocks.map { block -> own(block.with(block.marks.map { it.undrawn() })) }
     }
 
-    /** The list to read, until the next change. */
-    fun inOrder(): List<Kept> {
-      if (hasRemoved) ordered.removeAll { it.isRemoved }
-      hasRemoved = false
-      // A list that is nearly in order takes one comparison for each highlight.
-      if (!isInOrder) ordered.sortWith(ORDER)
-      isInOrder = true
-      return ordered
+    fun move(edits: List<EditSession.TextEdit>) {
+      settle()
+      edits.forEach(::move)
+    }
+
+    private fun move(edit: EditSession.TextEdit) {
+      val editEnd = edit.offset + edit.removedLength
+      val alone = listOf(edit)
+      val moved = ArrayList<MarkBlock>(blocks.size)
+      val touched = ArrayList<Kept>()
+      // Two can fall together when the text between them goes: the arrival decides then.
+      fun closeTouched() {
+        MarkBlock.of(touched.sortedWith(Kept.ORDER)).mapTo(moved, ::own)
+        touched.clear()
+      }
+      for (block in blocks) {
+        val isBehind = block.start > editEnd
+        if (isBehind || block.end < edit.offset) {
+          closeTouched()
+          if (isBehind) block.shift += edit.insertedLength - edit.removedLength
+          moved += block
+        } else block.marks.mapTo(touched) { it.at(it.mark.movedBy(block.shift).shifted(alone)) }
+      }
+      closeTouched()
+      blocks = moved
+    }
+
+    /** The blocks to read, until the next change. */
+    fun pieces(length: Int): List<MarkPiece> {
+      settle()
+      return blocks.mapNotNull { it.within(length) }
+    }
+
+    private fun settle() {
+      if (blocks.any { it.hasRemoved })
+        blocks = blocks.mapNotNull { block ->
+          if (!block.hasRemoved) block
+          else
+            block.marks
+              .filter { !it.isRemoved }
+              .takeIf { it.isNotEmpty() }
+              ?.let { own(block.with(it)) }
+        }
+      if (added.isEmpty()) return
+      val waiting = added.filter { !it.isRemoved }.sortedWith(Kept.ORDER)
+      added.clear()
+      val merged = ArrayList<MarkBlock>(blocks.size)
+      var next = 0
+      for (index in -1..blocks.lastIndex) {
+        val block = blocks.getOrNull(index)
+        val behind = blocks.getOrNull(index + 1)
+        val from = next
+        while (next < waiting.size && behind?.isBefore(waiting[next]) != true) next++
+        val here = waiting.subList(from, next)
+        when {
+          here.isEmpty() -> block?.let(merged::add)
+          block == null -> MarkBlock.of(here).mapTo(merged, ::own)
+          else -> {
+            val shift = block.shift
+            val both = block.marks + here.map { it.at(it.mark.movedBy(-shift)) }
+            MarkBlock.of(both.sortedWith(Kept.ORDER)).mapTo(merged) { part ->
+              part.shift = shift
+              own(part)
+            }
+          }
+        }
+      }
+      blocks = merged
+    }
+
+    private fun own(block: MarkBlock): MarkBlock {
+      for (kept in block.marks) {
+        kept.block = block
+        byId[kept.id] = kept
+      }
+      return block
     }
   }
+}
 
-  private companion object {
-    /** Without `compareBy`, which makes an object for each number it compares. */
+/** One highlight; its place counts from its block's shift. */
+internal class Kept(val id: Long, val arrival: Int, val mark: ClientSession.RawHighlight) {
+  // Only the markup that keeps it reads and writes these two.
+  var block: MarkBlock? = null
+  var isRemoved = false
+  private var drawn: Highlight? = null
+
+  /** Drawn once; [scheme] is always its [DocumentMarks.scheme]. */
+  fun drawn(scheme: EditorScheme): Highlight = drawn ?: mark.toHighlight(scheme).also { drawn = it }
+
+  fun drawnAs(highlight: Highlight) = Kept(id, arrival, mark).also { it.drawn = highlight }
+
+  fun undrawn() = Kept(id, arrival, mark)
+
+  /** The same highlight as [moved], which is [mark] at another place. */
+  fun at(moved: ClientSession.RawHighlight): Kept =
+    if (moved === mark) this
+    else
+      Kept(id, arrival, moved).also {
+        it.drawn = drawn?.copy(start = moved.start, end = moved.end)
+      }
+
+  fun placed() = mark.movedBy(block?.shift ?: 0)
+
+  fun takeOut() {
+    isRemoved = true
+    block?.hasRemoved = true
+  }
+
+  companion object {
+    /**
+     * By layer, then start, then arrival. Without `compareBy`, which makes an object for each
+     * number.
+     */
     val ORDER =
       Comparator<Kept> { first, second ->
         val byLayer = first.mark.layer.compareTo(second.mark.layer)

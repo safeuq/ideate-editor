@@ -61,7 +61,7 @@ class DocumentMarksTest {
           length += inserted - removed
           val edits = listOf(EditSession.TextEdit(offset, removed, inserted))
           val before = plain.values.map { it.start }.distinct().size
-          marks.move { it.shifted(edits) }
+          marks.move(edits)
           plain.entries.forEach { it.setValue(it.value.shifted(edits)) }
           if (plain.values.map { it.start }.distinct().size < before) fellTogether++
         }

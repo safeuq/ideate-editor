@@ -11071,7 +11071,7 @@ class ClientSession(
 
   /** Keeps highlighter ranges in place over local edits until the backend sends fresh ones. */
   private fun shiftHighlights(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
-    documentHighlights[documentId]?.move { it.shifted(edits) }
+    documentHighlights[documentId]?.move(edits)
   }
 
   /**
@@ -11325,7 +11325,7 @@ class ClientSession(
 
   /** The highlights [editor] shows: its document's and its own, not those of the other editors. */
   private fun DocumentMarks.ofEditor(editor: ShownEditor, text: String) =
-    inOrder(text.length) { source ->
+    shown(text.length) { source ->
       DiffMarks.sideKeyOf(source) == null &&
         (source == editor.source || !source.startsWith("$EDITOR_SOURCE#"))
     }
@@ -11336,14 +11336,14 @@ class ClientSession(
   private fun EditorFile.inEditor(
     documentId: RdDocumentId,
     session: EditSession?,
-    raw: Collection<RawHighlight>,
+    raw: ShownMarks,
   ): EditorFile {
     val editor = shownEditor(documentId)
     val restored = restoredIn.getOrPut(editor) { caretsRestored[path] ?: 0 }
     val caretToShow = restored + (session?.backendCaretMoves ?: 0)
     return copy(
         foldRegions =
-          raw.mapNotNull { highlight ->
+          raw.ofKind(RawKind.FOLD).mapNotNull { highlight ->
             highlight.fold?.let {
               val userState = foldStates[editor]?.get(highlight.id)
               it.copy(
@@ -11492,10 +11492,11 @@ class ClientSession(
     documentTexts[documentId] = text
     val scheme = mutableState.value.scheme
     val marks = documentHighlights[documentId] ?: DocumentMarks()
+    marks.scheme = scheme
     val sides = marks.bySide(text.length)
     val marksOfSides = DiffMarks.marksBySide(sides)
     fun ofSide(key: String) =
-      marks.inOrder(text.length) { DiffMarks.isOfSide(it, key) }.withoutCodeVision()
+      marks.shown(text.length) { DiffMarks.isOfSide(it, key) }.withoutCodeVision()
     val sideKey = embeddedKeys[documentId]
     val raw =
       if (sideKey != null && documentId in diffSideDocuments) ofSide(sideKey)
@@ -11503,13 +11504,11 @@ class ClientSession(
         marks.ofEditor(shownEditor(documentId), text) +
           // The backend sends no highlighters for a field's document; the client lexes it.
           expressionColours[sideKey]?.invoke(text).orEmpty()
-    val highlights =
-      if (scheme == null) emptyList()
-      else DiffMarks.toHighlights(raw, scheme).sortedWith(Highlight.DRAWING_ORDER)
+    val highlights = raw.highlights(scheme)
     if (documentId in diffSideDocuments) {
       val line =
         "Diff document $documentId published as side $sideKey: " +
-          "${raw.count { it.diffMark != null }} marks of " +
+          "${raw.ofKind(RawKind.DIFF).size} marks of " +
           "${marksOfSides.mapValues { it.value.size }}, text length " +
           "${text.length}, ready ${session != null}"
       if (loggedDiffPublishes.add(line)) log(line)
@@ -11523,13 +11522,8 @@ class ClientSession(
       publishDiffMarks(documentId, marksOfSides, scheme)
     // Comment tokens from the backend's syntax highlighting: comment lines neither open nor close
     // blocks, like blank lines (IndentGuideCalculator).
-    fun tokens(keys: Set<String>) =
-      joinedRanges(
-        raw
-          .filter { highlight -> highlight.keyChains.any { chain -> chain.any { it in keys } } }
-          .map { it.start until it.end },
-      )
-    val comments = tokens(COMMENT_KEYS)
+    fun tokens(kind: RawKind) = joinedRanges(raw.ofKind(kind).map { it.start until it.end })
+    val comments = tokens(RawKind.COMMENT)
     val guides =
       IndentGuides.compute(
         text,
@@ -11540,10 +11534,13 @@ class ClientSession(
         },
         tabSizes[documentId] ?: IndentGuides.TAB_SIZE,
       )
-    val gutterIcons = GutterIcons.ordered(raw.mapNotNull { it.gutterIcon }).sortedBy { it.offset }
+    val gutterIcons =
+      GutterIcons.ordered(raw.ofKind(RawKind.GUTTER_ICON).mapNotNull { it.gutterIcon }).sortedBy {
+        it.offset
+      }
     val stickyRanges =
       raw
-        .filter { highlight -> highlight.keyChains.any { it.firstOrNull() == STICKY_LINE_MARKER } }
+        .ofKind(RawKind.STICKY_LINE)
         .map { StickyRange(it.start, it.end) }
         .distinct()
         .sortedBy { it.start }
@@ -11554,11 +11551,11 @@ class ClientSession(
           highlights,
           guides,
           comments,
-          tokens(STRING_KEYS),
+          tokens(RawKind.STRING),
           gutterIcons,
           stickyRanges,
           changeMarkers =
-            raw.mapNotNull { highlight ->
+            raw.ofKind(RawKind.CHANGE).mapNotNull { highlight ->
               highlight.changeType?.let {
                 ChangeMarker(highlight.id, highlight.start, highlight.end, it)
               }
@@ -11602,9 +11599,7 @@ class ClientSession(
           val joined = session?.hasEditor(side.controlId) == true
           var shown =
             file.copy(
-              highlights =
-                if (scheme == null) emptyList()
-                else DiffMarks.toHighlights(own, scheme).sortedWith(Highlight.DRAWING_ORDER),
+              highlights = own.highlights(scheme),
               editable = joined && other in editableSides,
             )
           if (joined)
@@ -11626,7 +11621,6 @@ class ClientSession(
     }
     if (sideKey != null) return show()
     // The file's other windows: the same text with their own carets and marks.
-    // shortcut: colours are resolved once more per window at each change, share them if it's slow
     val inWindows =
       windowComposites
         .filterKeys { it.path == file.path }
@@ -11634,13 +11628,7 @@ class ClientSession(
           session
             ?.inEditor(compositeId) {
               val own = marks.ofEditor(shownEditor(documentId), text)
-              file
-                .copy(
-                  highlights =
-                    if (scheme == null) emptyList()
-                    else DiffMarks.toHighlights(own, scheme).sortedWith(Highlight.DRAWING_ORDER),
-                )
-                .inEditor(documentId, session, own)
+              file.copy(highlights = own.highlights(scheme)).inEditor(documentId, session, own)
             }
             ?.let { tab to it }
         }
@@ -11674,7 +11662,7 @@ class ClientSession(
   }
 
   /** Usages and authors show only in main editors: `CodeVisionHost.isEditorApplicable`. */
-  private fun List<RawHighlight>.withoutCodeVision() = filter { it.codeVision == null }
+  private fun ShownMarks.withoutCodeVision() = without(RawKind.CODE_VISION)
 
   private fun publishDiffIcons(documentId: RdDocumentId, icons: Map<String, List<GutterIcon>>) {
     val gone = diffIconSides[documentId].orEmpty() - icons.keys
@@ -11903,6 +11891,15 @@ class ClientSession(
         codeVision = codeVision,
       )
     }
+
+    fun movedBy(shift: Int): RawHighlight =
+      if (shift == 0) this
+      else
+        copy(
+          start = start + shift,
+          end = end + shift,
+          gutterIcon = gutterIcon?.copy(offset = start + shift),
+        )
 
     /** Where it is after [edits]. */
     fun shifted(edits: List<EditSession.TextEdit>): RawHighlight {

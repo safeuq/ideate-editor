@@ -85,8 +85,8 @@ object DiffMarks {
   internal fun toHighlights(
     raw: List<ClientSession.RawHighlight>,
     scheme: EditorScheme,
+    innerMarks: List<ClientSession.RawHighlight> = raw.filter { it.diffMark?.block == false },
   ): List<Highlight> {
-    val innerMarks = raw.filter { it.diffMark?.block == false }
     return raw.map { highlight ->
       val mark = highlight.diffMark ?: return@map highlight.toHighlight(scheme)
       val keyStyle = scheme.style(listOf(listOf(key(mark.type))))
