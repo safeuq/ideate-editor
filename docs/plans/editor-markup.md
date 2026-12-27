@@ -38,14 +38,32 @@ order: layer, start, then the order they arrived in. After an edit the list is p
 because marks can fall together when the text between them is deleted. The list is nearly in order
 then, so this costs about one comparison per mark.
 
-**Step 2: the blocks**, `MarkupBlocks`, for the raw marks and the drawn ones. A drawn mark is made once
-and kept with its raw mark. The state compares blocks by identity. A mark can be longer than its
-block, so a question for a range looks at the largest end over all blocks before it, not only the
-block's own.
+**Steps 2 and 3 (done, landed together).** Step 2 alone would only move the work: the session would
+publish blocks, and the nine readers in the editor would still walk all marks for each state, now on
+the main thread. The measurement below shows it. So the blocks and the readers went in together, as two
+commits.
 
-**Step 3: ask only for what is shown.** The editor asks for the marks of the visible lines. Lists by
-kind (error stripe, folds, gutter icons, sticky lines, comments, strings) change when a mark comes or
-goes, not at each letter.
+*The blocks* (`MarkBlock`, D113), for the raw marks and the drawn ones. A drawn mark is made once and
+kept with its raw mark. At an edit there are three cases:
+
+- a block that begins behind the edit only gets a new shift number. Example: 300 marks behind a typed
+  letter are two numbers, each 1 larger
+- a block whose largest end is before the edit stays as it is
+- the marks of the others move one by one with `RawHighlight.shifted`, and are put in order again
+
+A mark can be longer than its block. Each block knows the largest end of its marks, and a question for a
+range looks at every block's largest end, not only at the blocks that start inside the range. Example: a
+diff mark over lines 1 to 5,000 lies in the first block and is still found for line 4,000.
+
+*The readers* ask for what they need: the marks that touch the visible lines (`touching`), or those of one
+kind (`ofKind`: hints, code vision, problems, error stripe). Each block keeps its lists by kind, so they
+are made again only for blocks that changed. The error stripe and the problem counter still show the marks
+outside the visible lines.
+
+Marks of a diff are drawn anew each time: their colour depends on the marks inside them.
+
+**Left open:** the stripe's places are still worked out from all its marks for each state (2b), and the
+sticky lines and indent guides are made anew for each publish.
 
 ## Measured with step 1
 
@@ -76,14 +94,33 @@ over 3 to 10 s before. The rest is spent in two places:
 - on the main thread: of 1.5 s for the editor in one run, about 0.5 s is `highlightsByLine` and 0.5 s
   the error stripe's marks, both over all marks for each state (step 3)
 
+## Measured with steps 2 and 3
+
+A tablet (SM-P619), a Java file of 20,000 lines with 80,005 marks, 36 letters 80 ms apart at its end, four
+runs for each build. "Before" has step 1.
+
+| | before | blocks only | blocks and readers |
+|---|---|---|---|
+| one publish, median | 345 ms | 43 ms | 32 ms |
+| memory for one publish, median | 42 MB | 7.6 MB | 4.8 MB |
+| the edit itself, mean | 42 ms | 16 ms | 13.5 ms |
+| main thread for one publish | 350 ms | 272 ms | 174 ms |
+| main thread in one run | 10.3 s | 12.3 s | 7.7 s |
+| last key until the last letter shows, mean | 9.8 s | 6.8 s | 2.5 s |
+
+With the blocks alone the main thread had more to do in one run than before, because there were more
+publishes. In a file of 292 lines one publish takes 6 ms instead of 16.
+
+What is left in one publish: 16 ms for the sticky lines, 11 ms for the indent guides.
+
 ## How it stays right
 
 - `RawHighlight.shifted` stays the only rule for how one mark moves.
 - `DocumentMarksTest` makes 5,000 random edits and mark changes with a fixed seed and compares the
-  result with a plain sorted list after each one, including marks that fall together. The blocks get
-  the same test.
-- For step 2 a test counts how many marks are visited for one letter in 100,000 marks (no time limits,
-  they fail under load).
+  result with a plain sorted list after each one, including marks that fall together.
+- `MarkBlockTest` does the same for the blocks, for each question a reader asks. It also has a test of its
+  own for each rule that could go wrong silently: an edit before, inside and at the edge of a block, a mark
+  over two blocks, marks that arrive while letters are typed, and undo.
 - Live before each landing: folds, wrapped lines, a diff with typing on both sides, two windows of one
   file, a breakpoint below the typed line; the saved text compared letter by letter.
 
