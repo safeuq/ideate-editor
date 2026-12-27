@@ -1,0 +1,143 @@
+# Files between Ideate's computer and the backend (issues 938, 869)
+
+Plan, 2026-12-27 19:18 IST. Nothing here is built yet, and JetBrains Client's behaviour below was not tried live yet, see
+"To check". The version is 263.7307.200.
+
+Three ways to start a copy, one transfer behind them:
+
+| The user does | Direction |
+|---|---|
+| drops files from the file manager on a row in Project | to the backend |
+| drags rows from Project out of the window | from the backend |
+| chooses Download File to Local Machine in a file's menu (issue 869) | from the backend |
+
+## What JetBrains Client does
+
+### Files dropped on a row
+
+| Step | JetBrains Client |
+|---|---|
+| Accepted | a system drag that carries a list of files; the target row is marked as for dragged rows |
+| Before sending | each file gets a random id and is noted as allowed; the backend may only fetch noted files |
+| Sent | `pane.dnd.start(DndFileFromClientFsToBackend(files, targetNodeId, actionType, orderType))`, each file as `RemoteFileAddress(name, id, SplitIde.Client)` |
+| Target | the row must stand for exactly one folder. A file's row, or a package that lies in several folders: nothing happens |
+| Dialog | the backend's own Copy dialog (`CopyFilesOrDirectoriesDialog`): the folder, a new name for a single file, Open in editor |
+| Existing file | the backend asks whether to overwrite |
+| Progress, undo | a background task on the backend that can be cancelled; Undo removes the files again |
+| Move or copy | always a copy, whichever key is held |
+| Folders | not copied: a folder can't be opened as a file, so its transfer ends with an error |
+
+### Rows dragged out of the window
+
+It is not a drag the system takes part in, so the Finder folder under the pointer doesn't count. When nothing took
+the drop and the pointer is outside the window:
+
+1. The client sends `DndFileFromBackendToClientFs(ids, Copy, None)`.
+2. The backend answers `DndFileFromBackendToClientFsResult(remoteFiles)`. It leaves folders out.
+3. The client asks for a folder with IntelliJ's own folder chooser. Title: "Choose Where to Download Files from
+   Host". It starts in the folder chosen last, else in the home folder.
+4. The files are fetched into it. A name that is taken becomes `name_1.txt`, `name_2.txt` and so on;
+   nothing is overwritten.
+5. Progress title: "Loading 3 files to the client file system".
+
+### Download File to Local Machine
+
+The backend runs the action and fires `RemoteFileDownloadModel.chooseTargetDirectoryAndDownloadFile` with the
+files, folders left out. The client goes on with step 3 above.
+
+### The transfer
+
+`FileTransmissionModel`, one per connection, the same in both directions:
+
+| Step | Receiver | Sender |
+|---|---|---|
+| 1 | calls `fetchFile(request)` | answers with the request, or null when the file isn't noted or is gone |
+| 2 | adds a `FileTransmissionSession` to `sessions` | sees it and sends the first `chunk` |
+| 3 | writes the bytes to a temporary file, fires `ack` | sends the next chunk only after the `ack` |
+| 4 | at the chunk with `eof`: removes the session, moves the file into place | the last chunk is empty, with `eof`; after a fault it carries the `error` text |
+
+The client sets four values when it connects: chunk 512 KB,
+packet 16 KB, acknowledgement 1024 KB, experimental mode off. With that mode off only the chunk size counts. The
+faster mode (many small packets, one acknowledgement for each 1024 KB) needs no code as long as Ideate sets it to
+false.
+
+Copying is switched off on the backend with `INTELLIJ_BLOCK_REMOTE_COPY`: a drop then does nothing, and the menu
+entry isn't there.
+
+## What Ideate has
+
+| Needed | There already |
+|---|---|
+| a row under the pointer, its mark, scrolling at the edge | `TreeRowDrag`, `TreeRowDrops` (`ui/TreeRowDrag.kt`) |
+| a drop outside the tree | `TreeRowDrops.outside(rows, position)` |
+| whether another Ideate window lies under the pointer | `EditorTabDrag.toScreen`, `fromScreen`, `dropAt` |
+| the call to the backend | `ClientSession.dropRows` does it for rows |
+| the folder chooser | `connect/FolderChooser.kt`, with `listFolders` for the client's own folders |
+| the Copy dialog, the overwrite question, the backend's progress | shown today like every backend dialog and task |
+
+Missing: the transfer, a progress line for a task of the client's own, the system's drag, and folders on Android.
+
+## The order of the pushes
+
+The first three are issue 869, the last two are issue 938. The first shows nothing by itself, so it may land
+together with the second.
+
+1. **The transfer.** New `session/FileTransmission.kt`, bound beside
+   `protocol.vfsModel` in `ClientSession`. It receives; the sending half comes with
+   push 5, which is the first to need it. File work runs off the protocol's thread.
+   - The bytes go to a temporary file. It is removed after an error, on Cancel, when the connection drops, and at
+     the next start if Ideate was killed. Only a whole file is moved into place.
+   - A short cut only pauses the transfer: the protocol resumes, and the file goes on where it stopped. When the
+     session itself ends, the progress line goes and a message names the files that are missing.
+   - The path is never logged.
+   - A full disk, or a folder that can't be written to, gives a message with the file's name.
+
+   Tests on `FakeBackend`: a file larger than one chunk arrives whole; an empty file; an `error`, Cancel and a
+   connection lost midway each leave no file behind; a target that can't be written to gives the message; the four
+   values are set.
+2. **Download File to Local Machine.** Listen to `chooseTargetDirectoryAndDownloadFile`, show the folder chooser,
+   fetch, and take `DownloadBackendFileToClient` off `ActionMenus.UNSHOWN_ACTIONS`. The name comes from the
+   backend, so `/`, `\` and `..` are removed first, as the backend does with the client's names: a backend
+   must not be able to write anywhere else on this computer. The final path must lie inside the chosen folder. Windows' reserved names (`CON`, `NUL`) aren't covered by that rule;
+   such a file ends with the message for a file that can't be written. The chooser needs its entry
+   in `PopupOwners.kt`.
+   Tests: the entry is enabled; `a.txt` beside an `a.txt` becomes `a_1.txt`; `../a.txt` stays in the chosen
+   folder; Cancel fetches nothing.
+3. **The same on Android.** One file: the system's dialog to create a document, with the name filled in. Several:
+   its dialog to choose a folder. Until then the entry stays grey there.
+4. **Rows out of the window.** In `ClientScreen.projectRowDrops`: a drop outside every Ideate window sends
+   `DndFileFromBackendToClientFs`; the answer goes into push 2's code.
+   Tests: outside sends it once; over the editor or another Ideate window it isn't sent.
+5. **Files onto a row.** `Modifier.dragAndDropTarget` on the Project tree; the files come from
+   `awtTransferable`, which exists only on the desktop, so `IdeateLocals` supplies the reader as it does for
+   `LocalPictureDecoder`. It marks the row through `TreeRowDrag`. Folders are left out before sending,
+   with a balloon that names how many.
+   The sending half of the transfer comes here: `offer(file)` notes a file and returns its address. An id is
+   valid for the files of that one drop and for this connection only, and is gone after the fetch or when the
+   connection ends.
+   Tests: made-up drag events with two files send both ids and the row's id; text or folders only: not accepted;
+   an id that wasn't offered, or is used a second time, gets null.
+
+## Decided by the coordinator, 2026-12-27
+
+| Question | Decision |
+|---|---|
+| Rows dragged into a Finder folder | Ideate asks for a folder, as JetBrains Client does |
+| Dropped folders | left out, with a balloon that names how many: a deviation, D115 in `docs/deviations.md` with push 5 |
+| Android | the system's file dialogs, in a push of their own |
+
+## Left out
+
+- A file dropped on an editor. In IntelliJ `FileDropManager` opens it as a file of the client's computer. What
+  JetBrains Client does isn't known, and Ideate can't edit such files.
+- Copying files in the file manager and pasting them in Project, and the reverse. It uses the same transfer
+  and can follow later.
+- Drops from other Android apps.
+
+## To check
+
+- Whether Compose goes on reporting the mouse when a row is dragged past the window's edge (push 4 rests on it).
+- A file without an extension: the backend may add a trailing dot to the name (`Makefile.`).
+- What the user sees in JetBrains Client when a folder is dropped.
+- Compose offers a drop to the whole window: that the mark follows the row under the pointer.
+- No tool of ours can start a system drag. Push 5 needs one drag by the user's hand; tests cover the rest.
