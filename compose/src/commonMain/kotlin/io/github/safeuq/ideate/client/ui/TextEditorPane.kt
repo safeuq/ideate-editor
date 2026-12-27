@@ -276,7 +276,7 @@ internal fun ColumnScope.TextEditorPane(
 }
 
 /** What the editor of [path] in [window] asks the session for. */
-private fun editorActions(session: ClientSession, path: String, window: Int) =
+internal fun editorActions(session: ClientSession, path: String, window: Int) =
   EditorActions(
     session::type,
     session::key,
@@ -336,6 +336,7 @@ private fun editorActions(session: ClientSession, path: String, window: Int) =
     codeVisionClicked = session::codeVisionClicked,
     hintTooltip = session::hintTooltip,
     hoverDocumentation = { session.hoverDocumentation(path, it) },
+    inputOrder = session.inputOrder,
     lineTakesBreakpoint = { line, answer ->
       session.lineTakesBreakpoint(path, line, answer)
     },

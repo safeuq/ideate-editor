@@ -2088,6 +2088,7 @@ class ClientSession(
    */
   fun stop() {
     LIVE -= this
+    inputOrder.stopsDrawing(null)
     saveEditorsNow()
     saveDocks()
     ended.cancel()
@@ -2764,6 +2765,8 @@ class ClientSession(
   }
 
   private fun typeIn(session: EditSession, character: Char) {
+    // Its tab isn't shown any more, so no completion.
+    if (hiddenInput != null) return session.type(character)
     // Refused there with the hint; no completion for a character that isn't in the text.
     if (!session.isWritable()) return session.type(character)
     val editedFile =
@@ -2804,7 +2807,7 @@ class ClientSession(
    * Moves the caret of the selected file; a selection when [anchor] differs from [offset]. [shown]:
    * the file as drawn when the places were taken from it, here and below.
    */
-  fun moveCaret(offset: Int, anchor: Int = offset, shown: EditorFile? = null) = onRd {
+  fun moveCaret(offset: Int, anchor: Int = offset, shown: EditorFile? = null) = onRdPlaced {
     completion?.cancel()
     selectedEditSession()?.moveCaret(offset, anchor, shown)
   }
@@ -2819,7 +2822,7 @@ class ClientSession(
   }
 
   /** Moves every caret of the selected file ([EditSession.moveCarets]). */
-  fun moveCarets(moved: List<EditorCaret>, shown: EditorFile) = onRd {
+  fun moveCarets(moved: List<EditorCaret>, shown: EditorFile) = onRdPlaced {
     completion?.cancel()
     selectedEditSession()?.moveCarets(moved, shown)
   }
@@ -7008,7 +7011,39 @@ class ClientSession(
       sides[key]?.let { documentId to it }
     }
 
+  /** The document of input whose view is gone ([InputOrder]), until that input selects another. */
+  private var hiddenInput: String? = null
+    get() = field?.takeIf { selectedAtHide == mutableState.value.selectedEditor to focusedEmbedded }
+
+  private var selectedAtHide: Pair<String?, String?>? = null
+
+  val inputOrder =
+    InputOrder(
+      queue = { dropped, action -> scheduler?.queueOrDrop(::log, ::fail, dropped, action) },
+      failed = ::fail,
+      isOnRd = { scheduler?.isActive == true },
+      showEdits = ::showEdits,
+      changesOf = { path -> filesAt(path).minOfOrNull { it.changes } ?: 0 },
+      fileOf = { path ->
+        val shown = filesAt(path).firstOrNull()
+        sessionOf(path)?.let { shown?.withCarets(it) }
+      },
+      inputGoesTo = { path ->
+        selectedAtHide = mutableState.value.selectedEditor to focusedEmbedded
+        hiddenInput = path
+      },
+    )
+
+  /** A file can be in a tab, in other windows and in a diff at once, each with its own carets. */
+  private fun filesAt(path: String): List<EditorFile> =
+    mutableState.value
+      .run { editors + windowEditors.values + embeddedEditors.values }
+      .filter { it.path == path }
+
   private fun selectedEditSession(): EditSession? {
+    hiddenInput?.let {
+      return sessionOf(it)
+    }
     focusedEmbedded?.let { key ->
       return embeddedSession(key)
     }
@@ -7058,12 +7093,13 @@ class ClientSession(
 
   private fun onRd(action: () -> Unit) = onRdOr({}, action)
 
+  /** [onRd] for a caret move that comes with its place ([InputOrder.post]). */
+  private fun onRdPlaced(action: () -> Unit) = onRdOr({}, action, isPlaced = true)
+
   /** As [onRd], for a letter or a word: the screen shows those that wait together ([showSoon]). */
   private fun onTyping(action: () -> Unit) {
-    val rdScheduler = scheduler ?: return log("Not connected yet")
-    rdScheduler.queueOrDrop(::log, ::fail, dropped = {}) {
-      if (collectingChanges(action).isNotEmpty()) showSoon()
-    }
+    if (scheduler == null) return log("Not connected yet")
+    inputOrder.post { if (collectingChanges(action).isNotEmpty()) showSoon() }
   }
 
   /**
@@ -7088,9 +7124,11 @@ class ClientSession(
    * Runs [action] on the rd thread; [dropped] instead when there is none (not connected, or
    * stopped). [state] has every letter typed before.
    */
-  private fun onRdOr(dropped: () -> Unit, action: () -> Unit) {
-    val rdScheduler = scheduler ?: return log("Not connected yet").also { dropped() }
-    rdScheduler.queueOrDrop(::log, ::fail, dropped) {
+  private fun onRdOr(dropped: () -> Unit, action: () -> Unit) = onRdOr(dropped, action, false)
+
+  private fun onRdOr(dropped: () -> Unit, action: () -> Unit, isPlaced: Boolean) {
+    if (scheduler == null) return log("Not connected yet").also { dropped() }
+    inputOrder.post(isPlaced, dropped) {
       showEdits()
       action()
     }
@@ -10356,6 +10394,8 @@ class ClientSession(
             filePathOf(documentId)?.let(savedTexts::edited)
           }
           if (open?.isReady == true) documentTexts[documentId] = open.text
+          if (edits.isNotEmpty() && open != null)
+            inputOrder.edited(pathOf(documentId), open.changeCount)
           caretsTyped(documentId, edits)
           heldHighlighters[documentId]?.forEach(HeldHighlighters::flush)
           val movedByBackend = open?.backendCaretMoves ?: 0
@@ -10792,18 +10832,29 @@ class ClientSession(
     val restored = restoredIn.getOrPut(editor) { caretsRestored[path] ?: 0 }
     val caretToShow = restored + (session?.backendCaretMoves ?: 0)
     return copy(
-      foldRegions =
-        raw.mapNotNull { highlight ->
-          highlight.fold?.let {
-            val userState = foldStates[editor]?.get(highlight.id)
-            it.copy(
-              start = highlight.start,
-              end = highlight.end,
-              expanded = userState ?: it.expanded,
-            )
-          }
-        },
-      softWrap = softWrapChoices[editor],
+        foldRegions =
+          raw.mapNotNull { highlight ->
+            highlight.fold?.let {
+              val userState = foldStates[editor]?.get(highlight.id)
+              it.copy(
+                start = highlight.start,
+                end = highlight.end,
+                expanded = userState ?: it.expanded,
+              )
+            }
+          },
+        softWrap = softWrapChoices[editor],
+        caretToShow = caretToShow,
+        caretFromTop = scrollsRestored[editor]?.takeIf { it.first == caretToShow }?.second,
+        caretMakeVisible = caretsMadeVisible[editor] == caretToShow,
+        changes = session?.changeCount ?: 0,
+      )
+      .withCarets(session)
+  }
+
+  /** The carets of the editor [session] is in now. */
+  private fun EditorFile.withCarets(session: EditSession?) =
+    copy(
       caret = session?.caret ?: 0,
       selectionStart = session?.selectionStart ?: 0,
       selectionEnd = session?.selectionEnd ?: 0,
@@ -10813,11 +10864,7 @@ class ClientSession(
       columnMode = session?.columnMode == true,
       insertMode = session?.insertMode != false,
       otherCarets = session?.run { carets - primary }.orEmpty(),
-      caretToShow = caretToShow,
-      caretFromTop = scrollsRestored[editor]?.takeIf { it.first == caretToShow }?.second,
-      caretMakeVisible = caretsMadeVisible[editor] == caretToShow,
     )
-  }
 
   /**
    * Edits of a document that [state] doesn't have yet, each in the text the one before left. The

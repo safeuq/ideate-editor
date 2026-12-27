@@ -437,6 +437,8 @@ data class EditorFile(
   @Transient val change: TextChange? = null,
   /** The version of [text], for the places taken from it ([EditSession.editsSince]). */
   @Transient val version: RdDocumentVersion? = null,
+  /** Grows with each change of the text or a caret, to know which state is drawn ([InputOrder]). */
+  @Transient val changes: Int = 0,
 ) {
   val primaryCaret
     get() = EditorCaret(caretId, caret, selectionStart, selectionEnd, caretPast, anchorPast)

@@ -69,6 +69,7 @@ import io.github.safeuq.ideate.client.ui.replaceAll
 import io.github.safeuq.ideate.client.ui.splitLineInsert
 import io.github.safeuq.ideate.client.ui.startNewLineInsert
 import io.github.safeuq.ideate.client.ui.trimmedChange
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val MAX_CARETS_NOTIFY_INTERVAL_MS = 10_000
 
@@ -191,6 +192,7 @@ class EditorIdentity(
  * highlighters come that late.
  */
 private const val HISTORY_SIZE = 500
+private val CHANGES = AtomicInteger()
 
 /**
  * How long typed letters wait for the lines of a Unified diff's new text ([EditSession.compared]).
@@ -505,7 +507,15 @@ class EditSession(
     }
   }
 
+  /**
+   * Another number after each change of the text or a caret, for [EditorFile.changes]. Counted over
+   * all sessions: the one after a reconnect goes on from what the view has drawn.
+   */
+  var changeCount = CHANGES.incrementAndGet()
+    private set
+
   private fun report(edits: List<TextEdit>) {
+    changeCount = CHANGES.incrementAndGet()
     if (!isShownLater()) shown()
     val all = rolledBack + edits
     rolledBack.clear()

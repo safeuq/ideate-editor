@@ -136,6 +136,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.AddedLogpointBox
@@ -170,6 +171,7 @@ import io.github.safeuq.ideate.client.session.HoverFix
 import io.github.safeuq.ideate.client.session.IndentGuide
 import io.github.safeuq.ideate.client.session.InlineHint
 import io.github.safeuq.ideate.client.session.InlineValue
+import io.github.safeuq.ideate.client.session.InputOrder
 import io.github.safeuq.ideate.client.session.InterLineShift
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.LineAnnotation
@@ -589,6 +591,8 @@ class EditorActions(
    * `hoverDocumentation`. Null: the popup closed.
    */
   val hoverDocumentation: (Int?) -> Unit = {},
+  /** Makes a key wait for the letters typed before it; null: the text here is drawn at once. */
+  val inputOrder: InputOrder? = null,
 )
 
 /** The primary caret's selection, or its place, in this file's own text. */
@@ -1833,7 +1837,7 @@ fun EditorView(
   val clipboard = LocalClipboardManager.current
 
   fun copy() {
-    val copiedText = copiedText(latest.file.text, latest.file.carets)
+    val copiedText = copiedText(latest.file.text, caretsNow())
     if (copiedText.isEmpty()) return
     clipboard.setText(AnnotatedString(copiedText))
     actions.copied(copiedText)
@@ -1849,12 +1853,12 @@ fun EditorView(
 
   fun cut() {
     val now = latest.file
+    val carets = caretsNow()
     copy()
     memory.sentMoves.clear()
-    val primary = now.primaryCaret
-    if (now.otherCarets.isNotEmpty() || primary.past > 0 || primary.anchorPast > 0)
+    if (carets.size > 1 || carets.single().run { past > 0 || anchorPast > 0 })
       return actions.cutAtCarets()
-    val range = copiedRanges(now.text, now.carets).values.single()
+    val range = copiedRanges(now.text, carets).values.single()
     if (range.isEmpty()) return
     actions.moveCaret(range.last + 1, range.first, now)
     actions.key(EditorKey.BACKSPACE)
@@ -1862,8 +1866,8 @@ fun EditorView(
 
   // The soft keyboard's side of the same edits (Android); read at call time, so always current.
   // The local copy/cut/paste are reached through these, since the object's own members share names.
-  val copySelection = { copy() }
-  val cutSelection = { cut() }
+  val copySelection = { latest.perform("\$Copy") }
+  val cutSelection = { latest.perform("\$Cut") }
   val pasteFromClipboard = { paste() }
   val keyboardTarget =
     object : EditorTextTarget {
@@ -1915,7 +1919,9 @@ fun EditorView(
         if (latest.file.editable) pasteFromClipboard()
       }
 
-      override fun copy() = copySelection()
+      override fun copy() {
+        copySelection()
+      }
 
       override fun cut() {
         if (latest.file.editable) cutSelection()
@@ -2301,7 +2307,25 @@ fun EditorView(
     }
   }
 
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+
   fun performEditorAction(actionId: String): Boolean {
+    val order = actions.inputOrder
+    if (
+      order != null &&
+        !readOnly &&
+        waitsForText(
+          order,
+          latest,
+          actionId,
+          lifecycle,
+          actions,
+          clipboard,
+          editorShown.camelWords,
+          editorShown.smartHome,
+        )
+    )
+      return true
     val repeatedClone = memory.lastAction.id in CLONE_CARET_ACTIONS
     val repeatedSelect = memory.lastAction.id in CaretActions.SELECT_ACTIONS
     memory.lastAction.id = actionId
@@ -3356,6 +3380,7 @@ fun EditorView(
   // Not `::performEditorAction`: such references are equal whatever they captured, so the state
   // would keep the first one, with the first text.
   latest.perform = { performEditorAction(it) }
+  actions.inputOrder?.let { WaitingKeys(it, latest, file.changes) }
   if (shownEditor != null)
     DisposableEffect(shownEditor) {
       shownEditor.menu = { entries -> latest.localClipboard(entries) }

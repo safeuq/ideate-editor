@@ -95,6 +95,7 @@ internal fun expressionActions(session: ClientSession, onEnter: () -> Unit) =
     focusEmbedded = session::focusEmbedded,
     openExpressionEditor = session::openExpressionEditor,
     closeExpressionEditor = session::closeExpressionEditor,
+    inputOrder = session.inputOrder,
   )
 
 /** The one-line editor of the document [key]; null until the document is there. */
