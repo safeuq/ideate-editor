@@ -102,6 +102,33 @@ class PictureTabTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/937
+   *
+   * The backend closes the picture in front, e.g. its file was deleted: it hears of the tab that is
+   * in front then.
+   */
+  @Test
+  fun theNextTabIsSelectedWhenTheBackendClosesThePicture() {
+    val session = openPicture()
+    val other = "/work/alpha/other.png"
+    lateinit var composite: RdFileEditorCompositeId
+    fakeBackend.backend {
+      composite = it.answerFileOpen(projectId, other, 8, 2, 3, known = mutableMapOf(PATH to 7))
+    }
+    session.open(other)
+    fakeBackend.settle()
+    fakeBackend.backend { it.setCompositeEditor(composite, 2, "images") }
+    fakeBackend.settle()
+    assertEquals(other, session.state.value.selectedEditor)
+    fakeBackend.backend {
+      it.solutionFor(projectId).fileEditorsModel.backendDeferredComposites.remove(composite)
+    }
+    fakeBackend.settle()
+    assertEquals(PATH, session.state.value.selectedEditor)
+    assertEquals(1, selections.last()?.compositeId?.index)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/768
    *
    * A picture over the limit says so and isn't read.

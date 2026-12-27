@@ -7663,7 +7663,11 @@ class ClientSession(
     }
     // A Unified diff has no control for the file itself, and the backend sends no text either.
     markupTimer.schedule(
-      { onRd { if (controlLifetime.isAlive) takeStateIfMissed(controlLifetime, documentId) } },
+      {
+        onRd {
+          if (controlLifetime.isAlive) takeStateIfMissed(controlLifetime, documentId, isTab = true)
+        }
+      },
       TEXT_WAIT_MS,
       TimeUnit.MILLISECONDS,
     )
@@ -7774,9 +7778,26 @@ class ClientSession(
     val path = pathOf(documentId)
     // A tab of the same file that waits for its own document stays.
     if (hadTab)
-      mutableState.update { state ->
-        state.copy(editors = state.editors.filterNot { it.path == path })
+      dropTab { state ->
+        // The project or the connection closing takes every tab away: the selected one is kept.
+        if (shownSolutionLifetime?.isAlive == true) state.withoutEditor(path)
+        else state.copy(editors = state.editors.filterNot { it.path == path })
       }
+  }
+
+  /**
+   * The backend took a tab away, e.g. its file was deleted: the tab now in front becomes the
+   * selected one on both sides, as after [closeNow].
+   */
+  private fun dropTab(without: (SessionState) -> SessionState) {
+    val before = mutableState.value.selectedEditor
+    val next = mutableState.updateAndGet(without).selectedEditor
+    if (next == before || shownSolutionLifetime?.isAlive != true) return
+    // The next selection must not name the closed editor as the old one.
+    if (selectedEditorId?.compositeId !in liveComposites) selectedEditorId = null
+    if (next != null) return showEditor(next)
+    recentFiles?.nothingShown()
+    refreshBreadcrumbsSoon()
   }
 
   /** Shows the project [newSolution]: everything of the session that hangs off it. */
@@ -10061,7 +10082,7 @@ class ClientSession(
       if (closed == null) return@onTermination
       pictureEditorIds.remove(closed)
       if (selectedEditorId == editor.id) selectedEditorId = null
-      mutableState.update { it.withoutEditor(closed).copy(pictures = it.pictures - closed) }
+      dropTab { it.withoutEditor(closed).copy(pictures = it.pictures - closed) }
     }
     readPicture(path) { picture ->
       mutableState.update {
@@ -10229,7 +10250,7 @@ class ClientSession(
       diffEditorIds.remove(path)
       diffPanels.remove(path)
       if (selectedEditorId?.compositeId == compositeId) selectedEditorId = null
-      mutableState.update { state ->
+      dropTab { state ->
         val editors = state.editors.filterNot { it.path == path }
         state.copy(
           editors = editors,
@@ -10423,15 +10444,22 @@ class ClientSession(
   /**
    * The backend sends a document's full text once, when the document opens. If that came before
    * Ideate kept it, [documentId]'s new session has no text and version: ask the backend for this
-   * one editor's state, once, as recoverEditors does for all of them.
+   * one editor's state, once, as recoverEditors does for all of them. A tab whose text came by
+   * itself meanwhile is in step, and the answer can be older than its edits; a diff's side still
+   * needs the answer for a caret move it missed.
    */
-  private fun takeStateIfMissed(controlLifetime: Lifetime, documentId: RdDocumentId) {
+  private fun takeStateIfMissed(
+    controlLifetime: Lifetime,
+    documentId: RdDocumentId,
+    isTab: Boolean = false,
+  ) {
     val session = editSessions[documentId]?.takeIf { !it.isReady } ?: return
     requestResponse
       ?.getEditorStates
       ?.start(controlLifetime, listOf(session.editorId))
       ?.result
       ?.advise(controlLifetime) { result ->
+        if (isTab && session.isReady) return@advise
         session.recovered(runCatching { result.unwrap() }.getOrNull())
       }
   }

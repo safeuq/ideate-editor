@@ -195,3 +195,15 @@ four files, which reverted just these, a click with an open Commit diff, and F4 
   for it with `getEditorStates` (`takeStateIfMissed`). Whether F4 on that one file alone had the same fault was not checked.
 
 Not checked live: Next File in a diff with several files selected, and Android with a mouse or a keyboard.
+
+### 2026-12-27 17:51 IST: a file in front is deleted in Project (issue 937)
+
+- When the backend takes a tab away, the client chose the next tab but didn't tell the backend, so the breadcrumbs stayed
+  on the deleted file, and caret position and encoding were empty. `ClientSession.dropTab` now selects the next tab on
+  both sides, for files, pictures and diffs, as `closeNow` does when the user closes a tab.
+- Seen live on the Mac: with another tab open the status bar shows that tab at once; without one it shows only the
+  project. The keys stay in the Project tree. After the delete no row is selected there; JetBrains Client was not
+  looked at for this.
+- The answer of `getEditorStates` for a tab without text (issue 935) is ignored when the text came by itself meanwhile:
+  the answer can be older than what is on screen. A diff's side still takes it, for a caret move it missed.
+- Pictures and diffs closed by the backend are covered by tests only.

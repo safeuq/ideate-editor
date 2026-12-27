@@ -19,6 +19,7 @@ import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeRichText
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.framework.impl.RdTask
 import com.jetbrains.rd.ide.model.ActionReferenceModel
 import com.jetbrains.rd.ide.model.BeDiffContentPanel
 import com.jetbrains.rd.ide.model.BeDiffFilePathLabel
@@ -51,9 +52,11 @@ import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.SideBySideDiffMapping
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
+import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addCodeVision
+import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addDiffMark
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -69,10 +72,13 @@ import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showDiffTab
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.sideBySideViewer
+import io.github.safeuq.ideate.client.testing.solutionFor
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.testing.unifiedViewer
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -145,6 +151,45 @@ class DiffTabTest {
     val session = fakeBackend.session("/home/demo")
     fakeBackend.settle()
     assertEquals(4, session.state.value.diffs.values.single().toolbar?.id, "toolbar Lux id")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/937
+   *
+   * The backend closes the diff in front: it hears of the tab that is in front then.
+   */
+  @Test
+  fun theNextTabIsSelectedWhenTheBackendClosesTheDiff() {
+    val project = RdProjectId("p-demo")
+    val composites =
+      listOf(5, 6).map {
+        RdFileEditorCompositeId(RdFileIdOld("diff", "Diff$it"), "c", it, project)
+      }
+    val selected = CopyOnWriteArrayList<Int?>()
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo").fileEditorsModel.selectionChanged.advise(
+        protocol.lifetime,
+      ) {
+        selected += it.newEditorId?.compositeId?.index
+      }
+      composites.forEach {
+        val sides = List(2) { side -> control("side$side", side, project) }
+        protocol.showDiffTab(it, diffGrid(sideBySideViewer(sides[0], sides[1])))
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    val (left, right) = session.state.value.editors.map { it.path }
+    session.selectEditor(right)
+    fakeBackend.settle()
+    assertEquals(6, selected.last())
+    fakeBackend.backend {
+      it.solutionFor(project).fileEditorsModel.backendDeferredComposites.remove(composites[1])
+    }
+    fakeBackend.settle()
+    assertEquals(left, session.state.value.selectedEditor)
+    assertEquals(5, selected.last())
   }
 
   /**
@@ -943,17 +988,67 @@ class DiffTabTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/937
+   *
+   * The text of issue 935's tab comes late by itself, a letter is typed, and only then the answer
+   * comes, older than the text on screen: the text is there once, and the letter stays.
+   */
+  @Test
+  fun aLateAnswerKeepsTheTextOnceAndTheTypedLetter() {
+    val text = "class Main {}"
+    val fileId = RdFileIdOld("file", "A.java")
+    val documentId = RdDocumentIdWithFileId(fileId)
+    val composite = RdFileEditorCompositeId(fileId, "c", 24, RdProjectId("p-demo"))
+    val answer = RdTask<RdPatch?>()
+    val asked = CountDownLatch(1)
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      protocol.addComposite(fileId, composite)
+      protocol.documentsOperationModel.requestResponseModel.getEditorStates.set { _, _ ->
+        asked.countDown()
+        answer
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend {
+      it.openDocument(RdProjectId("p-demo"), "/A.java", text = null, fileId = fileId)
+      it.setCompositeEditor(composite, 24)
+    }
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (asked.count > 0 && System.nanoTime() < deadline) {
+      Thread.sleep(50)
+      fakeBackend.settle()
+    }
+    assertEquals(0, asked.count, "asked for the text")
+    fakeBackend.backend { it.resetDocument(documentId, text) }
+    fakeBackend.settle()
+    session.type('x')
+    fakeBackend.settle()
+    fun shown() = session.state.value.editors.map { it.text }
+    assertEquals(listOf("x$text"), shown())
+    fakeBackend.backend { answer.set(stateOf(documentId, "class Old {}", 0)) }
+    fakeBackend.settle()
+    assertEquals(listOf("x$text"), shown(), "after the answer")
+  }
+
   /** `getEditorStates` gives [text] for [documentId]. */
   private fun IProtocol.answerEditorStates(documentId: RdDocumentId, text: String) =
     documentsOperationModel.requestResponseModel.getEditorStates.set { _ ->
-      val version = RdDocumentVersion(0, VersionHashes.reset(text))
-      RdPatch(
-        listOf(RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), "")),
-        emptyList(),
-        emptyList(),
-        listOf(RdPatchDocumentVersion(version, "", documentId)),
-      )
+      stateOf(documentId, text, 0)
     }
+
+  private fun stateOf(documentId: RdDocumentId, text: String, number: Int): RdPatch {
+    val version = RdDocumentVersion(number, VersionHashes.reset(text))
+    return RdPatch(
+      listOf(RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), "")),
+      emptyList(),
+      emptyList(),
+      listOf(RdPatchDocumentVersion(version, "", documentId)),
+    )
+  }
 
   private companion object {
     const val PATH = "/home/demo/Main.java"
