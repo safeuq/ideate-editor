@@ -321,13 +321,20 @@ class PopupLux(val surface: LuxDialog, private val panel: LxPanel? = null) : Pop
     fit()
   }
 
-  /** The height the popup has in Ideate's window, in backend pixels; null until it was laid out. */
-  private var room: Int? = null
+  /**
+   * The width the popup keeps free for the panel and the height it can have in Ideate's window, in
+   * backend pixels; null until it was laid out.
+   */
+  private var room: LxSize? = null
 
-  /** The popup is shown where it can be [height] high at most. On the rd thread, as [moved]. */
-  internal fun giveRoom(height: Int) {
-    if (height == room) return
-    room = height
+  /**
+   * The popup is shown where the panel fills [width], or is wider, and can be [height] high at
+   * most. On the rd thread, as [moved].
+   */
+  internal fun giveRoom(width: Int, height: Int) {
+    val given = LxSize(width, height)
+    if (given == room) return
+    room = given
     fit()
   }
 
@@ -340,7 +347,8 @@ class PopupLux(val surface: LuxDialog, private val panel: LxPanel? = null) : Pop
   internal fun fit() {
     val size = givenSize ?: panel?.preferredSize?.valueOrNull ?: return
     val fitted = LuxDialogs.fitToScreen(size)
-    panel?.size?.set(LxSize(fitted.width, minOf(fitted.height, room ?: fitted.height)))
+    val space = room ?: fitted
+    panel?.size?.set(LxSize(maxOf(fitted.width, space.width), minOf(fitted.height, space.height)))
   }
 }
 

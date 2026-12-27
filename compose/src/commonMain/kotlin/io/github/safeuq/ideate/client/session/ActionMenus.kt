@@ -543,9 +543,6 @@ internal class ActionMenus(
     /** Groups whose items open what Ideate doesn't show yet, as tried for issue 870. */
     val UNSHOWN_GROUPS =
       setOf(
-        // Diagrams, in the editor: Show Diagram opens a backend editor Ideate shows no tab for, and
-        // Show Diagram Popup draws its picture too narrow (issue 883).
-        "UML.EditorGroup",
         // Inspect Code's result doesn't show. Dependencies and Data Flow from Here do work.
         "AnalyzeMenu",
         // The folds of the editor don't change.
@@ -572,6 +569,8 @@ internal class ActionMenus(
         // The popup of QuickImplementations (ShowSiblingsAction).
         "ShowSiblings",
         "BytecodeViewer",
+        // It opens a backend editor Ideate shows no tab for.
+        "ShowUmlDiagram",
         // Its hint is a piece of the editor (issue 972).
         "EditorContextInfo",
       )

@@ -349,7 +349,16 @@ private fun BackendPopupView(
         is PopupHintLabel ->
           BasicText(htmlText(item.html), style = LocalClientFonts.current.uiWrappedText())
         is PopupHtml -> PopupHtmlText(item, session)
-        is PopupLux -> LuxScale { LuxSurface(item, session) }
+        is PopupLux -> {
+          // As in IntelliJ's popup, the panel fills it, e.g. a diagram of 480 in a popup of 750.
+          val margin = if (popup.onlyPanel != null) 0.dp else Look.inset * 2
+          Box(
+            Modifier.widthIn(min = (popup.minimumWidth.dp - margin).coerceAtLeast(0.dp)),
+            propagateMinConstraints = true,
+          ) {
+            LuxScale { LuxSurface(item, session) }
+          }
+        }
         is PopupList ->
           PopupListView(
             item,
@@ -968,9 +977,11 @@ internal fun LuxSurface(panel: PopupLux, session: ClientSession) {
         if (constraints.hasBoundedHeight)
           session.popupRoom(
             panel,
+            (constraints.minWidth / density.density).toInt(),
             (constraints.maxHeight / density.density).toInt().coerceAtLeast(1),
           )
-        val placeable = measurable.measure(constraints)
+        // In its own size until the backend painted it in the new one.
+        val placeable = measurable.measure(constraints.copy(minWidth = 0))
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
       }
       .size(surface.width.dp, surface.height.dp)

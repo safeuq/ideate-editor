@@ -1102,3 +1102,15 @@ nothing.
 
 Not compared with JetBrains Client yet: the border of the hints, and the insets of one with an icon. Known limits:
 a hint for the gutter or another line stands at the caret, and editors outside the tabs show none.
+
+## Addendum (2026-12-28, 03:46 IST): a panel fills a popup wider than it (issue 883)
+
+Show Diagram Popup asks for a popup of at least 750 x 525 (`minimumSize`), but its panel's own size is 480 x 480. In
+IntelliJ the content fills the popup. Ideate told the backend 480, so the diagram stopped there.
+
+`PopupLux.giveRoom` now takes both values in one call: the width the popup keeps free, which the panel gets at least,
+and the height it can have at most. The diagram's panel is told 730 x 480: the popup's width without its margins.
+
+- Show Diagram Popup is no longer greyed in the editor's menu. Show Diagram stays greyed.
+- The panel is first told its own 480 and the popup's width right after. The class stands left of the middle; probably
+  the backend places it for the first width. Not compared with JetBrains Client.

@@ -5782,8 +5782,13 @@ class ClientSession(
   /** A backend popup's painted [panel] is at ([x], [y]) in the window, in backend pixels. */
   internal fun popupMoved(panel: PopupLux, x: Int, y: Int) = onRd { panel.moved(x, y) }
 
-  /** A backend popup's painted [panel] can be [height] high at most, in backend pixels. */
-  internal fun popupRoom(panel: PopupLux, height: Int) = onRd { panel.giveRoom(height) }
+  /**
+   * A backend popup's painted [panel] is [width] wide at least and [height] high at most, in
+   * backend pixels.
+   */
+  internal fun popupRoom(panel: PopupLux, width: Int, height: Int) = onRd {
+    panel.giveRoom(width, height)
+  }
 
   /** The user typed [text] into a backend popup's [field]. */
   fun popupType(field: PopupTextField, text: String) {

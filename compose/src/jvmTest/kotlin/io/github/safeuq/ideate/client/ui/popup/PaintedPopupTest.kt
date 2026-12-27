@@ -1,9 +1,11 @@
 package io.github.safeuq.ideate.client.ui.popup
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.jetbrains.ide.model.uiautomation.BeControl
+import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BePosition
 import com.jetbrains.ide.model.uiautomation.BeneluxView
@@ -195,6 +198,68 @@ class PaintedPopupTest {
       assertEquals(Triple(252, 480, 0.0), sizeAndTop(480))
       assertEquals(Triple(252, 390, 0.0), sizeAndTop(390), "a phone held sideways")
       assertEquals(Triple(252, 539, 40.0), sizeAndTop(800), "the window is higher again")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/883
+   *
+   * Show Diagram Popup: the popup is 750 wide at least, the diagram's own width is 480. The backend
+   * is told the popup's width inside its margins, and in a narrower window that window's.
+   */
+  @Test
+  fun aPanelFillsAPopupWiderThanItself() {
+    lateinit var diagram: LxPanel
+    lateinit var popup: BeAbstractPopup
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/work/alpha").projectId
+      protocol.addLuxPanel(3).position.set(LxPoint(0.0, 0.0))
+      diagram = protocol.addLuxPanel(9)
+      popup =
+        protocol.showBackendPopup(
+          7,
+          project,
+          BeneluxView(9),
+          BePopupPositionDirectTransferContext(3, 20, 40, BePosition.BOTTOM),
+          focused = false,
+        )
+      popup.title?.text?.set("Diagram for Shape")
+      popup.minimumSize.set(BeControlSizeCustom(750, 525))
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    fakeBackend.backend {
+      diagram.preferredSize.set(LxSize(480, 480))
+      popup.loaded.fire(Unit)
+    }
+    fakeBackend.settle()
+    var windowWidth by mutableStateOf(900)
+    showUi(
+      900,
+      800,
+      {
+        val state by session.state.collectAsState()
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.width(windowWidth.dp).fillMaxHeight()) {
+            BackendOverlays(state, session, Modifier.fillMaxSize())
+          }
+        }
+      },
+    ) {
+      fun size(width: Int): LxSize {
+        windowWidth = width
+        repeat(2) {
+          waitForIdle()
+          fakeBackend.settle()
+        }
+        return diagram.size.valueOrNull!!
+      }
+      val whole = size(900)
+      assertEquals(480, whole.height)
+      assertTrue(whole.width in 725..750, "$whole")
+      val narrow = size(600)
+      assertTrue(narrow.width in 560..600, "$narrow")
     }
   }
 }
