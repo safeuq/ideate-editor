@@ -69,7 +69,9 @@ private val panelFields =
       )
     },
     PanelField("debug", { new, _ -> new.debug.tabs.isNotEmpty() }) { old, new ->
-      new.copy(debug = old.debug, debugConsoles = old.debugConsoles)
+      new.copy(
+        debug = new.debug.withSessions(old.debug).copy(debugConsoles = old.debug.debugConsoles),
+      )
     },
     PanelField("projectViews", { new, _ -> new.projectViews.options.isNotEmpty() }) { old, new ->
       new.copy(projectViews = new.projectViews.withPanes(old.projectViews))

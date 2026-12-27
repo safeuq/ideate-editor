@@ -199,7 +199,8 @@ internal fun WatchField(
     replaceExpression(key, text)
     actions.key(EditorKey.ENTER)
   }
-  val editor = expressionField(state.watchEditor, state, actions, recentExpressions, pick) ?: return
+  val editor =
+    expressionField(state.debug.watchEditor, state, actions, recentExpressions, pick) ?: return
   val focus = remember { FocusRequester() }
   var focused by remember { mutableStateOf(false) }
   LaunchedEffect(editor.key) { focus.requestFocus() }
@@ -295,7 +296,7 @@ internal fun EvaluateField(
   BoxWithConstraints(Modifier.fillMaxWidth().height(32.dp).background(background)) {
     val editor =
       expressionField(
-        state.evaluateEditor,
+        state.debug.evaluateEditor,
         state,
         actions,
         recentExpressions,

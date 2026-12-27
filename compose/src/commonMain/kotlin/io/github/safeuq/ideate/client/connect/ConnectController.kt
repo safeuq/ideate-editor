@@ -2173,7 +2173,7 @@ fun EditorApp(
           ?.let {
             it.copy(
               breakpoints = it.breakpoints.copy(breakpointsDialog = BreakpointsDialogState()),
-              evaluateDialog = null,
+              debug = it.debug.copy(evaluateDialog = null),
             )
           } ?: shown
       else shown

@@ -201,7 +201,7 @@ class DebugLiveTest {
         fun console() =
           tab()?.consoleId?.let { id ->
             state()?.let { state ->
-              state.debugConsoles[id]
+              state.debug.debugConsoles[id]
                 ?.locals
                 ?.filterIsInstance<PanelConsole>()
                 ?.firstOrNull()
@@ -229,25 +229,25 @@ class DebugLiveTest {
         poll("the frames") {
           tab()?.pause?.let { !it.framesLoading && it.frames.size == 1 } == true
         }
-        poll("the line") { state()?.executionPoint?.line == 4 }
+        poll("the line") { state()?.debug?.executionPoint?.line == 4 }
         poll("the variables") {
           variables() ==
             listOf("args = {String[0]@937} []", "total = 0", "index = 0").map(::unnumbered)
         }
         shot("debug-window")
         onAllNodesWithContentDescription("Step Over", substring = true).onLast().performClick()
-        poll("a step") { state()?.executionPoint?.line == 3 }
+        poll("a step") { state()?.debug?.executionPoint?.line == 3 }
         poll("the step's variables") { variables().size == 3 }
         shot("debug-stepped")
         controller.session!!.debugResume(tab()!!.id)
-        poll("the next turn") { state()?.executionPoint?.line == 4 }
+        poll("the next turn") { state()?.debug?.executionPoint?.line == 4 }
         // Into `same`, and back to before its call.
         controller.session!!.debugStepInto(tab()!!.id)
         poll("the called method") { tab()?.pause?.frames?.firstOrNull()?.canDrop == true }
         shot("debug-reset-frame")
         onAllNodesWithContentDescription("Reset Frame").onLast().performClick()
         poll("before the call") {
-          state()?.executionPoint?.line == 4 && tab()?.pause?.frames?.size == 1
+          state()?.debug?.executionPoint?.line == 4 && tab()?.pause?.frames?.size == 1
         }
         onNodeWithText("Console").performClick()
         shot("debug-console")
@@ -270,24 +270,24 @@ class DebugLiveTest {
         }
         assertSame(before, controller.session)
         assertTrue(tab()?.paused == true && console()?.text == text)
-        poll("the line again") { state()?.executionPoint?.line == 4 }
+        poll("the line again") { state()?.debug?.executionPoint?.line == 4 }
         poll("the frames again") { tab()?.pause?.frames?.size == 1 }
         shot("debug-reconnected")
         // The streams are the old ones: a step's news comes through them.
         onAllNodesWithContentDescription("Step Over", substring = true).onLast().performClick()
         poll("a step after the reconnect") {
-          state()?.executionPoint?.line == 3 && variables().contains("total = 1")
+          state()?.debug?.executionPoint?.line == 3 && variables().contains("total = 1")
         }
 
         onAllNodesWithContentDescription("Resume Program", substring = true).onLast().performClick()
         // A lambda the JDK calls.
         poll("the lambda") {
           tab()?.let {
-            if (it.paused && state()?.executionPoint?.line == 4)
+            if (it.paused && state()?.debug?.executionPoint?.line == 4)
               controller.session!!.debugResume(it.id)
           }
           Thread.sleep(200)
-          state()?.executionPoint?.line == 10 && (tab()?.pause?.frames?.size ?: 0) > 1
+          state()?.debug?.executionPoint?.line == 10 && (tab()?.pause?.frames?.size ?: 0) > 1
         }
         poll("the frames' names") { tab()!!.pause!!.frames.last().name() == "main:10, Main" }
         // The test's frame clock leaves out the grown list's layout after the reconnect (the app,
@@ -304,10 +304,10 @@ class DebugLiveTest {
         shot("debug-lambda")
         // The JDK's frames, folded as in IntelliJ: they have no line.
         pressText("2 hidden frames")
-        poll("no line") { state()?.executionPoint == null }
+        poll("no line") { state()?.debug?.executionPoint == null }
         pressText("main:10, Main")
         poll("the caller's line") {
-          state()?.executionPoint?.let { it.line == 9 && !it.isTopFrame } == true
+          state()?.debug?.executionPoint?.let { it.line == 9 && !it.isTopFrame } == true
         }
         shot("debug-caller")
         // Every frame of the JDK, and folded again; the chosen frame stays selected.
@@ -353,7 +353,7 @@ class DebugLiveTest {
             if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
           }
         fun at(line: Int, vararg values: String) =
-          state()?.executionPoint?.line == line && variables().containsAll(values.toList())
+          state()?.debug?.executionPoint?.line == line && variables().containsAll(values.toList())
         poll("the first turn") { at(4, "index = 0") }
         pressText("main:5, Main")
         press(Key.F8)
@@ -375,10 +375,10 @@ class DebugLiveTest {
         press(Key.F7)
         poll("F7 in the editor") { at(16, "value = 4") }
         press(Key.F9)
-        poll("the lambda again") { state()?.executionPoint?.line == 10 }
+        poll("the lambda again") { state()?.debug?.executionPoint?.line == 10 }
         press(Key.F8, shift = true)
         // The debugger's own stop: past the JDK's frames and the rest of the caller's statement.
-        poll("⇧F8 in the editor") { state()?.executionPoint?.line == 12 }
+        poll("⇧F8 in the editor") { state()?.debug?.executionPoint?.line == 12 }
         // Closing the last project asks the backend's own question; the session stays until then.
         controller.session!!.closeProject(state()!!.project.openProjects.single().hostPath)
         poll("the exit question") { state()?.exitQuestion != null }

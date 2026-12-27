@@ -85,6 +85,28 @@ class HandOverTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/810
+   *
+   * The Debug window's tabs and consoles stay until the new session has some, but the program's
+   * line and the Evaluate field come from the new session: the old field's editor is gone.
+   */
+  @Test
+  fun theDebugFieldsOutsideTheTabsComeFromTheNewSession() {
+    val tabs = listOf(DebugTab("1", "Main"))
+    val console = mapOf(7 to LuxDialog(7, false, false, false, "", 100, 100))
+    val old =
+      SessionState(
+        debug = DebugState(tabs, "1", debugConsoles = console, evaluateEditor = "old"),
+      )
+    val point = ExecutionPoint("/A.java", 3, true)
+    val new = SessionState(debug = DebugState(executionPoint = point))
+    assertEquals(
+      DebugState(tabs, "1", debugConsoles = console, executionPoint = point),
+      handOver(old, new, emptySet()).shown.debug,
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/86
    *
    * New editors are appended, and transient things come from the current session.

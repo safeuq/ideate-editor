@@ -105,7 +105,9 @@ internal class PopupOwners {
         Single({ it.breakpoints.breakpointsDialog.open }) {
           it.copy(breakpoints = it.breakpoints.copy(breakpointsDialog = BreakpointsDialogState()))
         },
-        Single({ it.evaluateDialog != null }) { it.copy(evaluateDialog = null) },
+        Single({ it.debug.evaluateDialog != null }) {
+          it.copy(debug = it.debug.copy(evaluateDialog = null))
+        },
         Single({ it.cannotFindFile != null }) { it.copy(cannotFindFile = null) },
         Single({ it.filesToDownload.isNotEmpty() }) { it.copy(filesToDownload = emptyList()) },
         Single({ it.urlsToOpen.isNotEmpty() }) { it.copy(urlsToOpen = emptyList()) },

@@ -242,7 +242,7 @@ internal fun ColumnScope.TextEditorPane(
                 .map { Breakpoints.inSession(it, tab) }
             }
           },
-        executionPoint = state.executionPoint?.takeIf { it.path == selected.path },
+        executionPoint = state.debug.executionPoint?.takeIf { it.path == selected.path },
         inlineValues = inlineValues(state, selected.path, session),
         codeVision = state.codeVision,
         breakpointEditor = state.breakpoints.breakpointEditor.takeIf { isCurrent },
@@ -388,7 +388,7 @@ private fun inlineValues(
   session: ClientSession,
 ): InlineValueLinks {
   val variables = state.debug.selectedTab?.pause?.variables
-  val isShown = state.executionPoint?.path == path
+  val isShown = state.debug.executionPoint?.path == path
   DisposableEffect(session, isShown) {
     session.showInlineValues(isShown)
     onDispose { session.showInlineValues(false) }
@@ -397,7 +397,7 @@ private fun inlineValues(
     remember(variables, isShown) { variables?.takeIf { isShown }?.inlineValues().orEmpty() }
   val tab = state.debug.selectedTab
   val field =
-    state.inlineWatchField?.takeIf { it.place.path == path && it.id == tab?.id && tab.paused }
+    state.debug.inlineWatchField?.takeIf { it.place.path == path && it.id == tab?.id && tab.paused }
   val links =
     rememberInlineValueLinks(
       path,
@@ -431,7 +431,7 @@ private fun inlineValues(
         if (tab?.paused != true) null
         else
           RunToCursorActions(
-            state.executionPoint?.takeIf { it.path == path }?.line,
+            state.debug.executionPoint?.takeIf { it.path == path }?.line,
             session::canRunTo,
             runTo = { line -> session.debugRunTo(tab.id, line) },
             resume = { session.debugResume(tab.id) },

@@ -1145,7 +1145,7 @@ class ClientSession(
         sessions.state.collect { debug ->
           mutableState.update {
             it.copy(
-              debug = debug,
+              debug = it.debug.withSessions(debug),
               toolWindowsState =
                 it.toolWindowsState.copy(
                   toolWindows = it.toolWindowsState.toolWindows.withDebug(debug),
@@ -1166,7 +1166,7 @@ class ClientSession(
       launch {
         // After a reconnect the field shows before its session is known again.
         sessions.state.first { debug -> debug.tabs.any { it.pause != null } }
-        onRd { if (mutableState.value.evaluateEditor == null) openEvaluateEditor() }
+        onRd { if (mutableState.value.debug.evaluateEditor == null) openEvaluateEditor() }
       }
       sessions.follow()
     }
@@ -1198,7 +1198,7 @@ class ClientSession(
           } else onRd { showExecutionPoint(position, pause.isTopFrame) }
         }
     } finally {
-      mutableState.update { it.copy(executionPoint = null) }
+      updateDebug { it.copy(executionPoint = null) }
     }
   }
 
@@ -1207,11 +1207,11 @@ class ClientSession(
 
   private fun showExecutionPoint(position: DebugPosition?, isTopFrame: Boolean) {
     executionPosition = position
-    if (position == null) return mutableState.update { it.copy(executionPoint = null) }
+    if (position == null) return updateDebug { it.copy(executionPoint = null) }
     val fileId =
       fileIdOf(position.fileId) ?: return log("Debug: a frame's file id is of another kind")
     fun show(path: String) {
-      mutableState.update {
+      updateDebug {
         it.copy(executionPoint = ExecutionPoint(path, position.line, isTopFrame))
       }
       openAt(path, makeVisible = isTopFrame) { text ->
@@ -1255,10 +1255,10 @@ class ClientSession(
         return@view log("Debug: no view for a console of kind ${console.executionConsoleKind}")
       val host = LuxPanelHost(panel, consoleLifetime, view.luxId, ::log)
       debugConsoleHosts[id] = DebugConsoleHost(view, host)
-      mutableState.update { it.copy(debugConsoles = it.debugConsoles + (id to host.surface)) }
+      updateDebug { it.copy(debugConsoles = it.debugConsoles + (id to host.surface)) }
       consoleLifetime.onTermination {
         debugConsoleHosts -= id
-        mutableState.update { it.copy(debugConsoles = it.debugConsoles - id) }
+        updateDebug { it.copy(debugConsoles = it.debugConsoles - id) }
       }
     }
   }
@@ -1365,8 +1365,8 @@ class ClientSession(
   fun hideEvaluateField() = onRd {
     keepEvaluatedText()
     evaluatedAt = null
-    mutableState.value.evaluateEditor?.let(::closeExpressionEditor)
-    mutableState.update { it.copy(evaluateEditor = null) }
+    mutableState.value.debug.evaluateEditor?.let(::closeExpressionEditor)
+    updateDebug { it.copy(evaluateEditor = null) }
   }
 
   private fun keepEvaluatedText() {
@@ -1374,7 +1374,7 @@ class ClientSession(
     evaluatedTexts[id] = evaluateExpression() ?: return
   }
 
-  private fun evaluateExpression() = fieldExpression(mutableState.value.evaluateEditor)
+  private fun evaluateExpression() = fieldExpression(mutableState.value.debug.evaluateEditor)
 
   /** The expression in the field of [key], with the text as it is now; null without a field. */
   private fun fieldExpression(key: String?): JsonObject? {
@@ -1388,8 +1388,8 @@ class ClientSession(
     EvaluateDialog(
       object : EvaluateDialog.Parts {
         override var shown: EvaluateDialogState?
-          get() = mutableState.value.evaluateDialog
-          set(value) = mutableState.update { it.copy(evaluateDialog = value) }
+          get() = mutableState.value.debug.evaluateDialog
+          set(value) = updateDebug { it.copy(evaluateDialog = value) }
 
         override var keptMode: EvaluationMode
           get() = savedEditors?.evaluationMode() ?: EvaluationMode.EXPRESSION
@@ -1538,8 +1538,8 @@ class ClientSession(
     openDebugField("Evaluate", id, position, evaluatedTexts[id] ?: expressionJson("")) { shown ->
       if (evaluatedAt !== at) closeExpressionEditor(shown)
       else {
-        mutableState.value.evaluateEditor?.let(::closeExpressionEditor)
-        mutableState.update { it.copy(evaluateEditor = shown) }
+        mutableState.value.debug.evaluateEditor?.let(::closeExpressionEditor)
+        updateDebug { it.copy(evaluateEditor = shown) }
       }
     }
   }
@@ -1587,7 +1587,7 @@ class ClientSession(
     val name = if (value.isWatch) "a watch" else "a value"
     openDebugField(name, id, position, expression) { shown ->
       if (watchEditedAt !== at) return@openDebugField closeExpressionEditor(shown)
-      mutableState.update { it.copy(watchEditor = shown) }
+      updateDebug { it.copy(watchEditor = shown) }
       // Queued: the editor gets its edit session right after this.
       if (!value.isWatch) onRd { selectAllOnceShown(shown) }
     }
@@ -1614,17 +1614,17 @@ class ClientSession(
     val expression = field.expression?.let(::expressionJson) ?: expressionJson("")
     openDebugField("an inline watch", field.id, position, expression) { shown ->
       if (watchEditedAt !== field) return@openDebugField closeExpressionEditor(shown)
-      mutableState.update { it.copy(watchEditor = shown) }
+      updateDebug { it.copy(watchEditor = shown) }
     }
   }
 
-  private fun openInlineWatchField(field: InlineWatchField) = mutableState.update {
+  private fun openInlineWatchField(field: InlineWatchField) = updateDebug {
     it.copy(inlineWatchField = field)
   }
 
   /** Closes [field] and its editor; a watch that was edited stays as it was. */
   fun closeInlineWatchField(field: InlineWatchField) {
-    mutableState.update {
+    updateDebug {
       if (it.inlineWatchField === field) it.copy(inlineWatchField = null) else it
     }
     onRd { if (watchEditedAt === field) hideWatchField() }
@@ -1633,7 +1633,7 @@ class ClientSession(
   /** [DebugSessions.finishInlineWatch] with what [field] has. */
   fun finishInlineWatch(field: InlineWatchField, isLeft: Boolean) = onRd {
     if (watchEditedAt !== field) return@onRd
-    val expression = fieldExpression(mutableState.value.watchEditor) ?: return@onRd
+    val expression = fieldExpression(mutableState.value.debug.watchEditor) ?: return@onRd
     val text = expression.getValue("expression").jsonPrimitive.content
     hideWatchField()
     if (text.isNotBlank()) saveRecentExpression(INLINE_WATCH_HISTORY, text, expression)
@@ -1723,8 +1723,8 @@ class ClientSession(
 
   fun hideWatchField() = onRd {
     watchEditedAt = null
-    mutableState.value.watchEditor?.let(::closeExpressionEditor)
-    mutableState.update { it.copy(watchEditor = null) }
+    mutableState.value.debug.watchEditor?.let(::closeExpressionEditor)
+    updateDebug { it.copy(watchEditor = null) }
   }
 
   fun newWatch(id: String) = onRd { debugSessions?.newWatch(id) }
@@ -1764,7 +1764,7 @@ class ClientSession(
   /** Keeps what is in [row]'s field: a new value, or a watch, where an empty field leaves none. */
   fun finishWatch(id: String, row: Int, tree: ValueTree? = null) = onRd {
     if (watchEditedAt != Triple(id, row, tree)) return@onRd
-    val expression = fieldExpression(mutableState.value.watchEditor) ?: return@onRd
+    val expression = fieldExpression(mutableState.value.debug.watchEditor) ?: return@onRd
     val text = expression.getValue("expression").jsonPrimitive.content
     val isWatch = isWatch(id, row, tree)
     val history = if (isWatch) WATCH_HISTORY else SET_VALUE_HISTORY
@@ -6577,11 +6577,17 @@ class ClientSession(
     edits: List<EditSession.TextEdit>,
   ): (SessionState) -> SessionState {
     val point =
-      mutableState.value.executionPoint?.takeIf { it.path == pathOf(documentId) } ?: return { it }
+      mutableState.value.debug.executionPoint?.takeIf { it.path == pathOf(documentId) }
+        ?: return {
+          it
+        }
     debugSessions?.moveInlineValues { Breakpoints.movedLineEnd(it, oldText, newText, edits) }
     val moved =
       point.copy(line = Breakpoints.movedLineStart(point.line, oldText, newText, edits) ?: -1)
-    return { if (it.executionPoint == point) it.copy(executionPoint = moved) else it }
+    return {
+      if (it.debug.executionPoint == point) it.copy(debug = it.debug.copy(executionPoint = moved))
+      else it
+    }
   }
 
   /** `XDebuggerWatchesManagerImpl.MyDocumentListener`. */
@@ -8957,6 +8963,11 @@ class ClientSession(
     mutableState.update {
       it.copy(breakpoints = change(it.breakpoints))
     }
+
+  /** As [updateTree]. */
+  private fun updateDebug(change: (DebugState) -> DebugState) = mutableState.update {
+    it.copy(debug = change(it.debug))
+  }
 
   /** The project is called as its root, unless it has a name already. */
   private fun nameProject(name: String?) = updateProject {

@@ -859,8 +859,6 @@ data class SessionState(
   val previewDefaults: PreviewDefaults = PreviewDefaults(),
   /** The project's breakpoints, and the dialog, balloon and boxes that show them. */
   val breakpoints: BreakpointsState = BreakpointsState(),
-  /** The Evaluate dialog; null while it is closed. */
-  val evaluateDialog: EvaluateDialogState? = null,
   /**
    * The icons the backend gave for the open files and those shown in the changes list, e.g.
    * `/…/Main.java` to `nodes/class.svg`.
@@ -877,12 +875,6 @@ data class SessionState(
    * e.g. the Commit window's message box `"kernel:pecp68j6afdfimptnf61"`.
    */
   val embeddedEditors: Map<String, EditorFile> = emptyMap(),
-  /** The Debug window's Evaluate field, by its key in [embeddedEditors]; null until it is there. */
-  val evaluateEditor: String? = null,
-  /** The same for the editor in a watch's row ([DebugVariables.editing]). */
-  val watchEditor: String? = null,
-  /** The field for an inline watch in its line; its editor is [watchEditor]. */
-  val inlineWatchField: InlineWatchField? = null,
   /** Diff tabs by their [EditorFile.path] in [editors], e.g. `diff:2:RdFileIdInMem(…)`. */
   val diffs: Map<String, DiffTab> = emptyMap(),
   /** The pictures open in tabs, by path. */
@@ -980,15 +972,8 @@ data class SessionState(
    * `serial` is new each time so the same text shows again.
    */
   val notice: Notice? = null,
-  /** The Debug window's tabs ([DebugSessions]). */
+  /** The Debug window's tabs ([DebugSessions]), and what the debugger shows elsewhere. */
   val debug: DebugState = DebugState(),
-  /**
-   * The debug sessions' consoles (`DebuggerConsoleInfoModel`) by [DebugTab.consoleId]: a panel the
-   * backend paints, with the text as a [PanelConsole], as Run's.
-   */
-  val debugConsoles: Map<Int, LuxDialog> = emptyMap(),
-  /** The line the selected debug session stands at. */
-  val executionPoint: ExecutionPoint? = null,
   /** The backend's question before leaving the last project; answered by `answerExit`. */
   val exitQuestion: ExitQuestion? = null,
   /** The questions before closing running terminals, shown one after another. */

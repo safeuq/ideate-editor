@@ -1777,7 +1777,7 @@ internal fun ScreenDialogs(
       }
     }
   if (state.breakpoints.breakpointsDialog.open) BreakpointsDialog(state, session, windowKeys)
-  state.evaluateDialog?.let { EvaluateDialog(it, state, session, windowKeys) }
+  state.debug.evaluateDialog?.let { EvaluateDialog(it, state, session, windowKeys) }
   state.project.projectClosing
     ?.takeIf { it.asks }
     ?.let { closing ->

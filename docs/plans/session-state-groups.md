@@ -80,3 +80,14 @@ session's panes stay on screen for a moment. The old session's menu rows would r
 The nine breakpoint fields are in `BreakpointsState` (`SessionState.breakpoints`), changed through
 `ClientSession.updateBreakpoints`. The line breakpoints are `state.breakpoints.breakpoints` now, so a `remember` that
 follows only them needs both names. `SessionState` has 80 fields and `copy` 163 registers instead of 179.
+
+## Addendum, 2026-12-28, 02:27 IST: group 5 is in, all seven are done
+
+The six debugger fields are in `DebugState`, changed through `ClientSession.updateDebug`. `SessionState` has 74 fields and
+`copy` 151 registers, against 110 and 223 at the start.
+
+As in group 7, the tabs and the other fields come from different places: `DebugSessions` publishes the tabs, and the
+session sets the rest. `DebugState.withSessions` takes only the tabs' part. After a reconnect the old tabs and consoles
+stay on screen for a moment, while the program's line and the editors of the fields come from the new session.
+
+Checked by tests only; not looked at in the running app, except groups 1 to 3 (above).

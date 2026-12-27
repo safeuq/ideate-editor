@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.DebugState
 import io.github.safeuq.ideate.client.session.DebugWatch
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKey
@@ -56,7 +57,7 @@ class EvaluateFieldTest {
   private fun at(document: String, text: String = "total") =
     SessionState(
       scheme = scheme,
-      evaluateEditor = document,
+      debug = DebugState(evaluateEditor = document),
       embeddedEditors =
         mapOf(document to EditorFile(document, text, emptyList(), emptyList(), editable = true)),
     )
@@ -197,7 +198,7 @@ class EvaluateFieldTest {
     val focused = mutableListOf<String?>()
     val ends = mutableListOf<String>()
     val elsewhere = FocusRequester()
-    var state by mutableStateOf(at("first").copy(evaluateEditor = null, watchEditor = "first"))
+    var state by mutableStateOf(at("first").copy(debug = DebugState(watchEditor = "first")))
     val actions =
       EditorActions(
         type = {},
@@ -247,7 +248,7 @@ class EvaluateFieldTest {
       onNodeWithTag("watchField").performMouseInput { click() }
       waitForIdle()
       ends.clear()
-      state = state.copy(watchEditor = null)
+      state = state.copy(debug = DebugState())
       waitForIdle()
       assertEquals(listOf("gone"), ends)
     }
@@ -266,7 +267,7 @@ class EvaluateFieldTest {
       InlineWatchField("1", place, replaced = DebugWatch(RecentExpression("a"), place = place))
     val ends = mutableListOf<String>()
     val elsewhere = FocusRequester()
-    val state = at("first").copy(evaluateEditor = null, watchEditor = "first")
+    val state = at("first").copy(debug = DebugState(watchEditor = "first"))
     var field by mutableStateOf<InlineWatchField?>(edited)
     val actions =
       EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})

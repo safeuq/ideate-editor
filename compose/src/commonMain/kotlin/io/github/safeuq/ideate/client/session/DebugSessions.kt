@@ -146,7 +146,7 @@ data class DebugTab(
   val libraryFilter: Boolean = false,
   /** Stop was pressed and the program still runs: the next Stop kills it. */
   val stopping: Boolean = false,
-  /** The key in [SessionState.debugConsoles]; null for a session without a console. */
+  /** The key in [DebugState.debugConsoles]; null for a session without a console. */
   val consoleId: Int? = null,
   /** Null while the program runs. */
   val pause: DebugPause? = null,
@@ -181,7 +181,35 @@ data class DebugState(
   val libraryFrames: Boolean = false,
   /** Why the program didn't take the value of Set Value: a dialog shows it. */
   val valueError: ValueError? = null,
+  /**
+   * The debug sessions' consoles (`DebuggerConsoleInfoModel`) by [DebugTab.consoleId]: a panel the
+   * backend paints, with the text as a [PanelConsole], as Run's.
+   */
+  val debugConsoles: Map<Int, LuxDialog> = emptyMap(),
+  /** The line the selected debug session stands at. */
+  val executionPoint: ExecutionPoint? = null,
+  /** The Evaluate dialog; null while it is closed. */
+  val evaluateDialog: EvaluateDialogState? = null,
+  /**
+   * The Debug window's Evaluate field, by its key in [SessionState.embeddedEditors]; null until it
+   * is there.
+   */
+  val evaluateEditor: String? = null,
+  /** The same for the editor in a watch's row ([DebugVariables.editing]). */
+  val watchEditor: String? = null,
+  /** The field for an inline watch in its line; its editor is [watchEditor]. */
+  val inlineWatchField: InlineWatchField? = null,
 ) {
+  /** What [DebugSessions] publishes in [sessions], with this one's other fields. */
+  fun withSessions(sessions: DebugState) =
+    copy(
+      tabs = sessions.tabs,
+      selected = sessions.selected,
+      closing = sessions.closing,
+      libraryFrames = sessions.libraryFrames,
+      valueError = sessions.valueError,
+    )
+
   val selectedTab: DebugTab?
     get() = tabs.firstOrNull { it.id == selected }
 

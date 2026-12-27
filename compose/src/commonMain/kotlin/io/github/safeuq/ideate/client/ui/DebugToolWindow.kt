@@ -169,7 +169,7 @@ internal fun DebugToolWindow(
         )
       }
     val consoleId = tab.consoleId
-    val console = state.debugConsoles[consoleId]
+    val console = state.debug.debugConsoles[consoleId]
     if (consoleId != null && console != null)
       // A new panel gets its size only when the pane is laid out anew.
       key(console) {
