@@ -17,7 +17,10 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.FILE_STATUS_WIDGETS
+import io.github.safeuq.ideate.client.session.POSITION_WIDGET
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.editorIn
+import io.github.safeuq.ideate.client.session.positionWidget
 import io.github.safeuq.ideate.client.ui.terminal.TerminalFocus
 import io.github.safeuq.ideate.client.ui.theme.Islands
 
@@ -115,24 +118,36 @@ private fun DockScreen(
 /**
  * [state] for the status bar of the window [dock] (null: the main one). The backend tells only of
  * the file the user works on, so while that is in another window, this one goes on showing what it
- * last had of its own.
+ * last had of its own; after a restart that is nothing. The position is its own caret's: the
+ * backend's last one can be from before a click that was followed by one in the other window.
  */
 @Composable
 internal fun withOwnFile(state: SessionState, dock: Int?): SessionState {
-  val last = remember { arrayOf(state) }
+  val last = remember { arrayOfNulls<SessionState>(1) }
   if (state.splitters.activeDock == dock) {
     last[0] = state
     return state
   }
-  val own = last[0]
+  val window = state.splitters.window(state.splitters.currentIn(dock))
+  val own =
+    last[0]
+      ?: state.copy(
+        selectedEditor = window.selected,
+        breadcrumbs = state.breadcrumbs.take(1),
+        statusWidgets = state.statusWidgets.filterNot { it.id in FILE_STATUS_WIDGETS },
+      )
+  val position = state.editorIn(window.id, own.selectedTextFile)?.let(::positionWidget)
   return state.copy(
     selectedEditor = own.selectedEditor,
     breadcrumbs = own.breadcrumbs,
     statusWidgets =
-      own.statusWidgets.map { widget ->
-        widget.takeIf { it.id in FILE_STATUS_WIDGETS }
-          ?: state.statusWidgets.firstOrNull { it.id == widget.id }
-          ?: widget
-      },
+      listOfNotNull(position) +
+        own.statusWidgets
+          .filterNot { it.id == POSITION_WIDGET }
+          .map { widget ->
+            widget.takeIf { it.id in FILE_STATUS_WIDGETS }
+              ?: state.statusWidgets.firstOrNull { it.id == widget.id }
+              ?: widget
+          },
   )
 }

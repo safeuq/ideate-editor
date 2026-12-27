@@ -48,6 +48,39 @@ private const val COLUMN_WIDGET = "InsertOverwrite"
 internal const val POSITION_WIDGET = "Position"
 
 /**
+ * `PositionPanel.getPositionText` of [file]'s editor: `4:26`, `4:26 (12 chars, 1 line break)` with
+ * a selection, `3 carets`. A tab counts as the columns it takes.
+ */
+internal fun positionWidget(file: EditorFile): StatusWidget {
+  val text = file.text
+  val lineStart = text.lastIndexOf('\n', file.caret - 1) + 1
+  val column =
+    file.caretPast +
+      text.substring(lineStart, file.caret).fold(0) { column, character ->
+        if (character == '\t') column + file.tabSize - column % file.tabSize else column + 1
+      }
+  val line = text.substring(0, lineStart).count { it == '\n' }
+  val selected = text.substring(file.selectionStart, file.selectionEnd)
+  val characters = selected.length - selected.count(Char::isLowSurrogate)
+  val lineBreaks = selected.count { it == '\n' }
+  val position =
+    when {
+      file.otherCarets.isNotEmpty() ->
+        IdeateBundle.message("position.panel.caret.count", file.otherCarets.size + 1)
+      selected.isEmpty() -> "${line + 1}:${column + 1}"
+      else ->
+        listOfNotNull(
+            "$characters " +
+              IdeateBundle.message("position.panel.selected.chars.count", characters),
+            if (lineBreaks == 0) null
+            else IdeateBundle.message("position.panel.selected.line.breaks.count", lineBreaks),
+          )
+          .joinToString(prefix = "${line + 1}:${column + 1} (", postfix = ")")
+    }
+  return StatusWidget(POSITION_WIDGET, position, null, null)
+}
+
+/**
  * [widgets] with `ColumnSelectionModePanel`, which IntelliJ shows while the editor is in column
  * selection mode. The client's own: the backend doesn't know the mode. Its order is `after
  * PowerSaveMode`, which isn't there, so it stands first (docs/plans/status-bar-widget-order.md).

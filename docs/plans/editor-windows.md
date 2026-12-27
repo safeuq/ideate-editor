@@ -193,3 +193,20 @@ With scripted mouse and keys, each checked with a letter that has to arrive in t
 
 One letter was lost: the current tab dropped at the side, so that a new split comes up, and the letter right after
 the drop. With 0.3 s in between it arrives. Not from this fix; issue 951.
+
+### 2026-12-27 22:30 IST: the status bar of a window without the focus (issue 890)
+
+The backend sends the status bar's widgets only for the file the user works on. A window that isn't the
+current one goes on showing what it last had. Two cases were wrong:
+
+| Case | Shown before | Shown now |
+|---|---|---|
+| Back after a restart, never clicked; caret at 6:19 | nothing, or the main window's `2:1 LF UTF-8 4 spaces` | `6:19` |
+| A click on line 6 and a quick one into the main window | `8:1`, the caret's old place | the caret's place |
+
+`withOwnFile` takes the position from the window's own caret now (`positionWidget`, the text of
+`PositionPanel.getPositionText`, with the selection's size and the number of carets). Line separator,
+encoding and indent stay away after a restart until the window is used once: the client doesn't know them.
+
+Checked live on 2026-12-27 with a scratch backend on macOS: both cases. The selection's text is only tested;
+several carets are neither tested nor seen live.

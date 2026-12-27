@@ -65,6 +65,7 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorTabActions
 import io.github.safeuq.ideate.client.session.FileStructureElement
 import io.github.safeuq.ideate.client.session.FileStructureRow
@@ -75,10 +76,13 @@ import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.RecentFile
 import io.github.safeuq.ideate.client.session.RecentFileKind
 import io.github.safeuq.ideate.client.session.RecentFileLists
+import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
+import io.github.safeuq.ideate.client.session.StatusWidget
 import io.github.safeuq.ideate.client.session.TabDrop
 import io.github.safeuq.ideate.client.session.ToolWindowFocus
+import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
@@ -1263,6 +1267,87 @@ class EditorSplitsTest {
       settle()
       assertEquals("*Two | (Two *One)", shown())
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/890
+   *
+   * A window back after a restart had an empty status bar until it got the focus: the backend tells
+   * only of the main window's file. It shows its own caret's position, the tab as wide as it is.
+   */
+  @Test
+  fun aWindowNeverUsedShowsItsCaretsPosition() {
+    var dock: Int? = null
+    screen(withDocks = true) {
+      openDock()
+      dock = splitters().activeDock
+      clickIn(dock = false)
+    }
+    val window = splitters().currentIn(checkNotNull(dock))
+    val file = checkNotNull(session.state.value.editorIn(window, two))
+    val text = "class Two {\n\tint x;\n"
+    fun widget(id: String, text: String) = StatusWidget(id, text, null, null)
+    val state =
+      session.state.value.copy(
+        windowEditors =
+          mapOf(
+            EditorTab(window, two) to
+              file.copy(
+                text = text,
+                caret = text.indexOf("int"),
+                selectionStart = 0,
+                selectionEnd = 0,
+                tabSize = 4,
+              ),
+          ),
+        statusWidgets = listOf(widget("Position", "9:9"), widget("Encoding", "UTF-8")),
+      )
+    lateinit var shown: SessionState
+    showUi(100, 100, { shown = withOwnFile(state, dock) }) {
+      assertEquals(listOf("2:5"), shown.shownStatusWidgets.map { it.text })
+      assertEquals(two, shown.selectedEditor)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/890
+   *
+   * A click into a window and a quick one into the other: the backend's position for the first came
+   * too late, and its bar kept the caret's old place. With a selection it tells its size.
+   */
+  @Test
+  fun aWindowLeftShowsItsCaretsPosition() {
+    var dock: Int? = null
+    lateinit var inDock: SessionState
+    screen(withDocks = true) {
+      openDock()
+      dock = splitters().activeDock
+      inDock = session.state.value
+      clickIn(dock = false)
+    }
+    val window = splitters().currentIn(checkNotNull(dock))
+    val file = checkNotNull(session.state.value.editorIn(window, two))
+    fun widget(id: String, text: String) = StatusWidget(id, text, null, null)
+    val widgets = listOf(widget("Position", "9:9"), widget("Encoding", "UTF-8"))
+    var state by mutableStateOf(inDock.copy(statusWidgets = widgets))
+    lateinit var shown: SessionState
+    showUi(100, 100, { shown = withOwnFile(state, dock) }) {
+      fun leaveWith(file: EditorFile): List<String> {
+        state =
+          session.state.value.copy(
+            windowEditors = mapOf(EditorTab(window, two) to file),
+            statusWidgets = widgets,
+          )
+        waitForIdle()
+        return shown.shownStatusWidgets.mapNotNull { it.text }
+      }
+      val moved = file.copy(text = "ab\ncd\nef", caret = 4, selectionStart = 0, selectionEnd = 0)
+      assertEquals(listOf("2:2", "UTF-8"), leaveWith(moved))
+      assertEquals(
+        listOf("2:2 (4 chars, 1 line break)", "UTF-8"),
+        leaveWith(moved.copy(selectionStart = 0, selectionEnd = 4)),
+      )
+    }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/738
