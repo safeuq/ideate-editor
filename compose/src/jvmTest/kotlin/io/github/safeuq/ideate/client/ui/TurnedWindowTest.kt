@@ -212,4 +212,45 @@ class TurnedWindowTest {
       assertTrue(300 in shown(), "the last line: ${shown()}")
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/915
+   *
+   * On a phone held sideways the soft keyboard slides over the whole view and back. The caret's
+   * line was in view before, so it's in view after, also when the caret moves meanwhile.
+   */
+  @Test
+  fun theCaretsLineIsInViewAfterTheKeyboardCloses() {
+    val slide = listOf(250, 30, 10, 0, 10, 30, 250, 400)
+    for (movedAt in listOf(null) + slide.indices) {
+      var height by mutableStateOf(400)
+      val places = EditorPlaces()
+      val text = "line\n".repeat(300)
+      file = EditorFile("/A.txt", text, emptyList(), emptyList(), editable = true, caret = 110 * 5)
+      showUi(
+        900,
+        900,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            val view = Modifier.requiredSize(800.dp, height.dp).testTag("editor")
+            EditorView(file, scheme, actions, view, places = places)
+          }
+        },
+      ) {
+        val list = places.of(file.path).listState
+        runOnIdle { runBlocking { list.scrollToItem(100) } }
+        onNodeWithTag("editor").performMouseInput { click() }
+        waitForIdle()
+        slide.forEachIndexed { index, next ->
+          height = next
+          waitForIdle()
+          if (index == movedAt) file = file.copy(caret = 111 * 5)
+          waitForIdle()
+        }
+        val row = if (movedAt == null) 110 else 111
+        val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }
+        assertTrue(item != null && item.offset >= 0, "moved at $movedAt: $item")
+      }
+    }
+  }
 }

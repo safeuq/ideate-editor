@@ -1560,8 +1560,11 @@ fun EditorView(
   LaunchedEffect(followedRow, caret, isBeforeWrap, viewportHeight, focus.focused) {
     val caretNow = FollowedCaret(followedRow, caret, isBeforeWrap)
     if (place.caretFollowed == null) place.caretFollowed = caretNow
+    // No line fits while a soft keyboard slides over the whole view: scrolled now, the caret's line
+    // would count as out of view from then on.
+    if (viewportHeight < mapper.lineHeight) return@LaunchedEffect
     // A docked popup may have taken the focus.
-    if (((readOnly || !focus.focused) && covered == 0) || viewportHeight == 0) return@LaunchedEffect
+    if ((readOnly || !focus.focused) && covered == 0) return@LaunchedEffect
     if (caret == memory.caretLeftOutOfView && covered == 0) return@LaunchedEffect
     memory.caretLeftOutOfView = -1
     // The rows of a new width are laid out first, and the view is put back to its place first: this

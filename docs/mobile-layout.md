@@ -395,3 +395,10 @@ focus, whichever view had it before. The soft keyboard stays as it was before th
 (`EditorFrame.focusChosenEditor`). Before, a finger's choice left the focus in the tool window, because the editor's
 focus opens the soft keyboard; `SoftKeyboard.giveFocus` (issue 900) closes it again. Tried on the phone emulator with
 Recent Files and File Structure, keyboard closed, and with Recent Files, keyboard open.
+
+## Addendum (2026-12-27, 17:21 IST): the caret's line after the keyboard closes sideways (issue 915)
+
+On a phone held sideways the soft keyboard slides over the whole editor, so for a moment the view is lower than one line.
+The effect that keeps the caret's line on screen scrolled in that moment too, which left the line partly above the view.
+From then on it counted as out of view and wasn't brought back when the keyboard closed. Now a view lower than one line
+is left alone, like one without height.
