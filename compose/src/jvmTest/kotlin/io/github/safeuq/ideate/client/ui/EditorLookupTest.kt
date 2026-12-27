@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
@@ -18,6 +19,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -110,6 +112,45 @@ class EditorLookupTest {
       isWindowFocused = false
       waitForIdle()
       assertEquals(listOf("lookup CANCEL"), keys)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/948
+   *
+   * In a turned tablet's new layout the editor has the focus back a frame after it lost it.
+   */
+  @Test
+  fun theListStaysOpenWhenTheFocusIsBackAFrameLater() {
+    val editor = FocusRequester()
+    lateinit var focusManager: FocusManager
+    showUi(
+      400,
+      400,
+      {
+        focusManager = LocalFocusManager.current
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.testTag("editor"),
+            lookup = shownLookup,
+            textFocus = editor,
+          )
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performClick()
+      shownLookup = lookup
+      waitForIdle()
+      mainClock.autoAdvance = false
+      runOnUiThread { focusManager.clearFocus() }
+      mainClock.advanceTimeByFrame()
+      runOnUiThread { editor.requestFocus() }
+      mainClock.autoAdvance = true
+      waitForIdle()
+      assertEquals(emptyList(), keys)
     }
   }
 

@@ -963,7 +963,11 @@ fun ClientScreen(
         val find = selectedHere?.let { currentEditor.places.of(it).find }
         focus.activeWindow?.let { FocusedWindow(it, focus.windowFields.focused) }
           ?: find?.focusedField
-          ?: selectedHere.takeIf { frame.inEditor }
+          ?: selectedHere
+            .takeIf { frame.inEditor }
+            // In the same frame, or Android closes the soft keyboard. Not when the user had closed
+            // it: this opens it.
+            ?.also { if (softKeyboard.isOpen) currentEditor.takesFocusOncePlaced = true }
       },
       hasFocus = { frame.inScreen && focus.windowFields.next == null },
     ) { view ->

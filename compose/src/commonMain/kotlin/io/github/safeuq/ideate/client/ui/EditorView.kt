@@ -1405,6 +1405,9 @@ fun EditorView(
   val isDocking = isDockingWindow()
   LaunchedEffect(takesKeys) {
     if (takesKeys || lookup == null) return@LaunchedEffect
+    // In a turned tablet's new layout the view gets the focus back within a frame.
+    withFrameNanos {}
+    if (focus.focused && windowInfo.isWindowFocused) return@LaunchedEffect
     if (!isCaretPopupText || !isDocking && !isCaretPopupFocused) actions.lookupKey(LookupKey.CANCEL)
   }
 

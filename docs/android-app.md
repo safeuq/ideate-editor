@@ -546,3 +546,24 @@ The field of a tree's Speed Search did that: 93 new connections in 3 seconds wit
 
 So a `BasicTextField` that builds its `TextFieldValue` from a plain text has to keep the last value it was given while the
 text is the same (`FocusedSearchText`). Checked on a phone emulator with Gboard. Test: `FocusedSearchTextTest`.
+
+## Addendum (2026-12-28, 00:43 IST): the completion list and the soft keyboard when the tablet turns (issue 948)
+
+IntelliJ has no rule for a window whose size changes with the list open. `LookupImpl.addListeners` closes the list when the
+text, caret or selection changes without it, on a click in the editor, when the editor stops showing and when the window
+is moved. So the list stays open when the tablet turns. A plain Android text field (the search of Android's Settings)
+keeps the keyboard on a turn too.
+
+In Ideate each `screenLayout` is a tree of its own. The editor's view moves into the new one, and Compose takes the focus
+from a view that moves. For a moment the editor had no focus: Android closed the keyboard for about 1.5 s, and
+`EditorView` sometimes closed the list.
+
+- With the keyboard open, the editor takes the focus as soon as it is placed in the new layout
+  (`EditorWindowState.takesFocusOncePlaced`).
+- With the keyboard closed, it gets the focus a moment later as before (`KeepFocusInNewLayout`). Taken at once, it would
+  open the keyboard.
+- The list closes only if the editor is still without the focus one frame later.
+
+Checked on a phone emulator set to 1600 x 2560 at 320 dpi with Gboard: list and keyboard open, and keyboard closed with no
+list. Not checked: a real tablet, and the list with a hardware keyboard. Tests:
+`EditorSplitsTest.lettersTypedWhileATabletTurnsArrive`, `EditorLookupTest.theListStaysOpenWhenTheFocusIsBackAFrameLater`.

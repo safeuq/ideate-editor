@@ -1239,6 +1239,38 @@ class EditorSplitsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/948
+   *
+   * On a turned tablet the editor asked for the focus a few frames after the old layout was gone.
+   * What was typed in between was lost, and Android closed the soft keyboard.
+   */
+  @Test
+  fun lettersTypedWhileATabletTurnsArrive() = screen {
+    clickEditor(0.5f)
+    floatingKeyboard = true
+    val file = session.state.value.selectedEditor!!
+    for ((turned, letters) in
+      listOf(
+        DpSize(700.dp, 1200.dp) to listOf(Key.Q, Key.K, Key.X),
+        DpSize(1200.dp, 700.dp) to listOf(Key.Y, Key.Z, Key.J),
+      )) {
+      mainClock.autoAdvance = false
+      size = turned
+      mainClock.advanceTimeByFrame()
+      for (letter in letters) {
+        onAllNodes(isRoot()).onLast().performKeyInput {
+          keyDown(letter)
+          keyUp(letter)
+        }
+        mainClock.advanceTimeByFrame()
+      }
+      mainClock.autoAdvance = true
+      settle()
+    }
+    assertEquals("jkqxyz", textOf(file).filter { it in "jkqxyz" }.toSortedSet().joinToString(""))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/910
    *
    * The same with the session busy: the drop waits there while the first window gets the focus.
