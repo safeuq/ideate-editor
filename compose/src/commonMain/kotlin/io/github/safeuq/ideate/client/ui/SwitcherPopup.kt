@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -151,6 +152,7 @@ internal fun SwitcherContent(
 ) {
   val focus = remember { FocusRequester() }
   LaunchedEffect(model) { runCatching { focus.requestFocus() } }
+  val search = remember(model) { PopupSpeedSearch(focus::requestFocus) }
   val filesState = rememberLazyListState()
   val windowsState = rememberLazyListState()
   val selectedState = if (model.isInFiles) filesState else windowsState
@@ -162,16 +164,17 @@ internal fun SwitcherContent(
       .popupContainer(SwitcherLook.radius)
       .clip(RoundedCornerShape(SwitcherLook.radius))
       .onPreviewKeyEvent { event ->
-        host.onKey(
-          event,
-          page = (selectedState.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1),
-        )
+        search.onKey(event, model.search, clear = { model.search("") }) ||
+          host.onKey(
+            event,
+            page = (selectedState.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1),
+          )
       }
       .focusRequester(focus)
       .focusable(),
   ) {
     Column(Modifier.fillMaxSize()) {
-      Header(model)
+      Header(model, search)
       Row(Modifier.fillMaxWidth().weight(1f)) {
         SwitcherList(
           windows,
@@ -213,8 +216,13 @@ internal fun SwitcherContent(
       }
       PathLine(model)
     }
-    if (model.search.isNotEmpty())
-      SpeedSearchField(model.search, hasMatch = files.isNotEmpty() || windows.isNotEmpty())
+    PopupSpeedSearchField(
+      search,
+      model.search,
+      hasMatch = files.isNotEmpty() || windows.isNotEmpty(),
+      onText = { if (startsSearch(it)) model.search(it) },
+      onEnter = { host.navigate() },
+    )
   }
 }
 
@@ -233,42 +241,41 @@ internal suspend fun LazyListState.show(index: Int) {
 }
 
 @Composable
-private fun Header(model: SwitcherModel) {
+private fun Header(model: SwitcherModel, search: PopupSpeedSearch) {
   val fonts = LocalClientFonts.current
   Column(
     Modifier.fillMaxWidth()
       .height(SwitcherLook.titleHeight.withLargerText())
       .background(Islands.color("ComplexPopup.Header.background")),
   ) {
-    Row(
-      Modifier.fillMaxWidth().weight(1f).padding(start = 20.dp, end = 15.dp),
-      verticalAlignment = Alignment.CenterVertically,
+    PopupTitleRow(
+      search,
+      PaddingValues(start = 20.dp, end = 15.dp),
+      Modifier.fillMaxWidth().weight(1f),
+      hasSearch = model.isRecentFiles,
+      options = {
+        if (model.isRecentFiles)
+          CheckboxRow(
+            IdeateBundle.message("switcher.only.edited"),
+            model.onlyEdited,
+            Modifier.focusProperties { canFocus = false },
+          ) {
+            model.toggleEdited()
+          }
+      },
+      shortcut = {
+        SwitcherHost.shortcutText("SwitcherRecentEditedChangedToggleCheckBox")
+          ?.takeIf { model.isRecentFiles }
+          ?.let { BasicText(it, style = fonts.label(Islands.textSecondary), maxLines = 1) }
+      },
     ) {
       BasicText(
         if (model.isRecentFiles) IdeateBundle.message("switcher.recent.files")
         else IdeateBundle.message("switcher.title"),
-        Modifier.weight(1f),
         style = fonts.label().copy(fontWeight = FontWeight.Bold),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
-      if (model.isRecentFiles) {
-        CheckboxRow(
-          IdeateBundle.message("switcher.only.edited"),
-          model.onlyEdited,
-          Modifier.focusProperties { canFocus = false },
-        ) {
-          model.toggleEdited()
-        }
-        SwitcherHost.shortcutText("SwitcherRecentEditedChangedToggleCheckBox")?.let {
-          BasicText(
-            it,
-            Modifier.padding(start = 5.dp),
-            style = fonts.label(Islands.textSecondary),
-            maxLines = 1,
-          )
-        }
-      }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
   }

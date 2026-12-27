@@ -137,6 +137,28 @@ first project's places, Select In and Go to File from the Switcher worked there 
 editor window. It now asks for the session on screen each time (`ProjectSwitchTest`: Recent Files and Select In; the
 others go the same way and have no test of their own). Not checked in a running app.
 
+## Addendum (2026-12-27, 23:49 IST): search with the soft keyboard, and Back in a popup (issues 949, 955)
+
+Recent Files, Recent Locations and File Structure have a search icon in the title row on Android (deviation D116). The
+popup opens without the keyboard; the icon opens the search field. The same code draws all three rows (`PopupTitleRow`).
+
+What Android's popups needed, in `component/PopupPlacement.kt` and `android/…/BackOfPopup.kt`:
+
+- **Back and Escape.** Compose's `Popup` takes both keys before its content and closes. While something in the popup
+  handles Back (`LocalBackHandler`), the popup leaves them to it. With none it closes as before.
+
+The Back swipe over a popup and the soft keyboard's marked word (issues 965, 966) are in [`android-app.md`](../android-app.md).
+
+A press beside a popup closes it as soon as the finger goes down; Android does that with every popup window. A Back swipe
+that starts beside a narrow list, e.g. Alt+Enter's, therefore closes the list and doesn't clear its search first. The Back
+key and Escape clear it.
+
+Checked on an emulator, 393 dp wide: the title rows, short and long searches in the three popups, the Back swipe in Recent
+Files (keyboard, search, popup), Back and Escape as keys in Alt+Enter's list. At 1280 x 800 dp: Recent Files with its
+search, and the check that issue 962 still lacked: after a switch from `alpha` to `gamma`, Recent Files opened gamma's
+`G.java`, Select In selected it in gamma's tree and Recent Locations listed it; back in `alpha`, Recent Files opened
+alpha's file. Not checked: a real device, and a keyboard app other than Gboard.
+
 ## Addendum 2026-12-28 08:21 IST: the shown file wasn't first after a start (issue 997)
 
 At a start Ideate sends two requests: `FetchMetadata` for the file it shows and `FetchFiles` for
@@ -155,3 +177,10 @@ the file shown at the start was closed too early.
 
 Seen once live, with the wrong order. A start with the events written down had them in the usual
 order and was right, so this order of events comes from IntelliJ's sources and is tested, not seen.
+
+## Addendum (2026-12-28, 14:07 IST): the search and Back after docking (issues 949, 955)
+
+Since issue 858 popups dock at the lower edge of a small upright screen. Recent Files, Recent Locations and File Structure
+don't: they stay in the middle. Drawn again at 393 dp with today's code, the title rows, a short and a long search look as
+before. In a popup that docks, Escape clears the search first and leaves the popup open too (`BackInPopupTest`). Not
+checked since then: the Back swipe and the soft keyboard on a device.

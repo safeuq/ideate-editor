@@ -1,16 +1,22 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
@@ -100,7 +106,11 @@ class SwitcherTest {
 
   /** The window's root and the popup in it, as the screen has them. */
   private fun ComposeUiTest.show() {
-    setContent { ScreenWithSwitcher(host) }
+    setContent {
+      CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
+        ScreenWithSwitcher(host)
+      }
+    }
     waitForIdle()
   }
 
@@ -349,5 +359,47 @@ class SwitcherTest {
       listOf("0" to "Todo", "1" to "Project", "2" to "Two", "T" to "Terminal"),
       rows.map { it.mnemonic to it.window.title },
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/949
+   *
+   * Without a hardware keyboard: the button opens a field, whose Backspace never closes a file.
+   */
+  @Test
+  fun theSearchButtonOpensAFieldForTheSoftKeyboard() = runComposeUiTest {
+    host.perform(ClientSession.RECENT_FILES)
+    show()
+    onNode(hasSetTextAction()).assertDoesNotExist()
+    onNodeWithContentDescription("Search").performClick()
+    waitForIdle()
+    onNode(hasSetTextAction()).performTextInput(" ")
+    assertEquals("", host.model?.search)
+    onNode(hasSetTextAction()).performTextInput("Ol")
+    waitForIdle()
+    assertEquals(listOf("Older"), host.model?.files?.map { it.name })
+    press(listOf(Key.Backspace, Key.Backspace, Key.Backspace, Key.Delete))
+    assertEquals("", host.model?.search)
+    assertEquals(emptyList(), done)
+    onNode(hasSetTextAction()).performTextInput("Ol")
+    press(listOf(Key.Escape))
+    onNode(hasSetTextAction()).assertDoesNotExist()
+    assertEquals("", host.model?.search)
+    // The list has the keyboard again.
+    press(listOf(Key.O, Key.L))
+    assertEquals("ol", host.model?.search)
+    onNodeWithContentDescription("Search").performClick()
+    waitForIdle()
+    onNode(hasSetTextAction()).performImeAction()
+    waitForIdle()
+    assertEquals(listOf("open Older"), done)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/949 */
+  @Test
+  fun theSwitcherHasNoSearchButton() = runComposeUiTest {
+    host.perform(ClientSession.SWITCHER)
+    show()
+    onNodeWithContentDescription("Search").assertDoesNotExist()
   }
 }

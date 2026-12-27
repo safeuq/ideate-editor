@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -32,7 +33,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.isAltPressed
@@ -59,6 +65,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.connect.WindowBounds
+import io.github.safeuq.ideate.client.ui.LocalBackHandler
+import io.github.safeuq.ideate.client.ui.LocalBackOfPopup
 import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
 import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
 import io.github.safeuq.ideate.client.ui.LocalPopupMovesAtOnce
@@ -158,12 +166,18 @@ object WindowLayerPopupHost : PopupHost {
     content: @Composable () -> Unit,
   ) {
     val typedOver = !focusable && onDismissRequest != null
+    val back = remember { PopupBack() }
+    val dismissOnBack = back.handlers.isEmpty()
     val ofPlatform = LocalPopupProperties.current
     if (!docks)
-      return Popup(position, onDismissRequest, ofPlatform(PopupProperties(focusable = focusable))) {
+      return Popup(
+        position,
+        onDismissRequest,
+        ofPlatform(PopupProperties(focusable = focusable, dismissOnBackPress = dismissOnBack)),
+      ) {
         if (typedOver) LocalKeyboardIsNotOutside.current()
         if (focusable) LocalKeyboardOfPopup.current()
-        ZoomedLayer(content)
+        ZoomedLayer { if (focusable) back.Content(content) else content() }
       }
     // One Popup for both places, so the content keeps its state when the phone is turned.
     val dockPlace = LocalDockPlace.current ?: dockPlace()
@@ -179,7 +193,13 @@ object WindowLayerPopupHost : PopupHost {
       place ?: position,
       onDismissRequest,
       // Android keeps a clipped popup out of the navigation bar's area.
-      ofPlatform(PopupProperties(focusable = focusable, clippingEnabled = place == null)),
+      ofPlatform(
+        PopupProperties(
+          focusable = focusable,
+          dismissOnBackPress = dismissOnBack,
+          clippingEnabled = place == null,
+        ),
+      ),
     ) {
       if (typedOver) LocalKeyboardIsNotOutside.current()
       if (place != null) LocalPopupMovesAtOnce.current()
@@ -200,11 +220,57 @@ object WindowLayerPopupHost : PopupHost {
               },
             propagateMinConstraints = true,
           ) {
-            content()
+            if (focusable) back.Content(content) else content()
           }
         }
       }
     }
+  }
+}
+
+/**
+ * [LocalBackHandler] in a popup that has the focus: the platform sends Back to the popup's window
+ * and not to the main one. Android's `Popup` also takes Escape before its content and closes (issue
+ * 955), so while the content has a handler, e.g. for its search, the popup leaves both keys to it.
+ * Without one it closes as before.
+ */
+private class PopupBack {
+  val handlers = mutableStateListOf<() -> Unit>()
+  private var pressed: Key? = null
+
+  @Composable
+  fun Content(content: @Composable () -> Unit) {
+    if (handlers.isNotEmpty()) LocalBackOfPopup.current { handlers.lastOrNull()?.invoke() }
+    CompositionLocalProvider(
+      LocalBackHandler provides { enabled, onBack -> Handle(enabled, onBack) },
+    ) {
+      Box(Modifier.onKeyEvent(::onKey), propagateMinConstraints = true) { content() }
+    }
+  }
+
+  @Composable
+  private fun Handle(enabled: Boolean, onBack: () -> Unit) {
+    val latest by rememberUpdatedState(onBack)
+    if (enabled)
+      DisposableEffect(Unit) {
+        val handler = { latest() }
+        handlers += handler
+        onDispose { handlers -= handler }
+      }
+  }
+
+  /** A key no view took. One whose press a view did take isn't for the handler either. */
+  private fun onKey(event: KeyEvent): Boolean {
+    if (event.key != Key.Escape && event.key != Key.Back) return false
+    if (event.type == KeyEventType.KeyDown) {
+      if (handlers.isEmpty()) return false
+      pressed = event.key
+    } else {
+      if (pressed != event.key) return false
+      pressed = null
+      handlers.lastOrNull()?.invoke()
+    }
+    return true
   }
 }
 

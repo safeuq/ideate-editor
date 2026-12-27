@@ -1,18 +1,27 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import io.github.safeuq.ideate.client.session.FileStructureModel
@@ -37,15 +46,17 @@ class FileStructurePopupUiTest {
     model.setNodes(Json.parseToJsonElement(NODES))
     state = model.state()
     setContent {
-      FileStructureContent(
-        state,
-        "Greeter.java",
-        change = {
-          it(model)
-          state = model.state()
-        },
-        onNavigate = navigated::add,
-      )
+      CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
+        FileStructureContent(
+          state,
+          "Greeter.java",
+          change = {
+            it(model)
+            state = model.state()
+          },
+          onNavigate = navigated::add,
+        )
+      }
     }
     waitForIdle()
   }
@@ -104,5 +115,27 @@ class FileStructurePopupUiTest {
 
     val NODES =
       """{"editorSelectionId":1,"nodes":[${element(1, 0, 0, "Greeter")},${element(2, 1, 0, "greet(): void")},${element(3, 1, 1, "name: String")}],"nodeProviders":[]}"""
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/949
+   *
+   * The field keeps the keyboard when no row matches, and an arrow key goes back to the tree.
+   */
+  @Test
+  fun theSearchButtonOpensAFieldForTheSoftKeyboard() = runComposeUiTest {
+    show()
+    onNodeWithContentDescription("Search").performClick()
+    waitForIdle()
+    onNode(hasSetTextAction()).performTextInput("zz")
+    waitForIdle()
+    assertEquals(emptyList(), state.rows)
+    onNode(hasSetTextAction()).assertIsFocused().performTextReplacement("na")
+    waitForIdle()
+    onNode(hasSetTextAction()).performImeAction()
+    assertEquals(listOf(3), navigated)
+    press(listOf(Key.Escape, Key.DirectionDown))
+    assertEquals("", state.searchPrefix)
+    onNode(hasSetTextAction()).assertDoesNotExist()
   }
 }

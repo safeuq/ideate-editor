@@ -6,6 +6,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -118,6 +119,7 @@ internal fun RecentLocationsContent(
 ) {
   val focus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+  val search = remember { PopupSpeedSearch(focus::requestFocus) }
   val list = rememberLazyListState()
   val places = host.places
   val index = host.index
@@ -128,13 +130,14 @@ internal fun RecentLocationsContent(
       .popupContainer(LocationsLook.radius)
       .clip(RoundedCornerShape(LocationsLook.radius))
       .onPreviewKeyEvent { event ->
-        host.onKey(event, page = (list.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1))
+        search.onKey(event, host.search, clear = { host.search("") }) ||
+          host.onKey(event, page = (list.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1))
       }
       .focusRequester(focus)
       .focusable(),
   ) {
     Column(Modifier.fillMaxSize()) {
-      LocationsHeader(host, places.size)
+      LocationsHeader(host, places.size, search)
       Box(
         Modifier.fillMaxWidth().weight(1f).background(Color(scheme.background)).semantics {
           contentDescription = title(host.onlyEdited)
@@ -179,7 +182,13 @@ internal fun RecentLocationsContent(
         }
       }
     }
-    if (host.search.isNotEmpty()) SpeedSearchField(host.search, hasMatch = places.isNotEmpty())
+    PopupSpeedSearchField(
+      search,
+      host.search,
+      hasMatch = places.isNotEmpty(),
+      onText = { if (!it.startsWith(' ')) host.search(it) },
+      onEnter = host::navigate,
+    )
   }
 }
 
@@ -188,14 +197,32 @@ private fun title(onlyEdited: Boolean) =
   else IdeateBundle.message("recent.locations.title")
 
 @Composable
-private fun LocationsHeader(host: RecentLocationsHost, count: Int) {
+private fun LocationsHeader(host: RecentLocationsHost, count: Int, search: PopupSpeedSearch) {
   val fonts = LocalClientFonts.current
-  Row(
+  PopupTitleRow(
+    search,
+    PaddingValues(horizontal = 8.dp),
     Modifier.fillMaxWidth()
       .height(LocationsLook.titleHeight.withLargerText())
-      .background(Islands.color("Popup.Header.activeBackground"))
-      .padding(horizontal = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
+      .background(Islands.color("Popup.Header.activeBackground")),
+    options = {
+      CheckboxRow(
+        IdeateBundle.message("switcher.only.edited"),
+        host.onlyEdited,
+        Modifier.focusProperties { canFocus = false },
+      ) {
+        host.toggleEdited()
+      }
+    },
+    shortcut = {
+      SwitcherHost.shortcutText(ClientSession.RECENT_LOCATIONS)?.let {
+        BasicText(
+          it,
+          style = fonts.label(Islands.color("Component.infoForeground")),
+          maxLines = 1,
+        )
+      }
+    },
   ) {
     BasicText(
       buildAnnotatedString {
@@ -203,26 +230,10 @@ private fun LocationsHeader(host: RecentLocationsHost, count: Int) {
         if (host.isLoaded)
           withStyle(SpanStyle(Islands.color("Component.infoForeground"))) { append("  ($count)") }
       },
-      Modifier.weight(1f),
       style = fonts.label(),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )
-    CheckboxRow(
-      IdeateBundle.message("switcher.only.edited"),
-      host.onlyEdited,
-      Modifier.focusProperties { canFocus = false },
-    ) {
-      host.toggleEdited()
-    }
-    SwitcherHost.shortcutText(ClientSession.RECENT_LOCATIONS)?.let {
-      BasicText(
-        it,
-        Modifier.padding(start = 5.dp),
-        style = fonts.label(Islands.color("Component.infoForeground")),
-        maxLines = 1,
-      )
-    }
   }
 }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -126,22 +127,32 @@ internal fun FileStructureContent(
   val fonts = LocalClientFonts.current
   val treeFocus = remember { FocusRequester() }
   // Again when the rows come: the tree isn't there while the popup loads.
-  LaunchedEffect(state.rows.isEmpty()) { runCatching { treeFocus.requestFocus() } }
+  // Not from the search's field, which has the keyboard while no row matches.
+  val search = remember { PopupSpeedSearch(treeFocus::requestFocus) }
+  LaunchedEffect(state.rows.isEmpty()) {
+    if (!search.takesFocus) runCatching { treeFocus.requestFocus() }
+  }
   // The desktop's frame gives the size; inside the window it's IntelliJ's, less where that's small.
   val isFramed = LocalPopupHost.current.framesPopups
   Box(
     (if (isFramed) Modifier.fillMaxSize() else Modifier.padding(16.dp).size(FileStructureLook.size))
       .popupContainer(FileStructureLook.radius)
       .onPreviewKeyEvent { event ->
-        event.type == KeyEventType.KeyDown && onKey(event, state, change, onNavigate)
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val isDone =
+          search.onKey(event, state.searchPrefix, clear = { change { it.search("") } }) ||
+            onKey(event, state, change, onNavigate)
+        // The tree's own keys need the focus there.
+        if (!isDone && event.key in TREE_KEYS) search.close()
+        isDone
       },
   ) {
     Column(Modifier.fillMaxSize()) {
-      Box(
-        Modifier.fillMaxWidth()
-          .height(FileStructureLook.titleHeight.withLargerText())
-          .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
+      PopupTitleRow(
+        search,
+        PaddingValues(horizontal = 10.dp),
+        Modifier.fillMaxWidth().height(FileStructureLook.titleHeight.withLargerText()),
+        isCentred = true,
       ) {
         BasicText(
           fileName,
@@ -172,8 +183,13 @@ internal fun FileStructureContent(
       }
       Box(Modifier.fillMaxWidth().height(1.dp).background(FileStructureLook.line))
     }
-    if (state.searchPrefix.isNotEmpty())
-      SpeedSearchField(state.searchPrefix, hasMatch = state.rows.any { it.matches.isNotEmpty() })
+    PopupSpeedSearchField(
+      search,
+      state.searchPrefix,
+      hasMatch = state.rows.any { it.matches.isNotEmpty() },
+      onText = { text -> if (startsSearch(text)) change { it.search(text) } },
+      onEnter = { state.selectedId?.let(onNavigate) },
+    )
   }
 }
 
@@ -277,13 +293,15 @@ private fun settingsMenu(
 internal fun SpeedSearchField(
   prefix: String,
   hasMatch: Boolean,
+  modifier: Modifier = Modifier,
   content: @Composable (TextStyle) -> Unit = { style ->
     BasicText(prefix, style = style, maxLines = 1)
   },
 ) {
   val fonts = LocalClientFonts.current
   Row(
-    Modifier.height(30.dp.withLargerText())
+    modifier
+      .height(30.dp.withLargerText())
       .background(Islands.color("SpeedSearch.background"))
       .border(1.dp, Islands.color("SpeedSearch.borderColor"))
       .padding(start = 9.dp, end = 17.dp),
@@ -353,6 +371,18 @@ private fun onKey(
   }
   return true
 }
+
+private val TREE_KEYS =
+  setOf(
+    Key.DirectionUp,
+    Key.DirectionDown,
+    Key.DirectionLeft,
+    Key.DirectionRight,
+    Key.PageUp,
+    Key.PageDown,
+    Key.MoveHome,
+    Key.MoveEnd,
+  )
 
 /** `SpeedSearch.PUNCTUATION_MARKS` without its space. */
 internal const val PUNCTUATION_MARKS = "*_-+\"'/.#$>:,;?!@%^&"

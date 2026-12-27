@@ -1,14 +1,21 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
@@ -65,7 +72,11 @@ class RecentLocationsPopupTest {
     val text = TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22)
     val scheme = EditorScheme("Dark", listOf(mapOf("TEXT" to text)), emptyList(), emptyMap())
     host.perform(ClientSession.RECENT_LOCATIONS)
-    setContent { if (host.isOpen) RecentLocationsContent(host, scheme, { "" }, { isFinger }) }
+    setContent {
+      CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
+        if (host.isOpen) RecentLocationsContent(host, scheme, { "" }, { isFinger })
+      }
+    }
     waitForIdle()
   }
 
@@ -145,5 +156,21 @@ class RecentLocationsPopupTest {
     onNodeWithText("One.kt").performClick()
     waitForIdle()
     assertEquals("open One.kt", done.last())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/949 */
+  @Test
+  fun theSearchButtonOpensAFieldForTheSoftKeyboard() = runComposeUiTest {
+    show()
+    onNodeWithContentDescription("Search").performClick()
+    waitForIdle()
+    press(listOf(Key.Backspace))
+    assertEquals(emptyList(), done)
+    onNode(hasSetTextAction()).performTextInput("Two")
+    waitForIdle()
+    assertEquals(listOf("Two.kt"), host.places.map { it.name })
+    onNode(hasSetTextAction()).performImeAction()
+    waitForIdle()
+    assertEquals(listOf("open Two.kt"), done)
   }
 }

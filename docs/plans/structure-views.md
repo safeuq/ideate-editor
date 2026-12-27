@@ -343,3 +343,8 @@ Correction to the addendum of 2026-12-16, 15:04 IST: `StructureViewState` belong
 `projects/<hash>/.idea/workspace.xml`, not in `workspace/<ProjectId>.xml`. Ideate keeps it there now and moves an old value
 over once; see the last addendum of [`problems-view.md`](problems-view.md). The Structure tab itself was not seen in
 JetBrains Client, only the same storage in its sources and the measurement with `ProblemsViewState`.
+
+## Addendum (2026-12-27, 23:49 IST): File Structure's search on Android (issue 949)
+
+The popup has a search icon in its title row on Android; see deviation D116 and the last addendum of
+[`recent-files.md`](recent-files.md).

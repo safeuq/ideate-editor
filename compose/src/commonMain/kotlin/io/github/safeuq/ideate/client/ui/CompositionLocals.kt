@@ -138,6 +138,13 @@ val LocalPopupMovesAtOnce = staticCompositionLocalOf<@Composable () -> Unit> { {
 val LocalKeyboardOfPopup = staticCompositionLocalOf<@Composable () -> Unit> { {} }
 
 /**
+ * Composed in a popup that has the focus while something in it handles Back: the platform's Back
+ * gesture calls `onBack` and doesn't close the popup. Desktop: nothing.
+ */
+val LocalBackOfPopup =
+  staticCompositionLocalOf<@Composable (onBack: () -> Unit) -> Unit> { { _ -> } }
+
+/**
  * What the platform changes in the properties of every popup. Android: Compose keeps the Back
  * gesture out of a popup's area, and a popup is often as wide as the phone.
  */

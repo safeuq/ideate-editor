@@ -265,6 +265,7 @@ private fun BackendPopupView(
       if (popup.submenu == null) runCatching { popupFocus.requestFocus() }
     }
   val list = popup.items.filterIsInstance<PopupList>().singleOrNull { it.listPopup }
+  LocalBackHandler.current(list != null && list.filter.isNotEmpty()) { list?.type("") }
   val clipboard = LocalClipboardManager.current
   val clipboardText = { clipboard.getText()?.text }
   // The search field has the keyboard, as in IntelliJ. After a touch the popup has it, so that the
@@ -641,8 +642,8 @@ private object Look {
 /**
  * A key in list popup [list]: Up and Down move the selection, Enter chooses the selected row, a
  * numbered row's number chooses that row ([PopupList.numbered]), and with `isSearchEnabled` a typed
- * character adds to the filter (Backspace takes one off, Escape clears it before a second Escape
- * closes the popup, as `WizardPopup` resets its speed search).
+ * character adds to the filter (Backspace takes one off, Escape or Back clears it before a second
+ * one closes the popup, as `WizardPopup` resets its speed search).
  */
 // shortcut: a list without a search field takes hardware keys only, give it one when the project
 // popup is used on a phone without a keyboard.
@@ -659,7 +660,8 @@ internal fun listKey(
     Key.DirectionDown -> list.move(1)
     Key.Enter,
     Key.NumPadEnter -> list.rows.getOrNull(list.selected)?.let(onChoose)
-    Key.Escape -> if (list.filter.isEmpty()) return false else list.type("")
+    Key.Escape,
+    Key.Back -> if (list.filter.isEmpty()) return false else list.type("")
     Key.Backspace ->
       if (isTypingInField || list.filter.isEmpty()) return false
       else list.type(list.filter.dropLast(1))

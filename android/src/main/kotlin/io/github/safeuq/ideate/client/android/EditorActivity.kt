@@ -42,6 +42,7 @@ import io.github.safeuq.ideate.client.ui.DarkBars
 import io.github.safeuq.ideate.client.ui.FollowDarkBars
 import io.github.safeuq.ideate.client.ui.LocalAppHasFocus
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
+import io.github.safeuq.ideate.client.ui.LocalBackOfPopup
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalDownloadChooser
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
@@ -292,6 +293,7 @@ internal fun IdeateWindow(
       LocalKeyboardIsNotOutside provides { KeyboardIsNotOutside() },
       LocalPopupMovesAtOnce provides { PopupMovesAtOnce() },
       LocalKeyboardOfPopup provides { popupKeyboard?.Follow() },
+      LocalBackOfPopup provides { onBack -> BackOfPopup(onBack) },
       LocalPopupProperties provides ::withBackGesture,
       LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
       LocalDialog provides

@@ -93,6 +93,10 @@ internal class RecentLocationsHost(private val actions: RecentLocationsActions) 
     all = null
   }
 
+  fun search(text: String) {
+    search = text
+  }
+
   fun select(place: ShownPlace) {
     selectedId = place.id
   }
