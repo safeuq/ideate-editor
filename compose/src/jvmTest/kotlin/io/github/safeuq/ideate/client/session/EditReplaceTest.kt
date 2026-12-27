@@ -66,10 +66,12 @@ class EditReplaceTest {
       changed = {},
       outOfStep = { outOfStep += it },
       isWritable = { writable },
+      mayAsk = { mayAsk },
       refused = { refusals++ },
       editLost = { lostEdits++ },
     )
   private var writable = true
+  private var mayAsk = false
   private var refusals = 0
   private var lostEdits = 0
   private val outOfStep = mutableListOf<String>()
@@ -467,5 +469,29 @@ class EditReplaceTest {
         .flatMap { it.patch.changes }
         .filterIsInstance<RdDocumentChange>()
     assertEquals(listOf(true), changes.map { it.isWholeTextReplaced })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/982
+   *
+   * A read-only file outside the project is refused here, once, and the caret stays.
+   */
+  @Test
+  fun `Replace All in a read-only file outside the project changes nothing`() {
+    writable = false
+    mayAsk = true
+    session.moveCaret(5)
+    val counts = mutableListOf<Int>()
+    session.replaceAll(ReplaceAll("foo bar", listOf(0..2 to "x", 4..6 to "y"), null)) {
+      counts += it
+    }
+    var answered = 0
+    while (answered < sent.size) {
+      val request = sent[answered++]
+      session.response(answered.toLong(), assertIs<RdApplyPatchRequest>(request).patch)
+    }
+    assertEquals("foo bar" to 5, session.text to session.caret)
+    assertEquals(1, refusals)
+    assertEquals(emptyList(), counts)
   }
 }

@@ -1344,3 +1344,22 @@ dialog "No Test Roots Found", which was cancelled. Not tried: a list with severa
 - New: a row has the background the backend sends for its file (`FindInFilesResult.backgroundColor`), which is yellow for a file outside the project. The selection is drawn over it.
 - Replace in Files there: Replace All brings IntelliJ's question "Non-Project Files Protection", and Cancel leaves every file unchanged. Replace for one match changes a plain file outside the project without that question (issue 980); one in a zip of sources is refused as read-only.
 - Not tried: the scope Scratches and Consoles.
+
+## Addendum 2026-12-28 03:59 IST: Replace in Files asks before it changes a file outside the project (issue 980)
+
+What the backend does with a change of a file outside the project, e.g. one in a library folder:
+
+| Request | IntelliJ's question "Non-Project Files Protection" |
+|---|---|
+| `RdTypeKeyRequest` (a typed letter), `RdCallEditorActionRequest` (Enter, Backspace, Delete) | asked; Cancel takes the edit back |
+| `FindInFilesApi.performFindAllOrReplaceAll` (Replace All) | asked; Cancel leaves every file as it was |
+| `RdApplyPatchRequest` | not asked: the file is changed |
+
+- Replace for the chosen matches went as `RdApplyPatchRequest`, so it wrote without a question. IntelliJ asks in `ReplaceInProjectManager.ensureUsagesWritable`.
+- Now, for a file whose row has a background or that isn't under the project's folder, one character of the first match goes with the backend's own `EditorDelete`. Once that is confirmed, the rest and the file's other matches follow in the same undo group (`EditSession.askFirst`). After OK the file's next edits go without that step. There is no time limit while the question is open.
+- `performFindAllOrReplaceAll` takes only the search, not a list of matches, so it can't do one match. `UserPermissionModel.requestWriting` makes the backend ask, but its answer doesn't say whether the user allowed it.
+- Checked on the Mac with a file in a library folder: Cancel gives back the text and the caret, and the popup says that nothing was replaced. OK replaces it, and one Undo takes it back. A file inside the project is changed at once and asks nothing.
+- The find bar's Replace and Replace All, and Cut, go the same way (issue 982, first part): one question for the whole run, Cancel leaves every match and the selection as they were, OK makes one undo step.
+- The backend's Delete can take more than the one character: in a collapsed region it takes the whole region. So the rest is worked out from the text that is left after it. Checked on the Mac at 04:18 IST with Replace All and a match in a collapsed method: Cancel gives everything back, OK replaces all three matches and keeps the method's body, one Undo takes it back. The method is expanded afterwards. Cut was checked by tests only.
+- Limits: a connection that ends between the two steps leaves the match deleted. Not tried: several matches of one file outside the project (a test only), and what JetBrains Client does.
+- Left (issue 982): the other edits sent as `RdApplyPatchRequest` still go without the question, by the code: a drop of text, text and corrections of a soft keyboard, and edits in column mode.

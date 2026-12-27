@@ -27,9 +27,11 @@ import com.jetbrains.rd.ide.model.RdTypeKeyRequest
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.fleetRpcModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.ui.TextChange as TextReplacement
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -76,7 +78,9 @@ class EditRetryTest {
       { request -> (sent.size + 1L).also { sent += it to request } },
       changed = { edits += it },
       outOfStep = { outOfStep += it },
+      mayAsk = { mayAsk },
     )
+  private var mayAsk = false
 
   /** The backend's copy of the editor. */
   private var text = ""
@@ -1112,5 +1116,33 @@ class EditRetryTest {
 
   private companion object {
     const val PROTOCOL = "com.intellij.platform.completion.common.protocol"
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/982
+   *
+   * The match lies in a folded region: IntelliJ widens the selection to all of the region, so the
+   * backend's Delete takes more than the one character. The rest is made from what really went.
+   */
+  @Test
+  fun aFoldedRegionThatWentWithTheFirstCharacterComesBack() {
+    session.backendPatch(insert(0, "one { two } two", 0, 0))
+    mayAsk = true
+    var isAllowed: Boolean? = null
+    val later = listOf(TextReplacement(12, "two", "four"))
+    session.replace(6, "two", "three", 0, false, later) { isAllowed = it }
+    val moved = assertIs<RdApplyPatchRequest>(sent.first().second).patch
+    session.response(1, moved)
+    editor = moved.updatedItemVersions.filterIsInstance<RdPatchEditorVersion>().last().version
+    session.response(2, change(4, "{ two }", "", 6, 4))
+    var answered = 2L
+    while (isAllowed == null && answered < sent.size) {
+      answered++
+      val request = sent.first { it.first == answered }.second
+      session.response(answered, (request as? RdApplyPatchRequest)?.patch ?: marker)
+    }
+    assertEquals("one { three } four", session.text)
+    assertEquals(true, isAllowed)
+    assertEquals(emptyList(), outOfStep)
   }
 }

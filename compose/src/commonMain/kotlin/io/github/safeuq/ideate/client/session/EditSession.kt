@@ -229,6 +229,8 @@ class EditSession(
   private val log: (String) -> Unit = {},
   /** False while the backend's file is read-only: it doesn't take a change of the text then. */
   val isWritable: () -> Boolean = { true },
+  /** Whether the backend may ask the user before the file's first edit ([askFirst]). */
+  private val mayAsk: () -> Boolean = { false },
   /** An edit was refused because of [isWritable]; the text is unchanged. */
   private val refused: () -> Unit = {},
   /** The backend answered an edit with success but its text didn't change; [outOfStep] follows. */
@@ -1022,9 +1024,11 @@ class EditSession(
 
   /**
    * Cut at several carets, after the copy (`CutAction.Handler`): what [copiedRanges] gives goes,
-   * and nothing at a caret without a selection when another has one. Sent as [replace] is.
+   * and nothing at a caret without a selection when another has one. Sent as [replace] is, but as
+   * the backend's Delete of the same text when it may ask the user first.
    */
-  fun cut() =
+  fun cut() {
+    if (asksFirst() && !editsColumns) return whenEditorKnown(::cutAsking)
     perform(atEveryCaret = true) {
       val ranges =
         copiedRanges(text, carets).entries.associate { (caret, range) ->
@@ -1048,6 +1052,25 @@ class EditSession(
         }
       if (edited) sendTransparentMarker(checksEdit = true)
     }
+  }
+
+  private fun cutAsking() {
+    val cut = copiedRanges(text, carets).filterValues { !it.isEmpty() }
+    if (cut.isEmpty()) return
+    val before = text
+    val caretsBefore = carets
+    val selected = cut.map { (caret, range) ->
+      EditorCaret(caret.id, range.last + 1, range.first, range.last + 1)
+    }
+    perform(atEveryCaret = true) {
+      sendCaretChange(selected, (selected.find { it.id == primary.id } ?: selected.last()).id)
+    }
+    delete()
+    afterPendingEdits {
+      if (text != before) isAllowed = true
+      else perform(atEveryCaret = true) { sendCaretChange(caretsBefore) }
+    }
+  }
 
   fun backspace() =
     perform(atEveryCaret = true) {
@@ -2000,10 +2023,99 @@ class EditSession(
     caretAfter: Int,
     wholeTextReplaced: Boolean,
     later: List<TextReplacement> = emptyList(),
-    answered: (() -> Unit)? = null,
-  ) = perform {
-    makeReplacement(offset, oldText, newText, caretAfter, wholeTextReplaced, later)
-    answered?.let(::afterPendingEdits)
+    mayAsk: Boolean = this.mayAsk(),
+    answered: (isAllowed: Boolean) -> Unit = {},
+  ) {
+    if (mayAsk && !isAllowed && text.isNotEmpty())
+      return askFirst(
+        listOf(TextReplacement(offset, oldText, newText)) + later,
+        caretAfter,
+        wholeTextReplaced,
+        answered,
+      )
+    perform {
+      makeReplacement(offset, oldText, newText, caretAfter, wholeTextReplaced, later)
+      afterPendingEdits { answered(true) }
+    }
+  }
+
+  /** The user allowed the file's edits; as in IntelliJ that holds until the backend ends. */
+  private var isAllowed = false
+
+  private fun asksFirst() = mayAsk() && !isAllowed
+
+  /**
+   * Makes [changes], from the first in the text to the last, in a file the backend may ask about
+   * first ("Non-Project Files Protection"). A patch is taken without that question, but an editor
+   * action isn't, and its answer says what became of it. So one character goes with the backend's
+   * Delete, and once it is gone the changes come in the same undo group. [answered] hears whether
+   * they were made; the backend waits for the user first.
+   *
+   * shortcut: another edit while the user is asked, or a connection that ends then, leaves the one
+   * character deleted; needs a request of the backend that asks and says the answer.
+   */
+  private fun askFirst(
+    changes: List<TextReplacement>,
+    caretAfter: Int,
+    wholeTextReplaced: Boolean,
+    answered: (isAllowed: Boolean) -> Unit,
+  ): Unit = whenEditorKnown {
+    val first = changes.first()
+    // The text can have changed until the editor was known.
+    if (text.isEmpty() || !text.startsWith(first.oldText, first.offset))
+      return@whenEditorKnown answered(false)
+    val before = text
+    val caretsBefore = carets
+    // An insertion has nothing to delete, so a character next to it goes and comes back with it.
+    // Never half of an emoji: the backend would take all of it.
+    var from = if (first.oldText.isEmpty()) maxOf(0, first.offset - 1) else first.offset
+    if (from > 0 && before[from].isLowSurrogate() && before[from - 1].isHighSurrogate()) from--
+    val to = from + Character.charCount(before.codePointAt(from))
+    moveCaret(to, from)
+    delete()
+    afterPendingEdits {
+      // More can be gone: a selection in a folded region grows to all of it (`CaretImpl`).
+      val removed = before.length - text.length
+      val start = minOf(before.commonPrefixWith(text).length, from)
+      val end = start + removed
+      if (removed <= 0 || end < to || !before.endsWith(text.substring(start))) {
+        if (text == before) perform(atEveryCaret = true) { sendCaretChange(caretsBefore) }
+        return@afterPendingEdits answered(false)
+      }
+      isAllowed = true
+      var changedEnd = end
+      val touched = changes.takeWhile { change ->
+        (change.offset <= changedEnd).also { isTouched ->
+          if (isTouched) changedEnd = maxOf(changedEnd, change.offset + change.oldText.length)
+        }
+      }
+      val changedStart = minOf(start, first.offset)
+      val changed =
+        touched.asReversed().fold(before.substring(changedStart, changedEnd)) { part, change ->
+          val at = change.offset - changedStart
+          part.replaceRange(at, at + change.oldText.length, change.newText)
+        }
+      val left = before.substring(changedStart, start) + before.substring(end, changedEnd)
+      val rest =
+        listOfNotNull(TextReplacement(changedStart, left, changed).takeIf { left != changed }) +
+          changes.drop(touched.size).map { it.copy(offset = it.offset - removed) }
+      if (rest.isEmpty()) moveCaret(caretAfter)
+      else
+        perform {
+          with(rest.first()) {
+            makeReplacement(
+              offset,
+              oldText,
+              newText,
+              caretAfter,
+              wholeTextReplaced,
+              rest.drop(1),
+              RdDelGroupId(),
+            )
+          }
+        }
+      afterPendingEdits { answered(true) }
+    }
   }
 
   /** The find bar's Replace of a match in [shown]; nothing when the match is no longer there. */
@@ -2033,13 +2145,11 @@ class EditSession(
       if (count > 0 && !isTold) replaced(count)
       isTold = true
     }
-    perform {
-      if (comparison == null) {
-        if (whole != null)
-          with(whole) { makeReplacement(offset, oldText, newText, all.caret, true) }
-        return@perform tell(all.count)
-      }
-      if (text != asked) return@perform
+    fun selectAgain() {
+      val (start, end) = request.selection ?: return
+      moveCaret(end + text.length - asked.length, start)
+    }
+    fun inOwnLines(): Pair<List<Pair<IntRange, String>>, List<TextReplacement>> {
       val guards = guardedBlocks()
       val taken =
         request.replacements.filter { (match, _) ->
@@ -2051,6 +2161,29 @@ class EditSession(
             trimmedChange(asked, match.first, match.last + 1, replacement)
           }
           .sortedBy { it.offset }
+      return taken to changes
+    }
+    if (asksFirst()) {
+      val (taken, changes) =
+        if (comparison == null) request.replacements to listOfNotNull(whole) else inOwnLines()
+      if (changes.isNotEmpty()) {
+        val caretAfter = replaceAll(asked, taken, caret).caret
+        return askFirst(changes, caretAfter, comparison == null) { isAllowed ->
+          if (isAllowed) {
+            tell(taken.size)
+            selectAgain()
+          }
+        }
+      }
+    }
+    perform {
+      if (comparison == null) {
+        if (whole != null)
+          with(whole) { makeReplacement(offset, oldText, newText, all.caret, true) }
+        return@perform tell(all.count)
+      }
+      if (text != asked) return@perform
+      val (taken, changes) = inOwnLines()
       val first = changes.firstOrNull()
       val caretAfter = replaceAll(asked, taken, caret).caret
       if (first != null)
@@ -2059,8 +2192,7 @@ class EditSession(
         }
       tell(taken.size)
     }
-    val (start, end) = request.selection ?: return
-    moveCaret(end + text.length - asked.length, start)
+    selectAgain()
   }
 
   private fun makeReplacement(
@@ -2070,13 +2202,14 @@ class EditSession(
     caretAfter: Int,
     wholeTextReplaced: Boolean,
     later: List<TextReplacement> = emptyList(),
+    group: RdCmdGroupId? = null,
   ) {
     val edited =
       edit(
         "#",
         "#",
-        null,
-        null,
+        group,
+        group,
         splitReplacement = false,
         wholeTextReplaced = wholeTextReplaced,
         at = { CaretEdit(offset, oldText, newText, caretAfter) },

@@ -4108,16 +4108,31 @@ class ClientSession(
   }
 
   /**
+   * Whether the backend may ask before the file at [path] changes. Its own rule
+   * (`NonProjectFileWritingAccessProvider`) isn't in the protocol: a library inside the project's
+   * folder counts as the project's here.
+   */
+  private fun isOutsideProject(path: String) =
+    findProjectPath?.let { path.startsWith("$it/") } == false
+
+  /**
    * Replace in Files' Replace for the chosen [rows] of one file: all of them or, when one can't be
    * replaced, none. One that is open, in a tab or the popup's preview, keeps its caret, as in
    * JetBrains Client. Any other is opened in a tab that isn't selected, unless there is no other,
    * so Undo there takes it back (docs/deviations.md D48).
+   *
+   * For a file outside the project the backend asks the user first, as
+   * `ReplaceInProjectManager.ensureUsagesWritable` does ([EditSession.replace]).
    */
   suspend fun replaceInFile(rows: List<FindInFilesRow>, query: FindInFilesQuery): FileReplacement {
     val done = CompletableDeferred<FileReplacement>()
     val path = findResultPath(rows.first()) ?: return FileReplacement.NotOpened
     // Made here and not answered in time: it stays, as a typed character does.
     var made: FileReplacement? = null
+    // Then the user has all the time they want.
+    var isAsked = false
+    // A colour alone can be another scope's: the backend doesn't ask then.
+    val mayAsk = rows.first().background != null || isOutsideProject(path)
     fun replaceIn(editor: EditSession, isNew: Boolean) {
       // Not when the wait below ended: the text would change with nothing on the screen saying so.
       if (!done.isActive) return
@@ -4129,21 +4144,23 @@ class ClientSession(
         return
       }
       completion?.cancel()
-      made = replacement
       val first = textChanges.first()
       val caret = if (isNew) first.offset + first.oldText.length else editor.caret
+      // From the last to the first, as they are made.
+      val caretAfter = textChanges.asReversed().fold(caret, ::caretAfterChange)
+      if (mayAsk) isAsked = true else made = replacement
       editor.replace(
         first.offset,
         first.oldText,
         first.newText,
-        // From the last to the first, as they are made.
-        textChanges.asReversed().fold(caret, ::caretAfterChange),
+        caretAfter,
         wholeTextReplaced = false,
         later = textChanges.drop(1),
-      ) {
+        mayAsk = mayAsk,
+      ) { isAllowed ->
         // One command: refused for one is refused for all, and none before the first moves it.
         val (row, change) = changes.first { it.second.change != null }
-        val refused = replacementRefused(editor.text, row, query, change)
+        val refused = !isAllowed || replacementRefused(editor.text, row, query, change)
         done.complete(if (refused) FileReplacement.Refused else replacement)
       }
     }
@@ -4171,9 +4188,15 @@ class ClientSession(
       }
     }
     try {
-      return withTimeoutOrNull(OPEN_TO_REPLACE_MS) { done.await() }
-        ?: made
-        ?: FileReplacement.NoAnswer
+      withTimeoutOrNull(OPEN_TO_REPLACE_MS) { done.await() }
+        ?.let {
+          return it
+        }
+      if (isAsked) {
+        val isAlive = lifetime.onTerminationIfAlive { done.complete(FileReplacement.NoAnswer) }
+        return if (isAlive) done.await() else FileReplacement.NoAnswer
+      }
+      return made ?: FileReplacement.NoAnswer
     } finally {
       done.cancel()
     }
@@ -10936,6 +10959,7 @@ class ClientSession(
         },
         log = ::log,
         isWritable = { documentFile(documentId)?.let { writable[it.backendId] } ?: true },
+        mayAsk = { filePathOf(documentId)?.let(::isOutsideProject) == true },
         refused = { editRefused(documentId) },
         editLost = { editLost(documentId) },
         tooManyCarets = { showNotice(IdeateBundle.message("editor.max.carets.hint", MAX_CARETS)) },

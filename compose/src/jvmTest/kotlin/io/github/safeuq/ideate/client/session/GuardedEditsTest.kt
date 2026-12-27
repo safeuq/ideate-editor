@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.RdApplyPatchRequest
+import com.jetbrains.rd.ide.model.RdCallEditorActionRequest
 import com.jetbrains.rd.ide.model.RdCaret
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
@@ -66,7 +67,9 @@ class GuardedEditsTest {
       outOfStep = { error(it) },
       refused = { refusals++ },
       later = { _, action -> timers += action },
+      mayAsk = { mayAsk },
     )
+  private var mayAsk = false
 
   /** Opens [text] with [carets]; the last one is the primary. */
   private fun open(text: String, vararg carets: EditorCaret) {
@@ -435,5 +438,29 @@ class GuardedEditsTest {
     session.moveCaret(2)
     session.type('y')
     assertEquals(typed, session.text, "typed in the line that is deleted now")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/982
+   *
+   * A file outside the project, where the backend asks first: the first match is in a deleted line,
+   * so the one after it asks, and the deleted line stays.
+   */
+  @Test
+  fun `Replace All outside the project leaves a deleted line at the start`() {
+    openCompared(caret(1, 0))
+    mayAsk = true
+    val counts = replaceEvery("b =", "bee =")
+    var answered = 0
+    while (answered < sent.size) {
+      val request = sent[answered++]
+      val patch =
+        (request as? RdCallEditorActionRequest)?.speculativePatch
+          ?: assertIs<RdApplyPatchRequest>(request).patch
+      session.response(answered.toLong(), patch)
+    }
+    assertEquals("int a;\nint b = 10;\nint bee = 100;\nint d;\n", session.text)
+    assertEquals(listOf(1), counts)
+    assertEquals(1, sent.filterIsInstance<RdCallEditorActionRequest>().size)
   }
 }
