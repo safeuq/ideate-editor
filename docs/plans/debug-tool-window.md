@@ -1077,3 +1077,29 @@ with the same field, keys and marks (table in [tool-windows.md](../tool-windows.
 - Speed Search in ⋮ opens the field of the frames, the first list of the window, not the one of the variables.
 - Not there: the search in the thread box's list. IntelliJ also has it in the list of threads of its other layout
   (`XThreadsFramesView`), which Ideate doesn't have.
+
+## Addendum (2026-12-28 03:32 IST): Pin Tab, and which tab a new run takes (issue 817)
+
+The client decides which tab a new run takes, not the backend: `XDebugSessionTab.showTab` →
+`RunContentManagerImpl.showRunContent` → `getContentFromManager`. So the pin stays in the client too. Measured in
+JetBrains Client 263.7307.200 with two small programs, `PinA` and `PinB`, that end at once:
+
+| Tabs before | Then | Tabs after |
+|---|---|---|
+| `PinB`, ended | Debug `PinA` | `PinA`: the tab of the other program is gone |
+| `PinA`, ended and pinned | Debug `PinA` | the pinned `PinA`, and a new `PinA` beside it, selected |
+| `PinA`, ended and pinned, the only one | Rerun in this tab | the same: the pinned one stays, a new one beside it |
+| two `PinA`, both ended, no pin, the second selected | Rerun | two: the new run took the second one's place |
+
+A new run takes an ended tab without a pin: one with the same name, else any; of several, the selected one. With none it
+gets a tab of its own at the end. Ideate looked only for the same name, so each run of another program left one more ended
+tab; it follows the table now (`DebugState.replacedBy`).
+
+- `DebugTab.pinned` keeps the pin. The tab's menu and the pin in place of the ✕ are the ones of the backend's tabs.
+- A pin is gone when its tab is closed.
+- Not there: the advanced setting "Make configurations pinned by default" (`start.run.configurations.pinned`), which pins
+  each new tab. Ideate doesn't read it.
+
+Checked in Ideate on macOS, 2026-12-28 03:39 IST, against a 263.7307.200 backend: "Pin Tab" in the tab's menu puts a pin in
+place of the ✕; Rerun in the pinned, ended tab opens a second tab beside it; Debug of another program then takes the second
+tab's place, and the pinned one stays; a click on the pin brings the ✕ back. Not checked: touch, and the tab menu on Android.

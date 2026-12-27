@@ -129,6 +129,8 @@ data class DebugTab(
   val name: String,
   val paused: Boolean = false,
   val stopped: Boolean = false,
+  /** No new run takes its place. */
+  val pinned: Boolean = false,
   val canPause: Boolean = true,
   val canStepOver: Boolean = true,
   val canStepOut: Boolean = true,
@@ -1697,6 +1699,11 @@ internal class DebugSessions(
 
   fun stepOut(id: String) = onSession(id) { apis.session.call("stepOut", it.sessionId) }
 
+  /** Pin Tab: the next run leaves tab [id] alone. Only the client knows of it, as in IntelliJ. */
+  fun pin(id: String, pinned: Boolean) = state.update { debug ->
+    debug.changing(id) { it.copy(pinned = pinned) }
+  }
+
   fun select(id: String) {
     if (state.value.selected == id) return
     state.update { it.copy(selected = id) }
@@ -1950,9 +1957,14 @@ private fun DebugFrame.presentedAs(presentation: JsonObject) =
     iconPath = iconPath(presentation["iconId"]),
   )
 
-/** The ended tab a new run takes the place of (`chooseReuseContentForDescriptor`). */
-private fun DebugState.replacedBy(tab: DebugTab): String? =
-  tabs.firstOrNull { it.stopped && it.name == tab.name }?.id
+/**
+ * The ended tab a new run takes the place of: one with its name, else any; the selected one first
+ * (`RunContentManagerImpl.getContentFromManager`).
+ */
+private fun DebugState.replacedBy(tab: DebugTab): String? {
+  val ended = tabs.filter { it.stopped && !it.pinned }.sortedByDescending { it.id == selected }
+  return (ended.firstOrNull { it.name == tab.name } ?: ended.firstOrNull())?.id
+}
 
 private fun DebugState.adding(tab: DebugTab): DebugState {
   val replaced = replacedBy(tab) ?: return copy(tabs = tabs + tab)

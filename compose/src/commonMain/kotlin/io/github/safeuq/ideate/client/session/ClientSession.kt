@@ -1282,6 +1282,8 @@ class ClientSession(
   /** The Debug window's tab [id]: select it, or press one of its buttons. */
   fun selectDebugTab(id: String) = debugSessions?.select(id)
 
+  fun pinDebugTab(id: String, pinned: Boolean) = debugSessions?.pin(id, pinned)
+
   fun debugRerun(id: String) = debugSessions?.rerun(id)
 
   fun muteBreakpoints(id: String, muted: Boolean) = debugSessions?.muteBreakpoints(id, muted)

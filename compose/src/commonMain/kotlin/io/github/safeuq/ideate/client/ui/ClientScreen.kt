@@ -1053,6 +1053,8 @@ fun ClientScreen(
                   closed.forEach { session.closeDebugTab(sessions[it].id) }
                   selected?.let { session.selectDebugTab(sessions[it].id) }
                 },
+                pinned = sessions.map { it.pinned },
+                onPin = { index, pinned -> session.pinDebugTab(sessions[index].id, pinned) },
               ) {
                 session.selectDebugTab(sessions[it].id)
               }

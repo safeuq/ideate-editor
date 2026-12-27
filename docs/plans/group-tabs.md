@@ -144,3 +144,8 @@ In Ideate: `BackendToolWindowViews.pinTab` sets the property, `BackendToolWindow
 
 The windows whose tabs Ideate keeps itself (Problems, Structure, Documentation, Debug) have no such row
 (docs/deviations.md, D92; Debug: issue 817).
+
+## 2026-12-28 03:39 IST: Debug has the row (issue 817)
+
+Debug's tabs have "Pin Tab" since issue 817; Ideate keeps the pin itself (`DebugTab.pinned`). What a pin does to the next run
+is in docs/plans/debug-tool-window.md. Problems, Structure and Documentation stay without the row (D92).

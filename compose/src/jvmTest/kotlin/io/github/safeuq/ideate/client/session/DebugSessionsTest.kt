@@ -787,6 +787,60 @@ class DebugSessionsTest {
     assertTrue("""manager.sessionTabClosed {"uid":109}""" in calls)
   }
 
+  private fun uids() = debug.state.value.tabs.map { it.id.filter(Char::isDigit).toInt() }
+
+  private fun end(id: Int) = event(id, "SessionStopped", state(stopped = true))
+
+  /**
+   * A pinned tab stays when the next run starts, also with the same name.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/817
+   */
+  @Test
+  fun aPinnedTabStaysBesideTheNextRun() {
+    follow()
+    start(9)
+    end(9)
+    debug.pin("""{"uid":9}""", true)
+    start(10)
+    assertEquals(listOf(9, 10), uids())
+    assertFalse(calls.any { "sessionTabClosed" in it })
+    end(10)
+    start(11)
+    assertEquals(listOf(9, 11), uids())
+    end(11)
+    debug.pin("""{"uid":9}""", false)
+    debug.select("""{"uid":9}""")
+    start(12)
+    assertEquals(listOf(12, 11), uids())
+  }
+
+  /**
+   * Every run of another program left one more ended tab. IntelliJ takes the ended tab with the
+   * same name, else any ended one; of several, the selected one.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/817
+   */
+  @Test
+  fun aNewRunTakesTheEndedTabOfAnotherProgram() {
+    follow()
+    start(9, "First")
+    end(9)
+    start(10, "Second")
+    assertEquals(listOf(10), uids())
+    start(11, "Third")
+    start(12, "Fourth")
+    end(10)
+    end(11)
+    debug.select("""{"uid":11}""")
+    start(13, "Second")
+    assertEquals(listOf(13, 11, 12), uids(), "the same name goes before the selected tab")
+    end(13)
+    debug.select("""{"uid":11}""")
+    start(14, "Fifth")
+    assertEquals(listOf(13, 14, 12), uids())
+  }
+
   /**
    * Stop ends the program; a second Stop, while it still runs, kills it.
    *
