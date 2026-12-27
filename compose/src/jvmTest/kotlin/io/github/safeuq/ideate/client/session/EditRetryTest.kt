@@ -25,6 +25,7 @@ import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.RdTextModificationKind
 import com.jetbrains.rd.ide.model.RdTypeKeyRequest
 import com.jetbrains.rd.ide.model.TextControlLocation
+import io.github.safeuq.ideate.client.testing.FakeBackend
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -736,5 +737,90 @@ class EditRetryTest {
     session.response(2, marker)
     assertEquals(before, session.text)
     assertEquals(listOf<PutBack>(PutBack.Refused), outcomes)
+  }
+
+  /** How many requests [answerBackspaces] has answered. */
+  private var answered = 0
+
+  /** The backend answers what came since the last time; Backspace takes the text's last letter. */
+  private fun answerBackspaces() {
+    while (answered < sent.size) {
+      val (id, request) = sent[answered++]
+      val end = text.length
+      session.response(
+        id,
+        if (request is RdCallEditorActionRequest)
+          change(end - 1, text.takeLast(1), "", end, end - 1)
+        else marker,
+      )
+    }
+  }
+
+  /** Runs [check] with a completion for [session], whose text is `return weight`. */
+  private fun completing(check: (Completion) -> Unit) =
+    FakeBackend().use { fake ->
+      var fleet: FleetRpc? = null
+      val connection = fake.connection
+      fake.client {
+        connection.attach(connection.lifetime, onLost = {}) { fleet = connection.fleet(it) }
+      }
+      fake.client {
+        session.backendPatch(insert(0, "return weight", 0, 13))
+        check(
+          Completion(fleet!!, {}, connection.completionCommands, "project", { null }, {}, {}),
+        )
+      }
+    }
+
+  private fun Completion.press() {
+    if (!backspace(session)) session.backspace()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/930
+   *
+   * Backspaces quicker than the backend's answers, past the start of the word: the list that waited
+   * for the first answer opened then and offered everything, and Enter wrote its first entry.
+   */
+  @Test
+  fun quickBackspacesPastTheWordOpenNoList() = completing { completion ->
+    completion.complete("Main.java", session)
+    assertTrue(completion.isOpen)
+    repeat(6) { completion.press() }
+    answerBackspaces()
+    assertEquals("return ", session.text)
+    assertEquals(false, completion.isOpen)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/930 */
+  @Test
+  fun quickBackspacesInTheWordOpenTheListAgain() = completing { completion ->
+    completion.complete("Main.java", session)
+    repeat(5) { completion.press() }
+    assertEquals(false, completion.isOpen)
+    answerBackspaces()
+    assertEquals("return w", session.text)
+    assertTrue(completion.isOpen)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/930
+   *
+   * What closes a list, e.g. a click or a semicolon, also ends the wait for one.
+   */
+  @Test
+  fun aListThatWaitsForAnAnswerCanBeClosed() = completing { completion ->
+    for (close in
+      listOf<() -> Unit>(
+        { completion.cancel() },
+        { completion.typed(session, ';') },
+      )) {
+      completion.complete("Main.java", session)
+      completion.press()
+      close()
+      answerBackspaces()
+      assertEquals(false, completion.isOpen)
+    }
+    assertEquals("return weig", session.text)
   }
 }

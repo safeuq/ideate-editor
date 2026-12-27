@@ -139,6 +139,11 @@ class Completion(
 ) {
   private var popup: Popup? = null
 
+  /** The popup that opens once the backend has answered the edits before it; [cancel] drops it. */
+  private var opening: Opening? = null
+
+  private class Opening(val edit: EditSession)
+
   /** True while [onResponse] runs: an icon ready then needs no [show] of its own. */
   private var handlingResponse = false
 
@@ -177,11 +182,17 @@ class Completion(
    * handler would have.
    */
   fun afterTyped(path: String, edit: EditSession, character: Char) {
-    if (!autopopupLost || popup != null) return
+    if (!autopopupLost || popup != null || opening?.edit === edit) return
     // ponytail: the backend's typed handler also skips strings and comments; here only the
     // backend's empty answer does.
     if (!Character.isJavaIdentifierStart(character) && character != '.') return
-    edit.afterPendingEdits { if (popup == null) open(path, edit, invocationCount = 0) }
+    openWhenAnswered(path, edit, invocationCount = 0)
+  }
+
+  private fun openWhenAnswered(path: String, edit: EditSession, invocationCount: Int) {
+    val next = Opening(edit)
+    opening = next
+    edit.afterPendingEdits { if (opening === next) open(path, edit, invocationCount) }
   }
 
   private inner class Popup(
@@ -232,7 +243,7 @@ class Completion(
       current.requestId = FleetRpc.newUid()
       sendStartRequest(current, invocationCount = 2)
     } else {
-      edit.afterPendingEdits { open(path, edit, invocationCount = 1) }
+      openWhenAnswered(path, edit, invocationCount = 1)
     }
   }
 
@@ -241,7 +252,11 @@ class Completion(
    * usual.
    */
   fun typed(edit: EditSession, character: Char): Boolean {
-    val current = popup?.takeIf { it.edit === edit } ?: return false
+    val current = popup?.takeIf { it.edit === edit }
+    if (current == null) {
+      if (charFilterResult(character) != CharFilterResult.ADD_TO_PREFIX) opening = null
+      return false
+    }
     // ponytail: Ideate has no client-side matcher for the `-` case; `minusMatches` always returns
     // false, so `-` always hides the lookup. The backend's matcher is unaffected.
     val action =
@@ -282,7 +297,16 @@ class Completion(
    * handle it.
    */
   fun backspace(edit: EditSession): Boolean {
-    val current = popup?.takeIf { it.edit === edit } ?: return false
+    val current = popup?.takeIf { it.edit === edit }
+    if (current == null) {
+      // The popup that is still to open hides by the same rule as an open one.
+      if (
+        opening?.edit !== edit ||
+          backspaceInLookup(prefixBefore(edit).length, 0) == BackspaceInLookup.HIDE
+      )
+        opening = null
+      return false
+    }
     when (backspaceInLookup(current.prefix.length, current.typedSinceOpen)) {
       BackspaceInLookup.HIDE -> {
         cancel()
@@ -292,8 +316,7 @@ class Completion(
         // ponytail: a new popup rather than IntelliJ's restart in place; it may flicker once.
         cancel()
         edit.backspace()
-        val invocationCount = if (current.explicit) 1 else 0
-        edit.afterPendingEdits { if (popup == null) open(current.path, edit, invocationCount) }
+        openWhenAnswered(current.path, edit, if (current.explicit) 1 else 0)
         return true
       }
       BackspaceInLookup.TRUNCATE -> Unit
@@ -336,6 +359,7 @@ class Completion(
 
   /** Closes the popup without inserting anything (Esc, a click elsewhere, undo, …). */
   fun cancel() {
+    opening = null
     val current = popup ?: return
     command("LookupEvent") {
       put(
@@ -382,13 +406,16 @@ class Completion(
         request["documentVersion"]!!.jsonPrimitive.int != edit.documentVersionValue
     )
       return
-    if (popup?.edit === edit) return
+    if (popup?.edit === edit || opening?.edit === edit) return
     open(path, edit, invocationCount = 0)
   }
 
+  private fun prefixBefore(edit: EditSession) =
+    edit.text.substring(0, edit.caret).takeLastWhile(Character::isJavaIdentifierPart)
+
   private fun open(path: String, edit: EditSession, invocationCount: Int) {
-    if (popup != null) cancel()
-    val prefix = edit.text.substring(0, edit.caret).takeLastWhile(Character::isJavaIdentifierPart)
+    cancel()
+    val prefix = prefixBefore(edit)
     val current =
       Popup(
         FleetRpc.newUid(),
