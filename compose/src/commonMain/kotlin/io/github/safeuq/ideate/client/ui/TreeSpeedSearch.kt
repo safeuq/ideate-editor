@@ -49,6 +49,9 @@ import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlinx.coroutines.delay
 
+/** `TreeSpeedSearch.MySelectAllAction` and `Tree-selectAll` have its shortcut. */
+internal const val TREE_SELECT_ALL = "\$SelectAll"
+
 /** The searches of a tool window's trees on screen, from the top, for the row in its menu. */
 internal val LocalTreeSpeedSearches =
   compositionLocalOf<SnapshotStateList<TreeSpeedSearch>?> { null }
@@ -79,6 +82,8 @@ class TreeSpeedSearch(
   internal var rows: List<TreeNode> = emptyList()
   internal var selectedId: Int? = null
   internal var select: (TreeNode) -> Unit = {}
+  /** Null: the tree keeps one selected row. */
+  internal var selectAll: ((List<TreeNode>) -> Unit)? = null
   internal var focusTree: () -> Unit = {}
 
   /** What the last press typed, for the character event after it; see [correct]. */
@@ -194,6 +199,7 @@ class TreeSpeedSearch(
       key == Key.DirectionDown || actionIds.any { it in NEXT } -> move(1)
       key == Key.MoveHome || "EditorLineStart" in actionIds -> found().firstOrNull()?.let(select)
       key == Key.MoveEnd || "EditorLineEnd" in actionIds -> found().lastOrNull()?.let(select)
+      TREE_SELECT_ALL in actionIds -> selectAll?.invoke(found()) ?: return false
       event.key in CLOSING && !hasModifiers -> {
         close()
         return false

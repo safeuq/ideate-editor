@@ -22,7 +22,8 @@ class ToolWindowContextTest {
    */
   @Test
   fun theCommitListSendsItsSelection() {
-    val context = ClientSession.toolWindowContext(project, "Commit", 7, selection).toString()
+    val context =
+      ClientSession.toolWindowContext(project, "Commit", listOf(7), selection).toString()
     assertContains(context, "VcsTransferableDataKeys.CHANGES_VIEW_SELECTION")
     assertContains(context, "src/demo/Main.java")
   }
@@ -34,7 +35,8 @@ class ToolWindowContextTest {
    */
   @Test
   fun theProjectTreeSendsItsSelectedRow() {
-    val context = ClientSession.toolWindowContext(project, "Project", 7, selection).toString()
+    val context =
+      ClientSession.toolWindowContext(project, "Project", listOf(7), selection).toString()
     assertContains(context, "ProjectPane")
     assertContains(context, "7")
   }
@@ -46,10 +48,10 @@ class ToolWindowContextTest {
    */
   @Test
   fun anyOtherWindowHasNoContextOfItsOwn() {
-    assertNull(ClientSession.toolWindowContext(project, "Structure", 7, selection))
-    assertNull(ClientSession.toolWindowContext(project, null, 7, selection))
+    assertNull(ClientSession.toolWindowContext(project, "Structure", listOf(7), selection))
+    assertNull(ClientSession.toolWindowContext(project, null, listOf(7), selection))
     // No changes list yet: the project's context, as before.
-    assertNull(ClientSession.toolWindowContext(project, "Commit", 7, null))
+    assertNull(ClientSession.toolWindowContext(project, "Commit", listOf(7), null))
   }
 
   /**

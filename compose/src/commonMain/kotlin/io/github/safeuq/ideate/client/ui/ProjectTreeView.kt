@@ -24,7 +24,8 @@ import androidx.compose.foundation.layout.paddingFrom
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.text.BasicText
@@ -59,9 +60,19 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -89,6 +100,8 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.TreeNode
+import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
+import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
@@ -146,8 +159,11 @@ fun ProjectTreeView(
   onDoubleClick: ((TreeNode) -> Unit)? = null,
   /** Enter on a row with no children; null: [onOpen]. */
   onEnter: ((TreeNode) -> Unit)? = null,
-  /** ⇧Enter and Alt+double click on a row that is no folder; null: they open it as usual. */
-  onOpenInRightSplit: ((TreeNode) -> Unit)? = null,
+  /**
+   * Enter with several selected rows opens their files; ⇧Enter and Alt+double click open files in
+   * the right split, null: as usual.
+   */
+  onOpenFiles: ((files: List<TreeNode>, inRightSplit: Boolean) -> Unit)? = null,
   onOpenInNewWindow: ((TreeNode) -> Unit)? = null,
   /** A click on a row's [TextFragment.link]. */
   onLink: (TreeNode) -> Unit = {},
@@ -192,6 +208,11 @@ fun ProjectTreeView(
   rowModifier: (TreeNode) -> Modifier = { Modifier },
   /** Finds rows by typing; null for a tree with a search field of its own. */
   speedSearch: TreeSpeedSearch? = null,
+  /**
+   * Shift or ⌘ (Ctrl) with a click or a key selected several rows: the tree with that selection.
+   * Null: one row only (`SINGLE_TREE_SELECTION`).
+   */
+  onSelectRows: ((ProjectTree) -> Unit)? = null,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -210,6 +231,7 @@ fun ProjectTreeView(
   // focus for a moment (issue 857).
   LaunchedEffect(focused) { if (!focused) speedSearch?.focusLeft() }
   val listState = rememberLazyListState()
+  val press = remember { TreePress() }
   ReportHeaderScrolled(listState)
 
   val matcher = remember(speedSearch, speedSearch?.text) { speedSearch?.matcher() }
@@ -218,6 +240,15 @@ fun ProjectTreeView(
       speedSearch.rows = rows.map { it.first }
       speedSearch.selectedId = tree.selected
       speedSearch.select = onSelect
+      speedSearch.selectAll = onSelectRows?.let { select ->
+        { found ->
+          val ids = found.map { it.id }
+          val isSelected = tree.selectedRows.toSet() == ids.toSet()
+          val lead = tree.selected
+          // MySelectAllAction: a second press goes back to the one match.
+          select(if (isSelected && lead != null) tree.select(lead) else tree.selectAll(ids))
+        }
+      }
       speedSearch.focusTree = focusRequester::requestFocus
     }
     val searches = LocalTreeSpeedSearches.current
@@ -232,11 +263,34 @@ fun ProjectTreeView(
   // Arrow keys like IntelliJ: up/down move, right expands or enters, left collapses or goes to the
   // parent, Enter opens.
   fun onKey(event: KeyEvent): Boolean {
-    val index = rows.indexOfFirst { it.first.id == tree.selected }
+    val index = rows.indexOfFirst { it.first.id == tree.lead }
     val current = rows.getOrNull(index)?.first
-    if (onOpenInRightSplit != null && current?.isDirectory == false && opensInRightSplit(event)) {
-      onOpenInRightSplit(current)
-      return true
+    if (onSelectRows != null) {
+      val target = rows.getOrNull(rowForKey(event, index, rows.size, listState))?.first
+      if (target != null) {
+        if (event.isShiftPressed)
+          onSelectRows(tree.clicked(target.id, extend = true, toggle = false))
+        else onSelect(target)
+        return true
+      }
+      val actionIds = keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty()
+      if (TREE_SELECT_ALL in actionIds) {
+        onSelectRows(tree.selectAll(rows.map { it.first.id }))
+        return true
+      }
+      // EditSource opens all selected files.
+      val files = tree.selectedFiles
+      if (tree.alsoSelected.isNotEmpty() && files.isNotEmpty() && opensFiles(event)) {
+        onOpenFiles?.invoke(files, false)
+        return true
+      }
+    }
+    if (onOpenFiles != null && opensInRightSplit(event)) {
+      val files = tree.selectedFiles
+      if (files.isNotEmpty()) {
+        onOpenFiles(files, true)
+        return true
+      }
     }
     if (onOpenInNewWindow != null && current?.isDirectory == false && opensInNewWindow(event)) {
       onOpenInNewWindow(current)
@@ -298,17 +352,23 @@ fun ProjectTreeView(
       contentPadding = PaddingValues(top = topInset, bottom = topInset),
       modifier =
         Modifier.onSizeChanged { viewportWidth = it.width.toFloat() }
+          .then(
+            if (onSelectRows == null) Modifier
+            else Modifier.pointerInput(press) { press.watch(this) },
+          )
           .touchPan(listState, scroll)
           .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
           .focusRequester(focusRequester)
           .focusable(),
     ) {
-      items(rows, key = { it.first.id }) { (node, depth) ->
+      itemsIndexed(rows, key = { _, row -> row.first.id }) { index, (node, depth) ->
+        fun selectedAt(row: Int) = rows.getOrNull(row)?.let { tree.isSelected(it.first.id) } == true
         if (onRowShown != null) LaunchedEffect(node.path) { onRowShown(node) }
         MenuArea(
           onMenu?.let { menu ->
             {
-              onSelect(node)
+              // Tree.MyMouseListener: on a selected row the selection stays.
+              if (tree.alsoSelected.isEmpty() || !tree.isSelected(node.id)) onSelect(node)
               menu(node)
             }
           },
@@ -324,17 +384,24 @@ fun ProjectTreeView(
             nameColor = node.fileStatus?.let(fileStatusColor) ?: Islands.text,
             depth = depth,
             expanded = node.id in tree.expanded,
-            selected = node.id == tree.selected,
+            selected = tree.isSelected(node.id),
+            joinsAbove = selectedAt(index - 1),
+            joinsBelow = selectedAt(index + 1),
             treeFocused = if (wideSelection) windowFocused else focused,
             wideSelection = wideSelection,
             onPress = {
               focusRequester.requestFocus()
-              onSelect(node)
-              if (toggleOnClick && node.hasChildren) onToggle(node)
-              onClick(node)
+              if (press.severalRows) {
+                onSelectRows?.invoke(tree.clicked(node.id, press.extends, press.toggles))
+              } else {
+                onSelect(node)
+                if (toggleOnClick && node.hasChildren) onToggle(node)
+                onClick(node)
+              }
             },
             onDoubleClick = {
-              if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
+              if (press.severalRows) Unit
+              else if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
               else if (!toggleOnClick || !node.hasChildren) openOrToggle(node)
             },
             // BasicTreeUI.mousePressed: any press on the tree gives it the focus.
@@ -365,9 +432,10 @@ fun ProjectTreeView(
             modifier =
               rowModifier(node)
                 .then(
-                  onOpenInRightSplit
+                  onOpenFiles
                     ?.takeIf { !node.isDirectory }
-                    ?.let { open -> Modifier.opensInRightSplit { open(node) } } ?: Modifier,
+                    ?.let { open -> Modifier.opensInRightSplit { open(listOf(node), true) } }
+                    ?: Modifier,
                 ),
           )
         }
@@ -382,6 +450,53 @@ fun ProjectTreeView(
           },
         onEnter = { tree.nodes[tree.selected]?.let(::enter) },
       )
+  }
+}
+
+/** The keys held at the last press on a tree that takes several selected rows. */
+private class TreePress {
+  /** `BasicTreeUI.isMultiSelectEvent`. */
+  var extends = false
+    private set
+
+  /** `BasicTreeUI.isToggleSelectionEvent`: the menu shortcut key. On a Mac Ctrl opens the menu. */
+  var toggles = false
+    private set
+
+  val severalRows
+    get() = extends || toggles
+
+  suspend fun watch(scope: PointerInputScope) = scope.awaitPointerEventScope {
+    while (true) {
+      val event = awaitPointerEvent(PointerEventPass.Initial)
+      if (event.type != PointerEventType.Press) continue
+      val keys = event.keyboardModifiers
+      extends = keys.isShiftPressed
+      toggles = if (IS_MAC) keys.isMetaPressed else keys.isCtrlPressed
+    }
+  }
+}
+
+private fun opensFiles(event: KeyEvent) =
+  event.key == Key.F4 || (event.key == Key.Enter && !event.isShiftPressed)
+
+/**
+ * `TreeAction`: the row that ↑, ↓ with Shift, or Home, End and Page Up and Down go to from [row].
+ */
+private fun rowForKey(event: KeyEvent, row: Int, rowCount: Int, list: LazyListState): Int {
+  if (event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) return -1
+  val layout = list.layoutInfo
+  val height = layout.visibleItemsInfo.firstOrNull()?.size ?: return -1
+  // TreeAction.pageDown: what is in sight less four rows.
+  val page = ((layout.viewportSize.height - height * 4).coerceAtLeast(1)) / height
+  return when (event.key) {
+    Key.DirectionDown -> if (event.isShiftPressed) row + 1 else -1
+    Key.DirectionUp -> if (event.isShiftPressed) row - 1 else -1
+    Key.MoveHome -> 0
+    Key.MoveEnd -> rowCount - 1
+    Key.PageDown -> if (row < 0) rowCount - 1 else (row + 1 + page).coerceAtMost(rowCount - 1)
+    Key.PageUp -> if (row < 0) 0 else (row - 1 - page).coerceAtLeast(0)
+    else -> -1
   }
 }
 
@@ -429,6 +544,8 @@ private fun TreeRow(
   depth: Int,
   expanded: Boolean,
   selected: Boolean,
+  joinsAbove: Boolean,
+  joinsBelow: Boolean,
   treeFocused: Boolean,
   wideSelection: Boolean,
   onPress: () -> Unit,
@@ -528,6 +645,8 @@ private fun TreeRow(
             start = Islands.treeChevronInset.toPx(),
             end = Islands.treeSideInset.toPx(),
             radius = Islands.treeSelectionRadius.toPx(),
+            joinsAbove = selected && joinsAbove,
+            joinsBelow = selected && joinsBelow,
           )
         },
       )

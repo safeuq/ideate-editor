@@ -81,10 +81,114 @@ private val DISPLAY_ORDER = compareBy<TreeNode>({ it.sortKey }, { it.id })
 data class ProjectTree(
   val nodes: Map<Int, TreeNode> = emptyMap(),
   val expanded: Set<Int> = emptySet(),
+  /** The row the arrow keys go on from (`JTree.getLeadSelectionPath`). */
   val selected: Int? = null,
+  /** The other selected rows. Ids of rows that went stay here for [replaced]. */
+  val alsoSelected: Set<Int> = emptySet(),
+  /** Where Shift's range starts (`JTree.getAnchorSelectionPath`); null: at [selected]. */
+  val anchor: Int? = null,
 ) {
-  val selectedFile: TreeNode?
-    get() = selected?.let(::file)
+  /** The files among [selectedRows]. */
+  val selectedFiles: List<TreeNode>
+    get() = selectedRows.mapNotNull(::file)
+
+  /**
+   * The selected rows for an action, none that went. Several: those the user sees as selected, from
+   * top to bottom, so none in a closed folder; one that is scrolled out of the window counts.
+   */
+  val selectedRows: List<Int>
+    get() =
+      if (alsoSelected.isEmpty()) listOfNotNull(selected?.takeIf { it in nodes })
+      else visibleRows().map { it.first.id }.filter { it == selected || it in alsoSelected }
+
+  fun isSelected(nodeId: Int) = nodeId == selected || nodeId in alsoSelected
+
+  /**
+   * The row the arrow keys go on from: the last one clicked, also when ⌘ took it out of the
+   * selection.
+   *
+   * shortcut: wrong after ⇧⌘ and a click from such a row, where IntelliJ goes on from the clicked
+   * one; keep the lead as a field of its own when somebody misses it.
+   */
+  val lead: Int?
+    get() = anchor?.takeIf { it in nodes && !isSelected(it) } ?: selected
+
+  /** [nodeId] is the only selected row. */
+  fun select(nodeId: Int) = copy(selected = nodeId, alsoSelected = emptySet(), anchor = null)
+
+  /** All of [nodeIds] are selected; the arrow keys and Shift go on as before (`selectAll`). */
+  fun selectAll(nodeIds: Collection<Int>): ProjectTree {
+    val lead = lead?.takeIf { it in nodeIds } ?: nodeIds.firstOrNull() ?: return this
+    return copy(
+      selected = lead,
+      alsoSelected = nodeIds.toSet() - lead,
+      anchor = anchor?.takeIf { it in nodeIds },
+    )
+  }
+
+  /**
+   * After a click on [nodeId] (`BasicTreeUI.selectPathForEvent`): with [extend] (Shift) the rows
+   * from the anchor to it, with [toggle] (⌘, or Ctrl on other systems) it goes in or out, with both
+   * its range is added to the others.
+   */
+  fun clicked(nodeId: Int, extend: Boolean, toggle: Boolean): ProjectTree {
+    if (!extend && !toggle) return select(nodeId)
+    val before = selectedRows
+    if (!extend) {
+      if (nodeId !in before)
+        return copy(selected = nodeId, alsoSelected = before.toSet(), anchor = nodeId)
+      val rest = before - nodeId
+      val lead = selected?.takeIf { it in rest } ?: rest.lastOrNull()
+      return copy(
+        selected = lead,
+        alsoSelected = rest.toSet() - setOfNotNull(lead),
+        anchor = nodeId,
+      )
+    }
+    val rows = visibleRows().map { it.first.id }
+    val from = rows.indexOf(anchor ?: selected)
+    val to = rows.indexOf(nodeId)
+    if (from < 0 || to < 0) return select(nodeId)
+    val start = rows[from]
+    val range = rows.subList(minOf(from, to), maxOf(from, to) + 1).toSet()
+    val all =
+      when {
+        !toggle -> range
+        start in before -> range + before
+        else -> before.toSet() - range
+      }
+    return copy(selected = nodeId, alsoSelected = all - nodeId, anchor = start)
+  }
+
+  /** The row [formerId] came back as [id]: its place in the selection goes on. */
+  fun replaced(formerId: Int, id: Int) =
+    copy(
+      selected = if (selected == formerId) id else selected,
+      alsoSelected = if (formerId in alsoSelected) alsoSelected - formerId + id else alsoSelected,
+      anchor = if (anchor == formerId) id else anchor,
+    )
+
+  /**
+   * Only the folders [open] are open. With several selected rows, a closed folder takes the place
+   * of those in it, as `JTree.setExpandedState` does.
+   */
+  fun withExpanded(open: Set<Int>): ProjectTree {
+    val tree = copy(expanded = open)
+    if (alsoSelected.isEmpty()) return tree
+    fun inSight(id: Int): Int =
+      generateSequence(id) { nodes[it]?.parentId }
+        .toList()
+        .asReversed()
+        .first {
+          it == id || it !in open
+        }
+    val lead = selected?.let(::inSight)
+    return tree.copy(
+      selected = lead,
+      alsoSelected = alsoSelected.map(::inSight).toSet() - setOfNotNull(lead),
+      anchor = anchor?.let(::inSight),
+    )
+  }
 
   /** [nodeId]'s row when it is a file. */
   fun file(nodeId: Int): TreeNode? = nodes[nodeId]?.takeIf { it.path != null && !it.isDirectory }

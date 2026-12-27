@@ -9,6 +9,7 @@ import com.jetbrains.rd.ide.model.HostIdeInfo
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.RdEelOsFamily
+import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.hostInfoModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -27,6 +28,7 @@ import kotlin.test.assertEquals
 /** Open in Right Split and Open in Terminal, the client's own items for the Project tree's rows. */
 class OpenInRightSplitMenuTest {
   private val fakeBackend = FakeBackend()
+  private lateinit var projectId: RdProjectId
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
@@ -83,6 +85,56 @@ class OpenInRightSplitMenuTest {
     session.runFoundAction("OpenInRightSplit")
     fakeBackend.settle()
     assertIsInRightSplit(session)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/842
+   *
+   * Several selected rows: their files open in one split, the last in front. There is no Open in
+   * Terminal then.
+   */
+  @Test
+  fun severalFilesOpenInOneRightSplit() {
+    val session = session()
+    val opened = "/home/demo/A.java"
+    val known = mutableMapOf<String, Int>()
+    fakeBackend.backend { it.answerFileOpen(projectId, opened, 8, 25, known = known) }
+    session.open(opened)
+    fakeBackend.settle()
+    fakeBackend.backend { it.answerFileOpen(projectId, "/B.java", 7, 24, known = known) }
+    session.selectRows(ProjectTree(selected = FILE, alsoSelected = setOf(FOLDER, OPEN_FILE)))
+    fakeBackend.settle()
+    session.projectMenu(FOLDER)
+    fakeBackend.settle()
+    assertEquals(listOf("Open in Right Split", "Copy Link"), menu(session).map { it.label })
+    menu(session).first().onClick()
+    repeat(3) { fakeBackend.settle() }
+    val splitters = session.state.value.splitters
+    assertEquals(
+      listOf("/B.java", opened),
+      splitters.orderedWindows.drop(1).single().paths,
+    )
+    assertEquals(opened, splitters.currentWindow.selected)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/842
+   *
+   * Enter with several selected files: their tabs stand in the order of the rows, beside the one
+   * that was selected, and the last is in front.
+   */
+  @Test
+  fun severalFilesOpenInTheOrderOfTheirRows() {
+    val session = session()
+    val selected = checkNotNull(session.state.value.selectedEditor)
+    val known = mutableMapOf("/C.java" to 9)
+    fakeBackend.backend { it.answerFileOpen(projectId, "/B.java", 7, 24, known = known) }
+    val row = session.state.value.tree.nodes.getValue(FILE)
+    session.openNodes(listOf(row, row.copy(id = 90, path = "/C.java")), inRightSplit = false)
+    repeat(3) { fakeBackend.settle() }
+    val window = session.state.value.splitters.currentWindow
+    assertEquals(listOf(selected, "/B.java", "/C.java"), window.paths)
+    assertEquals("/C.java", window.selected)
   }
 
   /**
@@ -195,14 +247,16 @@ class OpenInRightSplitMenuTest {
   private fun session(): ClientSession {
     fakeBackend.backend { protocol ->
       val solution = protocol.addSolution(1, "/home/demo")
+      projectId = solution.projectId
       addProjectPane(
         solution,
         rows =
           mapOf(
             FOLDER to projectRow(null, "src", true),
-            FILE to projectRow(1, "B.java", false),
+            FILE to projectRow(null, "B.java", false),
             ROOT to projectRow(null, "demo", true, path = "/home/demo"),
             NESTED_FILE to projectRow(1, "C.java", false, path = "/home/demo/src/C.java"),
+            OPEN_FILE to projectRow(null, "A.java", false, path = "/home/demo/A.java"),
             LIBRARIES to projectRow(null, "External Libraries", true, path = null),
           ),
       )
@@ -285,6 +339,7 @@ class OpenInRightSplitMenuTest {
     const val FILE = 2
     const val ROOT = 3
     const val NESTED_FILE = 4
+    const val OPEN_FILE = 9
     const val LIBRARIES = 5
   }
 }

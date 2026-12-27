@@ -454,10 +454,12 @@ class ClientSession(
   private val loadedChildren = mutableSetOf<Int>()
 
   /**
-   * The ids of Project rows that went while open or selected, by path and name: a row that moves
-   * (another sort order) goes and comes back with a new id, and stays open and selected.
+   * The ids of Project rows that went while open or selected, by path and name, and when
+   * (`System.nanoTime`): a row that moves (another sort order) goes and comes back with a new id,
+   * and stays open and selected. One of several selected rows only within [ROW_MOVES_MS]: a file
+   * made later with a deleted one's name isn't selected.
    */
-  private val removedRows = mutableMapOf<Pair<String, String>, Int>()
+  private val removedRows = mutableMapOf<Pair<String, String>, Pair<Int, Long>>()
 
   /**
    * True once the project of a session that joined another session's connection was closed. Such a
@@ -2109,14 +2111,43 @@ class ClientSession(
     expandingAll.clear()
     val tree = mutableState.value.tree
     if (nodeId in tree.expanded) {
-      mutableState.update { it.copy(tree = it.tree.copy(expanded = it.tree.expanded - nodeId)) }
+      mutableState.update { it.copy(tree = it.tree.withExpanded(it.tree.expanded - nodeId)) }
+      tellSelectedRow(tree.selected)
     } else {
       expand(nodeId)
     }
   }
 
+  /** The backend's pane keeps one selected row; told only when it is another than [before]. */
+  private fun tellSelectedRow(before: Int?) {
+    val selected = mutableState.value.tree.selected
+    if (selected != null && selected != before) pane?.selection?.set(selected)
+  }
+
+  /**
+   * Selects the Project rows that are selected in [tree], which [ProjectTree.clicked] made. Actions
+   * get all of them ([ProjectTree.selectedRows]); the backend's pane has room for one only. Opens
+   * no file.
+   */
+  fun selectRows(tree: ProjectTree) = onRd {
+    val before = mutableState.value.tree.selected
+    chosenRowOpen?.cancel(false)
+    mutableState.update {
+      it.copy(
+        tree =
+          it.tree.copy(
+            selected = tree.selected,
+            alsoSelected = tree.alsoSelected,
+            anchor = tree.anchor,
+          ),
+      )
+    }
+    tellSelectedRow(before)
+    if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
+  }
+
   fun select(nodeId: Int) = onRd {
-    mutableState.update { it.copy(tree = it.tree.copy(selected = nodeId)) }
+    mutableState.update { it.copy(tree = it.tree.select(nodeId)) }
     pane?.selection?.set(nodeId)
     if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
     openChosenRowSoon {
@@ -2303,7 +2334,7 @@ class ClientSession(
       val parents = generateSequence(nodes[id]?.parentId) { nodes[it]?.parentId }.toList()
       loadedChildren += parents
       mutableState.update {
-        it.copy(tree = it.tree.copy(expanded = it.tree.expanded + parents, selected = id))
+        it.copy(tree = it.tree.select(id).copy(expanded = it.tree.expanded + parents))
       }
       current.selection.set(id)
     }
@@ -2327,7 +2358,9 @@ class ClientSession(
   /** The Project header's Collapse All: every row closes; the backend keeps what it loaded. */
   fun collapseProjectTree() = onRd {
     expandingAll.clear()
-    mutableState.update { it.copy(tree = it.tree.copy(expanded = emptySet())) }
+    val before = mutableState.value.tree.selected
+    mutableState.update { it.copy(tree = it.tree.withExpanded(emptySet())) }
+    tellSelectedRow(before)
   }
 
   /** Shows another pane in the Project tool window, e.g. Packages or the Project Files scope. */
@@ -2674,10 +2707,29 @@ class ClientSession(
     showToolWindow("Terminal", focus = true)
   }
 
-  /** `OpenInRightSplitAction.actionPerformed` from a menu, for the Project tree's file [node]. */
-  private fun openInRightSplit(node: TreeNode) {
-    openNode(node.id, checkNotNull(node.path), inRightSplit = true)
+  /** `OpenInRightSplitAction.actionPerformed` from a menu, for the Project tree's [files]. */
+  private fun openInRightSplit(files: List<TreeNode>) {
+    openNodes(files, inRightSplit = true)
     focusEditor()
+  }
+
+  /** Opens [files] of the Project tree, the last in front; [inRightSplit]: all in one split. */
+  fun openNodes(files: List<TreeNode>, inRightSplit: Boolean) = onRd {
+    // Not a library's file, see [openNode].
+    val paths = files.mapNotNull { it.path }.filter { "!/" !in it }
+    if (inRightSplit) paths.firstOrNull()?.let(::showInRightSplit)
+    // The tabs first, each after the one before: the files come in any order.
+    paths.filter(mutableState.value::canSplit).forEach { path ->
+      if (path !in tabOrder) insertAfterSelected(path)
+      changeWindows { it.open(path) }
+      requestWindowEditor(path)
+    }
+    for (file in files) {
+      val path = file.path ?: continue
+      // Selected only when it is the last: one that loads longer would come to the front later.
+      if (file == files.last() || "!/" in path) openNode(file.id, path)
+      else if (mutableState.value.editors.none { it.path == path }) openFile(path, select = false)
+    }
   }
 
   /**
@@ -3960,7 +4012,7 @@ class ClientSession(
   fun newProjectElement(bounds: IntRect) = onRd {
     val project = projectId ?: return@onRd log("No project yet; no New menu")
     if (backendPopups?.clickedPopupButton(NEW_ELEMENT, bounds) == false) return@onRd
-    val selected = mutableState.value.tree.selected
+    val selected = mutableState.value.tree.selectedRows
     val context = toolWindowContext(project, PROJECT_TOOL_WINDOW, selected, null) ?: return@onRd
     actionMenus?.runAction(
       NEW_ELEMENT,
@@ -4318,7 +4370,12 @@ class ClientSession(
   private fun mainMenuContext(): ActionTimestampSetModel? {
     val project = projectId
     if (focusedPane != FocusedPane.PROJECT || project == null) return actionContext()
-    return toolWindowContext(project, PROJECT_TOOL_WINDOW, mutableState.value.tree.selected, null)
+    return toolWindowContext(
+      project,
+      PROJECT_TOOL_WINDOW,
+      mutableState.value.tree.selectedRows,
+      null,
+    )
   }
 
   /**
@@ -4370,7 +4427,7 @@ class ClientSession(
   private fun changesContext(): ActionTimestampSetModel? {
     val project = projectId ?: return null
     val selection = changesView?.selectionJson() ?: return null
-    return toolWindowContext(project, COMMIT_TOOL_WINDOW, null, selection)
+    return toolWindowContext(project, COMMIT_TOOL_WINDOW, emptyList(), selection)
   }
 
   /**
@@ -4599,7 +4656,7 @@ class ClientSession(
       return@onRd
     }
     if (actionId == OPEN_IN_RIGHT_SPLIT) {
-      mutableState.value.tree.selectedFile?.let(::openInRightSplit)
+      openInRightSplit(mutableState.value.tree.selectedFiles)
       return@onRd
     }
     // A frontend-only row (greyed): JetBrains Client runs it on its side; Ideate has no handler.
@@ -4648,7 +4705,7 @@ class ClientSession(
         toolWindowContext(
           project,
           activeToolWindow,
-          mutableState.value.tree.selected,
+          mutableState.value.tree.selectedRows,
           changesView?.selectionJson(),
         ) ?: ActionTimestampSetModel(listOf(ProjectTimestampModel(project)))
       menus.runAction(
@@ -5509,28 +5566,33 @@ class ClientSession(
   fun popupCancel(popup: BackendPopup) = onRd { backendPopups?.cancel(popup) }
 
   /**
-   * A right click on Project view node [nodeId]: the backend's `ProjectViewPopupMenu` for it, in
-   * [SessionState.contextMenu]. The backend finds the node's file or folder from the node id. Open
-   * in Right Split, which it doesn't send, leads `SplitRevealGroup` for a file; Open in Terminal is
-   * the last of `RevealGroup` for a file or folder ([MenuTree] names it "Terminal" in Open In).
+   * A right click on Project view node [nodeId]: the backend's `ProjectViewPopupMenu` for it, or
+   * for all selected rows when it is one of them, in [SessionState.contextMenu]. The backend finds
+   * the node's file or folder from the node id. Open in Right Split, which it doesn't send, leads
+   * `SplitRevealGroup` for one file; Open in Terminal is the last of `RevealGroup` for one file or
+   * folder ([MenuTree] names it "Terminal" in Open In).
    */
   fun projectMenu(nodeId: Int) {
     val serial = startMenu()
     onRd {
       val id = projectId ?: return@onRd log("No project yet; no menu")
-      val context = toolWindowContext(id, PROJECT_TOOL_WINDOW, nodeId, null) ?: return@onRd
       val tree = mutableState.value.tree
+      val rows = tree.selectedRows.takeIf { nodeId in it } ?: listOf(nodeId)
+      val context = toolWindowContext(id, PROJECT_TOOL_WINDOW, rows, null) ?: return@onRd
       val openInRightSplit =
-        tree.file(nodeId)?.let { file ->
-          MenuItem(
-            IdeateBundle.message("editor.open.in.right.split"),
-            ActionMenus.shortcutText(OPEN_IN_RIGHT_SPLIT),
-            iconPath = SPLIT_ICON,
-            id = OPEN_IN_RIGHT_SPLIT,
-            onClick = { onRd { openInRightSplit(file) } },
-          )
-        }
-      val node = tree.nodes[nodeId]
+        rows
+          .mapNotNull(tree::file)
+          .ifEmpty { null }
+          ?.let { files ->
+            MenuItem(
+              IdeateBundle.message("editor.open.in.right.split"),
+              ActionMenus.shortcutText(OPEN_IN_RIGHT_SPLIT),
+              iconPath = SPLIT_ICON,
+              id = OPEN_IN_RIGHT_SPLIT,
+              onClick = { onRd { openInRightSplit(files) } },
+            )
+          }
+      val node = rows.singleOrNull()?.let(tree.nodes::get)
       val openInTerminal =
         node?.path?.let { path ->
           MenuItem(
@@ -7299,6 +7361,7 @@ class ClientSession(
         hold = { actionId, run ->
           actionId in TICK_ACTIONS && changesView?.hold({ onRd(run) }) == true
         },
+        current = ::withPresentRows,
       )
     protocol.uIAutomationInteractionModel.contextMenu.viewNotNull(lifetime) { _, menu ->
       showBackendMenu(menu)
@@ -8467,13 +8530,14 @@ class ClientSession(
             tree = it.tree.copy(nodes = it.tree.nodes + (id to node)),
           )
         }
-        val formerId = node.path?.let { removedRows.remove(it to name) }
-        if (formerId != null) {
+        val former = node.path?.let { removedRows.remove(it to name) }
+        if (former != null) {
+          val (formerId, since) = former
           val tree = mutableState.value.tree
-          if (tree.selected == formerId) {
-            mutableState.update { it.copy(tree = it.tree.copy(selected = id)) }
-            candidate.selection.set(id)
-          }
+          val moved = System.nanoTime() - since < ROW_MOVES_MS * 1_000_000
+          if (tree.alsoSelected.isEmpty() || moved)
+            mutableState.update { it.copy(tree = it.tree.replaced(formerId, id)) }
+          tellSelectedRow(tree.selected)
           if (formerId in tree.expanded && node.hasChildren) expand(id)
         }
         if (node.parentId in expandingAll && node.hasChildren) expandAll(id)
@@ -8481,7 +8545,7 @@ class ClientSession(
         val follows =
           ProjectBehavior.ALWAYS_SELECT_OPENED_FILE in mutableState.value.projectBehavior
         if (node.path != null && node.path == selectedPath && !follows)
-          mutableState.update { it.copy(tree = it.tree.copy(selected = id)) }
+          mutableState.update { it.copy(tree = it.tree.select(id)) }
         // IntelliJ opens with the project root expanded.
         if (
           node.parentId == null &&
@@ -8492,8 +8556,9 @@ class ClientSession(
           expand(id)
         itemLifetime.onTermination {
           val tree = mutableState.value.tree
-          if (node.path != null && (id == tree.selected || id in tree.expanded))
-            removedRows[node.path to name] = id
+          val selected = id == tree.selected || id in tree.alsoSelected
+          if (node.path != null && (selected || id in tree.expanded))
+            removedRows[node.path to name] = id to System.nanoTime()
           loadedChildren -= id
           mutableState.update { it.copy(tree = it.tree.copy(nodes = it.tree.nodes - id)) }
         }
@@ -11451,17 +11516,36 @@ class ClientSession(
     documentTexts.keys.forEach(::publishDocument)
   }
 
+  /**
+   * [context] with only the Project rows that are still in the tree; null when it had rows and all
+   * are gone.
+   */
+  private fun withPresentRows(context: ActionTimestampSetModel): ActionTimestampSetModel? {
+    val rows = mutableState.value.tree.nodes
+    return ActionTimestampSetModel(
+      context.models.map { model ->
+        if (model !is ProjectViewTimestampModel || model.paneId != PROJECT_PANE) return@map model
+        val present = model.selectedNodeIds.filter { it in rows }
+        if (present.isEmpty() && model.selectedNodeIds.isNotEmpty()) return null
+        ProjectViewTimestampModel(model.paneId, present)
+      },
+    )
+  }
+
   internal companion object {
+    /** How long a Project row that moves is away at most. */
+    private const val ROW_MOVES_MS = 2_000L
+
     /**
      * The context JetBrains Client sends for tool window [windowId]'s focused view; null for one
-     * with no context of its own (the project's then). The Project tree: the selected row
+     * with no context of its own (the project's then). The Project tree: the selected rows
      * [treeSelected] and the window. The Commit window's changes list: its selection as
      * `CHANGES_VIEW_SELECTION` ([ChangesViewClient.selectionJson]), null without one.
      */
     fun toolWindowContext(
       project: RdProjectId,
       windowId: String?,
-      treeSelected: Int?,
+      treeSelected: List<Int>,
       changesSelection: String?,
     ): ActionTimestampSetModel? =
       when (windowId) {
@@ -11470,7 +11554,7 @@ class ClientSession(
             listOf(
               ProjectTimestampModel(project),
               NavigatablesArrayTimestampModel(emptyList()),
-              ProjectViewTimestampModel(PROJECT_PANE, listOfNotNull(treeSelected)),
+              ProjectViewTimestampModel(PROJECT_PANE, treeSelected),
               ControlTimestampModel(ToolWindowComponentId(project, PROJECT_TOOL_WINDOW)),
               CustomDataTimestampModel(
                 listOf(CustomDataSerialized("TOOL_WINDOW_ID", "\"$PROJECT_TOOL_WINDOW\"")),

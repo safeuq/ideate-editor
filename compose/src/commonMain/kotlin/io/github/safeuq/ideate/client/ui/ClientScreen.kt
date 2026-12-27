@@ -2065,6 +2065,7 @@ private fun ToolWindowContent(
         tree = state.tree,
         onToggle = { session.toggle(it.id) },
         onSelect = { session.select(it.id) },
+        onSelectRows = session::selectRows,
         // On a phone held upright the tree covers the editor.
         onClick = {
           if (portrait && opensFilesWithClick && !it.isDirectory && it.path != null) navigated()
@@ -2079,11 +2080,9 @@ private fun ToolWindowContent(
               navigated()
             }
         },
-        onOpenInRightSplit = { node ->
-          node.path?.let { path ->
-            session.openNode(node.id, path, inRightSplit = true)
-            navigated()
-          }
+        onOpenFiles = { files, inRightSplit ->
+          session.openNodes(files, inRightSplit)
+          navigated()
         },
         // shortcut: not a library's file, as for the right split ([ClientSession.openNode]).
         onOpenInNewWindow = { node ->

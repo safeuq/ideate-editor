@@ -15,8 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
@@ -92,14 +93,19 @@ fun DrawScope.drawRowBand(
   start: Float,
   end: Float,
   radius: Float,
+  /** The row above or below is selected too: no round corners between them (`DefaultTreeUI`). */
+  joinsAbove: Boolean = false,
+  joinsBelow: Boolean = false,
 ) {
   val left = start - scroll.x
   val right = size.width + scroll.max - end - scroll.x
-  drawRoundRect(
+  val top = CornerRadius(if (joinsAbove) 0f else radius)
+  val bottom = CornerRadius(if (joinsBelow) 0f else radius)
+  drawPath(
+    Path().apply {
+      addRoundRect(RoundRect(Rect(left, 0f, right, size.height), top, top, bottom, bottom))
+    },
     color,
-    topLeft = Offset(left, 0f),
-    size = Size(right - left, size.height),
-    cornerRadius = CornerRadius(radius, radius),
   )
 }
 

@@ -105,7 +105,7 @@ class BackendMenuContextTest {
     fakeBackend.settle()
     session.projectMenu(7)
     fakeBackend.settle()
-    val context = ClientSession.toolWindowContext(projectId, "Project", 7, null)
+    val context = ClientSession.toolWindowContext(projectId, "Project", listOf(7), null)
     assertEquals(listOf("$context"), sent)
   }
 

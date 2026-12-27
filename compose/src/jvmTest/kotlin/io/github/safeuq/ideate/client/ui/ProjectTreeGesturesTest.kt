@@ -163,7 +163,7 @@ class ProjectTreeGesturesTest {
           onToggle = { done += "toggle ${it.id}" },
           onSelect = { tree = tree.copy(selected = it.id) },
           onOpen = { done += "open ${it.id}" },
-          onOpenInRightSplit = { done += "right ${it.id}" },
+          onOpenFiles = { files, _ -> done += "right ${files.single().id}" },
           modifier = Modifier.fillMaxSize(),
         )
       },

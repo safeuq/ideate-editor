@@ -119,3 +119,46 @@ that is decided, several rows need a mouse or a keyboard, which work on Android 
 
 The rows marked (measure), the colour of several selected rows with and without the focus, whether neighbours' round
 corners join, Copy, Cut and Paste with two files and with a file and a folder, dragging two rows, and which items the menu greys out for two files, a file and a folder, and a folder with a file inside it.
+
+## Addendum, 2026-12-25, 10:16 IST: step 1 is built
+
+- `ClientSession.selectRows(nodeIds, lead)` selects several rows; nothing in the window calls it before step 2.
+- The check for rows that are gone sits where every action is sent (`ActionMenus.sendNow`), so menus, shortcuts and the
+  main menu share it.
+- One selected row, one difference: when it was deleted, its old id isn't sent any more. Otherwise the check would also
+  stop actions that need no row, such as Build Project with Project active.
+- Closing a folder over one selected row leaves that row selected out of sight, as before. IntelliJ moves the selection
+  to the folder. To decide with step 2, after measuring.
+- `anchor` comes with step 2, its first user.
+
+## Addendum, 2026-12-27, 16:37 IST: steps 2 and 3 are built
+
+Measured in JetBrains Client 263.7307.200:
+
+| Input | What happens |
+|---|---|
+| Shift+click | neighbouring rows are one band, round corners only at its two ends, the same colour as one row |
+| ⌘+click on a row further away | a second band with its own round corners |
+| Right click on a selected row | the selection stays |
+| ⌘A, no search open | all rows (`Tree-selectAll`, the shortcut of `$SelectAll`) |
+| Closing a folder over two selected files | only the folder is selected |
+| Menu on three files | Rename… is greyed out; Cut, Copy, Paste, Delete…, Compare Files, Open in Right Split, Local History and Git are there; no Open in Terminal |
+| Menu on a folder and two files | the same without Compare Files |
+| Open in Right Split on two files | both are tabs of one window, the last in front |
+
+Dragging two rows could not be measured: made-up mouse events start no drag there.
+
+How it is built:
+
+- `ProjectTree.clicked` follows `BasicTreeUI.selectPathForEvent`; `anchor` is where Shift's range starts.
+- Closing a folder over several selected rows moves the selection to the folder. One selected row stays selected out of
+  sight, as before this change.
+- Enter, F4, ⇧Enter and Open in Right Split go through `ClientSession.openNodes`. It places all the tabs first, in the
+  order of the rows, and then asks for the files, because the files arrive in any order.
+- The other trees keep one row: they don't pass `onSelectRows`.
+- "Select Several" for touch is not built.
+
+Seen live in Ideate on the Mac with a scratch project: the bands, the menu on two files, Open in Right Split, Enter on
+two files, ⇧↓, ⌘A with and without Speed Search, and Delete on two files, which removed just those two. The selection
+stayed on its files when a new file appeared above them. Not checked live: Delete after a change of the sort order, and
+Android with a mouse or a keyboard.
