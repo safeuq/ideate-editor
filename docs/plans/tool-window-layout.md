@@ -1232,3 +1232,34 @@ isn't shown in Ideate (D35), but is kept when a layout is saved over.
 
 **A project without a saved layout** starts with the current named layout, and Ideate's first save writes that one into the
 project's file. A project that has a layout changes only when a layout is applied.
+
+## Addendum (2026-12-27, 21:27 IST): the second open project never had the focus (issue 959)
+
+With two projects open on one backend, only the first one was analysed. The second showed "Paused…" in
+its editors, no errors, and an empty Structure window.
+
+| | Before | Now |
+|---|---|---|
+| Open `gamma`, then `alpha` in a new window | `gamma` gets `GainedFocus`, `alpha` nothing | `gamma` gets `LostFocus`, `alpha` gets `GainedFocus` |
+| The backend's log for `alpha` | `activeEditors: (0)` on every run | `activeEditors: (2)`: `alpha.iml` and `Main.java` |
+| `Main.java` with `int broken = "text"` | no error, Structure empty | 1 error and 2 warnings, Structure shows `Main` with `broken` |
+
+**Why the backend waited.** `DaemonCodeAnalyzerImpl.isInActiveProject`: with one open project every editor
+counts. With two or more, an editor counts only while an active window belongs to its project. The
+window becomes active through `transferEvent` (`LxWindowEvent(GainedFocus)`), which JetBrains Client sends
+for each project's own frame.
+
+**Why Ideate didn't send it.** Two faults, each with its own test:
+1. The wide layout has one screen for all projects (`SlidePager` hands it on). `ReportAppFocus` ran again
+   only when the focus changed, not when the project did (`ReportAppFocusTest`). It now stands in
+   `EditorApp` and takes the project on screen: the old one loses the focus, the new one gains it.
+2. A second project is on screen before its session has the backend's models, and the event was dropped
+   then. `ClientSession` now keeps the focus and sends the event with the project (`UserFocusTest`).
+
+Ruled out on the way: a dialog that stays modal on the backend (it was entered and left, and the event
+thread was idle), and the selected tab (the backend had one for `alpha`).
+
+Checked on the desktop with a scratch backend: open `alpha` second, go to `gamma` and back. The test app
+was made to count as focused all the time, because test windows stay in the background. Not checked: Android,
+a phone's sliding pages, and JetBrains Client with two projects (its behaviour is taken from the table
+"What JetBrains Client sends" above). While Ideate itself is in the background, no project has the focus.

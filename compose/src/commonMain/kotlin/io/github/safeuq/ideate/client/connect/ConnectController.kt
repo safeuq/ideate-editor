@@ -65,6 +65,7 @@ import io.github.safeuq.ideate.client.ui.MergeWindow
 import io.github.safeuq.ideate.client.ui.MergeWork
 import io.github.safeuq.ideate.client.ui.MissedDownloads
 import io.github.safeuq.ideate.client.ui.ProjectSwipeArea
+import io.github.safeuq.ideate.client.ui.ReportAppFocus
 import io.github.safeuq.ideate.client.ui.ScreenLayout
 import io.github.safeuq.ideate.client.ui.SlidePager
 import io.github.safeuq.ideate.client.ui.TitleBarSpacer
@@ -2217,6 +2218,10 @@ fun EditorApp(
     // through the pager too: the screen, with an open Settings window, stays when a tablet is
     // turned.
     val titleBar = remember { ProjectSwipeArea() }
+    // The focus, for the project's frame on the backend, as JetBrains Client sends its frame's. No
+    // size: deviation D1 (docs/deviations.md). Here and not in the screen: the wide layout has one
+    // screen for all projects, and while a phone's pages slide two of them are there.
+    ReportAppFocus(session, ClientSession::setFrameFocused)
     SlidePager(
       current = session,
       neighbour = { step ->

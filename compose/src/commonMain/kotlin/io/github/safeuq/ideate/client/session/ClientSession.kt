@@ -2511,13 +2511,19 @@ class ClientSession(
   /**
    * The window gained or lost the focus: `FrontendIdeFrameSynchronizer`'s `windowGainedFocus` and
    * `windowLostFocus`, sent as an [LxWindowEvent] with no opposite window (Ideate has no Lux
-   * windows to name).
+   * windows to name). Before the project is here it is kept, and sent with it.
    */
-  fun setFrameFocused(focused: Boolean) = onRd {
+  fun setFrameFocused(focused: Boolean) {
+    frameFocused = focused
+    onRd {
+      sendFrameFocus(focused)
+      sendUserFocus()
+    }
+  }
+
+  private fun sendFrameFocus(focused: Boolean) {
     val type = if (focused) LxWindowEventType.GainedFocus else LxWindowEventType.LostFocus
     solution?.ideFrameSynchronizerModel?.transferEvent?.fire(LxWindowEvent(type, null))
-    frameFocused = focused
-    sendUserFocus()
   }
 
   /**
@@ -2533,7 +2539,7 @@ class ClientSession(
     if (requestResponse != null) sendRequest(RdSaveAllRequest())
   }
 
-  private var frameFocused = false
+  @Volatile private var frameFocused = false
   private var focusedToolWindow: RdActiveToolWindow? = null
 
   /**
@@ -8000,6 +8006,7 @@ class ClientSession(
     // resize, so saved tool window widths shrink on every restart (row 72).
     newSolution.ideFrameSynchronizerModel.frameLocation.set(LxPoint(0.0, 0.0))
     // The screen tells the focus on its first frame, before the project's model is here.
+    if (frameFocused) sendFrameFocus(true)
     sendUserFocus()
     // Its Project tree names it (the root row): IdeaHome, then smoke after This Window.
     updateProject { it.copy(projectName = null) }
@@ -9663,10 +9670,7 @@ class ClientSession(
    */
   private fun countAsActivity() {
     if (!frameFocused || mutableState.value.splitters.orderedWindows.size < 2) return
-    solution
-      ?.ideFrameSynchronizerModel
-      ?.transferEvent
-      ?.fire(LxWindowEvent(LxWindowEventType.GainedFocus, null))
+    sendFrameFocus(true)
   }
 
   /**

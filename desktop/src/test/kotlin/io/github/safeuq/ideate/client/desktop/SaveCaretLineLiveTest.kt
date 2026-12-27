@@ -11,6 +11,7 @@ import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.ReportAppFocus
 import io.github.safeuq.ideate.client.ui.lux.PngDecoder
 import io.github.safeuq.ideate.client.ui.lux.pngDecoder
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -52,6 +53,7 @@ class SaveCaretLineLiveTest {
         setContent {
           CompositionLocalProvider(LocalClientFonts provides fonts, LocalIcons provides icons) {
             val state by session.state.collectAsState()
+            ReportAppFocus(session, ClientSession::setFrameFocused)
             ClientScreen(state, session)
           }
         }

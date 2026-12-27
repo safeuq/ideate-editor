@@ -212,9 +212,6 @@ internal fun frameKeys(
   LaunchedEffect(state.notice) {
     if (isActive && state.notice !== noticeBefore) state.notice?.let { frame.notice = it.text }
   }
-  // The focus, for the backend's frame, as JetBrains Client sends its frame's. No size: deviation
-  // D1 (docs/deviations.md). Once for all windows.
-  if (frame.dock == null) ReportAppFocus(session::setFrameFocused)
   val isFocused = LocalWindowInfo.current.isWindowFocused
   val windowFocus = LocalWindowFocus.current
   frame.windowFocus = windowFocus
@@ -363,15 +360,21 @@ internal fun frameKeys(
 /**
  * Tells [report] when Ideate gets or loses the focus, once each. Between two of its windows none
  * has it for a moment, so a loss counts only after [FOCUS_SETTLES_MS].
+ *
+ * Only the project on screen, [shown], has it: another one takes it over, as between the frames of
+ * JetBrains Client. The backend analyses the files of the project with the active frame only
+ * (`DaemonCodeAnalyzerImpl.isInActiveProject`).
  */
 @Composable
-internal fun ReportAppFocus(report: (focused: Boolean) -> Unit) {
+fun <T : Any> ReportAppFocus(shown: T, report: (project: T, focused: Boolean) -> Unit) {
   val hasFocus = LocalAppHasFocus.current?.invoke() ?: LocalWindowInfo.current.isWindowFocused
-  var reported by remember { mutableStateOf<Boolean?>(null) }
-  LaunchedEffect(hasFocus) {
+  var reported by remember { mutableStateOf<Pair<T, Boolean>?>(null) }
+  LaunchedEffect(shown, hasFocus) {
+    reported?.let { (before, hadFocus) -> if (before != shown && hadFocus) report(before, false) }
+    if (reported?.first != shown) reported = null
     if (!hasFocus) delay(FOCUS_SETTLES_MS)
-    if (hasFocus != reported) report(hasFocus)
-    reported = hasFocus
+    if (hasFocus != reported?.second) report(shown, hasFocus)
+    reported = shown to hasFocus
   }
 }
 
