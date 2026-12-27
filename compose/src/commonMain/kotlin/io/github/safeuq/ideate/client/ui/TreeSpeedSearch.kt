@@ -305,7 +305,18 @@ internal fun TreeSpeedSearchField(search: TreeSpeedSearch, hasMatch: Boolean, on
   ) {
     SpeedSearchField(text, hasMatch) { style ->
       if (text.isEmpty()) BasicText(placeholder, style = style.copy(Islands.textSecondary))
-      if (search.takesFocus) FocusedText(search, text, style, onEnter)
+      if (search.takesFocus)
+        FocusedSearchText(
+          text,
+          style,
+          search::search,
+          onEnter = {
+            search.close()
+            onEnter()
+          },
+          // A tap on a row gives the tree the keyboard and ends the search.
+          onFocusLeft = search::focusLeft,
+        )
       else {
         var caretOn by remember { mutableStateOf(true) }
         LaunchedEffect(text) {
@@ -334,36 +345,37 @@ internal fun TreeSpeedSearchField(search: TreeSpeedSearch, hasMatch: Boolean, on
   }
 }
 
+/** The text of a speed search's field that has the keyboard; [onEnter]: the soft keyboard's. */
 @Composable
-private fun FocusedText(
-  search: TreeSpeedSearch,
+internal fun FocusedSearchText(
   text: String,
   style: TextStyle,
+  onText: (String) -> Unit,
   onEnter: () -> Unit,
+  onFocusLeft: () -> Unit,
 ) {
   val focus = remember { FocusRequester() }
   var hadFocus by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) { focus.requestFocus() }
+  // With the word the soft keyboard has marked: without it Android starts the keyboard's connection
+  // anew, the keyboard marks the word again, and so on for as long as the field is open.
+  var typed by remember { mutableStateOf(TextFieldValue()) }
   BasicTextField(
     // The text is changed at its end only, as the keys of IntelliJ's field do.
-    TextFieldValue(text, TextRange(text.length)),
-    { if (it.text != text) search.search(it.text) },
+    if (typed.text == text) typed else TextFieldValue(text, TextRange(text.length)),
+    {
+      typed = it.copy(selection = TextRange(it.text.length))
+      if (it.text != text) onText(it.text)
+    },
     Modifier.focusRequester(focus).onFocusChanged {
-      // A tap on a row gives the tree the keyboard and ends the search.
-      if (hadFocus && !it.isFocused) search.focusLeft()
+      if (hadFocus && !it.isFocused) onFocusLeft()
       hadFocus = it.isFocused
     },
     textStyle = style,
     singleLine = true,
     cursorBrush = SolidColor(style.color),
     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-    keyboardActions =
-      KeyboardActions(
-        onGo = {
-          search.close()
-          onEnter()
-        },
-      ),
+    keyboardActions = KeyboardActions(onGo = { onEnter() }),
   )
 }
 

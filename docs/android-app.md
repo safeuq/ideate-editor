@@ -537,3 +537,12 @@ It is switched off for Ideate's popups: common code passes their properties thro
 yet. A press beside a popup still closes it as soon as the finger goes down, as with every Android popup.
 
 Checked on a phone emulator, 393 dp wide, with Recent Files before and after. Test: `BackGestureOverPopupTest`.
+
+## Addendum (2026-12-28, 00:07 IST): the search field and the word the soft keyboard marks (issue 966)
+
+A soft keyboard marks the word being typed (`TextFieldValue.composition`). A field that gives Compose a value without that
+mark makes Android start the connection to the keyboard anew; the keyboard marks the word again, and so on without end.
+The field of a tree's Speed Search did that: 93 new connections in 3 seconds with `alph` typed in Project, none now.
+
+So a `BasicTextField` that builds its `TextFieldValue` from a plain text has to keep the last value it was given while the
+text is the same (`FocusedSearchText`). Checked on a phone emulator with Gboard. Test: `FocusedSearchTextTest`.
