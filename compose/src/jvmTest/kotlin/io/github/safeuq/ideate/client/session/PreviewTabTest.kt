@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
@@ -13,6 +14,7 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.projectRow
+import io.github.safeuq.ideate.client.testing.resetDocument
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.solutionFor
 import java.io.File
@@ -48,8 +50,8 @@ class PreviewTabTest {
       )
       .slot("link")
 
-  /** Project with the rows 2 to 5: A.java to D.java. */
-  private fun start(on: Boolean) {
+  /** Project with the rows 2 to 5: A.java to D.java; the backend can open the [saved] file. */
+  private fun start(on: Boolean, saved: String? = null) {
     if (on) slot.savePreviewTab(true)
     fakeBackend.backend { protocol ->
       val solution = protocol.addSolution(1, "/home/demo")
@@ -62,6 +64,7 @@ class PreviewTabTest {
       val files =
         "ABCD".mapIndexed { index, name -> index + 2 to projectRow(1, "$name.java", false) }
       addProjectPane(solution, mapOf(1 to projectRow(null, "demo", true)) + files)
+      saved?.let { composites[9] = protocol.answerFileOpen(project, it, 9, 9, known = known) }
     }
     fakeBackend.settle()
     session = fakeBackend.session("/home/demo", savedEditors = slot)
@@ -269,6 +272,26 @@ class PreviewTabTest {
     saveTabs()
     start(on = true)
     assertEquals(listOf("X [Y]"), tabs())
+  }
+
+  /** A restored file's text comes after its editor; that is no edit. */
+  @Test
+  fun aSavedPreviewStaysOneWhenItsTextComes() {
+    val path = "/home/demo/Y.java"
+    val tab = WorkspaceTab(path, current = true, preview = true)
+    slot.saveTabs("p-demo", SplitTree.Part(WorkspaceWindow(listOf(tab), isCurrent = true)))
+    start(on = true, saved = path)
+    val composite = checkNotNull(composites[9])
+    lateinit var documentId: RdDocumentId
+    fakeBackend.backend {
+      documentId = it.openDocument(project, path, null, fileId = composite.fileId)
+      it.setCompositeEditor(composite, 9)
+    }
+    fakeBackend.settle()
+    fakeBackend.backend { it.resetDocument(documentId, "class Y {}") }
+    fakeBackend.settle()
+    assertEquals("class Y {}", session.state.value.editors.single().text)
+    assertEquals(listOf("[Y]"), tabs())
   }
 
   @Test

@@ -11043,8 +11043,9 @@ class ClientSession(
           if (!replayingEarlyPatches && edits.isNotEmpty() && open?.text != textBefore) {
             waiting.moving += edits
             shiftHighlights(documentId, edits)
-            // At once, not when the backend has the text: the next preview would close this tab.
-            keepTab(pathOf(documentId))
+            // At once, not when the backend has the text: the next preview would close this tab. A
+            // restored file's first text is no edit.
+            if (textBefore != null) keepTab(pathOf(documentId))
             // The backend can't be the one who edits then.
             offlineEditNotice.edited(open?.let(::comparedPathOf) ?: pathOf(documentId))
             filePathOf(documentId)?.let(savedTexts::edited)

@@ -2003,6 +2003,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     if (tab.current) file.setAttribute("current-in-tab", "true")
     else file.removeAttribute("current-in-tab")
     val entry = file.children("entry").first()
+    // HistoryEntry.writeExternal; a kept tab must not come back as a preview.
+    if (tab.preview) entry.setAttribute("preview", "true") else entry.removeAttribute("preview")
     tab.url?.let { entry.setAttribute(URL_ATTRIBUTE, it) }
     val provider = selectedProvider(entry)
     if (
@@ -2042,7 +2044,6 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     val file = document.createElement("file")
     val entry = file.append(document.createElement("entry"))
     entry.setAttribute("file", URL_PREFIX + tab.path)
-    if (tab.preview) entry.setAttribute("preview", "true")
     entry.append(document.createElement("provider")).apply {
       setAttribute("editor-type-id", TEXT_EDITOR)
       setAttribute("selected", "true")

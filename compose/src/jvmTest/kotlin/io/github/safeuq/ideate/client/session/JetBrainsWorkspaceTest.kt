@@ -2638,4 +2638,29 @@ class JetBrainsWorkspaceTest {
     saved(false)
     assertEquals(emptyList(), pinned())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/835
+   *
+   * A preview is saved as one, and as a normal tab once it is kept.
+   */
+  @Test
+  fun aKeptPreviewIsSavedAsANormalTab() {
+    val workspace = JetBrainsWorkspace(emptyList(), rootWithSample())
+    fun tabs() = checkNotNull(workspace.read(projectId)).parts().flatMap { it.tabs }
+    val path = tabs()[1].path
+    for (isPreview in listOf(true, false)) {
+      val layout = checkNotNull(workspace.read(projectId))
+      workspace.save(
+        projectId,
+        layout.map { part ->
+          part.copy(tabs = part.tabs.map { it.copy(preview = isPreview && it.path == path) })
+        },
+      )
+      assertEquals(
+        if (isPreview) listOf(path) else emptyList(),
+        tabs().filter { it.preview }.map { it.path },
+      )
+    }
+  }
 }
