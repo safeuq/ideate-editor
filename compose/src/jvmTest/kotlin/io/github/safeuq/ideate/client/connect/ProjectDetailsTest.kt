@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.connect
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
+import java.nio.file.Path
 import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -11,7 +12,8 @@ import kotlin.test.assertTrue
 
 /** What a project's own files say about it, on real folders. */
 class ProjectDetailsTest {
-  private val work = Files.createTempDirectory("projects").toFile()
+  // Not in the build folder: that is in Ideate's own repository, whose branch would be found.
+  private val work = Files.createTempDirectory(Path.of("/tmp"), "projects").toFile()
 
   @AfterTest
   fun removeFolders() {

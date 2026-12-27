@@ -18,7 +18,6 @@ import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.nio.file.Files
-import java.nio.file.Path
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,12 +25,7 @@ import kotlin.test.assertEquals
 /** Where downloads go, and what says that one didn't arrive (issue 869). */
 @OptIn(ExperimentalTestApi::class)
 class DownloadFolderChooserTest {
-  // Not in the system's temporary folder: the tree lists every folder on the way, and that one can
-  // hold a hundred thousand.
-  private val scratch =
-    Files.createTempDirectory(Files.createDirectories(Path.of("build/tmp")), "chooser-test")
-      .toRealPath()
-      .toFile()
+  private val scratch = Files.createTempDirectory("chooser-test").toRealPath().toFile()
 
   private class InMemory(var text: String?) : StoredText {
     override fun read() = text

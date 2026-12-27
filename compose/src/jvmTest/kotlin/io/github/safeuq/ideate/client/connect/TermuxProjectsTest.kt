@@ -13,6 +13,7 @@ import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -188,7 +189,8 @@ class TermuxProjectsTest {
    */
   @Test
   fun theScriptReadsWhatTheDesktopReads() {
-    val work = Files.createTempDirectory("projects").toFile()
+    // Not in the build folder: that is in Ideate's own repository, whose branch would be found.
+    val work = Files.createTempDirectory(Path.of("/tmp"), "projects").toFile()
     try {
       fun file(path: String, text: String) =
         work.resolve(path).apply { parentFile.mkdirs() }.writeText(text)

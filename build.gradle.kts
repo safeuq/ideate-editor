@@ -305,6 +305,17 @@ subprojects {
       ktfmt().googleStyle()
     }
   }
+
+  // Many tests leave their temporary folders behind; the next run empties this one (issue 960).
+  tasks.withType<Test>().configureEach {
+    val temporaryFiles = layout.buildDirectory.dir("test-tmp/$name").get().asFile
+    systemProperty("java.io.tmpdir", temporaryFiles.path)
+    doFirst {
+      // Gradle's delete doesn't follow links.
+      delete(temporaryFiles)
+      mkdir(temporaryFiles)
+    }
+  }
 }
 
 allprojects {
