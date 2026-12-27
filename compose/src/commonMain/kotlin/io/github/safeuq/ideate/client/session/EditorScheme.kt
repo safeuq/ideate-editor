@@ -9,6 +9,7 @@ import com.jetbrains.rd.ide.model.DualColor
 import com.jetbrains.rd.ide.model.IdeaColorKey
 import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.ide.model.RgbaColor
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -39,6 +40,17 @@ data class TextStyle(
   /** The color of the mark on the scrollbar (IntelliJ's error stripe); null: no mark. */
   val errorStripeColor: Long? = null,
 ) {
+  /** This with [above] over it, as `TextAttributes.merge`. */
+  fun under(above: TextStyle) =
+    TextStyle(
+      above.foreground ?: foreground,
+      above.background ?: background,
+      fontType or above.fontType,
+      above.effect ?: effect,
+      if (above.effect == null) effectColor else above.effectColor,
+      above.errorStripeColor ?: errorStripeColor,
+    )
+
   val isBold
     get() = fontType and 1 != 0
 
@@ -83,20 +95,22 @@ class EditorScheme(
     )
 
   /**
-   * [keyChains]: for each key of a highlighter, the key followed by its fallbacks. The first key
-   * that resolves wins.
+   * [keyChains]: for each key of a highlighter, the key followed by its fallbacks. The first of a
+   * chain that the scheme has wins; a later chain's style lies over the earlier ones'
+   * (`LayeredTextAttributes`), e.g. `XML_TAG_NAME` over `XML_TAG`.
    */
-  fun style(keyChains: List<List<String>>): TextStyle {
-    for (keyChain in keyChains) {
-      for (key in keyChain) {
-        for (level in attributes) {
-          level[key]?.let {
-            return it
-          }
-        }
+  fun style(keyChains: List<List<String>>): TextStyle =
+    if (keyChains.size == 1) styleOf(keyChains[0]) ?: TextStyle()
+    else
+      layered.getOrPut(keyChains) {
+        keyChains.mapNotNull(::styleOf).reduceOrNull(TextStyle::under) ?: TextStyle()
       }
-    }
-    return TextStyle()
+
+  /** The merged styles of [style], as every highlight asks: a large XML file has few pairs. */
+  @Transient private val layered = ConcurrentHashMap<List<List<String>>, TextStyle>()
+
+  private fun styleOf(keyChain: List<String>): TextStyle? = keyChain.firstNotNullOfOrNull { key ->
+    attributes.firstNotNullOfOrNull { it[key] }
   }
 
   /** A scheme color such as `CARET_ROW_COLOR`; follows color-key fallbacks too. */

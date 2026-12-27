@@ -369,10 +369,10 @@ fun TerminalView(
           else -> invisibleLinkHoverStyle(palette.foreground, dark = LafManager.currentTheme.isDark)
         }
       link.id == followedLink ->
-        scheme.style(listOfNotNull(link.followedStyle, listOf("FOLLOWED_HYPERLINK_ATTRIBUTES")))
+        scheme.style(listOf(link.followedStyle.orEmpty() + "FOLLOWED_HYPERLINK_ATTRIBUTES"))
       link.id == hoveredLink?.id && link.hoveredStyle != null ->
         scheme.style(listOf(link.hoveredStyle))
-      else -> scheme.style(listOfNotNull(link.style, listOf("HYPERLINK_ATTRIBUTES")))
+      else -> scheme.style(listOf(link.style.orEmpty() + "HYPERLINK_ATTRIBUTES"))
     }
 
   fun cellAt(position: Offset): Cell {

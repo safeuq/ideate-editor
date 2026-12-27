@@ -1388,12 +1388,12 @@ What the backend does with a change of a file outside the project, e.g. one in a
 - A lexer that fails, or whose class doesn't load, leaves the text in one colour (`coloursOrNone`).
 - Left: the name of a JSON property has the colour of a string (its own comes from an annotator of the backend), and so do escapes in a JSON string. Every other language stays in one colour until the file has a tab.
 - Size of the debug APK: 80,064,347 bytes before, 80,246,399 bytes (182 KB more) after.
-- Seen live in none of the three places; the tests cover the lexers' colours, and that the merge window uses `syntaxColours`.
+- Seen live on the desktop: an XML file in the merge window. JSON and YAML there, the Breakpoints dialog and the popup's fallback are covered by tests of `syntaxColours` only.
 - Not checked yet: the lexers on an Android device.
 
 ## Addendum 2026-12-28 05:12 IST: several keys on one piece of text (issue 989)
 
-For a tag's name in XML the backend sends two keys, `XML_TAG` and `XML_TAG_NAME`. IntelliJ lays each over the ones before it (`LayeredTextAttributes`, `TextAttributes.merge`): a colour that is set replaces the earlier one, bold and italic add up. `EditorScheme.style` took only the first key it found, so in the light scheme tags, attributes and values were black, in tabs too. It now merges them the same way.
+For a tag's name in XML the backend sends two keys, `XML_TAG` and `XML_TAG_NAME`. IntelliJ lays each over the ones before it (`LayeredTextAttributes`, `TextAttributes.merge`): a colour that is set replaces the earlier one, bold and italic add up. `EditorScheme.style` took only the first key it found, so in the light scheme tags, attributes and values were black, in tabs too. It now merges them the same way and remembers the result per list of keys, as every highlight asks for its style; a single key is looked up as before.
 
 | Keys | Light scheme before | After |
 |---|---|---|
