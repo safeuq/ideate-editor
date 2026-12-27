@@ -1514,7 +1514,10 @@ class EditSession(
     debug {
       "answer #$requestId ${patch?.let(::describe)} same=${patch != null && sameEdit(head.speculative, patch)}"
     }
-    if (patch != null && sameEdit(head.speculative, patch)) {
+    val isAsGuessed = patch != null && sameEdit(head.speculative, patch)
+    // With nothing later pending the answer's versions are simply taken; else the later requests
+    // have to run again on them, or the backend refuses every caret move from here on.
+    if (isAsGuessed && (pending.size == 1 || sameCaretSteps(head.speculative, patch))) {
       // Confirmed: the local text is already right. Its versions are those after this edit, so
       // they are ours only when nothing later is pending; otherwise ours already went further.
       confirmedGuards = confirmedGuards?.movedBy(head.edits)
@@ -2654,6 +2657,21 @@ class EditSession(
             }
         }
     return edits(speculative) == edits(answer) && lastCarets(speculative) == lastCarets(answer)
+  }
+
+  /**
+   * Whether the backend counted as many caret changes as we did. Its paste or Delete Line can move
+   * the caret once more to the same place; JetBrains Client then keeps the text and goes on from
+   * the backend's versions (docs/edit-protocol-client.md 4.1, "Equivalent").
+   */
+  private fun sameCaretSteps(speculative: RdPatch, answer: RdPatch): Boolean {
+    fun steps(patch: RdPatch) =
+      patch.updatedItemVersions
+        .filterIsInstance<RdPatchEditorVersion>()
+        .filter { caretModelOf(it.id) != null }
+        .associate { it.id to it.version.caretModelVersion }
+    val answered = steps(answer)
+    return steps(speculative).all { (editor, count) -> (answered[editor] ?: count) == count }
   }
 
   private fun snapshot() = Snapshot(text, documentVersion, caretModels.map { it to it.state })

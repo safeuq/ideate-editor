@@ -635,3 +635,25 @@ has the focus and a speed search (`ShowUsagesTable.MySpeedSearch`).
 Checked on an emulator (Android 14, Gboard 12.4.05): `re` goes to `return name`, Backspace clears the
 search, Enter opens the usage, the file stays as it was. Shortcuts such as Ctrl+V still go to the editor
 while the list is open; in IntelliJ they don't.
+
+## Addendum 2026-12-27 18:42 IST: an answer like the guess with more caret steps (issue 944)
+
+The backend's paste and Delete Line can put the caret once more where it already is. Text and carets are then as we guessed,
+but the backend's caret count is one higher. Example: caret version 77 there, 76 here.
+
+We took the answer's versions only when nothing later was pending, and after an action our own marker always is. So we stayed
+one behind. Letters were still taken (they aren't checked against the versions), but every caret move was refused twice and
+undone: arrow keys, clicks and selections. The next letter landed at the old place. It came right only with an answer unlike
+the guess, such as Undo or an Enter that indents.
+
+| Action | Caret steps the backend counted more |
+|---|---|
+| Paste, Delete Line | 1, not every time |
+| letter, Backspace, Delete, Delete to Word Start, Duplicate Line, caret move | 0 |
+
+**Now** such an answer goes through the rebase of section 12: it is applied, and the pending requests run again on its versions.
+JetBrains Client does the same without touching the text ([`edit-protocol-client.md`](edit-protocol-client.md) 4.1, "Equivalent").
+Ours tells the view the pending edits as undone and made again, in one report. The longest frame after a paste with typing in
+a text of 30,000 lines was 48 to 97 ms, before 34 to 69 ms (phone emulator, three runs each).
+
+Not measured: which condition makes the backend take the extra step.

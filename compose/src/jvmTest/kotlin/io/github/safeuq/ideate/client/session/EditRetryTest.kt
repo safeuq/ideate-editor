@@ -307,6 +307,69 @@ class EditRetryTest {
     assertTrue(outOfStep.isEmpty())
   }
 
+  /** [answer] with the caret put once more where it is, as the backend's paste does. */
+  private fun withOneMoreCaretStep(answer: RdPatch, caret: Int): RdPatch {
+    editor = RdEditorVersion(editor.caretModelVersion + 1, editor.documentHash, editor.hash)
+    return RdPatch(
+      answer.changes +
+        RdCaretStateChange(caretState(caret, document), caretState(caret, document), control),
+      answer.features,
+      answer.expectedItemVersions,
+      answer.updatedItemVersions.map {
+        if (it is RdPatchEditorVersion) RdPatchEditorVersion(editor, control) else it
+      },
+    )
+  }
+
+  private fun expectedCaretVersion() =
+    (sent.last().second as RdApplyPatchRequest)
+      .patch
+      .expectedItemVersions
+      .filterIsInstance<RdPatchEditorVersion>()
+      .single()
+      .version
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/944
+   *
+   * The backend's paste and Delete Line can move the caret one time more than the guess. The caret
+   * move after it goes out with the backend's count, else it is refused and the next letter lands
+   * at the old place.
+   */
+  @Test
+  fun aCaretMoveAfterAPasteFitsTheBackendsCount() {
+    session.paste("pq")
+    session.response(1, withOneMoreCaretStep(insert(0, "pq", 0, 2), 2))
+    session.response(2, marker)
+    session.moveCaret(1)
+    assertEquals(editor, expectedCaretVersion())
+    session.type('X')
+    assertEquals("pXq", session.text)
+    assertTrue(outOfStep.isEmpty())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/944
+   *
+   * The same with letters already typed when the paste's answer comes: they stay, once.
+   */
+  @Test
+  fun lettersTypedBeforeThePastesAnswerStay() {
+    session.paste("pq")
+    session.type('a')
+    session.type('b')
+    session.response(1, withOneMoreCaretStep(insert(0, "pq", 0, 2), 2))
+    session.response(2, marker)
+    session.response(3, insert(2, "a", 2, 3))
+    session.response(4, marker)
+    session.response(5, insert(3, "b", 3, 4))
+    session.response(6, marker)
+    session.moveCaret(3)
+    assertEquals(editor, expectedCaretVersion())
+    assertEquals("pqab", session.text)
+    assertTrue(outOfStep.isEmpty())
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/48
    *
