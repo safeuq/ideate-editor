@@ -653,13 +653,8 @@ fun EditorView(
   sharedListState: LazyListState? = null,
   /** The files' scroll places, when they outlive this view (the editor tabs). */
   places: EditorPlaces? = null,
-  /** A popup that goes under the caret line (the backend's Alt+Enter list), and its dismissal. */
-  caretPopup: (@Composable () -> Unit)? = null,
-  /** [caretPopup] is a text about the caret's line: it docks, and the line is highlighted. */
-  isCaretPopupText: Boolean = false,
-  /** False: the documentation beside the completion list, which leaves the editor the keys. */
-  isCaretPopupFocused: Boolean = true,
-  onCaretPopupDismiss: () -> Unit = {},
+  /** A popup that goes under the caret line, e.g. the backend's Alt+Enter list. */
+  caretPopup: EditorCaretPopup? = null,
   /** The page of the symbol under the mouse, for the hover popup; `isJoint`: below problems. */
   hoverDocumentation: (@Composable (isJoint: Boolean) -> Unit)? = null,
   /**
@@ -1418,7 +1413,8 @@ fun EditorView(
     // In a turned tablet's new layout the view gets the focus back within a frame.
     withFrameNanos {}
     if (focus.focused && windowInfo.isWindowFocused) return@LaunchedEffect
-    if (!isCaretPopupText || !isDocking && !isCaretPopupFocused) actions.lookupKey(LookupKey.CANCEL)
+    if (caretPopup?.isText != true || !isDocking && !caretPopup.isFocused)
+      actions.lookupKey(LookupKey.CANCEL)
   }
 
   // A step over a hint or a wrap moves the caret too, but not its offset.
@@ -2787,7 +2783,7 @@ fun EditorView(
       }
       parameterInfo != null -> actions.closeParameterInfo
       caretBalloon?.onEscape != null -> caretBalloon.onEscape
-      memory.hasUnfocusedPopup -> onCaretPopupDismiss
+      memory.hasUnfocusedPopup -> caretPopup?.onDismiss
       else -> null
     }
   LocalBackHandler.current(closeHint != null) { closeHint?.invoke() }
@@ -5011,15 +5007,15 @@ fun EditorView(
         // the
         // caret, as IntelliJ's guessBestPopupLocation; with the caret out of view a third in from
         // the left, halfway down.
-        if (caretPopup != null && isCaretPopupText && lookup != null && !isDocking)
+        if (caretPopup != null && caretPopup.isText && lookup != null && !isDocking)
           LookupDocumentation(
             memory.lookupPlace,
-            isCaretPopupFocused,
-            onCaretPopupDismiss,
-            caretPopup,
+            caretPopup.isFocused,
+            caretPopup.onDismiss,
+            caretPopup.content,
           )
         else
-          caretPopup?.let { content ->
+          caretPopup?.let { popup ->
             val caretItem =
               listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow }
             val x =
@@ -5031,15 +5027,15 @@ fun EditorView(
               if (caretItem == null)
                 PopupPlacement(IntOffset(viewport.width / 3, viewport.height / 2), 0)
               else PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
-              close = onCaretPopupDismiss,
-              isText = isCaretPopupText,
+              close = popup.onDismiss,
+              isText = popup.isText,
               shownFor = file.text to caret,
             ) {
               CaretPopupContent(
                 memory,
                 press.editorOrigin.y.roundToInt() + mapper.lineHeight,
-                if (isCaretPopupText) caretLine..caretLine else null,
-                content,
+                if (popup.isText) caretLine..caretLine else null,
+                popup.content,
               )
             }
           }

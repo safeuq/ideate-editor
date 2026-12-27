@@ -179,44 +179,49 @@ internal fun ColumnScope.TextEditorPane(
               .filter { it.atCaret }
               .takeIf { it.isNotEmpty() }
               ?.let { popups ->
-                { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) }
+                EditorCaretPopup(
+                  { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) },
+                  onDismiss = {
+                    // Not `state`: the editor would run again at every change.
+                    session.state.value.backendPopups
+                      .lastOrNull { it.atCaret }
+                      ?.let(session::popupCancel)
+                  },
+                )
               }
               ?: selectIn.list?.let { list ->
-                {
-                  ClientListPopupView(
-                    list,
-                    onChoose = selectIn::choose,
-                    onCancel = selectIn::close,
-                    title = IdeateBundle.message("select.in.title"),
-                  )
-                }
+                EditorCaretPopup(
+                  {
+                    ClientListPopupView(
+                      list,
+                      onChoose = selectIn::choose,
+                      onCancel = selectIn::close,
+                      title = IdeateBundle.message("select.in.title"),
+                    )
+                  },
+                  onDismiss = selectIn::close,
+                )
               }
               ?: state.quickDocumentation
                 ?.takeIf { it.path == selected.path && !it.isHover }
                 ?.let { documentation ->
-                  {
-                    QuickDocumentationPopup(
-                      documentation,
-                      state.scheme,
-                      session::changeDocumentation,
-                      openLink = { session.openDocumentationLink(it) },
-                      state.documentationOptions,
-                      session::setDocumentationOptions,
-                      openWindow = session::moveDocumentationToWindow,
-                    )
-                  }
+                  EditorCaretPopup(
+                    {
+                      QuickDocumentationPopup(
+                        documentation,
+                        state.scheme,
+                        session::changeDocumentation,
+                        openLink = { session.openDocumentationLink(it) },
+                        state.documentationOptions,
+                        session::setDocumentationOptions,
+                        openWindow = session::moveDocumentationToWindow,
+                      )
+                    },
+                    isText = true,
+                    isFocused = documentation.isFocused,
+                    onDismiss = session::closeQuickDocumentation,
+                  )
                 },
-        isCaretPopupText =
-          selectIn.list == null &&
-            state.quickDocumentation != null &&
-            state.backendPopups.none { it.atCaret },
-        isCaretPopupFocused = state.quickDocumentation?.isFocused != false,
-        onCaretPopupDismiss = {
-          // Not `state`: the editor would run again at every change.
-          val popup = session.state.value.backendPopups.lastOrNull { it.atCaret }
-          if (popup != null) session.popupCancel(popup)
-          else if (selectIn.list != null) selectIn.close() else session.closeQuickDocumentation()
-        },
         hoverDocumentation =
           state.quickDocumentation
             ?.takeIf { it.path == selected.path && it.isHover }

@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.getValue
@@ -38,6 +39,17 @@ import kotlinx.coroutines.delay
  * (D8) needs a register for each, and with more than 255 it can put two values into one register;
  * Android then refuses the class when a file opens (issue 706).
  */
+
+/** The popup under the caret's line: the backend's Alt+Enter list or Quick Documentation. */
+@Immutable
+data class EditorCaretPopup(
+  val content: @Composable () -> Unit,
+  /** It is a text about the caret's line: it docks, and the line is highlighted. */
+  val isText: Boolean = false,
+  /** False: the documentation beside the completion list, which leaves the editor the keys. */
+  val isFocused: Boolean = true,
+  val onDismiss: () -> Unit = {},
+)
 
 /**
  * What the mouse rests on (`HoverPopupContext`): the [problems] there, most severe first, the

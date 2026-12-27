@@ -182,9 +182,8 @@ class EditorLookupTest {
               parameterInfo = parameterInfo,
               caretPopup =
                 if (isDocumentationOpen) {
-                  { BasicText("documentation") }
+                  EditorCaretPopup({ BasicText("documentation") }, isText = true)
                 } else null,
-              isCaretPopupText = isDocumentationOpen,
             )
           }
         }
@@ -240,10 +239,12 @@ class EditorLookupTest {
               lookup = shownLookup,
               caretPopup =
                 if (shownLookup != null) {
-                  { Box(Modifier.testTag("documentation").height(900.dp)) }
+                  EditorCaretPopup(
+                    { Box(Modifier.testTag("documentation").height(900.dp)) },
+                    isText = true,
+                    isFocused = false,
+                  )
                 } else null,
-              isCaretPopupText = shownLookup != null,
-              isCaretPopupFocused = false,
             )
           }
         }
@@ -314,9 +315,12 @@ class EditorLookupTest {
               actions,
               Modifier.testTag("editor"),
               lookup = shownLookup,
-              caretPopup = { Box(Modifier.testTag("documentation").height(100.dp)) },
-              isCaretPopupText = true,
-              isCaretPopupFocused = false,
+              caretPopup =
+                EditorCaretPopup(
+                  { Box(Modifier.testTag("documentation").height(100.dp)) },
+                  isText = true,
+                  isFocused = false,
+                ),
             )
           }
         }

@@ -181,9 +181,12 @@ class EditorDockedLookupTest {
                 actions,
                 Modifier.testTag("editor").weight(1f).focusRequester(focus),
                 lookup = lookup,
-                caretPopup = documentation.takeIf { hasDocumentation },
-                isCaretPopupText = isText,
-                onCaretPopupDismiss = { hasDocumentation = false },
+                caretPopup =
+                  documentation
+                    .takeIf { hasDocumentation }
+                    ?.let {
+                      EditorCaretPopup(it, isText, onDismiss = { hasDocumentation = false })
+                    },
                 sharedListState = rows,
               )
             }

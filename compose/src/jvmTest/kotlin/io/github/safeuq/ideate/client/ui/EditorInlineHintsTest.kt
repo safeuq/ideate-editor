@@ -386,8 +386,13 @@ class EditorInlineHintsTest {
             scheme,
             actions,
             Modifier.size(300.dp, 200.dp).testTag("editor"),
-            caretPopup = if (menu) ({ Box(Modifier.size(60.dp, 40.dp).testTag("menu")) }) else null,
-            onCaretPopupDismiss = { menu = false },
+            caretPopup =
+              if (menu)
+                EditorCaretPopup(
+                  { Box(Modifier.size(60.dp, 40.dp).testTag("menu")) },
+                  onDismiss = { menu = false },
+                )
+              else null,
           )
         }
       },

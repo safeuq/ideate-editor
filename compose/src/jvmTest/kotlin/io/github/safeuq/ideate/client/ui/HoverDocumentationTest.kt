@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,16 +16,32 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
+import com.jetbrains.rd.ide.model.RdProjectId
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Lookup
+import io.github.safeuq.ideate.client.session.LookupItem
+import io.github.safeuq.ideate.client.session.QuickDocumentation
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.ResizableWindow
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 /**
  * The documentation of the symbol the mouse rests on.
@@ -171,4 +188,70 @@ class HoverDocumentationTest {
       listOf(0, 1, 2, 7, 8, 9, 12).map { HoverContext.wordAt(text, it) },
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/941
+   *
+   * Another window takes the focus: the completion list closes, also while the mouse's page is up,
+   * which never has the focus itself. Through the whole screen, as the pane tells the editor which
+   * popup is at the caret.
+   */
+  @Test
+  fun anotherWindowClosesTheCompletionListUnderThePage() =
+    FakeBackend().use { fake ->
+      val path = "/work/alpha/File.java"
+      lateinit var project: RdProjectId
+      lateinit var composite: RdFileEditorCompositeId
+      fake.backend { protocol ->
+        protocol.expectEditorSchemes()
+        val solution = protocol.addSolution(1, "/work/alpha")
+        solution.isLoaded.set(true)
+        project = solution.projectId
+        composite = protocol.answerFileOpen(project, path, 1, 1)
+      }
+      fake.settle()
+      val session = fake.session("/work/alpha", initialFile = path)
+      fake.settle()
+      fake.backend { protocol ->
+        protocol.sendEditorSchemes()
+        protocol.openDocument(
+          project,
+          path,
+          "text",
+          fileId = RdFileIdNew(1, 1, 0),
+          withCaret = true,
+        )
+        protocol.setCompositeEditor(composite, 1)
+      }
+      fake.settle()
+      var isWindowFocused by mutableStateOf(true)
+      showUi(
+        1200,
+        900,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            ResizableWindow(DpSize(1200.dp, 900.dp), isWindowFocused) {
+              val state = session.state.collectAsState().value
+              val page = QuickDocumentation(path, isHover = true)
+              ClientScreen(state.copy(quickDocumentation = page), session)
+            }
+          }
+        },
+      ) {
+        // Not a click: its caret step waits for an answer, and the list for that.
+        session.selectEditor(path, requestFocus = true)
+        fake.settle()
+        waitForIdle()
+        session.complete()
+        fake.settle()
+        val item = LookupItem("one", "one", "one", "", "", null, false, false)
+        fake.client { session.showLookup(Lookup(path, listOf(item), 0, "", true, null, "list")) }
+        waitForIdle()
+        assertNotNull(session.state.value.lookup)
+        isWindowFocused = false
+        waitForIdle()
+        fake.settle()
+        assertNull(session.state.value.lookup)
+      }
+    }
 }
