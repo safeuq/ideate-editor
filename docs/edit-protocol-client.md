@@ -552,3 +552,16 @@ Those that wait are in `HeldHighlighters`, one for each markup model, as in `Pro
 again each time the text or its version changes; the client does so after each answer of the backend. A removed one that
 still waits is dropped. The client also holds errors back for 500 ms after a typed key and while the completion list is
 open; Ideate doesn't (issue 825).
+
+## Addendum 2026-12-28 00:20 IST: a caret move after a change that left the caret alone (issue 902)
+
+A caret state names the document version its places are for. Example: the caret is at 343, and a replacement further down changes the text from version 6 to version 7.
+
+| | The backend has | Ideate sent as the old state |
+|---|---|---|
+| Before | caret 343, version 6 | caret 343, version 7 |
+| Now | caret 343, version 6 | nothing: `RdCaretStateSnapshot(documentChangeWrapping = true, newState)` instead of `RdCaretStateChange` |
+
+The backend logged `expected oldState` for it, with two states that look the same, because the printed text leaves the version out. This is the rule of section 1.4: a change is sent only when both states are for the same version. The number of messages stays the same, and typed letters don't go this way.
+
+**Checked live** on the desktop with 263.7307.200, in Replace in Files: "tail" replaced by "tale", with a click in the preview before and after. Without the change the backend logged the error twice, once when the preview was clicked or opened (offset 0) and once at the click after the replacement (offset 343). With it, the same steps logged none. Undo, a reload from disk, two editors on one file and a diff tab did not show the error before the change either.

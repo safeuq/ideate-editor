@@ -1401,7 +1401,11 @@ class EditSession(
         changes =
           listOf(
             commandStart(commandId, "#", null),
-            RdCaretStateChange(oldState, newState, identity.editorId),
+            // `PatchEngineEditorSynchronizer.sendCaretState`: after a change of the text that left
+            // the caret alone, the backend's old state still names the text's version before it.
+            if (editorBefore.documentHash == documentVersion.hash)
+              RdCaretStateChange(oldState, newState, identity.editorId)
+            else RdCaretStateSnapshot(true, newState, identity.editorId),
             commandFinish(commandId, "#", null),
           ),
         features = emptyList(),

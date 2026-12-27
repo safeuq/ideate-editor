@@ -729,6 +729,72 @@ class EditRetryTest {
     assertEquals(emptyList(), outOfStep)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/902
+   *
+   * The backend changes the text behind the caret and sends no caret with it. Its caret state still
+   * names the text's version before that, so the next move here goes as a whole state; a change
+   * would name an old state the backend doesn't have. The move after it is a change again.
+   */
+  @Test
+  fun aMoveAfterAChangeBehindTheCaretIsSentAsAWholeState() {
+    val opened = document
+    document = RdDocumentVersion(1, VersionHashes.change(opened.hash, 0, 0, 0, "", "abc"))
+    session.backendPatch(
+      RdPatch(
+        listOf(
+          RdDocumentChange(
+            0,
+            0,
+            "abc",
+            "",
+            RdTextModificationKind.NotSpecified,
+            0,
+            null,
+            false,
+            documentId,
+            document,
+            opened,
+            "",
+          ),
+        ),
+        emptyList(),
+        listOf(RdPatchDocumentVersion(opened, "", documentId)),
+        listOf(RdPatchDocumentVersion(document, "", documentId)),
+      ),
+    )
+    session.moveCaret(1)
+    val whole = sentPatch(1).changes.filterIsInstance<RdCaretStateSnapshot>().single()
+    assertTrue(whole.documentChangeWrapping)
+    assertEquals(caretState(1, document), whole.state)
+    session.moveCaret(2)
+    val change = sentPatch(2).changes.filterIsInstance<RdCaretStateChange>().single()
+    assertEquals(caretState(1, document), change.oldState)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/902
+   *
+   * The caret moves while a letter is unanswered, and the backend refuses the letter twice. The
+   * move is sent again and names the state the backend has, without the letter.
+   */
+  @Test
+  fun aMoveSentAgainNamesTheBackendsState() {
+    session.backendPatch(insert(0, "xyz", 0, 0))
+    session.type('a')
+    session.moveCaret(3)
+    session.retry(1)
+    val again = sent.indexOfLast { it.second is RdTypeKeyRequest } + 1L
+    sent.clear()
+    session.retry(again)
+    assertEquals("xyz", session.text)
+    val move =
+      sent.map { it.second }.filterIsInstance<RdApplyPatchRequest>().flatMap { it.patch.changes }
+    val change = move.filterIsInstance<RdCaretStateChange>().single()
+    assertEquals(caretState(0, document), change.oldState)
+    assertEquals(caretState(3, document), change.newState)
+  }
+
   private val before = "1\n2\n3\n4\n5\n6\n"
   private val typed = "1\n2\n3b\n4\n5\n6e\n"
   private val outcomes = mutableListOf<PutBack>()
