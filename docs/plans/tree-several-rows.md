@@ -207,3 +207,40 @@ Not checked live: Next File in a diff with several files selected, and Android w
 - The answer of `getEditorStates` for a tab without text (issue 935) is ignored when the text came by itself meanwhile:
   the answer can be older than what is on screen. A diff's side still takes it, for a caret move it missed.
 - Pictures and diffs closed by the backend are covered by tests only.
+
+## Addendum, 2026-12-27 18:32 IST: the other trees, and the row after a delete (issue 936)
+
+Looked at in JetBrains Client 263.7307.200 with a scratch project, or read in the sources where it says so.
+
+| Tree | JetBrains Client | How known | Ideate |
+|---|---|---|---|
+| Project | several rows, its actions get them | live | has it (issue 842) |
+| Commit | several rows, its actions get them | sources | has it |
+| Packages | one row: Shift with a press on a second class selected only that one | live | one row |
+| Scopes | one row, the same class as Packages (`BeJTree` sends `BeTreeSelection.Single`) | decompiled, not looked at live | one row |
+| Structure | several rows can be selected | live | one row: the client sends no context for a Structure row (`docs/action-protocol.md`), so no action could get them |
+| Problems, File | several rows; the menu then has Show Quick-Fixes, Copy Problem Description and Jump to Source | live | **new**: several rows, and Copy Problem Description takes all of them |
+| Problems, Project Errors | the same panel class | sources, not looked at live | one row: our list has no menu, so nothing would use them |
+| Debugger's variables | several rows, for Remove Watch, Copy Value, Add to Watches and Pause Watch | sources, not looked at live | one row |
+
+**Copy Problem Description** (`copyProblemDescription` in `NodeAction.kt`): one problem gives its description,
+several give one line each, with a line break after the last one too. The file's own row and groups are left out.
+The other two entries take one row. IntelliJ takes the row that was selected first, Ideate the topmost one.
+
+**The row after a delete.** With `One` deleted in `second`, JetBrains Client selects the folder `second`, not a
+neighbour (live). `RestoreSelectionListener` does it: if no selected row is left, the nearest folder of the old one
+that is still in sight is selected, else the first row. It waits for the next turn of the event queue, because rows
+that move are removed before they are inserted. In Ideate no row was selected. It now selects the same one
+(`ProjectTree.withSelectionRestored`), 300 ms after the row went, as a row that moves comes back in a message of its
+own. If it comes back later than that, up to 2 s, it is selected again.
+
+**Escape while a file is dragged** could not be looked at in JetBrains Client: the inspector's mouse events don't
+start a system drag. Known from the sources only: IntelliJ's own drag code (`ide/dnd`) doesn't handle the key.
+
+### 2026-12-27 19:11 IST: seen live on the Mac
+
+- Problems: Shift with a click selected all three problems of a file. A right click on one of them kept the selection,
+  and the menu had the three entries. Copy Problem Description itself was not chosen, as it replaces the clipboard;
+  a test covers it.
+- Project: `Four` and `Three` deleted together, then their folder `second` was selected.
+- The debugger's variables are issue 952.

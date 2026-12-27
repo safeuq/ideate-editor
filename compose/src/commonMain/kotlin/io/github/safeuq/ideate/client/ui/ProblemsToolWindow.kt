@@ -114,28 +114,35 @@ fun ProblemsToolWindow(
     )
     return
   }
-  var selected by remember(file.path) { mutableStateOf<Long?>(null) }
+  var selection by remember(file.path) { mutableStateOf(ProblemsSelection()) }
   var collapsed by remember(file.path) { mutableStateOf(false) }
   val options = state.problemsOptions
   val arranged = remember(problems, options) { ProblemsView.arrange(problems, options) }
   val gray = Islands.textSecondary.toArgb().toLong() and 0xFFFFFFFFL
   val iconPath = state.tabIcons[file.path]
   val tree =
-    remember(file.path, arranged, selected, collapsed, state.severities, gray, iconPath, options) {
-      problemsTree(
-        file.path,
-        iconPath,
+    remember(file.path, arranged, selection, collapsed, state.severities, gray, iconPath, options) {
+      selection.on(
+        problemsTree(
+          file.path,
+          iconPath,
+          arranged,
+          state.severities,
+          gray,
+          collapsed,
+          options.groupByTool,
+        ),
         arranged,
-        state.severities,
-        gray,
-        selected,
-        collapsed,
-        options.groupByTool,
       )
     }
   fun problemOf(node: TreeNode) = if (node.id > FILE_NODE) arranged[node.sortKey] else null
-  fun select(node: TreeNode) {
-    problemOf(node)?.let { selected = it.highlightId }
+  fun selectRows(selected: ProjectTree) {
+    selection = ProblemsSelection.of(selected, arranged)
+  }
+  fun select(node: TreeNode) = selectRows(tree.select(node.id))
+  fun collapse() {
+    selectRows(tree.withExpanded(emptySet()))
+    collapsed = true
   }
   fun goTo(node: TreeNode) {
     val problem = problemOf(node) ?: return
@@ -148,10 +155,14 @@ fun ProblemsToolWindow(
   var menuNode by remember { mutableStateOf<TreeNode?>(null) }
   // The selected problem's quick fixes load when it is selected, as
   // FrontendProblemsViewQuickFixService.selectProblem / loadQuickFixes.
+  // shortcut: of several rows the topmost counts, where IntelliJ takes the one selected first; keep
+  // the order of the clicks when somebody misses it.
+  val selectedNodes = tree.selectedRows.mapNotNull(tree.nodes::get)
+  val selectedProblem = selectedNodes.firstOrNull()?.let(::problemOf)
+  val selected = selectedProblem?.highlightId
   LaunchedEffect(file.path, selected) {
     selected?.let { session.loadProblemQuickFixes(file.path, it) }
   }
-  val selectedProblem = arranged.firstOrNull { it.highlightId == selected }
   val quickFixes =
     quickFixesEntry(
       selectedProblem,
@@ -165,7 +176,7 @@ fun ProblemsToolWindow(
       session::setProblemsOptions,
       quickFixes,
       expandAll = { collapsed = false },
-      collapseAll = { collapsed = true },
+      collapseAll = ::collapse,
     )
   ToolbarBeside(toolbar, modifier) {
     PreviewBeside(
@@ -178,8 +189,9 @@ fun ProblemsToolWindow(
     ) {
       ProjectTreeView(
         tree = tree,
-        onToggle = { collapsed = !collapsed },
+        onToggle = { if (collapsed) collapsed = false else collapse() },
         onSelect = ::select,
+        onSelectRows = ::selectRows,
         // Double click or Enter goes to the problem; a single click only selects, as in IntelliJ
         // (`ProblemsViewState.autoscrollToSource` is false by default).
         onOpen = ::goTo,
@@ -189,13 +201,17 @@ fun ProblemsToolWindow(
         onMenu = { node -> menuNode = node },
         menuEntries = {
           menuNode?.let { node ->
-            val problem = problemOf(node)
+            val nodes = selectedNodes.takeIf { node in it } ?: listOf(node)
+            val problem = nodes.firstOrNull()?.let(::problemOf)
             problemsMenu(
-              problem,
-              quickFixes,
+              nodes.mapNotNull(::problemOf),
+              if (problem == null) quickFixesEntry(null, emptyList()) { _, _ -> } else quickFixes,
               copy = { clipboard.setText(AnnotatedString(it)) },
               // The file's own row: its editor is the shown one already, so only the focus moves.
-              jumpToSource = { if (problem == null) onNavigated() else goTo(node) },
+              jumpToSource = {
+                problem?.let { session.jumpTo(it.offset, file) }
+                onNavigated()
+              },
             )
           }
         },
@@ -365,25 +381,30 @@ internal fun quickFixesEntry(
 }
 
 /**
- * `ProblemsView.Frontend.TreePopup` on the row of [problem], or on the file's row (null): Show
- * Quick-Fixes, there but disabled on a file; Copy Problem Description, on a problem only
- * (`NodeAction.update` hides it without one); Jump to Source, on both (`FileNode.getNavigatable`).
+ * `ProblemsView.Frontend.TreePopup` on the selected rows, of which [problems] are problems: Show
+ * Quick-Fixes, there but disabled on a file; Copy Problem Description, on problems only
+ * (`NodeAction.update` hides it without one), for all of them (`copyProblemDescription`); Jump to
+ * Source, always (`FileNode.getNavigatable`).
  */
 internal fun problemsMenu(
-  problem: HighlightingProblem?,
+  problems: List<HighlightingProblem>,
   quickFixes: MenuEntry,
   copy: (String) -> Unit,
   jumpToSource: () -> Unit,
 ): List<MenuEntry> =
   listOfNotNull(
-    if (problem == null) quickFixesEntry(null, emptyList()) { _, _ -> } else quickFixes,
-    problem?.let {
-      MenuItem(
+    quickFixes,
+    MenuItem(
         IdeateBundle.message("problems.menu.copy.description"),
         iconPath = "expui/general/copy.svg",
-        onClick = { copy(it.description) },
+        onClick = {
+          copy(
+            problems.singleOrNull()?.description
+              ?: problems.joinToString("") { "${it.description}\n" },
+          )
+        },
       )
-    },
+      .takeIf { problems.isNotEmpty() },
     MenuItem(IdeateBundle.message("problems.menu.jump.to.source"), onClick = jumpToSource),
   )
 
@@ -562,6 +583,41 @@ internal fun projectErrorRows(
 private const val FILE_NODE = 0
 
 /**
+ * The File tab's selected rows ([ProjectTree.selected] and the others). A problem is kept by its
+ * highlight, as the rows' numbers change with every edit: `problem-<highlight id>`, else
+ * `node-<number>`.
+ */
+private data class ProblemsSelection(
+  val selected: String? = null,
+  val alsoSelected: Set<String> = emptySet(),
+  val anchor: String? = null,
+) {
+  /** [tree] with these rows selected, those that are still there. */
+  fun on(tree: ProjectTree, problems: List<HighlightingProblem>): ProjectTree {
+    val ids = tree.nodes.keys.associateBy { keyOf(it, problems) }
+    val others = alsoSelected.mapNotNull(ids::get)
+    val lead = ids[selected] ?: others.lastOrNull()
+    return tree.copy(
+      selected = lead,
+      alsoSelected = others.toSet() - setOfNotNull(lead),
+      anchor = ids[anchor],
+    )
+  }
+
+  companion object {
+    fun of(tree: ProjectTree, problems: List<HighlightingProblem>) =
+      ProblemsSelection(
+        tree.selected?.let { keyOf(it, problems) },
+        tree.alsoSelected.map { keyOf(it, problems) }.toSet(),
+        tree.anchor?.let { keyOf(it, problems) },
+      )
+
+    private fun keyOf(nodeId: Int, problems: List<HighlightingProblem>) =
+      if (nodeId > FILE_NODE) "problem-${problems[nodeId - 1].highlightId}" else "node-$nodeId"
+  }
+}
+
+/**
  * A file row's folder, as `FileNode.update`: `getLocationRelativeToUserHome` with the client's own
  * home (JetBrains Client runs it on its side), e.g. `/Users/me/demo/src` → `~/demo/src`. Android
  * has no `user.home`; there the Termux home is used, as the connect page does.
@@ -582,7 +638,6 @@ internal fun problemsTree(
   problems: List<HighlightingProblem>,
   severities: List<HighlightSeverity>,
   gray: Long,
-  selected: Long?,
   collapsed: Boolean,
   groupByTool: Boolean = false,
 ): ProjectTree {
@@ -646,12 +701,7 @@ internal fun problemsTree(
     )
   }
   val nodes = (listOf(fileNode) + groupNodes + problemNodes).associateBy { it.id }
-  val selectedNode = problems.indexOfFirst { it.highlightId == selected }.takeIf { it >= 0 }
-  return ProjectTree(
-    nodes,
-    if (collapsed) emptySet() else setOf(FILE_NODE) + groups.values,
-    selectedNode?.let { it + 1 },
-  )
+  return ProjectTree(nodes, if (collapsed) emptySet() else setOf(FILE_NODE) + groups.values)
 }
 
 private fun severityIconPaths(

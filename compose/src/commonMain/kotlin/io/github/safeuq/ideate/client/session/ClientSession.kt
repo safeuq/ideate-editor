@@ -464,6 +464,12 @@ class ClientSession(
    */
   private val removedRows = mutableMapOf<Pair<String, String>, Pair<Int, Long>>()
 
+  /** The selected Project row that went last, for [restoreSelection]. */
+  private var goneRow: TreeNode? = null
+
+  /** The id of a Project row that went, and of the row [restoreSelection] selected for it. */
+  private var restoredRow: Pair<Int, Int>? = null
+
   /**
    * True once the project of a session that joined another session's connection was closed. Such a
    * session is not used again: a project opened again gets a new one ([ConnectController]).
@@ -8609,6 +8615,8 @@ class ClientSession(
           val moved = System.nanoTime() - since < ROW_MOVES_MS * 1_000_000
           if (tree.alsoSelected.isEmpty() || moved)
             mutableState.update { it.copy(tree = it.tree.replaced(formerId, id)) }
+          if (moved && restoredRow == formerId to tree.selected && tree.alsoSelected.isEmpty())
+            mutableState.update { it.copy(tree = it.tree.select(id)) }
           tellSelectedRow(tree.selected)
           if (formerId in tree.expanded && node.hasChildren) expand(id)
         }
@@ -8633,9 +8641,32 @@ class ClientSession(
             removedRows[node.path to name] = id to System.nanoTime()
           loadedChildren -= id
           mutableState.update { it.copy(tree = it.tree.copy(nodes = it.tree.nodes - id)) }
+          if (id == tree.selected) goneRow = node
+          if (selected)
+            markupTimer.schedule(
+              { onRd { restoreSelection() } },
+              ROW_GONE_MS,
+              TimeUnit.MILLISECONDS,
+            )
         }
       }
     }
+  }
+
+  /**
+   * `RestoreSelectionListener`: the selected rows went, e.g. by Delete. Not at once, because a row
+   * that moves goes before it comes back.
+   */
+  private fun restoreSelection() {
+    val before = mutableState.value.tree
+    val gone = goneRow ?: return
+    val restored = before.withSelectionRestored(gone)
+    val selected = restored.selected
+    if (restored === before || selected == null) return
+    restoredRow = gone.id to selected
+    mutableState.update { it.copy(tree = it.tree.withSelectionRestored(gone)) }
+    tellSelectedRow(before.selected)
+    if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
   }
 
   private fun expand(nodeId: Int) {
@@ -11614,6 +11645,9 @@ class ClientSession(
   internal companion object {
     /** How long a Project row that moves is away at most. */
     private const val ROW_MOVES_MS = 2_000L
+
+    /** How long the selection waits for a row that went, before its folder is selected. */
+    private const val ROW_GONE_MS = 300L
 
     /**
      * The context JetBrains Client sends for tool window [windowId]'s focused view; null for one

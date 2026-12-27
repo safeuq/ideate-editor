@@ -169,6 +169,23 @@ data class ProjectTree(
     )
 
   /**
+   * When no selected row is left after [gone] went, its folder is selected, or the nearest one that
+   * is still in sight, else the first row (`RestoreSelectionListener`).
+   */
+  fun withSelectionRestored(gone: TreeNode): ProjectTree {
+    if (nodes.keys.any(::isSelected)) return this
+    val rows = visibleRows().map { it.first }
+    val row =
+      rows.firstOrNull { it.id == gone.parentId }
+        ?: rows
+          .filter { it.path != null && gone.path?.startsWith(it.path + "/") == true }
+          .maxByOrNull { it.path.orEmpty().length }
+        ?: rows.firstOrNull()
+        ?: return this
+    return select(row.id)
+  }
+
+  /**
    * Only the folders [open] are open. With several selected rows, a closed folder takes the place
    * of those in it, as `JTree.setExpandedState` does.
    */

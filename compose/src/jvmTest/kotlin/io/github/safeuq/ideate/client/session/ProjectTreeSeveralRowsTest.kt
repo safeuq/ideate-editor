@@ -207,6 +207,71 @@ class ProjectTreeSeveralRowsTest {
     )
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/936
+   *
+   * All selected rows were deleted: their folder is selected, not a neighbour, as JetBrains Client
+   * does (`RestoreSelectionListener`). While one is left, the selection stays there.
+   */
+  @Test
+  fun theFolderIsSelectedAfterItsSelectedRowsWereDeleted() {
+    val session = session()
+    session.selectRows(ProjectTree(selected = C, alsoSelected = setOf(A, B)))
+    fakeBackend.settle()
+    fakeBackend.backend { pane.items.remove(C) }
+    waitForRestoring()
+    assertEquals(listOf(A, B), session.state.value.tree.selectedRows)
+    fakeBackend.backend {
+      pane.items.remove(A)
+      pane.items.remove(B)
+    }
+    waitForRestoring()
+    assertEquals(listOf(ROOT), session.state.value.tree.selectedRows)
+    assertEquals(ROOT, pane.selection.value)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/936
+   *
+   * A row that moves slowly: its folder was selected meanwhile, then the row is again.
+   */
+  @Test
+  fun aRowThatComesBackLateIsSelectedAgain() {
+    val session = session()
+    session.select(A)
+    fakeBackend.settle()
+    fakeBackend.backend { pane.items.remove(A) }
+    waitForRestoring()
+    assertEquals(ROOT, session.state.value.tree.selected)
+    fakeBackend.backend { pane.items[12] = projectRow(ROOT, "A.java", false) }
+    fakeBackend.settle()
+    assertEquals(12, session.state.value.tree.selected)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/936
+   *
+   * The folders went too: the nearest one that is left is selected, else the first row.
+   */
+  @Test
+  fun theNearestFolderInSightIsSelected() {
+    fun node(id: Int, parentId: Int?, path: String) =
+      TreeNode(id, parentId, emptyList(), emptyList(), true, true, path, id)
+    val rows = listOf(node(1, null, "/p"), node(2, 1, "/p/src"), node(3, 2, "/p/src/one"))
+    val tree = ProjectTree(rows.associateBy { it.id }, setOf(1, 2), selected = 9)
+    val gone = node(9, 8, "/p/src/gone/A.java")
+    assertEquals(2, tree.withSelectionRestored(gone).selected)
+    assertEquals(1, tree.copy(expanded = emptySet()).withSelectionRestored(gone).selected)
+    assertEquals(1, tree.withSelectionRestored(node(9, 8, "/other/A.java")).selected)
+    assertEquals(9, ProjectTree(selected = 9).withSelectionRestored(gone).selected)
+  }
+
+  private fun waitForRestoring() {
+    fakeBackend.settle()
+    Thread.sleep(400)
+    fakeBackend.settle()
+  }
+
   /** A project with the open folder `src`, and `A.java`, `B.java` and `C.java` in it. */
   private fun session(): ClientSession {
     fakeBackend.backend { protocol ->

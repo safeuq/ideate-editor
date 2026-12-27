@@ -26,7 +26,8 @@ class ProblemsMenuTest {
   @Test
   fun theFileRowHasQuickFixesDisabledAndJumpToSource() {
     var jumps = 0
-    val menu = problemsMenu(null, fixes, copy = { error("Nothing to copy") }) { jumps++ }
+    val none = quickFixesEntry(null, emptyList()) { _, _ -> }
+    val menu = problemsMenu(emptyList(), none, copy = { error("Nothing to copy") }) { jumps++ }
 
     assertEquals(listOf("Show Quick-Fixes" to false, "Jump to Source" to true), shown(menu))
     (menu.last() as MenuItem).onClick()
@@ -41,7 +42,7 @@ class ProblemsMenuTest {
   @Test
   fun aProblemRowHasAllThree() {
     val copied = mutableListOf<String>()
-    val menu = problemsMenu(problem, fixes, copy = copied::add) {}
+    val menu = problemsMenu(listOf(problem), fixes, copy = copied::add) {}
 
     assertEquals(
       listOf(

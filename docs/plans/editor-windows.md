@@ -181,3 +181,15 @@ Two rules follow, and each has a test in `EditorSplitsTest`:
 - A window asks for the focus only if it is still the current one when it takes it.
 - A window that is drawn as the current one doesn't tell the session about a focus it gets. A press on it
   still does (`onPressBelow`).
+
+### 2026-12-27 19:11 IST: what depends on that focus, seen live on the Mac
+
+With scripted mouse and keys, each checked with a letter that has to arrive in the right file:
+
+- A click, and a drag over text, in another split makes it the current one. Quick clicks back and forth too.
+- The Switcher (⌃Tab) goes to a file in another split.
+- A tab dropped into another split, or from the main window into the one ⇧F4 opened, has the keys at once.
+- Clicks back and forth between the main window and the one ⇧F4 opened.
+
+One letter was lost: the current tab dropped at the side, so that a new split comes up, and the letter right after
+the drop. With 0.3 s in between it arrives. Not from this fix; issue 951.
