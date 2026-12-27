@@ -297,4 +297,21 @@ class BackendPopupRowTest {
     val row = BeRow.of(BeTreeGridLine(listOf(label))) { "debug.svg" }
     assertEquals("debug.svg", row.icon)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/875
+   *
+   * Alt+Enter showed `<html>Migrate 'broken' type to 'String'</html>` with its tags. A name that
+   * doesn't start with `<html>` stays as it is, e.g. one with a type parameter.
+   */
+  @Test
+  fun anHtmlLabelShowsWithoutItsTags() {
+    fun shown(name: String) =
+      BeRow.of(BeTreeGridLine(listOf(BeLabel(false).also { it.text.set(name) }))) { null }.text
+    assertEquals(
+      "Migrate 'broken' type to 'String'",
+      shown("<html>Migrate 'broken' type to 'String'</html>"),
+    )
+    assertEquals("Change to List<String>", shown("Change to List<String>"))
+  }
 }

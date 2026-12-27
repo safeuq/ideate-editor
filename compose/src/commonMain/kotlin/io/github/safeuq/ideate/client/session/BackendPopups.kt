@@ -62,6 +62,7 @@ import com.jetbrains.rd.ide.model.WizardPopupContent
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.shellModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
 import kotlin.time.Duration.Companion.seconds
@@ -1044,7 +1045,9 @@ internal class BeRow(
           is BeLabel -> {
             if (icon == null) icon = each.icon.value?.let(iconPath)
             special(each.icon.value)
-            fragments += TextFragment(each.text.value, 0, null)
+            // shortcut: an HTML name's text only, no bold or code; carry the styles when a name has
+            // any.
+            fragments += TextFragment(swingText(each.text.value).text, 0, null)
           }
           is BeRichText -> {
             // Gradle's rows carry the icon on the text, e.g. `icons/expui/gradle.svg` on

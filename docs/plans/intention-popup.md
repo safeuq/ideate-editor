@@ -192,3 +192,12 @@ the inlay height, and copies `getPositionMultiLine`'s `panelAndInlayHeight = inl
 `SHOW_INTENTION_BULB_ON_ANOTHER_LINE` is not a user setting: it is a project key (default 0, read with
 `.get(project, 0)`) that only `InlayRunToCursorEditorListener` sets, to `ACTION_BUTTON_SIZE + ACTION_BUTTON_GAP`, while the
 debugger's run-to-cursor button shows. Its issue is filed with that.
+
+## Addendum (2026-12-27, 22:43 IST): a name in HTML (issue 875)
+
+`int broken = "text";` with the caret in the string: the backend sends the second row's name as a `BeLabel` with
+`<html>Migrate 'broken' type to 'String'</html>`; the other names come without tags. `BeRow.of` takes a label's text
+through `swingText` now, as Swing's `JLabel` does: only a text that starts with `<html>` is HTML. That goes for every
+backend list and tree with such labels. Bold or code inside a name is not drawn; this name has none.
+
+Seen live on the Mac: the row reads `Migrate 'broken' type to 'String'`. Not compared with JetBrains Client live.
