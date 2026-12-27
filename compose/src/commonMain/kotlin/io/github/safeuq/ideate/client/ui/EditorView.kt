@@ -447,6 +447,8 @@ class EditorActions(
   val chooseUsage: (Int) -> Unit = {},
   /** A click outside the usages popup. */
   val closeUsages: () -> Unit = {},
+  /** Typing found this row of the usages popup. */
+  val selectUsage: (Int) -> Unit = {},
   /** Where the caret line's top is: this file's path and dp below the view's top. */
   val caretFromTop: (String, Int) -> Unit = { _, _ -> },
   /** Escape, or the caret left the call: close the Parameter Info popup. */
@@ -1869,6 +1871,7 @@ fun EditorView(
   val copySelection = { latest.perform("\$Copy") }
   val cutSelection = { latest.perform("\$Cut") }
   val pasteFromClipboard = { paste() }
+  val usagesKeys = usages?.let { UsagesKeys(latest.usagesSearch, actions.usagesKey) }
   val keyboardTarget =
     object : EditorTextTarget {
       override fun type(character: Char) {
@@ -2735,6 +2738,7 @@ fun EditorView(
       hover.changePopup != null -> {
         { hover.changePopup = null }
       }
+      usages != null && latest.usagesSearch.text != null -> latest.usagesSearch::close
       usages != null -> {
         { actions.usagesKey(LookupKey.CANCEL) }
       }
@@ -2765,16 +2769,8 @@ fun EditorView(
       closeHint()
       return true
     }
-    if (usages != null) {
-      when (key) {
-        Key.DirectionUp -> actions.usagesKey(LookupKey.UP)
-        Key.DirectionDown -> actions.usagesKey(LookupKey.DOWN)
-        Key.Enter -> actions.usagesKey(LookupKey.ACCEPT)
-        else -> null
-      }?.let {
-        return true
-      }
-    }
+    if (usagesKeys != null)
+      return usagesKeys.key(event) || KeymapDispatcher.dispatch(event, keyContext)
     if (lookup?.isShown == true) {
       // Docked, the list has its first entry at the bottom; the arrows go the way they show.
       val isInverted = memory.dockedPopupTop != null
@@ -3684,7 +3680,7 @@ fun EditorView(
               // No keyboard on a phone where nothing can be typed.
               .then(
                 if (isBesideTabs && (readOnly || !focus.textClicked)) Modifier
-                else LocalEditorTextInput.current(keyboardTarget),
+                else LocalEditorTextInput.current(usagesKeys ?: keyboardTarget),
               )
               .focusable()
               .onPreviewKeyEvent { event ->
@@ -5028,7 +5024,7 @@ fun EditorView(
               PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size)
             }
           AppPopup(placement, onDismissRequest = actions.closeUsages, focusable = false) {
-            UsagesPopupView(current, actions.chooseUsage)
+            UsagesPopupView(current, latest.usagesSearch, actions)
           }
         }
       }

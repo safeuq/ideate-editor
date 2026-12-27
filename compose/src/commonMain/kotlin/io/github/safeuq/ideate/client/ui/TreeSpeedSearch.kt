@@ -115,6 +115,18 @@ class TreeSpeedSearch(
     if (found != null && found.id != selectedId) select(found)
   }
 
+  /** [typed] at the end of the text, or a new search with it; false when it can't start one. */
+  internal fun type(typed: String): Boolean {
+    val current = text ?: return start(typed)
+    search(current + typed)
+    return true
+  }
+
+  /** The soft keyboard's Backspace: deletes in the field and never closes it. */
+  internal fun backspace() {
+    text?.let { search(it.dropLast(1)) }
+  }
+
   fun matcher(): MinusculeMatcher? =
     text?.trim()?.takeIf { it.isNotEmpty() }?.let { treeSearchMatcher(it) }
 

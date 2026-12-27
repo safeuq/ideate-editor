@@ -354,6 +354,9 @@ internal class EditorLatest {
   /** Lines with an inter-line breakpoint above them. */
   var interLineLines by LatestState<Set<Int>>()
   var lookup by LatestState<Lookup?>()
+
+  /** The usages popup's search by typing. */
+  val usagesSearch = TreeSpeedSearch()
   var areRowsKnown by LatestState<Boolean>()
   var mouseContext by LatestState<KeyContext>()
   var localClipboard by LatestState<(List<MenuEntry>) -> List<MenuEntry>>()

@@ -45,6 +45,7 @@ import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.LocalPictureDecoder
 import io.github.safeuq.ideate.client.ui.LocalSoftKeyboardOpen
@@ -279,6 +280,7 @@ internal fun IdeateWindow(
       LocalPictureDecoder provides AndroidPictureDecoder,
       LocalEditorTextInput provides ::editorTextInput,
       LocalSoftKeyboardOpen provides remember(view) { { view.isSoftKeyboardOpen() } },
+      LocalKeyboardIsNotOutside provides { KeyboardIsNotOutside() },
       LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
       LocalDialog provides
         { onDismiss, properties, content ->

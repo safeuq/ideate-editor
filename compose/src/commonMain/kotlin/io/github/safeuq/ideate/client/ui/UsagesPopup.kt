@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,18 +16,29 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.intellij.psi.codeStyle.MinusculeMatcher
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.TextFragment
+import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.UsageRow
 import io.github.safeuq.ideate.client.session.UsagesPopup
 import io.github.safeuq.ideate.client.ui.component.popupContainer
@@ -40,10 +52,10 @@ import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 /**
  * IntelliJ's Show Usages popup: the target and the usage count on top, a row per usage (line
  * number, the line with the usage in bold, file name), the scope below. A click or Enter goes to
- * the usage.
+ * the usage; typing goes to the next row with the text (`ShowUsagesTable.MySpeedSearch`).
  */
 @Composable
-internal fun UsagesPopupView(popup: UsagesPopup, onChoose: (Int) -> Unit) {
+internal fun UsagesPopupView(popup: UsagesPopup, search: TreeSpeedSearch, actions: EditorActions) {
   val fonts = LocalClientFonts.current
   val textStyle = fonts.editor(Usages.foreground)
   val secondaryStyle = fonts.editor(Usages.secondary)
@@ -55,6 +67,14 @@ internal fun UsagesPopupView(popup: UsagesPopup, onChoose: (Int) -> Unit) {
       listState.scrollToItem(popup.selected)
     }
   }
+  val nodes = remember(popup.rows) { popup.rows.mapIndexed(::searchedNode) }
+  SideEffect {
+    search.rows = nodes
+    search.selectedId = popup.selected
+    search.select = { actions.selectUsage(it.id) }
+  }
+  DisposableEffect(search) { onDispose(search::close) }
+  val matcher = remember(search.text) { search.matcher() }
   Column(Modifier.width(Usages.width).popupContainer(Usages.radius)) {
     Row(
       Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -85,19 +105,28 @@ internal fun UsagesPopupView(popup: UsagesPopup, onChoose: (Int) -> Unit) {
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
       )
     }
-    LazyColumn(
-      state = listState,
-      modifier = Modifier.fillMaxWidth().heightIn(max = Usages.rowHeight * Usages.maxRows),
-    ) {
-      items(popup.rows.size) { position ->
-        UsageRowView(
-          popup.rows[position],
-          position == popup.selected,
-          textStyle,
-          secondaryStyle,
-          onChoose,
-        )
+    Box {
+      LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxWidth().heightIn(max = Usages.rowHeight * Usages.maxRows),
+      ) {
+        items(popup.rows.size) { position ->
+          UsageRowView(
+            popup.rows[position],
+            position == popup.selected,
+            matcher,
+            textStyle,
+            secondaryStyle,
+            actions.chooseUsage,
+          )
+        }
       }
+      TreeSpeedSearchField(
+        search,
+        hasMatch =
+          remember(nodes, matcher) { matcher == null || nodes.any { search.matches(it, matcher) } },
+        onEnter = {},
+      )
     }
     BasicText(
       popup.scope,
@@ -108,21 +137,28 @@ internal fun UsagesPopupView(popup: UsagesPopup, onChoose: (Int) -> Unit) {
   }
 }
 
+/** `MySpeedSearch.getElementText`: the file's name and the line, without its number. */
+private fun searchedNode(position: Int, row: UsageRow) =
+  TreeNode(
+    position,
+    null,
+    listOf(TextFragment(row.fileName, 0, null), TextFragment(row.text, 0, null)),
+    emptyList(),
+    hasChildren = false,
+    isDirectory = false,
+    path = null,
+    position,
+  )
+
 @Composable
 private fun UsageRowView(
   row: UsageRow,
   selected: Boolean,
-  textStyle: androidx.compose.ui.text.TextStyle,
-  secondaryStyle: androidx.compose.ui.text.TextStyle,
+  matcher: MinusculeMatcher?,
+  textStyle: TextStyle,
+  secondaryStyle: TextStyle,
   onChoose: (Int) -> Unit,
 ) {
-  val text = buildAnnotatedString {
-    append(row.text.substring(0, row.matchStart))
-    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-      append(row.text.substring(row.matchStart, row.matchEnd))
-    }
-    append(row.text.substring(row.matchEnd))
-  }
   Row(
     Modifier.fillMaxWidth()
       .height(Usages.rowHeight)
@@ -141,16 +177,42 @@ private fun UsageRowView(
       modifier = Modifier.width(32.dp),
     )
     Spacer(Modifier.width(10.dp))
-    BasicText(
-      text,
-      style = textStyle,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
-    )
+    MarkedText(row.text, matcher, textStyle, Modifier.weight(1f), row.matchStart until row.matchEnd)
     Spacer(Modifier.width(16.dp))
-    BasicText(row.fileName, style = secondaryStyle, maxLines = 1)
+    MarkedText(row.fileName, matcher, secondaryStyle)
   }
+}
+
+/** [text] with [bold] in bold and what was typed marked (`SpeedSearchUtil`). */
+@Composable
+private fun MarkedText(
+  text: String,
+  matcher: MinusculeMatcher?,
+  style: TextStyle,
+  modifier: Modifier = Modifier,
+  bold: IntRange = IntRange.EMPTY,
+) {
+  val label = buildAnnotatedString {
+    append(text)
+    if (!bold.isEmpty())
+      addStyle(SpanStyle(fontWeight = FontWeight.Bold), bold.first, bold.last + 1)
+    for (found in matcher?.match(text).orEmpty()) {
+      addStyle(SpanStyle(Islands.searchMatchText), found.startOffset, found.endOffset)
+      addStringAnnotation(SEARCH_MATCH, "", found.startOffset, found.endOffset)
+    }
+  }
+  var laidOut by remember { mutableStateOf<TextLayoutResult?>(null) }
+  BasicText(
+    label,
+    style = style,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+    onTextLayout = { laidOut = it },
+    modifier =
+      modifier.drawBehind {
+        laidOut?.let { drawSearchMatches(it, label, Usages.rowHeight) }
+      },
+  )
 }
 
 private object Usages {

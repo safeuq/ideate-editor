@@ -1,0 +1,80 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import io.github.safeuq.ideate.client.session.LookupKey
+import io.github.safeuq.ideate.client.ui.terminal.MODIFIER_KEYS
+
+/**
+ * The keyboard of a list over the editor while the editor keeps the focus, so that a soft keyboard
+ * stays open: what is typed goes to the list and never into the code, as in IntelliJ, where the
+ * popup has the focus.
+ */
+abstract class ListKeys : EditorTextTarget {
+  /** A key press; false for Escape, Back and shortcuts, which aren't the list's. */
+  fun key(event: KeyEvent): Boolean {
+    if (onKey(event)) return true
+    val isShortcut = event.isCtrlPressed || event.isMetaPressed || event.isAltPressed
+    return !isShortcut &&
+      event.key != Key.Escape &&
+      event.key != Key.Back &&
+      event.key !in MODIFIER_KEYS
+  }
+
+  /** What the list does with a key press; false: nothing. */
+  protected abstract fun onKey(event: KeyEvent): Boolean
+
+  override fun delete() = Unit
+
+  override fun paste(text: String) = Unit
+
+  override fun pasteClipboard() = Unit
+
+  override fun copy() = Unit
+
+  override fun cut() = Unit
+
+  override fun selectAll() = Unit
+
+  // As a shell: the keyboard just types.
+  override fun textBeforeCaret(count: Int) = ""
+
+  override fun textAfterCaret(count: Int) = ""
+
+  override fun selectedText() = ""
+}
+
+/** The usages popup's: `ShowUsagesTable.MySpeedSearch` before the table's own keys. */
+internal class UsagesKeys(
+  private val search: TreeSpeedSearch,
+  private val usagesKey: (LookupKey) -> Unit,
+) : ListKeys() {
+  override fun onKey(event: KeyEvent): Boolean {
+    if (search.onKey(event)) return true
+    when (event.key) {
+      Key.DirectionUp -> usagesKey(LookupKey.UP)
+      Key.DirectionDown -> usagesKey(LookupKey.DOWN)
+      Key.Enter,
+      Key.NumPadEnter -> usagesKey(LookupKey.ACCEPT)
+      else -> return false
+    }
+    return true
+  }
+
+  override fun type(character: Char) = insert(character.toString())
+
+  override fun insert(text: String) {
+    search.type(text)
+  }
+
+  override fun enter() {
+    search.close()
+    usagesKey(LookupKey.ACCEPT)
+  }
+
+  override fun backspace() = search.backspace()
+}

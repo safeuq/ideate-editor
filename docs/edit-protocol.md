@@ -614,3 +614,24 @@ Example, on a tablet with a Java file of 20,002 lines and about 80,000 highlight
 apart: before, 15 to 20 s from the last key to the last letter shown, now 2.5 to 4 s. One state of
 that file still takes 0.3 to 0.6 s, sometimes more, and moving its highlights 0.07 to 0.08 s for each
 letter.
+
+## Addendum (2026-12-27, 16:34 IST): what is typed over the usages popup (issue 931)
+
+The usages popup leaves the editor the focus, so every key still reaches the editor. Until now a letter
+or the soft keyboard's Enter over the open list was written into the code. In IntelliJ the popup's table
+has the focus and a speed search (`ShowUsagesTable.MySpeedSearch`).
+
+- `UsagesKeys` (ui/ListKeys.kt) stands in front of the editor's keys and of the keyboard's text while
+  the list is open. A typed letter goes to `TreeSpeedSearch`: the next row with the text is selected, all
+  rows stay, the found part is highlighted. Backspace, Up, Down and Escape belong to the search first;
+  Enter opens the usage. A key the list has no use for is dropped, never typed.
+- Android: the same view gets another `EditorTextTarget` when the list opens and closes.
+  `EditorTextInputElement` compares the target itself (an element that is always equal never gets
+  `update()`), and the input starts anew, so that a word begun in the code isn't changed from the list.
+- Android: Compose's `Popup` without the focus takes a tap on the soft keyboard for a press outside
+  (`ACTION_OUTSIDE`) and closes. Android gives a press in another app's window no place, (0, 0);
+  `KeyboardIsNotOutside` ignores only those. A tap on the code closes the list as before.
+
+Checked on an emulator (Android 14, Gboard 12.4.05): `re` goes to `return name`, Backspace clears the
+search, Enter opens the usage, the file stays as it was. Shortcuts such as Ctrl+V still go to the editor
+while the list is open; in IntelliJ they don't.

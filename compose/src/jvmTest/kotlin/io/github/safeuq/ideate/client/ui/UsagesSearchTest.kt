@@ -1,0 +1,192 @@
+package io.github.safeuq.ideate.client.ui
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyPress
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.LookupKey
+import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.UsageRow
+import io.github.safeuq.ideate.client.session.UsagesPopup
+import io.github.safeuq.ideate.client.testing.assertScreenshot
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * Bug: https://github.com/safeuq/ideate-editor/issues/931
+ *
+ * What is typed while the usages popup is open searches its rows and never reaches the code.
+ */
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
+class UsagesSearchTest {
+  private val lines =
+    listOf("int sum = total();", "print(total());", "return total() * 2;", "print(-total());")
+  private var usages by
+    mutableStateOf<UsagesPopup?>(
+      UsagesPopup(
+        "/Order.java",
+        "Method total()",
+        "Project",
+        lines.mapIndexed { index, line ->
+          val start = line.indexOf("total")
+          UsageRow(
+            index,
+            if (index == 2) "Bill.java" else "Order.java",
+            10 + index,
+            line,
+            start,
+            start + 5,
+          )
+        },
+        complete = true,
+      ),
+    )
+
+  /** What reached the code, and the usages that were opened. */
+  private val code = mutableListOf<String>()
+  private val opened = mutableListOf<Int>()
+  private lateinit var softKeyboard: EditorTextTarget
+  private val actions =
+    EditorActions(
+      { code += it.toString() },
+      { code += it.name },
+      { _, _, _ -> },
+      {},
+      {},
+      usagesKey = { key ->
+        val popup = usages!!
+        when (key) {
+          LookupKey.UP -> usages = popup.copy(selected = (popup.selected - 1).mod(4))
+          LookupKey.DOWN -> usages = popup.copy(selected = (popup.selected + 1).mod(4))
+          LookupKey.ACCEPT -> opened += popup.selected
+          LookupKey.CANCEL -> usages = null
+        }
+      },
+      selectUsage = { usages = usages?.copy(selected = it) },
+    )
+
+  private fun editor(check: ComposeUiTest.() -> Unit) =
+    showUi(
+      800,
+      300,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides
+            { target ->
+              softKeyboard = target
+              Modifier
+            },
+        ) {
+          val focus = remember { FocusRequester() }
+          EditorView(
+            EditorFile(
+              "/Order.java",
+              "class Order {}\n",
+              emptyList(),
+              emptyList(),
+              editable = true,
+            ),
+            EditorScheme(
+              "Test",
+              listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+              listOf(emptyMap()),
+              emptyMap(),
+            ),
+            actions,
+            Modifier.fillMaxSize().focusRequester(focus),
+            usages = usages,
+          )
+          LaunchedEffect(Unit) { focus.requestFocus() }
+        }
+      },
+      check,
+    )
+
+  private fun ComposeUiTest.press(key: Key, character: Int = 0xFFFF) {
+    onNode(isFocused()).performKeyPress(KeyEvent(key, KeyEventType.KeyDown, character))
+    waitForIdle()
+  }
+
+  private fun ComposeUiTest.typeText(text: String) = text.forEach {
+    press(Key(it.uppercaseChar().code), it.code)
+  }
+
+  @Test
+  fun typingGoesToTheNextRowWithTheText() = editor {
+    typeText("pri")
+    assertEquals(1, usages!!.selected)
+    onNodeWithText("pri").assertExists()
+    onNodeWithText("return total() * 2;").assertExists()
+    assertScreenshot("usages-search", onNode(isPopup()))
+    press(Key.DirectionDown)
+    assertEquals(3, usages!!.selected)
+    press(Key.DirectionDown)
+    assertEquals(1, usages!!.selected)
+    press(Key.DirectionUp)
+    assertEquals(3, usages!!.selected)
+    repeat(4) { press(Key.Backspace) }
+    typeText("bill")
+    assertEquals(2, usages!!.selected)
+    press(Key.Escape)
+    onNodeWithText("bill").assertDoesNotExist()
+    press(Key.DirectionUp)
+    typeText("r")
+    press(Key.Enter)
+    assertEquals(listOf(1), opened)
+    press(Key.Escape)
+    assertEquals(null, usages)
+    assertEquals(emptyList(), code)
+    typeText("x")
+    assertEquals(listOf("x"), code)
+  }
+
+  @Test
+  fun noOtherKeyReachesTheCode() = editor {
+    press(Key.Spacebar, ' '.code)
+    press(Key.Backspace)
+    press(Key.Delete)
+    press(Key.Tab)
+    press(Key.NumPadEnter)
+    assertEquals(emptyList(), code)
+    assertEquals(listOf(0), opened)
+  }
+
+  @Test
+  fun theSoftKeyboardSearchesToo() = editor {
+    val soft = KeyboardText { softKeyboard }
+    soft.setComposing("r")
+    soft.setComposing("re")
+    waitForIdle()
+    assertEquals(2, usages!!.selected)
+    soft.commit("re")
+    soft.deleteBefore(2)
+    soft.deleteBefore(1)
+    waitForIdle()
+    onNodeWithText("return total() * 2;").assertExists()
+    soft.commit("\n")
+    assertEquals(listOf(2), opened)
+    assertEquals(emptyList(), code)
+  }
+}

@@ -8331,6 +8331,11 @@ class ClientSession(
     }
   }
 
+  /** Typing found the usage in this row of the popup. */
+  fun selectUsage(row: Int) = onRd {
+    mutableState.update { it.copy(usages = it.usages?.copy(selected = row)) }
+  }
+
   /** A click on a usage row: go there, as the backend's navigation does. */
   fun chooseUsage(index: Int) = onRd { chooseUsageRow(index) }
 

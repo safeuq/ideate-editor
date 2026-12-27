@@ -3,12 +3,15 @@ package io.github.safeuq.ideate.client.android
 import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -55,6 +58,21 @@ fun editorTextInput(target: EditorTextTarget): Modifier =
 internal fun View.isSoftKeyboardOpen() =
   rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
 
+/**
+ * In a popup: it stays open when a press outside it is in another app's window, such as the soft
+ * keyboard's. Android gives such a press no place on the screen.
+ */
+@Composable
+internal fun KeyboardIsNotOutside() {
+  val window = LocalView.current.parent as? View ?: return
+  DisposableEffect(window) {
+    window.setOnTouchListener { _, event ->
+      event.actionMasked == MotionEvent.ACTION_OUTSIDE && event.rawX == 0f && event.rawY == 0f
+    }
+    onDispose { window.setOnTouchListener(null) }
+  }
+}
+
 private const val MOVED_WAIT_MS = 200L
 
 /** Longer than Gboard needs for a letter on a tablet (up to 0.3 s, issue 795). */
@@ -74,13 +92,16 @@ private class EditorTextInputElement(private val target: EditorTextTarget) :
   override fun create() = EditorTextInputNode(target)
 
   override fun update(node: EditorTextInputNode) {
+    // A list opened over the editor or closed: the keyboard's word is in the other text.
+    val isOther = node.target.javaClass != target.javaClass
     node.target = target
+    if (isOther) node.restartInput()
   }
 
   // A new target every recomposition is fine: update() hands it to the same node.
-  override fun hashCode() = 0
+  override fun hashCode() = System.identityHashCode(target)
 
-  override fun equals(other: Any?) = other is EditorTextInputElement
+  override fun equals(other: Any?) = other is EditorTextInputElement && other.target === target
 }
 
 private class EditorTextInputNode(var target: EditorTextTarget) :
@@ -91,9 +112,16 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
   SoftKeyboardInterceptionModifierNode,
   KeyInputModifierNode,
   CompositionLocalConsumerModifierNode {
+  /** Another target changes nothing that is laid out or drawn. */
+  override val shouldAutoInvalidate = false
+
   private var session: Job? = null
   private var pressedAt: Offset? = null
   private var connection: EditorInputConnection? = null
+
+  fun restartInput() {
+    connection?.restartInput()
+  }
 
   /** As `TextView` and Compose's text field: the keyboard hears of every caret move (issue 896). */
   private suspend fun reportCaret() {

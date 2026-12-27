@@ -85,6 +85,12 @@ val LocalWindowBounds = staticCompositionLocalOf<WindowBoundsStore?> { null }
 val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
 
 /**
+ * Composed in a popup that leaves the focus and closes on a press outside: a key of the soft
+ * keyboard is no such press. Android: [Popup][androidx.compose.ui.window.Popup] takes it for one.
+ */
+val LocalKeyboardIsNotOutside = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
+/**
  * Whether any window of Ideate has the focus, where the platform knows: a menu, a dialog or a
  * window with editors has it for the whole app. Null: the window asked about is the only one.
  */
