@@ -67,6 +67,10 @@ val protocolJars by
       // highlighters for those documents, docs/plans/breakpoint-expression-editor.md). The lexer
       // and its platform syntax API; their util-8 classes come through sliceUtilJars.
       "../plugins/java-plugin/lib/intellij.java.syntax.jar",
+      // The JSON, YAML and XML lexers of the same kind, for files without a tab.
+      "../plugins/json/lib/intellij.json.syntax.jar",
+      "../plugins/yaml/lib/intellij.yaml.syntax.jar",
+      "../plugins/xml-plugin/lib/modules/intellij.xml.syntax.jar",
       "intellij.platform.syntax.jar",
       "intellij.platform.syntax.util.jar",
       "intellij.platform.syntax.i18n.jar",
@@ -177,6 +181,9 @@ abstract class SliceUtilJars : DefaultTask() {
       listOf(
         "intellij.platform.util.text.matching.jar",
         "../plugins/java-plugin/lib/intellij.java.syntax.jar",
+        "../plugins/json/lib/intellij.json.syntax.jar",
+        "../plugins/yaml/lib/intellij.yaml.syntax.jar",
+        "../plugins/xml-plugin/lib/modules/intellij.xml.syntax.jar",
         "intellij.platform.syntax.jar",
         "intellij.platform.syntax.util.jar",
         "intellij.platform.syntax.i18n.jar",

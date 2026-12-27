@@ -12520,19 +12520,6 @@ internal fun findFileParams(
     RdFindFileParams(RdFileIdOld(protocol, url.substringAfter("://")), null, false, forceVfsRefresh)
 }
 
-/**
- * The syntax colours of a [text] the backend doesn't colour, as those of the file at [path].
- *
- * shortcut: Java and Kotlin; add a lexer when another language's plain text matters.
- */
-internal fun syntaxColours(path: String?, text: String): List<ClientSession.RawHighlight> =
-  when (path?.substringAfterLast('.')) {
-    "java" -> JavaExpressionColours.of(text)
-    "kt",
-    "kts" -> KotlinExpressionColours.of(text)
-    else -> emptyList()
-  }
-
 /** The bytes of a file as its document has them: no byte order mark, lines end with `\n`. */
 internal fun documentText(content: ByteArray): String =
   content.decodeToString().removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')

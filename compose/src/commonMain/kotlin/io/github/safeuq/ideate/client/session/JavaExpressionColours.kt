@@ -19,9 +19,6 @@ import com.intellij.pom.java.LanguageLevel
  * string colour; add it if escapes in fields matter.
  */
 internal object JavaExpressionColours {
-  /** `HighlighterLayer.SYNTAX`. */
-  private const val SYNTAX_LAYER = 2000
-
   private val KEYWORD = listOf("JAVA_KEYWORD", "DEFAULT_KEYWORD")
   private val NUMBER = listOf("JAVA_NUMBER", "DEFAULT_NUMBER")
   private val STRING = listOf("JAVA_STRING", "DEFAULT_STRING")
@@ -61,29 +58,6 @@ internal object JavaExpressionColours {
     put(SyntaxTokenTypes.BAD_CHARACTER, listOf("BAD_CHARACTER"))
   }
 
-  /** The coloured tokens of [text]; ids are negative so they never meet a backend highlighter's. */
-  fun of(text: String): List<ClientSession.RawHighlight> {
-    val lexer = JavaLexer(LanguageLevel.HIGHEST)
-    lexer.start(text)
-    val highlights = mutableListOf<ClientSession.RawHighlight>()
-    while (true) {
-      val type = lexer.getTokenType() ?: break
-      KEYS[type]?.let { keys ->
-        highlights +=
-          ClientSession.RawHighlight(
-            id = -1L - highlights.size,
-            start = lexer.getTokenStart(),
-            end = lexer.getTokenEnd(),
-            layer = SYNTAX_LAYER,
-            keyChains = listOf(keys),
-            gutterIconPaths = emptyList(),
-            info = null,
-            thinErrorStripeMark = false,
-            modelName = "JavaLexer",
-          )
-      }
-      lexer.advance()
-    }
-    return highlights
-  }
+  fun of(text: String): List<ClientSession.RawHighlight> =
+    JavaLexer(LanguageLevel.HIGHEST).colours(text) { type -> KEYS[type]?.let(::listOf) }
 }

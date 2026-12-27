@@ -1380,3 +1380,24 @@ What the backend does with a change of a file outside the project, e.g. one in a
 - The popup has room for the shadow at the sides and at the end without the pointer, none beyond the pointer's tip, so a press on the replaced text still reaches the editor.
 - Different from IntelliJ (deviation D119): a press on the shadow closes the balloon, but does not go on to what is under it. The replacement preview does not close at a press, so there such a press does nothing.
 - Not tried on a phone or tablet.
+
+## Addendum 2026-12-28 04:49 IST: colours of JSON, YAML and XML files without a tab (issue 836)
+
+- `syntaxColours` (SyntaxColours.kt) now also colours JSON, YAML and XML. It is used where the backend colours nothing: the merge window, the source preview of the Breakpoints dialog, and Find in Files' popup when no preview editor of the backend comes. Usually that popup has the backend's own editor, with the backend's colours for every language. The file extensions are those of IntelliJ's file types.
+- The keys are those of `JsonSyntaxHighlighterFactory`, `YAMLSyntaxHighlighter` and `XmlFileHighlighter`. In XML a token can have two keys, e.g. a tag's name has `XML_TAG` and over it `XML_TAG_NAME`; the names are told apart by the lexer's state, as in `XmlHighlightingLexer`.
+- A lexer that fails, or whose class doesn't load, leaves the text in one colour (`coloursOrNone`).
+- Left: the name of a JSON property has the colour of a string (its own comes from an annotator of the backend), and so do escapes in a JSON string. Every other language stays in one colour until the file has a tab.
+- Size of the debug APK: 80,064,347 bytes before, 80,246,399 bytes (182 KB more) after.
+- Seen live in none of the three places; the tests cover the lexers' colours, and that the merge window uses `syntaxColours`.
+- Not checked yet: the lexers on an Android device.
+
+## Addendum 2026-12-28 05:12 IST: several keys on one piece of text (issue 989)
+
+For a tag's name in XML the backend sends two keys, `XML_TAG` and `XML_TAG_NAME`. IntelliJ lays each over the ones before it (`LayeredTextAttributes`, `TextAttributes.merge`): a colour that is set replaces the earlier one, bold and italic add up. `EditorScheme.style` took only the first key it found, so in the light scheme tags, attributes and values were black, in tabs too. It now merges them the same way.
+
+| Keys | Light scheme before | After |
+|---|---|---|
+| `XML_TAG`, `XML_TAG_NAME` | black | the colour of a tag's name |
+| `XML_TAG`, `XML_ATTRIBUTE_VALUE` | black | the colour of a string |
+
+A terminal link's own style and `HYPERLINK_ATTRIBUTES` were passed as two keys though the second is only a fallback; they are one chain now.
