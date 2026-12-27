@@ -408,3 +408,12 @@ is left alone, like one without height.
 A popup with the focus (Find in Files, Recent Files) is a window of its own, and the editor behind it keeps its Compose
 focus. The editor draws its caret only while its own window has the focus too, as IntelliJ (`EditorImpl.isCaretShown`).
 Popups that leave the editor the focus, such as code completion, leave it the caret.
+
+## Addendum (2026-12-27, 18:45 IST): the caret under the usages, Paste in a list popup (issues 914, 946)
+
+Under the usages popup the editor keeps the focus, so that a soft keyboard stays open, but the popup has the keys. The
+editor draws no caret then either. What counts is that a popup takes the keys, not that one is open: code completion and
+Parameter Info leave the caret.
+
+Paste in a list popup with the focus is typed into its search, as `ListPopupImpl.replacePasteAction` does; `listKey` in
+`BackendPopupView.kt` handles it for the backend's lists and the client's own. A line break becomes a space.

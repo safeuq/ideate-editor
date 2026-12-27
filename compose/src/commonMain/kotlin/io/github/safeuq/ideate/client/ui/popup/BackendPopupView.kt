@@ -75,6 +75,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.SpanStyle
@@ -117,6 +118,7 @@ import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.component.swingText
+import io.github.safeuq.ideate.client.ui.isPaste
 import io.github.safeuq.ideate.client.ui.lux.LuxPainter
 import io.github.safeuq.ideate.client.ui.lux.LuxScale
 import io.github.safeuq.ideate.client.ui.lux.luxPointer
@@ -256,6 +258,8 @@ private fun BackendPopupView(
       if (popup.submenu == null) runCatching { popupFocus.requestFocus() }
     }
   val list = popup.items.filterIsInstance<PopupList>().singleOrNull { it.listPopup }
+  val clipboard = LocalClipboardManager.current
+  val clipboardText = { clipboard.getText()?.text }
   // The search field has the keyboard, as in IntelliJ. After a touch the popup has it, so that the
   // soft keyboard stays closed until the field is tapped.
   val fieldTakesKeys = remember { list?.searchHint != null && !LastPress.isFinger }
@@ -286,7 +290,9 @@ private fun BackendPopupView(
         // and its speed search are not sent to the backend.
         if (
           list != null &&
-            listKey(list, event, isTypingInField) { row -> session.popupSelect(list, row) }
+            listKey(list, event, clipboardText, isTypingInField) { row ->
+              session.popupSelect(list, row)
+            }
         )
           return@onPreviewKeyEvent true
         when (event.key) {
@@ -430,6 +436,8 @@ fun ClientListPopupView(
 ) {
   val popupFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { popupFocus.requestFocus() } }
+  val clipboard = LocalClipboardManager.current
+  val clipboardText = { clipboard.getText()?.text }
   val scroll = rememberScrollState()
   val scrolls = list.rows.size > maximumRows
   // Measured, because headings between the rows are as high as their text.
@@ -448,7 +456,7 @@ fun ClientListPopupView(
       .then(if (plainInset == null) Modifier else Modifier.clip(RoundedCornerShape(Look.radius)))
       .onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-        if (listKey(list, event, onChoose = onChoose)) return@onPreviewKeyEvent true
+        if (listKey(list, event, clipboardText, onChoose = onChoose)) return@onPreviewKeyEvent true
         if (event.key == Key.Escape || event.key == Key.Back) {
           onCancel()
           true
@@ -590,6 +598,7 @@ private object Look {
 internal fun listKey(
   list: PopupList,
   event: KeyEvent,
+  clipboardText: () -> String?,
   /** The list's search field has the focus: it takes the characters and Backspace itself. */
   isTypingInField: Boolean = false,
   onChoose: (PopupRow) -> Unit,
@@ -604,6 +613,11 @@ internal fun listKey(
       if (isTypingInField || list.filter.isEmpty()) return false
       else list.type(list.filter.dropLast(1))
     else -> {
+      // ListPopupImpl.replacePasteAction: the clipboard is typed into the search.
+      if (list.searchEnabled && !isTypingInField && event.isPaste) {
+        clipboardText()?.let { list.type(list.filter + it.replace('\n', ' ')) }
+        return true
+      }
       val typed = event.utf16CodePoint
       val printable = typed >= ' '.code && typed != 127 && typed != 0xFFFF
       if (!printable || event.isCtrlPressed || event.isMetaPressed) return false

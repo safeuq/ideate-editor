@@ -214,7 +214,8 @@ class PopupHeadingTest {
         Box(
           Modifier.focusRequester(focus)
             .onPreviewKeyEvent {
-              it.type == KeyEventType.KeyDown && listKey(list, it) { row -> chosen += row.text }
+              it.type == KeyEventType.KeyDown &&
+                listKey(list, it, { null }) { row -> chosen += row.text }
             }
             .focusable(),
         ) {

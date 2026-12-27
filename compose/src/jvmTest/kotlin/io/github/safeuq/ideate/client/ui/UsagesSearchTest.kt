@@ -11,6 +11,8 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -18,14 +20,21 @@ import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.text.AnnotatedString
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.Lookup
+import io.github.safeuq.ideate.client.session.LookupItem
 import io.github.safeuq.ideate.client.session.LookupKey
+import io.github.safeuq.ideate.client.session.ParameterInfoState
+import io.github.safeuq.ideate.client.session.SignatureRow
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.UsageRow
 import io.github.safeuq.ideate.client.session.UsagesPopup
@@ -67,6 +76,9 @@ class UsagesSearchTest {
         complete = true,
       ),
     )
+
+  private var lookup by mutableStateOf<Lookup?>(null)
+  private var parameterInfo by mutableStateOf<ParameterInfoState?>(null)
 
   /** What reached the code, and the usages that were opened. */
   private val code = mutableListOf<String>()
@@ -128,12 +140,14 @@ class UsagesSearchTest {
             EditorScheme(
               "Test",
               listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
-              listOf(emptyMap()),
+              listOf(mapOf("CARET_COLOR" to 0xFFFF0000)),
               emptyMap(),
             ),
             actions,
             Modifier.fillMaxSize().focusRequester(focus),
             usages = usages,
+            lookup = lookup,
+            parameterInfo = parameterInfo,
           )
           LaunchedEffect(Unit) { focus.requestFocus() }
         }
@@ -205,6 +219,40 @@ class UsagesSearchTest {
     soft.commit("\n")
     assertEquals(listOf(2), opened)
     assertEquals(emptyList(), code)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/914
+   *
+   * The usages have the keys, so the code has no caret, as in IntelliJ. Completion and Parameter
+   * Info leave the keys and the caret in the code.
+   */
+  @Test
+  fun onlyThePopupWithTheKeysHidesTheCaret() = editor {
+    // Over more than one blink.
+    fun isCaretDrawn() =
+      (1..15).any {
+        mainClock.advanceTimeBy(100)
+        val pixels = onAllNodes(isRoot()).onFirst().captureToImage().toPixelMap()
+        (0 until pixels.width).any { x ->
+          (0 until pixels.height step 4).any { y -> pixels[x, y] == Color.Red }
+        }
+      }
+    assertEquals(false, isCaretDrawn(), "usages")
+    usages = null
+    waitForIdle()
+    assertEquals(true, isCaretDrawn(), "no popup")
+    val item = LookupItem("1", "total", "total", "", "int", null, bold = false, strikeout = false)
+    lookup = Lookup("/Order.java", listOf(item), 0, "", focused = true, advertisement = null)
+    waitForIdle()
+    onNode(isPopup()).assertExists()
+    assertEquals(true, isCaretDrawn(), "completion")
+    lookup = null
+    val signature = SignatureRow("int count", 0 until 9)
+    parameterInfo = ParameterInfoState("/Order.java", 0, 5, listOf(signature), 0)
+    waitForIdle()
+    onNode(isPopup()).assertExists()
+    assertEquals(true, isCaretDrawn(), "parameter info")
   }
 
   /**

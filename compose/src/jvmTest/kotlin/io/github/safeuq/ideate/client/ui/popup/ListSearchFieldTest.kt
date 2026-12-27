@@ -4,6 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -18,6 +20,8 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeListPopupLine
@@ -29,6 +33,8 @@ import io.github.safeuq.ideate.client.testing.showBackendListPopup
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.LastPress
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
@@ -40,6 +46,12 @@ import kotlin.test.assertEquals
 class ListSearchFieldTest {
   private val fakeBackend = FakeBackend()
   private val chosen = CopyOnWriteArrayList<String>()
+  private val clipboard =
+    object : ClipboardManager {
+      override fun getText() = AnnotatedString("dir")
+
+      override fun setText(annotatedString: AnnotatedString) = error("nothing is copied")
+    }
 
   @AfterTest
   fun closeBackend() {
@@ -67,7 +79,10 @@ class ListSearchFieldTest {
       400,
       {
         val state by session.state.collectAsState()
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalClipboardManager provides clipboard,
+        ) {
           BackendPopups(state.backendPopups, session)
         }
       },
@@ -131,6 +146,26 @@ class ListSearchFieldTest {
       field.performTextInput("x")
       waitForIdle()
       assertEquals(false, shows("Directory"))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/946
+   *
+   * Paste in a list with the focus is typed into its search, as `ListPopupImpl.replacePasteAction`.
+   */
+  @Test
+  fun pasteGoesToTheSearch() {
+    LastPress.isFinger = true
+    KeymapManager.loadState("""<active_keymap name="${Keymap.DEFAULT_IDEA_KEYMAP}" />""")
+    try {
+      showList {
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.V) } }
+        waitForIdle()
+        assertEquals(listOf(false, true), listOf("File", "Directory").map { shows(it) })
+      }
+    } finally {
+      KeymapManager.loadState(null)
     }
   }
 

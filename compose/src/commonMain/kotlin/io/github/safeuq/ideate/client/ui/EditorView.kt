@@ -4338,9 +4338,16 @@ fun EditorView(
               hasCaretBand = hasCaretBand(row),
               isCaretLine = caretInRows && caretLine in visualRow.firstLine..visualRow.lastLine,
               // EditorImpl.isCaretShown asks isEditorInputFocusOwner. Under a popup that has the
-              // focus, a window of its own, the editor keeps its Compose focus.
+              // focus, a window of its own, the editor keeps its Compose focus. It also keeps it
+              // under the usages, which have the keys.
               caretColumns =
-                if (!readOnly && ownsFocus && windowInfo.isWindowFocused && focus.caretOn)
+                if (
+                  !readOnly &&
+                    ownsFocus &&
+                    windowInfo.isWindowFocused &&
+                    usagesKeys == null &&
+                    focus.caretOn
+                )
                   caretsByRow[row]?.map { visualRow.columnOf(it.offset) + it.past }.orEmpty()
                 else emptyList(),
               hintsPassed =

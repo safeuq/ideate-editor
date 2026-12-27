@@ -20,7 +20,7 @@ abstract class ListKeys(private val clipboardText: () -> String?) : EditorTextTa
   /** A key press; false for Escape, Back and shortcuts, which aren't the list's. */
   fun key(event: KeyEvent): Boolean {
     if (onKey(event)) return true
-    if ("\$Paste" in keyStrokeOf(event)?.let(KeymapShortcuts::actionIdsFor).orEmpty()) {
+    if (event.isPaste) {
       pasteClipboard()
       return true
     }
@@ -53,6 +53,10 @@ abstract class ListKeys(private val clipboardText: () -> String?) : EditorTextTa
 
   override fun selectedText() = ""
 }
+
+/** The keymap's Paste. */
+internal val KeyEvent.isPaste: Boolean
+  get() = "\$Paste" in keyStrokeOf(this)?.let(KeymapShortcuts::actionIdsFor).orEmpty()
 
 /** The usages popup's: `ShowUsagesTable.MySpeedSearch` before the table's own keys. */
 internal class UsagesKeys(
