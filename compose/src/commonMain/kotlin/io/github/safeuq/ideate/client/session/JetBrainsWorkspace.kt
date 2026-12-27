@@ -2342,7 +2342,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
 fun positionOf(text: String, offset: Int): TextPosition {
   val clamped = offset.coerceIn(0, text.length)
   val lineStart = text.lastIndexOf('\n', clamped - 1) + 1
-  return TextPosition(text.take(clamped).count { it == '\n' }, clamped - lineStart)
+  var line = 0
+  var lineBreak = text.indexOf('\n')
+  while (lineBreak in 0 until clamped) {
+    line++
+    lineBreak = text.indexOf('\n', lineBreak + 1)
+  }
+  return TextPosition(line, clamped - lineStart)
 }
 
 /** The offset of [position] in [text]; a position past the end of its line or text is clamped. */

@@ -1433,7 +1433,7 @@ fun EditorView(
     if (
       !isTextSame &&
         !rows.hasOtherFoldsOrVisionsThan(rowsBefore) &&
-        rowsBefore.isChangedAtCaret(file.text, caret)
+        rowsBefore.isChangedAtCaret(file.text, file.change, caret)
     )
       return@SideEffect
     val before = rowsBefore.visual
@@ -1453,7 +1453,7 @@ fun EditorView(
     val fromTop =
       rowsBefore.mapper.visualLineToY(before.visualRowOf(kept)) -
         rowsBefore.mapper.scrollY(top, topOffset)
-    val keptNow = if (isTextSame) kept else rowsBefore.offsetIn(file.text, kept)
+    val keptNow = if (isTextSame) kept else rowsBefore.offsetIn(file.text, file.change, kept)
     val (row, offset) =
       mapper.scrollPosition(mapper.visualLineToY(visual.visualRowOf(keptNow)) - fromTop)
     if (row != listState.firstVisibleItemIndex || offset != listState.firstVisibleItemScrollOffset)

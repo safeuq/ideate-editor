@@ -22,10 +22,16 @@ object IndentGuides {
     tabSize: Int = TAB_SIZE,
   ): List<IndentGuide> {
     if (text.isEmpty()) return emptyList()
-    val starts = buildList {
-      add(0)
-      text.forEachIndexed { index, character -> if (character == '\n') add(index + 1) }
+    // No list of boxed numbers and no loop over the text: this runs at every key press.
+    var starts = IntArray(1024)
+    var lines = 1
+    var lineBreak = text.indexOf('\n')
+    while (lineBreak >= 0) {
+      if (lines == starts.size) starts = starts.copyOf(lines * 2)
+      starts[lines++] = lineBreak + 1
+      lineBreak = text.indexOf('\n', lineBreak + 1)
     }
+    starts = starts.copyOf(lines)
     fun lineEnd(line: Int) = if (line + 1 < starts.size) starts[line + 1] - 1 else text.length
     fun firstNonWhitespace(line: Int): Int {
       var offset = starts[line]
