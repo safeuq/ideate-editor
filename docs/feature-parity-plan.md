@@ -1311,3 +1311,18 @@ dialog "No Test Roots Found", which was cancelled. Not tried: a list with severa
 - **A click on a scope's tab** no longer takes the focus. It stays in the search or the replace field; from anywhere else, e.g. the folder field, it goes to the search field (`FindPopupPanel.updateScopeDetailsPanel`).
 - The backend shows these dialogs only for a client window that has the focus.
 - Left: matches in files outside the project.
+
+## Addendum 2026-12-27 17:40 IST: Ctrl+Shift+F and Ctrl+Shift+R in the preview of Find in Files (issue 898)
+
+- With the caret in the preview, the shortcuts of Find in Files and Replace in Files now switch the open popup, as they do from its fields. `FindUIHelper.registerAction` has both for the whole popup.
+- Text selected in the preview becomes the text to search for (`FindUtil.initStringToFindWithSelection`), up to 9,999 characters. With Regex on, its special characters are escaped (`StringUtil.escapeToRegexp`).
+
+| Selected in the preview | Regex | Search field after the shortcut |
+|---|---|---|
+| nothing | on or off | unchanged, e.g. `println` |
+| `a.b(c)` | off | `a.b(c)` |
+| `a.b(c)` | on | `a\.b\(c\)` |
+
+- A shortcut's second stroke still goes to the editor when that took the first.
+- Checked on the Mac: `println` stayed without a selection; with `field1` selected in the preview, Replace in Files opened with `field1`.
+- Left: a drag in a preview without the focus selects in the main editor's file (issue 942).

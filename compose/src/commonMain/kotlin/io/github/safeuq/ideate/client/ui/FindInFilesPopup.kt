@@ -450,22 +450,11 @@ internal fun FindInFilesPopup(
     // `navigateToSelectedUsage` opens the last one of several.
     if (replace) replaceSelected() else chosen.lastOrNull()?.let { choose(it, inRightSplit) }
   }
-  val modeKeys =
-    object : KeyContext {
-      override val editableText = true
-
-      override fun perform(actionId: String): Boolean {
-        session.setFindInFilesMode(replace = actionId == ClientSession.REPLACE_IN_PATH)
-        return true
-      }
-
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
-    }
   /** [down] rows further with Down: -1 when the first match is the lowest one. */
   fun onKey(event: KeyEvent, down: Int = 1): Boolean {
     // The field's own key (SearchTextArea.NewLineAction).
     if (event.type != KeyEventType.KeyDown || isNewLineStroke(event)) return false
-    if (KeymapDispatcher.dispatch(event, modeKeys) { it in FIND_MODE_ACTIONS }) return true
+    if (FindModeKeys(session::setFindInFilesMode).take(event)) return true
     when (event.key) {
       Key.DirectionUp,
       Key.DirectionDown -> {
@@ -484,18 +473,19 @@ internal fun FindInFilesPopup(
     }
     return true
   }
-  /**
-   * The keys that belong to the popup while its preview is typed into (`FindPopupPanel`: Escape on
-   * the root pane, `ENTER_WITH_MODIFIERS`, `REPLACE_ALL`); `MyEnterAction` leaves the editor Enter.
-   */
-  fun panelKey(event: KeyEvent): Boolean {
-    val modified =
-      (if (IS_MAC) event.isMetaPressed else event.isCtrlPressed) ||
-        (replace && event.isShiftPressed && event.isAltPressed)
-    val isEnter = event.key == Key.Enter || event.key == Key.NumPadEnter
-    val isPopups = event.key == Key.Escape && !preview.lookupShown || isEnter && modified
-    return isPopups && onKey(event)
-  }
+  fun panelKey(event: KeyEvent): Boolean =
+    panelKeyInPreview(
+      event,
+      replace,
+      preview.lookupShown,
+      switchMode = {
+        val file = preview.editor(session.state.value)
+        val selected = file?.run { text.substring(selectionStart, selectionEnd) }.orEmpty()
+        query = searchTextFrom(selected, options.regex) ?: query
+        session.setFindInFilesMode(it)
+      },
+      onKey = { onKey(it) },
+    )
   val problem =
     maskProblem
       ?: IdeateBundle.message("find.in.files.no.directory").takeIf { noDirectory }
@@ -1265,5 +1255,54 @@ private object FindLooks {
     get() = Islands.int("List.rowHeight", 24).dp
 }
 
-/** The keys that change an open popup between Find and Replace (`FindPopupPanel`). */
+/** The keys that change an open popup between Find and Replace (`FindUIHelper.registerAction`). */
 private val FIND_MODE_ACTIONS = setOf(ClientSession.FIND_IN_PATH, ClientSession.REPLACE_IN_PATH)
+
+private class FindModeKeys(private val switchMode: (replace: Boolean) -> Unit) : KeyContext {
+  override val editableText = true
+
+  fun take(event: KeyEvent) = KeymapDispatcher.dispatch(event, this) { it in FIND_MODE_ACTIONS }
+
+  override fun perform(actionId: String): Boolean {
+    switchMode(actionId == ClientSession.REPLACE_IN_PATH)
+    return true
+  }
+
+  override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+}
+
+/**
+ * The keys that belong to the popup while its preview is typed into (`FindPopupPanel`: Escape on
+ * the root pane, `ENTER_WITH_MODIFIERS`, `REPLACE_ALL`; `FindUIHelper.registerAction`);
+ * `MyEnterAction` leaves the editor Enter.
+ */
+internal fun panelKeyInPreview(
+  event: KeyEvent,
+  replace: Boolean,
+  lookupShown: Boolean,
+  switchMode: (replace: Boolean) -> Unit,
+  onKey: (KeyEvent) -> Boolean,
+): Boolean {
+  // The second stroke of a shortcut goes to the editor, which took the first.
+  if (!KeymapDispatcher.isWaiting() && FindModeKeys(switchMode).take(event)) return true
+  val modified =
+    (if (IS_MAC) event.isMetaPressed else event.isCtrlPressed) ||
+      (replace && event.isShiftPressed && event.isAltPressed)
+  val isEnter = event.key == Key.Enter || event.key == Key.NumPadEnter
+  val isPopups = event.key == Key.Escape && !lookupShown || isEnter && modified
+  return isPopups && onKey(event)
+}
+
+/**
+ * The text to search for after [selected] in the preview; null: the one there stays
+ * (`FindUtil.initStringToFindWithSelection`, `StringUtil.escapeToRegexp`).
+ */
+internal fun searchTextFrom(selected: String, isRegex: Boolean): String? {
+  if (selected.isEmpty() || selected.length >= 10_000) return null
+  if (!isRegex) return selected
+  return selected
+    .map { if (it == '\n') "\\n" else if (it in REGEX_SIGNS) "\\$it" else "$it" }
+    .joinToString("")
+}
+
+private const val REGEX_SIGNS = ".\$|()[]{}^?*+\\"

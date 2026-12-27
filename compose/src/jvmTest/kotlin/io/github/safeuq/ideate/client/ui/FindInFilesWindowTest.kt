@@ -142,6 +142,27 @@ class FindInFilesWindowTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/898
+   *
+   * Ctrl+Shift+R and Ctrl+Shift+F did nothing with the caret in the preview. There they also take
+   * its selection as the text to search for.
+   */
+  @Test
+  fun thePreviewHasTheKeysThatSwitchToReplace() {
+    val switched = mutableListOf<Boolean>()
+    fun press(key: Key) =
+      panelKeyInPreview(shortcut(key), replace = false, false, { switched += it }) { false }
+    assertTrue(press(Key.R))
+    assertTrue(press(Key.F))
+    assertFalse(press(Key.N), "the editor's")
+    assertEquals(listOf(true, false), switched)
+
+    assertEquals("a.b(c)", searchTextFrom("a.b(c)", isRegex = false))
+    assertEquals("a\\.b\\(c\\)\\nd", searchTextFrom("a.b(c)\nd", isRegex = true))
+    assertEquals(null, searchTextFrom("", isRegex = false))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/609
    *
    * With a file mask and no text IntelliJ lists the files of the mask; Ideate did nothing. Replace
