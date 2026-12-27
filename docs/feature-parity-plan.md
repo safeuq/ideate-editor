@@ -1336,3 +1336,11 @@ dialog "No Test Roots Found", which was cancelled. Not tried: a list with severa
 
 - In a low window, e.g. 900 x 430 dp, the list of results now gives way, so the preview's end and the buttons (Replace, Replace All, Open in Find Window) are always seen. Before, the list took 60% of the window's height whatever the fields above it needed.
 - Left: on a tablet in desktop mode, Android tells only the focused window about the soft keyboard. That is the popup, so the main window keeps its full height and the buttons are still under the keyboard.
+
+## Addendum 2026-12-28 03:46 IST: Find in Files outside the project (issue 893)
+
+- The scope All Places also searches the libraries. A custom scope does so when its `isSearchInLibraries()` says yes (`FindInProjectTask`).
+- Its matches open, e.g. `public interface Shape` in the JDK's `java/awt/Shape.java`: the tab comes up at line 78 with the match selected, and the preview shows the file with its path. Earlier parts of this plan list files outside the project as left; that is done for this scope.
+- New: a row has the background the backend sends for its file (`FindInFilesResult.backgroundColor`), which is yellow for a file outside the project. The selection is drawn over it.
+- Replace in Files there: Replace All brings IntelliJ's question "Non-Project Files Protection", and Cancel leaves every file unchanged. Replace for one match changes a plain file outside the project without that question (issue 980); one in a zip of sources is refused as read-only.
+- Not tried: the scope Scratches and Consoles.

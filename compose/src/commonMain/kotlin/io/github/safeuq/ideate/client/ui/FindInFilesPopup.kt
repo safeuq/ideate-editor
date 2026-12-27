@@ -1158,6 +1158,8 @@ private fun ResultRow(
     modifier
       .fillMaxWidth()
       .height(FindLooks.rowHeight)
+      // The whole row, also beside the selection (`SelectablePanel`).
+      .background(row.background?.color() ?: Color.Transparent)
       .padding(horizontal = 8.dp)
       .background(
         if (selected) Islands.selectionBackground else Color.Transparent,

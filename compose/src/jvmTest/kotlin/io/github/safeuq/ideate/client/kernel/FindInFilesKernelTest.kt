@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.kernel
 
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.ColorRef
 import io.github.safeuq.ideate.client.ui.FindOptions
 import io.github.safeuq.ideate.client.ui.SearchContext
 import io.github.safeuq.ideate.client.ui.fileMaskProblem
@@ -145,6 +146,23 @@ class FindInFilesKernelTest {
     assertEquals("src/Main.java", row.presentablePath)
     assertEquals("Main.java", row.shortenPresentablePath)
     assertEquals(null, row.iconId)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/893
+   *
+   * A match in a file outside the project has the background of such files; others have none.
+   */
+  @Test
+  fun aRowHasItsFilesBackground() {
+    fun background(json: String) =
+      FindInFilesRow.decode(Json.parseToJsonElement(json).jsonObject).background
+    val colour = Regex("""\{"serializedValue":"HSSG[^}]*\}""").find(RESULT)!!.value
+    assertEquals(null, background(RESULT))
+    assertEquals(
+      ColorRef("Component.infoForeground", 0xFF787878),
+      background(RESULT.replace(""""backgroundColor":null""", """"backgroundColor":$colour""")),
+    )
   }
 
   /**

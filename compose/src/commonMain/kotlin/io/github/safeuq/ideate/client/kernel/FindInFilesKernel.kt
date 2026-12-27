@@ -6,6 +6,8 @@ import fleet.rpc.RemoteApiDescriptor
 import fleet.rpc.RemoteKind
 import fleet.rpc.RpcSignature
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ColorRef
+import io.github.safeuq.ideate.client.session.colorRef
 import io.github.safeuq.ideate.client.ui.SearchContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.builtins.nullable
@@ -136,6 +138,8 @@ data class FindInFilesRow(
   val iconId: JsonElement?,
   /** Where each match of this row starts: all of its line, one when replacing. */
   val mergedOffsets: List<Int> = listOf(navigationOffset),
+  /** The file's colour (`VfsPresentationUtil.getFileBackgroundColor`), e.g. outside the project. */
+  val background: ColorRef? = null,
 ) {
   companion object {
     /** `java.awt.Font.BOLD`, the `fontType` of the matched text. */
@@ -160,6 +164,7 @@ data class FindInFilesRow(
         shortenPresentablePath = result.getValue("shortenPresentablePath").jsonPrimitive.content,
         iconId = result["iconId"]?.takeUnless { it is kotlinx.serialization.json.JsonNull },
         mergedOffsets = result.getValue("mergedOffsets").jsonArray.map { it.jsonPrimitive.int },
+        background = colorRef(result["backgroundColor"]),
       )
   }
 }
