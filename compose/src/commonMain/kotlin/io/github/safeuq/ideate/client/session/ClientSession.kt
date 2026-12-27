@@ -1172,6 +1172,14 @@ class ClientSession(
     }
   }
 
+  /** Runs [action] on the rd thread after [millis]. */
+  private fun later(millis: Long, action: () -> Unit) {
+    kotlinx.coroutines.CoroutineScope(ended + Dispatchers.Default).launch {
+      delay(millis)
+      onRd(action)
+    }
+  }
+
   /** `XDebuggerExecutionPointManager`: the selected session's line, opened and marked. */
   private suspend fun followExecutionPoint(sessions: DebugSessions) {
     try {
@@ -7523,6 +7531,7 @@ class ClientSession(
               ?.let { pathOf(it.documentId) }
           },
           activeDock = { state.value.splitters.activeDock },
+          later = ::later,
           publishBalloons = { mutableBackendBalloons.value = it },
           publishHints = { mutableBackendHints.value = it },
         ) { popups ->
@@ -10859,12 +10868,7 @@ class ClientSession(
         tooManyCarets = { showNotice(IdeateBundle.message("editor.max.carets.hint", MAX_CARETS)) },
         indentsWithTabs = { indentsWithTabs(mutableState.value.statusWidgets) },
         tabSize = { tabSizes[documentId] ?: IndentGuides.TAB_SIZE },
-        later = { millis, action ->
-          kotlinx.coroutines.CoroutineScope(ended + Dispatchers.Default).launch {
-            delay(millis)
-            onRd(action)
-          }
-        },
+        later = ::later,
       )
     editSessions[documentId] = session
     // Before the patches: they have the carets of all the editors.

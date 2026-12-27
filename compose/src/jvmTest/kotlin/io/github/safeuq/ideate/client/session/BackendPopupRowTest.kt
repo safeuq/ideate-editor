@@ -7,6 +7,7 @@ import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridConstraints
 import com.jetbrains.ide.model.uiautomation.BeGridElement
 import com.jetbrains.ide.model.uiautomation.BeGridLayoutPanel
+import com.jetbrains.ide.model.uiautomation.BeHeader
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeMargin
 import com.jetbrains.ide.model.uiautomation.BeMarginItem
@@ -19,6 +20,7 @@ import com.jetbrains.ide.model.uiautomation.BeStyleControl
 import com.jetbrains.ide.model.uiautomation.BeTreeGridLine
 import com.jetbrains.ide.model.uiautomation.BeUnitSize
 import com.jetbrains.ide.model.uiautomation.GridOrientation
+import com.jetbrains.ide.model.uiautomation.HeaderStyle
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.DeferredIconModel
 import com.jetbrains.rd.ide.model.EffectStyle
@@ -280,6 +282,28 @@ class BackendPopupRowTest {
   fun anIntentionsRowKeepsTheMarginsSent() {
     val row = BeRow.of(actionRow(BeSpacer()), isIntention = true) { "bulb.svg" }
     assertEquals(RowInsets(left = 16, right = 8, iconGap = 4), row.insets)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/967
+   *
+   * The first row under Choose Target's heading "Tests" stands where the others do: the margin
+   * around the heading (0, 3, 0, 3) is not the row's.
+   */
+  @Test
+  fun aHeadingsMarginIsNotTheRows() {
+    fun item(size: Int) = BeMarginItem(BeMarginType.OnePx, size)
+    val heading = BeStyleControl(BeHeader(HeaderStyle.BOLD).also { it.text.set("Tests") })
+    heading.margin.set(BeMarginModifier(BeMargin(item(0), item(3), item(0), item(3))))
+    val grid = BeGrid(GridOrientation.Vertical, BeMarginType.None)
+    grid.items.set(
+      listOf(heading, text("ShapeTest")).map {
+        BeGridElement(it, BeUnitSize(BeSizingType.Fit, 1), BeAlignment.Left)
+      },
+    )
+    val row = BeRow.of(BeTreeGridLine(listOf(grid))) { null }
+    assertEquals("Tests" to "ShapeTest", row.header to row.text)
+    assertEquals(RowInsets(), row.insets)
   }
 
   /**

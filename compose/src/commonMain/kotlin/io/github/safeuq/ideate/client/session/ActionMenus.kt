@@ -560,8 +560,6 @@ internal class ActionMenus(
       setOf(
         // Not tried: it reads the clipboard.
         "CompareClipboardWithSelection",
-        // The rows of its list stay at "Loading…" (issue 967).
-        "GotoRelated",
         // Not tried: a data or DDL editor, the grid's Row dialog and the Database tool window.
         "Jdbc.OpenEditor.Data",
         "Jdbc.OpenEditor.DDL",

@@ -69,6 +69,8 @@ import com.jetbrains.rd.ide.model.WizardPopupContent
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.shellModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import com.jetbrains.rd.util.lifetime.isAlive
+import com.jetbrains.rd.util.reactive.IViewableList
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
@@ -133,7 +135,7 @@ class PopupHtml(internal val viewer: BeHtmlViewer) : PopupItem {
  * row's `isSelected`, which the backend moves on Up and Down.
  */
 class PopupList(
-  val rows: List<PopupRow>,
+  rows: List<PopupRow>,
   /**
    * A list popup (`WizardPopupContent`, e.g. the welcome screen's New ▾): a tap chooses the row, as
    * a click does in IntelliJ's `ListPopupImpl`, instead of only selecting it.
@@ -156,6 +158,9 @@ class PopupList(
    */
   val searchHint: String? = null,
 ) : PopupItem {
+  var rows by mutableStateOf(rows)
+    private set
+
   /** A list popup opens with its first row selected (`ListPopupImpl.selectFirstSelectableItem`). */
   var selected by mutableStateOf(if (listPopup) rows.indexOfFirst { it.enabled } else -1)
 
@@ -177,6 +182,17 @@ class PopupList(
       (currentMatcher != null &&
         (currentMatcher.matches(row.number.orEmpty() + row.text) ||
           row.details.any { currentMatcher.matches(it.text) }))
+  }
+
+  /**
+   * The backend sent the rows again, e.g. with their names in place of "Loading…"
+   * (`ListPopupImpl.onModelChanged`): the selected place stays.
+   */
+  internal fun replaceRows(rows: List<PopupRow>) {
+    val wasEmpty = this.rows.isEmpty()
+    this.rows = rows
+    if (listPopup && wasEmpty) selected = rows.indexOfFirst { it.enabled && shows(it) }
+    else if (selected > rows.lastIndex) selected = rows.lastIndex
   }
 
   /** [text] is the new [filter]; the first row it shows becomes the selected one. */
@@ -444,6 +460,8 @@ internal class BackendPopups(
   /** The file in whose editor tab a popup placed there goes; null outside the tabs. */
   private val editorPath: (BePopupPositionEditorContext) -> String? = { null },
   private val activeDock: () -> Int? = { null },
+  /** Runs an action on the rd thread after so many milliseconds. */
+  private val later: (Long, () -> Unit) -> Unit = { _, action -> action() },
   private val publishBalloons: (List<BackendBalloon>) -> Unit = {},
   private val publishHints: (List<BackendHint>) -> Unit = {},
   private val publish: (List<BackendPopup>) -> Unit,
@@ -768,15 +786,21 @@ internal class BackendPopups(
           }
       is BeSpacer -> Unit
       is BeTreeGrid -> {
-        val lines = control.fakeRoot.children.toList()
-        val list =
-          PopupList(
-            lines.map(::row),
-          )
-        lines.forEachIndexed { index, line ->
+        val children = control.fakeRoot.children
+        val list = PopupList(children.toList().map(::row))
+        // By the line, not its number: the backend may send the rows again.
+        fun follow(line: BeTreeGridLine) {
           line.isSelected.advise(popupLifetime) { selected ->
+            val index = list.rows.indexOfFirst { it.line === line }
+            if (index < 0) return@advise
             if (selected) list.selected = index else if (list.selected == index) list.selected = -1
           }
+        }
+        children.toList().forEach(::follow)
+        followRows(popupLifetime, children) {
+          val lines = children.toList()
+          list.replaceRows(lines.map(::row))
+          lines.forEach(::follow)
         }
         items += list
       }
@@ -837,20 +861,23 @@ internal class BackendPopups(
     wizard: WizardPopupContent?,
     step: StepPopupContent,
   ) {
-    val lines = step.items.toList().filterIsInstance<BeListPopupLine>()
-    val isIntentions = lines.any { it is BeIntentionPopupLine }
     val click = clickOf(model.context.valueOrNull)
     val clientRow = click?.clientRow
     val firstRow = takeEditorPopupRow(model.context.valueOrNull)
-    val rows =
-      lines
-        .mapIndexed { index, line -> row(line, firstRow != null && index == 0, isIntentions) }
-        .filterNot {
-          (clientRow != null || firstRow != null) && it.text == EMPTY_MENU_FILLER
-        }
+    fun rows(): List<PopupRow> {
+      val lines = step.items.toList().filterIsInstance<BeListPopupLine>()
+      val isIntentions = lines.any { it is BeIntentionPopupLine }
+      val rows =
+        lines
+          .mapIndexed { index, line -> row(line, firstRow != null && index == 0, isIntentions) }
+          .filterNot {
+            (clientRow != null || firstRow != null) && it.text == EMPTY_MENU_FILLER
+          }
+      return listOfNotNull(firstRow) + rows + listOfNotNull(clientRow)
+    }
     val list =
       PopupList(
-        listOfNotNull(firstRow) + rows + listOfNotNull(clientRow),
+        rows(),
         wizard,
         listPopup = true,
         searchEnabled = step.isSearchEnabled.value,
@@ -867,7 +894,35 @@ internal class BackendPopups(
       )
     place(popup)
     log("Backend list popup '${popup.title}': ${list.rows.joinToString { it.text }}")
+    followRows(popupLifetime, step.items) {
+      list.replaceRows(rows())
+      log("Backend list popup '${popup.title}' again: ${list.rows.joinToString { it.text }}")
+    }
     show(popup, click)
+  }
+
+  /**
+   * Runs [reload] a moment after [lines] changed. The backend clears a list and adds every row
+   * again when one of them changes, e.g. when the names of `PsiElementBackgroundListCellRenderer`'s
+   * "Loading…" rows are there; JetBrains Client also takes the changes together after 50 ms.
+   */
+  private fun followRows(
+    popupLifetime: Lifetime,
+    lines: IViewableList<BeTreeGridLine>,
+    reload: () -> Unit,
+  ) {
+    var following = false
+    var waiting = false
+    lines.advise(popupLifetime) {
+      if (!following || waiting) return@advise
+      waiting = true
+      later(ROWS_CHANGE_TOGETHER_MS) {
+        waiting = false
+        if (popupLifetime.isAlive) reload()
+      }
+    }
+    // The rows that are there already came with the advise.
+    following = true
   }
 
   /**
@@ -1058,6 +1113,9 @@ internal class BackendPopups(
   }
 }
 
+/** How long a list's changes are collected before its rows are shown again. */
+private const val ROWS_CHANGE_TOGETHER_MS = 50L
+
 /** A backend popup that takes longer is not waited for: the next click asks for a new one. */
 private val POPUP_ARRIVES_WITHIN = 10.seconds
 
@@ -1144,7 +1202,10 @@ internal class BeRow(
           // Before the text: the first margin is the row's (New Project…: 16, 0, 8, 0), the next
           // one is around the icon, whose right side is the gap to the text (4).
           is BeStyleControl -> {
-            val styled = (each.margin.value as? BeMarginModifier)?.margin
+            // A heading's own margin is not the row's, e.g. 0, 3, 0, 3 around Choose Target's
+            // "Tests".
+            val styled =
+              (each.margin.value as? BeMarginModifier)?.margin.takeIf { each.content !is BeHeader }
             if (styled != null && fragments.none { it.text.isNotEmpty() }) {
               if (margin == null) margin = styled
               else if (iconGap == null) iconGap = styled.right.multiplier

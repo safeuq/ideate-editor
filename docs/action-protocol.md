@@ -707,3 +707,21 @@ Tried with the backend 263.7307.200 on macOS. This replaces the row "ran; nothin
 | Show Siblings | not run; `ShowSiblingsAction` is a `ShowImplementationsAction`, the popup of Quick Definition | stays grey |
 
 How the hints arrive and close: `lux-protocol.md`, addendum of the same day.
+
+## Addendum (2026-12-28, 01:20 IST): rows of a list that come again (issue 967)
+
+A list of code elements drawn by `PsiElementListCellRenderer`, e.g. Related Symbol, opens with "Loading…" in each row. The names are worked out in the background
+(`PsiElementBackgroundPresentationComputer`); then the list's model reports a change of its contents. The backend
+answers that about 300 ms later: it clears the rows (`StepPopupContent.items`, or the children of a chooser's
+`BeTreeGrid`) and adds each one again. Nothing else in the popup changes, and `loaded` doesn't come a second time.
+
+Ideate read the rows once, at `loaded`. It now follows the list and, 50 ms after a change, reads all of it again; the
+selected place stays (`ListPopupImpl.onModelChanged`), or is the row the backend selected in a chooser. Related Symbol
+is off the grey list.
+
+Tried with two tests of a class: Related Symbol opened with "Loading…" and had the names 0.4 s later; a choice after
+that opened the right file. Go to Test's list has its names from the start and didn't come again. The other users of
+the renderer (gutter icons with several targets, Move Class to Module, the choosers of some quick fixes) are not tried.
+
+The margin around a heading inside a row (0, 3, 0, 3 around "Tests") belongs to the heading. Ideate took it for the
+row's, so the first row under a heading stood 8 further left than the others.

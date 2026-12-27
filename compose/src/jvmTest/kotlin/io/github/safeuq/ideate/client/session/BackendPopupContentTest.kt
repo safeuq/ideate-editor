@@ -122,28 +122,56 @@ class BackendPopupContentTest {
       for (kind in listOf("Class", "Interface")) {
         kinds.children.add(BeTreeGridLine(listOf(BeLabel(false).apply { text.set(kind) })))
       }
-      val tree =
-        BeTreeGrid(
-          kinds,
-          BeTreeConfiguration(
-            emptyList(),
-            BeTreeSelection.Single,
-            false,
-            ChildOffsetSize.DEFAULT,
-            false,
-            false,
-            BeShowBorders.All,
-            false,
-            BeBackendContextMenu(""),
-            false,
-            DoubleClickBehavior.DEFAULT_IDE,
-            0,
-            BeChangeOwnerSize.NONE,
-          ),
-        )
-      diffGrid(BeTextBox(BeTextBoxSettings(UpdateSourceTrigger.TextChanged)), tree)
+      diffGrid(BeTextBox(BeTextBoxSettings(UpdateSourceTrigger.TextChanged)), treeOf(kinds))
     }
     val list = items.filterIsInstance<PopupList>().single()
     assertEquals(listOf("Class", "Interface"), list.rows.map { it.text })
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/967
+   *
+   * The rows of a chooser popup (Go To > Implementation) also come again once their names are
+   * there; the row the backend selects is found among the new ones.
+   */
+  @Test
+  fun aChoosersRowsComeAgain() {
+    val root = BeTreeGridLine(emptyList())
+    fun line(name: String) = BeTreeGridLine(listOf(BeLabel(false).apply { text.set(name) }))
+    val items = itemsOf {
+      repeat(2) { root.children.add(line("Loading…")) }
+      treeOf(root)
+    }
+    val list = items.filterIsInstance<PopupList>().single()
+    fakeBackend.backend {
+      root.children.clear()
+      root.children.add(line("Circle"))
+      root.children.add(line("Square").also { it.isSelected.set(true) })
+    }
+    fakeBackend.settle()
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (list.selected != 1 && System.nanoTime() < deadline) Thread.sleep(5)
+    assertEquals(listOf("Circle", "Square"), list.rows.map { it.text })
+    assertEquals(1, list.selected)
+  }
+
+  private fun treeOf(root: BeTreeGridLine) =
+    BeTreeGrid(
+      root,
+      BeTreeConfiguration(
+        emptyList(),
+        BeTreeSelection.Single,
+        false,
+        ChildOffsetSize.DEFAULT,
+        false,
+        false,
+        BeShowBorders.All,
+        false,
+        BeBackendContextMenu(""),
+        false,
+        DoubleClickBehavior.DEFAULT_IDE,
+        0,
+        BeChangeOwnerSize.NONE,
+      ),
+    )
 }

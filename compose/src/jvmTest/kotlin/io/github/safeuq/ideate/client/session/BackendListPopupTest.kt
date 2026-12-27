@@ -89,6 +89,47 @@ class BackendListPopupTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/967
+   *
+   * Related Symbol's list comes with "Loading…" in every row. When the names are there the backend
+   * clears the list and sends every row again; the selected place stays, and a choice is the new
+   * row's.
+   */
+  @Test
+  fun rowsTheBackendSendsAgainReplaceTheOldOnes() {
+    lateinit var popup: BeAbstractPopup
+    val chosen = CopyOnWriteArrayList<String>()
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/home/demo").projectId
+      popup = protocol.showBackendListPopup(7, project, "Choose Target", "Loading…", "Loading…")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { popup.loaded.fire(Unit) }
+    fakeBackend.settle()
+    val list = session.state.value.backendPopups.single().items.single() as PopupList
+    list.move(1)
+    fakeBackend.backend {
+      val items = (popup.content as WizardPopupContent).step.items
+      items.clear()
+      for (name in listOf("ShapeTest", "ShapeSidesTest")) {
+        val line = BeListPopupLine(false, listOf(BeLabel(false).also { it.text.set(name) }))
+        items.add(line)
+        line.signal.advise(Lifetime.Eternal) { chosen += name }
+      }
+    }
+    fakeBackend.settle()
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (list.rows.any { it.text == "Loading…" } && System.nanoTime() < deadline) Thread.sleep(5)
+    assertEquals(listOf("ShapeTest", "ShapeSidesTest"), list.rows.map { it.text })
+    assertEquals(1, list.selected)
+    session.popupSelect(list, list.rows[list.selected])
+    fakeBackend.settle()
+    assertEquals(listOf("ShapeSidesTest"), chosen.toList())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/518
    *
    * On a phone held upright the run widget's ⋮ popup ends with a row of the client's own (Backend
