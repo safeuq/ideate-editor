@@ -35,6 +35,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -124,6 +125,7 @@ import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.StructureViews
+import io.github.safeuq.ideate.client.session.TabPreview
 import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.ToolWindowFocus
 import io.github.safeuq.ideate.client.session.canSplit
@@ -2019,7 +2021,13 @@ private fun ToolWindowContent(
   structureTab: String,
   portrait: Boolean,
   docked: Boolean,
-) =
+) {
+  // The trees' functions hold these and not the state, which is another one for each typed letter.
+  val opensFilesWithClick = ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectBehavior
+  val togglesOnClick = ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectBehavior
+  val contextMenu = state.contextMenu
+  val scheme = state.scheme
+  val navigated by rememberUpdatedState(onNavigated)
   when {
     // A pane the backend paints, e.g. the welcome project's "Projects and Files".
     window == ToolWindow.PROJECT && state.projectViews.panel != null ->
@@ -2041,17 +2049,12 @@ private fun ToolWindowContent(
         onSelect = { session.paneSelect(it.id) },
         // On a phone held upright the tree covers the editor.
         onClick = {
-          if (
-            portrait &&
-              ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectBehavior &&
-              !it.hasChildren
-          )
-            onNavigated()
+          if (portrait && opensFilesWithClick && !it.hasChildren) navigated()
         },
-        toggleOnClick = ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectBehavior,
+        toggleOnClick = togglesOnClick,
         onOpen = { node ->
           session.paneOpen(node.id)
-          if (!node.hasChildren) onNavigated()
+          if (!node.hasChildren) navigated()
         },
         modifier = Modifier.fillMaxSize(),
         scroll = scroll,
@@ -2064,28 +2067,22 @@ private fun ToolWindowContent(
         onSelect = { session.select(it.id) },
         // On a phone held upright the tree covers the editor.
         onClick = {
-          if (
-            portrait &&
-              ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectBehavior &&
-              !it.isDirectory &&
-              it.path != null
-          )
-            onNavigated()
+          if (portrait && opensFilesWithClick && !it.isDirectory && it.path != null) navigated()
         },
-        toggleOnClick = ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectBehavior,
+        toggleOnClick = togglesOnClick,
         // Opening a file also slides back to the editor on a phone held upright.
         onOpen = { node ->
           node.path
             ?.takeIf { !node.isDirectory }
             ?.let { path ->
               session.openNode(node.id, path)
-              onNavigated()
+              navigated()
             }
         },
         onOpenInRightSplit = { node ->
           node.path?.let { path ->
             session.openNode(node.id, path, inRightSplit = true)
-            onNavigated()
+            navigated()
           }
         },
         // shortcut: not a library's file, as for the right split ([ClientSession.openNode]).
@@ -2099,9 +2096,9 @@ private fun ToolWindowContent(
         scroll = scroll,
         speedSearch = remember { TreeSpeedSearch() },
         onMenu = { session.projectMenu(it.id) },
-        menuEntries = { state.contextMenu?.entries },
+        menuEntries = { contextMenu?.entries },
         // The scheme's FILESTATUS_<id> colour, e.g. FILESTATUS_IDEA_FILESTATUS_IGNORED D69A6B.
-        fileStatusColor = { status -> state.scheme?.color("FILESTATUS_$status")?.let(::Color) },
+        fileStatusColor = { status -> scheme?.color("FILESTATUS_$status")?.let(::Color) },
       )
     window == ToolWindow.STRUCTURE && !structureIsLux(state.toolWindows) ->
       StructureView(
@@ -2140,6 +2137,7 @@ private fun ToolWindowContent(
       )
     else -> BackendToolWindowContent(window, state, session, scroll, portrait)
   }
+}
 
 /**
  * A tool window the backend fills, e.g. Gradle: its action toolbar above its tree, as JetBrains
@@ -2346,7 +2344,23 @@ private fun EditorWindowView(
   ) {
     // Compose keeps a focus in each window of the system, IntelliJ has one for all.
     val isActive = focused && isCurrent
-    EditorTabs(window, state, session, windowState, tabDrag, isActive, isPhoneWidth, selectIn)
+    val tabs =
+      window.paths.mapNotNull { path ->
+        state.editorIn(window.id, path)?.let { ShownTab(path, it.name, fileIconPath(state, path)) }
+      }
+    EditorTabs(
+      window,
+      // The same list while nothing in it changed, so that a typed letter doesn't compose the tabs.
+      remember(tabs) { tabs },
+      window.selected?.let { state.previewOf(EditorTab(window.id, it)) },
+      rememberUpdatedState(state),
+      session,
+      windowState,
+      tabDrag,
+      isActive,
+      isPhoneWidth,
+      selectIn,
+    )
     // JBEditorTabsBorder in the new UI: a line under the tab row in
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
@@ -2464,6 +2478,9 @@ private fun EditorWindowView(
 internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boolean =
   hasTabs && !stickyShown
 
+/** What a tab shows of its file. */
+private data class ShownTab(val path: String, val name: String, val iconPath: String)
+
 /**
  * Editor tabs: file icon, name and a close button; the selected one is a rounded "pill" like
  * Islands Dark (measured on the real client). The close button shows only when the tab is selected
@@ -2473,7 +2490,11 @@ internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boole
 @Composable
 private fun EditorTabs(
   window: EditorWindow,
-  state: SessionState,
+  editors: List<ShownTab>,
+  /** The selected tab's preview. */
+  preview: TabPreview?,
+  /** For the menus only: read while composing, each letter would compose the tabs. */
+  latestState: State<SessionState>,
   session: ClientSession,
   windowState: EditorWindowState,
   tabDrag: EditorTabDrag,
@@ -2482,7 +2503,6 @@ private fun EditorTabs(
   isPhoneWidth: Boolean,
   selectIn: SelectIn,
 ) {
-  val editors = window.paths.mapNotNull { state.editorIn(window.id, it) }
   if (editors.isEmpty()) return
   val tabRow = windowState.tabRow
   val fonts = LocalClientFonts.current
@@ -2494,6 +2514,7 @@ private fun EditorTabs(
 
   // IntelliJ's tab context menu (EditorTabPopupMenu); what Ideate can't do yet is greyed out.
   fun tabMenu(path: String, name: String): List<MenuEntry> {
+    val state = latestState.value
     val paths = window.paths
     val index = paths.indexOf(path)
     val left = paths.take(index) - window.pinned
@@ -2645,7 +2666,7 @@ private fun EditorTabs(
             .firstOrNull { it.path == path }
             ?.let { editor ->
               val selected = editor.path == window.selected
-              val iconPath = fileIconPath(state, editor.path)
+              val iconPath = editor.iconPath
               val pill = RoundedCornerShape(Islands.tabRadius)
               val interaction = remember { MutableInteractionSource() }
               val hovered by interaction.collectIsHoveredAsState()
@@ -2825,7 +2846,7 @@ private fun EditorTabs(
             hidden.flatMapIndexed { index, editor ->
               listOfNotNull(
                 MenuSeparator.takeIf { index == firstOnRight && index > 0 },
-                MenuItem(editor.name, iconPath = fileIconPath(state, editor.path)) {
+                MenuItem(editor.name, iconPath = editor.iconPath) {
                   session.selectEditor(editor.path, window.id)
                 },
               )
@@ -2837,11 +2858,10 @@ private fun EditorTabs(
         }
       }
     }
-    val tab = window.selected?.let { EditorTab(window.id, it) }
-    val preview = tab?.let(state::previewOf)
-    if (preview != null)
+    val selected = window.selected
+    if (preview != null && selected != null)
       PreviewLayoutSwitch(preview, isPhoneWidth) {
-        session.choosePreviewLayout(tab, it, isPhoneWidth)
+        session.choosePreviewLayout(EditorTab(window.id, selected), it, isPhoneWidth)
       }
   }
 }

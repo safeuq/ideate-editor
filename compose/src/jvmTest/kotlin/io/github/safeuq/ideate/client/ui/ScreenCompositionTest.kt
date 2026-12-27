@@ -11,9 +11,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.EditorWindow
+import io.github.safeuq.ideate.client.session.EditorsSplitters
 import io.github.safeuq.ideate.client.session.LineAnnotation
+import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.StatusWidget
+import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.settled
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -156,6 +161,81 @@ class ScreenCompositionTest {
       state = state.copy(editors = listOf(file.copy(caret = 1)))
       waitForIdle()
       assertEquals(true, editorRuns > 0, "the test doesn't notice a run of the editor")
+    }
+  }
+
+  /** Counts how often it is asked for one of its values. */
+  private class CountedSet<T>(private val values: Set<T>) : Set<T> by values {
+    var reads = 0
+
+    override fun contains(element: T): Boolean {
+      reads++
+      return element in values
+    }
+  }
+
+  /**
+   * The Project tree's and the editor tabs' click functions held the whole session state, so each
+   * typed letter composed all their rows and tabs again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/921
+   */
+  @Test
+  fun aTypedLetterDoesNotComposeTheTreeOrTheTabs() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/home/demo") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    // Each tree row asks whether it is expanded, each tab whether it is pinned.
+    val expanded = CountedSet(emptySet<Int>())
+    val pinned = CountedSet(emptySet<String>())
+    val file = EditorFile("/home/demo/A.java", "a\n", emptyList(), emptyList(), editable = true)
+    val row =
+      TreeNode(
+        1,
+        null,
+        listOf(TextFragment("lib", 0, null)),
+        emptyList(),
+        true,
+        true,
+        "/home/demo/lib",
+        0,
+      )
+    var state by
+      mutableStateOf(
+        session.state.value.copy(
+          scheme = scheme,
+          tree = ProjectTree(mapOf(1 to row), expanded),
+          editors = listOf(file),
+          selectedEditor = file.path,
+          splitters =
+            EditorsSplitters(
+              windows = mapOf(0 to EditorWindow(0, listOf(file.path), file.path, pinned = pinned)),
+            ),
+        ),
+      )
+    showUi(
+      1000,
+      700,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ClientScreen(state, session)
+        }
+      },
+    ) {
+      onNodeWithText("lib").assertIsDisplayed()
+      onNodeWithText("A.java").assertIsDisplayed()
+      expanded.reads = 0
+      pinned.reads = 0
+      state = state.copy(editors = listOf(file.copy(text = "ab\n", caret = 2)))
+      waitForIdle()
+      assertEquals(0 to 0, expanded.reads to pinned.reads, "reads of the tree and of the tabs")
+      state = state.copy(tree = state.tree.copy(selected = 1))
+      waitForIdle()
+      assertEquals(true, expanded.reads > 0, "the test doesn't notice a run of the tree")
+      state = state.copy(tabIcons = mapOf(file.path to "expui/fileTypes/java.svg"))
+      waitForIdle()
+      assertEquals(true, pinned.reads > 0, "the test doesn't notice a run of the tabs")
     }
   }
 }
