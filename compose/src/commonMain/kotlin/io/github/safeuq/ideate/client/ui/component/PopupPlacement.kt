@@ -55,6 +55,7 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
 import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
+import io.github.safeuq.ideate.client.ui.LocalPopupMovesAtOnce
 import io.github.safeuq.ideate.client.ui.LocalPopupProperties
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
 import io.github.safeuq.ideate.client.ui.PHONE_SMALLEST_SIDE
@@ -174,6 +175,7 @@ object WindowLayerPopupHost : PopupHost {
       ofPlatform(PopupProperties(focusable = focusable, clippingEnabled = place == null)),
     ) {
       if (typedOver) LocalKeyboardIsNotOutside.current()
+      if (place != null) LocalPopupMovesAtOnce.current()
       if (focusable) LocalKeyboardOfPopup.current()
       ZoomedLayer {
         CompositionLocalProvider(LocalDock provides place?.dock) {

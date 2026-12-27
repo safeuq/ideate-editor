@@ -119,6 +119,12 @@ val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
 val LocalKeyboardIsNotOutside = staticCompositionLocalOf<@Composable () -> Unit> { {} }
 
 /**
+ * Composed in a docked popup: it is at its new place at once when its height changes. Android
+ * slides a window there, and the popup would cover keys of the soft keyboard meanwhile.
+ */
+val LocalPopupMovesAtOnce = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
+/**
  * Composed in a popup that takes the focus: the main window gets the soft keyboard's height from it
  * where Android tells only the window with the focus.
  */

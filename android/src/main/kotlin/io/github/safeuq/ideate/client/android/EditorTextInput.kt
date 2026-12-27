@@ -6,6 +6,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -70,6 +71,18 @@ internal fun KeyboardIsNotOutside() {
       event.actionMasked == MotionEvent.ACTION_OUTSIDE && event.rawX == 0f && event.rawY == 0f
     }
     onDispose { window.setOnTouchListener(null) }
+  }
+}
+
+/** In a popup: Android doesn't animate its window when it moves. */
+@Composable
+internal fun PopupMovesAtOnce() {
+  val window = LocalView.current.parent as? View ?: return
+  DisposableEffect(window) {
+    // Compose changes and passes on this one object at each move.
+    val parameters = window.layoutParams as WindowManager.LayoutParams
+    parameters.setCanPlayMoveAnimation(false)
+    onDispose { parameters.setCanPlayMoveAnimation(true) }
   }
 }
 
