@@ -241,12 +241,12 @@ internal fun IProtocol.addSolution(key: Int, hostPath: String, welcome: Boolean 
  * and a reset patch for [text] follows, making the client's edit session ready and giving the file
  * a tab. The tab index is 24, the first composite of the file. A [kind] other than EditorTab (e.g.
  * `Diff`, the diff of a closed file) gives the document no tab. [fileId] is the id a file opened by
- * path has, e.g. [answerFileOpen]'s `RdFileIdNew`; [withCaret] also sends the editor's caret at 0,
- * as the real backend's first patch does, after which the client may move the caret (a saved caret
- * is put back then). [controlName] names the control (its `kernelEditorId`, e.g. "diff-left" for
- * one diff side; the client keys a diff side by it), and [withMarkup] gives the control the markup
- * extension a diff side's change colours come through ([addDiffMark]). A null [text] comes later,
- * with [resetDocument].
+ * path has, e.g. [answerFileOpen]'s `RdFileIdNew`; [withCaret] also sends the editor's caret at
+ * [caretOffset], as the real backend's first patch does, after which the client may move the caret
+ * (a saved caret is put back then). [controlName] names the control (its `kernelEditorId`, e.g.
+ * "diff-left" for one diff side; the client keys a diff side by it), and [withMarkup] gives the
+ * control the markup extension a diff side's change colours come through ([addDiffMark]). A null
+ * [text] comes later, with [resetDocument].
  */
 internal fun IProtocol.openDocument(
   projectId: RdProjectId,
@@ -258,6 +258,7 @@ internal fun IProtocol.openDocument(
   controlName: String = "editor",
   withMarkup: Boolean = false,
   documentId: RdDocumentId = RdDocumentIdWithFileId(fileId),
+  caretOffset: Int = 0,
 ): RdDocumentId {
   val document =
     PatchEngineDocumentModel(emptyList(), CreationSide.Backend, false, documentId.toString())
@@ -280,7 +281,7 @@ internal fun IProtocol.openDocument(
       RdPatch(
         listOfNotNull(
           RdResetDocumentChange(text, documentId, version, RdDocumentVersion(-1, 0), ""),
-          caretAtStart(version, control).takeIf { withCaret },
+          caretAt(caretOffset, version, control).takeIf { withCaret },
         ),
         emptyList(),
         emptyList(),
@@ -361,7 +362,7 @@ internal fun IProtocol.openSecondEditor(
   documentsOperationModel.requestResponseModel.backendPatches.fire(
     RdPatchWithMetadata(
       RdPatch(
-        listOf(caretAtStart(version, control)),
+        listOf(caretAt(0, version, control)),
         emptyList(),
         emptyList(),
         listOf(RdPatchDocumentVersion(version, "", documentId)),
@@ -374,9 +375,9 @@ internal fun IProtocol.openSecondEditor(
   return { document.textControls.remove(control) }
 }
 
-/** The caret snapshot of [control]'s editor: the caret at 0 of [version], no selection. */
-private fun caretAtStart(version: RdDocumentVersion, control: KernelAwareTextControlId) =
-  DocOffsetAndVirtualModel(0, 0, false).let { start ->
+/** The caret snapshot of [control]'s editor: the caret at [offset] of [version], no selection. */
+private fun caretAt(offset: Int, version: RdDocumentVersion, control: KernelAwareTextControlId) =
+  DocOffsetAndVirtualModel(offset, 0, false).let { start ->
     val caretId = RdCaretId(true, 1)
     RdCaretStateSnapshot(
       false,

@@ -158,4 +158,80 @@ class ReconnectCaretTest {
     val editor = session.state.value.editors.single { it.path == path }
     assertEquals(10, editor.caret)
   }
+
+  /** The editor of a file the backend opened with the caret at 10; [saved] are the tabs before. */
+  private fun openedAtTen(
+    vararg saved: WorkspaceTab,
+    beforeTheEditorIsNamed: ((EditorFile) -> Unit)? = null,
+  ): EditorFile {
+    lateinit var composite: RdFileEditorCompositeId
+    val path = "/home/demo/Main.java"
+    val slot =
+      OpenEditors(
+          MemoryText(),
+          JetBrainsWorkspace(emptyList(), Files.createTempDirectory("ideate").toFile()),
+        )
+        .slot("link")
+    slot.saveTabs("p-demo", saved.toList())
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      solution.isLoaded.set(true)
+      composite = protocol.answerFileOpen(solution.projectId, path, 7, 24)
+      protocol.addComposite(RdFileIdNew(7, 7, 0), composite)
+      protocol.openDocument(
+        solution.projectId,
+        path,
+        "class Main {}",
+        fileId = RdFileIdNew(7, 7, 0),
+        withCaret = true,
+        caretOffset = 10,
+      )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo", savedEditors = slot)
+    fakeBackend.settle()
+    fun editor() = session.state.value.editors.single { it.path == path }
+    beforeTheEditorIsNamed?.invoke(editor())
+    fakeBackend.backend { it.setCompositeEditor(composite, 24) }
+    fakeBackend.settle()
+    return editor()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/971
+   *
+   * Go to File with `Main.java:80` in a file never opened before: the editor comes with its caret
+   * there, no move follows, and the view stayed at line 1. It now shows the caret's line.
+   */
+  @Test
+  fun theViewShowsTheCaretANewEditorComesWith() {
+    val editor = openedAtTen()
+    assertEquals(10 to 1, editor.caret to editor.caretToShow)
+    assertEquals(null, editor.caretFromTop)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/971
+   *
+   * A restored tab comes back where it was, also when the backend's editor has a caret already: the
+   * saved distance from the view's top counts, not the middle. The caret moves only once the
+   * backend named the editor, and the view isn't told to scroll before that.
+   */
+  @Test
+  fun aRestoredTabKeepsItsSavedPlace() {
+    val place = TextPosition(0, 6)
+    val editor =
+      openedAtTen(
+        WorkspaceTab(
+          "/home/demo/Main.java",
+          current = true,
+          caret = WorkspaceCaret(place, place, place),
+          relativeCaretPosition = 60,
+        ),
+      ) {
+        assertEquals(Triple(10, 1, null), Triple(it.caret, it.caretToShow, it.caretFromTop))
+      }
+    assertEquals(2, editor.caretToShow)
+    assertEquals(6 to 60, editor.caret to editor.caretFromTop)
+  }
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import com.jetbrains.rd.ide.model.RdDocumentId
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.TextControlLocation
@@ -25,8 +26,10 @@ import io.github.safeuq.ideate.client.testing.addTextControl
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.openSecondEditor
 import io.github.safeuq.ideate.client.testing.resetDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.lux.UsagePreview
@@ -91,6 +94,30 @@ class UsagePreviewSessionTest {
     session.open(PATH)
     fakeBackend.settle()
     assertEquals(listOf(PATH), session.state.value.previewFiles.values.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/971
+   *
+   * A match of Find in Files opens in a tab: the file's path is known before the tab's editor is
+   * there, and the caret meant for the tab went to the preview.
+   */
+  @Test
+  fun theTabGetsTheCaretOfTheMatch() {
+    val (session, documentId) = previewing(isReadonly = true)
+    session.openSelected(PATH, offset = 2, length = 2)
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.openSecondEditor(projectId, documentId, TEXT, tabIndex = 1)
+      protocol.setCompositeEditor(
+        RdFileEditorCompositeId(RdFileIdNew(7, 7, 0), "c", 1, projectId),
+        1,
+      )
+    }
+    fakeBackend.settle()
+    val tab = session.state.value.editors.single()
+    assertEquals(Triple(4, 2, 4), Triple(tab.caret, tab.selectionStart, tab.selectionEnd))
+    assertEquals(1, tab.caretToShow)
   }
 
   /**

@@ -565,3 +565,19 @@ A caret state names the document version its places are for. Example: the caret 
 The backend logged `expected oldState` for it, with two states that look the same, because the printed text leaves the version out. This is the rule of section 1.4: a change is sent only when both states are for the same version. The number of messages stays the same, and typed letters don't go this way.
 
 **Checked live** on the desktop with 263.7307.200, in Replace in Files: "tail" replaced by "tale", with a click in the preview before and after. Without the change the backend logged the error twice, once when the preview was clicked or opened (offset 0) and once at the click after the replacement (offset 343). With it, the same steps logged none. Undo, a reload from disk, two editors on one file and a diff tab did not show the error before the change either.
+
+## Addendum 2026-12-28 02:22 IST: the line a file is opened at (issue 971)
+
+`Main.java:80` in Go to File put the caret at line 80, and the view stayed at line 1. The view scrolls when `EditorFile.caretToShow` goes up, and three things kept that from working:
+
+| Case | What the backend sends or Ideate did | Now |
+|---|---|---|
+| A file never opened before: Go to File, Class or Symbol, Go to Declaration, a stack trace link | The new editor comes with its caret already there, as `RdCaretStateSnapshot` (offset 1640). No `RdCaretStateChange` follows, and only that one was counted | The first snapshot of an editor counts too, when its caret isn't at the start |
+| A match of Find in Files | The popup's preview is an editor of the same file and is there before the tab. The place for the tab went to the preview, and the tab stayed at 1:1 | The place waits for the tab's editor |
+| A restored tab after the backend was restarted | The caret moves only when the backend has named the editor (300 ms later in one run). The view was told at once, scrolled to the old caret at line 1, and that place was then saved over the right one (`relative-caret-position` 440 became 1738) | The view is told when the caret moves |
+
+A restored tab goes back to its saved place in the view, not to the middle, as before.
+
+It is not a recent fault: the count took only `RdCaretStateChange` since 2026-11-19.
+
+**Checked live** on the desktop with 263.7307.200, each in a file never opened before: Go to File with a line, and with line and column; Go to Class with a line; Go to Symbol; Go to Declaration; a stack trace link; Find in Files; a text match in Search Everywhere. Also two restored tabs after a restart of backend and Ideate. Not checked on a phone or tablet: the code is the same there.

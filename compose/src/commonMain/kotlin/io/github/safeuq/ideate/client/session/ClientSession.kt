@@ -9356,7 +9356,8 @@ class ClientSession(
     if (!session.isReady) return
     putWindowCarets(path, session)
     if (session.caretModelVersion < 0) return
-    if (!isInOtherWindow(path, session)) putSavedCaret(path, session)
+    // Find in Files' preview has an editor of the file before the tab comes, with its own caret.
+    if (session.hasTab && !isInOtherWindow(path, session)) putSavedCaret(path, session)
     whenEditable.remove(path)?.invoke(session)
   }
 
@@ -9391,7 +9392,11 @@ class ClientSession(
   private fun WorkspaceCaret.offsetsIn(text: String) =
     offsetOf(text, position) to offsetOf(text, anchorPosition())
 
-  /** Moves the caret of the editor [session] is in now, and tells the view how to scroll to it. */
+  /**
+   * Moves the caret of the editor [session] is in now, and tells the view how to scroll to it. Both
+   * wait for the editor's id: told before the caret moved, the view scrolled to the old caret, line
+   * 1, and was done (issue 971).
+   */
   private fun putCaret(
     path: String,
     session: EditSession,
@@ -9400,14 +9405,18 @@ class ClientSession(
     makeVisible: Boolean,
   ) {
     val editor = shownEditor(session.documentId)
-    val restored = (caretsRestored[path] ?: 0) + 1
-    caretsRestored[path] = restored
-    restoredIn[editor] = restored
-    val caretToShow = restored + session.backendCaretMoves
-    if (fromTop != null) scrollsRestored[editor] = caretToShow to fromTop
-    if (makeVisible) caretsMadeVisible[editor] = caretToShow
-    val (caretOffset, anchorOffset) = offsetIn(session.text)
-    session.moveCaret(caretOffset, anchorOffset)
+    session.whenEditorKnown {
+      val restored = (caretsRestored[path] ?: 0) + 1
+      caretsRestored[path] = restored
+      restoredIn[editor] = restored
+      val caretToShow = restored + session.backendCaretMoves
+      if (fromTop != null) scrollsRestored[editor] = caretToShow to fromTop
+      if (makeVisible) caretsMadeVisible[editor] = caretToShow
+      val (caretOffset, anchorOffset) = offsetIn(session.text)
+      session.moveCaret(caretOffset, anchorOffset)
+      // A caret that is there already moves nothing, and the view still has to scroll to it.
+      publishDocument(session.documentId)
+    }
   }
 
   /**

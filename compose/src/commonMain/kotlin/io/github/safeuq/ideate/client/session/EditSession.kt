@@ -390,6 +390,10 @@ class EditSession(
   /** The tab used last; a diff side or preview of its file can have the focus meanwhile. */
   private var tab = caretModel.takeIf { it.identity.editorId.kind == TextControlLocation.EditorTab }
 
+  /** Whether the file is open in a tab, not only in a diff or a preview. */
+  val hasTab
+    get() = tab != null
+
   /** A diff side or preview lost the focus: actions act in the file's tab again, if it has one. */
   fun selectTab() {
     caretModel = tab ?: return
@@ -1480,6 +1484,15 @@ class EditSession(
   // ---- From the backend ----
 
   /**
+   * A new editor's first caret, already at the place the file was opened for: Go to File with
+   * `Main.java:80` in a file that wasn't open. An open file gets a caret change for it instead.
+   */
+  private fun isPlacedCaret(change: RdSelectionChangeBase, caretModel: CaretModel) =
+    change is RdCaretStateSnapshot &&
+      caretModel.version.caretModelVersion < 0 &&
+      change.state.carets.any { it.offset.offset != 0 }
+
+  /**
    * A patch the backend sent on its own (`backendPatches`): opening the file, changes made on the
    * backend, … With edits pending it is applied under them (rebase); dropped while recovering.
    */
@@ -1488,7 +1501,9 @@ class EditSession(
     if (recovering) return
     for (caretModel in caretModels) if (
       patch.changes.any {
-        it is RdCaretStateChange && it.editorId == caretModel.identity.editorId
+        it is RdSelectionChangeBase &&
+          it.editorId == caretModel.identity.editorId &&
+          (it is RdCaretStateChange || isPlacedCaret(it, caretModel))
       }
     )
       caretModel.backendCaretMoves++
@@ -1679,15 +1694,20 @@ class EditSession(
   private fun perform(atEveryCaret: Boolean = false, body: () -> Unit) {
     // JetBrains Client makes its editor from the composite's model, so it never sends a request
     // without the backend's id. Here the text control can come first: hold the action.
-    if (canEdit() && !identity.fileEditorKnown) {
-      if (heldActions.isEmpty())
-        log("Holding actions until the file editor id arrives (have ${identity.fileEditorId})")
-      heldActions += Action(caretModel) { perform(atEveryCaret, body) }
-      return
-    }
+    if (canEdit() && !identity.fileEditorKnown) return hold { perform(atEveryCaret, body) }
     if (!canEdit()) return
     if (carets.size > 1 && !atEveryCaret) act(::keepPrimaryCaret)
     act(body)
+  }
+
+  /** Runs [body] now, or in its turn with the user's actions once the editor has its id. */
+  fun whenEditorKnown(body: () -> Unit) =
+    if (canEdit() && !identity.fileEditorKnown) hold(body) else body()
+
+  private fun hold(body: () -> Unit) {
+    if (heldActions.isEmpty())
+      log("Holding actions until the file editor id arrives (have ${identity.fileEditorId})")
+    heldActions += Action(caretModel, body)
   }
 
   /**
