@@ -691,6 +691,26 @@ class EditorSplitsTest {
     assertTrue('x' in textOf(one))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/900
+   *
+   * With the keys in Project, a finger's tap on a tab gives them to that file's text too. The soft
+   * keyboard stays as it was: the focus opens it, so one that was closed is told to close.
+   */
+  @Test
+  fun aFingersTapOnATabGivesItsTextTheFocus() {
+    for (isOpen in listOf(false, true)) for (name in listOf("One", "Two")) screen {
+      keyboardHides = 0
+      floatingKeyboard = isOpen
+      clickEditor(0.2f)
+      onNodeWithText("$name.java").performTouchInput { click() }
+      settle()
+      type(Key.X)
+      assertTrue('x' in textOf(if (name == "One") one else two), "$name, open $isOpen")
+      assertEquals(!isOpen, keyboardHides > 0, "$name told to close, open $isOpen")
+    }
+  }
+
   private fun ComposeUiTest.tab(name: String) =
     onAllNodesWithText(name).onFirst().fetchSemanticsNode().boundsInRoot
 

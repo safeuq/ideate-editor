@@ -573,11 +573,12 @@ class PhoneScreenTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/359
    *
-   * A finger's double tap doesn't: the focus would open the soft keyboard.
+   * A finger's double tap too: a soft keyboard that was closed stays closed without holding the
+   * focus back (issue 900).
    */
   @Test
-  fun `a double tap by finger opens no keyboard`() {
-    assertFalse(editorFocusedAfterDoubleClick(finger = true))
+  fun `a double tap by finger gives the editor the focus`() {
+    assertTrue(editorFocusedAfterDoubleClick(finger = true))
   }
 
   /**
@@ -603,11 +604,11 @@ class PhoneScreenTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/359
    *
-   * After a finger's press the backend's request opens no keyboard either.
+   * After a finger's press the backend's request is followed as well (issue 900).
    */
   @Test
-  fun `the backend's focus request opens no keyboard for a finger`() {
-    assertFalse(editorFocusedAfterDoubleClick(finger = true, byBackend = true))
+  fun `the backend's focus request gives the editor the focus after a finger's press`() {
+    assertTrue(editorFocusedAfterDoubleClick(finger = true, byBackend = true))
   }
 
   private object DesktopPopups : PopupHost by WindowLayerPopupHost {
@@ -617,12 +618,12 @@ class PhoneScreenTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/861
    *
-   * Go to File by keys right after the start: with no press yet, the desktop's editor takes the
-   * focus. A phone's doesn't, as its keyboard would open.
+   * Go to File by keys right after the start: with no press yet, the editor takes the focus, on a
+   * phone too (issue 900).
    */
   @OptIn(ExperimentalTestApi::class)
   @Test
-  fun `before any press the backend's focus request is followed on a desktop only`() {
+  fun `before any press the backend's focus request is followed`() {
     val session = session(listOf("Main.java"))
     for (isDesktop in listOf(true, false)) {
       var backendRequests by mutableStateOf(0)
@@ -650,7 +651,7 @@ class PhoneScreenTest {
           onRoot().fetchSemanticsNode().all().any {
             it.config.getOrNull(SemanticsProperties.Focused) == true && it.boundsInRoot.left > 0
           }
-        assertEquals(isDesktop, focused, "desktop $isDesktop")
+        assertTrue(focused, "desktop $isDesktop")
       }
     }
   }

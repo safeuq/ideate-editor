@@ -937,14 +937,18 @@ fun ClientScreen(
       manager.showBottom = false
     }
 
-    fun onOpenedFromWindow() {
-      onNavigated()
-      if (!frame.fingerPress) frame.editorRequests++
-    }
-
     // Which terminal has the keyboard, for the keyboard bar under the tool window bar.
     val terminalFocus = remember { TerminalFocus() }
     val softKeyboard = rememberSoftKeyboard()
+    fun onOpenedFromWindow() {
+      val keyboardWasOpen = softKeyboard.isOpen
+      onNavigated()
+      focusScope.launch {
+        softKeyboard.giveFocus(keyboardWasOpen, { currentEditor.hasFocus }) {
+          frame.editorRequests++
+        }
+      }
+    }
     KeepEditorFocus(state, frame, currentEditor, softKeyboard, ::onNavigated)
     KeepFocusInNewLayout(
       softKeyboard,

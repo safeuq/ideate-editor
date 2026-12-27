@@ -455,13 +455,13 @@ internal fun KeepEditorFocus(
   // A double click in a tool window also gives the editor the focus:
   // EditSourceOnDoubleClickHandler
   // → OpenSourceUtil.navigate(requestFocus = true). In a window the backend paints (Structure) it
-  // asks for the focus itself. Not a finger's double tap: the focus would open the soft keyboard.
-  // A diff's sides open none, and F7 works only with the focus in one.
+  // asks for the focus itself.
   LaunchedEffect(state.editorFocusRequests) {
     if (state.editorFocusRequests == 0 || !isActive) return@LaunchedEffect
+    val keyboardWasOpen = softKeyboard.isOpen
     onNavigated()
     bringToFront()
-    if (!frame.fingerPress || state.selectedEditor in state.diffs) frame.editorRequests++
+    softKeyboard.giveFocus(keyboardWasOpen, { editor.hasFocus }) { frame.editorRequests++ }
   }
   SideEffect { if (frame.inScreen) frame.editorHadLast = frame.inEditor }
   // A file opened anew has no editor for a moment, and the focus goes with the old one's: the new

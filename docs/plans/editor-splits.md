@@ -748,3 +748,21 @@ tabs in a separate row", and Keep Tab Open (`#835`).
 Seen in Ideate on the Mac: `alpha.iml` pinned in `Alphabet.java`, `alpha.iml` moved to the front, and after a
 restart of Ideate and the backend it was still first and pinned. Dragged behind `Alphabet.java` it lost its
 pin, on screen and in the workspace file.
+
+## Addendum (2026-12-27, 16:04 IST): a finger's tap gives the text the focus too (issue 900)
+
+This replaces the rule for fingers in the addenda on 792 and 793. With the keys in Project, a tap on a tab
+showed the file but left the keys in Project, so `Ctrl+Z` from a real keyboard undid nothing. The focus was
+held back because it opens the soft keyboard. `SoftKeyboard.giveFocus` can give it and keep a closed
+keyboard closed, so every request for the editor's focus now goes through it (`KeepEditorFocus`):
+
+| The keys were in | Soft keyboard before | After a tap on a tab |
+|---|---|---|
+| Project or the terminal | closed | the text has the focus, the keyboard stays closed |
+| the terminal | open | the text has the focus, the keyboard stays open |
+
+The same holds for a file opened from a tool window by a double tap or Enter, a request from the backend,
+and a split. Still as before: a file picked by finger in the Switcher, Recent Files or File Structure.
+
+Seen on a tablet and a phone emulator, each time with a letter typed right after the tap. On a phone held
+upright, leaving the terminal's page closes the soft keyboard before a tab can be tapped.

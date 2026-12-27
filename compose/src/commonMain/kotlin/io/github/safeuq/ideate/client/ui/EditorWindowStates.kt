@@ -35,7 +35,7 @@ internal class EditorWindowState {
   val focus = FocusRequester()
 
   /** The focus is somewhere in the window. */
-  var hasFocus = false
+  var hasFocus by mutableStateOf(false)
 
   /** The window's view; it goes along to another place in the split tree. */
   val view = movableContentOf<@Composable () -> Unit> { it() }
