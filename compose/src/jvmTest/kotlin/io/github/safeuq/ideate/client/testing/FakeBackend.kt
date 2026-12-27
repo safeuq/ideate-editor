@@ -19,6 +19,7 @@ import io.github.safeuq.ideate.client.session.OpenEditors
 import io.github.safeuq.ideate.client.session.ProtocolMarshallers
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * A second rd protocol in the test's process that the test drives as the backend (`IdKind.Server`,
@@ -133,6 +134,27 @@ internal class FakeBackend : AutoCloseable {
   fun connectionDown(down: Boolean) {
     clientWire.connected.set(!down)
     settle()
+  }
+
+  /**
+   * Runs [input] while the client's scheduler is busy: what it queues there waits until the end.
+   */
+  fun whileClientIsBusy(input: () -> Unit) {
+    val isBusy = CountDownLatch(1)
+    val inputDone = CountDownLatch(1)
+    val busy = thread {
+      client {
+        isBusy.countDown()
+        inputDone.await(10, TimeUnit.SECONDS)
+      }
+    }
+    isBusy.await(10, TimeUnit.SECONDS)
+    try {
+      input()
+    } finally {
+      inputDone.countDown()
+    }
+    busy.join()
   }
 
   /**

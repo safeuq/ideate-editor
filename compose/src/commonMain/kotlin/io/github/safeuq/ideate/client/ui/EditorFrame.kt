@@ -439,15 +439,15 @@ private fun ClientSession.useFocus(focus: WindowFocus) {
 /** Gives the focus to [editor] at each of [EditorFrame.editorRequests]. */
 @Composable
 internal fun FocusRequestedEditor(frame: EditorFrame, editor: EditorWindowState) {
-  val editorFocus = editor.focus
-  LaunchedEffect(frame.editorRequests) {
-    if (frame.editorRequests == 0) return@LaunchedEffect
-    frame.editorHadLast = true
-    // The root keeps the keys working where the editor is off screen (phone upright).
-    if (!editorFocus.requestFocus()) frame.root.requestFocus()
-    // A window that just opened has laid out no editor yet.
-    if (frame.dock != null && !frame.inEditor) editorFocus.requestWhenShown()
-  }
+  LaunchedEffect(frame.editorRequests) { if (frame.editorRequests > 0) frame.focusEditor(editor) }
+}
+
+private suspend fun EditorFrame.focusEditor(editor: EditorWindowState) {
+  editorHadLast = true
+  // The root keeps the keys working where the editor is off screen (phone upright).
+  if (!editor.focus.requestFocus()) root.requestFocus()
+  // A window that just opened has laid out no editor yet.
+  if (dock != null && !inEditor) editor.focus.requestWhenShown()
 }
 
 /** Asks for the focus for [editor], the current one, where the user goes on typing in it. */
@@ -461,6 +461,11 @@ internal fun KeepEditorFocus(
 ) {
   // Only the window the current editor is in takes the focus.
   val isActive = state.splitters.activeDock == frame.dock
+  // Another window can have become the current one since a request: then the focus is that one's.
+  // Taken here all the same, it would make this window current again, and the two would take the
+  // focus from each other without end.
+  var requests by remember { mutableStateOf(0) }
+  LaunchedEffect(requests) { if (requests > 0 && isActive) frame.focusEditor(editor) }
   val bringToFront = LocalBringToFront.current
   // A double click in a tool window also gives the editor the focus:
   // EditSourceOnDoubleClickHandler
@@ -471,7 +476,7 @@ internal fun KeepEditorFocus(
     val keyboardWasOpen = softKeyboard.isOpen
     onNavigated()
     bringToFront()
-    softKeyboard.giveFocus(keyboardWasOpen, { editor.hasFocus }) { frame.editorRequests++ }
+    softKeyboard.giveFocus(keyboardWasOpen, { editor.hasFocus }) { requests++ }
   }
   SideEffect { if (frame.inScreen) frame.editorHadLast = frame.inEditor }
   // A file opened anew has no editor for a moment, and the focus goes with the old one's: the new
@@ -488,7 +493,7 @@ internal fun KeepEditorFocus(
     withFrameNanos {}
     val isInOtherWindow = frame.inEditor && !editor.hasFocus
     if (!frame.inScreen || isInOtherWindow)
-      softKeyboard.giveFocus(keyboardWasOpen, { frame.inScreen }) { frame.editorRequests++ }
+      softKeyboard.giveFocus(keyboardWasOpen, { frame.inScreen }) { requests++ }
   }
 }
 

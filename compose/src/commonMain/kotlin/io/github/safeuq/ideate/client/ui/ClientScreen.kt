@@ -2365,7 +2365,9 @@ private fun EditorWindowView(
     modifier
       .onGloballyPositioned { windowState.bounds = it.boundsInRoot() }
       .onFocusChanged {
-        if (it.hasFocus && !focused) select()
+        // The current window has the focus because the app gave it: told to the session, that would
+        // undo a change it made meanwhile, e.g. a tab dropped into another window.
+        if (it.hasFocus && !focused && !isCurrent) select()
         focused = it.hasFocus
         windowState.hasFocus = it.hasFocus
       }

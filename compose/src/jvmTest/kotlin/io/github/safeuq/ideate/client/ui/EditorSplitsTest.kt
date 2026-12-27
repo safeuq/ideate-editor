@@ -76,6 +76,7 @@ import io.github.safeuq.ideate.client.session.RecentFileKind
 import io.github.safeuq.ideate.client.session.RecentFileLists
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
+import io.github.safeuq.ideate.client.session.TabDrop
 import io.github.safeuq.ideate.client.session.ToolWindowFocus
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -1168,6 +1169,67 @@ class EditorSplitsTest {
       assertEquals("(Two *One) | *Two", shown())
       dragTabTo("Two.java", inDock = true, inMain)
       assertEquals("(*Two One)", shown())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/910
+   *
+   * The drop came while the window the tab was taken from was about to get the focus. It took it
+   * all the same and became the current one again, so the two windows took the focus from each
+   * other thousands of times.
+   */
+  @Test
+  fun aTabDroppedWhileItsWindowGetsTheFocusStaysInTheOther() =
+    screen(withDocks = true) {
+      openDock()
+      val main = splitters().currentIn(null)
+      val dock = splitters().currentId
+      mainClock.autoAdvance = false
+      session.selectWindow(main)
+      fakeBackend.settle()
+      mainClock.advanceTimeByFrame()
+      session.dropTab(main, one, TabDrop(dock), copy = false)
+      fakeBackend.settle()
+      repeat(20) {
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        fakeBackend.settle()
+        assertEquals("*Two | (Two *One)", shown(), "frame $it")
+      }
+      mainClock.autoAdvance = true
+      settle()
+      press(Key.X)
+      assertTrue("x" in textOf(one), "the dropped tab has the keys")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/910
+   *
+   * The same with the session busy: the drop waits there while the first window gets the focus.
+   * That focus was told to the session as if the user had gone there, after the drop.
+   */
+  @Test
+  fun aFocusTheAppGaveDoesNotUndoAWaitingDrop() =
+    screen(withDocks = true) {
+      openDock()
+      val main = splitters().currentIn(null)
+      val dock = splitters().currentId
+      mainClock.autoAdvance = false
+      session.selectWindow(main)
+      fakeBackend.settle()
+      mainClock.advanceTimeByFrame()
+      fakeBackend.whileClientIsBusy {
+        session.dropTab(main, one, TabDrop(dock), copy = false)
+        repeat(5) {
+          mainClock.advanceTimeByFrame()
+          waitForIdle()
+        }
+      }
+      fakeBackend.settle()
+      assertEquals("*Two | (Two *One)", shown())
+      mainClock.autoAdvance = true
+      settle()
+      assertEquals("*Two | (Two *One)", shown())
     }
 
   /**

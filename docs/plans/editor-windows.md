@@ -160,3 +160,24 @@ decide, as in `EditorsSplitters.drop`.
 6. Diff and terminal tabs move instead of staying.
 7. Done. Dragging a tab from one window to another, and out of every window into a new one. Terminals
    and diffs move this way too, so step 6 is only about ⇧F4 and the menus.
+
+## Addendum, 2026-12-27 18:32 IST: two windows took the focus from each other (issue 910)
+
+A tab dragged into another window sometimes left the old window as the current one. This was a fault in
+Ideate, not in the test. The order of events:
+
+1. The press on the tab makes its window A the current one. `KeepEditorFocus` in A sees that and waits one
+   frame before it asks for the focus.
+2. The drop is handled in that frame, and window B is the current one.
+3. A, still drawn as the current window, asks for the focus all the same. `EditorWindowView` told the session
+   about every focus it got (`selectWindow`), so A was the current one again. B does the same in turn.
+
+With the test's clock stopped, a drop exactly one frame after the press gave 4239 calls of `selectWindow`;
+with 0, 2, 3, 4 or 5 frames in between there were at most 3. A user can meet it when the session is busy for
+as long as the drag takes: then the press and the drop are handled right after each other.
+
+Two rules follow, and each has a test in `EditorSplitsTest`:
+
+- A window asks for the focus only if it is still the current one when it takes it.
+- A window that is drawn as the current one doesn't tell the session about a focus it gets. A press on it
+  still does (`onPressBelow`).

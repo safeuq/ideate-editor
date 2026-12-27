@@ -44,9 +44,6 @@ import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -162,23 +159,7 @@ class WaitingKeysTest {
       waitForIdle()
     }
 
-  private fun ComposeUiTest.whileBusy(input: () -> Unit) {
-    val isBusy = CountDownLatch(1)
-    val inputDone = CountDownLatch(1)
-    val busy = thread {
-      fakeBackend.client {
-        isBusy.countDown()
-        inputDone.await(10, TimeUnit.SECONDS)
-      }
-    }
-    isBusy.await(10, TimeUnit.SECONDS)
-    try {
-      input()
-    } finally {
-      inputDone.countDown()
-    }
-    busy.join()
-  }
+  private fun whileBusy(input: () -> Unit) = fakeBackend.whileClientIsBusy(input)
 
   private fun type(text: String) = text.forEach(session::type)
 
