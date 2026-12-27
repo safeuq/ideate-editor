@@ -235,6 +235,9 @@ object Islands {
           color("DragAndDrop.areaBackground")
         },
       "DragAndDrop.areaBackground" to { lightOrDark(0xFF3D7DCC, 0xFF404A57) },
+      "DragAndDrop.borderColor" to { lightOrDark(0xFF2675BF, 0xFF2F65CA) },
+      // IntelliJ writes these two as 0x2675BF26 and 0x2F65CA33 and so loses the alpha.
+      "DragAndDrop.rowBackground" to { lightOrDark(0x262675BF, 0x332F65CA) },
       "ToolWindow.Button.DragAndDrop.buttonFloatingBackground" to
         {
           color("ActionButton.pressedBackground")

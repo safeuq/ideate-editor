@@ -1111,8 +1111,9 @@ internal fun addProjectPane(
   solution: Solution,
   rows: Map<Int, RdProjectViewItem>,
   children: Map<Int, Map<Int, RdProjectViewItem>> = emptyMap(),
+  dndEnabled: Boolean = false,
 ): RdProjectViewAsyncPane {
-  val pane = RdProjectViewAsyncPane(false, "ProjectPane", "Project", 0, false, null, "")
+  val pane = RdProjectViewAsyncPane(dndEnabled, "ProjectPane", "Project", 0, false, null, "")
   pane.expand.set { id -> children[id]?.let { pane.items.putAll(it) } }
   solution.projectViewModel.panes.add(pane)
   pane.items.putAll(rows)

@@ -24,6 +24,7 @@ import io.github.safeuq.ideate.client.ui.SubMenu
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 /** Open in Right Split and Open in Terminal, the client's own items for the Project tree's rows. */
 class OpenInRightSplitMenuTest {
@@ -135,6 +136,34 @@ class OpenInRightSplitMenuTest {
     val window = session.state.value.splitters.currentWindow
     assertEquals(listOf(selected, "/B.java", "/C.java"), window.paths)
     assertEquals("/C.java", window.selected)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/866
+   *
+   * Files dropped on an editor window open there, also when it isn't the current one.
+   */
+  @Test
+  fun filesDroppedOnAnEditorWindowOpenThere() {
+    val session = session()
+    val left = session.state.value.splitters.currentId
+    session.openNodes(
+      listOf(session.state.value.tree.nodes.getValue(FILE)),
+      inRightSplit = true,
+    )
+    fakeBackend.settle()
+    val right = session.state.value.splitters.currentId
+    assertNotEquals(left, right)
+    val known = mutableMapOf("/C.java" to 9)
+    fakeBackend.backend { it.answerFileOpen(projectId, "/B.java", 7, 24, known = known) }
+    val row = session.state.value.tree.nodes.getValue(FILE)
+    val files = listOf(row, row.copy(id = 90, path = "/C.java"))
+    session.openNodes(files, inRightSplit = false, window = left)
+    repeat(3) { fakeBackend.settle() }
+    val splitters = session.state.value.splitters
+    assertEquals(left, splitters.currentId)
+    assertEquals(listOf(row.path, "/C.java"), splitters.window(left).paths.takeLast(2))
+    assertEquals("/C.java", splitters.window(left).selected)
   }
 
   /**

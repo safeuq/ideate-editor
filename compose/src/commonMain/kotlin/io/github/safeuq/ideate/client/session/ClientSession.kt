@@ -11,6 +11,7 @@ import com.intellij.platform.ijent.impl.proto.OpenFileErrorType
 import com.jediterm.core.input.MouseEvent
 import com.jediterm.core.util.TermSize
 import com.jetbrains.codeWithMe.model.CwmRunConfigurationExecuteArgs
+import com.jetbrains.codeWithMe.model.DndItemsInsideSelf
 import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
 import com.jetbrains.codeWithMe.model.RdFileIconParams
 import com.jetbrains.codeWithMe.model.RdFileProperties
@@ -155,6 +156,8 @@ import com.jetbrains.rd.ide.model.QuickDocSession
 import com.jetbrains.rd.ide.model.RdActiveToolWindow
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
 import com.jetbrains.rd.ide.model.RdContentTabName
+import com.jetbrains.rd.ide.model.RdDndActionType
+import com.jetbrains.rd.ide.model.RdDndOrderType
 import com.jetbrains.rd.ide.model.RdDocumentChangeBase
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
@@ -2146,6 +2149,24 @@ class ClientSession(
     if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
   }
 
+  /**
+   * `ThinClientDnDTarget.execute`: the backend asks where to move or copy the Project rows [rows]
+   * dropped on the row [target], in the dialog of its Move or Copy, or does nothing.
+   */
+  fun dropRows(rows: List<Int>, target: Int, copy: Boolean) = onRd {
+    val current = pane ?: return@onRd
+    val nodes = mutableState.value.tree.nodes
+    val dragged = rows.filter { it in nodes }
+    if (dragged.isEmpty() || target !in nodes) return@onRd log("Not dropped: the rows are gone")
+    val action = if (copy) RdDndActionType.Copy else RdDndActionType.Move
+    current.dnd
+      .start(lifetime, DndItemsInsideSelf(dragged, target, action, RdDndOrderType.None))
+      .result
+      .advise(lifetime) { answer ->
+        runCatching { answer.unwrap() }.onFailure { failure -> log("Rows not dropped: $failure") }
+      }
+  }
+
   fun select(nodeId: Int) = onRd {
     mutableState.update { it.copy(tree = it.tree.select(nodeId)) }
     pane?.selection?.set(nodeId)
@@ -2713,15 +2734,21 @@ class ClientSession(
     focusEditor()
   }
 
-  /** Opens [files] of the Project tree, the last in front; [inRightSplit]: all in one split. */
-  fun openNodes(files: List<TreeNode>, inRightSplit: Boolean) = onRd {
+  /**
+   * Opens [files] of the Project tree, the last in front; [inRightSplit]: all in one split. With
+   * [window] in that editor window, which takes the focus, also one that is open elsewhere.
+   */
+  fun openNodes(files: List<TreeNode>, inRightSplit: Boolean, window: Int? = null) = onRd {
+    // Closed during the drag: in the current one.
+    val target = window?.takeIf { it in mutableState.value.splitters.windows }
+    if (target != null) changeWindows { it.setCurrentWindow(target) }
     // Not a library's file, see [openNode].
     val paths = files.mapNotNull { it.path }.filter { "!/" !in it }
     if (inRightSplit) paths.firstOrNull()?.let(::showInRightSplit)
     // The tabs first, each after the one before: the files come in any order.
     paths.filter(mutableState.value::canSplit).forEach { path ->
       if (path !in tabOrder) insertAfterSelected(path)
-      changeWindows { it.open(path) }
+      changeWindows { it.open(path, target ?: it.windowToOpen(path).id) }
       requestWindowEditor(path)
     }
     for (file in files) {
@@ -2730,6 +2757,7 @@ class ClientSession(
       if (file == files.last() || "!/" in path) openNode(file.id, path)
       else if (mutableState.value.editors.none { it.path == path }) openFile(path, select = false)
     }
+    if (window != null) focusEditor()
   }
 
   /**
@@ -8515,6 +8543,7 @@ class ClientSession(
       // "ProjectPane" is the Project view; others are Packages, Project Files, Scopes, ….
       if (candidate !is RdProjectViewAsyncPane || candidate.id != PROJECT_PANE) return@view
       pane = candidate
+      mutableState.update { it.copy(projectRowsDrag = candidate.dndEnabled) }
       followOpenedFileSoon()
       // Unless the backend's default pane (e.g. the welcome project's) is already showing.
       if ((projectView.currentPane.value as String?) == null)

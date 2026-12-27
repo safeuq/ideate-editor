@@ -1,9 +1,13 @@
 package io.github.safeuq.ideate.client.session
 
 import androidx.compose.ui.unit.IntRect
+import com.jetbrains.codeWithMe.model.AbstractRdProjectViewDndAction
+import com.jetbrains.codeWithMe.model.DndEmptyResult
+import com.jetbrains.codeWithMe.model.DndItemsInsideSelf
 import com.jetbrains.codeWithMe.model.RdProjectViewAsyncPane
 import com.jetbrains.rd.ide.model.ProjectViewTimestampModel
 import com.jetbrains.rd.ide.model.RdCallActionRequest
+import com.jetbrains.rd.ide.model.RdDndActionType
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addProjectPane
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -15,6 +19,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Several selected rows in the Project tree: which of them an action gets. */
 class ProjectTreeSeveralRowsTest {
@@ -164,6 +169,44 @@ class ProjectTreeSeveralRowsTest {
     assertEquals(listOf(emptyList()), sentRows())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/866
+   *
+   * Rows dropped on another one: the backend gets their ids, the target's and what to do. A row
+   * that went during the drag is left out; without a target nothing is sent.
+   */
+  @Test
+  fun droppedRowsGoToTheBackend() {
+    val drops = CopyOnWriteArrayList<AbstractRdProjectViewDndAction>()
+    val session = session()
+    assertTrue(session.state.value.projectRowsDrag)
+    fakeBackend.backend {
+      pane.dnd.set { action ->
+        drops += action
+        DndEmptyResult()
+      }
+    }
+    session.dropRows(listOf(A, B), ROOT, copy = false)
+    session.dropRows(listOf(A), C, copy = true)
+    fakeBackend.settle()
+    fakeBackend.backend { pane.items.remove(B) }
+    fakeBackend.settle()
+    session.dropRows(listOf(A, B), ROOT, copy = false)
+    session.dropRows(listOf(A), B, copy = false)
+    session.dropRows(listOf(B), ROOT, copy = false)
+    fakeBackend.settle()
+    assertEquals(
+      listOf(
+        Triple(listOf(A, B), ROOT, RdDndActionType.Move),
+        Triple(listOf(A), C, RdDndActionType.Copy),
+        Triple(listOf(A), ROOT, RdDndActionType.Move),
+      ),
+      drops.filterIsInstance<DndItemsInsideSelf>().map {
+        Triple(it.source, it.target, it.actionType)
+      },
+    )
+  }
+
   /** A project with the open folder `src`, and `A.java`, `B.java` and `C.java` in it. */
   private fun session(): ClientSession {
     fakeBackend.backend { protocol ->
@@ -181,6 +224,7 @@ class ProjectTreeSeveralRowsTest {
                   C to projectRow(ROOT, "C.java", false),
                 ),
             ),
+          dndEnabled = true,
         )
       protocol.recordActionCalls(calls)
       protocol.answerToolbarGroups(mapOf("ProjectViewPopupMenu" to listOf("\$Delete")))

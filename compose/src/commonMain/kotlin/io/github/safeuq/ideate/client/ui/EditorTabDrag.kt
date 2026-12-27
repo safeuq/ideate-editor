@@ -237,9 +237,14 @@ internal class EditorTabDrag(
     return leftInRow(window) - rowStart - before
   }
 
+  /** The editor window at [position] of this window of the system. */
+  fun windowAt(position: Offset): Int? = shown.firstOrNull {
+    windows.of(it).bounds.contains(position)
+  }
+
   /** `DockableEditorTabbedContainer.processDropOver`. */
   private fun dropAt(position: Offset): TabDrop? {
-    val id = shown.firstOrNull { windows.of(it).bounds.contains(position) } ?: return null
+    val id = windowAt(position) ?: return null
     // No other tab there: the whole window, whichever side.
     if (others(id).isEmpty()) return TabDrop(id)
     val index = indexInRow(id, position)

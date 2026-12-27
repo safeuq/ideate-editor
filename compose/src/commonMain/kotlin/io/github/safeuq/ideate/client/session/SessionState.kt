@@ -857,6 +857,8 @@ data class SessionState(
   val problemsOptions: ProblemsOptions = ProblemsOptions(),
   /** The rows of Project's ⋮ > Behavior that are on. */
   val projectBehavior: Set<ProjectBehavior> = emptySet(),
+  /** `AbstractRdProjectViewPane.dndEnabled`: Project's rows can be dragged. */
+  val projectRowsDrag: Boolean = false,
   /** Project's ⋮ > Appearance and Sort By, as the backend last sent them. */
   val projectViewGroups: List<MenuEntry> = emptyList(),
   /**

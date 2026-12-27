@@ -1220,6 +1220,7 @@ fun ClientScreen(
                   portrait = layout == ScreenLayout.PORTRAIT && phoneWidth,
                   // A phone held sideways shows every window at the side.
                   docked = window.place.side != Side.BOTTOM || layout == ScreenLayout.COMPACT,
+                  editorWindowAt = tabDrag::windowAt,
                 )
               }
           }
@@ -2008,6 +2009,36 @@ internal fun speedSearchRow(searches: List<TreeSpeedSearch>): List<MenuEntry> {
 
 private const val PROJECT_PANE = "ProjectPane"
 
+/**
+ * Project's rows dropped on another one are moved or copied by the backend. Files dropped on an
+ * editor window open there (`FileDropManager.openFiles`).
+ *
+ * shortcut: not on an editor window in another window of the system, add it with
+ * `EditorTabDrag.toScreen` when it is asked for.
+ */
+@Composable
+private fun projectRowDrops(
+  session: ClientSession,
+  editorWindowAt: (Offset) -> Int?,
+  onOpened: () -> Unit,
+): TreeRowDrops {
+  val currentEditorWindowAt by rememberUpdatedState(editorWindowAt)
+  val currentOnOpened by rememberUpdatedState(onOpened)
+  return remember(session) {
+    TreeRowDrops(
+      onRow = { rows, target, copy -> session.dropRows(rows.map { it.id }, target.id, copy) },
+      outside = { rows, position ->
+        val files = rows.filter { !it.isDirectory && it.path != null }
+        val window = currentEditorWindowAt(position)
+        if (window != null && files.isNotEmpty()) {
+          session.openNodes(files, inRightSplit = false, window)
+          currentOnOpened()
+        }
+      },
+    )
+  }
+}
+
 @Composable
 private fun ToolWindowContent(
   window: ToolWindow,
@@ -2021,6 +2052,7 @@ private fun ToolWindowContent(
   structureTab: String,
   portrait: Boolean,
   docked: Boolean,
+  editorWindowAt: (Offset) -> Int?,
 ) {
   // The trees' functions hold these and not the state, which is another one for each typed letter.
   val opensFilesWithClick = ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectBehavior
@@ -2084,6 +2116,10 @@ private fun ToolWindowContent(
           session.openNodes(files, inRightSplit)
           navigated()
         },
+        rowDrops =
+          if (state.projectRowsDrag)
+            projectRowDrops(session, editorWindowAt, onOpened = { navigated() })
+          else null,
         // shortcut: not a library's file, as for the right split ([ClientSession.openNode]).
         onOpenInNewWindow = { node ->
           node.path?.takeIf { "!/" !in it }?.let(session::openInNewWindow)

@@ -213,6 +213,8 @@ fun ProjectTreeView(
    * Null: one row only (`SINGLE_TREE_SELECTION`).
    */
   onSelectRows: ((ProjectTree) -> Unit)? = null,
+  /** The mouse drags the selected rows; null: it doesn't. Only with [onSelectRows]. */
+  rowDrops: TreeRowDrops? = null,
 ) {
   val rows = remember(tree) { tree.visibleRows() }
   val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -232,7 +234,21 @@ fun ProjectTreeView(
   LaunchedEffect(focused) { if (!focused) speedSearch?.focusLeft() }
   val listState = rememberLazyListState()
   val press = remember { TreePress() }
+  val rowDrag = remember(listState) { TreeRowDrag(listState) }
   ReportHeaderScrolled(listState)
+
+  SideEffect {
+    rowDrag.drops = rowDrops?.takeIf { onSelectRows != null }
+    rowDrag.nodeOf = tree.nodes::get
+    rowDrag.take = { pressed ->
+      focusRequester.requestFocus()
+      // BasicTreeUI.mousePressed selects the row; ours is selected on release.
+      val taken =
+        if (tree.isSelected(pressed)) tree
+        else tree.clicked(pressed, press.extends, press.toggles).also { onSelectRows?.invoke(it) }
+      taken.selectedRows.mapNotNull(taken.nodes::get)
+    }
+  }
 
   val matcher = remember(speedSearch, speedSearch?.text) { speedSearch?.matcher() }
   if (speedSearch != null) {
@@ -341,7 +357,9 @@ fun ProjectTreeView(
   val searchKeys =
     if (speedSearch == null) Modifier else Modifier.onPreviewKeyEvent(speedSearch::onKey)
   Box(
-    searchKeys
+    rowDrag
+      .escape()
+      .then(searchKeys)
       .then(modifier)
       .onFocusChanged { focused = it.hasFocus }
       .onPreviewKeyEvent { event -> event.type == KeyEventType.KeyDown && onKey(event) },
@@ -356,6 +374,7 @@ fun ProjectTreeView(
             if (onSelectRows == null) Modifier
             else Modifier.pointerInput(press) { press.watch(this) },
           )
+          .then(if (rowDrops == null) Modifier else remember(rowDrag) { rowDrag.gesture() })
           .touchPan(listState, scroll)
           .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
           .focusRequester(focusRequester)
@@ -441,6 +460,7 @@ fun ProjectTreeView(
         }
       }
     }
+    rowDrag.Overlay(scroll)
     if (speedSearch?.text != null)
       TreeSpeedSearchField(
         speedSearch,
