@@ -372,3 +372,24 @@ IntelliJ's `LookupActionHandler.doExecute` asks `LookupImpl.isAvailableToUser`. 
 on the screen, it closes the list and runs the editor's own handler for the key. Ideate does the
 same (`Lookup.isShown`): the key closes the session and goes on, and the field of the Evaluate popup
 no longer counts such a list as open.
+
+## Addendum (2026-12-28, 02:54 IST): a request that starts again, and the backend's lookup (issue 934)
+
+The backend's lookup belongs to one request (`BackendCompletionLookupMirrorArrangerImpl.session`). It changes over to
+another one only with a `LookupStateChanged` that names it (`getOrCreateActiveLookup`). A `Cancel` for any other
+request is ignored ("Ignoring stale lookup cancel", a debug line), and `CloseSession` ends the session but leaves the
+lookup open. While a lookup is open the backend sends no `autopopupRequests` and analyses nothing.
+
+Example, recorded on 2026-12-28 with fast typing on a phone:
+
+| Time | Event | Request |
+|---|---|---|
+| 02:46:43,273 | `StartRequest` | `8jli…` |
+| ,283 | the next letter's write action: `RestartingAfterWriteAction` | `8jli…` → `o04s…` |
+| ,312 | `CompletionItemsFinished` | `o04s…` |
+| 02:46:44,336 | Escape: `Cancel`, `CloseSession` | `o04s…` |
+
+If entries of `8jli…` had come before the restart, Ideate kept them, its selected entry stayed the same, and so it sent
+no `LookupStateChanged` for `o04s…`. The Cancel was ignored and no list came by itself any more. Ideate now keeps the
+request its entries are from (`Popup.itemsRequestId`): the first entries of the new request replace the old ones, and
+Cancel names both requests while they differ. The second Ctrl+Space in an open list takes the same path.

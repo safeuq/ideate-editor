@@ -204,6 +204,13 @@ class Completion(
     val explicit: Boolean,
   ) {
     val items = LinkedHashMap<String, LookupItem>()
+
+    /**
+     * The request [items] are from, as `FrontendCompletionLookupMirror.requestId`. After
+     * `RestartingAfterWriteAction` it stays the old one until the new request's first entries come:
+     * the backend's lookup changes over with the first `LookupStateChanged` for them.
+     */
+    var itemsRequestId = requestId
     var weights = emptyMap<String, Int>()
     var nonMatched = emptySet<String>()
     var selectedId: String? = null
@@ -361,13 +368,15 @@ class Completion(
   fun cancel() {
     opening = null
     val current = popup ?: return
-    command("LookupEvent") {
+    // The backend ignores a Cancel for another request than its lookup's, and an open lookup keeps
+    // every later list from coming by itself. While a request starts again it can be either one.
+    for (request in setOf(current.itemsRequestId, current.requestId)) command("LookupEvent") {
       put(
         "event",
         buildJsonObject {
           put("type", "$PROTOCOL.RpcLookupElementEvent.Cancel")
           put("projectId", id(kernelProjectId))
-          put("requestId", id(current.requestId))
+          put("requestId", id(request))
         },
       )
     }
@@ -387,7 +396,7 @@ class Completion(
         buildJsonObject {
           put("type", "$PROTOCOL.RpcLookupElementEvent.ItemSelected")
           put("projectId", id(kernelProjectId))
-          put("requestId", id(current.requestId))
+          put("requestId", id(current.itemsRequestId))
           put("selectedItemId", id(item.id))
           put("itemPattern", current.prefix)
         },
@@ -460,6 +469,11 @@ class Completion(
     if (event["requestId"]?.jsonObject?.string("id") != current.requestId) return
     when (event.string("type").removePrefix("$PROTOCOL.RpcCompletionResponseEvent.")) {
       "NewItems" -> {
+        if (current.itemsRequestId != current.requestId) {
+          current.items.clear()
+          current.selectedId = null
+          current.itemsRequestId = current.requestId
+        }
         handlingResponse = true
         try {
           event["newItems"]!!.jsonArray.forEach { json -> addItem(current, json.jsonObject) }
@@ -472,6 +486,8 @@ class Completion(
       "Advertisement" -> current.advertisement = event.string("message")
       "CompletionItemsFinished" -> {
         current.itemsFinished = true
+        // The request that started again found nothing: the old entries don't count any more.
+        if (current.itemsRequestId != current.requestId) current.items.clear()
         // IntelliJ shows no autopopup without items.
         if (current.visible().isEmpty()) {
           if (current.explicit) log("No suggestions")
@@ -545,7 +561,7 @@ class Completion(
         current.prefix,
         current.focused,
         current.advertisement,
-        current.requestId,
+        current.itemsRequestId,
       ),
     )
   }
@@ -557,7 +573,7 @@ class Completion(
         "event",
         buildJsonObject {
           put("type", "$PROTOCOL.RpcLookupElementEvent.LookupStateChanged")
-          put("requestId", id(current.requestId))
+          put("requestId", id(current.itemsRequestId))
           put("selectedItemId", buildJsonObject { put("value", id(itemId)) })
           // Recorded: SEMI_FOCUSED for the autopopup (Enter still inserts); explicit completion is
           // FOCUSED.

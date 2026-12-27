@@ -25,10 +25,21 @@ import com.jetbrains.rd.ide.model.RdSelection
 import com.jetbrains.rd.ide.model.RdTextModificationKind
 import com.jetbrains.rd.ide.model.RdTypeKeyRequest
 import com.jetbrains.rd.ide.model.TextControlLocation
+import com.jetbrains.rd.ide.model.fleetRpcModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * The edit session against a small model of the backend that builds its answers the way the backend
@@ -885,19 +896,50 @@ class EditRetryTest {
     }
   }
 
-  /** Runs [check] with a completion for [session], whose text is `return weight`. */
-  private fun completing(check: (Completion) -> Unit) =
+  /** The commands the backend got from the completion of [completing]. */
+  private val commands = CopyOnWriteArrayList<JsonObject>()
+
+  /** The entries the completion of [completing] shows. */
+  private var shown: List<String>? = null
+
+  /** The backend's answers to the completion of [completing]. */
+  private lateinit var respond: (JsonObject) -> Unit
+
+  /**
+   * Runs [steps] with a completion for [session], whose text is `return weight`. After each one the
+   * backend has its commands.
+   */
+  private fun completing(vararg steps: (Completion) -> Unit) =
     FakeBackend().use { fake ->
-      var fleet: FleetRpc? = null
+      fake.backend { protocol ->
+        protocol.fleetRpcModel.outgoing.advise(protocol.lifetime) { message ->
+          val envelope = Json.parseToJsonElement(message.message).jsonObject
+          val payload = Json.parseToJsonElement(envelope.string("payload")).jsonObject
+          if (payload.string("type") == "stream_data") commands += payload["data"]!!.jsonObject
+        }
+      }
+      lateinit var completion: Completion
       val connection = fake.connection
+      var fleet: FleetRpc? = null
       fake.client {
         connection.attach(connection.lifetime, onLost = {}) { fleet = connection.fleet(it) }
       }
       fake.client {
         session.backendPatch(insert(0, "return weight", 0, 13))
-        check(
-          Completion(fleet!!, {}, connection.completionCommands, "project", { null }, {}, {}),
-        )
+        completion =
+          Completion(
+            fleet!!,
+            { respond = it },
+            connection.completionCommands,
+            "project",
+            { null },
+            { lookup -> shown = lookup?.items?.map { it.id } },
+            {},
+          )
+      }
+      steps.forEach { step ->
+        fake.client { step(completion) }
+        fake.settle()
       }
     }
 
@@ -912,25 +954,31 @@ class EditRetryTest {
    * for the first answer opened then and offered everything, and Enter wrote its first entry.
    */
   @Test
-  fun quickBackspacesPastTheWordOpenNoList() = completing { completion ->
-    completion.complete("Main.java", session)
-    assertTrue(completion.isOpen)
-    repeat(6) { completion.press() }
-    answerBackspaces()
-    assertEquals("return ", session.text)
-    assertEquals(false, completion.isOpen)
-  }
+  fun quickBackspacesPastTheWordOpenNoList() =
+    completing(
+      { completion ->
+        completion.complete("Main.java", session)
+        assertTrue(completion.isOpen)
+        repeat(6) { completion.press() }
+        answerBackspaces()
+        assertEquals("return ", session.text)
+        assertEquals(false, completion.isOpen)
+      },
+    )
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/930 */
   @Test
-  fun quickBackspacesInTheWordOpenTheListAgain() = completing { completion ->
-    completion.complete("Main.java", session)
-    repeat(5) { completion.press() }
-    assertEquals(false, completion.isOpen)
-    answerBackspaces()
-    assertEquals("return w", session.text)
-    assertTrue(completion.isOpen)
-  }
+  fun quickBackspacesInTheWordOpenTheListAgain() =
+    completing(
+      { completion ->
+        completion.complete("Main.java", session)
+        repeat(5) { completion.press() }
+        assertEquals(false, completion.isOpen)
+        answerBackspaces()
+        assertEquals("return w", session.text)
+        assertTrue(completion.isOpen)
+      },
+    )
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/930
@@ -938,18 +986,131 @@ class EditRetryTest {
    * What closes a list, e.g. a click or a semicolon, also ends the wait for one.
    */
   @Test
-  fun aListThatWaitsForAnAnswerCanBeClosed() = completing { completion ->
-    for (close in
-      listOf<() -> Unit>(
-        { completion.cancel() },
-        { completion.typed(session, ';') },
-      )) {
-      completion.complete("Main.java", session)
-      completion.press()
-      close()
-      answerBackspaces()
-      assertEquals(false, completion.isOpen)
+  fun aListThatWaitsForAnAnswerCanBeClosed() =
+    completing(
+      { completion ->
+        for (close in
+          listOf<() -> Unit>(
+            { completion.cancel() },
+            { completion.typed(session, ';') },
+          )) {
+          completion.complete("Main.java", session)
+          completion.press()
+          close()
+          answerBackspaces()
+          assertEquals(false, completion.isOpen)
+        }
+        assertEquals("return weig", session.text)
+      },
+    )
+
+  /** The completion's first request, the one it starts itself. */
+  private val firstRequest
+    get() = commands.first { "request" in it }["request"]!!.jsonObject.id("id")
+
+  /** The requests whose lookup [type], e.g. `Cancel`, was sent for. */
+  private fun lookupEvents(type: String) =
+    commands
+      .mapNotNull { it["event"]?.jsonObject }
+      .filter { it.string("type").endsWith(".$type") }
+      .map { it.id("requestId") }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/934
+   *
+   * The backend starts a request again when a write action ends it, e.g. for the next letter. Its
+   * lookup stays with the first request until it hears of an entry of the second one, and ignores a
+   * Cancel for another request: it stayed open, and no list came by itself any more.
+   */
+  @Test
+  fun aListWhoseRequestStartsAgainIsClosedInTheBackend() {
+    completing(
+      { it.complete("Main.java", session) },
+      {
+        newItem("old", firstRequest)
+        restartedAs("second", firstRequest)
+        assertEquals(listOf("old"), shown)
+      },
+      { it.cancel() },
+    )
+    assertTrue(firstRequest in lookupEvents("Cancel"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/934
+   *
+   * The entries of the new request take the place of the old ones, which the backend no longer
+   * knows: choosing one wrote nothing.
+   */
+  @Test
+  fun theEntriesOfTheRequestThatStartedAgainReplaceTheOldOnes() {
+    completing(
+      { it.complete("Main.java", session) },
+      {
+        newItem("old", firstRequest)
+        restartedAs("second", firstRequest)
+        newItem("new", "second")
+        assertEquals(listOf("new"), shown)
+      },
+      { it.key(LookupKey.ACCEPT) },
+    )
+    assertEquals(listOf(firstRequest, "second"), lookupEvents("LookupStateChanged"))
+    assertEquals(listOf("second"), lookupEvents("ItemSelected"))
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/934 */
+  @Test
+  fun aRequestThatStartedAgainWithoutEntriesClosesTheList() {
+    completing(
+      { it.complete("Main.java", session) },
+      {
+        newItem("old", firstRequest)
+        restartedAs("second", firstRequest)
+        response("CompletionItemsFinished", "second")
+        assertEquals(null, shown)
+      },
+    )
+    assertTrue(firstRequest in lookupEvents("Cancel"))
+  }
+
+  private fun JsonObject.id(key: String) = this[key]!!.jsonObject.string("id")
+
+  private fun uid(value: String) = buildJsonObject { put("id", value) }
+
+  private fun response(type: String, request: String, fields: JsonObjectBuilder.() -> Unit = {}) {
+    respond(
+      buildJsonObject {
+        put("sessionId", uid(commands.first().id("sessionId")))
+        putJsonObject("event") {
+          put("type", "$PROTOCOL.RpcCompletionResponseEvent.$type")
+          put("requestId", uid(request))
+          fields()
+        }
+      },
+    )
+  }
+
+  private fun newItem(id: String, request: String) =
+    response("NewItems", request) {
+      putJsonArray("newItems") {
+        addJsonObject {
+          put("id", uid(id))
+          put("lookupString", "weight")
+          putJsonObject("presentation") {}
+        }
+      }
+      putJsonObject("completionArrangement") {}
     }
-    assertEquals("return weig", session.text)
+
+  private fun restartedAs(request: String, before: String) =
+    response("CompletionFinished", before) {
+      putJsonObject("reason") {
+        put("type", "RpcCompletionFinishReason.RestartingAfterWriteAction")
+        putJsonObject("request") { put("id", uid(request)) }
+      }
+    }
+
+  private companion object {
+    const val PROTOCOL = "com.intellij.platform.completion.common.protocol"
   }
 }
