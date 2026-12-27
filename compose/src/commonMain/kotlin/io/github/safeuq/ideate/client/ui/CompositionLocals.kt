@@ -14,6 +14,7 @@ import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.session.DownloadTarget
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
+import java.io.File
 
 /**
  * Loads IntelliJ icons by their path in the icons jar, e.g. `expui/nodes/folder.svg`; the platform
@@ -33,6 +34,19 @@ val LocalIcons = staticCompositionLocalOf { IconProvider { null } }
 
 /** Reads a picture file; the platform supplies it. Null for a broken one. */
 val LocalPictureDecoder = staticCompositionLocalOf { PictureDecoder { null } }
+
+/** Takes the files that the system's file manager drags over it; places in px from the root. */
+interface FileDropTarget {
+  fun moved(position: Offset)
+
+  fun left()
+
+  /** False: nothing here takes them. */
+  fun dropped(position: Offset, files: List<File>): Boolean
+}
+
+/** Lets a [FileDropTarget] take files; the platform supplies it. Android: nothing is dropped. */
+val LocalFileDrop = staticCompositionLocalOf<(FileDropTarget) -> Modifier> { { Modifier } }
 
 /**
  * Asks where the files with these names go. Desktop: a folder of this computer. Android: the

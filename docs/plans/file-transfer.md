@@ -206,3 +206,38 @@ Tried on the desktop with a scratch project; the drags were made by the test too
 - On Android it is the same code, for a mouse in a window that doesn't fill the screen. Not tried.
 - Not tried: a drag by hand. That the mouse is still reported past the window's edge is what dragging an editor tab
   out of its window rests on too.
+
+## Push 5, files onto a row, is built (2026-12-27 21:10 IST)
+
+`FileDrop.kt` in the desktop app takes files from the file manager over the rows of Project; `TreeRowDrag` marks the
+row under them as it does for rows. `ClientSession.dropFiles` offers the files to the backend and names the row, and
+`FileOffers` sends each file the backend then asks for. The Copy dialog, the question before a file is replaced, the
+progress and its Cancel are the backend's.
+
+- It is always a copy. Compose accepts the action the file manager proposes, often *move*, and after a move the file
+  manager may delete the user's file. `FileDrop.kt` therefore accepts again, as copy; the last answer counts.
+- Only dropped files can be asked for, each once, and only in this connection. An offer can't end with the drop's
+  answer: the backend answers at once, shows its dialog, and asks for the files after OK. After Cancel in the dialog
+  the offer stays until the connection ends.
+- Folders are left out with a balloon (D115).
+- The backend writes a name without an extension with a dot at the end: `Rakefile` becomes `Rakefile.`. It puts
+  the name together from its two parts itself, so a client can't change it. In the dialog for one file the name can
+  be edited; whether that helps wasn't tried.
+
+Tried on the desktop with a scratch project. The files were handed to the drop target by a temporary trigger in the
+app, because the test tools can't start a drag of the system:
+
+| Dropped | Result |
+|---|---|
+| nothing yet, files over `src` | the row is marked |
+| three files and a folder on `src` | balloon for the folder; Copy dialog; the three files arrive, two compared and identical, the third is `Rakefile.` |
+| one file on the project's row, the name is taken | File-Transfer Conflict; Overwrite replaces it |
+| a file of 1.5 GB, Cancel midway | nothing is left in the project, the file here is closed again |
+| a file on a file's row | nothing |
+| a file below the rows | not accepted |
+
+The log holds no path of a dropped file.
+
+Not tried: a drag by hand from the file manager; Windows and Linux; a connection that ends midway. The transfer's own
+end stops the reading, which a test and the Cancel above cover, and it ends with the connection too. On Android files
+can't be dropped.

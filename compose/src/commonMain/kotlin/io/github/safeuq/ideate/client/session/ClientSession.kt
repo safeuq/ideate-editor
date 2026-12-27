@@ -15,6 +15,7 @@ import com.jetbrains.codeWithMe.model.AbstractRdProjectViewDndResult
 import com.jetbrains.codeWithMe.model.CwmRunConfigurationExecuteArgs
 import com.jetbrains.codeWithMe.model.DndFileFromBackendToClientFs
 import com.jetbrains.codeWithMe.model.DndFileFromBackendToClientFsResult
+import com.jetbrains.codeWithMe.model.DndFileFromClientFsToBackend
 import com.jetbrains.codeWithMe.model.DndItemsInsideSelf
 import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
 import com.jetbrains.codeWithMe.model.RdFileIconParams
@@ -648,6 +649,7 @@ class ClientSession(
   private var floatingToolbarsAskedFor: String? = null
   private var backgroundTasks: BackgroundTasks? = null
   private var fileDownloads: FileDownloads? = null
+  private var fileOffers: FileOffers? = null
   private val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()
 
   /**
@@ -2200,6 +2202,35 @@ class ClientSession(
       val files = (result as? DndFileFromBackendToClientFsResult)?.remoteFiles ?: return@drop
       mutableState.update { it.copy(filesToDownload = files) }
     }
+  }
+
+  /**
+   * [files] of this computer were dropped on the Project row [target]: the backend asks in its Copy
+   * dialog, then fetches them, or does nothing when the row is no folder. Folders are left out,
+   * with a balloon (D115).
+   */
+  fun dropFiles(files: List<File>, target: Int) = onRd {
+    if (target !in mutableState.value.tree.nodes) return@onRd log("Not dropped: the row is gone")
+    val offers = fileOffers ?: return@onRd
+    val (folders, others) = files.partition { it.isDirectory }
+    if (folders.isNotEmpty())
+      balloons.add(
+        NotificationBalloon(
+          "File upload",
+          NotificationBalloon.Type.WARNING,
+          title = "",
+          content = IdeateBundle.message("remote.files.folders.left.out", folders.size),
+        ),
+      )
+    if (others.isNotEmpty())
+      drop(
+        DndFileFromClientFsToBackend(
+          others.map(offers::offer),
+          target,
+          RdDndActionType.Copy,
+          RdDndOrderType.None,
+        ),
+      ) {}
   }
 
   private fun drop(
@@ -7611,6 +7642,8 @@ class ClientSession(
         { id, task, cancel -> backgroundTasks?.showOwn(id, task, cancel) },
         ::log,
       )
+
+    fileOffers = FileOffers(lifetime, protocol.fileTransmissionModel, ::onRd, ::log)
 
     vfs = protocol.vfsModel
     permissions = protocol.userPermissionModel

@@ -30,6 +30,7 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -44,6 +45,7 @@ import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import java.io.File
 import kotlin.math.floor
 import kotlinx.coroutines.delay
 
@@ -53,6 +55,8 @@ class TreeRowDrops(
   val onRow: (rows: List<TreeNode>, target: TreeNode, copy: Boolean) -> Unit,
   /** They were let go outside the tree, at [position] in px from the root. */
   val outside: (rows: List<TreeNode>, position: Offset) -> Unit,
+  /** Files of this computer were let go on the row [target]. */
+  val onFiles: (files: List<File>, target: TreeNode) -> Unit,
 )
 
 /**
@@ -73,6 +77,9 @@ internal class TreeRowDrag(private val list: LazyListState) {
   /** The rows on their way, from top to bottom; empty: none. */
   var rows by mutableStateOf(emptyList<TreeNode>())
     private set
+
+  /** The system's file manager drags files over the tree. */
+  private var isUnderFiles by mutableStateOf(false)
 
   /** In px from the tree's top left corner. */
   var pointer by mutableStateOf(Offset.Zero)
@@ -99,7 +106,7 @@ internal class TreeRowDrag(private val list: LazyListState) {
    * whatever else is wrong with a target, the backend says.
    */
   private val targetRow by derivedStateOf {
-    if (rows.isEmpty() || !isInside(pointer)) null
+    if (rows.isEmpty() && !isUnderFiles || !isInside(pointer)) null
     else rowAt(pointer.y)?.takeIf { it.key != rows.singleOrNull()?.id }
   }
 
@@ -116,6 +123,29 @@ internal class TreeRowDrag(private val list: LazyListState) {
     else if (!isInside(pointer))
       coordinates?.takeIf { it.isAttached }?.let { drops.outside(dragged, it.localToRoot(pointer)) }
   }
+
+  /** Files from the file manager are marked and dropped like rows. */
+  val files =
+    object : FileDropTarget {
+      override fun moved(position: Offset) {
+        val list = coordinates?.takeIf { it.isAttached } ?: return
+        pointer = list.localPositionOf(list.findRootCoordinates(), position)
+        isUnderFiles = true
+      }
+
+      override fun left() {
+        isUnderFiles = false
+      }
+
+      override fun dropped(position: Offset, files: List<File>): Boolean {
+        moved(position)
+        val target = targetRow?.let { nodeOf(it.key as Int) }
+        left()
+        if (target == null) return false
+        drops?.onFiles(files, target) ?: return false
+        return true
+      }
+    }
 
   /** On the list of the rows. */
   fun gesture(): Modifier =
@@ -170,7 +200,7 @@ internal class TreeRowDrag(private val list: LazyListState) {
   /** The picture at the pointer, and `SmoothAutoScroller`: the tree scrolls near its edges. */
   @Composable
   fun Overlay(scroll: SidewaysScroll) {
-    val first = rows.firstOrNull() ?: return
+    if (rows.isEmpty() && !isUnderFiles) return
     val density = LocalDensity.current
     LaunchedEffect(density) {
       while (true) {
@@ -184,6 +214,7 @@ internal class TreeRowDrag(private val list: LazyListState) {
           }
       }
     }
+    val first = rows.firstOrNull() ?: return
     AppPopup(UpLeftOf(pointer), focusable = false) {
       // DnDClientSource.createDraggedImage: a label with the first row's name alone.
       BasicText(

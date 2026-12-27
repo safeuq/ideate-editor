@@ -2042,6 +2042,7 @@ private fun projectRowDrops(
           currentOnOpened()
         } else if (!tabDrag.isOverAWindow(position)) session.downloadRows(rows.map { it.id })
       },
+      onFiles = { files, target -> session.dropFiles(files, target.id) },
     )
   }
 }

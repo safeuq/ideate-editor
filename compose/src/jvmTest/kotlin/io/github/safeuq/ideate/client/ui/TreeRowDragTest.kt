@@ -57,6 +57,7 @@ class TreeRowDragTest {
         outside = { nodes, position ->
           dropped += nodes.joinToString("+") { "r${it.id}" } + " outside, x ${position.x.toInt()}"
         },
+        onFiles = { _, _ -> error("No files here") },
       )
     showUi(
       200,

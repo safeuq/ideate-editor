@@ -7,6 +7,7 @@ import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.platform.LocalDensity
 import io.github.safeuq.ideate.client.ui.LocalBeep
+import io.github.safeuq.ideate.client.ui.LocalFileDrop
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalMainMenuBar
 import io.github.safeuq.ideate.client.ui.LocalPictureDecoder
@@ -47,6 +48,7 @@ fun IdeateLocals(
     LocalClientFonts provides fonts,
     LocalIcons provides icons,
     LocalPictureDecoder provides DesktopPictureDecoder,
+    LocalFileDrop provides remember(density) { { target -> fileDrop(target, density) } },
     LocalBeep provides { java.awt.Toolkit.getDefaultToolkit().beep() },
     LocalTitleBarArea provides titleBar,
     // The main menu in the system menu bar on macOS; elsewhere the toolbar's button shows it.

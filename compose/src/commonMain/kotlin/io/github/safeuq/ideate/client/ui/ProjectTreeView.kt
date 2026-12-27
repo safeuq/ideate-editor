@@ -235,6 +235,7 @@ fun ProjectTreeView(
   val listState = rememberLazyListState()
   val press = remember { TreePress() }
   val rowDrag = remember(listState) { TreeRowDrag(listState) }
+  val fileDrop = LocalFileDrop.current
   ReportHeaderScrolled(listState)
 
   SideEffect {
@@ -380,6 +381,10 @@ fun ProjectTreeView(
             else Modifier.pointerInput(press) { press.watch(this) },
           )
           .then(if (rowDrops == null) Modifier else remember(rowDrag) { rowDrag.gesture() })
+          .then(
+            if (rowDrops == null) Modifier
+            else remember(rowDrag, fileDrop) { fileDrop(rowDrag.files) },
+          )
           .touchPan(listState, scroll)
           .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
           .focusRequester(focusRequester)
