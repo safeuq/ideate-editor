@@ -781,3 +781,19 @@ not last until the next key. Measured frame by frame, with a letter before each 
 
 This covers a new editor window. An editor that is replaced inside a window that keeps its place still
 gets the focus a frame later, as before.
+
+## Addendum (2026-12-28, 03:01 IST): a restored tab was there twice (issue 977); the scroll place after a reconnect (issue 830)
+
+With a file open in both halves, a restarted backend sends its editor before the answer that names the file.
+The tab is `document-<id>` until then, and goes to the current half. The name then turned this placeholder
+into a second tab of the same file. `EditorsSplitters.rename` now drops the placeholder when the file has a
+tab already. With one window nothing was seen: its tabs are the list of open files.
+
+Issue 830 (the first click on a half's tab after a reconnect scrolled it to the caret) no longer happens.
+Tried on macOS with the left half scrolled to line 15 and its caret at 1:1:
+
+| What happened to the connection | After the click on the left half's tab |
+|---|---|
+| cut for 25 s, the same session goes on | still at line 15, caret 1:1 |
+| the backend was restarted, joined with its new link | still at line 15, caret 1:1 |
+| cut, and Ideate got a new session by itself (forced in a trial build) | still at line 15, caret 1:1 |

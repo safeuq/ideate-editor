@@ -501,6 +501,46 @@ class EditorSplitsSessionTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/977
+   *
+   * The backend kept the file's editor, so it comes before the VFS's answer names it: its
+   * placeholder went to the current part and stayed there as a tab too many. The restored tab is
+   * the file's tab.
+   */
+  @Test
+  fun aTabTheBackendKeptComesBackOnce() {
+    val other = "/home/demo/Other.java"
+    val shared =
+      WorkspaceWindow(listOf(WorkspaceTab(other, current = true), WorkspaceTab(path)), true)
+    slot.saveTabs(
+      "p-demo",
+      SplitTree.Split(
+        stacked = false,
+        SplitTree.Part(window(4, isCurrent = false)),
+        SplitTree.Part(shared),
+        0.5f,
+      ),
+    )
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      solution.isLoaded.set(true)
+      project = solution.projectId
+      composite = protocol.answerFileOpen(project, path, 7, 24, known = mutableMapOf(other to 8))
+      protocol.addComposite(RdFileIdNew(7, 7, 0), composite)
+      protocol.openDocument(project, path, text, fileId = RdFileIdNew(7, 7, 0), withCaret = true)
+      protocol.setCompositeEditor(composite, 24)
+    }
+    fakeBackend.settle()
+    session = fakeBackend.session("/home/demo", savedEditors = slot)
+    fakeBackend.settle()
+    val splitters = session.state.value.splitters
+    assertEquals(
+      listOf(listOf(path), listOf(other, path)),
+      splitters.orderedWindows.map { it.paths },
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *
    * Shift+Enter on a found line: the file is there in the window on the right, at that line, and

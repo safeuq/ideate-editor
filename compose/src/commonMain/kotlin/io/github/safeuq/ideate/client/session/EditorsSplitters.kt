@@ -523,9 +523,13 @@ data class EditorsSplitters(
     return mapOf(split to (split.proportion + step).coerceIn(MIN_PROPORTION, MAX_PROPORTION))
   }
 
-  /** The file got another name, e.g. an editor the backend opened before its path was known. */
-  fun rename(old: String, new: String): EditorsSplitters =
-    copy(
+  /**
+   * The file got another name, e.g. an editor the backend opened before its path was known. Where
+   * [new] has its restored tab already, the placeholder [old] just goes.
+   */
+  fun rename(old: String, new: String): EditorsSplitters {
+    if (windowsWith(new).isNotEmpty()) return closeFile(old)
+    return copy(
       windows =
         windows.mapValues { (_, window) ->
           window.copy(
@@ -536,6 +540,7 @@ data class EditorsSplitters(
           )
         },
     )
+  }
 
   /**
    * These windows with exactly the [open] files: one that is gone leaves every window, a new one

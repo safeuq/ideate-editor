@@ -11791,7 +11791,7 @@ class ClientSession(
 
   /** The open file [old] is [new] from now on, in everything that finds a tab by its path. */
   private fun renameTab(old: String, new: String) {
-    tabOrder.replaceAll { if (it == old) new else it }
+    if (new in tabOrder) tabOrder -= old else tabOrder.replaceAll { if (it == old) new else it }
     compositeIds.rename(old, new)
     pictureEditorIds.rename(old, new)
     caretsToRestore.rename(old, new)
