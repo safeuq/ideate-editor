@@ -447,7 +447,7 @@ class ClientSession(
    */
   private val tabUrls = mutableMapOf<String, String>()
   private val documentTexts = mutableMapOf<RdDocumentId, String>()
-  private val documentHighlights = mutableMapOf<RdDocumentId, MutableMap<String, RawHighlight>>()
+  private val documentHighlights = mutableMapOf<RdDocumentId, DocumentMarks>()
 
   /** Of each markup of a document, the highlighters that wait for its text. */
   private val heldHighlighters = mutableMapOf<RdDocumentId, MutableList<HeldHighlighters>>()
@@ -10521,8 +10521,7 @@ class ClientSession(
 
   /** Keeps highlighter ranges in place over local edits until the backend sends fresh ones. */
   private fun shiftHighlights(documentId: RdDocumentId, edits: List<EditSession.TextEdit>) {
-    val highlights = documentHighlights[documentId] ?: return
-    for ((key, highlight) in highlights.entries.toList()) highlights[key] = highlight.shifted(edits)
+    documentHighlights[documentId]?.move { it.shifted(edits) }
   }
 
   /**
@@ -10580,33 +10579,6 @@ class ClientSession(
     val version = element.highlighter.documentVersion as? RdDocumentVersion
     val edits = version?.let { editSessions[documentId]?.editsSince(it) }.orEmpty()
     return element.toRaw(source).shifted(edits)
-  }
-
-  private fun RawHighlight.shifted(edits: List<EditSession.TextEdit>): RawHighlight {
-    if (edits.isEmpty()) return this
-    // FrontendInlayModelAdapter turns InlayModel.setConsiderCaretPositionOnDocumentUpdates off: at
-    // a hint, text goes behind `e1:` and before `: int`, whatever the caret's side. Blank text goes
-    // to the other side (FrontendInlayDocumentWatcher.documentChanged).
-    // Every edit for every highlight, e.g. 3000 x 12000: no object per step.
-    var newStart = start
-    var newEnd = end
-    for (edit in edits) {
-      if (
-        hint != null &&
-          newStart == edit.offset &&
-          (hint.relatesToPrecedingText || hint.atLineEnd) == edit.blank
-      )
-        continue
-      val shiftedStart = edit.shiftedStart(newStart, newEnd)
-      newEnd = edit.shiftedEnd(newStart, newEnd, shiftedStart)
-      newStart = shiftedStart
-    }
-    // As in IntelliJ, the icon belongs to its highlighter (RangeHighlighterImpl).
-    return copy(
-      start = newStart,
-      end = newEnd,
-      gutterIcon = gutterIcon?.copy(offset = newStart),
-    )
   }
 
   /**
@@ -10667,7 +10639,7 @@ class ClientSession(
     source: String,
     editor: ShownEditor = ShownEditor(documentId, null as Int?),
   ) {
-    val highlights = documentHighlights.getOrPut(documentId) { mutableMapOf() }
+    val highlights = documentHighlights.getOrPut(documentId) { DocumentMarks() }.markup(source)
     // The analysis state is read from the document's markup, as FrontendDaemonHost.documentBound.
     if (source == DiffMarks.DOCUMENT_SOURCE) {
       val daemon = markup.daemon
@@ -10698,7 +10670,7 @@ class ClientSession(
         val added = arrived(documentId, it, source)
         val same = removedVisions.firstOrNull { old -> old == added.copy(id = old.id) }
         if (same != null) removedVisions -= same
-        highlights["$source:${it.highlighter.id}"] = same ?: added
+        highlights[it.highlighter.id] = same ?: added
       }
       elements.forEach {
         if (it.highlighter is GutterMarkHighlighterModel || InlineHints.isHint(it.highlighter))
@@ -10735,9 +10707,9 @@ class ClientSession(
     }
     fun update(elements: List<HighlighterElement>) {
       elements.forEach {
-        val key = "$source:${it.highlighter.id}"
+        val id = it.highlighter.id
         val changed = arrived(documentId, it, source)
-        highlights[key] = changed.copy(id = highlights[key]?.id ?: changed.id)
+        highlights[id] = changed.copy(id = highlights[id]?.id ?: changed.id)
       }
       publishMarkupLater(documentId)
     }
@@ -10757,20 +10729,20 @@ class ClientSession(
     markup.highlightersUpdated.advise(markupLifetime) { held.update(it.elements) }
     markup.highlightersRemoved.advise(markupLifetime) { removed ->
       held.remove(removed.elements)
-      val gone = removed.elements.mapNotNull { highlights.remove("$source:$it") }
+      val gone = removed.elements.mapNotNull { highlights.remove(it) }
       removedVisions = gone.filter { it.codeVision != null }
       removed.elements.forEach { markupsById.remove(source, it) }
       publishMarkupLater(documentId)
     }
     markup.highlightersCleared.advise(markupLifetime) {
       held.clear()
-      highlights.keys.removeAll { it.startsWith("$source:") }
+      highlights.clear()
       markupsById.removeSource(source)
       publishMarkupLater(documentId)
     }
     markupLifetime.onTermination {
       heldOfDocument -= held
-      highlights.keys.removeAll { it.startsWith("$source:") }
+      highlights.clear()
       markupsById.removeSource(source)
     }
   }
@@ -10802,11 +10774,9 @@ class ClientSession(
   private var controlKinds: (RdDocumentId) -> List<TextControlLocation> = { emptyList() }
 
   /** The highlights [editor] shows: its document's and its own, not those of the other editors. */
-  private fun entriesOf(editor: ShownEditor, text: String) =
-    documentHighlights[editor.documentId].orEmpty().filter { (key, highlight) ->
-      val source = key.substringBeforeLast(':')
-      highlight.start in 0..highlight.end &&
-        highlight.end <= text.length &&
+  private fun DocumentMarks.ofEditor(editor: ShownEditor, text: String) =
+    inOrder(text.length) { source ->
+      DiffMarks.sideKeyOf(source) == null &&
         (source == editor.source || !source.startsWith("$EDITOR_SOURCE#"))
     }
 
@@ -10964,33 +10934,36 @@ class ClientSession(
     val text = session?.text ?: documentTexts[documentId] ?: return
     documentTexts[documentId] = text
     val scheme = mutableState.value.scheme
-    val entries = entriesOf(shownEditor(documentId), text)
+    val marks = documentHighlights[documentId] ?: DocumentMarks()
+    val sides = marks.bySide(text.length)
+    val marksOfSides = DiffMarks.marksBySide(sides)
+    fun ofSide(key: String) =
+      marks.inOrder(text.length) { DiffMarks.isOfSide(it, key) }.withoutCodeVision()
     val sideKey = embeddedKeys[documentId]
     val raw =
-      if (sideKey != null && documentId in diffSideDocuments)
-        DiffMarks.ofSide(entries, sideKey).withoutCodeVision()
+      if (sideKey != null && documentId in diffSideDocuments) ofSide(sideKey)
       else
-        DiffMarks.withoutDiffSides(entries) +
+        marks.ofEditor(shownEditor(documentId), text) +
           // The backend sends no highlighters for a field's document; the client lexes it.
           expressionColours[sideKey]?.invoke(text).orEmpty()
     val highlights =
       if (scheme == null) emptyList()
-      else DiffMarks.toHighlights(raw, scheme).sortedWith(compareBy({ it.layer }, { it.start }))
+      else DiffMarks.toHighlights(raw, scheme).sortedWith(Highlight.DRAWING_ORDER)
     if (documentId in diffSideDocuments) {
       val line =
         "Diff document $documentId published as side $sideKey: " +
           "${raw.count { it.diffMark != null }} marks of " +
-          "${DiffMarks.marksBySide(entries).mapValues { it.value.size }}, text length " +
+          "${marksOfSides.mapValues { it.value.size }}, text length " +
           "${text.length}, ready ${session != null}"
       if (loggedDiffPublishes.add(line)) log(line)
     }
-    publishDiffIcons(documentId, entries)
+    publishDiffIcons(documentId, DiffMarks.iconsBySide(sides))
     // Find's preview over a file tab adds its own marks to the tab's highlights.
     if (
       scheme != null &&
         (sideKey == null || documentId !in diffSideDocuments || documentId in sideClaims)
     )
-      publishDiffMarks(documentId, entries, scheme)
+      publishDiffMarks(documentId, marksOfSides, scheme)
     // Comment tokens from the backend's syntax highlighting: comment lines neither open nor close
     // blocks, like blank lines (IndentGuideCalculator).
     fun tokens(keys: Set<String>) =
@@ -11051,12 +11024,11 @@ class ClientSession(
       java.io
         .File(dump)
         .writeText(
-          documentHighlights[documentId]
-            .orEmpty()
-            .entries
-            .sortedBy { it.value.start }
-            .joinToString("\n") { (key, raw) ->
-              "$key ${raw.start}-${raw.end} layer=${raw.layer} model=${raw.modelName} keys=${raw.keyChains.map { it.first() }} '${text.substring(raw.start, raw.end).take(30)}'"
+          marks.markupNames
+            .flatMap { name -> marks.inOrder(text.length) { it == name }.map { name to it } }
+            .sortedBy { it.second.start }
+            .joinToString("\n") { (name, raw) ->
+              "$name:${raw.id} ${raw.start}-${raw.end} layer=${raw.layer} model=${raw.modelName} keys=${raw.keyChains.map { it.first() }} '${text.substring(raw.start, raw.end).take(30)}'"
             },
         )
     }
@@ -11068,17 +11040,14 @@ class ClientSession(
         .filterKeys { it != sideKey }
         .mapValues { (other, side) ->
           val own =
-            if (sideKey == null)
-              raw.withoutCodeVision() + DiffMarks.marksBySide(entries)[other].orEmpty()
-            else DiffMarks.ofSide(entries, other).withoutCodeVision()
+            if (sideKey == null) raw.withoutCodeVision() + marksOfSides[other].orEmpty()
+            else ofSide(other)
           val joined = session?.hasEditor(side.controlId) == true
           var shown =
             file.copy(
               highlights =
                 if (scheme == null) emptyList()
-                else
-                  DiffMarks.toHighlights(own, scheme)
-                    .sortedWith(compareBy({ it.layer }, { it.start })),
+                else DiffMarks.toHighlights(own, scheme).sortedWith(Highlight.DRAWING_ORDER),
               editable = joined && other in editableSides,
             )
           if (joined)
@@ -11107,14 +11076,12 @@ class ClientSession(
         .mapNotNull { (tab, compositeId) ->
           session
             ?.inEditor(compositeId) {
-              val own = DiffMarks.withoutDiffSides(entriesOf(shownEditor(documentId), text))
+              val own = marks.ofEditor(shownEditor(documentId), text)
               file
                 .copy(
                   highlights =
                     if (scheme == null) emptyList()
-                    else
-                      DiffMarks.toHighlights(own, scheme)
-                        .sortedWith(compareBy({ it.layer }, { it.start })),
+                    else DiffMarks.toHighlights(own, scheme).sortedWith(Highlight.DRAWING_ORDER),
                 )
                 .inEditor(documentId, session, own)
             }
@@ -11152,8 +11119,7 @@ class ClientSession(
   /** Usages and authors show only in main editors: `CodeVisionHost.isEditorApplicable`. */
   private fun List<RawHighlight>.withoutCodeVision() = filter { it.codeVision == null }
 
-  private fun publishDiffIcons(documentId: RdDocumentId, entries: Map<String, RawHighlight>) {
-    val icons = DiffMarks.iconsBySide(entries)
+  private fun publishDiffIcons(documentId: RdDocumentId, icons: Map<String, List<GutterIcon>>) {
     val gone = diffIconSides[documentId].orEmpty() - icons.keys
     if (icons.isEmpty() && gone.isEmpty()) return
     diffIconSides[documentId] = icons.keys
@@ -11162,10 +11128,9 @@ class ClientSession(
 
   private fun publishDiffMarks(
     documentId: RdDocumentId,
-    entries: Map<String, RawHighlight>,
+    marks: Map<String, List<RawHighlight>>,
     scheme: EditorScheme,
   ) {
-    val marks = DiffMarks.marksBySide(entries)
     val gone = diffMarkSides[documentId].orEmpty() - marks.keys
     if (marks.isEmpty() && gone.isEmpty()) return
     diffMarkSides[documentId] = marks.keys
@@ -11185,11 +11150,10 @@ class ClientSession(
       if (scheme == null) emptyList()
       else
         documentHighlights[documentId]
-          ?.values
+          ?.inOrder(text.length) { true }
           .orEmpty()
-          .filter { it.start in 0..it.end && it.end <= text.length }
           .map { it.toHighlight(scheme) }
-          .sortedWith(compareBy({ it.layer }, { it.start }))
+          .sortedWith(Highlight.DRAWING_ORDER)
     val console =
       ConsoleText(
         text,
@@ -11380,6 +11344,37 @@ class ClientSession(
         link = link,
         hint = hint,
         codeVision = codeVision,
+      )
+    }
+
+    /** Where it is after [edits]. */
+    fun shifted(edits: List<EditSession.TextEdit>): RawHighlight {
+      if (edits.isEmpty()) return this
+      // FrontendInlayModelAdapter turns InlayModel.setConsiderCaretPositionOnDocumentUpdates off:
+      // at
+      // a hint, text goes behind `e1:` and before `: int`, whatever the caret's side. Blank text
+      // goes
+      // to the other side (FrontendInlayDocumentWatcher.documentChanged).
+      // Every edit for every highlight, e.g. 3000 x 12000: no object per step.
+      var newStart = start
+      var newEnd = end
+      for (edit in edits) {
+        if (
+          hint != null &&
+            newStart == edit.offset &&
+            (hint.relatesToPrecedingText || hint.atLineEnd) == edit.blank
+        )
+          continue
+        val shiftedStart = edit.shiftedStart(newStart, newEnd)
+        newEnd = edit.shiftedEnd(newStart, newEnd, shiftedStart)
+        newStart = shiftedStart
+      }
+      if (newStart == start && newEnd == end) return this
+      // As in IntelliJ, the icon belongs to its highlighter (RangeHighlighterImpl).
+      return copy(
+        start = newStart,
+        end = newEnd,
+        gutterIcon = gutterIcon?.copy(offset = newStart),
       )
     }
   }

@@ -43,7 +43,7 @@ import kotlinx.serialization.json.jsonObject
 class BreakpointMovesSessionTest {
   private val fakeBackend = FakeBackend()
   private val path = "/home/demo/Main.java"
-  private val text = "int a;\nint b;\nint c;\nint d;\n"
+  private var text = "int a;\nint b;\nint c;\nint d;\n"
   private val breakpointId = JsonPrimitive("b1")
   private val key = breakpointId.toString()
   private lateinit var session: ClientSession
@@ -227,5 +227,16 @@ class BreakpointMovesSessionTest {
     watching.cancel()
     assertEquals(7, shown()?.line)
     assertEquals(setOf<String?>("int b;"), linesOfIt.toSet())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/927
+   *
+   * The same on the file's last line: no state has the breakpoint behind the end of its text.
+   */
+  @Test
+  fun aBreakpointOnTheLastLineIsNeverBehindTheText() {
+    text = "int a;\nint b;"
+    aBreakpointMovesInTheStateWithTheText()
   }
 }

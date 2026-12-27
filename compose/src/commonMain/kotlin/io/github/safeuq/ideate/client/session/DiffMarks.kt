@@ -132,57 +132,43 @@ object DiffMarks {
   /** The markup source of a document's own highlights, whichever editor shows it. */
   const val DOCUMENT_SOURCE = "document"
 
-  /** The markup source of the diff side [sideKey]: its highlights are kept as `diff:<key>:<id>`. */
+  /** The markup of the diff side [sideKey] in [DocumentMarks]. */
   fun source(sideKey: String): String = "diff:$sideKey"
 
-  /**
-   * The side key of a highlight kept under [entryKey], e.g. `diff:kernel:ab12:57` → `kernel:ab12`.
-   */
-  fun sideKeyOf(entryKey: String): String? =
-    entryKey.takeIf { it.startsWith("diff:") }?.substring(5)?.substringBeforeLast(':')
+  /** The side key of a markup, e.g. `diff:kernel:ab12` → `kernel:ab12`; null for other markups. */
+  fun sideKeyOf(source: String): String? = source.takeIf { it.startsWith("diff:") }?.substring(5)
 
-  /** The gutter icons of each diff side in [entries], by side key. */
+  /** The gutter icons of each diff side in [sides] ([DocumentMarks.bySide]). */
   internal fun iconsBySide(
-    entries: Map<String, ClientSession.RawHighlight>,
+    sides: Map<String, List<ClientSession.RawHighlight>>,
   ): Map<String, List<GutterIcon>> =
-    entries.entries
-      .mapNotNull { (entryKey, highlight) ->
-        sideKeyOf(entryKey)?.let { side -> highlight.gutterIcon?.let { side to it } }
+    sides
+      .mapValues { (_, marks) ->
+        GutterIcons.ordered(marks.mapNotNull { it.gutterIcon }).sortedBy { it.offset }
       }
-      .groupBy({ it.first }, { it.second })
-      .mapValues { (_, icons) -> GutterIcons.ordered(icons).sortedBy { it.offset } }
-
-  /** A document's highlights for its own tab or editor: none from a diff side's markup. */
-  internal fun withoutDiffSides(
-    entries: Map<String, ClientSession.RawHighlight>,
-  ): List<ClientSession.RawHighlight> = entries.filterKeys { sideKeyOf(it) == null }.values.toList()
+      .filterValues { it.isNotEmpty() }
 
   /**
    * What diff side [sideKey] shows without a file tab: its own markup and the document's, where the
    * backend's analysis puts e.g. the colours of an old revision's fields (`EditorImpl` paints
    * `getFilteredDocumentMarkupModel` and its own `getMarkupModel`).
    */
-  internal fun ofSide(
-    entries: Map<String, ClientSession.RawHighlight>,
-    sideKey: String,
-  ): List<ClientSession.RawHighlight> =
-    entries
-      .filterKeys { sideKeyOf(it) == sideKey || it.startsWith("$DOCUMENT_SOURCE:") }
-      .values
-      .toList()
+  fun isOfSide(source: String, sideKey: String): Boolean =
+    source == source(sideKey) || source == DOCUMENT_SOURCE
 
   /**
-   * The diff marks of each diff side in [entries], by side key: what a pane adds over its file
-   * tab's own highlights. For a usage preview, its marked usages (`UsagePreviewPanel.highlight`).
+   * The diff marks of each diff side in [sides] ([DocumentMarks.bySide]): what a pane adds over its
+   * file tab's own highlights. For a usage preview, its marked usages
+   * (`UsagePreviewPanel.highlight`).
    */
   internal fun marksBySide(
-    entries: Map<String, ClientSession.RawHighlight>,
+    sides: Map<String, List<ClientSession.RawHighlight>>,
   ): Map<String, List<ClientSession.RawHighlight>> =
-    entries.entries
-      .filter { (_, highlight) ->
-        highlight.diffMark != null || highlight.keyChains.any { USAGE_KEY in it }
+    sides
+      .mapValues { (_, marks) ->
+        marks.filter { mark ->
+          mark.diffMark != null || mark.keyChains.any { USAGE_KEY in it }
+        }
       }
-      .groupBy({ sideKeyOf(it.key) }, { it.value })
-      .filterKeys { it != null }
-      .mapKeys { it.key!! }
+      .filterValues { it.isNotEmpty() }
 }

@@ -193,7 +193,16 @@ data class Highlight(
   val hint: InlineHint? = null,
   /** An entry shown above the line of [start], or after it ([CodeVisionLayout]). */
   val codeVision: CodeVisionEntry? = null,
-)
+) {
+  companion object {
+    /** By layer, then start. Without `compareBy`, which makes an object for each number. */
+    val DRAWING_ORDER =
+      Comparator<Highlight> { first, second ->
+        val byLayer = first.layer.compareTo(second.layer)
+        if (byLayer != 0) byLayer else first.start.compareTo(second.start)
+      }
+  }
+}
 
 /**
  * IntelliJ's `HighlightInfo` as the backend sends it with a highlighter (`HighlightInfoModel`).

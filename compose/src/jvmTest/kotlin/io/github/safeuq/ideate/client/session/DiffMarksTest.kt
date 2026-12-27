@@ -29,6 +29,10 @@ class DiffMarksTest {
       emptyMap(),
     )
 
+  /** Highlights in the markups they came in. */
+  private fun marks(vararg marks: Pair<String, ClientSession.RawHighlight>) =
+    DocumentMarks().apply { marks.forEach { (name, mark) -> markup(name)[mark.id] = mark } }
+
   private fun raw(id: Long, start: Int, end: Int, mark: DiffMark?) =
     ClientSession.RawHighlight(
       id,
@@ -152,21 +156,24 @@ class DiffMarksTest {
     val leftSyntax = raw(3, 0, 7, null)
     val rightBlock = raw(4, 0, 7, DiffMark(DiffMarkerType.MODIFIED, block = true))
     val entries =
-      mapOf(
-        "editor:1" to syntax,
-        "${DiffMarks.source("kernel:left")}:2" to leftBlock,
-        "${DiffMarks.source("kernel:left")}:3" to leftSyntax,
-        "${DiffMarks.source("kernel:right")}:4" to rightBlock,
+      marks(
+        "editor" to syntax,
+        DiffMarks.source("kernel:left") to leftBlock,
+        DiffMarks.source("kernel:left") to leftSyntax,
+        DiffMarks.source("kernel:right") to rightBlock,
       )
-    assertEquals("kernel:left", DiffMarks.sideKeyOf("diff:kernel:left:2"))
-    assertEquals(null, DiffMarks.sideKeyOf("editor:1"))
-    assertEquals(listOf(syntax), DiffMarks.withoutDiffSides(entries))
+    assertEquals("kernel:left", DiffMarks.sideKeyOf("diff:kernel:left"))
+    assertEquals(null, DiffMarks.sideKeyOf("editor"))
+    assertEquals(listOf(syntax), entries.inOrder(7) { DiffMarks.sideKeyOf(it) == null })
     // A side without a tab takes everything its markup holds, nothing from another side.
-    assertEquals(listOf(leftBlock, leftSyntax), DiffMarks.ofSide(entries, "kernel:left"))
+    assertEquals(
+      listOf(leftBlock, leftSyntax),
+      entries.inOrder(7) { DiffMarks.isOfSide(it, "kernel:left") },
+    )
     // A side over a tab adds only its own diff marks.
     assertEquals(
       mapOf("kernel:left" to listOf(leftBlock), "kernel:right" to listOf(rightBlock)),
-      DiffMarks.marksBySide(entries),
+      DiffMarks.marksBySide(entries.bySide(7)),
     )
   }
 
@@ -181,12 +188,12 @@ class DiffMarksTest {
     val field = raw(1, 0, 7, null)
     val block = raw(2, 0, 7, DiffMark(DiffMarkerType.MODIFIED, block = true))
     val entries =
-      mapOf(
-        "${DiffMarks.DOCUMENT_SOURCE}:1" to field,
-        "${DiffMarks.source("kernel:left")}:2" to block,
-        "${DiffMarks.source("kernel:right")}:3" to raw(3, 0, 7, null),
+      marks(
+        DiffMarks.DOCUMENT_SOURCE to field,
+        DiffMarks.source("kernel:left") to block,
+        DiffMarks.source("kernel:right") to raw(3, 0, 7, null),
       )
-    assertEquals(listOf(field, block), DiffMarks.ofSide(entries, "kernel:left"))
+    assertEquals(listOf(field, block), entries.inOrder(7) { DiffMarks.isOfSide(it, "kernel:left") })
   }
 
   /**
@@ -199,8 +206,8 @@ class DiffMarksTest {
     val usage = raw(1, 0, 5, null).copy(keyChains = listOf(listOf("SEARCH_RESULT_ATTRIBUTES")))
     val syntax = raw(2, 0, 5, null).copy(keyChains = listOf(listOf("JAVA_KEYWORD")))
     val source = DiffMarks.source("kernel:preview")
-    val entries = mapOf("editor:2" to syntax, "$source:1" to usage, "$source:2" to syntax)
-    assertEquals(mapOf("kernel:preview" to listOf(usage)), DiffMarks.marksBySide(entries))
+    val entries = marks("editor" to syntax, source to usage, source to syntax)
+    assertEquals(mapOf("kernel:preview" to listOf(usage)), DiffMarks.marksBySide(entries.bySide(7)))
   }
 
   /**
