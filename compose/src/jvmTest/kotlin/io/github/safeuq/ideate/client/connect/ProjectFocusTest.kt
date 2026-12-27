@@ -249,6 +249,41 @@ class ProjectFocusTest {
     }
   }
 
+  /**
+   * The Terminal was open when the project was last left: it is shown again without the focus, as
+   * `ToolWindowManagerImpl.registerToolWindow` does for a window docked in the frame. Its shell
+   * starts some time after the window shows.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/970
+   */
+  @Test
+  fun aTerminalRestoredAtTheFirstOpeningLeavesTheFocusToTheEditor() {
+    connect()
+    val sessions = listOf(shown, assertNotNull(controller.projectSession("/work/beta")))
+    for (session in sessions) session.saveLayout(
+      SavedLayout(
+        setOf("Terminal"),
+        emptyMap(),
+        emptyMap(),
+        places = mapOf("Terminal" to Place.BOTTOM_LEFT),
+      ),
+    )
+    showUi(1200, 900, { EditorApp(controller, shown, testFonts) }, StandardTestDispatcher()) {
+      restoreLayout()
+      assertEquals(1, shown.state.value.terminals.size)
+      assertEquals(null, shown.activeToolWindow, "at the connect")
+      show("beta")
+      restoreLayout()
+      assertEquals(1, shown.state.value.terminals.size)
+      assertEquals(null, shown.activeToolWindow, "at the second project's opening")
+      assertTypes("beta, beside the restored Terminal")
+      // Asked for by hand, it takes the focus.
+      shown.showToolWindow("Terminal", focus = true)
+      settleAll()
+      assertEquals("Terminal", shown.activeToolWindow)
+    }
+  }
+
   /** A saved window the backend doesn't list (Debug without a run) keeps no one waiting. */
   @Test
   fun theOtherProjectsWindowsDontStayWhileASavedOneIsMissing() {

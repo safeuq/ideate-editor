@@ -2041,8 +2041,10 @@ class ClientSession(
   }
 
   /**
-   * From [restoreFocus] until the screen shows this project's own tool windows: a terminal that
-   * comes on screen with them doesn't take the focus.
+   * From [restoreFocus], or the project's first opening, until the screen shows this project's own
+   * tool windows: a terminal that comes on screen with them doesn't take the focus. As
+   * `ToolWindowManagerImpl.registerToolWindow`: "do not activate a tool window that is the part of
+   * the project frame".
    */
   @Volatile internal var isComingToFront = false
 

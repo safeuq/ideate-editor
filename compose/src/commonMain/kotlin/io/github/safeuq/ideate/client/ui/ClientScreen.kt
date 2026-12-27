@@ -997,8 +997,22 @@ fun ClientScreen(
     // After a project switch the other project's windows stay until this one's layout is read.
     val hasOwnLayout =
       manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.project.projectId
+    val terminalTabs = rememberUpdatedState(state.terminalWindowTabs)
     LaunchedEffect(session, hasOwnLayout) {
-      if (!hasOwnLayout) return@LaunchedEffect
+      if (!hasOwnLayout) {
+        // Also at the project's first opening. A reconnect keeps the layout and its focus.
+        session.isComingToFront = true
+        return@LaunchedEffect
+      }
+      // A restored Terminal gets its first tab some time later, unless someone goes to it before.
+      val terminal = ToolWindow.TERMINAL.id
+      snapshotFlow {
+        terminalTabs.value.isNotEmpty() ||
+          windows.open.values.none { it.id == terminal } ||
+          focus.windowRequest == terminal ||
+          focus.activeWindow == terminal
+      }
+        .first { it }
       // The restored windows are composed in the frame after.
       repeat(2) { withFrameNanos {} }
       session.isComingToFront = false
