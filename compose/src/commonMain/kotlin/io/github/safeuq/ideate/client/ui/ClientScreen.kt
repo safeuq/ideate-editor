@@ -904,13 +904,16 @@ fun ClientScreen(
             it != ToolWindow.PROBLEMS.id
         }
         .toSet()
-    LaunchedEffect(backendShown) { session.setBackendToolWindowsShown(backendShown) }
     val badges = toolWindowBadges(session, state.debug.running)
     // The backend asks for a window to show, e.g. Run when a run starts (IntelliJ's "Activate tool
     // window"), or to hide, e.g. Build when its last tab closed. The window's own button does the
     // opening.
     // The request can come before the window has its button, so it waits for the button.
     var handledRequest by remember { mutableStateOf(0) }
+    // Also after a request that changed nothing: hidden and shown again before the screen looked.
+    LaunchedEffect(backendShown, handledRequest) {
+      session.setBackendToolWindowsShown(backendShown)
+    }
     LaunchedEffect(state.toolWindowsState.showRequest, buttons) {
       val request = state.toolWindowsState.showRequest ?: return@LaunchedEffect
       if (request.serial == handledRequest) return@LaunchedEffect

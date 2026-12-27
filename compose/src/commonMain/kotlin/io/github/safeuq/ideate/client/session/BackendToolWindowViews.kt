@@ -169,6 +169,10 @@ internal class BackendToolWindowViews(
   private val headerActions =
     mutableMapOf<String, Map<HeaderActions, List<ActionRegistrationModel>>>()
   private val shown = mutableMapOf<String, Shown>()
+  /** Of [shown], the ones the backend has hidden and the screen hasn't yet. */
+  private val hiding = mutableSetOf<String>()
+  /** Shown again by the backend since: the screen's answer to the hiding is out of date. */
+  private val returning = mutableSetOf<String>()
   private val views = mutableMapOf<String, BackendToolWindowView>()
 
   fun bind(solutionLifetime: Lifetime, solution: Solution) {
@@ -195,7 +199,13 @@ internal class BackendToolWindowViews(
         // later is to show; one it sets Hidden while on screen is to hide. Our own changes
         // (setShown, hide) come with [shown] already changed, so they ask for nothing.
         val show = state != BeToolWindowState.Hidden
-        if (show != (id in shown)) showRequested(id, show)
+        if (!show && id in shown) hiding += id
+        // Hidden and Active in one go, e.g. a hierarchy that replaces the only tab of an open
+        // Hierarchy window (`BrowseHierarchyActionBase.createAndAddToPanel`): the window still
+        // counts as shown, but the screen is about to hide it.
+        val again = show && hiding.remove(id)
+        if (again) returning += id
+        if (show != (id in shown) || again) showRequested(id, show)
       }
       windowLifetime.onTermination {
         models.remove(id)
@@ -212,6 +222,7 @@ internal class BackendToolWindowViews(
    */
   fun setShown(ids: Set<String>) {
     for (id in shown.keys - ids) hide(id)
+    returning -= ids
     for (id in ids - shown.keys) {
       val model = models[id] ?: continue
       val window = Shown(LifetimeDefinition())
@@ -378,9 +389,11 @@ internal class BackendToolWindowViews(
   }
 
   private fun hide(id: String) {
+    hiding -= id
     val window = shown.remove(id) ?: return
     window.lifetime.terminate()
-    models[id]?.state?.set(BeToolWindowState.Hidden)
+    // Hidden now would empty the backend's window, e.g. the new hierarchy never gets its rows.
+    if (!returning.remove(id)) models[id]?.state?.set(BeToolWindowState.Hidden)
     views.remove(id)
     publish(views.toMap())
   }

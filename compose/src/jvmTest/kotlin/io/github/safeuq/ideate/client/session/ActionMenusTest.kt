@@ -181,6 +181,9 @@ class ActionMenusTest {
         "LocalHistory.ShowProjectHistory",
         "CompareTwoFiles",
         "CompareFileWithEditor",
+        "TypeHierarchy",
+        "MethodHierarchy",
+        "CallHierarchy",
       )
     assertEquals(shown.map { it to true }, enabledItems("Menu", shown, flags = 0xa83))
     assertEquals(shown.map { it to false }, enabledItems("Menu", shown, flags = 0xa82))
@@ -192,8 +195,8 @@ class ActionMenusTest {
     // The other groups and items stay grey.
     assertEquals(listOf("Any" to false), enabledItems("FoldingGroup", listOf("Any"), flags = 0xa83))
     assertEquals(
-      listOf("TypeHierarchy" to false),
-      enabledItems("Menu", listOf("TypeHierarchy"), flags = 0xa83),
+      listOf("ShowSiblings" to false),
+      enabledItems("Menu", listOf("ShowSiblings"), flags = 0xa83),
     )
   }
 

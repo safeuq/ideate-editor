@@ -672,3 +672,24 @@ stay grey in context menus until #880. The lists in `ActionMenus` say for each i
 A shortcut doesn't look at the lists: it asks the backend and runs the first enabled action, so these items' keys
 ran before too. ⌘D on a changed file opens the diff against Git, not Compare With…, although the menu shows ⌘D there:
 IntelliJ orders the two the same way (`VcsActionPromoter`).
+
+## Addendum (2026-12-27, 23:56 IST): the hierarchies are off the grey list (issue 880)
+
+Tried with the backend 263.7307.200 on macOS. Type, Method and Call Hierarchy are no longer in `UNSHOWN_ACTIONS` and
+`MAIN_MENU_SHOWN_ACTIONS`; this replaces what the tables above say about them.
+
+A hierarchy run while the Hierarchy window is open takes the place of its only tab
+(`BrowseHierarchyActionBase.createAndAddToPanel`). The backend then sends two states at once:
+
+| Time | State of the tool window |
+|---|---|
+| 23:55:04.372 | `Hidden` |
+| 23:55:04.408 | `ActiveAndFocused` |
+| 23:55:04.431 | `Active` |
+
+Before, Ideate closed the window at `Hidden` and missed the second state. It also must not answer the first one with
+`Hidden` any more once the second is there: the backend then empties the new hierarchy ("Nothing to show"). Seen
+live: six Call Hierarchies in a row, then a Type and a Method Hierarchy; the window stayed and was filled each time.
+
+Left: after a client connected a second time to the same backend, hierarchies do nothing (issue 968; the backend's log
+has the errors). Related Symbol stays grey: with a result, the rows of its list stay at "Loading…" (issue 967).

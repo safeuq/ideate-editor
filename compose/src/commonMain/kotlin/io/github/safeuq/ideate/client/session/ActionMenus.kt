@@ -560,7 +560,7 @@ internal class ActionMenus(
       setOf(
         // Not tried: it reads the clipboard.
         "CompareClipboardWithSelection",
-        // Without a result nothing is shown (issue 884); not tried with one.
+        // The rows of its list stay at "Loading…" (issue 967).
         "GotoRelated",
         // Not tried: a data or DDL editor, the grid's Row dialog and the Database tool window.
         "Jdbc.OpenEditor.Data",
@@ -576,10 +576,6 @@ internal class ActionMenus(
         // They run, but nothing is shown.
         "ExpressionTypeInfo",
         "EditorContextInfo",
-        // They work, but the Hierarchy window sometimes closes when it is already open (issue 880).
-        "TypeHierarchy",
-        "MethodHierarchy",
-        "CallHierarchy",
       )
 
     /**
@@ -591,9 +587,6 @@ internal class ActionMenus(
       setOf(
         "QuickImplementations",
         "QuickTypeDefinition",
-        "TypeHierarchy",
-        "MethodHierarchy",
-        "CallHierarchy",
       )
 
     /**

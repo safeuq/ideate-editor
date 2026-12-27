@@ -42,6 +42,50 @@ class BackendToolWindowTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/880
+   *
+   * Call Hierarchy with the Hierarchy window open: the backend takes the old tab out, which hides
+   * the empty window, and shows it again at once with the new one. When the screen answers the
+   * first request after the second, the backend isn't told that the window is hidden: it would drop
+   * the new hierarchy. Closing the window by hand is still told, also when the screen saw only the
+   * second request.
+   */
+  @Test
+  fun aWindowHiddenAndShownAtOnceStaysOpen() {
+    lateinit var hierarchy: BeToolWindow
+    fakeBackend.backend { protocol ->
+      hierarchy = addToolWindow(protocol.addSolution(1, "/home/demo"), "Hierarchy")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun screenShows(vararg ids: String): BeToolWindowState? {
+      session.setBackendToolWindowsShown(ids.toSet())
+      fakeBackend.settle()
+      var state: BeToolWindowState? = null
+      fakeBackend.backend { state = hierarchy.state.valueOrNull }
+      fakeBackend.settle()
+      return state
+    }
+    fun hideAndShow() {
+      fakeBackend.backend {
+        hierarchy.state.set(BeToolWindowState.Hidden)
+        hierarchy.state.set(BeToolWindowState.ActiveAndFocused)
+      }
+      fakeBackend.settle()
+      val request = session.state.value.toolWindowsState.showRequest
+      assertEquals("Hierarchy" to true, request?.let { it.windowId to it.show }, "$request")
+    }
+    assertEquals(BeToolWindowState.Active, screenShows("Hierarchy"))
+    hideAndShow()
+    assertEquals(BeToolWindowState.ActiveAndFocused, screenShows())
+    assertEquals(BeToolWindowState.Active, screenShows("Hierarchy"))
+    hideAndShow()
+    screenShows("Hierarchy")
+    assertEquals(BeToolWindowState.Hidden, screenShows())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/787
    *
    * Of the tabs A to D, B can't be closed. The selected tab stays when others are closed; when it
