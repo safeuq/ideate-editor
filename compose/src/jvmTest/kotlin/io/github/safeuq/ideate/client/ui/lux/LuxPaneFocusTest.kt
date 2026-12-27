@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
@@ -31,13 +32,18 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.LxDefaultCursor
 import com.jetbrains.rd.ide.model.LxEvent
+import com.jetbrains.rd.ide.model.LxIdeFrameRef
 import com.jetbrains.rd.ide.model.LxKeyEvent
 import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxMouseEventType
+import com.jetbrains.rd.ide.model.LxPopupWindowRef
 import com.jetbrains.rd.ide.model.LxRect
+import com.jetbrains.rd.ide.model.LxWindowEvent
+import com.jetbrains.rd.ide.model.RdProjectId
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.showBackendListPopup
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
@@ -46,6 +52,7 @@ import java.awt.Cursor
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /** Stands for Android's `editorTextInput`, which opens the soft keyboard while [focused]. */
@@ -419,5 +426,130 @@ class LuxPaneFocusTest {
       waitForIdle()
       assertTrue(keyboardOpen)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/848
+   *
+   * Two windows the backend paints, and one of Ideate's own beside them. A search field in the
+   * painted Structure stayed open and its row blue after a click in Problems: the backend wasn't
+   * told that the focus had left. It hears of the focus before the press that brought it, and
+   * nothing when the focus goes from one painted window to the other, as from JetBrains Client.
+   */
+  @Test
+  fun theBackendHearsWhenAPaneGetsAndLosesTheFocus() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    val sent = mutableListOf<String>()
+    fun note(pane: Int, event: LxEvent) {
+      if (event is LxWindowEvent) sent += "$pane ${event.type}"
+      if (event is LxMouseEvent && event.type == LxMouseEventType.Pressed) sent += "$pane Pressed"
+    }
+    val own = FocusRequester()
+    var secondShown by mutableStateOf(true)
+    showUi(
+      400,
+      300,
+      content = {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Column {
+            for (id in 1..2) if (id == 1 || secondShown)
+              LuxPaneView(
+                remember { LuxDialog(id, false, false, true, "", 300, 100) },
+                session.state.value,
+                onResize = { _, _, _, _ -> },
+                onRepaint = {},
+                send = { note(id, it) },
+                session = session,
+                modifier = Modifier.size(300.dp, 100.dp),
+              )
+            Box(Modifier.size(300.dp, 50.dp).focusRequester(own).focusable())
+          }
+        }
+      },
+    ) {
+      fun click(y: Float): List<String> {
+        sent.clear()
+        onNode(isRoot()).performMouseInput { click(Offset(150f, y)) }
+        waitForIdle()
+        return sent.toList()
+      }
+      fun leave(): List<String> {
+        sent.clear()
+        own.requestFocus()
+        waitForIdle()
+        return sent.toList()
+      }
+      waitForIdle()
+      assertEquals(emptyList(), sent, "nothing has the focus yet")
+      assertEquals(listOf("1 GainedFocus", "1 Pressed"), click(50f))
+      assertEquals(listOf("1 LostFocus"), leave())
+      assertEquals(listOf("1 GainedFocus", "1 Pressed"), click(50f))
+      assertEquals(listOf("2 Pressed"), click(150f), "from one painted window to the other")
+      assertEquals(listOf("2 LostFocus"), leave())
+
+      click(150f)
+      sent.clear()
+      secondShown = false
+      waitForIdle()
+      assertEquals(listOf("2 LostFocus"), sent.toList(), "a window that closes with the focus")
+      assertEquals(listOf("1 GainedFocus", "1 Pressed"), click(50f))
+
+      sent.clear()
+      session.setFrameFocused(false)
+      session.setFrameFocused(true)
+      assertEquals(listOf("1 LostFocus", "1 GainedFocus"), sent.toList(), "to another app and back")
+
+      // A Settings page in a dialog over the pane, which keeps the focus of its own window.
+      sent.clear()
+      val page = LuxFocus.Panel { note(3, it) }
+      session.luxFocus.enter(page)
+      assertEquals(emptyList(), sent.toList())
+      session.luxFocus.leave(page)
+      assertEquals(listOf("3 LostFocus"), sent.toList())
+      assertEquals(listOf("1 GainedFocus", "1 Pressed"), click(50f), "after the dialog")
+      assertEquals(listOf("1 LostFocus"), leave())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/848
+   *
+   * Amend's list of commits in the Commit window closed by itself when the panel said that the
+   * focus went to the IDE's frame: the backend then finds none of its popups in focus. A dialog the
+   * backend paints reports its own focus, and a loss after it would take that away again.
+   */
+  @Test
+  fun aPaneNamesThePopupThatTakesTheFocus() {
+    lateinit var project: RdProjectId
+    fakeBackend.backend { project = it.addSolution(1, "/work/alpha").projectId }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    var state = session.state.value
+    val sent = mutableListOf<LxWindowEvent>()
+    val focus = LuxFocus { state }
+    val panel = LuxFocus.Panel { sent += it as LxWindowEvent }
+    fun lost(): LxWindowEvent? {
+      focus.enter(panel)
+      sent.clear()
+      focus.leave(panel)
+      return sent.singleOrNull()
+    }
+    assertIs<LxIdeFrameRef>(lost()?.oppositeWindow)
+
+    fakeBackend.backend {
+      val popup = it.showBackendListPopup(7, project, "", "Last Commit")
+      popup.dataId.set(42)
+      popup.loaded.fire(Unit)
+    }
+    fakeBackend.settle()
+    state = session.state.value
+    assertEquals(42, assertIs<LxPopupWindowRef>(lost()?.oppositeWindow).id)
+
+    state = state.copy(luxDialogs = listOf(LuxDialog(2, false, false, true, "", 300, 200)))
+    assertEquals(null, lost(), "a painted dialog")
   }
 }

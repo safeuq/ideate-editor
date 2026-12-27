@@ -1456,10 +1456,11 @@ fun LuxPaneView(
     if (keepsHeight && caret != null) vertical.showCaret(caret, density.density)
   }
   var consoleShare by remember { mutableFloatStateOf(BUILD_CONSOLE_SHARE) }
+  val pane = modifier.reportsFocus(panel.id, session.luxFocus, send)
   Box(
     // The pane a backend-painted toolbar is laid out in: a test reads its top-left from here and
     // clicks the backend's pixels relative to it (docs/plans/regression-tests.md, 2026-12-09).
-    modifier.testTag("LuxPane").onGloballyPositioned { coordinates ->
+    pane.testTag("LuxPane").onGloballyPositioned { coordinates ->
       // The whole pane, not the part on screen (boundsInWindow is cut at the window's edge): while
       // a
       // tool window page slides in or out the panel moves, it doesn't get narrower, so the backend

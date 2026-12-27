@@ -1114,3 +1114,30 @@ and the height it can have at most. The diagram's panel is told 730 x 480: the p
 - Show Diagram Popup is no longer greyed in the editor's menu. Show Diagram stays greyed.
 - The panel is first told its own 480 and the popup's width right after. The class stands left of the middle; probably
   the backend places it for the first width. Not compared with JetBrains Client.
+
+## Addendum (2026-12-28, 04:20 IST): a painted panel says when it gets and loses the focus (issue 848)
+
+A search field in Structure (an SVG's, painted by the backend) stayed open and its row blue after a click in Problems:
+Ideate never told the backend that the focus had left the panel. `LuxFocus` does now, as JetBrains Client's
+`LuxEventSynchronizer`:
+
+| The focus goes | Sent for the panel | `oppositeWindow` |
+|---|---|---|
+| to an editor, or a tool window Ideate draws | `LostFocus` | `LxIdeFrameRef` |
+| to a list the backend opened (`BeAbstractPopup`), e.g. Amend's commits | `LostFocus` | `LxPopupWindowRef(id)`, the id being the control's `dataId` |
+| to another painted panel, dialog or popup | nothing | |
+| to another app or project | `LostFocus` | null |
+| back to the panel | `GainedFocus`, before the press or key | `LxIdeFrameRef`; null from another app |
+
+- **The popup must be named.** On a window's `LostFocus` the backend closes its popups if it finds no focused window
+  (`IdePopupManager.maybeCloseAllPopups`). With the frame named, Amend's list closed about 40 ms after it opened. The
+  key of the popup in `activePopups` is another number: the backend then logs "Popup with id 1 not found" and closes it
+  too.
+- Leaving for another app closes a tree's search field, in IntelliJ too (`SpeedSearchBase` closes it on every loss).
+- Under Ideate's Settings dialog the tool window keeps Compose's focus; the first press or key after it reports the panel
+  again.
+- Known limit: while a painted dialog that isn't modal stays open, a panel's loss to the editor isn't sent.
+
+Checked on macOS: Structure's search, its context menu, two Settings pages (a drop-down, a half-filled field), the commit
+message and back, Amend's list, Rollback opened and closed, two projects. Not checked: Android, JetBrains Client side by
+side, and the switch to another app, which only a test covers.

@@ -309,6 +309,7 @@ import io.github.safeuq.ideate.client.ui.joinedRanges
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.allowsKeyboardShortcut
 import io.github.safeuq.ideate.client.ui.lux.DialogWidths
+import io.github.safeuq.ideate.client.ui.lux.LuxFocus
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.toBackendPixels
 import io.github.safeuq.ideate.client.ui.placeInFile
@@ -977,6 +978,9 @@ class ClientSession(
 
   /** The notifications on this project's screen. */
   val balloons = BalloonLayout()
+
+  /** Which panel the backend paints has the focus, across this session's tool windows and pages. */
+  val luxFocus = LuxFocus { state.value }
 
   /** What the Notifications tool window lists. */
   val notifications =
@@ -2602,10 +2606,13 @@ class ClientSession(
    */
   fun setFrameFocused(focused: Boolean) {
     frameFocused = focused
+    // As AWT: the panel loses the focus before its window does, and gets it after the window.
+    if (!focused) luxFocus.frameFocused(false)
     onRd {
       sendFrameFocus(focused)
       sendUserFocus()
     }
+    if (focused) luxFocus.frameFocused(true)
   }
 
   private fun sendFrameFocus(focused: Boolean) {
