@@ -65,9 +65,15 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorTabActions
+import io.github.safeuq.ideate.client.session.FileStructureElement
+import io.github.safeuq.ideate.client.session.FileStructureRow
+import io.github.safeuq.ideate.client.session.FileStructureState
 import io.github.safeuq.ideate.client.session.FindInFilesOpen
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
 import io.github.safeuq.ideate.client.session.OpenEditors
+import io.github.safeuq.ideate.client.session.RecentFile
+import io.github.safeuq.ideate.client.session.RecentFileKind
+import io.github.safeuq.ideate.client.session.RecentFileLists
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.ToolWindowFocus
@@ -125,6 +131,7 @@ class EditorSplitsTest {
   private val upright = DpSize(500.dp, 700.dp)
 
   private var findInFiles by mutableStateOf<FindInFilesOpen?>(null)
+  private var fileStructure by mutableStateOf<FileStructureState?>(null)
 
   /** How often the soft keyboard was told to close. */
   private var keyboardHides = 0
@@ -226,7 +233,12 @@ class EditorSplitsTest {
             session.state
               .collectAsState()
               .value
-              .copy(failure = statusText, findInFiles = findInFiles)
+              .copy(
+                failure = statusText,
+                findInFiles = findInFiles,
+                fileStructure = fileStructure,
+                recentFiles = recentFiles,
+              )
           // The dock is drawn beside the root's content, which must be wide enough for clicks
           // there.
           if (withDocks) Spacer(Modifier.fillMaxSize())
@@ -241,6 +253,17 @@ class EditorSplitsTest {
       check,
     )
   }
+
+  private val recentFiles =
+    RecentFileLists(
+      mapOf(
+        RecentFileKind.RECENTLY_OPENED to
+          listOf(
+            RecentFile(RdFileIdNew(7, 7, 0), "Two.java"),
+            RecentFile(RdFileIdNew(6, 6, 0), "One.java"),
+          ),
+      ),
+    )
 
   private val secondEditors = mutableMapOf<RdFileId, () -> SuccessfulRequestComposite>()
   private val ids = mutableMapOf<String, Int>()
@@ -709,6 +732,59 @@ class EditorSplitsTest {
       assertTrue('x' in textOf(if (name == "One") one else two), "$name, open $isOpen")
       assertEquals(!isOpen, keyboardHides > 0, "$name told to close, open $isOpen")
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/939
+   *
+   * With the keys in Project, a file tapped in Recent Files gets them. The soft keyboard stays as
+   * it was before the popup.
+   */
+  @Test
+  fun aFileTappedInRecentFilesGetsTheFocus() {
+    for (isOpen in listOf(false, true)) screen {
+      keyboardHides = 0
+      floatingKeyboard = isOpen
+      clickEditor(0.2f)
+      press(Key.E, listOf(Key.MetaLeft))
+      onAllNodesWithText("One.java").onLast().performTouchInput { click() }
+      settle()
+      assertEquals("(*One Two)", shown())
+      type(Key.X)
+      assertTrue('x' in textOf(one), "open $isOpen")
+      assertEquals(!isOpen, keyboardHides > 0, "told to close, open $isOpen")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/939
+   *
+   * The same for an element tapped in the File Structure popup, which stays until the backend has
+   * answered.
+   */
+  @Test
+  fun anElementTappedInFileStructureGivesTheEditorTheFocus() = screen {
+    press(Key.One, listOf(Key.MetaLeft))
+    assertEquals("Project", session.activeToolWindow)
+    val element =
+      FileStructureElement(1, 0, 0, null, "chosenMethod", "", emptyList(), null, false, emptyList())
+    val row =
+      FileStructureRow(
+        element,
+        emptyList(),
+        0,
+        hasChildren = false,
+        isExpanded = false,
+        emptyList(),
+      )
+    fileStructure = FileStructureState(listOf(row), 1, "", false, true, emptyList())
+    settle()
+    onNodeWithText("chosenMethod").performTouchInput { click() }
+    settle()
+    fileStructure = null
+    settle()
+    type(Key.X)
+    assertTrue('x' in textOf(two))
   }
 
   private fun ComposeUiTest.tab(name: String) =

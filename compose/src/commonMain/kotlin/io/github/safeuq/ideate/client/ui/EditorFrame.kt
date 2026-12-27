@@ -154,6 +154,16 @@ internal class EditorFrame(
   var keyboardBeforePopup = false
 
   /**
+   * The editor of a file chosen in a popup gets the focus, whichever view had it before
+   * (`Switcher.navigate`, `FileStructurePopup`: `requestFocus = true`); a finger's choice too. The
+   * soft keyboard stays as it was before the popup.
+   */
+  suspend fun focusChosenEditor(softKeyboard: SoftKeyboard) {
+    focusBeforePopup = FocusOwner.Editor
+    softKeyboard.giveFocus(keyboardBeforePopup, { inEditor }) { editorRequests++ }
+  }
+
+  /**
    * Counts the requests to focus the editor. Asked for after the window closes; the editor composed
    * anew without the bottom area would drop a focus given before that.
    */
@@ -522,7 +532,12 @@ internal fun FocusAfterPopup(
   }
   // While composing: this stands before the popups, which take the focus once composed. And later,
   // when the user goes to another view while a popup stays open.
-  remember(popupShown) { if (popupShown) noteFocus() }
+  remember(popupShown) {
+    if (!popupShown) return@remember
+    // Also where no view had the focus: a file chosen in the popup gets it.
+    frame.keyboardBeforePopup = softKeyboard.isOpen
+    noteFocus()
+  }
   SideEffect { if (popupShown) noteFocus() }
   LaunchedEffect(popupShown) {
     if (popupShown) return@LaunchedEffect

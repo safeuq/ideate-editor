@@ -382,3 +382,16 @@ toolbar gets narrower as IntelliJ's (`CompressingLayoutStrategy`), on every devi
   desktop window of 360 dp, where the window buttons take 78, shows "ga" and "Cu" for `gamma` and `Current File`.
 - With enough room nothing changes; a project's name is still cut where its widget would be wider than 200 dp.
 - The whole name of a cut one: the mouse shows it after 1.2 s; on a phone it is in the widget's popup.
+
+## Addendum (2026-12-27, 17:18 IST): where the connection's name shows (issue 916)
+
+On a phone held upright and in a desktop window as narrow, the connection's name isn't shown (D42), so it takes no room
+from the project's. The rows with a connection name at 360 and 393 dp in the pictures of issue 916 are test cases only.
+
+## Addendum (2026-12-27, 17:18 IST): a file chosen by finger gets the focus (issue 939)
+
+A file, place or element tapped in Recent Files, the Switcher, Recent Locations or File Structure gives its editor the
+focus, whichever view had it before. The soft keyboard stays as it was before the popup opened
+(`EditorFrame.focusChosenEditor`). Before, a finger's choice left the focus in the tool window, because the editor's
+focus opens the soft keyboard; `SoftKeyboard.giveFocus` (issue 900) closes it again. Tried on the phone emulator with
+Recent Files and File Structure, keyboard closed, and with Recent Files, keyboard open.

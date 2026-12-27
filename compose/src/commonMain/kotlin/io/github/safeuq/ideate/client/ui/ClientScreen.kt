@@ -1294,14 +1294,9 @@ fun ClientScreen(
       problemsTab = ProblemsTab.FILE
       barClick(ToolWindow.PROBLEMS)
     }
-    val popupsAreWindows = LocalPopupHost.current.framesPopups
     switcher.fileChosen = {
       onNavigated()
-      shared.activeFrame?.let {
-        // Not for a finger: the focus would open the soft keyboard. A desktop has none, and the
-        // press in the popup's own window isn't seen here.
-        if (!it.fingerPress || popupsAreWindows) it.editorRequests++
-      }
+      shared.activeFrame?.let { focusScope.launch { it.focusChosenEditor(softKeyboard) } }
     }
 
     @Composable
@@ -1796,8 +1791,9 @@ private fun ScreenPopups(
   fun isHere(host: Any) = shared.popups.isIn(frame.dock, host)
   // Search Everywhere's earlier searches, per tab, for as long as this screen lives.
   val searchHistories = remember { mutableMapOf<SearchTab, SearchHistory>() }
+  val softKeyboard = rememberSoftKeyboard()
+  val focusScope = rememberCoroutineScope()
   state.fileStructure?.let { fileStructure ->
-    val popupsAreWindows = LocalPopupHost.current.framesPopups
     Box(Modifier.fillMaxSize()) {
       FileStructurePopup(
         fileStructure,
@@ -1806,9 +1802,7 @@ private fun ScreenPopups(
         onNavigate = {
           session.navigateFromFileStructure(it)
           onNavigated()
-          // Not for a finger: the focus would open the soft keyboard. A desktop has none, and the
-          // press in the popup's own window isn't seen here.
-          if (!frame.fingerPress || popupsAreWindows) frame.editorRequests++
+          focusScope.launch { frame.focusChosenEditor(softKeyboard) }
         },
         onClose = session::closeFileStructure,
       )
