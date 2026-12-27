@@ -8,6 +8,7 @@ import com.jetbrains.ide.model.uiautomation.BeGridConstraints
 import com.jetbrains.ide.model.uiautomation.BeGridElement
 import com.jetbrains.ide.model.uiautomation.BeGridLayoutPanel
 import com.jetbrains.ide.model.uiautomation.BeHeader
+import com.jetbrains.ide.model.uiautomation.BeIcon
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeMargin
 import com.jetbrains.ide.model.uiautomation.BeMarginItem
@@ -106,6 +107,35 @@ class BackendPopupRowTest {
     val row = BeRow.of(BeTreeGridLine(listOf(panel))) { null }
     assertEquals("beta", row.avatar)
     assertEquals(null, row.deferredIcon)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/973
+   *
+   * Go to Test's row: the module behind the text is right-aligned and has an icon of its own. Both
+   * are the row's location, not its text or icon.
+   */
+  @Test
+  fun aRightAlignedTextWithItsIconIsTheRowsLocation() {
+    fun icon(id: Int) = BeIcon().also { it.icon.set(EmptyIconModel(id, id)) }
+    val fit = BeUnitSize(BeSizingType.Fit, 0)
+    val fill = BeUnitSize(BeSizingType.Fill, 0)
+    val grid = BeGrid(GridOrientation.Horizontal, BeMarginType.None)
+    grid.items.set(
+      listOf(
+        BeGridElement(icon(1), fit),
+        BeGridElement(text("ShapeTest"), fit),
+        BeGridElement(text(" ("), fit),
+        BeGridElement(text("first"), fit),
+        BeGridElement(text(")"), fit),
+        BeGridElement(text("shapes"), fill, BeAlignment.Right),
+        BeGridElement(icon(2), fit),
+      ),
+    )
+    val row = BeRow.of(BeTreeGridLine(listOf(grid))) { (it as EmptyIconModel).width.toString() }
+    assertEquals("ShapeTest (first)", row.text)
+    assertEquals("1", row.icon)
+    assertEquals(RowDetail("shapes", "2"), row.location)
   }
 
   /**

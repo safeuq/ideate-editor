@@ -24,11 +24,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
+import io.github.safeuq.ideate.client.session.RowDetail
 import io.github.safeuq.ideate.client.session.RowInsets
+import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The headings above groups of rows in a list popup (GroupHeaderSeparator). */
 @OptIn(ExperimentalTestApi::class)
@@ -83,6 +86,32 @@ class PopupHeadingTest {
       assertEquals(18.dp, left("1"), "the number")
       assertEquals(42.dp, left("Live Template"), "the first text")
       assertEquals(42.dp, left("Template Group"), "the second text")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/973
+   *
+   * Go to Test's list: every module's name ends at the same place, before the row's end where its
+   * icon is, and stays whole in a window too narrow for the text.
+   */
+  @Test
+  fun aModulesNameIsAtTheRowsEnd() {
+    fun row(name: String, module: String) =
+      PopupRow(
+        null,
+        name,
+        fragments = listOf(TextFragment(name, 0, null)),
+        location = RowDetail(module, "expui/nodes/module.svg"),
+      )
+    val list =
+      PopupList(listOf(row("ShapeTest", "shapes"), row("ShapeSidesTest", "app")), listPopup = true)
+    for (width in listOf(300, 120)) showUi(width, 300, { PopupListView(list) {} }) {
+      fun bounds(text: String) =
+        onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+      assertEquals(bounds("shapes").right, bounds("app").right, "at $width")
+      assertTrue(bounds("ShapeSidesTest").right <= bounds("app").left, "at $width")
+      assertEquals(width.dp - 8.dp - 16.dp - 6.dp, bounds("app").right, "the icon's place")
     }
   }
 

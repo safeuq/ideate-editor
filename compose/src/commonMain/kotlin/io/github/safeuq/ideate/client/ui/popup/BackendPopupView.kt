@@ -408,6 +408,22 @@ internal fun textWithComment(text: String, comment: String?) = buildAnnotatedStr
 }
 
 /**
+ * [row]'s text: its parts in the backend's colours, e.g. a grey "(first)" behind a test's name. A
+ * selected or greyed row has one colour, as `SimpleColoredComponent` paints it.
+ */
+private fun rowText(row: PopupRow, isSelected: Boolean) =
+  if (row.fragments.isEmpty() || isSelected || !row.enabled || row.grayed)
+    textWithComment(row.text, row.comment)
+  else
+    buildAnnotatedString {
+      row.fragments.forEach { part ->
+        withStyle(SpanStyle(part.foreground?.let { Color(it) } ?: Color.Unspecified)) {
+          append(part.text)
+        }
+      }
+    }
+
+/**
  * A list popup the client makes itself (IntelliJ's `ListPopupImpl` for a `BaseListPopupStep`, e.g.
  * the welcome footer's Theme ▾): the backend list popup's box, keys and [PopupListView], with
  * [onChoose] and [onCancel] in place of the backend.
@@ -815,15 +831,16 @@ internal fun PopupListView(
             maxLines = 1,
           )
         }
+        val atEnd = row.shortcut ?: row.location?.text
         if (details.isEmpty())
           // With keys behind it the text gives way in a narrow window, and the keys end the row.
           Row(
-            if (row.shortcut == null) Modifier else Modifier.weight(1f),
+            if (atEnd == null) Modifier else Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             BasicText(
-              textWithComment(row.text, row.comment),
-              Modifier.weight(1f, fill = row.shortcut != null)
+              rowText(row, index == list.selected),
+              Modifier.weight(1f, fill = atEnd != null)
                 .padding(
                   end = if (row.number == null || ownList) 0.dp else Look.numberedTextEnd,
                   top = insets.lineGap.dp,
@@ -842,7 +859,7 @@ internal fun PopupListView(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
-            row.shortcut?.let {
+            atEnd?.let {
               BasicText(it, Modifier.padding(start = Look.shortcutGap), style = text, maxLines = 1)
             }
           }
@@ -882,6 +899,9 @@ internal fun PopupListView(
               }
             }
           }
+        row.location?.iconPath?.let(icons::painter)?.let {
+          Image(it, null, Modifier.size(16.dp))
+        }
         // ListPopupImpl's renderer: a row with a submenu ends in the menu arrow, at the right.
         // Only a click on it opens the submenu (handleNextStep); the rest of the row chooses.
         if (submenu?.first === row)
@@ -899,7 +919,7 @@ internal fun PopupListView(
             }
           }
         if (row.hasSubmenu && onExpand != null) {
-          if (row.shortcut == null) Spacer(Modifier.weight(1f))
+          if (atEnd == null) Spacer(Modifier.weight(1f))
           icons.painter("expui/general/chevronRight.svg")?.let {
             Image(
               it,

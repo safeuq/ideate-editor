@@ -102,7 +102,8 @@ internal class BeTreeRows(
             id = id,
             parentId = parentId,
             fragments =
-              row.fragments + listOfNotNull(row.shortcut?.let { TextFragment(it, 0, null) }),
+              row.fragments +
+                listOfNotNull(row.shortcut, row.location?.text).map { TextFragment(it, 0, null) },
             iconPaths = listOfNotNull(row.icon),
             hasChildren = line.children.isNotEmpty(),
             isDirectory = line.children.isNotEmpty(),

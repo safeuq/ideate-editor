@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.IntRect
 import com.intellij.psi.codeStyle.NameUtil
 import com.intellij.util.text.Matcher
 import com.intellij.util.text.matching.MatchingMode
+import com.jetbrains.ide.model.uiautomation.BeAlignment
 import com.jetbrains.ide.model.uiautomation.BeBehaviorControl
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlContainer
@@ -267,6 +268,10 @@ class PopupRow(
   val number: String? = null,
   /** [BeRow.shortcut], at the row's right end. */
   val shortcut: String? = null,
+  /** [BeRow.fragments]: [text] in its parts, e.g. "ShapeTest" and a grey " (first)". */
+  val fragments: List<TextFragment> = emptyList(),
+  /** [BeRow.location], at the row's right end. */
+  val location: RowDetail? = null,
   /**
    * What a choice does in a row the client adds to a backend's list popup, e.g. "Backend Status
    * Details" in the run widget's More Actions on a phone or "Go to Declaration" in a hint's menu;
@@ -590,6 +595,8 @@ internal class BackendPopups(
         row.insets,
         number = row.number,
         shortcut = row.shortcut,
+        fragments = row.fragments,
+        location = row.location,
       )
       .also {
         it.avatar = row.avatar
@@ -1164,6 +1171,11 @@ internal class BeRow(
    * `PopupListElementRenderer`, whose spaces are its distance from the text.
    */
   val shortcut: String? = null,
+  /**
+   * The right-aligned text behind the row's text and its icon, e.g. the module of a test in Go to
+   * Test's list: `TargetPresentation.locationText`, as `GotoTargetRendererNew` lays it out.
+   */
+  val location: RowDetail? = null,
 ) {
   val text
     get() = fragments.joinToString("") { it.text }
@@ -1191,10 +1203,25 @@ internal class BeRow(
       var number: String? = null
       var shortcut: String? = null
       var shortcutMargin: BeMargin? = null
+      var location: RowDetail? = null
       val fragments = mutableListOf<TextFragment>()
       fun special(model: IconModel?) {
         if (model is DeferredIconModel) deferredIcon = model.id
         avatarProject(model)?.let { avatar = it }
+      }
+      /** The texts and the icon of a cell that isn't part of the row's own text and icon. */
+      fun apart(cell: BeControl, look: (BeControl) -> Unit): Pair<List<TextFragment>, String?> {
+        val rowIcon = Triple(icon, deferredIcon, avatar)
+        val count = fragments.size
+        icon = null
+        look(cell)
+        val added = fragments.subList(count, fragments.size)
+        val found = added.toList() to icon
+        added.clear()
+        icon = rowIcon.first
+        deferredIcon = rowIcon.second
+        avatar = rowIcon.third
+        return found
       }
       fun look(each: BeControl) {
         when (each) {
@@ -1256,7 +1283,16 @@ internal class BeRow(
                 )
             }
           }
-          is BeGrid -> each.items.valueOrNull.orEmpty().forEach { look(it.content) }
+          is BeGrid ->
+            each.items.valueOrNull.orEmpty().forEach { cell ->
+              val atRight =
+                cell.alignment == BeAlignment.Right && fragments.any { it.text.isNotEmpty() }
+              val before = location
+              if (before == null && !atRight) return@forEach look(cell.content)
+              val (texts, cellIcon) = apart(cell.content, ::look)
+              val text = before?.text.orEmpty() + texts.joinToString("") { it.text }
+              if (text.isNotEmpty()) location = RowDetail(text, before?.iconPath ?: cellIcon)
+            }
           // A row of the project widget's popup, as ProjectToolbarWidgetAction's renderer lays it
           // out: cells [avatar, "commons", "~/work/commons", branch icon + "main"]. Each text cell
           // after the name is a line of its own under it, and its icon is that line's, not the
@@ -1274,16 +1310,9 @@ internal class BeRow(
                 else lineGap = gaps.top.multiplier
                 return@forEach
               }
-              val rowIcon = Triple(icon, deferredIcon, avatar)
-              val count = fragments.size
-              icon = null
-              look(cell.content)
-              val added = fragments.subList(count, fragments.size)
-              if (added.isNotEmpty()) details += RowDetail(added.joinToString("") { it.text }, icon)
-              added.clear()
-              icon = rowIcon.first
-              deferredIcon = rowIcon.second
-              avatar = rowIcon.third
+              val (texts, cellIcon) = apart(cell.content, ::look)
+              if (texts.isNotEmpty())
+                details += RowDetail(texts.joinToString("") { it.text }, cellIcon)
             }
           is BeControlContainer -> look(each.content)
           else -> Unit
@@ -1313,7 +1342,18 @@ internal class BeRow(
             right = sent.right + shortcutRight + 3,
             iconGap = sent.iconGap + 9,
           )
-      return BeRow(icon, fragments, header, details, deferredIcon, avatar, insets, number, shortcut)
+      return BeRow(
+        icon,
+        fragments,
+        header,
+        details,
+        deferredIcon,
+        avatar,
+        insets,
+        number,
+        shortcut,
+        location,
+      )
     }
   }
 }

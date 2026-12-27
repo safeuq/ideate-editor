@@ -726,3 +726,22 @@ the renderer (gutter icons with several targets, Move Class to Module, the choos
 
 The margin around a heading inside a row (0, 3, 0, 3 around "Tests") belongs to the heading. Ideate took it for the
 row's, so the first row under a heading stood 8 further left than the others.
+
+## Addendum (2026-12-28, 03:10 IST): the module in Go to Test's list (issue 973)
+
+A row of Go to Test's list, e.g. a test in the package `first`, is a `BeGrid` with these cells:
+
+| Cell | Example | Alignment |
+|---|---|---|
+| icon | the class icon | left |
+| name | `ShapeSidesTest`, in the file's colour (red: not in Git) | left |
+| package | ` (`, `first`, `)`, each a grey `BeRichText` | left |
+| module | `project-java` | `BeAlignment.Right` |
+| icon | the module's | left |
+
+Ideate joined all texts, so the row read "ShapeSidesTest (first)project-java", without colours and without the module's
+icon. A right-aligned cell behind the row's text, and what follows it, is now the row's `location`: it stands at the
+row's right end with its icon, as `GotoTargetRendererNew` lays it out. A list popup's texts keep the colours the backend
+sends; a selected or greyed row has one colour. In a tree the location is appended to the text.
+
+Tried with two tests of a class in the light theme and compared with JetBrains Client in the dark one.
