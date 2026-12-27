@@ -567,3 +567,16 @@ from a view that moves. For a moment the editor had no focus: Android closed the
 Checked on a phone emulator set to 1600 x 2560 at 320 dpi with Gboard: list and keyboard open, and keyboard closed with no
 list. Not checked: a real tablet, and the list with a hardware keyboard. Tests:
 `EditorSplitsTest.lettersTypedWhileATabletTurnsArrive`, `EditorLookupTest.theListStaysOpenWhenTheFocusIsBackAFrameLater`.
+
+## Addendum (2026-12-28, 00:48 IST): the saved connection after a crash, and Escape with the soft keyboard (issues 926, 950)
+
+When the app goes to the background, Ideate saves the connection, and the next start goes back to it if Android ended the
+process. A new connection left the older saved one in place. Example: saved with `tcp://192.168.0.105:5990`, then
+connected to `tcp://192.168.0.105:5991`, then a crash: the next start went to 5990 and said the backend was restarted.
+Now an accepted connection to another backend empties the saved one, and the next start after a crash shows the connect
+screen. A reconnect to the same backend keeps it. An SSH connection is never saved, so before this the older one also came
+back when Android ended the process in the background.
+
+With the soft keyboard open, the first Escape of a hardware keyboard closes the soft keyboard and the second one goes to
+the dialog, popup or editor, as in every Android text field. Seen with Rename and the editor, and in the search of
+Android's Settings.

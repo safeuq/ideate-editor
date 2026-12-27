@@ -62,6 +62,7 @@ internal fun testConnectController(
   storedKeptEdits: KeptEdits? = null,
   ssh: SshSetup? = null,
   termux: Termux? = null,
+  savedSession: StoredText? = null,
 ) =
   ConnectController(
     ConnectionHistory(MemoryText()),
@@ -75,6 +76,7 @@ internal fun testConnectController(
     storedLostEdits = storedLostEdits,
     storedKeptEdits = storedKeptEdits,
     ssh = ssh,
+    savedSession = savedSession,
   )
 
 /** SSH page actions that do nothing. */

@@ -1537,6 +1537,8 @@ class ConnectController(
     switching = null
     accepted = true
     current.identity = identity
+    // Another connection than the saved one: after a crash the older one must not come back.
+    if (SavedSession.decode(savedSession?.read())?.text != current.text) savedSession?.write("")
     // The SSH page lists the host's projects itself; a forwarded link is no use after a restart.
     if (current.kind == ConnectionKind.SSH) return
     if (current.kind == ConnectionKind.TERMUX) {
