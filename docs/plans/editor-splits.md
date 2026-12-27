@@ -766,3 +766,18 @@ and a split. Still as before: a file picked by finger in the Switcher, Recent Fi
 
 Seen on a tablet and a phone emulator, each time with a letter typed right after the tap. On a phone held
 upright, leaving the terminal's page closes the soft keyboard before a tab can be tapped.
+
+## Addendum (2026-12-27, 22:10 IST): letters typed right after a drop (issue 951)
+
+A tab dropped into a new split lost a letter typed in the next frame. In IntelliJ none is lost: AWT keeps
+the keys typed after a focus request until the focus has arrived
+(`DefaultKeyboardFocusManager.enqueueKeyEvents`). Compose has no such queue, so the time without a focus must
+not last until the next key. Measured frame by frame, with a letter before each frame:
+
+| Frame after the drop | Before | Now |
+|---|---|---|
+| 1 | the old editor is gone; the new one is asked, but isn't laid out yet and refuses | it takes the focus once it is laid out, in the same frame (`EditorWindowState.placed`) |
+| 2 | the letter typed here is lost; the root, then the editor get the focus | the letter arrives |
+
+This covers a new editor window. An editor that is replaced inside a window that keeps its place still
+gets the focus a frame later, as before.

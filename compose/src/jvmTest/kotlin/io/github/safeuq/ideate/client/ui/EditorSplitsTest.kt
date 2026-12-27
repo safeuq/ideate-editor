@@ -63,6 +63,7 @@ import com.jetbrains.rd.ide.model.fileEditorsModel
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DockPlace
+import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorTabActions
 import io.github.safeuq.ideate.client.session.FileStructureElement
@@ -1201,6 +1202,37 @@ class EditorSplitsTest {
       press(Key.X)
       assertTrue("x" in textOf(one), "the dropped tab has the keys")
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/951
+   *
+   * The dropped tab's editor asked for the focus a few frames after the old one was gone, and what
+   * was typed in between was lost.
+   */
+  @Test
+  fun lettersTypedRightAfterADropArrive() = screen {
+    clickEditor(0.8f)
+    mainClock.autoAdvance = false
+    session.dropTab(
+      splitters().currentId,
+      two,
+      TabDrop(splitters().currentId, side = DropSide.RIGHT),
+      false,
+    )
+    fakeBackend.settle()
+    val letters = listOf(Key.Q, Key.K, Key.X, Key.Y, Key.Z, Key.J)
+    for (letter in letters) {
+      onAllNodes(isRoot()).onLast().performKeyInput {
+        keyDown(letter)
+        keyUp(letter)
+      }
+      mainClock.advanceTimeByFrame()
+    }
+    mainClock.autoAdvance = true
+    settle()
+    assertEquals("*One | (*Two)", shown())
+    assertEquals("jkqxyz", textOf(two).filter { it in "jkqxyz" }.toSortedSet().joinToString(""))
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/910

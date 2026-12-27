@@ -447,6 +447,7 @@ internal fun FocusRequestedEditor(frame: EditorFrame, editor: EditorWindowState)
 
 private suspend fun EditorFrame.focusEditor(editor: EditorWindowState) {
   editorHadLast = true
+  editor.takesFocusOncePlaced = false
   // The root keeps the keys working where the editor is off screen (phone upright).
   if (!editor.focus.requestFocus()) root.requestFocus()
   // A window that just opened has laid out no editor yet.
@@ -492,11 +493,17 @@ internal fun KeepEditorFocus(
   LaunchedEffect(shownEditor, shownSides, state.splitters.currentId, tree) {
     if (shownEditor == null || !frame.editorHadLast || !isActive) return@LaunchedEffect
     val keyboardWasOpen = softKeyboard.isOpen
-    // Until the old editor's loss of the focus is known.
-    withFrameNanos {}
+    // Until the old editor's loss of the focus is known. Often it is by now: then the new one takes
+    // it in this frame, before the next letter (issue 951).
+    if (frame.inScreen) withFrameNanos {}
     val isInOtherWindow = frame.inEditor && !editor.hasFocus
     if (!frame.inScreen || isInOtherWindow)
-      softKeyboard.giveFocus(keyboardWasOpen, { frame.inScreen }) { requests++ }
+      softKeyboard.giveFocus(keyboardWasOpen, { frame.inScreen }) {
+        if (!editor.focus.requestFocus()) {
+          editor.takesFocusOncePlaced = true
+          requests++
+        }
+      }
   }
 }
 

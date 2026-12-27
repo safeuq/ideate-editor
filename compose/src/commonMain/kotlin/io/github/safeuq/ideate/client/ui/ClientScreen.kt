@@ -2376,7 +2376,7 @@ private fun EditorWindowView(
   val select = remember(session, window.id) { { session.selectWindow(window.id) } }
   Column(
     modifier
-      .onGloballyPositioned { windowState.bounds = it.boundsInRoot() }
+      .onGloballyPositioned { windowState.placed(it.boundsInRoot()) }
       .onFocusChanged {
         // The current window has the focus because the app gave it: told to the session, that would
         // undo a change it made meanwhile, e.g. a tab dropped into another window.

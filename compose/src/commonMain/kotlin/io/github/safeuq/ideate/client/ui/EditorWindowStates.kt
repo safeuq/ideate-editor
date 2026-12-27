@@ -34,6 +34,17 @@ internal class EditorWindowState {
    */
   val focus = FocusRequester()
 
+  /**
+   * The editor gets the focus as soon as it is laid out, in the same frame: a view in a
+   * `BoxWithConstraints` can't take it before, and a letter typed until the next frame was lost.
+   */
+  var takesFocusOncePlaced = false
+
+  fun placed(bounds: Rect) {
+    this.bounds = bounds
+    if (takesFocusOncePlaced && focus.requestFocus()) takesFocusOncePlaced = false
+  }
+
   /** The focus is somewhere in the window. */
   var hasFocus by mutableStateOf(false)
 
