@@ -963,6 +963,13 @@ class ClientSession(
 
   fun hideBalloon(balloon: BackendBalloon) = onRd { backendPopups?.hideBalloon(balloon) }
 
+  private val mutableBackendHints = MutableStateFlow<List<BackendHint>>(emptyList())
+
+  /** The hints the backend's `HintManager` shows, oldest first. */
+  val backendHints: StateFlow<List<BackendHint>> = mutableBackendHints.asStateFlow()
+
+  fun hideHint(hint: BackendHint) = onRd { backendPopups?.hideHint(hint) }
+
   /** The notifications on this project's screen. */
   val balloons = BalloonLayout()
 
@@ -7475,6 +7482,7 @@ class ClientSession(
           },
           activeDock = { state.value.splitters.activeDock },
           publishBalloons = { mutableBackendBalloons.value = it },
+          publishHints = { mutableBackendHints.value = it },
         ) { popups ->
           mutableState.update { it.copy(backendPopups = popups) }
         }

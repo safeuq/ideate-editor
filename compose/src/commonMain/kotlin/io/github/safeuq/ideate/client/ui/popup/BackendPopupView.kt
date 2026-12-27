@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.PopupHintLabel
 import io.github.safeuq.ideate.client.session.PopupHtml
 import io.github.safeuq.ideate.client.session.PopupItem
 import io.github.safeuq.ideate.client.session.PopupLabel
@@ -116,6 +117,7 @@ import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.SubmenuPosition
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.component.htmlText
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.component.swingText
@@ -344,6 +346,8 @@ private fun BackendPopupView(
     popup.items.forEach { item ->
       when (item) {
         is PopupLabel -> BasicText(item.text, style = LocalClientFonts.current.uiWrappedText())
+        is PopupHintLabel ->
+          BasicText(htmlText(item.html), style = LocalClientFonts.current.uiWrappedText())
         is PopupHtml -> PopupHtmlText(item, session)
         is PopupLux -> LuxScale { LuxSurface(item, session) }
         is PopupList ->

@@ -40,13 +40,17 @@ fun htmlText(html: String): AnnotatedString = convertHtml(html, colored = true)
 /** Android's `Html.HtmlParser.schema`: one schema, shared by every parser. */
 private val htmlSchema: HTMLSchema by lazy { HTMLSchema() }
 
+private val styleSheet =
+  Regex("<style.*?</style>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
 private fun convertHtml(html: String, colored: Boolean): AnnotatedString {
   // Html.fromHtml: a TagSoup parser with only the HTML schema set.
   val parser = Parser()
   parser.setProperty(Parser.schemaProperty, htmlSchema)
   val converter = HtmlConverter(colored)
   parser.contentHandler = converter
-  parser.parse(InputSource(StringReader(html)))
+  // Fonts and colours of the page (HintUtil.prepareHintText), not text; Android would print them.
+  parser.parse(InputSource(StringReader(html.replace(styleSheet, ""))))
   return converter.result()
 }
 

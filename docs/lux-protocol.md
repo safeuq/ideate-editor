@@ -1081,3 +1081,24 @@ What came for "No related symbols":
 - A link in the text goes to the backend (`BeHtmlViewer.linkClicked`); Ideate opens nothing itself.
 - At an unknown place it stands at the window's lower left corner.
 - Not done: another line than the caret's, the close button, a key pressed outside an editor.
+
+## Addendum (2026-12-28, 00:45 IST): hints at the caret (issue 964)
+
+What the platform shows through `HintManagerImpl` (Type Info, "Cannot find declaration to go to", …) comes as an entry
+of `BeHintCollection` in `UIAutomationInteractionModel.hintCollection`. **The client has to set the collection**: the
+backend writes into the one it finds and drops the hint when there is none. That is why these actions seemed to do
+nothing.
+
+| Field | Seen | Meaning |
+|---|---|---|
+| position | `BePopupPositionEditorContext` | at the caret of that editor |
+| flags | `HideByAnyKey`, `HideByTextChange`, `HideByScrolling`, `HideByMouseover`, `HideByOtherHint`, … (`BeHintDisplayFlags`) | what closes it; the client does the closing and fires `onHidden` |
+| content | `BeHintLabel` | HTML, a background colour id, an icon only when the backend has one |
+
+- The HTML brings a `<style>` in its head (`HintUtil`). It is not text; `htmlText` takes it out for every caller.
+- The background is a colour id (`InformationHint`, `WarningHint`, `ErrorHint`), which Ideate maps to the theme's
+  `Editor.ToolTip` colours.
+- `hideHints` and `hideAllHints` come from the backend and close them too.
+
+Not compared with JetBrains Client yet: the border of the hints, and the insets of one with an icon. Known limits:
+a hint for the gutter or another line stands at the caret, and editors outside the tabs show none.

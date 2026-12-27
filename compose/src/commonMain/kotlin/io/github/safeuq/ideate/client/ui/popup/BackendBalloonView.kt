@@ -17,18 +17,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.jetbrains.rd.ide.model.BeHintDisplayFlags
 import io.github.safeuq.ideate.client.session.BackendBalloon
+import io.github.safeuq.ideate.client.session.BackendHint
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.PopupHintLabel
 import io.github.safeuq.ideate.client.session.PopupHtml
 import io.github.safeuq.ideate.client.session.PopupLabel
 import io.github.safeuq.ideate.client.session.PopupLux
 import io.github.safeuq.ideate.client.ui.BalloonPointer
 import io.github.safeuq.ideate.client.ui.BalloonPosition
+import io.github.safeuq.ideate.client.ui.CaretBalloon
+import io.github.safeuq.ideate.client.ui.InformationHint
+import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.balloonText
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import io.github.safeuq.ideate.client.ui.component.htmlText
+import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.dialogBalloon
 import io.github.safeuq.ideate.client.ui.lux.LuxScale
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
@@ -36,6 +46,84 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlinx.coroutines.delay
+
+/** The backend's hints of the editor window [dock] that stand at no caret. */
+@Composable
+internal fun BackendHints(session: ClientSession, dock: Int?, modifier: Modifier) {
+  val hints by session.backendHints.collectAsState()
+  val shown = hints.filter { it.path == null && it.dock == dock }
+  if (shown.isEmpty()) return
+  Box(modifier) {
+    for (hint in shown) key(hint.id) {
+      val anchor = checkNotNull(hint.anchor) { "Hint ${hint.id} without a place" }
+      val corner =
+        with(LocalDensity.current) { IntOffset(anchor.x.dp.roundToPx(), anchor.y.dp.roundToPx()) }
+      BackendHintView(hint, corner, 0, above = false, session)
+    }
+  }
+}
+
+/** [hint] at the editor's caret; it goes as `LocalHintManager`'s listeners close it. */
+internal fun caretHint(hint: BackendHint, session: ClientSession): CaretBalloon {
+  fun hideBy(vararg reasons: BeHintDisplayFlags) {
+    if (hint.goesWith(*reasons)) session.hideHint(hint)
+  }
+  val takesEscape =
+    hint.goesWith(BeHintDisplayFlags.HideByEscape, BeHintDisplayFlags.HideByAnyKey) &&
+      !hint.goesWith(BeHintDisplayFlags.DontConsumeEscape)
+  return CaretBalloon(
+    onKey = { hideBy(BeHintDisplayFlags.HideByAnyKey) },
+    onEscape = { session.hideHint(hint) }.takeIf { takesEscape },
+    onChange = { reason ->
+      if (reason == BeHintDisplayFlags.HideByCaretMove)
+        hideBy(reason, BeHintDisplayFlags.HideByAnyKey)
+      else hideBy(reason)
+    },
+  ) { tip, lineHeight ->
+    val y = if (hint.isAbove) tip.y else tip.y + lineHeight
+    BackendHintView(hint, IntOffset(tip.x, y), lineHeight, hint.isAbove, session)
+  }
+}
+
+/** [hint] at [corner]: `HintManagerImpl.doShowInGivenLocation` without a pointer. */
+@Composable
+private fun BackendHintView(
+  hint: BackendHint,
+  corner: IntOffset,
+  lineHeight: Int,
+  above: Boolean,
+  session: ClientSession,
+) {
+  if (hint.timeout > 0)
+    LaunchedEffect(hint) {
+      delay(hint.timeout.toLong())
+      session.hideHint(hint)
+    }
+  AppPopup(
+    PopupPlacement(corner, lineHeight, above),
+    onDismissRequest = {
+      if (hint.goesWith(BeHintDisplayFlags.HideByAnyKey)) session.hideHint(hint)
+    },
+    focusable = false,
+  ) {
+    for (item in hint.items) when (item) {
+      is PopupHintLabel -> {
+        val background = resolveLuxColor(item.background) ?: Islands.tooltipBackground
+        InformationHint(
+          remember(item) { htmlText(item.html) },
+          background = background,
+          icon = item.icon?.let(LocalIcons.current::painter),
+        )
+      }
+      is PopupLabel -> InformationHint(AnnotatedString(item.text))
+      is PopupHtml -> Box(Modifier.hintBox()) { PopupHtmlText(item, session) }
+      is PopupLux -> Box(Modifier.hintBox()) { LuxScale { LuxSurface(item, session) } }
+      else -> Unit
+    }
+  }
+}
+
+private fun Modifier.hintBox() = tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
 
 /** The backend's balloons of the editor window [dock] that point at no caret. */
 @Composable

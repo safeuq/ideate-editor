@@ -17,6 +17,7 @@ import com.jetbrains.ide.model.uiautomation.BeEmptyData
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridLayoutPanel
 import com.jetbrains.ide.model.uiautomation.BeHeader
+import com.jetbrains.ide.model.uiautomation.BeHintLabel
 import com.jetbrains.ide.model.uiautomation.BeHtmlViewer
 import com.jetbrains.ide.model.uiautomation.BeIcon
 import com.jetbrains.ide.model.uiautomation.BeLabel
@@ -36,10 +37,14 @@ import com.jetbrains.ide.model.uiautomation.ValidationStates
 import com.jetbrains.ide.model.uiautomation.ValidationTrigger
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.AbstractColor
 import com.jetbrains.rd.ide.model.ActionPopupContent
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeBalloon
+import com.jetbrains.rd.ide.model.BeHint
+import com.jetbrains.rd.ide.model.BeHintCollection
+import com.jetbrains.rd.ide.model.BeHintDisplayFlags
 import com.jetbrains.rd.ide.model.BeIntentionPopupLine
 import com.jetbrains.rd.ide.model.BeListPopupLine
 import com.jetbrains.rd.ide.model.BePopupPositionComponentContext
@@ -103,6 +108,14 @@ sealed interface PopupItem
 class PopupLabel(text: String) : PopupItem {
   var text by mutableStateOf(text)
 }
+
+/** A `BeHintLabel` (`HintUtil.createInformationLabel` and the others): [html] on its colour. */
+class PopupHintLabel(
+  val html: String,
+  internal val background: AbstractColor,
+  /** In the client's icon jar, e.g. `expui/status/error.svg`. */
+  val icon: String?,
+) : PopupItem
 
 /** A `BeHtmlViewer`, e.g. the text of `JBPopupFactory.createHtmlTextBalloonBuilder`. */
 class PopupHtml(internal val viewer: BeHtmlViewer) : PopupItem {
@@ -432,11 +445,14 @@ internal class BackendPopups(
   private val editorPath: (BePopupPositionEditorContext) -> String? = { null },
   private val activeDock: () -> Int? = { null },
   private val publishBalloons: (List<BackendBalloon>) -> Unit = {},
+  private val publishHints: (List<BackendHint>) -> Unit = {},
   private val publish: (List<BackendPopup>) -> Unit,
 ) {
   private val shown = linkedMapOf<Int, BackendPopup>()
 
   private val balloons = linkedMapOf<Int, BackendBalloon>()
+
+  private val hints = linkedMapOf<Int, BackendHint>()
 
   /** The last click on each button with a popup of the backend's, by [clickedPopupButton]'s id. */
   private val popupClicks = mutableMapOf<String, PopupClick>()
@@ -640,6 +656,59 @@ internal class BackendPopups(
       popupLifetime.onTermination { close(id) }
     }
     protocol.uIAutomationInteractionModel.beBalloons.view(lifetime, ::showBalloon)
+    // The client sets it; without it the backend drops its hints. A second project on the same
+    // connection finds the first one's.
+    val hintCollection = protocol.uIAutomationInteractionModel.hintCollection
+    val collection = hintCollection.valueOrNull ?: BeHintCollection().also(hintCollection::set)
+    collection.hints.view(lifetime, ::showHint)
+    collection.hideAllHints.advise(lifetime) { hints.values.toList().forEach(::hideHint) }
+    collection.hideHints.advise(lifetime) { options ->
+      hideHints(options.hideOnlyOne, *options.hideMask.toTypedArray())
+    }
+  }
+
+  /** `LocalHintManager.showEditorHint`, `showHint`. */
+  private fun showHint(hintLifetime: Lifetime, id: Int, model: BeHint) {
+    hideHints(onlyOne = false, BeHintDisplayFlags.HideByOtherHint)
+    val items = mutableListOf<PopupItem>()
+    val unknown = mutableListOf<String>()
+    flatten(model.content, items, mutableMapOf(), unknown, hintLifetime)
+    // shortcut: a gutter hint and one for another line stand at the caret; place them there when
+    // an action needs it.
+    val context = model.context.valueOrNull
+    val path = (context as? BePopupPositionEditorContext)?.let(editorPath)
+    val anchor = if (path == null) anchorOf(context) else null
+    log(
+      "Backend hint $id at ${context?.let { it::class.simpleName }}, " +
+        "known = ${path != null || anchor != null}, flags ${model.settings.displayFlags}, " +
+        "items ${items.map { it::class.simpleName }}, not shown $unknown",
+    )
+    // shortcut: none in an editor outside the tabs (console, diff) or at an unknown place; it may
+    // also belong to another project's window.
+    if (items.isEmpty() || path == null && anchor == null) return
+    val hint = BackendHint(id, items, path, anchor, activeDock(), model)
+    hints[id] = hint
+    publishHints(hints.values.toList())
+    model.onHidden.advise(hintLifetime) { hideHint(hint) }
+    hintLifetime.onTermination { removeHint(id) }
+  }
+
+  private fun removeHint(id: Int) {
+    if (hints.remove(id) != null) publishHints(hints.values.toList())
+  }
+
+  /** `HintManagerImpl.hideHints`. */
+  private fun hideHints(onlyOne: Boolean, vararg reasons: BeHintDisplayFlags) {
+    val going = hints.values.filter { it.goesWith(*reasons) }
+    (if (onlyOne) going.take(1) else going).forEach(::hideHint)
+  }
+
+  /** The hint closed here: the backend hears of it, and its entry goes. */
+  fun hideHint(hint: BackendHint) {
+    if (hints[hint.id] !== hint) return
+    removeHint(hint.id)
+    hint.model.onHidden.fire(Unit)
+    protocol.uIAutomationInteractionModel.hintCollection.valueOrNull?.hints?.remove(hint.id)
   }
 
   /** The backend sets the balloon's place before it sends it. */
@@ -689,6 +758,9 @@ internal class BackendPopups(
           PopupLabel(control.text.value).also { label ->
             control.text.advise(popupLifetime) { label.text = it }
           }
+      is BeHintLabel ->
+        items +=
+          PopupHintLabel(control.text, control.backgroundColor, control.icon.value?.let(iconPath))
       is BeHtmlViewer ->
         items +=
           PopupHtml(control).also { page ->

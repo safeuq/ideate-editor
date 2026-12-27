@@ -153,6 +153,7 @@ import io.github.safeuq.ideate.client.ui.lux.PopupOwner
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.topmostDialog
 import io.github.safeuq.ideate.client.ui.popup.BackendBalloons
+import io.github.safeuq.ideate.client.ui.popup.BackendHints
 import io.github.safeuq.ideate.client.ui.popup.BackendPopups
 import io.github.safeuq.ideate.client.ui.terminal.BelowAnchorCentre
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
@@ -1900,6 +1901,7 @@ internal fun BackendOverlays(
   val menu = state.contextMenu?.takeIf { it.sentByBackend }
   BackendPopups(popups, session, modifier) // no box around it, see PopupLayer
   BackendBalloons(session, dock, modifier)
+  BackendHints(session, dock, modifier)
   menu?.let {
     Box(modifier) {
       val anchor =

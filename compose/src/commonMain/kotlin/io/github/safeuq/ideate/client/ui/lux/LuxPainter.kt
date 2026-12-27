@@ -87,6 +87,7 @@ import com.jetbrains.rd.ide.model.RgbaColor
 import com.jetbrains.rd.ide.model.ThemeColorId
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.NO_KERNING
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
@@ -498,11 +499,15 @@ internal fun resolveLuxColor(color: AbstractColor?): Color? =
       resolveLuxColor(if (LafManager.currentTheme.isDark) color.darkColor else color.lightColor)
     is ThemeColorId ->
       when (color.id) {
-        ColorId.PopupInformationBg -> "informative"
-        ColorId.PopupWarningBg -> "warning"
-        ColorId.PopupErrorBg -> "error"
+        ColorId.PopupInformationBg -> "Notification.ToolWindow.informativeBackground"
+        ColorId.PopupWarningBg -> "Notification.ToolWindow.warningBackground"
+        ColorId.PopupErrorBg -> "Notification.ToolWindow.errorBackground"
+        // HintHint.Status, JBUI.CurrentTheme.Editor.Tooltip
+        ColorId.InformationHint -> "Editor.ToolTip.background"
+        ColorId.WarningHint -> "Editor.ToolTip.warningBackground"
+        ColorId.ErrorHint -> "Editor.ToolTip.errorBackground"
         else -> null
-      }?.let { ThemeKeys.color("Notification.ToolWindow.${it}Background") }
+      }?.let(Islands::color)
     else -> null
   }
 

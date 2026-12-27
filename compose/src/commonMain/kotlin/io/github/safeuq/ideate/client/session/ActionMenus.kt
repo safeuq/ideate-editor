@@ -571,10 +571,10 @@ internal class ActionMenus(
         "QuickImplementations",
         // Not tried again since 2026-11-26, when nothing was seen.
         "QuickTypeDefinition",
+        // The popup of QuickImplementations (ShowSiblingsAction).
         "ShowSiblings",
         "BytecodeViewer",
-        // They run, but nothing is shown.
-        "ExpressionTypeInfo",
+        // Its hint is a piece of the editor (issue 972).
         "EditorContextInfo",
       )
 

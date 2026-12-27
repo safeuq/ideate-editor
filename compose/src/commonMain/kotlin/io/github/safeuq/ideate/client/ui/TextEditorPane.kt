@@ -47,6 +47,7 @@ import io.github.safeuq.ideate.client.session.stripsIn
 import io.github.safeuq.ideate.client.ui.component.blankUnderDock
 import io.github.safeuq.ideate.client.ui.popup.BackendBalloonView
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
+import io.github.safeuq.ideate.client.ui.popup.caretHint
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlinx.coroutines.flow.map
 
@@ -73,13 +74,17 @@ internal fun ColumnScope.TextEditorPane(
   val editorFocus = windowState.focus
   val balloons by session.backendBalloons.collectAsState()
   val balloon = balloons.lastOrNull { isCurrent && it.path == selected.path }
+  val hints by session.backendHints.collectAsState()
+  val hint = hints.lastOrNull { isCurrent && it.path == selected.path }
   val caretBalloon =
-    remember(balloon) {
-      balloon?.let {
-        CaretBalloon({ if (it.settings.hideOnKeyOutside) session.hideBalloon(it) }) { tip, height ->
-          BackendBalloonView(it, tip, height, session)
+    remember(balloon, hint) {
+      hint?.let { caretHint(it, session) }
+        ?: balloon?.let {
+          CaretBalloon({ if (it.settings.hideOnKeyOutside) session.hideBalloon(it) }) { tip, height
+            ->
+            BackendBalloonView(it, tip, height, session)
+          }
         }
-      }
     }
   // The floating toolbar's auto-hiding boxes show on pointer moves and hide on Esc.
   var editorPointerMoves by remember { mutableIntStateOf(0) }

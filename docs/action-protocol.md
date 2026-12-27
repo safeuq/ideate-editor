@@ -693,3 +693,17 @@ live: six Call Hierarchies in a row, then a Type and a Method Hierarchy; the win
 
 Left: after a client connected a second time to the same backend, hierarchies do nothing (issue 968; the backend's log
 has the errors). Related Symbol stays grey: with a result, the rows of its list stay at "Loading…" (issue 967).
+
+## Addendum (2026-12-28, 00:45 IST): Type Info is off the grey list (issue 964)
+
+Tried with the backend 263.7307.200 on macOS. This replaces the row "ran; nothing reached Ideate" under "Greyed out".
+
+| Item | What the backend sends | In Ideate now |
+|---|---|---|
+| Type Info on an expression | a hint with a label, `int`; first the list "Expressions" when several fit | shown above the caret |
+| Type Info on an empty line | a hint with an error label, "No expression found" | shown, with icon and the error background |
+| Parameter Info | its own model, no hint | worked before |
+| Context Info | a hint with a `BeEditorFragment` | not drawn, stays grey (issue 972) |
+| Show Siblings | not run; `ShowSiblingsAction` is a `ShowImplementationsAction`, the popup of Quick Definition | stays grey |
+
+How the hints arrive and close: `lux-protocol.md`, addendum of the same day.

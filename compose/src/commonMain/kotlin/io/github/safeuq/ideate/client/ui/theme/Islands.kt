@@ -98,6 +98,9 @@ object Islands {
       "Link.secondaryForeground" to { lightOrDark(0xFF779DBD, 0xFF5676A0) },
       // IdeScaleIndicatorManager (Darcula leaves it out)
       "Editor.Toolbar.borderColor" to { lightOrDark(0xFFEBECF0, 0xFF43454A) },
+      // JBUI.CurrentTheme.Editor.Tooltip (Darcula leaves these out)
+      "Editor.ToolTip.warningBackground" to { lightOrDark(0xFFFFF6DE, 0xFF3D3223) },
+      "Editor.ToolTip.errorBackground" to { Color.Black },
       // XDebuggerUIConstants
       "Debugger.Variables.valueForeground" to { lightOrDark(0xFF800000, 0xFFFF8E8E) },
       "Debugger.Variables.changedValueForeground" to { lightOrDark(0xFF0000FF, 0xFF589DF6) },

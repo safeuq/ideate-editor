@@ -96,4 +96,17 @@ class HtmlTextTest {
     assertTrue(plain.spanStyles.none { it.item.color != Color.Unspecified })
     assertEquals(listOf(Triple(SpanStyle(fontWeight = FontWeight.Bold), 0, 1)), plain.styles())
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/964
+   *
+   * The backend's hints bring a style sheet in their head; it isn't text.
+   */
+  @Test
+  fun aStyleSheetIsNotShown() {
+    val html =
+      "<html><head><style>body, p {color:#000000;}\nul {margin-left:15px;}</style></head>" +
+        "<body>No expression found</body></html>"
+    assertEquals("No expression found", htmlText(html).text)
+  }
 }

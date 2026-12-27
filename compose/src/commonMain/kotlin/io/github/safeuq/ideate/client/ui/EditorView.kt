@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +138,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.jetbrains.rd.ide.model.BeHintDisplayFlags
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.AddedLogpointBox
@@ -1271,6 +1273,9 @@ fun EditorView(
     HintCloser(listState, scroll, file.text to caret, closeReadOnlyHint)
   // SelectOccurrencesActionHandler.showHint: HIDE_BY_TEXT_CHANGE and HIDE_BY_SCROLLING only.
   if (closeNotFoundHint != null) HintCloser(listState, scroll, file.text, closeNotFoundHint)
+  caretBalloon?.onChange?.let {
+    CaretBalloonCloser(caretBalloon, it, listState, scroll, file.text, caret)
+  }
   val stickyScroll = rememberCoroutineScope()
   // The pointer handlers below live across recompositions; they must read the current text, not the
   // first one.
@@ -2764,6 +2769,7 @@ fun EditorView(
         { actions.lookupKey(LookupKey.CANCEL) }
       }
       parameterInfo != null -> actions.closeParameterInfo
+      caretBalloon?.onEscape != null -> caretBalloon.onEscape
       memory.hasUnfocusedPopup -> onCaretPopupDismiss
       else -> null
     }
@@ -5234,8 +5240,28 @@ internal fun HintCloser(
  */
 class CaretBalloon(
   val onKey: () -> Unit,
+  /** It takes Escape and Android's Back for itself; null: they do what they do without it. */
+  val onEscape: (() -> Unit)? = null,
+  /** The editor changed as a hint's flag says: its text, its caret or what it scrolled to. */
+  val onChange: ((BeHintDisplayFlags) -> Unit)? = null,
   val at: @Composable (tip: IntOffset, lineHeight: Int) -> Unit,
 )
+
+/** The listeners of `LocalHintManager`: tells [onChange] what changed since [balloon] came. */
+@Composable
+private fun CaretBalloonCloser(
+  balloon: CaretBalloon,
+  onChange: (BeHintDisplayFlags) -> Unit,
+  listState: LazyListState,
+  scroll: SidewaysScroll,
+  text: Any,
+  caret: Any,
+) =
+  key(balloon) {
+    ChangeCloser(text) { onChange(BeHintDisplayFlags.HideByTextChange) }
+    ChangeCloser(caret) { onChange(BeHintDisplayFlags.HideByCaretMove) }
+    HintCloser(listState, scroll, Unit) { onChange(BeHintDisplayFlags.HideByScrolling) }
+  }
 
 /** Calls [close] when [shownFor] changes. */
 @Composable
@@ -6535,15 +6561,19 @@ private class LeftOfStripe(private val right: Int, private val centreY: Int) :
 
 /** `HintUtil.createInformationLabel`: `HintHint.Status.Info`'s colours and insets, bold text. */
 @Composable
-private fun InformationHint(
+internal fun InformationHint(
   text: AnnotatedString,
   insets: PaddingValues = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 14.dp),
+  background: Color = Islands.tooltipBackground,
+  icon: Painter? = null,
 ) {
-  BasicText(
-    text,
-    Modifier.tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground).padding(insets),
-    style = LocalClientFonts.current.uiWrappedText(weight = FontWeight.Bold),
-  )
+  Row(
+    Modifier.tooltipBox(background, background).padding(insets),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    icon?.let { Image(it, null, Modifier.size(16.dp)) }
+    BasicText(text, style = LocalClientFonts.current.uiWrappedText(weight = FontWeight.Bold))
+  }
 }
 
 /**

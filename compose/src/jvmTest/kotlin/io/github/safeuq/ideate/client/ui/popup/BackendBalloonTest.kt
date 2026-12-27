@@ -14,13 +14,21 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
+import com.jetbrains.ide.model.uiautomation.BeHintLabel
 import com.jetbrains.ide.model.uiautomation.BeHtmlViewer
 import com.jetbrains.ide.model.uiautomation.BePosition
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.ide.model.BeBalloon
+import com.jetbrains.rd.ide.model.BeHint
+import com.jetbrains.rd.ide.model.BeHintDisplayFlags
+import com.jetbrains.rd.ide.model.BeHintSettings
+import com.jetbrains.rd.ide.model.BeHintType
 import com.jetbrains.rd.ide.model.BePopupPositionContext
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BePopupPositionEditorContext
+import com.jetbrains.rd.ide.model.ColorId
+import com.jetbrains.rd.ide.model.HideHintsOptions
+import com.jetbrains.rd.ide.model.ThemeColorId
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -33,6 +41,7 @@ import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.ClientScreen
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.util.EnumSet
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,6 +80,8 @@ class BackendBalloonTest {
   private fun withEditor(test: ComposeUiTest.() -> Unit) {
     fakeBackend.backend { protocol ->
       protocol.expectEditorSchemes()
+      // Created now, so the client's hintCollection arrives before a hint is sent.
+      protocol.uIAutomationInteractionModel
       val project = protocol.addSolution(1, "/home/demo").projectId
       protocol.openDocument(project, "/home/demo/A.java", "class A {}\n", withCaret = true)
     }
@@ -148,5 +159,61 @@ class BackendBalloonTest {
     fakeBackend.settle()
     assertEquals(listOf("act"), links)
     assertEquals(emptyList(), hidden)
+  }
+
+  private fun showHint(id: Int, html: String, flags: EnumSet<BeHintDisplayFlags>) {
+    fakeBackend.backend { protocol ->
+      val control =
+        protocol.documentsOperationModel.documents.values.single().textControls.keys.single()
+      val label = BeHintLabel(html, ThemeColorId(ColorId.ErrorHint))
+      val hint = BeHint(label, BeHintSettings(BeHintType.ERROR, flags, 0))
+      hint.context.set(BePopupPositionEditorContext(control, BePosition.TOP))
+      hint.onHidden.advise(Lifetime.Eternal) { hidden += id }
+      // As the backend: without the client's collection the hint is lost.
+      protocol.uIAutomationInteractionModel.hintCollection.valueOrNull?.hints?.set(id, hint)
+    }
+    fakeBackend.settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/964
+   *
+   * Type Info's "No expression found" stands at the caret. A key closes it, but no modifier; Escape
+   * only that. The next hint takes its place, and the backend can take it back.
+   */
+  @Test
+  fun aHintAtTheCaretGoesAsItsFlagsSay() = withEditor {
+    fun press(key: Key) = onAllNodes(isRoot()).onFirst().performKeyInput { pressKey(key) }
+    val text = "No expression found"
+    val anyKey = EnumSet.of(BeHintDisplayFlags.HideByAnyKey)
+    showHint(1, "<html>$text</html>", anyKey)
+    assertShown(text, 1)
+    press(Key.ShiftLeft)
+    assertShown(text, 1)
+    press(Key.DirectionRight)
+    fakeBackend.settle()
+    assertShown(text, 0)
+    assertEquals(listOf(1), hidden)
+
+    showHint(2, text, EnumSet.of(BeHintDisplayFlags.HideByEscape))
+    press(Key.DirectionLeft)
+    assertShown(text, 1)
+    press(Key.Escape)
+    fakeBackend.settle()
+    assertShown(text, 0)
+    assertEquals(listOf(1, 2), hidden)
+
+    showHint(3, text, EnumSet.of(BeHintDisplayFlags.HideByOtherHint))
+    showHint(4, "int", anyKey)
+    assertShown(text, 0)
+    assertShown("int", 1)
+    fakeBackend.backend { protocol ->
+      val hints = checkNotNull(protocol.uIAutomationInteractionModel.hintCollection.valueOrNull)
+      assertEquals(setOf(4), hints.hints.keys.toSet())
+      hints.hideHints.fire(HideHintsOptions(anyKey, false))
+    }
+    fakeBackend.settle()
+    assertShown("int", 0)
+    assertEquals(listOf(1, 2, 3, 4), hidden)
   }
 }
