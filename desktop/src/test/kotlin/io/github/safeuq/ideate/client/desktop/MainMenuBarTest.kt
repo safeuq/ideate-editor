@@ -34,7 +34,10 @@ class MainMenuBarTest {
     recent: List<String> = listOf("one"),
   ) =
     listOf(
-      SubMenu("File", listOf(SubMenu("Recent", recent.map { MenuItem(it) }))),
+      SubMenu(
+        "File",
+        listOf(SubMenu("Recent", recent.map { MenuItem(it) { ran += "$it $round" } })),
+      ),
       SubMenu(
         "Edit",
         listOf(
@@ -72,6 +75,30 @@ class MainMenuBarTest {
     assertSameRows(before, rows(1))
     (rows(1)[0] as JMenuItem).doClick()
     assertEquals(listOf("copy 2"), ran)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/922
+   *
+   * Each window has a bar of its own, and macOS shows the focused one's. An item that stays must
+   * run its own window's newest function, also in a submenu.
+   */
+  @Test
+  fun eachWindowsItemsRunItsOwnNewestClicks() = SwingUtilities.invokeAndWait {
+    val first = MainMenuBar {}
+    val second = MainMenuBar {}
+    first.show(menus(1))
+    second.show(menus(2))
+    val copies = listOf(first, second).map { it.rows(1)[0] as JMenuItem }
+    val recents = listOf(first, second).map { (it.rows(0)[0] as JMenu).getItem(0) }
+    first.show(menus(3))
+    (copies + recents).forEach { it.doClick() }
+    second.show(menus(4))
+    (copies + recents).forEach { it.doClick() }
+    assertEquals(
+      listOf("copy 3", "copy 2", "one 3", "one 2", "copy 3", "copy 4", "one 3", "one 4"),
+      ran,
+    )
   }
 
   /**
