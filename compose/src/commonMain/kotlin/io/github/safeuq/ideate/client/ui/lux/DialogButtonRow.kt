@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui.lux
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,6 +38,14 @@ class LuxButtons {
   internal var paints by mutableIntStateOf(0)
     private set
 
+  /**
+   * How wide the dialog was when it was last painted from its top left corner: a new size shows
+   * here once the backend has painted it.
+   */
+  internal var paintedWidth by mutableFloatStateOf(0f)
+    private set
+
+  private var backgroundWidth = 0f
   private var moreThanCaret = false
 
   // A disabled button has no fill: its text is painted before its border.
@@ -47,6 +56,8 @@ class LuxButtons {
     if (shown != things) shown = things.toList()
     if (moreThanCaret) paints++
     moreThanCaret = false
+    if (backgroundWidth > 0f) paintedWidth = backgroundWidth
+    backgroundWidth = 0f
   }
 
   /** [bounds] was painted in the theme colour [color], cut to [clip]; in the backend's pixels. */
@@ -54,6 +65,10 @@ class LuxButtons {
     val visible = clip?.intersect(bounds) ?: bounds
     if (visible.width < 0 || visible.height < 0) return
     if (visible.width > CARET_REPAINT) moreThanCaret = true
+    // Round for a window that paints its own corners.
+    if (kind == Kind.BACKGROUND || kind == Kind.ROUND)
+      if (bounds.left <= 0f && bounds.top <= 0f)
+        backgroundWidth = maxOf(backgroundWidth, bounds.right)
     if (kind == Kind.BACKGROUND) {
       if (!visible.isEmpty) things.removeAll { visible.covers(it.bounds) }
       return
@@ -238,6 +253,26 @@ internal fun dialogRow(
     arrowLeft,
     units.filter { it in hidden }.flatten(),
   )
+}
+
+/**
+ * Whether [room] shows all of a dialog [width] by [height] that is wider than that: its bottom row
+ * placed anew, and nothing else reaching further right. In 502, a phone's: Update Project, 594
+ * wide, does; Tag with a long path, 665 wide, doesn't, for its text fields go on to its edge.
+ */
+internal fun fitsWithMovedButtons(
+  painted: List<Painted>,
+  width: Float,
+  height: Float,
+  room: Float,
+): Boolean {
+  val row = dialogRow(painted, width, height, room) ?: return false
+  return painted.none {
+    // As in dialogRow: what is further right than the dialog is from before it was narrower.
+    it.bounds.right > room + 0.5f &&
+      it.bounds.right <= width + 0.5f &&
+      it.bounds.top < row.top - 0.5f
+  }
 }
 
 /** `DialogWrapper`'s south panel has 8 under its buttons; anything much higher isn't it. */

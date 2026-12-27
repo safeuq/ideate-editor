@@ -1030,3 +1030,28 @@ A list that came to its end paints no more, so a tap there chooses at once.
 
 - Limit: a panel that paints by itself, e.g. a spinner, counts as rolling until the 1.5 s are over.
 - A thumb of a scroll bar and other handles are still dragged, also while the list rolls.
+
+## Addendum (2026-12-27 15:24 IST): a dialog turns the phone only when something is cut off (issue 929)
+
+Replaces the rule of 2026-11-23, by which every dialog too wide for an upright screen turned it. Since
+the bottom row of buttons moves into the window (issue 908), many of these dialogs fit.
+
+What the backend sends on a phone 393 dp wide (room for 502 of its pixels at the least scale):
+
+| Dialog | Asks for, at least | Beyond 502 besides the bottom row | Screen |
+|---|---|---|---|
+| Update Project | 594 | nothing | stays upright |
+| Tag, Reset Head with a long path in Git Root | 665 | the text fields, the Validate button | turns sideways |
+| Tag, Reset Head with a short path | 387 | fits as it is | stays upright |
+| Run/Debug Configurations | 389, asks for 393 | fits as it is | stays upright, as before |
+
+- The backend caps the width a dialog asks for at the phone's, but not the least width.
+- `isCutOff` (`LuxDialogView.kt`) decides when the backend has painted the dialog at the width it
+  has in the window (`LuxButtons.paintedWidth`), so a dialog that will turn the screen is seen upright for
+  a moment. `fitsWithMovedButtons` (`DialogButtonRow.kt`) looks at what was painted. A row of buttons that isn't
+  recognised counts as cut off.
+- It decides only in an upright window. Once turned, the screen stays so until the dialog closes.
+- Not seen by it: text a component cuts off inside itself, e.g. in the right half of Run/Debug
+  Configurations at 389.
+- Checked on an emulator (Pixel 3a, Mac backend): the table's rows but the short path; upright again
+  after closing; held sideways, Update Project and Tag leave the screen as it is.

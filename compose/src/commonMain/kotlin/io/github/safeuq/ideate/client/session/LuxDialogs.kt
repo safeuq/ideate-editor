@@ -157,6 +157,9 @@ class LuxDialog(
    * thread, see [ClientSession.luxDialogRoom].
    */
   internal val widths = Property<DialogWidths?>(null)
+
+  /** The [widths] that [width] was last worked out with. */
+  internal var fittedTo by mutableStateOf<DialogWidths?>(null)
   /** Bumped when [batches] gets more; the UI drains the queue then. */
   var version by mutableIntStateOf(0)
   internal val batches = ConcurrentLinkedQueue<List<LxDrawOperation>>()
@@ -351,6 +354,7 @@ internal class LuxDialogs(
         val minimum = component.minimumSize.valueOrNull
         dialog.width = maxOf(fitted.width, minimum?.width ?: 0)
         dialog.height = maxOf(fitted.height, minimum?.height ?: 0)
+        dialog.fittedTo = dialog.widths.value
         if (component.size.valueOrNull != fitted) component.size.set(fitted)
       }
       component.preferredSize.advise(componentLifetime) { fit() }

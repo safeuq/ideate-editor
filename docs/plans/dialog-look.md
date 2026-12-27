@@ -638,3 +638,8 @@ Everything fits, or the row isn't recognised: painted as before.
   sideways while a dialog is too wide (`LocalLandscapeRequest`), and there all buttons fit. The row is
   for a narrow window, split screen and the desktop.
 - Not tried: a Windows backend. Its order is the one of Linux in `DialogWrapper`.
+
+## Addendum (2026-12-27 15:24 IST): on an upright phone the moved row shows at full screen too (issue 929)
+
+A phone no longer turns sideways for a dialog that fits once its buttons are moved, e.g. Update
+Project. The rule is in [lux-protocol.md](../lux-protocol.md), the addendum of the same day.

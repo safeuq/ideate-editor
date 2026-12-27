@@ -340,7 +340,6 @@ private fun LuxDialogWindow(
   fun send(event: LxEvent) = session.luxEvent(dialog.id, event)
   // The screen's, read outside the dialog: inside, the soft keyboard takes from the height.
   val screen = LocalWindowInfo.current.containerSize
-  val screenShortSide = with(LocalDensity.current) { min(screen.width, screen.height).toDp() }
   LocalDialog.current(
     popup?.cancel ?: { closeWindow(::send) },
     DialogProperties(
@@ -363,12 +362,15 @@ private fun LuxDialogWindow(
       LaunchedEffect(dialog, room, least) {
         if (!dialog.popup && room >= 1) session.luxDialogRoom(dialog, DialogWidths(room, least))
       }
-      // Sideways while the dialog would be cut off on the screen's short side, so turning doesn't
-      // change the answer. Example on a 393 dp wide phone: "Trust and Open Project" (637 dp, 478 dp
-      // at the least scale) turns it; Rename (358 dp) doesn't.
-      LocalLandscapeRequest.current(
-        !dialog.popup && clipped((screenShortSide.value - 16f) / factor, dialog.width, least),
-      )
+      // Sideways when the dialog is cut off on an upright screen, and then until it closes: turned,
+      // it is laid out anew, which mustn't turn it back. Example on a 393 dp wide phone: Tag with a
+      // long path (665 dp, 499 dp at the least scale) turns it; Rename (358 dp) doesn't, nor does
+      // Update Project (594 dp), which only has its buttons too far right.
+      val upright = screen.width <= screen.height
+      var sideways by remember(dialog.id) { mutableStateOf(false) }
+      if (upright && !sideways && !dialog.popup && isCutOff(dialog, DialogWidths(room, least)))
+        SideEffect { sideways = true }
+      LocalLandscapeRequest.current(sideways)
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
       val background = if (dialog.popup) Islands.islandBackground else Islands.dialogBackground
       val painted = dialog.buttons.shown
@@ -434,6 +436,18 @@ internal fun dialogFit(room: Float, dialogWidth: Int, least: Float = LEAST_FIT):
 /** Whether a dialog [dialogWidth] dp wide is cut off in [room] dp even at [least]. */
 internal fun clipped(room: Float, dialogWidth: Int, least: Float): Boolean =
   dialogWidth * least > room
+
+/**
+ * Whether something in [dialog] is out of sight in [widths] even with its buttons moved. False
+ * until the backend has painted it at the width it has there.
+ */
+private fun isCutOff(dialog: LuxDialog, widths: DialogWidths): Boolean {
+  val width = dialog.width.toFloat()
+  if (!clipped(widths.room, dialog.width, widths.least)) return false
+  if (dialog.fittedTo != widths || abs(dialog.buttons.paintedWidth - width) > 0.5f) return false
+  val room = widths.room / widths.least
+  return !fitsWithMovedButtons(dialog.buttons.shown, width, dialog.height.toFloat(), room)
+}
 
 /**
  * How wide a dialog is laid out in a window with [room] backend pixels, drawn no smaller than at

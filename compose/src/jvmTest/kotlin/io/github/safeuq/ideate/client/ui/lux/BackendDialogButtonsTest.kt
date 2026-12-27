@@ -49,11 +49,13 @@ import io.github.safeuq.ideate.client.testing.showLuxDialog
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.LocalDialog
+import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.MainScope
 
@@ -83,7 +85,11 @@ class BackendDialogButtonsTest {
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
-  private fun paint(buttons: List<Drawn>, focused: String) {
+  /** What the dialog asked of the screen: true for sideways. */
+  private var sideways = false
+
+  /** [field] is a text field that reaches the dialog's right edge, as in Tag. */
+  private fun paint(buttons: List<Drawn>, focused: String, field: Boolean = false) {
     fun color(name: String) =
       listOf(LxPaintStateChange(LxColorPaint(NamedColor(name, RgbaColor(90, 90, 90, 255)))))
     // The backend's transforms have the screen's scale in them.
@@ -116,13 +122,27 @@ class BackendDialogButtonsTest {
             LxDrawTextCommand("Don't show again", 40f, 116f, 134f, 13f),
             color("CheckBox.foreground"),
           ),
-        ) + operations,
+        ) +
+          listOfNotNull(
+            LxDrawOperation(
+                LxDrawShapeCommand(LxRectShape(122.0, 11.0, 460.0, 27.0)),
+                color("Component.borderColor"),
+              )
+              .takeIf { field },
+          ) +
+          operations,
       )
     }
     fakeBackend.settle()
   }
 
-  private fun show(buttons: List<Drawn>, width: Int = 413, check: ComposeUiTest.() -> Unit) {
+  private fun show(
+    buttons: List<Drawn>,
+    width: Int = 413,
+    height: Int = 400,
+    field: Boolean = false,
+    check: ComposeUiTest.() -> Unit,
+  ) {
     fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
     fakeBackend.settle()
     val session = fakeBackend.session("/work/alpha")
@@ -140,21 +160,59 @@ class BackendDialogButtonsTest {
     fakeBackend.settle()
     showUi(
       width,
-      400,
+      height,
       content = {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
+          LocalLandscapeRequest provides { sideways = it },
           LocalDialog provides { _, _, content -> Box(Modifier.fillMaxSize()) { content() } },
         ) {
           LuxDialogs(session.state.collectAsState().value, session) {}
         }
       },
     ) {
-      paint(buttons, "OK")
+      waitForIdle()
+      assertFalse(sideways, "before the backend painted")
+      paint(buttons, "OK", field)
       waitForIdle()
       check()
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/929
+   *
+   * On an upright phone Update Project, 594 wide, fits once its buttons are moved: no turning.
+   */
+  @Test
+  fun aDialogWithOnlyItsButtonsTooFarRightStaysUpright() =
+    show(mac, width = 393, height = 785) {
+      assertTrue(hasArrow())
+      assertFalse(sideways)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/929
+   *
+   * A text field that is cut off turns the phone, and it stays so until the dialog closes.
+   */
+  @Test
+  fun aDialogWithACutOffFieldTurnsThePhoneOnce() =
+    show(mac, width = 393, height = 785, field = true) {
+      assertTrue(sideways)
+      paint(mac, "OK")
+      waitForIdle()
+      assertTrue(sideways)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/929
+   *
+   * Buttons that can't be moved, here for want of a default one, turn it as well.
+   */
+  @Test
+  fun aDialogWhoseButtonsCannotBeMovedTurnsThePhone() =
+    show(mac.take(2), width = 393, height = 785) { assertTrue(sideways) }
 
   private fun ComposeUiTest.press(key: Key) {
     onAllNodes(isRoot()).onFirst().performKeyInput { pressKey(key) }
