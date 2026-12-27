@@ -4891,7 +4891,7 @@ fun EditorView(
           // saveProperties runs on every close (Done, Escape, a click outside).
           val latest = remember(request) { arrayOfNulls<BreakpointSettings>(1) }
           val plainFolds = remember(scheme) { scheme.withPlainFolds() }
-          AppPopup(
+          BalloonPopup(
             PopupPlacement(
               // Balloon.Position.below: the pointer's tip at this point, the balloon centred on it.
               IntOffset(

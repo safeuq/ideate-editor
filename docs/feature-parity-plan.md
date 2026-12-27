@@ -1363,3 +1363,20 @@ What the backend does with a change of a file outside the project, e.g. one in a
 - The backend's Delete can take more than the one character: in a collapsed region it takes the whole region. So the rest is worked out from the text that is left after it. Checked on the Mac at 04:18 IST with Replace All and a match in a collapsed method: Cancel gives everything back, OK replaces all three matches and keeps the method's body, one Undo takes it back. The method is expanded afterwards. Cut was checked by tests only.
 - Limits: a connection that ends between the two steps leaves the match deleted. Not tried: several matches of one file outside the project (a test only), and what JetBrains Client does.
 - Left (issue 982): the other edits sent as `RdApplyPatchRequest` still go without the question, by the code: a drop of text, text and corrections of a soft keyboard, and edits in column mode.
+
+## Addendum 2026-12-28 04:35 IST: the shadow of balloons (issue 788)
+
+- Every balloon with a pointer (replacement preview, backend balloons such as "No related symbols", breakpoint editor, Rename Session, the IDE scale) has IntelliJ's soft shadow (`BalloonImpl.MyComponent.paintShadow`, `ShadowBorderPainter.createShadow`).
+
+| On a 2x screen | IntelliJ's code | Ideate |
+| --- | --- | --- |
+| black | 20% before the blur | the same |
+| blur | an average over 24 px | a blur of the same spread |
+| place | 12 px wider, then 5 px left and 2 px down | the same |
+| measured right of "No related symbols" | about 12 to 14% at the edge, gone after 15 px | 14%, gone after 15 px |
+
+- On a screen denser than 2x (phones) the shadow grows with the density, so it looks as large as on the Mac.
+- "No related symbols" is 136 x 27 dp plus its 10 dp pointer, as measured in JetBrains Client. It was 4 dp too wide and too high: `BalloonPopupBuilderImpl.myContentInsets` is room between the balloon and the window's edge, not around the text.
+- The popup has room for the shadow at the sides and at the end without the pointer, none beyond the pointer's tip, so a press on the replaced text still reaches the editor.
+- Different from IntelliJ (deviation D119): a press on the shadow closes the balloon, but does not go on to what is under it. The replacement preview does not close at a press, so there such a press does nothing.
+- Not tried on a phone or tablet.

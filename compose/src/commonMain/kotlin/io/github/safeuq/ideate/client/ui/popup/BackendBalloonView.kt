@@ -5,7 +5,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +29,7 @@ import io.github.safeuq.ideate.client.session.PopupHtml
 import io.github.safeuq.ideate.client.session.PopupLabel
 import io.github.safeuq.ideate.client.session.PopupLux
 import io.github.safeuq.ideate.client.ui.BalloonPointer
+import io.github.safeuq.ideate.client.ui.BalloonPopup
 import io.github.safeuq.ideate.client.ui.BalloonPosition
 import io.github.safeuq.ideate.client.ui.CaretBalloon
 import io.github.safeuq.ideate.client.ui.InformationHint
@@ -169,10 +169,11 @@ internal fun BackendBalloonView(
       delay(settings.fadeoutTime)
       session.hideBalloon(balloon)
     }
-  AppPopup(
+  BalloonPopup(
     BalloonPosition(tip, pointer, balloon.isAbove, lineHeight),
     onDismissRequest = { if (settings.hideOnClickOutside) session.hideBalloon(balloon) },
     focusable = false,
+    pointerAtBottom = pointer::atBottom,
   ) {
     Column(
       Modifier.hoverable(pointerInside)
@@ -184,9 +185,7 @@ internal fun BackendBalloonView(
           pointerWidth = if (settings.dialogMode) 24.dp else 14.dp,
           arc = if (settings.dialogMode) 6.dp else 4.dp,
           pointerX = pointer.x,
-        )
-        // BalloonPopupBuilderImpl.myContentInsets
-        .padding(2.dp),
+        ),
     ) {
       settings.title?.let {
         BasicText(it, style = LocalClientFonts.current.uiWrappedText(weight = FontWeight.Bold))

@@ -20,7 +20,6 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
-import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -96,7 +95,11 @@ internal fun ReplacementPreview(
   isAbove: Boolean = false,
 ) {
   val pointer = remember { BalloonPointer() }
-  AppPopup(BalloonPosition(tip, pointer, isAbove), focusable = false) {
+  BalloonPopup(
+    BalloonPosition(tip, pointer, isAbove),
+    focusable = false,
+    pointerAtBottom = pointer::atBottom,
+  ) {
     val color = Color(if (LafManager.currentTheme.isDark) 0xFFC8C8C8 else 0xFFF0F0F0)
     val balloon =
       Modifier.dialogBalloon(

@@ -134,7 +134,6 @@ import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.previewOf
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
-import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
@@ -2814,7 +2813,7 @@ private fun EditorTabs(
                 val terminalId = terminalIdOf(editor.path)
                 if (terminalId != null && terminalId == renaming) {
                   val close = { renaming = null }
-                  AppPopup(BelowAnchorCentre, onDismissRequest = close) {
+                  BalloonPopup(BelowAnchorCentre, onDismissRequest = close) {
                     TerminalRenameBalloon(
                       editor.name,
                       onRename = { session.renameTerminal(terminalId, it) },

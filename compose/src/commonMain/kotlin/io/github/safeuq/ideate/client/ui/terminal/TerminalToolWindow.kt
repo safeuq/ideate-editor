@@ -32,6 +32,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabOrigin
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabPlace
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
+import io.github.safeuq.ideate.client.ui.BalloonPopup
 import io.github.safeuq.ideate.client.ui.ComboHeaderTab
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.DropDownPosition
@@ -160,7 +161,11 @@ fun TerminalHeaderTabs(
               )
             if (renaming == tab.id) {
               val close = { renaming = null }
-              AppPopup(AboveAnchorCentre, onDismissRequest = close) {
+              BalloonPopup(
+                AboveAnchorCentre,
+                onDismissRequest = close,
+                pointerAtBottom = { true },
+              ) {
                 TerminalRenameBalloon(
                   tab.title,
                   onRename = { session.renameTerminal(tab.id, it) },
