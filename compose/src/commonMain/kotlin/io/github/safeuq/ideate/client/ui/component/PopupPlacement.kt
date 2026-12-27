@@ -55,6 +55,7 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
 import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
+import io.github.safeuq.ideate.client.ui.LocalPopupProperties
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
 import io.github.safeuq.ideate.client.ui.PHONE_SMALLEST_SIDE
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -150,8 +151,9 @@ object WindowLayerPopupHost : PopupHost {
     content: @Composable () -> Unit,
   ) {
     val typedOver = !focusable && onDismissRequest != null
+    val ofPlatform = LocalPopupProperties.current
     if (!docks)
-      return Popup(position, onDismissRequest, PopupProperties(focusable = focusable)) {
+      return Popup(position, onDismissRequest, ofPlatform(PopupProperties(focusable = focusable))) {
         if (typedOver) LocalKeyboardIsNotOutside.current()
         if (focusable) LocalKeyboardOfPopup.current()
         ZoomedLayer(content)
@@ -169,7 +171,7 @@ object WindowLayerPopupHost : PopupHost {
       place ?: position,
       onDismissRequest,
       // Android keeps a clipped popup out of the navigation bar's area.
-      PopupProperties(focusable = focusable, clippingEnabled = place == null),
+      ofPlatform(PopupProperties(focusable = focusable, clippingEnabled = place == null)),
     ) {
       if (typedOver) LocalKeyboardIsNotOutside.current()
       if (focusable) LocalKeyboardOfPopup.current()
@@ -364,10 +366,11 @@ fun LayerPopup(
   content: @Composable () -> Unit,
 ) {
   val host = LocalPopupHost.current
+  val properties = LocalPopupProperties.current(PopupProperties(focusable = true))
   if (docks && host === WindowLayerPopupHost)
     host.Show(position, onDismissRequest, focusable = true, frame = null, docks = true, content)
   else
-    Popup(position, onDismissRequest, PopupProperties(focusable = true)) {
+    Popup(position, onDismissRequest, properties) {
       ZoomedLayer { host.Content(content) }
     }
 }

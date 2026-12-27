@@ -525,3 +525,15 @@ before it. The search field of Android's own Settings does the same as Ideate, s
 | `aa1bb2` | `12` |
 
 In checks, send each letter with its own `input text` call. A hardware keyboard typed on very fast wasn't tried.
+
+## Addendum (2026-12-28, 00:07 IST): a Back swipe that starts over a popup (issue 965)
+
+Compose has Android ignore the Back gesture over a popup's whole area (`PopupProperties.excludeFromSystemGesture`, on by
+default). Android honours that for the lowest 200 dp of the area only, so a swipe further up did work. On a phone a popup
+is often as wide as the screen, and a swipe low over Recent Files did nothing, while the Back key closed it.
+
+It is switched off for Ideate's popups: common code passes their properties through `LocalPopupProperties`, and Android's
+`withBackGesture` changes the one value. A new `Popup` has to do that too. The backend's dialogs (`LuxDialogView`) don't
+yet. A press beside a popup still closes it as soon as the finger goes down, as with every Android popup.
+
+Checked on a phone emulator, 393 dp wide, with Recent Files before and after. Test: `BackGestureOverPopupTest`.

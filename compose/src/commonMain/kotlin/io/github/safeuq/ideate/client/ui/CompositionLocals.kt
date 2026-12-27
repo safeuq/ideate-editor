@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.PopupProperties
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.DockPlace
@@ -122,6 +123,12 @@ val LocalKeyboardIsNotOutside = staticCompositionLocalOf<@Composable () -> Unit>
  * where Android tells only the window with the focus.
  */
 val LocalKeyboardOfPopup = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
+/**
+ * What the platform changes in the properties of every popup. Android: Compose keeps the Back
+ * gesture out of a popup's area, and a popup is often as wide as the phone.
+ */
+val LocalPopupProperties = staticCompositionLocalOf<(PopupProperties) -> PopupProperties> { { it } }
 
 /**
  * Whether any window of Ideate has the focus, where the platform knows: a menu, a dialog or a

@@ -634,7 +634,7 @@ private fun ProcessesPopup(
   Popup(
     popupPositionProvider = ProcessesPosition,
     onDismissRequest = onDismiss,
-    properties = PopupProperties(focusable = true),
+    properties = LocalPopupProperties.current(PopupProperties(focusable = true)),
   ) {
     ZoomedLayer {
       Column(

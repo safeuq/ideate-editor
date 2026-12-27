@@ -45,6 +45,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.ui.ContextMenuArea
 import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.LocalPopupProperties
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.Link
@@ -875,7 +876,7 @@ internal fun ProjectMenu(onDismiss: () -> Unit, items: List<MenuItem>) {
     alignment = Alignment.TopEnd,
     offset = IntOffset(0, with(LocalDensity.current) { 28.dp.roundToPx() }),
     onDismissRequest = onDismiss,
-    properties = PopupProperties(focusable = true),
+    properties = LocalPopupProperties.current(PopupProperties(focusable = true)),
   ) {
     ZoomedLayer {
       Menu({ items }, rowHeight = Gateway.menuRowHeight, close = onDismiss)
