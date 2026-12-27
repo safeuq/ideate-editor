@@ -298,7 +298,13 @@ fun ClientScreen(
   EditorDocks(state, session, shared)
   // A desktop opens no soft keyboard, so its editor may take the focus before any press.
   val isDesktop = LocalPopupHost.current.framesPopups
-  val frame = remember { EditorFrame().apply { fingerPress = !isDesktop } }
+  // And it takes it as soon as a file is shown (`EditorsSplitters.openFilesAsync`).
+  val frame = remember {
+    EditorFrame().apply {
+      fingerPress = !isDesktop
+      editorHadLast = isDesktop
+    }
+  }
   val keys =
     frameKeys(state, session, frame, shared) {
       val opens = mainMenuButton && !IS_MAC

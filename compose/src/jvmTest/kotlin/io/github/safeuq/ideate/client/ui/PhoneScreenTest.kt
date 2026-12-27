@@ -618,7 +618,7 @@ class PhoneScreenTest {
     assertTrue(editorFocusedAfterDoubleClick(finger = true, byBackend = true))
   }
 
-  private object DesktopPopups : PopupHost by WindowLayerPopupHost {
+  internal object DesktopPopups : PopupHost by WindowLayerPopupHost {
     override val framesPopups = true
   }
 

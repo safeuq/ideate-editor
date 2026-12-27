@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.connect
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeToolWindowState
+import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
@@ -26,9 +29,12 @@ import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.testing.showLuxDialog
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.PhoneScreenTest
 import io.github.safeuq.ideate.client.ui.Place
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
@@ -178,14 +184,79 @@ class ProjectFocusTest {
 
   private fun inEachLayout(check: ComposeUiTest.(layout: String) -> Unit) {
     connect()
-    for ((layout, size) in listOf("phone" to (411 to 800), "wide" to (1200 to 900))) showUi(
-      size.first,
-      size.second,
-      { EditorApp(controller, shown, testFonts) },
-      StandardTestDispatcher(),
-    ) {
+    for ((layout, size) in listOf("phone" to (411 to 800), "wide" to (1200 to 900))) {
+      showUi(
+        size.first,
+        size.second,
+        { EditorApp(controller, shown, testFonts) },
+        StandardTestDispatcher(),
+      ) {
+        settleAll()
+        check(layout)
+      }
+      showUi(size.first, size.second, { DesktopApp() }, StandardTestDispatcher()) {
+        settleAll()
+        check("$layout, on a desktop")
+      }
+    }
+  }
+
+  @Composable
+  private fun DesktopApp() =
+    CompositionLocalProvider(LocalPopupHost provides PhoneScreenTest.DesktopPopups) {
+      EditorApp(controller, shown, testFonts)
+    }
+
+  /**
+   * On a desktop the restored editor has the focus after the first connect, as from
+   * `EditorsSplitters.openFilesAsync(requestFocus = true)`; the restored Terminal beside it hasn't.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/983
+   */
+  @Test
+  fun aDesktopsEditorHasTheFocusAfterTheConnect() {
+    connect()
+    shown.saveLayout(
+      SavedLayout(
+        setOf("Terminal"),
+        emptyMap(),
+        emptyMap(),
+        places = mapOf("Terminal" to Place.BOTTOM_LEFT),
+      ),
+    )
+    showUi(1200, 900, { DesktopApp() }, StandardTestDispatcher()) {
       settleAll()
-      check(layout)
+      assertTypes("right after the connect")
+      restoreLayout()
+      assertEquals(1, shown.state.value.terminals.size)
+      assertTypes("beside the restored Terminal")
+    }
+  }
+
+  /** A dialog that is open by then keeps the keys. */
+  @Test
+  fun aDialogOpenAtTheConnectKeepsTheKeys() {
+    connect()
+    fakeBackend.backend { it.showLuxDialog(1, LxSize(400, 200)) }
+    settle()
+    showUi(1200, 900, { DesktopApp() }, StandardTestDispatcher()) {
+      settleAll()
+      assertEquals(1, shown.state.value.luxDialogs.size)
+      onAllNodes(isRoot()).onLast().performKeyInput { pressKey(Key.X) }
+      settleAll()
+      assertEquals("text", shown.state.value.text())
+    }
+  }
+
+  /** Android's editor doesn't take it: the soft keyboard would open. */
+  @Test
+  fun aPhonesEditorWaitsForATapAfterTheConnect() {
+    connect()
+    showUi(411, 800, { EditorApp(controller, shown, testFonts) }, StandardTestDispatcher()) {
+      settleAll()
+      onAllNodes(isRoot()).onLast().performKeyInput { pressKey(Key.X) }
+      settleAll()
+      assertEquals("text", shown.state.value.text())
     }
   }
 
