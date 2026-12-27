@@ -121,19 +121,4 @@ class DocumentLinesTest {
     assertEquals(10, edited.longest(2f, tabSize = 4))
     assertEquals(18, edited.longest(2f, tabSize = 8))
   }
-
-  /**
-   * The text after an edit, at both ends and in the middle, is what `replaceRange` makes.
-   *
-   * Bug: https://github.com/safeuq/ideate-editor/issues/911
-   */
-  @Test
-  fun anEditOfTheTextIsAsReplaceRange() {
-    val text = "ab\ncd"
-    for (start in 0..text.length) for (end in start..text.length) for (typed in
-      listOf("", "xy")) assertEquals(
-      text.replaceRange(start, end, typed),
-      text.replaced(start, end, typed),
-    )
-  }
 }

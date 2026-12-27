@@ -9,10 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import io.github.safeuq.ideate.client.session.DiffFolding
-import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
-import io.github.safeuq.ideate.client.session.TextChange
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.ui.terminal.TerminalPlace
 
@@ -155,28 +153,32 @@ internal class ShownRows(
   fun hasOtherFoldsOrVisionsThan(other: ShownRows): Boolean =
     folds.collapsed() != other.folds.collapsed() || visions.ids() != other.visions.ids()
 
-  /**
-   * Where [newText] differs: from the first to the second offset in [text]. [change] tells it
-   * without a comparison when it starts from [text].
-   */
-  private fun changeTo(newText: String, change: TextChange?): Pair<Int, Int> {
-    val made = DocumentLines.changeFrom(text, newText, change)
-    return made.start to made.start + made.removedLength
+  /** Where [newText] differs: from the first to the second offset in [text]. */
+  private fun changeTo(newText: String): Pair<Int, Int> {
+    val shorter = minOf(text.length, newText.length)
+    var start = 0
+    while (start < shorter && text[start] == newText[start]) start++
+    var sameAtEnd = 0
+    while (
+      sameAtEnd < shorter - start &&
+        text[text.length - 1 - sameAtEnd] == newText[newText.length - 1 - sameAtEnd]
+    ) sameAtEnd++
+    return start to text.length - sameAtEnd
   }
 
   /**
    * The text changed right at the caret, as typing does (`EditorImpl.beforeChangedUpdate`). A caret
    * that stays at [caretNow] can be in the new part: on a redo the backend's comes before the text.
    */
-  fun isChangedAtCaret(newText: String, change: TextChange?, caretNow: Int): Boolean {
-    val (start, end) = changeTo(newText, change)
+  fun isChangedAtCaret(newText: String, caretNow: Int): Boolean {
+    val (start, end) = changeTo(newText)
     return caret in start..end ||
       (caret == caretNow && caret in start..end + newText.length - text.length)
   }
 
   /** Where [offset] is in [newText]; an offset in the changed part goes to its start. */
-  fun offsetIn(newText: String, change: TextChange?, offset: Int): Int {
-    val (start, end) = changeTo(newText, change)
+  fun offsetIn(newText: String, offset: Int): Int {
+    val (start, end) = changeTo(newText)
     return when {
       offset <= start -> offset
       offset >= end -> offset + newText.length - text.length

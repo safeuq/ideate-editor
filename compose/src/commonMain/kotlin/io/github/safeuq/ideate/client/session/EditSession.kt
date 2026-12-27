@@ -440,7 +440,7 @@ class EditSession(
     change =
       if (text === reportedText) TextChange(text, offset, end - offset, inserted.length)
       else change?.then(offset, end - offset, inserted.length)
-    text = text.replaced(offset, end, inserted)
+    text = text.replaceRange(offset, end, inserted)
   }
 
   /** The edits [rollBackPending] made, not reported yet. */
@@ -935,7 +935,7 @@ class EditSession(
     if (typed.isNotEmpty())
       correctionRefused =
         !carets.all {
-          !it.hasSelection && it.past == 0 && this.text.startsWith(typed, it.offset - typed.length)
+          !it.hasSelection && it.past == 0 && this.text.substring(0, it.offset).endsWith(typed)
         }
     if (!correctionRefused) repeat(deleted) { backspace() }
     val written = if (correctionRefused) text.takeLastWhile { !it.isLetterOrDigit() } else text

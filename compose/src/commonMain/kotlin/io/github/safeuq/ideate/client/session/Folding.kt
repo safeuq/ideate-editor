@@ -1,6 +1,5 @@
 package io.github.safeuq.ideate.client.session
 
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.Serializable
 
 /**
@@ -18,27 +17,17 @@ data class FoldRegion(
   val neverExpands: Boolean = false,
 )
 
-/** Where the lines of an editor are broken. */
-fun interface LineWraps {
-  /**
-   * The breaks of the row that starts with [line], the text
-   * [start, end); their offsets count from [start], so that they stay as they are when text before
-   * the line changes. [folded] is the row when collapsed regions are in it.
-   */
-  fun of(line: Int, start: Int, end: Int, folded: VisualLines.Row?): List<SoftWrap>
-}
-
 /**
  * Document lines laid out as visual rows, as IntelliJ's `FoldingModelImpl` and `EditorView` do: a
  * collapsed region's lines become one row, the start line's text up to the region, the placeholder,
  * then the text after the region on its end line. A region inside a collapsed one is hidden with
- * it. Soft wraps break such a row into several ([LineWraps] gives the breaks of a whole one).
+ * it. Soft wraps break such a row into several ([wrap] gives the breaks of a whole one).
  */
 class VisualLines(
   private val lineStarts: IntArray,
   private val textLength: Int,
   regions: List<FoldRegion>,
-  wrap: LineWraps? = null,
+  wrap: ((Row) -> List<SoftWrap>)? = null,
 ) {
   /**
    * Part of a row: document text [start, end), or a collapsed [region] drawn as its placeholder.
@@ -138,82 +127,35 @@ class VisualLines(
 
   private val rowOfLine = IntArray(lineStarts.size)
   private val lastRowOfLine = IntArray(lineStarts.size)
-
-  /** By a row's first line, its breaks; null for none. */
-  private val wraps = if (wrap == null) null else arrayOfNulls<List<SoftWrap>>(lineStarts.size)
-
-  /** By their first line, the rows with a collapsed region, before they are broken. */
-  private val folded = HashMap<Int, Row>()
-  val rowCount: Int
-
-  init {
-    var count = 0
+  val rows: List<Row> = buildList {
     var line = 0
     var next = 0
     while (line < lineStarts.size) {
       val first = line
-      var foldedRow: Row? = null
-      if (next < collapsed.size && collapsed[next].start <= lineEnd(line)) {
-        var position = lineStarts[line]
-        val pieces = mutableListOf<Piece>()
-        while (next < collapsed.size && collapsed[next].start <= lineEnd(line)) {
-          val region = collapsed[next++]
-          if (region.start < position) continue
-          if (region.start > position) pieces += Piece(position, region.start)
-          pieces += Piece(region.start, region.end, region)
-          position = region.end
-          line = lineOf(region.end)
-        }
-        pieces += Piece(position, maxOf(position, lineEnd(line)))
-        foldedRow = Row(first, line, pieces)
-        folded[first] = foldedRow
+      var position = lineStarts[line]
+      val pieces = mutableListOf<Piece>()
+      while (next < collapsed.size && collapsed[next].start <= lineEnd(line)) {
+        val region = collapsed[next++]
+        if (region.start < position) continue
+        if (region.start > position) pieces += Piece(position, region.start)
+        pieces += Piece(region.start, region.end, region)
+        position = region.end
+        line = lineOf(region.end)
       }
-      rowOfLine.fill(count, first, line + 1)
-      val breaks = wrap?.of(first, lineStarts[first], lineEnd(line), foldedRow).orEmpty()
-      if (breaks.isNotEmpty()) wraps?.set(first, breaks)
-      count += breaks.size + 1
-      lastRowOfLine.fill(count - 1, first, line + 1)
+      pieces += Piece(position, maxOf(position, lineEnd(line)))
+      for (covered in first..line) rowOfLine[covered] = size
+      val whole = Row(first, line, pieces)
+      val wraps = wrap?.invoke(whole).orEmpty()
+      if (wraps.isEmpty()) add(whole) else addAll(split(whole, wraps))
+      for (covered in first..line) lastRowOfLine[covered] = size - 1
       line++
     }
-    rowCount = count
   }
 
-  /** The rows of the broken lines that were asked for, by first line. */
-  private val brokenRows = ConcurrentHashMap<Int, List<Row>>()
+  val rowCount
+    get() = rows.size
 
-  /**
-   * Each row is made when it is asked for, as IntelliJ's `VisualLinesIterator` does from the stored
-   * wraps: a key press in a large file needs only the ones on the screen.
-   */
-  val rows: List<Row> =
-    object : AbstractList<Row>(), RandomAccess {
-      override val size
-        get() = rowCount
-
-      override fun get(index: Int): Row {
-        if (index !in 0 until rowCount) throw IndexOutOfBoundsException("Row $index of $rowCount")
-        val first = firstLineOf(index)
-        val breaks = wraps?.get(first) ?: return whole(first)
-        return brokenRows.getOrPut(first) { split(whole(first), breaks) }[index - rowOfLine[first]]
-      }
-    }
-
-  private fun whole(first: Int) =
-    folded[first] ?: Row(first, first, listOf(Piece(lineStarts[first], lineEnd(first))))
-
-  /** The first line of [row]: the lines a fold joins have the same [rowOfLine]. */
-  private fun firstLineOf(row: Int): Int {
-    var low = 0
-    var high = lineStarts.size - 1
-    while (low < high) {
-      val middle = (low + high) / 2
-      if (lastRowOfLine[middle] < row) low = middle + 1 else high = middle
-    }
-    return low
-  }
-
-  private fun split(whole: Row, breaks: List<SoftWrap>): List<Row> {
-    val wraps = breaks.map { it.copy(offset = it.offset + whole.start) }
+  private fun split(whole: Row, wraps: List<SoftWrap>): List<Row> {
     val rows = ArrayList<Row>(wraps.size + 1)
     val only = whole.pieces.singleOrNull()
     if (only != null && only.region == null) {
@@ -289,10 +231,10 @@ class VisualLines(
     return low
   }
 
-  fun lineOfRow(row: Int) = firstLineOf(row.coerceIn(0, rowCount - 1))
+  fun lineOfRow(row: Int) = rows[row.coerceIn(0, rows.size - 1)].firstLine
 
   /** True for a line inside a collapsed region that is not the first line of its row. */
-  fun isHidden(line: Int) = firstLineOf(rowOfLine(line)) != line
+  fun isHidden(line: Int) = rows[rowOfLine(line)].firstLine != line
 
   fun row(row: Int) = rows[row]
 

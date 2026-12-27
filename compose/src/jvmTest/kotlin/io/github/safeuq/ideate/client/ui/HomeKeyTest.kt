@@ -203,7 +203,7 @@ class HomeKeyTest {
     // Rows "  abcd ", "efgh ", "ij"; the wrapped ones are moved right by 2 columns.
     val text = "  abcd efgh ij"
     val visual =
-      VisualLines(intArrayOf(0), text.length, emptyList()) { _, _, _, _ ->
+      VisualLines(intArrayOf(0), text.length, emptyList()) {
         listOf(SoftWrap(7, 2f), SoftWrap(12, 2f))
       }
     fun end(row: Int, caret: Int) = lineEndMove(visual, text, { 0 }, row, caret)
@@ -687,8 +687,7 @@ class HomeKeyTest {
   @Test
   fun leftAndRightStopAtBothSidesOfAHint() {
     // Two hints before `b`, and one before the first character of the second row.
-    val visual =
-      VisualLines(intArrayOf(0), 8, emptyList()) { _, _, _, _ -> listOf(SoftWrap(4, 2f)) }
+    val visual = VisualLines(intArrayOf(0), 8, emptyList()) { listOf(SoftWrap(4, 2f)) }
     val hints = mapOf(1 to 2, 4 to 1)
     val hintsAt = { offset: Int -> hints[offset] ?: 0 }
     fun walk(from: CaretMove, right: Boolean) =
