@@ -1331,3 +1331,8 @@ dialog "No Test Roots Found", which was cancelled. Not tried: a list with severa
 
 - A drag over text with the mouse now gives that editor the focus before it selects, as a click does (`EditorImpl.MyMouseAdapter`). Dragging a rectangle or over the line numbers did so already.
 - Before, with the focus in the search field of Find in Files, a drag in the preview selected in the main editor's file: caret moves go to the embedded editor with the focus, else to the selected tab.
+
+## Addendum 2026-12-27 18:42 IST: Find in Files in a low window (part of issue 943)
+
+- In a low window, e.g. 900 x 430 dp, the list of results now gives way, so the preview's end and the buttons (Replace, Replace All, Open in Find Window) are always seen. Before, the list took 60% of the window's height whatever the fields above it needed.
+- Left: on a tablet in desktop mode, Android tells only the focused window about the soft keyboard. That is the popup, so the main window keeps its full height and the buttons are still under the keyboard.

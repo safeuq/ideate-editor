@@ -312,6 +312,28 @@ class FindInFilesDockedTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/943
+   *
+   * On a tablet the soft keyboard leaves a low window. The list took 60% of it whatever the fields
+   * needed, so the buttons were under the keyboard.
+   */
+  @Test
+  fun inALowWindowTheButtonsAreSeen() {
+    size = DpSize(900.dp, 430.dp)
+    keyboard = 0
+    matches = 40
+    opened = FindInFilesOpen("match", true)
+    find {
+      waitForMatches()
+      val button = boundsOfText("Replace All")
+      // The test's popups are placed in a higher window, so this is the popup's height.
+      val height = button.bottom - boundsOfText("Replace in Files").top
+      assertTrue(height in 200.dp..size.height - TOP, "$height")
+      assertDownwards("match0" to boundsOfText("match0"), "button" to button)
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
    * A window of 700 dp and a sideways phone keep the popup of before: title, field, scope, results,

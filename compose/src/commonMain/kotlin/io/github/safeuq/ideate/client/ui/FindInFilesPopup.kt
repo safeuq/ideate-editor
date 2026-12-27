@@ -555,6 +555,10 @@ internal fun FindInFilesPopup(
       Modifier.onSizeChanged {
           heightAroundList = it.height - if (rows.isEmpty()) 0 else listHeight
         }
+        .then(
+          if (framed || isDocked) Modifier
+          else Modifier.heightIn(max = maxOf(screenHeight - top - FindLooks.bottomGap, 0.dp)),
+        )
         .then(modifier),
     ) {
       Row(
@@ -608,7 +612,7 @@ internal fun FindInFilesPopup(
       if (framed || isDocked)
         Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
       Column(
-        if (framed || isDocked) Modifier.weight(1f, fill = framed) else Modifier,
+        Modifier.weight(1f, fill = framed),
         if (isDocked) BottomUp else Arrangement.Top,
       ) {
         Column {
@@ -689,9 +693,9 @@ internal fun FindInFilesPopup(
         else {
           if (!isDocked || rows.isNotEmpty())
             list(
-              (if (isDocked)
-                  Modifier.weight(1f, fill = false).onSizeChanged { listHeight = it.height }
-                else Modifier)
+              // What the other rows leave, so that the buttons are always seen.
+              Modifier.weight(1f, fill = false)
+                .onSizeChanged { listHeight = it.height }
                 .heightIn(
                   // The list keeps its height, so the preview and the buttons stay where they are.
                   // Docked, nothing under the list moves with it.
