@@ -223,6 +223,7 @@ import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
 import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
+import com.jetbrains.rd.ide.model.fileTransmissionModel
 import com.jetbrains.rd.ide.model.findUsagesHost
 import com.jetbrains.rd.ide.model.fleetRpcModel
 import com.jetbrains.rd.ide.model.gatewayCustomizationModel
@@ -232,6 +233,7 @@ import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.ide.model.luxModel
 import com.jetbrains.rd.ide.model.quickDocHostModel
 import com.jetbrains.rd.ide.model.rdGutterModel
+import com.jetbrains.rd.ide.model.remoteFileDownloadModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.settingsModel
 import com.jetbrains.rd.ide.model.solutionModel
@@ -307,6 +309,7 @@ import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
 import io.grpc.StatusRuntimeException
+import java.io.File
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Base64
@@ -637,6 +640,7 @@ class ClientSession(
   /** The file tab the floating toolbar was last asked for. */
   private var floatingToolbarsAskedFor: String? = null
   private var backgroundTasks: BackgroundTasks? = null
+  private var fileDownloads: FileDownloads? = null
   private val compositeIds = mutableMapOf<String, RdFileEditorCompositeId>()
 
   /**
@@ -2680,6 +2684,18 @@ class ClientSession(
     val opened = mutableState.value.editors.firstOrNull { it.path == path && it.editable }
     if (opened != null) openIn(opened.text) else readShownFile(path) { openIn(it?.text) }
   }
+
+  /** The answer to [SessionState.filesToDownload]. */
+  fun downloadTo(folder: File) = onRd {
+    val files =
+      mutableState.value.filesToDownload.ifEmpty {
+        return@onRd
+      }
+    cancelDownload()
+    fileDownloads?.start(files, folder)
+  }
+
+  fun cancelDownload() = mutableState.update { it.copy(filesToDownload = emptyList()) }
 
   /** The "Cannot find file" dialog is closed. */
   fun closeCannotFindFile() = mutableState.update { it.copy(cannotFindFile = null) }
@@ -7477,6 +7493,15 @@ class ClientSession(
     backgroundTasks =
       BackgroundTasks(rpc, { tasks -> mutableState.update { it.copy(tasks = tasks) } }, ::log)
         .also { it.start() }
+    fileDownloads =
+      FileDownloads(
+        lifetime,
+        protocol.fileTransmissionModel,
+        rdScheduler,
+        ::onRd,
+        { id, task, cancel -> backgroundTasks?.showOwn(id, task, cancel) },
+        ::log,
+      )
 
     vfs = protocol.vfsModel
     permissions = protocol.userPermissionModel
@@ -8129,6 +8154,12 @@ class ClientSession(
     }
     createProjectView(solutionLifetime, newSolution)
     projectViews.bind(solutionLifetime, newSolution.projectViewModel)
+    newSolution.remoteFileDownloadModel.chooseTargetDirectoryAndDownloadFile.advise(
+      solutionLifetime,
+    ) { files ->
+      if (DownloadFolders.unfinished != null)
+        mutableState.update { it.copy(filesToDownload = files) }
+    }
     toolWindows.bind(solutionLifetime, newSolution)
     backendViews.bind(solutionLifetime, newSolution)
     statusWidgets.bind(solutionLifetime, newSolution)

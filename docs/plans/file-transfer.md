@@ -141,3 +141,22 @@ together with the second.
 - What the user sees in JetBrains Client when a folder is dropped.
 - Compose offers a drop to the whole window: that the mark follows the row under the pointer.
 - No tool of ours can start a system drag. Push 5 needs one drag by the user's hand; tests cover the rest.
+
+## Pushes 1 and 2 are built (2026-12-27 19:44 IST)
+
+The receiving half is `session/FileDownloads.kt`, the chooser `ui/DownloadFolderChooser.kt`. The folder chooser that
+Open shares with it now scrolls to the folder it starts in. What didn't arrive is named in a balloon that stays until
+it is closed; when the session has ended, the next one shows it.
+
+Tried on the desktop with a scratch project and a scratch target folder:
+
+| Case | Result |
+|---|---|
+| three selected files, one of 3 MB, one named `Makefile` | identical; no dot is added to `Makefile` |
+| `note.txt` is there already | it stays as it is, the new one is `note_1.txt` |
+| Cancel at about 50 MB of 2 GB | nothing is left, no message |
+| connection cut for 6 seconds | the download pauses and goes on; all 2,000,000,000 bytes identical |
+| backend stopped midway | the download waits; Cancel removes the unfinished file |
+| the folder loses its write permission midway | "Not downloaded: huge.bin", nothing is left |
+
+Not tried live: a session that ends midway and is followed by another (a test covers it), and a full disk.

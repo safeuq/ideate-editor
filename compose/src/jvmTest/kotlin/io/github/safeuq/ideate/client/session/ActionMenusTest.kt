@@ -21,8 +21,11 @@ import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.SubMenu
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** The main menu's items: toggles' check marks and who runs a chosen item (MenuTree). */
 class ActionMenusTest {
@@ -272,6 +275,49 @@ class ActionMenusTest {
     val chosen = mutableListOf<String>()
     items(selected = false, onItem = chosen::add).forEach { it.onClick() }
     assertEquals(listOf("EditorToggleUseSoftWraps", "SaveAll"), chosen)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/869
+   *
+   * Download File to Local Machine is grey only where Ideate can't save a file.
+   */
+  @Test
+  fun aFileCanBeDownloadedWhereItCanBeSaved() {
+    fun isEnabled(): Boolean {
+      val id = "DownloadBackendFileToClient"
+      val tree = MenuTree("Menu", ActionTimestampSetModel(emptyList()), { null }, {}) { _, _ -> }
+      val download =
+        ActionModel(
+          presentation("Download File to Local Machine"),
+          emptyList(),
+          OwnerAccessRequirementsModel(),
+          ActionBehaviourSpecificationModel.BackendOnly,
+          false,
+          false,
+          false,
+          id,
+        )
+      tree.add(
+        AsyncActionGroupExpandResponse(
+          listOf(ActionIdAndPresentationModel(id, download.presentation)),
+          listOf(GroupIdAndChildrenModel("Menu", listOf(download))),
+          emptyList(),
+        ),
+      )
+      return tree
+        .entries("Menu", inUnshownGroup = false)
+        .filterIsInstance<MenuItem>()
+        .single()
+        .enabled
+    }
+    assertFalse(isEnabled())
+    DownloadFolders.unfinished = File("unused")
+    try {
+      assertTrue(isEnabled())
+    } finally {
+      DownloadFolders.unfinished = null
+    }
   }
 
   /**

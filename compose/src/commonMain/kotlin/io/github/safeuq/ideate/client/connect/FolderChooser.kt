@@ -225,6 +225,8 @@ fun FolderChooser(
           }
         },
         onOpen = { node -> node.path?.let(onChoose) },
+        // Not before its row is there: the folders above it are still being listed.
+        placedRow = tree.selected?.takeIf { it in tree.nodes },
         modifier = Modifier.fillMaxSize(),
       )
     }

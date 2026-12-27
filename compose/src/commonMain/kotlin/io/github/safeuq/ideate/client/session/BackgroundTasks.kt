@@ -41,6 +41,8 @@ internal class BackgroundTasks(
   private val log: (String) -> Unit,
 ) {
   private val tasks = LinkedHashMap<Long, BackgroundTask>()
+  /** The client's own tasks, with what cancels each; their ids are below 0. */
+  private val own = LinkedHashMap<Long, Pair<BackgroundTask, () -> Unit>>()
 
   fun start() {
     rpc.subscribe(SERVICE, "activeTasks", JsonObject(emptyMap())) { element ->
@@ -49,7 +51,17 @@ internal class BackgroundTasks(
     }
   }
 
-  fun cancel(id: Long) = rpc.call(SERVICE, "cancelTask", buildJsonObject { put("taskId", id) })
+  /** Shows the client's own task [id]; null: it is over. From any thread. */
+  fun showOwn(id: Long, task: BackgroundTask?, cancel: () -> Unit) {
+    synchronized(own) { if (task == null) own.remove(id) else own[id] = task to cancel }
+    publishAll()
+  }
+
+  fun cancel(id: Long) {
+    val cancelOwn = synchronized(own) { own[id]?.second }
+    if (cancelOwn != null) cancelOwn()
+    else rpc.call(SERVICE, "cancelTask", buildJsonObject { put("taskId", id) })
+  }
 
   fun pause(id: Long) =
     rpc.call(
@@ -64,8 +76,12 @@ internal class BackgroundTasks(
   fun resume(id: Long) = rpc.call(SERVICE, "resumeTask", buildJsonObject { put("taskId", id) })
 
   private fun apply(event: JsonObject) {
-    if (applyTaskEvent(tasks, event)) publish(tasks.values.toList())
+    val changed = synchronized(own) { applyTaskEvent(tasks, event) }
+    if (changed) publishAll()
   }
+
+  private fun publishAll() =
+    synchronized(own) { publish(tasks.values + own.values.map { (task) -> task }) }
 
   private companion object {
     const val SERVICE = "com.intellij.platform.ide.progress.rpc.TaskInfoApi"

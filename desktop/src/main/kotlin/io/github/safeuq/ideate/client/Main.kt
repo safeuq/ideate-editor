@@ -50,6 +50,7 @@ import io.github.safeuq.ideate.client.session.ActionHistory
 import io.github.safeuq.ideate.client.session.ConnectionPopupState
 import io.github.safeuq.ideate.client.session.DoNotAskNotifications
 import io.github.safeuq.ideate.client.session.DockPlace
+import io.github.safeuq.ideate.client.session.DownloadFolders
 import io.github.safeuq.ideate.client.session.FileStructurePopupState
 import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.session.JetBrainsWorkspace
@@ -202,6 +203,9 @@ fun main(arguments: Array<String>) {
   val zoomText = FileText(dataFolder.resolve("ide-scale.txt"))
   IdeScale.storage = zoomText
   IdeScale.loadState(zoomText.read())
+  DownloadFolders.storage = FileText(dataFolder.resolve("download-folder.txt"))
+  DownloadFolders.unfinished = dataFolder.resolve("downloads")
+  DownloadFolders.removeLeftovers()
   // JetBrains Client's TrustedDomainsSettings; its own list is read at the first start only.
   val workspace = jetBrainsWorkspace(dataFolder)
   val trustedDomainsText = FileText(dataFolder.resolve("trusted-domains.json"))

@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdDocumentVersion
+import com.jetbrains.rd.ide.model.RemoteFileAddress
 import com.jetbrains.rd.ide.model.TextControlId
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
@@ -961,6 +962,8 @@ data class SessionState(
    * until closed (`FileUrlHyperlinkInfo.navigate`).
    */
   val cannotFindFile: String? = null,
+  /** Files of the backend that wait for the folder they go to; empty: no question is open. */
+  val filesToDownload: List<RemoteFileAddress> = emptyList(),
   /** URLs the backend asked to open here, oldest first; each waits for the user's yes. */
   val urlsToOpen: List<String> = emptyList(),
   /** The last project was closed and the session is over: the screen goes back to connect. */

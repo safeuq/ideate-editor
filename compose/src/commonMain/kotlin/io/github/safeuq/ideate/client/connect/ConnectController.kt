@@ -63,6 +63,7 @@ import io.github.safeuq.ideate.client.ui.LocalProjectSwipeArea
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
 import io.github.safeuq.ideate.client.ui.MergeWindow
 import io.github.safeuq.ideate.client.ui.MergeWork
+import io.github.safeuq.ideate.client.ui.MissedDownloads
 import io.github.safeuq.ideate.client.ui.ProjectSwipeArea
 import io.github.safeuq.ideate.client.ui.ScreenLayout
 import io.github.safeuq.ideate.client.ui.SlidePager
@@ -2173,6 +2174,7 @@ fun EditorApp(
     }
     // The last project closed: the connect screen is Ideate's welcome (docs/deviations.md D15).
     LaunchedEffect(current.exited) { if (current.exited) controller.leave() }
+    MissedDownloads(session, current.loaded)
     LaunchedEffect(
       session,
       current.openProjects,

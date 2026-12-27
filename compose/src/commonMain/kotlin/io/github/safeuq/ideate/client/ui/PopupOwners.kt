@@ -105,6 +105,7 @@ internal class PopupOwners {
         },
         Single({ it.evaluateDialog != null }) { it.copy(evaluateDialog = null) },
         Single({ it.cannotFindFile != null }) { it.copy(cannotFindFile = null) },
+        Single({ it.filesToDownload.isNotEmpty() }) { it.copy(filesToDownload = emptyList()) },
         Single({ it.urlsToOpen.isNotEmpty() }) { it.copy(urlsToOpen = emptyList()) },
         Single({ it.assignShortcut != null }) { it.copy(assignShortcut = null) },
         Single({ it.settings != null }) { it.copy(settings = null) },

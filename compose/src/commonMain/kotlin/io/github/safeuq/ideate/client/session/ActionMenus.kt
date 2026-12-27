@@ -537,6 +537,9 @@ internal class ActionMenus(
     /** Bounds the submenu requests for one menu. */
     const val MAX_REQUESTS = 40
 
+    /** Download File to Local Machine; greyed where Ideate can't save a file. */
+    const val DOWNLOAD_FILE = "DownloadBackendFileToClient"
+
     /** Groups whose items open what Ideate doesn't show yet, as tried for issue 870. */
     val UNSHOWN_GROUPS =
       setOf(
@@ -555,8 +558,6 @@ internal class ActionMenus(
      */
     val UNSHOWN_ACTIONS =
       setOf(
-        // Ideate can't receive a file (issue 869).
-        "DownloadBackendFileToClient",
         // Not tried: it reads the clipboard.
         "CompareClipboardWithSelection",
         // Without a result nothing is shown (issue 884); not tried with one.
@@ -811,7 +812,8 @@ internal class MenuTree(
           // Items whose result Ideate doesn't show yet stay greyed out.
           val unshown =
             inUnshownGroup ||
-              (child.actionId in ActionMenus.UNSHOWN_ACTIONS && child.actionId !in shownActions)
+              (child.actionId in ActionMenus.UNSHOWN_ACTIONS && child.actionId !in shownActions) ||
+              (child.actionId == ActionMenus.DOWNLOAD_FILE && DownloadFolders.unfinished == null)
           listOf(
             MenuItem(
               label = text,
