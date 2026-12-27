@@ -49,6 +49,10 @@ data class EditorWindow(
   @Transient val closed: List<ClosedTab> = emptyList(),
   /** `EditorComposite.isPinned`: the paths of the pinned tabs. */
   val pinned: Set<String> = emptySet(),
+  /**
+   * `EditorComposite.isPreview`: the tab the next opened file replaces; a window has one at most.
+   */
+  val preview: String? = null,
 ) {
   /** `addComposite`: a new tab goes to [index], or right after the selected one. */
   fun add(path: String, select: Boolean = true, index: Int? = null): EditorWindow =
@@ -66,6 +70,7 @@ data class EditorWindow(
     copy(
       paths = paths - path,
       pinned = pinned - path,
+      preview = preview.takeIf { it != path },
       selected =
         if (selected == path) tabToSelectAfterClose(paths, paths.indexOf(path)) else selected,
     )
@@ -92,7 +97,19 @@ data class EditorWindow(
   /** `setFilePinned`; the tab is open here. */
   fun withPin(path: String, isPinned: Boolean): EditorWindow {
     require(path in paths) { "Not open in window $id: $path" }
-    return copy(pinned = if (isPinned) pinned + path else pinned - path)
+    return copy(
+      pinned = if (isPinned) pinned + path else pinned - path,
+      preview = preview.takeUnless { isPinned && it == path },
+    )
+  }
+
+  /** The tab of [path] is the preview from now on, at the place of the one before it. */
+  fun withPreview(path: String): EditorWindow {
+    require(path in paths && path !in pinned) { "No preview in window $id: $path" }
+    val others = paths - path
+    val place = others.indexOf(preview)
+    val order = if (place < 0) paths else others.toMutableList().apply { add(place, path) }
+    return copy(paths = order, preview = path)
   }
 
   /**
@@ -199,6 +216,22 @@ data class EditorsSplitters(
   /** `EditorWindow.setFilePinned`: the tab of [path] in window [id]. */
   fun withPin(id: Int, path: String, isPinned: Boolean): EditorsSplitters =
     update(window(id).withPin(path, isPinned))
+
+  /** The tab of [path] in window [id] is its preview; the one before is an open tab still. */
+  fun withPreview(id: Int, path: String): EditorsSplitters = update(window(id).withPreview(path))
+
+  /** The tab of [path] is a normal one in window [id], or in every window. */
+  fun kept(path: String, id: Int? = null): EditorsSplitters =
+    if (windows.values.none { it.preview == path && (id == null || it.id == id) }) this
+    else
+      copy(
+        windows =
+          windows.mapValues { (_, window) ->
+            if (window.preview == path && (id == null || window.id == id))
+              window.copy(preview = null)
+            else window
+          },
+      )
 
   fun setCurrentWindow(id: Int): EditorsSplitters =
     copy(currentId = window(id).id, lastIn = leaving())
@@ -537,6 +570,7 @@ data class EditorsSplitters(
             selected = if (window.selected == old) new else window.selected,
             closed = window.closed.map { if (it.path == old) it.copy(path = new) else it },
             pinned = window.pinned.mapTo(LinkedHashSet()) { if (it == old) new else it },
+            preview = if (window.preview == old) new else window.preview,
           )
         },
     )
@@ -724,8 +758,8 @@ internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionSta
 @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
 internal class SettledState(
   private val flow: MutableStateFlow<SessionState>,
-  /** Files got a new tab in a window; called once the change is in. */
-  private val onNewTabs: (paths: Set<String>) -> Unit = {},
+  /** Files got a new tab in a window, or their tab a new name; called once the change is in. */
+  private val onNewTabs: (tabs: List<EditorTab>, areRenamed: Boolean) -> Unit = { _, _ -> },
 ) : MutableStateFlow<SessionState> by flow {
   override var value: SessionState
     get() = flow.value
@@ -754,9 +788,11 @@ internal class SettledState(
     if (after.splitters === before.splitters) return
     val new =
       after.splitters.windows.flatMap { (id, window) ->
-        window.paths - before.splitters.windows[id]?.paths.orEmpty().toSet()
+        (window.paths - before.splitters.windows[id]?.paths.orEmpty().toSet()).map {
+          EditorTab(id, it)
+        }
       }
-    if (new.isNotEmpty()) onNewTabs(new.toSet())
+    if (new.isNotEmpty()) onNewTabs(new, after.renamedFiles !== before.renamedFiles)
   }
 
   /** Most changes touch neither, e.g. a console's text. */

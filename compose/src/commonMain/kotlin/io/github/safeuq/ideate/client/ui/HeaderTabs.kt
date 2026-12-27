@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -123,7 +124,7 @@ fun HeaderTab(
       .then(underline)
       .hoverable(interaction)
       .clickable(interaction, indication = null, onClick = onSelect)
-      .then(onDoubleClick?.let { Modifier.onSecondPress(it) } ?: Modifier)
+      .then(onDoubleClick?.let { Modifier.onSecondPress(action = it) } ?: Modifier)
       .padding(horizontal = Islands.headerTabHOffset),
     contentAlignment = Alignment.Center,
   ) {
@@ -613,16 +614,18 @@ fun ComboHeaderTab(names: List<String>, selected: Int, onSelect: (Int) -> Unit) 
 /**
  * Calls [action] on a second left press within the double-tap time. It only watches, so the first
  * click still selects the tab at once, as `ContentTabLabel` selects on the press and runs its
- * double-click actions on `getClickCount() == 2`.
+ * double-click actions on `getClickCount() == 2`. [byTouch]: a double tap too.
  */
-private fun Modifier.onSecondPress(action: () -> Unit) = composed {
+internal fun Modifier.onSecondPress(byTouch: Boolean = false, action: () -> Unit) = composed {
   val current by rememberUpdatedState(action)
   pointerInput(Unit) {
     var lastPress: Long? = null
     awaitPointerEventScope {
       while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
-        if (event.type != PointerEventType.Press || !event.buttons.isPrimaryPressed) continue
+        val isTap = byTouch && event.changes.first().type == PointerType.Touch
+        if (event.type != PointerEventType.Press || !isTap && !event.buttons.isPrimaryPressed)
+          continue
         val time = event.changes.first().uptimeMillis
         val previous = lastPress
         if (previous != null && time - previous <= viewConfiguration.doubleTapTimeoutMillis) {

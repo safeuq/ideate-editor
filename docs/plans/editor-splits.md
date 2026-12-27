@@ -797,3 +797,8 @@ Tried on macOS with the left half scrolled to line 15 and its caret at 1:1:
 | cut for 25 s, the same session goes on | still at line 15, caret 1:1 |
 | the backend was restarted, joined with its new link | still at line 15, caret 1:1 |
 | cut, and Ideate got a new session by itself (forced in a trial build) | still at line 15, caret 1:1 |
+
+## Addendum (2026-12-28, 04:36 IST): Keep Tab Open (issue 835)
+
+Keep Tab Open is there now, in the tab's menu for a preview tab and in Window | Editor Tabs. See
+[preview-tab.md](preview-tab.md).

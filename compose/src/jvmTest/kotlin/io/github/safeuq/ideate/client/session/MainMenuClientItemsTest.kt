@@ -192,9 +192,9 @@ class MainMenuClientItemsTest {
     val splits = SplitActions.entries - SplitActions.MOVE_OPPOSITE - SplitActions.OPEN_OPPOSITE
     val own = EditorTabActions.entries.map { it.label }
     assertEquals(
-      own.take(3) +
-        listOf("Keep Tab Open", "Show Hidden Tabs") +
-        own.drop(3).dropLast(1) +
+      own.take(4) +
+        "Show Hidden Tabs" +
+        own.drop(4).dropLast(1) +
         splits.map { it.label } +
         "Configure Editor Tabs…",
       labels(tabs.entries),

@@ -57,6 +57,7 @@ class HeaderActionsTest {
         projectGearMenu(
           session.state.value,
           session::setProjectBehavior,
+          session::setPreviewTab,
         )
       val behavior = menu.first() as SubMenu
       assertEquals("Behavior", behavior.label)

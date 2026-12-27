@@ -1,0 +1,300 @@
+package io.github.safeuq.ideate.client.session
+
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
+import com.jetbrains.rd.ide.model.fileEditorsModel
+import com.jetbrains.rd.ide.model.settingsModel
+import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.MemoryText
+import io.github.safeuq.ideate.client.testing.addComposite
+import io.github.safeuq.ideate.client.testing.addProjectPane
+import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.projectRow
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.testing.solutionFor
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * Enable Preview Tab (docs/plans/preview-tab.md): a file chosen in Project opens in a tab that the
+ * next one replaces.
+ *
+ * Bug: https://github.com/safeuq/ideate-editor/issues/835
+ */
+class PreviewTabTest {
+  private val fakeBackend = FakeBackend()
+  private val folder = Files.createTempDirectory("ideate").toFile()
+  private val slot = slot()
+  private val known = mutableMapOf<String, Int>()
+  private val composites = mutableMapOf<Int, RdFileEditorCompositeId>()
+  private val sent = CopyOnWriteArrayList<String?>()
+  private lateinit var project: RdProjectId
+  private lateinit var session: ClientSession
+
+  @AfterTest fun closeBackend() = fakeBackend.close()
+
+  private fun slot() =
+    OpenEditors(
+        MemoryText(),
+        JetBrainsWorkspace(emptyList(), folder),
+        uiChoices = MemoryText(),
+      )
+      .slot("link")
+
+  /** Project with the rows 2 to 5: A.java to D.java. */
+  private fun start(on: Boolean) {
+    if (on) slot.savePreviewTab(true)
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      solution.isLoaded.set(true)
+      project = solution.projectId
+      protocol.settingsModel.settingsChanges.advise(protocol.lifetime) { change ->
+        if (change.key == "UISettings.OPEN_IN_PREVIEW_TAB_IF_POSSIBLE")
+          sent += change.value?.let(::cborText)
+      }
+      val files =
+        "ABCD".mapIndexed { index, name -> index + 2 to projectRow(1, "$name.java", false) }
+      addProjectPane(solution, mapOf(1 to projectRow(null, "demo", true)) + files)
+    }
+    fakeBackend.settle()
+    session = fakeBackend.session("/home/demo", savedEditors = slot)
+    fakeBackend.settle()
+  }
+
+  private fun path(row: Int) = checkNotNull(session.state.value.tree.nodes[row]?.path)
+
+  private fun answerOpen(row: Int) = fakeBackend.backend { protocol ->
+    composites[row] = protocol.answerFileOpen(project, path(row), row, row, known = known)
+  }
+
+  private fun arrive(row: Int) {
+    val composite = checkNotNull(composites[row])
+    fakeBackend.backend { protocol ->
+      protocol.openDocument(
+        project,
+        path(row),
+        "class A {}",
+        fileId = composite.fileId,
+        withCaret = true,
+      )
+      protocol.setCompositeEditor(composite, row)
+    }
+    fakeBackend.settle()
+  }
+
+  /** One click on [row]; the file opens after `FOLLOW_DELAY_MS`. */
+  private fun click(row: Int, arrives: Boolean = true) {
+    answerOpen(row)
+    session.select(row)
+    Thread.sleep(250)
+    fakeBackend.settle()
+    if (arrives) arrive(row)
+  }
+
+  /** A double click or Enter on [row]. */
+  private fun openRow(row: Int) {
+    val isOpen = session.state.value.editors.any { it.path == path(row) }
+    if (!isOpen) answerOpen(row)
+    session.openNode(row, path(row))
+    fakeBackend.settle()
+    if (!isOpen) arrive(row)
+  }
+
+  /** The tabs of each editor window, the preview in brackets, e.g. `A [B]`. */
+  private fun tabs(): List<String> =
+    session.state.value.splitters.orderedWindows.map { window ->
+      window.paths.joinToString(" ") { path ->
+        val name = path.substringAfterLast('/').removeSuffix(".java")
+        if (path == window.preview) "[$name]" else name
+      }
+    }
+
+  private fun selected() = session.state.value.selectedEditor
+
+  private fun openInBackend(row: Int): Boolean {
+    var isOpen = false
+    fakeBackend.backend {
+      isOpen = composites[row] in it.solutionFor(project).fileEditorsModel.backendDeferredComposites
+    }
+    fakeBackend.settle()
+    return isOpen
+  }
+
+  @Test
+  fun offNothingChanges() {
+    start(on = false)
+    openRow(2)
+    click(3, arrives = false)
+    assertEquals(listOf("A"), tabs(), "a click only selects the row")
+    session.setProjectBehavior(ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK, true)
+    fakeBackend.settle()
+    click(3)
+    click(4)
+    assertEquals(listOf("A B C"), tabs())
+    assertEquals(emptyList(), sent.toList(), "the backend hears nothing of the option")
+  }
+
+  @Test
+  fun theNextFileReplacesThePreview() {
+    start(on = true)
+    openRow(2)
+    openRow(3)
+    session.selectEditor(path(2))
+    click(4)
+    assertEquals(listOf("A [C] B"), tabs(), "right of the selected tab")
+    assertEquals(path(4), selected())
+    click(5)
+    assertEquals(listOf("A [D] B"), tabs(), "in the place of the last one")
+    assertEquals(path(5), selected())
+    assertEquals(false, openInBackend(4), "the backend closes the file too")
+    click(3, arrives = false)
+    assertEquals(listOf("A [D] B"), tabs(), "an open tab is only shown")
+    assertEquals(path(3), selected())
+    openRow(4)
+    assertEquals(listOf("A B C"), tabs(), "a normal tab closes the preview as well")
+  }
+
+  @Test
+  fun aDoubleClickOpensANormalTab() {
+    start(on = true)
+    answerOpen(2)
+    session.select(2)
+    session.openNode(2, path(2))
+    Thread.sleep(250)
+    fakeBackend.settle()
+    arrive(2)
+    assertEquals(listOf("A"), tabs())
+    click(3)
+    openRow(3)
+    assertEquals(listOf("A B"), tabs(), "also when the first click opened the preview already")
+  }
+
+  /** The second click came before the first file did. */
+  @Test
+  fun aPreviewThatComesTooLateGoesAgain() {
+    start(on = true)
+    openRow(2)
+    click(3, arrives = false)
+    click(4)
+    assertEquals(listOf("A [C]"), tabs())
+    arrive(3)
+    assertEquals(listOf("A [C]"), tabs())
+    assertEquals(path(4), selected())
+    assertEquals(false, openInBackend(3))
+  }
+
+  /** The fake backend never confirms the letter. */
+  @Test
+  fun typedTextKeepsTheTab() {
+    start(on = true)
+    openRow(2)
+    click(3)
+    session.type('x')
+    fakeBackend.settle()
+    assertEquals(listOf("A B"), tabs())
+    click(4)
+    assertEquals(listOf("A B [C]"), tabs())
+    session.type('x')
+    // Right after the letter, which may still wait.
+    click(5)
+    assertEquals(listOf("A B C [D]"), tabs())
+    assertEquals("xclass A {}", session.state.value.editors.first { it.path == path(4) }.text)
+  }
+
+  @Test
+  fun aTabCanBeKept() {
+    start(on = true)
+    click(2)
+    assertEquals(true, EditorTabActions.KEEP_OPEN.isOn(session.state.value))
+    session.runTabAction(EditorTabActions.KEEP_OPEN.id)
+    fakeBackend.settle()
+    assertEquals(listOf("A"), tabs())
+    assertEquals(false, EditorTabActions.KEEP_OPEN.isOn(session.state.value))
+    click(3)
+    val window = session.state.value.splitters.currentId
+    session.pinTab(window, path(3), true)
+    session.pinTab(window, path(3), false)
+    fakeBackend.settle()
+    assertEquals(1, tabs().size)
+    assertEquals(null, session.state.value.splitters.currentWindow.preview, "a pinned tab stays")
+  }
+
+  @Test
+  fun eachWindowHasItsOwnPreview() {
+    start(on = true)
+    click(2)
+    val second = RdFileEditorCompositeId(checkNotNull(composites[2]).fileId, "c", 20, project)
+    fakeBackend.backend { protocol ->
+      protocol.solutionFor(project).fileEditorsModel.requestComposite.set { _ ->
+        protocol.addComposite(second.fileId, second)
+        SuccessfulRequestComposite(second)
+      }
+    }
+    session.runSplitAction(SplitActions.SPLIT_RIGHT.id)
+    fakeBackend.settle()
+    assertEquals(listOf("[A]", "A"), tabs(), "the new window gets a normal tab")
+    click(3)
+    assertEquals(listOf("[A]", "A [B]"), tabs())
+    val (left, right) = session.state.value.splitters.orderedWindows.map { it.id }
+    session.selectWindow(left)
+    fakeBackend.settle()
+    click(4)
+    assertEquals(listOf("[C]", "A [B]"), tabs())
+    session.selectWindow(right)
+    fakeBackend.settle()
+    click(5)
+    assertEquals(listOf("[C]", "A [D]"), tabs())
+  }
+
+  /** X.java as a normal tab, Y.java as the preview. */
+  private fun saveTabs() {
+    val caret = TextPosition(0, 0).let { WorkspaceCaret(it, it, it) }
+    val tabs =
+      listOf(
+        WorkspaceTab("/home/demo/X.java", current = true, caret = caret),
+        WorkspaceTab("/home/demo/Y.java", caret = caret, preview = true),
+      )
+    slot.saveTabs("p-demo", SplitTree.Part(WorkspaceWindow(tabs, isCurrent = true)))
+  }
+
+  @Test
+  fun aSavedPreviewComesBackWhileTheOptionIsOn() {
+    saveTabs()
+    start(on = true)
+    assertEquals(listOf("X [Y]"), tabs())
+  }
+
+  @Test
+  fun aSavedPreviewIsANormalTabWhileTheOptionIsOff() {
+    saveTabs()
+    start(on = false)
+    assertEquals(listOf("X Y"), tabs())
+  }
+
+  /** IntelliJ's own value counts until the user chooses in Ideate; its file is never written. */
+  @Test
+  fun theOptionIsIdeatesOwn() {
+    val file = File(folder, "options/ui.lnf.xml")
+    file.parentFile.mkdirs()
+    val xml =
+      """<application><component name="UISettings">
+        <option name="OPEN_IN_PREVIEW_TAB_IF_POSSIBLE" value="true" /></component></application>"""
+    file.writeText(xml)
+    start(on = false)
+    assertEquals(true, session.state.value.projectViews.opensPreviews)
+    assertEquals(listOf<String?>("true"), sent.toList(), "the backend gets it at the start")
+    session.setPreviewTab(false)
+    fakeBackend.settle()
+    assertEquals(false, session.state.value.projectViews.opensPreviews)
+    assertEquals(false, slot.previewTab(project.value))
+    assertEquals(listOf("true", null), sent.toList())
+    assertEquals(xml, file.readText())
+  }
+}

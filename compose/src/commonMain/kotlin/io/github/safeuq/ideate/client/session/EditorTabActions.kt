@@ -24,6 +24,8 @@ enum class EditorTabActions(
   PREVIOUS("PreviousTab", IdeateBundle.message("terminal.tab.menu.previous")),
   /** `PinActiveTabAction.EW`: the editor's tab, also with the focus in a tool window. */
   PIN("PinActiveEditorTab", IdeateBundle.message("action.pin.tab")),
+  /** `KeepTabOpenAction`: a preview becomes a normal tab. */
+  KEEP_OPEN("KeepTabOpen", IdeateBundle.message("editor.tabs.keep.open")),
   CLOSE("CloseContent", IdeateBundle.message("terminal.menu.close.tab")),
   CLOSE_OTHERS("CloseAllEditorsButActive", IdeateBundle.message("editor.tabs.close.others")),
   CLOSE_ALL(
@@ -61,6 +63,7 @@ enum class EditorTabActions(
       NEXT,
       PREVIOUS -> (focus?.tabs ?: window.paths.size) > 1
       PIN -> window.selected != null
+      KEEP_OPEN -> window.selected != null && window.selected == window.preview
       // As IntelliJ, also with only pinned ones beside it.
       CLOSE_OTHERS -> window.paths.size > 1
       CLOSE -> focus != null || window.selected != null

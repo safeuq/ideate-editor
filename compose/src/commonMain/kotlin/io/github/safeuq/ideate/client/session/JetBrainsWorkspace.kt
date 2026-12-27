@@ -1417,6 +1417,10 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       ?.toIntOrNull()
       ?.coerceAtLeast(1) ?: DEFAULT_TAB_LIMIT
 
+  /** Enable Preview Tab (`UISettings.openInPreviewTabIfPossible`), from the same component. */
+  fun previewTab(projectId: String): Boolean =
+    optionIsTrue(projectId, "ui.lnf.xml", "UISettings", PREVIEW_TAB)
+
   /** Show Tool Window Names and the bars' widths, from the same component. */
   fun stripeNames(projectId: String): StripeNames = StripeNames.of {
     optionValue(projectId, "ui.lnf.xml", "UISettings", it)
@@ -2491,6 +2495,7 @@ data class Whitespaces(
 /** `XDebugSessionTab3.VIEW_PROPORTION_KEY`. */
 internal const val DEBUG_FRAMES_PROPORTION = "debugger.layout.watches.defaultThreadsProportion"
 internal const val SHOW_LIBRARY_FRAMES = "showLibraryStackFrames"
+internal const val PREVIEW_TAB = "OPEN_IN_PREVIEW_TAB_IF_POSSIBLE"
 internal const val SCROLL_TO_RESULTS = "SCROLL_TO_RESULTS_DURING_TYPING"
 internal const val SKIP_DOCUMENTATION_POPUP = "documentation.skip.popup"
 internal const val UPDATE_DOCUMENTATION = "documentation.auto.update"

@@ -46,6 +46,8 @@ data class ProjectViews(
   val panel: LuxDialog? = null,
   /** The rows of Project's ⋮ > Behavior that are on. */
   val projectBehavior: Set<ProjectBehavior> = emptySet(),
+  /** Enable Preview Tab: a file chosen in Project opens in a tab the next one replaces. */
+  val opensPreviews: Boolean = false,
   /** `AbstractRdProjectViewPane.dndEnabled`: Project's rows can be dragged. */
   val projectRowsDrag: Boolean = false,
   /** Project's ⋮ > Appearance and Sort By, as the backend last sent them. */

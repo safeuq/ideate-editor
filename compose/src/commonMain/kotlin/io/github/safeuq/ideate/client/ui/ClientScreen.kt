@@ -92,6 +92,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -1153,7 +1154,8 @@ fun ClientScreen(
               session.openSettingsWindow(SettingsOpen("terminal"))
             }
           ToolWindow.NOTIFICATIONS -> notificationsGearMenu(session.notifications)
-          ToolWindow.PROJECT -> projectGearMenu(state, session::setProjectBehavior)
+          ToolWindow.PROJECT ->
+            projectGearMenu(state, session::setProjectBehavior, session::setPreviewTab)
           else -> emptyList()
         } +
           state.toolWindowsState.backendViews[window.id]
@@ -2051,16 +2053,25 @@ internal fun headerActions(
 internal fun projectGearMenu(
   state: SessionState,
   setBehavior: (ProjectBehavior, on: Boolean) -> Unit,
-): List<MenuEntry> =
-  listOf(
-    SubMenu(
-      IdeateBundle.message("project.view.behavior"),
-      ProjectBehavior.entries.map { behavior ->
-        val on = behavior in state.projectViews.projectBehavior
-        MenuItem(behavior.label(), checked = on) { setBehavior(behavior, !on) }
-      },
-    ),
+  setPreviewTab: (on: Boolean) -> Unit,
+): List<MenuEntry> {
+  val opensPreviews = state.projectViews.opensPreviews
+  val previewRow =
+    MenuItem(
+      IdeateBundle.message("project.view.enable.preview.tab"),
+      checked = opensPreviews,
+    ) {
+      setPreviewTab(!opensPreviews)
+    }
+  val behaviorRows =
+    ProjectBehavior.entries.map { behavior ->
+      val on = behavior in state.projectViews.projectBehavior
+      MenuItem(behavior.label(), checked = on) { setBehavior(behavior, !on) }
+    }
+  return listOf(
+    SubMenu(IdeateBundle.message("project.view.behavior"), listOf(previewRow) + behaviorRows),
   ) + state.projectViews.projectViewGroups + MenuSeparator
+}
 
 private fun ProjectBehavior.label() =
   when (this) {
@@ -2140,6 +2151,7 @@ private fun ToolWindowContent(
   // The trees' functions hold these and not the state, which is another one for each typed letter.
   val opensFilesWithClick =
     ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectViews.projectBehavior
+  val opensPreviews = state.projectViews.opensPreviews
   val togglesOnClick =
     ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectViews.projectBehavior
   val contextMenu = state.contextMenu
@@ -2185,7 +2197,10 @@ private fun ToolWindowContent(
         onSelectRows = session::selectRows,
         // On a phone held upright the tree covers the editor.
         onClick = {
-          if (portrait && opensFilesWithClick && !it.isDirectory && it.path != null) navigated()
+          if (
+            portrait && (opensFilesWithClick || opensPreviews) && !it.isDirectory && it.path != null
+          )
+            navigated()
         },
         toggleOnClick = togglesOnClick,
         // Opening a file also slides back to the editor on a phone held upright.
@@ -2718,9 +2733,11 @@ private fun EditorTabs(
         MenuSeparator,
       ) +
       splitGroup +
-      listOf(
+      listOfNotNull(
         MenuSeparator,
         pin,
+        MenuItem(EditorTabActions.KEEP_OPEN.label) { session.keepTab(path, window.id) }
+          .takeIf { path == window.preview },
         MenuItem(
           IdeateBundle.message("action.EditSourceInNewWindow.text"),
           shortcut("⇧F4", "Shift+F4"),
@@ -2872,6 +2889,8 @@ private fun EditorTabs(
                         },
                       )
                       .hoverable(interaction)
+                      // EditorTabbedContainer.doProcessDoubleClick
+                      .onSecondPress(byTouch = true) { session.keepTab(editor.path, window.id) }
                       .onCloseClick { others ->
                         val paths =
                           if (others) window.othersToClose(editor.path) else listOf(editor.path)
@@ -2924,7 +2943,12 @@ private fun EditorTabs(
                                 else Islands.editorTabSelectedInactiveForeground
                               else Islands.text,
                             )
-                            .copy(fontSize = Islands.editorTabFontSize.sp),
+                            .copy(
+                              fontSize = Islands.editorTabFontSize.sp,
+                              // EditorsSplitters.applyTabColor
+                              fontStyle =
+                                if (editor.path == window.preview) FontStyle.Italic else null,
+                            ),
                         maxLines = 1,
                         softWrap = false,
                       )

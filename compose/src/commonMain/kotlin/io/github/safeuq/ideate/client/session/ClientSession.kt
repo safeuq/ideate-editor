@@ -440,7 +440,12 @@ class ClientSession(
           previewDefaults = savedEditors?.previewDefaults() ?: PreviewDefaults(),
         ),
       ),
-      onNewTabs = { paths -> onRd { closeTabsOverLimit(paths) } },
+      onNewTabs = { tabs, areRenamed ->
+        onRd {
+          placePreviews(tabs, areRenamed)
+          closeTabsOverLimit(tabs.mapTo(mutableSetOf()) { it.path })
+        }
+      },
     )
   val state: StateFlow<SessionState> = mutableState
   private val mutableLogLines = MutableStateFlow(emptyList<String>())
@@ -1218,7 +1223,7 @@ class ClientSession(
       updateDebug {
         it.copy(executionPoint = ExecutionPoint(path, position.line, isTopFrame))
       }
-      openAt(path, makeVisible = isTopFrame) { text ->
+      openAt(path, makeVisible = isTopFrame, keepsTab = false) { text ->
         val offset =
           if (position.offset in 0..text.length) position.offset
           else ProblemsView.offsetAt(text, position.line, 0)
@@ -2335,9 +2340,13 @@ class ClientSession(
     mutableState.update { it.copy(tree = it.tree.select(nodeId)) }
     pane?.selection?.set(nodeId)
     if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
-    openChosenRowSoon {
+    val opensPreviews = mutableState.value.projectViews.opensPreviews
+    openChosenRowSoon(opensPreviews) {
       val node = mutableState.value.tree.nodes[nodeId]
-      node?.path?.takeIf { !node.isDirectory }?.let { openNode(nodeId, it) }
+      node
+        ?.path
+        ?.takeIf { !node.isDirectory }
+        ?.let { openNode(nodeId, it, asPreview = opensPreviews) }
     }
   }
 
@@ -2346,16 +2355,17 @@ class ClientSession(
   /**
    * `AutoScrollToSourceHandler`: with Open Files with Single Click on, the row the user chose opens
    * a moment later, by a click or an arrow key, so holding ↓ opens only the last one. The tree
-   * keeps the focus.
+   * keeps the focus. [always]: with that option off too, as Enable Preview Tab does.
    *
    * shortcut: IntelliJ leaves out files over its size limit and those of an unknown type
    * (`isAutoScrollEnabledFor`); a row doesn't say either. When the backend sends it.
    */
-  private fun openChosenRowSoon(open: () -> Unit) {
+  private fun openChosenRowSoon(always: Boolean = false, open: () -> Unit) {
     chosenRowOpen?.cancel(false)
     if (
-      ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK !in
-        mutableState.value.projectViews.projectBehavior
+      !always &&
+        ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK !in
+          mutableState.value.projectViews.projectBehavior
     )
       return
     chosenRowOpen = markupTimer.schedule({ onRd(open) }, FOLLOW_DELAY_MS, TimeUnit.MILLISECONDS)
@@ -2417,6 +2427,26 @@ class ClientSession(
       )
     }
     if (behavior == ProjectBehavior.ALWAYS_SELECT_OPENED_FILE) followOpenedFileSoon()
+  }
+
+  /** The project's Enable Preview Tab, and the same to the backend, as JetBrains Client does. */
+  private fun bindPreviewTab(lifetime: Lifetime, model: SettingsModel, id: RdProjectId) {
+    val on = savedEditors?.previewTab(id.value) == true
+    updateProjectViews { it.copy(opensPreviews = on) }
+    val settings = SyncedSettings(model, id, "UISettings")
+    previewTabSetting = settings
+    // Off is IntelliJ's default.
+    if (on) settings.send(PREVIEW_TAB, "true")
+    lifetime.onTermination { if (previewTabSetting === settings) previewTabSetting = null }
+  }
+
+  private var previewTabSetting: SyncedSettings? = null
+
+  /** Project's ⋮ > Behavior > Enable Preview Tab; Ideate keeps it itself (D118). */
+  fun setPreviewTab(on: Boolean) = onRd {
+    savedEditors?.savePreviewTab(on)
+    updateProjectViews { it.copy(opensPreviews = on) }
+    previewTabSetting?.send(PREVIEW_TAB, if (on) "true" else null)
   }
 
   private var projectViewGroupsRefresh: java.util.concurrent.ScheduledFuture<*>? = null
@@ -2784,7 +2814,8 @@ class ClientSession(
   fun backendOpen(windowId: String, nodeId: Int) = onRd { backendViews.open(windowId, nodeId) }
 
   /** Opens a file of the backend in an editor tab, or switches to its tab if it is already open. */
-  fun open(path: String, inRightSplit: Boolean = false) = onRd {
+  fun open(path: String, inRightSplit: Boolean = false, asPreview: Boolean = false) = onRd {
+    askForTab(path, asPreview)
     if (inRightSplit) showInRightSplit(path)
     if (mutableState.value.editors.any { it.path == path }) {
       showEditor(path)
@@ -2885,8 +2916,11 @@ class ClientSession(
     inRightSplit: Boolean = false,
     /** Scrolls only when the caret's line isn't on the screen, instead of centring it. */
     makeVisible: Boolean = false,
+    /** False: a preview tab stays one, as the file comes without the focus. */
+    keepsTab: Boolean = true,
     caretAndAnchor: (String) -> Pair<Int, Int>,
   ) = onRd {
+    if (keepsTab) askForTab(path, asPreview = false)
     if (inRightSplit) showInRightSplit(path)
     caretsToRestore[path] = caretAndAnchor
     if (makeVisible) caretsToMakeVisible += path else caretsToMakeVisible -= path
@@ -2912,9 +2946,15 @@ class ClientSession(
    * shortcut: such a file never opens [inRightSplit], the backend's request doesn't say so; when
    * Ideate opens files by their url.
    */
-  fun openNode(nodeId: Int, path: String, inRightSplit: Boolean = false) = onRd {
-    if ("!/" !in path) return@onRd open(path, inRightSplit)
+  fun openNode(
+    nodeId: Int,
+    path: String,
+    inRightSplit: Boolean = false,
+    asPreview: Boolean = false,
+  ) = onRd {
+    if ("!/" !in path) return@onRd open(path, inRightSplit, asPreview)
     val current = pane ?: return@onRd log("No Project tree; cannot open $path")
+    askForTab(path, asPreview)
     log("Backend opens $path")
     current.navigate.start(lifetime, RdProjectViewNavigation(listOf(nodeId), true, false))
   }
@@ -2954,6 +2994,56 @@ class ClientSession(
       else if (mutableState.value.editors.none { it.path == path }) openFile(path, select = false)
     }
     if (window != null) focusEditor()
+  }
+
+  /** The files asked for as previews whose tab isn't there yet, in the order of the clicks. */
+  private val previewsToOpen = mutableListOf<String>()
+
+  /** Previews that a later one overtook: their tab goes as soon as it comes. */
+  private val overtakenPreviews = mutableSetOf<String>()
+
+  /**
+   * [path] is about to open: as a preview unless it is open already, or as a normal tab, which a
+   * preview of it becomes too (`EditorWindow.setComposite`).
+   */
+  private fun askForTab(path: String, asPreview: Boolean) {
+    // Between the backend's answer and the tab a file has its composite only.
+    val isComing = path in opening || path in compositeIds
+    if (asPreview && (openFileTab(path) != null || isComing && path !in previewsToOpen)) return
+    previewsToOpen -= path
+    overtakenPreviews -= path
+    if (asPreview) previewsToOpen += path else keepTab(path)
+  }
+
+  /**
+   * `EditorWindow.addComposite` and `doTrimSize`: a tab asked for as a preview is its window's
+   * preview now, in the place of the one before; any new tab closes that one.
+   */
+  private fun placePreviews(tabs: List<EditorTab>, areRenamed: Boolean) {
+    for ((windowId, paths) in tabs.groupBy({ it.window }, { it.path })) {
+      val overtaken = paths.filter(overtakenPreviews::remove)
+      overtaken.forEach { closeNow(it, windowId) }
+      val arrived = paths - overtaken.toSet()
+      val window = mutableState.value.splitters.windows[windowId] ?: continue
+      if (arrived.none { it in window.paths }) continue
+      val old = window.preview?.takeIf { it !in arrived }
+      val new = arrived.lastOrNull { it in previewsToOpen && it in window.unpinned }
+      if (new != null) {
+        val earlier = previewsToOpen.takeWhile { it != new }
+        overtakenPreviews += earlier
+        previewsToOpen -= earlier.toSet() + new
+        changeWindows { it.withPreview(windowId, new) }
+      }
+      if (old != null && (new != null || !areRenamed)) closeNow(old, windowId)
+    }
+  }
+
+  /** The preview of [path] is a normal tab from now on, in [window] or everywhere. */
+  fun keepTab(path: String, window: Int? = null) = onRd {
+    val before = mutableState.value.splitters
+    if (before.kept(path, window) === before) return@onRd
+    mutableState.update { it.copy(splitters = it.splitters.kept(path, window)) }
+    saveEditorsSoon()
   }
 
   /** The tabs of [paths] before their files, each after the one before: these come in any order. */
@@ -8139,6 +8229,7 @@ class ClientSession(
     }
     shownSolutionLifetime = solutionLifetime
     bindProjectViewSettings(solutionLifetime, protocol.settingsModel, newSolution.projectId)
+    bindPreviewTab(solutionLifetime, protocol.settingsModel, newSolution.projectId)
     updateProject { it.copy(shownProject = hostPath) }
     updateProject { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
     kernelProjectId = description?.kernelProjectId
@@ -9249,7 +9340,14 @@ class ClientSession(
         fun shown(tree: SplitTree<Pair<Int, WorkspaceWindow>>) = tree.map { (window, part) ->
           val shownTab = part.tabs.firstOrNull { it.current } ?: part.tabs.firstOrNull()
           val pinned = part.tabs.filter { it.pinned }.map { it.path }.toSet()
-          EditorWindow(window, part.tabs.map { it.path }, shownTab?.path, pinned = pinned)
+          val preview = part.tabs.firstOrNull { it.preview && !it.pinned }?.path
+          EditorWindow(
+            window,
+            part.tabs.map { it.path },
+            shownTab?.path,
+            pinned = pinned,
+            preview = preview?.takeIf { state.projectViews.opensPreviews },
+          )
         }
         val restored =
           EditorsSplitters.of(shown(windows), checkNotNull(current).first, docks.map(::shown))
@@ -9334,6 +9432,7 @@ class ClientSession(
         path,
         current = path == selected,
         pinned = path in state.splitters.windows[windowId]?.pinned.orEmpty(),
+        preview = path == state.splitters.windows[windowId]?.preview,
         caret = caretOf(tab),
         relativeCaretPosition = caretsFromTop[tab],
         url = tabUrls[path],
@@ -9542,6 +9641,7 @@ class ClientSession(
 
   /** [path]'s open request ended, opened or not. */
   private fun finishedOpening(path: String) {
+    if (path !in compositeIds) previewsToOpen -= path
     val isReopened = path in reopening
     reopening -= path
     if (isReopened) selectFirstTabWithoutSelection()
@@ -9684,6 +9784,7 @@ class ClientSession(
   /** Opens a row of Recent Files or the Switcher; a file deleted meanwhile leaves the lists. */
   fun openRecentFile(file: RecentFile, inRightSplit: Boolean = false) =
     withRecentPath(file) { path ->
+      askForTab(path, asPreview = false)
       if (inRightSplit) showInRightSplit(path)
       openFile(path, onMissing = { recentFiles?.forget(file.fileId) })
     }
@@ -10148,6 +10249,10 @@ class ClientSession(
       EditorTabActions.PIN -> {
         val window = state.splitters.currentWindow
         pinTab(window.id, checkNotNull(window.selected), !window.isSelectedPinned)
+      }
+      EditorTabActions.KEEP_OPEN -> {
+        val window = state.splitters.currentWindow
+        keepTab(checkNotNull(window.selected), window.id)
       }
       EditorTabActions.REOPEN -> reopenClosedTab()
       else -> {
@@ -10938,6 +11043,8 @@ class ClientSession(
           if (!replayingEarlyPatches && edits.isNotEmpty() && open?.text != textBefore) {
             waiting.moving += edits
             shiftHighlights(documentId, edits)
+            // At once, not when the backend has the text: the next preview would close this tab.
+            keepTab(pathOf(documentId))
             // The backend can't be the one who edits then.
             offlineEditNotice.edited(open?.let(::comparedPathOf) ?: pathOf(documentId))
             filePathOf(documentId)?.let(savedTexts::edited)

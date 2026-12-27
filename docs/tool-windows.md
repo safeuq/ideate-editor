@@ -772,3 +772,8 @@ Problems, the debugger's, Settings).
 
 Read from the sources, not compared live: the measuring window stays in the background, where the focus can't be
 seen.
+
+## Addendum (2026-12-28, 04:36 IST): Enable Preview Tab in Project's menu (issue 835)
+
+Project's ⋮ > Behavior now starts with Enable Preview Tab, as in IntelliJ. See
+[plans/preview-tab.md](plans/preview-tab.md) and D118 in [deviations.md](deviations.md).

@@ -211,6 +211,11 @@ class OpenEditors(
       override fun saveScrollToResults(scroll: Boolean) =
         uiChoices.choose(SCROLL_TO_RESULTS, scroll.toString())
 
+      override fun previewTab(projectId: String) =
+        uiChoices.choices()[PREVIEW_TAB]?.toBoolean() ?: workspace.previewTab(projectId)
+
+      override fun savePreviewTab(on: Boolean) = uiChoices.choose(PREVIEW_TAB, on.toString())
+
       override fun documentationOptions(): DocumentationOptions {
         val chosen = uiChoices.choices()
         return DocumentationOptions(
@@ -383,6 +388,14 @@ class OpenEditors(
     fun scrollToResults(projectId: String): Boolean = true
 
     fun saveScrollToResults(scroll: Boolean) {}
+
+    /**
+     * Enable Preview Tab: the user's choice in Ideate, until then IntelliJ's own
+     * ([JetBrainsWorkspace.previewTab], docs/deviations.md D118).
+     */
+    fun previewTab(projectId: String): Boolean = false
+
+    fun savePreviewTab(on: Boolean) {}
 
     /** Whether the editor shows the variables ([JetBrainsWorkspace.showValuesInline]). */
     fun showValuesInline(projectId: String): Boolean = true
