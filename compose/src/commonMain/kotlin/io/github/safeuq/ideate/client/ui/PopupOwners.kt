@@ -92,7 +92,9 @@ internal class PopupOwners {
     val SINGLES =
       listOf(
         Single({ it.exitQuestion != null }) { it.copy(exitQuestion = null) },
-        Single({ it.projectClosing != null }) { it.copy(projectClosing = null) },
+        Single({ it.project.projectClosing != null }) {
+          it.copy(project = it.project.copy(projectClosing = null))
+        },
         Single({ it.terminateQuestions.isNotEmpty() }) {
           it.copy(terminateQuestions = emptyList())
         },

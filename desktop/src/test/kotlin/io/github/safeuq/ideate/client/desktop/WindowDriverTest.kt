@@ -30,7 +30,7 @@ class WindowDriverTest {
     val driver = WindowDriver.open(session)
     try {
       driver.waitUntil(60.seconds, "the project to open") {
-        session.state.value.projectName != null
+        session.state.value.project.projectName != null
       }
       session.runConfiguration("Application.Main")
       driver.waitUntil(60.seconds, "Main's console") { session.state.value.consoles.isNotEmpty() }

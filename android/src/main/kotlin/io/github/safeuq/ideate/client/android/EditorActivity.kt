@@ -138,7 +138,7 @@ class EditorActivity : ComponentActivity() {
 
   private val settled = Runnable {
     val state = shown?.state?.value
-    place?.settled(desktopWindow(), state?.projectId, state?.shownProject)
+    place?.settled(desktopWindow(), state?.project?.projectId, state?.project?.shownProject)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

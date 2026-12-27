@@ -32,7 +32,7 @@ class SavedScreen(
         splitters =
           windows?.let { EditorsSplitters.of(it.toTree(), currentWindow) } ?: EditorsSplitters(),
         previewLayouts = previewLayouts.toMap(),
-        projectName = projectName,
+        project = ProjectState(projectName = projectName),
         tree = tree,
         editors = editors,
         tabIcons = tabIcons,
@@ -48,7 +48,7 @@ class SavedScreen(
     fun of(shown: SessionState, openWindows: Map<String, String>): SavedScreen {
       val state = shown.inMainWindow()
       return SavedScreen(
-        state.projectName,
+        state.project.projectName,
         state.tree,
         state.editors,
         state.tabIcons,

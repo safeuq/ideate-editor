@@ -1,0 +1,38 @@
+# Groups in SessionState (issue 810)
+
+Plan, 2026-12-27, 20:16 IST. `SessionState` has 110 fields and its `copy` needs 223 of the 255 registers a method may have on
+Android. A new field costs about 2 registers in `copy` and in every method with `mutableState.update { it.copy(…) }`
+written out in it. Fields that belong together and change together move into a class of their own, one group per
+commit, with no change in behaviour. Aim: under 80 fields, and `copy` under 180 registers.
+
+| Order | Group | Fields that move | Into | Fields fewer | Uses (main / tests) |
+|---|---|---|---|---|---|
+| 1 | `project` | projectName, projectWidget, openProjects, shownProject, projectId, welcomeProject, projectClosing | new `ProjectState` | 6 | 76 / 75 |
+| 2 | `toolWindows` | toolWindows, backendViews, toolWindowFocus, windowsWithHiddenTabs, showRequest, focusedPane, buildTrees | new `ToolWindowsState` | 6 | 56 / 41 |
+| 3 | `connection` | failure, connectionLost, disconnected, editedWhileDisconnected, startFailure | new `ConnectionState` | 4 | 40 / 42 |
+| 4 | `breakpoints` | breakpoints, projectBreakpoints, breakpointTypes, masterBreakpoints, defaultBreakpointGroup, breakpointsDialog, logpointBoxes, addedLogpointBox, breakpointEditor | new `BreakpointsState` | 8 | 104 / 71 |
+| 5 | `debug` | debugConsoles, executionPoint, evaluateDialog, evaluateEditor, watchEditor, inlineWatchField | `DebugState`, which exists | 6 | 71 / 10 |
+| 6 | `problems` | severities, problemFixes, problemsOptions, projectErrors | new `ProblemsState` | 3 | 21 / 2 |
+| 7 | `projectViews` | projectBehavior, projectRowsDrag, projectViewGroups | `ProjectViews`, which exists | 3 | 25 / 8 |
+
+That leaves 74 fields and an estimated 150 registers (223 less 2 for each of the 36 fields).
+
+Further groups if they are needed: status bar (4 fields), structure (3), previews (3), editor strips (3), diffs (3), run
+toolbar (3), documentation (3), questions (5).
+
+Rules for each commit:
+
+- Only the place of the fields changes; the names inside the group stay, and so do their comments.
+- The group gets one function in `ClientSession` that changes it, such as `updateTree`, instead of `it.copy(…)` in each
+  method.
+- The full suites run, and the commit message has the register count before and after.
+- New state goes into a group. A new field in `SessionState` needs a reason.
+- Inside `mutableState.update { }` the group is built from `it.<group>`, never from a value read before, and what was one
+  update stays one.
+- Where the UI or a flow watches one field, it still gets that field and not the whole group, so nothing is drawn more
+  often than before.
+
+## Addendum, 2026-12-27, 20:23 IST: group 1 is in
+
+The seven project fields are in `ProjectState` (`SessionState.project`), changed through `ClientSession.updateProject`.
+`SessionState` has 104 fields and `copy` 211 registers instead of 223: exactly 2 for each field fewer.

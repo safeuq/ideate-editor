@@ -59,7 +59,7 @@ class SecondJoinLiveTest {
     try {
       onUi { controller.connectLink(requireNotNull(link), openFile = null) }
       waitFor("the first link is accepted") {
-        controller.session?.state?.value?.openProjects?.isNotEmpty() == true
+        controller.session?.state?.value?.project?.openProjects?.isNotEmpty() == true
       }
       val first = assertNotNull(onUi { controller.session })
 

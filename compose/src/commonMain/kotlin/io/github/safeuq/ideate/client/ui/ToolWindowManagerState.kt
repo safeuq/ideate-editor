@@ -158,8 +158,8 @@ internal fun ToolWindowLayoutEffects(
 ) {
   val latestToolWindows = rememberUpdatedState(state.toolWindows)
   val latestButtons = rememberUpdatedState(buttons)
-  LaunchedEffect(state.projectId) {
-    val projectId = state.projectId ?: return@LaunchedEffect
+  LaunchedEffect(state.project.projectId) {
+    val projectId = state.project.projectId ?: return@LaunchedEffect
     if (manager.layoutRestoredFor == projectId) return@LaunchedEffect
     if (manager.layoutRestoredFor != null) manager.isLayoutWanted = false
     awaitWindowPlace(projectId)
@@ -247,8 +247,8 @@ internal fun ToolWindowLayoutEffects(
   // component, e.g. <portrait page="left"/> <compact width="0.42" page="bottom"/>. Runs only once
   // this project's layout was restored: after a project switch, nothing of the old project's
   // screen is saved into the new project's file while the restore waits.
-  LaunchedEffect(manager.layoutRestoredFor, state.projectId, layout) {
-    if (manager.layoutRestoredFor == null || manager.layoutRestoredFor != state.projectId)
+  LaunchedEffect(manager.layoutRestoredFor, state.project.projectId, layout) {
+    if (manager.layoutRestoredFor == null || manager.layoutRestoredFor != state.project.projectId)
       return@LaunchedEffect
     // The buttons are read when saving, not when this started: a window the backend lists later
     // and that was opened and closed again must be written closed.

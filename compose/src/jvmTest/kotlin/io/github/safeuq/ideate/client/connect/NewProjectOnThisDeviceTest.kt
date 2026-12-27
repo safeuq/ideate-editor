@@ -342,7 +342,7 @@ class NewProjectOnThisDeviceTest {
       }
       val ran = CopyOnWriteArrayList<Pair<Boolean, String>>()
       controller.runFirstAction = { session, action ->
-        ran += (session.state.value.shownProject != null) to action
+        ran += (session.state.value.project.shownProject != null) to action
       }
       runBlocking(Dispatchers.Main) {
         controller.connectSsh(link, null, THIS_DEVICE, null, "NewProject")

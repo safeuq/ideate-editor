@@ -503,7 +503,7 @@ class ClientSession(
     set(value) {
       field = value
       // The screen restores the tool window layout once it knows the project.
-      mutableState.update { it.copy(projectId = value?.value) }
+      updateProject { it.copy(projectId = value?.value) }
     }
 
   private var solution: Solution? = null
@@ -951,7 +951,7 @@ class ClientSession(
         openSettingsWindow(SettingsOpen(SettingsTree.NOTIFICATIONS, option = group))
       },
     ) {
-      val path = state.value.shownProject
+      val path = state.value.project.shownProject
       address()?.let { host -> path?.let { HostProject(host, it) } }
     }
 
@@ -2062,7 +2062,7 @@ class ClientSession(
           MainMenuClientItems.changingLabels(current),
           percent,
           layouts,
-          current.shownProject != null,
+          current.project.shownProject != null,
         )
       }
       .distinctUntilChanged()
@@ -3235,7 +3235,7 @@ class ClientSession(
           if (menu.label != MainMenuClientItems.WINDOW) menu
           else {
             val layouts =
-              LayoutsMenu.menu(enabled = state.shownProject != null) { actionId ->
+              LayoutsMenu.menu(enabled = state.project.shownProject != null) { actionId ->
                 mutableState.update { it.copy(chosenAction = actionId) }
               }
             // [menus] may have the submenu and its separator from the last time.
@@ -4093,7 +4093,7 @@ class ClientSession(
 
   /**
    * Has the backend open the project folder [hostPath] ([openOnBackend]); it then appears in
-   * [SessionState.openProjects]. [onResult] gets false, on another thread, when that failed.
+   * [ProjectState.openProjects]. [onResult] gets false, on another thread, when that failed.
    */
   internal fun openOnBackend(hostPath: String, onResult: (Boolean) -> Unit) {
     thread(name = "Open project", isDaemon = true) {
@@ -4115,7 +4115,7 @@ class ClientSession(
 
   /** A project tab was chosen: a new session shows [hostPath], as after the widget's popup. */
   fun showProject(hostPath: String) = onRd {
-    if (hostPath == mutableState.value.shownProject) return@onRd
+    if (hostPath == mutableState.value.project.shownProject) return@onRd
     log("Project switch to $hostPath (tab)")
     onProjectSwitch(hostPath)
   }
@@ -4129,34 +4129,34 @@ class ClientSession(
    * [showWelcomeScreenOrExit].
    *
    * A debugged program that still runs in it is ended or left first, one after another, as
-   * `BaseContentCloseListener.canClose(project)` does ([SessionState.projectClosing]).
+   * `BaseContentCloseListener.canClose(project)` does ([ProjectState.projectClosing]).
    */
   fun closeProject(hostPath: String): Unit = onRd {
     val closing = openSolutions[hostPath] ?: return@onRd log("No open project at $hostPath")
     // The terminals are the shown project's. Asked first: IntelliJ adds the terminal's listener
     // when
     // the project starts, before a debug session's.
-    if (hostPath == mutableState.value.shownProject)
+    if (hostPath == mutableState.value.project.shownProject)
       confirmTermination { closeProjectNow(hostPath, closing) }
     else closeProjectNow(hostPath, closing)
   }
 
   private fun closeProjectNow(hostPath: String, closing: Solution) {
     if (openSolutions.size == 1) return showWelcomeScreenOrExit(closing)
-    if (mutableState.value.projectClosing != null) return
+    if (mutableState.value.project.projectClosing != null) return
     val programs = connection.debugSessions[closing.projectId.value]
     val running = programs?.state?.value?.tabs?.firstOrNull { !it.stopped }
     if (running != null) {
       val close = processClose()
       val question =
         ProjectClosing(hostPath, running.id, running.name, asks = close == ProcessClose.ASK)
-      mutableState.update { it.copy(projectClosing = question) }
+      updateProject { it.copy(projectClosing = question) }
       // Also when the program ends by itself while the question shows.
       programs.whenStopped(running.id) {
         onRd {
-          val now = mutableState.value.projectClosing
+          val now = mutableState.value.project.projectClosing
           if (now?.copy(asks = question.asks) != question) return@onRd
-          mutableState.update { it.copy(projectClosing = null) }
+          updateProject { it.copy(projectClosing = null) }
           openSolutions[hostPath]?.let { closeProjectNow(hostPath, it) }
         }
       }
@@ -4175,8 +4175,8 @@ class ClientSession(
 
   /** The answer to [question]; null is Cancel and keeps the project. */
   fun answerProjectClose(question: ProjectClosing, close: ProcessClose?, doNotAsk: Boolean) = onRd {
-    if (mutableState.value.projectClosing != question) return@onRd
-    mutableState.update { it.copy(projectClosing = close?.let { question.copy(asks = false) }) }
+    if (mutableState.value.project.projectClosing != question) return@onRd
+    updateProject { it.copy(projectClosing = close?.let { question.copy(asks = false) }) }
     if (close == null) return@onRd
     if (doNotAsk) ExitChoices.writeProcessClose(exitChoices, close)
     val project = openSolutions[question.hostPath]?.projectId?.value ?: return@onRd
@@ -4714,7 +4714,7 @@ class ClientSession(
   fun runFoundAction(actionId: String) = onRd {
     // JetBrains Client's ThinClientCloseProject runs, also when the backend registers its own.
     if (actionId == CLOSE_PROJECT) {
-      mutableState.value.shownProject?.let(::closeProject)
+      mutableState.value.project.shownProject?.let(::closeProject)
       return@onRd
     }
     if (actionId == OPEN_IN_RIGHT_SPLIT) {
@@ -7345,7 +7345,7 @@ class ClientSession(
         // controls
         // of kind Unknown without a file.
         (filePathOf(documentId) ?: comparedPathOf(editSession))?.let {
-          editSession.unconfirmed(it, savedTexts[it], state.value.shownProject)
+          editSession.unconfirmed(it, savedTexts[it], state.value.project.shownProject)
         }
       }
     }
@@ -7598,11 +7598,11 @@ class ClientSession(
       if (hostPath != null) {
         openSolutions[hostPath] = newSolution
         val opened = OpenProject(hostPath.trimEnd('/').substringAfterLast('/'), hostPath)
-        mutableState.update { it.copy(openProjects = it.openProjects + opened) }
+        updateProject { it.copy(openProjects = it.openProjects + opened) }
         solutionLifetime.onTermination {
           openSolutions.remove(hostPath)
-          mutableState.update { state ->
-            state.copy(openProjects = state.openProjects.filterNot { it.hostPath == hostPath })
+          updateProject { project ->
+            project.copy(openProjects = project.openProjects.filterNot { it.hostPath == hostPath })
           }
         }
       }
@@ -7912,8 +7912,8 @@ class ClientSession(
     }
     shownSolutionLifetime = solutionLifetime
     bindProjectViewSettings(solutionLifetime, protocol.settingsModel, newSolution.projectId)
-    mutableState.update { it.copy(shownProject = hostPath) }
-    mutableState.update { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
+    updateProject { it.copy(shownProject = hostPath) }
+    updateProject { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
     kernelProjectId = description?.kernelProjectId
     // JetBrains Client sends its frame's place on screen and size as soon as the project's frame
     // is there. Ideate's window has no place the backend could use, so (0, 0).
@@ -7923,7 +7923,7 @@ class ClientSession(
     // The screen tells the focus on its first frame, before the project's model is here.
     sendUserFocus()
     // Its Project tree names it (the root row): IdeaHome, then smoke after This Window.
-    mutableState.update { it.copy(projectName = null) }
+    updateProject { it.copy(projectName = null) }
     solutionLifetime.onTermination {
       // Not when another project has taken over already (the welcome project's hand-over).
       if (solution === newSolution) {
@@ -7937,7 +7937,7 @@ class ClientSession(
         // `BreakpointsDialogFactory.projectClosingBeforeSave` closes the dialog too.
         mutableState.update {
           it.copy(
-            welcomeProject = false,
+            project = it.project.copy(welcomeProject = false),
             breakpointsDialog = it.breakpointsDialog.copy(open = false),
           )
         }
@@ -8256,7 +8256,7 @@ class ClientSession(
           ::log,
           { icon -> iconPaths(icon).firstOrNull() },
           { id, use -> backendPopups?.whenIconReady(id, use) },
-          { look -> mutableState.update { it.copy(projectWidget = look) } },
+          { look -> updateProject { it.copy(projectWidget = look) } },
         )
         .also {
           it.bind(solutionLifetime)
@@ -8739,8 +8739,13 @@ class ClientSession(
     }
   }
 
+  /** As [updateTree]. */
+  private fun updateProject(change: (ProjectState) -> ProjectState) = mutableState.update {
+    it.copy(project = change(it.project))
+  }
+
   /** The project is called as its root, unless it has a name already. */
-  private fun nameProject(name: String?) = mutableState.update {
+  private fun nameProject(name: String?) = updateProject {
     it.copy(projectName = it.projectName ?: name)
   }
 

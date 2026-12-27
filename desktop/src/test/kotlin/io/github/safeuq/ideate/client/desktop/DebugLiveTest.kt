@@ -212,7 +212,7 @@ class DebugLiveTest {
         runOnUiThread {
           controller.connectLink(link.replace(":$port", ":${relay.localPort}"), null)
         }
-        poll("a project") { state()?.projectName != null }
+        poll("a project") { state()?.project?.projectName != null }
         // The backend drops a run asked for while it indexes a project it just opened.
         Thread.sleep(8_000)
         controller.session!!.open(requireNotNull(System.getenv("DRIVER_FILE")))
@@ -377,7 +377,7 @@ class DebugLiveTest {
         // The debugger's own stop: past the JDK's frames and the rest of the caller's statement.
         poll("⇧F8 in the editor") { state()?.executionPoint?.line == 12 }
         // Closing the last project asks the backend's own question; the session stays until then.
-        controller.session!!.closeProject(state()!!.openProjects.single().hostPath)
+        controller.session!!.closeProject(state()!!.project.openProjects.single().hostPath)
         poll("the exit question") { state()?.exitQuestion != null }
         shot("debug-close-project")
         controller.session!!.answerExit(ExitAnswer.CANCEL, false)

@@ -75,7 +75,10 @@ class CloseProjectTest {
     assertEquals(listOf(RdProjectId("p-beta")), closed)
     assertEquals(listOf("CloseProject"), actionCalls.map { it.actionId })
     assertEquals(emptyList(), fired)
-    assertEquals(listOf("/work/alpha"), session.state.value.openProjects.map { it.hostPath })
+    assertEquals(
+      listOf("/work/alpha"),
+      session.state.value.project.openProjects.map { it.hostPath },
+    )
   }
 
   /**
@@ -118,7 +121,7 @@ class CloseProjectTest {
     fakeBackend.settle()
     assertEquals(
       listOf("/work/alpha", "/work/beta"),
-      session.state.value.openProjects.map { it.hostPath },
+      session.state.value.project.openProjects.map { it.hostPath },
     )
     assertFalse(session.state.value.exited)
 
@@ -623,7 +626,7 @@ class CloseProjectTest {
     open("/work/alpha", "/work/beta")
     val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
     val programs = session.running("Main", "Server")
-    fun question() = session.state.value.projectClosing
+    fun question() = session.state.value.project.projectClosing
     fun answer(close: ProcessClose?) {
       session.answerProjectClose(assertNotNull(question()), close, doNotAsk = false)
       fakeBackend.settle()
@@ -664,7 +667,7 @@ class CloseProjectTest {
     val programs = session.running("Main")
     session.closeProject("/work/beta")
     fakeBackend.settle()
-    assertEquals(false, session.state.value.projectClosing?.asks)
+    assertEquals(false, session.state.value.project.projectClosing?.asks)
     assertEquals(listOf("destroyProcess \"Main\""), processCalls)
     programs.ends("Main")
     assertEquals(listOf(RdProjectId("p-beta")), closed)

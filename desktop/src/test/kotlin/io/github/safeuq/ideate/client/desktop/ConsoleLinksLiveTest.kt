@@ -94,7 +94,7 @@ class ConsoleLinksLiveTest {
           val image = onAllNodes(isRoot())[0].captureToImage().asSkiaBitmap()
           out.resolve("$name.png").writeBytes(Image.makeFromBitmap(image).encodeToData()!!.bytes)
         }
-        poll { session.state.value.projectName != null }
+        poll { session.state.value.project.projectName != null }
         // The backend drops a run asked for while it indexes a project it just opened.
         Thread.sleep(8_000)
         session.runConfiguration("Application.Main")

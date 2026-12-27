@@ -348,7 +348,7 @@ open it". The plan, with the decompiled classes, is `docs/plans/welcome-editor-b
 
 - Code: `ui/WelcomeFeatureGrid.kt` (`FeatureButtonModel`, `IDEA_FEATURE_BUTTONS`, `FeatureGrid`,
   `DisclosureButton`), `ClientSession.welcomeFeatureClick` and `showToolWindow`,
-  `SessionState.welcomeProject`.
+  `ProjectState.welcomeProject`.
 - Sizes match JetBrains Client's screenshot: buttons 48 tall, 16 apart, corner radius 8, icon 14
   from the left, 12 between icon and text, fill `#12FFFFFF` over the editor (`#28292B` on
   `#191A1D`).

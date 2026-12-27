@@ -110,9 +110,10 @@ private fun FilePreview(
         file.text,
         tab.path,
         scheme,
-        remember(session, state.shownProject) {
-          PreviewFiles(state.shownProject.orEmpty(), session::readPreviewPicture) { path, fragment
-            ->
+        remember(session, state.project.shownProject) {
+          PreviewFiles(state.project.shownProject.orEmpty(), session::readPreviewPicture) {
+            path,
+            fragment ->
             if (fragment.isNullOrEmpty()) session.open(path)
             else {
               if (PreviewKind.of(path) == PreviewKind.MARKDOWN)

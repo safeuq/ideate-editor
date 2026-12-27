@@ -825,7 +825,7 @@ private fun FindInFilesWindow(
       )
     }
   val places = LocalWindowBounds.current
-  val project = session.state.value.projectId
+  val project = session.state.value.project.projectId
   val bounds = remember { project?.let { places?.dialog(it, DIMENSION_KEY) } }
   Box(Modifier.fillMaxSize()) {
     AppPopup(

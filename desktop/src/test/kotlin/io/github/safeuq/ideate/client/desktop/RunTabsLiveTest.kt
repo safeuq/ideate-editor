@@ -162,7 +162,7 @@ class RunTabsLiveTest {
     drive("run") { session, shot ->
       fun tabs() = session.state.value.backendViews["Run"]?.tabs.orEmpty()
       val finished = "Process finished with exit code 0"
-      waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }
+      waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       session.runConfiguration("Application.Main")
       // The backend asks for the Run window when the run starts (state Active): no click.
       waitUntil(timeoutMillis = 60_000) { tabs() == listOf("Main") }
@@ -240,7 +240,7 @@ class RunTabsLiveTest {
   fun closeRunningTab() =
     drive("run-running") { session, shot ->
       fun tabs() = session.state.value.backendViews["Run"]?.tabs.orEmpty()
-      waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }
+      waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       session.runConfiguration("Application.Forever")
       // Does the backend ask for the Run window to show when a run starts? Wait, then look.
       Thread.sleep(12_000)
@@ -282,7 +282,7 @@ class RunTabsLiveTest {
   fun terminateRunningTab() =
     drive("run-terminate") { session, shot ->
       fun tabs() = session.state.value.backendViews["Run"]?.tabs.orEmpty()
-      waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }
+      waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       session.runConfiguration("Application.Forever")
       // The backend asks for the Run window when the run starts (state Active): no click.
       waitUntil(timeoutMillis = 40_000) { tabs() == listOf("Forever") }
@@ -307,7 +307,7 @@ class RunTabsLiveTest {
   @Test
   fun buildTab() =
     drive("build") { session, shot ->
-      waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }
+      waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       // Let Gradle import the project first; a build before that has nothing to compile.
       waitUntil(timeoutMillis = 40_000) {
         session.state.value.toolWindows.any { it.id == "Gradle" && it.available }
@@ -352,7 +352,7 @@ class RunTabsLiveTest {
       // The conditions read the session's state, not the semantics tree.
       fun poll(timeoutMillis: Long, condition: () -> Boolean) =
         waitUntil(timeoutMillis = timeoutMillis) { condition() }
-      poll(60_000) { session.state.value.projectName != null }
+      poll(60_000) { session.state.value.project.projectName != null }
       session.runConfiguration("Gradle.hello")
       poll(60_000) { session.state.value.backendViews["Run"]?.panel != null }
       poll(60_000) { rows()?.any { it.contains("hello: successful") } == true }
@@ -429,7 +429,7 @@ class RunTabsLiveTest {
         session.state.value.buildTrees.values.firstOrNull()?.visibleRows()?.map { (node, depth) ->
           "$depth ${node.fragments.joinToString("") { it.text }} | ${node.iconPaths} | ${node.trailing}"
         }
-      waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }
+      waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       waitUntil(timeoutMillis = 40_000) {
         session.state.value.toolWindows.any { it.id == "Gradle" && it.available }
       }
@@ -464,7 +464,7 @@ class RunTabsLiveTest {
           session.state.value.consoles[it.kernelEditorId]?.text.orEmpty()
         }
       fun rowCount() = session.state.value.buildTrees.values.firstOrNull()?.visibleRows()?.size ?: 0
-      waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }
+      waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
       waitUntil(timeoutMillis = 40_000) {
         session.state.value.toolWindows.any { it.id == "Gradle" && it.available }
       }

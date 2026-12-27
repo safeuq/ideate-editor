@@ -124,7 +124,7 @@ internal fun BreakpointsDialog(state: SessionState, session: ClientSession, keys
       )
     }
   val places = LocalWindowBounds.current
-  val project = state.projectId
+  val project = state.project.projectId
   val bounds = remember { project?.let { places?.dialog(it, DIMENSION_KEY) } }
   val window =
     DialogFrame(

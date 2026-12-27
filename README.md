@@ -92,6 +92,7 @@ docs/           all documentation (below)
 | [`plans/saved-passwords.md`](docs/plans/saved-passwords.md) | saved passwords (issue 906): how the backend asks the client for a login, what each answer leads to, the question before the first access, and where Ideate keeps passwords on each system |
 | [`plans/android-fast-typing.md`](docs/plans/android-fast-typing.md) | issues 895, 896, 897: a keyboard language that turns Latin letters into another script loses letters typed fast; the measurement and a possible remedy |
 | [`plans/editor-markup.md`](docs/plans/editor-markup.md) | highlights in large files (issue 928): what one letter costs, which IntelliJ classes the parts follow, the three steps, the measurements |
+| [`plans/session-state-groups.md`](docs/plans/session-state-groups.md) | the fields of `SessionState` in groups (issue 810): why, which fields go where, in what order, the rules for new state |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.

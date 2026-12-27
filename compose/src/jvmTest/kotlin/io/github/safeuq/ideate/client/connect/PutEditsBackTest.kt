@@ -273,7 +273,7 @@ class PutEditsBackTest {
     onMain { controller.showProject("/work/beta") }
     waitUntil("beta shown") {
       val state = controller.session!!.state.value
-      state.shownProject == "/work/beta" && state.loaded
+      state.project.shownProject == "/work/beta" && state.loaded
     }
     onMain { controller.putEditsBack() }
     waitUntil("put back in beta") { controller.keptEdits.isEmpty() }

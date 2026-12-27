@@ -231,7 +231,7 @@ fun ClientScreen(
   var toolbarBottom by remember { mutableFloatStateOf(0f) }
   // Between the stripes and the status bar, where the balloons are.
   var balloonArea by remember { mutableStateOf(Rect.Zero) }
-  val projectColor = state.projectName?.let(::projectGradientColor)
+  val projectColor = state.project.projectName?.let(::projectGradientColor)
   // The main menu with the selected editor's own Cut, Copy and Paste (EditorView sets it while it
   // shows a main editor); the backend's items stay as they are without one.
   // One per editor window, each with its own scroll places and focus; most below asks the current
@@ -324,7 +324,7 @@ fun ClientScreen(
     withContext(Dispatchers.IO) { session.saveStripeNames(chosen) }
   }
   // IntelliJ's "Enable ligatures" of the project's JetBrains folder, read once per project.
-  LaunchedEffect(state.projectId) {
+  LaunchedEffect(state.project.projectId) {
     ligatures = withContext(Dispatchers.IO) { session.ligatures() }
     editorFont = withContext(Dispatchers.IO) { session.editorFont() }
     consoleFont = withContext(Dispatchers.IO) { session.consoleFont() }
@@ -408,7 +408,7 @@ fun ClientScreen(
     val windowScrolls = remember { mutableMapOf<ToolWindow, SidewaysScroll>() }
     fun scrollOf(window: ToolWindow) = windowScrolls.getOrPut(window) { SidewaysScroll() }
     // What Hide All Tool Windows hid, until its key brings it back; one per project.
-    var hiddenLayout by remember(state.projectId) { mutableStateOf<HiddenLayout?>(null) }
+    var hiddenLayout by remember(state.project.projectId) { mutableStateOf<HiddenLayout?>(null) }
     // A "W" in the label font: IntelliJ's stretch step (WindowAction.getPreferredDelta), in px.
     val letterW = rememberTextMeasurer().measure("W", LocalClientFonts.current.label()).size
     val buttons =
@@ -446,14 +446,14 @@ fun ClientScreen(
         ScreenLayout.PORTRAIT -> emptySet()
       }
     val shownPanes = panes.shown(openPanes, windowSize, paneRoom)
-    LaunchedEffect(shownPanes, windowSize, manager.layoutRestoredFor, state.projectId) {
-      if (manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.projectId)
+    LaunchedEffect(shownPanes, windowSize, manager.layoutRestoredFor, state.project.projectId) {
+      if (manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.project.projectId)
         panes.saveShown(shownPanes, windowSize)
     }
     // ToolWindowPane.setComponent: another window on a side sets the side's size from the saved
     // share again. The phone layouts have no sides, so there the sizes wait for the wide one.
-    LaunchedEffect(manager.layoutRestoredFor, state.projectId) {
-      if (manager.layoutRestoredFor == null || manager.layoutRestoredFor != state.projectId)
+    LaunchedEffect(manager.layoutRestoredFor, state.project.projectId) {
+      if (manager.layoutRestoredFor == null || manager.layoutRestoredFor != state.project.projectId)
         return@LaunchedEffect
       var before = sideWindows(windows)
       snapshotFlow { sideWindows(windows) }
@@ -728,7 +728,7 @@ fun ClientScreen(
       if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) frame.editorRequests++
     }
     val isLayoutRestored =
-      manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.projectId
+      manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.project.projectId
     layoutActions.show = {
       if (isLayoutRestored) showActiveLayout() else manager.isLayoutWanted = true
     }
@@ -1323,8 +1323,8 @@ fun ClientScreen(
     PasswordAccessQuestions(session) { connectionOpen.value = false }
     Column(Modifier.fillMaxSize()) {
       MainToolbar(
-        state.projectName,
-        state.projectWidget,
+        state.project.projectName,
+        state.project.projectWidget,
         windowInfo.isWindowFocused,
         disconnected = state.disconnected,
         connection = state.connectionWidget,
@@ -1395,10 +1395,10 @@ fun ClientScreen(
         onMainMenuOpen = openMainMenu,
       )
       PanelLine(vertical = false)
-      if (layout == ScreenLayout.WIDE && state.openProjects.size > 1)
+      if (layout == ScreenLayout.WIDE && state.project.openProjects.size > 1)
         ProjectTabs(
-          state.openProjects,
-          state.shownProject,
+          state.project.openProjects,
+          state.project.shownProject,
           session::showProject,
           session::closeProject,
         )
@@ -1735,7 +1735,7 @@ internal fun ScreenDialogs(state: SessionState, session: ClientSession, windowKe
     }
   if (state.breakpointsDialog.open) BreakpointsDialog(state, session, windowKeys)
   state.evaluateDialog?.let { EvaluateDialog(it, state, session, windowKeys) }
-  state.projectClosing
+  state.project.projectClosing
     ?.takeIf { it.asks }
     ?.let { closing ->
       key(closing) {
@@ -2488,7 +2488,7 @@ private fun EditorWindowView(
         selectIn,
       )
     } else {
-      if (state.welcomeProject)
+      if (state.project.welcomeProject)
         WelcomeScreenRightTab(IDEA_FEATURE_BUTTONS, Modifier.fillMaxSize()) { model ->
           if (model.featureKey == TERMINAL_FEATURE_KEY)
             session.showToolWindow(ToolWindow.TERMINAL.id)

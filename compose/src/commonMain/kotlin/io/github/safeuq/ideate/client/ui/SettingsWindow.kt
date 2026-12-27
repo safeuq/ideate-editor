@@ -325,7 +325,7 @@ fun SettingsWindow(
     LocalTitleBarArea.current?.let { maxOf(it.height, Islands.toolbarHeight) } ?: 0.dp
   // The client's title: "Settings – vcs-demo"; the default project's stays "Settings".
   val title =
-    state.projectName
+    state.project.projectName
       ?.takeUnless { open.defaultProject }
       ?.let {
         IdeateBundle.message("settings.title.project", it)

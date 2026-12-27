@@ -723,6 +723,26 @@ enum class LookupKey {
   CANCEL,
 }
 
+/** The project a session shows, and those open beside it; one field of [SessionState]. */
+data class ProjectState(
+  val projectName: String? = null,
+  /** The backend's project widget button; null until it is loaded, then [projectName] gives way. */
+  val projectWidget: ProjectWidgetLook? = null,
+  /** Every project open on the backend, in the order the backend listed them. */
+  val openProjects: List<OpenProject> = emptyList(),
+  /** The [OpenProject.hostPath] of the project this session shows; null until one is bound. */
+  val shownProject: String? = null,
+  /**
+   * The shown project's id on the backend (`Solution.projectId`), e.g.
+   * `23888a6f-…:3MDuM4gn3BvOPth1xHooNd9f6Q3`; null until one is bound.
+   */
+  val projectId: String? = null,
+  /** True while the shown project is the welcome project (IntelliJ IDEA Home). */
+  val welcomeProject: Boolean = false,
+  /** A project that closes once a program running in it has ended. */
+  val projectClosing: ProjectClosing? = null,
+)
+
 /**
  * A project open on the backend, e.g. `OpenProject("beta", "/work/beta")`. [hostPath] is its folder
  * there (`RdCodeWithMeProject.hostProjectBasePath`); [name] is the folder's name.
@@ -747,22 +767,10 @@ data class SessionState(
    * java.lang.IllegalStateException: …`; the project is closed and the user told (row 118).
    */
   val startFailure: String? = null,
-  val projectName: String? = null,
-  /** The backend's project widget button; null until it is loaded, then [projectName] gives way. */
-  val projectWidget: ProjectWidgetLook? = null,
+  /** The shown project and the others open on the backend. */
+  val project: ProjectState = ProjectState(),
   /** The main toolbar's connection widget; null until the backend has named it. */
   val connectionWidget: ConnectionWidgetLook? = null,
-  /** Every project open on the backend, in the order the backend listed them. */
-  val openProjects: List<OpenProject> = emptyList(),
-  /** The [OpenProject.hostPath] of the project this session shows; null until one is bound. */
-  val shownProject: String? = null,
-  /**
-   * The shown project's id on the backend (`Solution.projectId`), e.g.
-   * `23888a6f-…:3MDuM4gn3BvOPth1xHooNd9f6Q3`; null until one is bound.
-   */
-  val projectId: String? = null,
-  /** True while the shown project is the welcome project (IntelliJ IDEA Home). */
-  val welcomeProject: Boolean = false,
   val tree: ProjectTree = ProjectTree(),
   /** The open files, each once, also when more than one window of [splitters] has it. */
   val editors: List<EditorFile> = emptyList(),
@@ -953,8 +961,6 @@ data class SessionState(
   val executionPoint: ExecutionPoint? = null,
   /** The backend's question before leaving the last project; answered by `answerExit`. */
   val exitQuestion: ExitQuestion? = null,
-  /** A project that closes once a program running in it has ended. */
-  val projectClosing: ProjectClosing? = null,
   /** The questions before closing running terminals, shown one after another. */
   val terminateQuestions: List<TerminateQuestion> = emptyList(),
   /**
@@ -1055,7 +1061,7 @@ data class SessionState(
 
   /** Only the welcome project is open: no Close Project then (`CloseProjectAction.shouldShow`). */
   val onlyWelcomeProject
-    get() = welcomeProject && openProjects.size <= 1
+    get() = project.welcomeProject && project.openProjects.size <= 1
 
   /** The Terminal window's tabs: the terminals that aren't in the editor. */
   val terminalWindowTabs: List<TerminalTabState>

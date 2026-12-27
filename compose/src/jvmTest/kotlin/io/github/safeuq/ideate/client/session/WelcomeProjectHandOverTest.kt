@@ -29,10 +29,10 @@ class WelcomeProjectHandOverTest {
     fakeBackend.settle()
     val session = fakeBackend.session(null)
     fakeBackend.settle()
-    assertEquals("/home/IdeaHome", session.state.value.shownProject)
+    assertEquals("/home/IdeaHome", session.state.value.project.shownProject)
     fakeBackend.backend { protocol -> protocol.addSolution(2, "/work/alpha") }
     fakeBackend.settle()
-    assertEquals("/home/IdeaHome", session.state.value.shownProject)
+    assertEquals("/home/IdeaHome", session.state.value.project.shownProject)
     fakeBackend.backend { welcome.closeRequested.set(RdSolutionCloseOptions()) }
     fakeBackend.settle()
     fakeBackend.backend { protocol ->
@@ -41,6 +41,6 @@ class WelcomeProjectHandOverTest {
         "the client removes what the backend closes",
       )
     }
-    assertEquals("/work/alpha", session.state.value.shownProject)
+    assertEquals("/work/alpha", session.state.value.project.shownProject)
   }
 }

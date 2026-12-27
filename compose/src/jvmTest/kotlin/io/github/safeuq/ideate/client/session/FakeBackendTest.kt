@@ -68,11 +68,11 @@ class FakeBackendTest {
       assertNull(session.state.value.failure)
       assertEquals(
         setOf("/work/alpha", "/work/beta"),
-        session.state.value.openProjects.map { it.hostPath }.toSet(),
+        session.state.value.project.openProjects.map { it.hostPath }.toSet(),
       )
     }
-    assertEquals("/work/alpha", alpha.state.value.shownProject)
-    assertEquals("/work/beta", beta.state.value.shownProject)
+    assertEquals("/work/alpha", alpha.state.value.project.shownProject)
+    assertEquals("/work/beta", beta.state.value.project.shownProject)
   }
 
   /**
@@ -114,7 +114,7 @@ class FakeBackendTest {
     val alpha = fakeBackend.session("/work/alpha") { switches += it }
     val beta = fakeBackend.session("/work/beta") { switches += it }
     fakeBackend.settle()
-    assertEquals("/work/beta", beta.state.value.shownProject)
+    assertEquals("/work/beta", beta.state.value.project.shownProject)
     fakeBackend.close()
     assertEquals(emptyList(), switches.toList())
     assertNull(alpha.state.value.failure)

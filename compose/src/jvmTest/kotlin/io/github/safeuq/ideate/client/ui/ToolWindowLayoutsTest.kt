@@ -101,7 +101,8 @@ class ToolWindowLayoutsTest {
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
           val state = session.state.collectAsState().value
-          val shown = if (projectKnown) state else state.copy(projectId = null)
+          val shown =
+            if (projectKnown) state else state.copy(project = state.project.copy(projectId = null))
           ClientScreen(shown, session, windows = windows)
         }
       },

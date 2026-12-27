@@ -48,7 +48,7 @@ internal object MainMenuClientItems {
     val isChecked: ((SessionState) -> Boolean)? = null,
   ) {
     ALWAYS({ true }),
-    PROJECT({ it.shownProject != null }),
+    PROJECT({ it.project.shownProject != null }),
     /** Search Everywhere can open. */
     SEARCH({ it.searchAvailable }),
     /** A file, a diff or a terminal is selected. */

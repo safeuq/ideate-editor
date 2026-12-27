@@ -205,7 +205,7 @@ class PictureTabTest {
     val old = PictureFile.Loaded(byteArrayOf(1))
     val new = PictureFile.Loaded(byteArrayOf(2))
     val previous = SessionState().withPicture(PATH) { 0 }.copy(pictures = mapOf(PATH to old))
-    val loading = SessionState(projectName = "demo").withPicture(PATH) { 0 }
+    val loading = SessionState(project = ProjectState(projectName = "demo")).withPicture(PATH) { 0 }
     val waiting = handOver(previous, loading, emptySet())
     assertEquals(old, waiting.shown.pictures[PATH])
     assertFalse(waiting.done)

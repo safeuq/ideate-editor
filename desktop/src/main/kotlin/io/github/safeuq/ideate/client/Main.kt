@@ -322,7 +322,7 @@ fun main(arguments: Array<String>) {
         onClose = controller::closeEditorWindow,
       ) {
         KeepsItsPlace(window, place, session) { shown ->
-          shown.state.map { ShownProject(it.projectId, it.shownProject) }
+          shown.state.map { ShownProject(it.project.projectId, it.project.shownProject) }
         }
         CompositionLocalProvider(
           LocalWindowBounds provides windowBounds,

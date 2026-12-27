@@ -68,14 +68,16 @@ class CloseProjectLiveTest {
             waitForIdle()
             condition()
           }
-        fun open() = session.state.value.openProjects.map { it.hostPath.trimEnd('/') }
+        fun open() = session.state.value.project.openProjects.map { it.hostPath.trimEnd('/') }
         poll(50_000) { open().size == 2 }
         session.closeProject(
-          session.state.value.openProjects.first { it.hostPath.trimEnd('/') == other }.hostPath,
+          session.state.value.project.openProjects
+            .first { it.hostPath.trimEnd('/') == other }
+            .hostPath,
         )
         poll(30_000) { open() == listOf(shown) }
 
-        session.closeProject(session.state.value.openProjects.single().hostPath)
+        session.closeProject(session.state.value.project.openProjects.single().hostPath)
         poll(30_000) { session.state.value.exitQuestion != null }
         waitForIdle()
         // The question is a window of its own: one image per root.

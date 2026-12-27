@@ -95,7 +95,7 @@ class LuxPopupLiveTest {
    */
   @Test
   fun branchesCloseOnOutsideClick() = drive { session, shot ->
-    waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }
+    waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
     Thread.sleep(15_000)
     session.runProjectAction("Git.Branches")
     waitUntil(timeoutMillis = 30_000) { session.popupIds().isNotEmpty() }
@@ -112,7 +112,7 @@ class LuxPopupLiveTest {
    */
   @Test
   fun branchesSearchTakesText() = drive { session, shot ->
-    waitUntil(timeoutMillis = 60_000) { session.state.value.projectName != null }
+    waitUntil(timeoutMillis = 60_000) { session.state.value.project.projectName != null }
     Thread.sleep(15_000)
     session.runProjectAction("Git.Branches")
     waitUntil(timeoutMillis = 30_000) { session.popupIds().isNotEmpty() }

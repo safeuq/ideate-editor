@@ -14,7 +14,7 @@ class HandOverTest {
 
   private val previous =
     SessionState(
-      projectName = "demo",
+      project = ProjectState(projectName = "demo"),
       breadcrumbs = listOf(Crumb(1, "demo", null, false, true)),
       editors = listOf(editor("/a", true, "old")),
       lookup = null,
@@ -28,7 +28,7 @@ class HandOverTest {
   @Test
   fun emptyNewSessionShowsPreviousPanelsAndReadOnlyEditors() {
     val result = handOver(previous, SessionState(), emptySet())
-    assertEquals("demo", result.shown.projectName)
+    assertEquals("demo", result.shown.project.projectName)
     assertEquals(previous.breadcrumbs, result.shown.breadcrumbs)
     assertEquals(listOf(editor("/a", false, "old")), result.shown.editors)
     assertFalse(result.done)
@@ -41,10 +41,12 @@ class HandOverTest {
    */
   @Test
   fun fieldSwitchesOnFirstValueAndNeverFallsBack() {
-    val first = handOver(previous, SessionState(projectName = "new"), emptySet())
-    assertEquals("new", first.shown.projectName)
-    val later = handOver(previous, SessionState(projectName = null), first.switched)
-    assertNull(later.shown.projectName)
+    val first =
+      handOver(previous, SessionState(project = ProjectState(projectName = "new")), emptySet())
+    assertEquals("new", first.shown.project.projectName)
+    val later =
+      handOver(previous, SessionState(project = ProjectState(projectName = null)), first.switched)
+    assertNull(later.shown.project.projectName)
   }
 
   /**
@@ -168,9 +170,15 @@ class HandOverTest {
   @Test
   fun settledStillWaitsForTheProjectNameUntilForced() {
     val current = SessionState()
-    assertEquals("demo", handOver(previous, current, emptySet(), settled = true).shown.projectName)
+    assertEquals(
+      "demo",
+      handOver(previous, current, emptySet(), settled = true).shown.project.projectName,
+    )
     assertNull(
-      handOver(previous, current, emptySet(), settled = true, forced = true).shown.projectName,
+      handOver(previous, current, emptySet(), settled = true, forced = true)
+        .shown
+        .project
+        .projectName,
     )
   }
 

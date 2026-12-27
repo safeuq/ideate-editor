@@ -78,7 +78,7 @@ class LeaveProjectTest {
     settle()
     val session = assertNotNull(controller.session)
     val deadline = System.nanoTime() + 5_000_000_000
-    while (session.state.value.openProjects.isEmpty() && System.nanoTime() < deadline) {
+    while (session.state.value.project.openProjects.isEmpty() && System.nanoTime() < deadline) {
       Thread.sleep(10)
       settle()
     }
@@ -210,7 +210,7 @@ class LeaveProjectTest {
     controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null)
     settle()
     val session = assertNotNull(controller.session)
-    while (session.state.value.openProjects.isEmpty()) {
+    while (session.state.value.project.openProjects.isEmpty()) {
       Thread.sleep(10)
       settle()
     }

@@ -1365,7 +1365,7 @@ class ConnectController(
     val target = sessionFor(current, hostPath) ?: return
     if (session === target) return
     // A closed project's session goes with its tab; the one that opened the connection stays.
-    val open = shown?.state?.value?.openProjects.orEmpty().map { it.hostPath }
+    val open = shown?.state?.value?.project?.openProjects.orEmpty().map { it.hostPath }
     joined.entries
       .filter { (path, session) -> session !== target && open.isNotEmpty() && path !in open }
       .forEach { (path, session) ->
@@ -1400,7 +1400,7 @@ class ConnectController(
       println("No session for $hostPath: the connection is closed")
       return null
     }
-    return (first.takeIf { it.state.value.shownProject == hostPath }
+    return (first.takeIf { it.state.value.project.shownProject == hostPath }
       ?: joined[hostPath]?.takeUnless { it.projectClosed }
       ?: run {
         // A session whose project was closed is never used again: the project opened again
@@ -1442,7 +1442,7 @@ class ConnectController(
   /** The open project [shownSession] shows, e.g. `/work/beta`; null before it knows. */
   fun projectPath(shownSession: ClientSession): String? =
     joined.entries.firstOrNull { it.value === shownSession }?.key
-      ?: shownSession.state.value.shownProject
+      ?: shownSession.state.value.project.shownProject
 
   /**
    * "Project closed: beta" over the remaining project after [projectFailed], oldest first; OK takes
@@ -1466,10 +1466,12 @@ class ConnectController(
         failedPath = path,
         failedIsFirst = failed === first,
         firstName =
-          current.project ?: failed.state.value.shownProject ?: failed.state.value.projectName,
+          current.project
+            ?: failed.state.value.project.shownProject
+            ?: failed.state.value.project.projectName,
         failedShown = session === failed,
-        openProjects = firstState?.openProjects.orEmpty().map { it.hostPath },
-        openerShown = firstState?.shownProject,
+        openProjects = firstState?.project?.openProjects.orEmpty().map { it.hostPath },
+        openerShown = firstState?.project?.shownProject,
         queued = closedProjects,
       )
     when (step) {
@@ -2177,15 +2179,18 @@ fun EditorApp(
     MissedDownloads(session, current.loaded)
     LaunchedEffect(
       session,
-      current.openProjects,
-      current.shownProject,
+      current.project.openProjects,
+      current.project.shownProject,
       current.loaded,
-      current.welcomeProject,
+      current.project.welcomeProject,
       controller.isAccepted,
     ) {
       val shown = controller.projectPath(session)
       // The welcome project (IntelliJ IDEA Home) is no project to come back to.
-      val open = current.openProjects.filterNot { current.welcomeProject && it.hostPath == shown }
+      val open =
+        current.project.openProjects.filterNot {
+          current.project.welcomeProject && it.hostPath == shown
+        }
       controller.projectsOpen(open, shown, current.loaded)
       controller.putEditsBack()
     }
@@ -2204,15 +2209,20 @@ fun EditorApp(
     SlidePager(
       current = session,
       neighbour = { step ->
-        neighbourProject(state.openProjects, controller.projectPath(session), step)
+        neighbourProject(state.project.openProjects, controller.projectPath(session), step)
           ?.let(controller::projectSession)
       },
       order = { shownSession ->
-        state.openProjects.indexOfFirst { it.hostPath == controller.projectPath(shownSession) }
+        state.project.openProjects.indexOfFirst {
+          it.hostPath == controller.projectPath(shownSession)
+        }
       },
       onShow = { target -> controller.projectPath(target)?.let(controller::showProject) },
       canSlide = { down, _ ->
-        phone && state.openProjects.size > 1 && down.y >= titleBar.top && down.y <= titleBar.bottom
+        phone &&
+          state.project.openProjects.size > 1 &&
+          down.y >= titleBar.top &&
+          down.y <= titleBar.bottom
       },
       // Shows in the gap and behind the rounded corners while the projects slide.
       modifier = Modifier.fillMaxSize().background(Islands.islandBackground),

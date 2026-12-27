@@ -18,8 +18,8 @@ private class PanelField(
 
 private val panelFields =
   listOf(
-    PanelField("projectName", { new, _ -> new.projectName != null }) { old, new ->
-      new.copy(projectName = old.projectName)
+    PanelField("projectName", { new, _ -> new.project.projectName != null }) { old, new ->
+      new.copy(project = new.project.copy(projectName = old.project.projectName))
     },
     PanelField("tree", { new, old -> new.tree.shows(old.tree) }) { old, new ->
       new.copy(tree = old.tree)

@@ -27,7 +27,7 @@ class SavedScreenTest {
 
   private val state =
     SessionState(
-      projectName = "recon",
+      project = ProjectState(projectName = "recon"),
       tree =
         ProjectTree(
           mapOf(
@@ -97,7 +97,7 @@ class SavedScreenTest {
     assertEquals("link:127.0.0.1:5994", back.editorsKey)
     assertEquals("Terminal", back.screen.openWindows["BOTTOM_LEFT"])
     val restored = back.screen.toState()
-    assertEquals(state.projectName, restored.projectName)
+    assertEquals(state.project.projectName, restored.project.projectName)
     assertEquals(state.tree, restored.tree)
     assertEquals(state.editors, restored.editors)
     assertEquals(state.tabIcons, restored.tabIcons)

@@ -29,7 +29,7 @@ class ConsoleRunTest {
     val session = ClientSession(JoinLink.parse(requireNotNull(link)), initialFile = null)
     session.start()
     try {
-      waitFor("the project") { session.state.value.projectName != null }
+      waitFor("the project") { session.state.value.project.projectName != null }
       val finished = "Process finished with exit code 0"
       fun consoleWith(marker: String) =
         session.state.value.consoles.values.firstOrNull { it.text.contains(marker) }
