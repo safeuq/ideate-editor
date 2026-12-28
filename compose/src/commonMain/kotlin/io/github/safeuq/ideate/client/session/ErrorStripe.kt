@@ -43,11 +43,12 @@ object ErrorStripe {
    * Where each highlighter with a stripe color is painted (`offsetsToYPositions`,
    * `drawErrorStripeMarkers`, lines to y by `visualLineToY`): at its first line's top, down to its
    * last line's top, at least [minMarkHeight] tall. A file shorter than the track keeps its own
-   * line positions; a longer one is scaled to the track. [highlights] are sorted by layer, lowest
-   * first. [trackTop]: the track's own top in the editor, under the status icon.
+   * line positions; a longer one is scaled to the track, to whole px. [highlights] are sorted by
+   * layer, lowest first. [trackTop]: the track's own top in the editor, under the status icon.
    */
-  // ponytail: one spot per highlighter, painted in layer order, so a higher layer covers a lower
-  // one. IntelliJ merges overlapping spots first; the pixels come out the same for opaque colors.
+  // shortcut: one spot per highlighter, painted in layer order ([ErrorStripeTrack.painted]), so a
+  // higher layer covers a lower one. IntelliJ merges overlapping spots first; the pixels come out
+  // the same for opaque colors.
   fun spots(
     highlights: List<Highlight>,
     lineOf: (Int) -> Int,
@@ -57,15 +58,15 @@ object ErrorStripe {
     trackTop: Float = 0f,
   ): List<ErrorStripeSpot> {
     val scale = scale(mapper, trackHeight)
+    fun yOf(line: Int) = trackTop + (mapper.visualLineToY(line) * scale).toInt()
     return highlights.mapNotNull { highlight ->
       val color = highlight.errorStripeColor ?: return@mapNotNull null
       // HighlightInfoModel.suppressOnErrorStripe: a problem that asks for no mark gets none.
       if (highlight.info?.suppressOnErrorStripe == true) return@mapNotNull null
       val startLine = lineOf(highlight.start)
       val endLine = lineOf(highlight.end)
-      var top = trackTop + mapper.visualLineToY(startLine) * scale
-      var bottom =
-        if (endLine == startLine) top else trackTop + mapper.visualLineToY(endLine) * scale
+      var top = yOf(startLine)
+      var bottom = if (endLine == startLine) top else yOf(endLine)
       if (bottom - top < minMarkHeight) bottom = top + minMarkHeight
       // drawSpot: a short thin mark is made a little taller.
       if (highlight.thinErrorStripeMark && bottom - top < 3 * minMarkHeight) {
@@ -109,4 +110,64 @@ object ErrorStripe {
     spots.filter {
       y >= it.top - minMarkHeight * 2 && y <= it.bottom + minMarkHeight * 2
     }
+}
+
+/**
+ * The marks of one editor's stripe, worked out again only when something they come from changed:
+ * `EditorMarkupModelImpl` keeps the painted track too (`cachedTrack`) and paints it again when it
+ * is told to. A frame of a scroll or a blinking caret changes nothing here.
+ */
+internal class ErrorStripeTrack {
+  private data class Place(
+    val visual: VisualLines,
+    val mapper: EditorCoordinateMapper,
+    val trackHeight: Float,
+    val minMarkHeight: Float,
+    val trackTop: Float,
+  )
+
+  private var place: Place? = null
+  private var highlights: List<Highlight> = emptyList()
+  private var searchHighlights: List<Highlight> = emptyList()
+
+  /** All marks, lowest layer first: for the pointer. */
+  var spots: List<ErrorStripeSpot> = emptyList()
+    private set
+
+  /**
+   * [spots] without those another one covers fully: in a long file many lines share a pixel, e.g.
+   * 5,000 warnings in 20,000 lines on a track of 800 px.
+   */
+  var painted: List<ErrorStripeSpot> = emptyList()
+    private set
+
+  /** [spots] and [painted] for these; the search's marks lie over the file's. */
+  fun update(
+    highlights: List<Highlight>,
+    searchHighlights: List<Highlight>,
+    visual: VisualLines,
+    mapper: EditorCoordinateMapper,
+    trackHeight: Float,
+    minMarkHeight: Float,
+    trackTop: Float,
+  ): ErrorStripeTrack {
+    val now = Place(visual, mapper, trackHeight, minMarkHeight, trackTop)
+    if (now == place && searchHighlights === this.searchHighlights && highlights == this.highlights)
+      return this
+    place = now
+    this.highlights = highlights
+    this.searchHighlights = searchHighlights
+    spots =
+      ErrorStripe.spots(
+        highlights.ofKind(MarkKind.STRIPE) + searchHighlights,
+        visual::visualRowOf,
+        mapper,
+        trackHeight,
+        minMarkHeight,
+        trackTop,
+      )
+    val places = HashSet<ErrorStripeSpot>()
+    painted = spots.asReversed().filter { places.add(it.copy(offset = 0)) }.asReversed()
+    return this
+  }
 }

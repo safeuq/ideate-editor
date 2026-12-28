@@ -148,3 +148,22 @@ On a Mac, a file of 20,003 lines with 80,001 marks, 2,501 scopes and 5,000 guide
 | the panel at one step of a scroll | 0.76 ms | 0.03 ms |
 
 Not measured on a tablet yet; there the two took 11 ms and 16 ms for a letter.
+
+## Addendum 2026-12-28 07:50 IST: the marks at the right edge (issue 928, 2b)
+
+The error stripe's marks were worked out again for each drawn frame: at each step of a scroll and each blink of the caret.
+`EditorMarkupModelImpl` keeps the painted track (`cachedTrack`) and paints again only what became dirty.
+
+**Now** `ErrorStripeTrack` keeps the places until the marks, the search's hits, the rows or the track's height change. They are whole
+pixels of the track, as in `offsetsToYPositions`, so the marks of many lines can be the same rectangle, and that is painted once. The
+pointer still finds every mark.
+
+On a Mac, a file of 20,000 lines on a track of 800 px, medians of 41 runs:
+
+| Marks | A frame before | A frame now | After a change | Rectangles before | now |
+|---|---|---|---|---|---|
+| 500 | 0.15 ms | 0 | 0.06 ms | 500 | 500 |
+| 5,000 | 0.38 ms | 0 | 0.43 ms | 5,000 | 800 |
+
+Not measured on a tablet yet. A letter still works them all out once, also when no mark gets another row; IntelliJ repaints nothing
+then.

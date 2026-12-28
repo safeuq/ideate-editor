@@ -1,8 +1,11 @@
 package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.ui.EditorCoordinateMapper
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /** Positions follow `EditorMarkupModelImpl.offsetsToYPositions` and `drawErrorStripeMarkers`. */
 class ErrorStripeTest {
@@ -171,5 +174,70 @@ class ErrorStripeTest {
     val warning = HighlightInfo("WARNING", 400, "never used", null, null, null, false, false)
     assertEquals(orange, color(warning))
     assertEquals(yellow, color(null))
+  }
+
+  private fun ErrorStripeTrack.of(
+    highlights: List<Highlight>,
+    visual: VisualLines,
+    search: List<Highlight> = emptyList(),
+    trackHeight: Float = 400f,
+    mapper: EditorCoordinateMapper = EditorCoordinateMapper(20, visual.rowCount),
+  ) = update(highlights, search, visual, mapper, trackHeight, 2f, 0f)
+
+  /** Lines of 9 characters and a line break. */
+  private fun lines(count: Int) =
+    VisualLines(IntArray(count) { it * 10 }, count * 10 - 1, emptyList())
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/928
+   *
+   * The marks were worked out again for each frame, also when only the caret blinked.
+   */
+  @Test
+  fun theMarksAreKeptUntilSomethingChanges() {
+    val visual = lines(40)
+    val mapper = EditorCoordinateMapper(20, 40)
+    val track = ErrorStripeTrack()
+    val marks = listOf(highlight(20, 0xFFFF0000))
+    val first = track.of(marks, visual, mapper = mapper).spots
+    assertSame(first, track.of(marks, visual, mapper = mapper).spots)
+    assertSame(first, track.of(marks.map { it.copy() }, visual, mapper = mapper).spots)
+
+    fun tops() = track.spots.map { it.top }
+    assertEquals(listOf(200f), tops())
+    track.of(marks, visual, listOf(highlight(30, 0xFF00FF00)), mapper = mapper)
+    assertEquals(listOf(200f, 300f), tops())
+    track.of(marks, visual, trackHeight = 200f, mapper = mapper)
+    assertEquals(listOf(100f), tops())
+    track.of(marks, lines(80))
+    assertEquals(listOf(100f), tops())
+    track.of(listOf(highlight(10, 0xFFFF0000)), lines(80))
+    assertEquals(listOf(50f), tops())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/928
+   *
+   * Lines that share a pixel are painted once, and the picture is the one of all marks.
+   */
+  @Test
+  fun paintedMarksGiveThePictureOfAllMarks() {
+    fun picture(spots: List<ErrorStripeSpot>): Map<Pair<Int, Boolean>, Long> = buildMap {
+      for (spot in spots) for (y in spot.top.toInt() until spot.bottom.toInt()) {
+        put(y to spot.thin, spot.color)
+      }
+    }
+    val random = Random(928)
+    val colors = listOf(0xFFFF0000, 0xFFFFFF00, 0xFF00FF00)
+    val marks =
+      List(3000) {
+        val line = random.nextInt(4000)
+        highlight(line, colors.random(random), minOf(line + random.nextInt(3), 3999))
+          .copy(thinErrorStripeMark = random.nextInt(4) == 0)
+      }
+    val track = ErrorStripeTrack().of(marks, lines(4000))
+    assertEquals(3000, track.spots.size)
+    assertTrue(track.painted.size < 2000, "${track.painted.size} painted")
+    assertEquals(picture(track.spots), picture(track.painted))
   }
 }

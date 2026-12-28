@@ -21,6 +21,7 @@ import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.ErrorStripeTrack
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.Highlight
@@ -379,6 +380,8 @@ internal class EditorFocus(val focusRequester: FocusRequester) {
 internal class EditorLatest {
   // By identity: comparing two contents goes through all highlights.
   var file by LatestState<EditorFile>(referentialEqualityPolicy())
+
+  val errorStripe = ErrorStripeTrack()
 
   private var mostIcons: Pair<String, Int>? = null
 

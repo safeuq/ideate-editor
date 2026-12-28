@@ -1823,10 +1823,11 @@ fun EditorView(
 
   latest.searchHighlights = searchHighlights
   val stripeTop = with(density) { errorStripeTop.toPx() }
-  fun errorStripeSpots(trackHeight: Float, minMarkHeight: Float) =
-    ErrorStripe.spots(
-      latest.file.highlights.ofKind(MarkKind.STRIPE) + latest.searchHighlights,
-      { latest.visual.visualRowOf(it) },
+  fun errorStripe(trackHeight: Float, minMarkHeight: Float) =
+    latest.errorStripe.update(
+      latest.file.highlights,
+      latest.searchHighlights,
+      latest.visual,
       latest.mapper,
       trackHeight - stripeTop,
       minMarkHeight,
@@ -3763,7 +3764,7 @@ fun EditorView(
                 if (isMirrored)
                   scale(scaleX = -1f, scaleY = 1f) {
                     drawErrorStripe(
-                      errorStripeSpots(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()),
+                      errorStripe(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()).painted,
                     )
                   }
                 if (!showGutter) return@drawWithContent
@@ -3781,7 +3782,7 @@ fun EditorView(
                   )
                 }
                 drawErrorStripe(
-                  errorStripeSpots(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()),
+                  errorStripe(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()).painted,
                 )
               }
               .focusRequester(focus.focusRequester)
@@ -3974,7 +3975,7 @@ fun EditorView(
                         if (outOfView) fragment = line to y
                         else {
                           val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
-                          val spots = errorStripeSpots(size.height.toFloat(), minMarkHeight)
+                          val spots = errorStripe(size.height.toFloat(), minMarkHeight).spots
                           val nearest = ErrorStripe.nearest(spots, y, minMarkHeight)
                           if (nearest != null) {
                             val highlights =
@@ -4121,7 +4122,7 @@ fun EditorView(
                         null
                       else
                         ErrorStripe.nearest(
-                          errorStripeSpots(size.height.toFloat(), minMarkHeight),
+                          errorStripe(size.height.toFloat(), minMarkHeight).spots,
                           position.y,
                           minMarkHeight,
                         )
