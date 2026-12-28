@@ -21,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,11 +82,14 @@ fun SearchTextField(
   var historyShown by remember { mutableStateOf(false) }
   var historyButton by remember { mutableStateOf<IntRect?>(null) }
   var fieldHeight by remember { mutableStateOf(0) }
+  val field = remember { FocusRequester() }
   Box(Modifier.onSizeChanged { fieldHeight = it.height }) {
     TextField(
       value,
       onValueChange,
-      modifier.onFocusChanged { if (!it.isFocused) history?.add(currentValue) },
+      modifier.focusRequester(field).onFocusChanged {
+        if (!it.isFocused) history?.add(currentValue)
+      },
       keyboardOptions =
         if (onSubmit == null) KeyboardOptions.Default
         else KeyboardOptions(imeAction = ImeAction.Go),
@@ -135,7 +140,12 @@ fun SearchTextField(
             androidx.compose.foundation.layout.Row(
               verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
-              if (value.isNotEmpty()) ClearButton { onValueChange("") }
+              if (value.isNotEmpty())
+                ClearButton {
+                  onValueChange("")
+                  // The icon is a part of IntelliJ's field: a press on it puts the caret there too.
+                  field.requestFocus()
+                }
               if (newLines) NewLineButton { insert("\n") }
               trailing?.invoke()
             }

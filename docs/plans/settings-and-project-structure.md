@@ -745,3 +745,10 @@ The Settings window sends its search text to the backend (`RemoteSettingsSession
   name starts with the search (D99).
 - JetBrains Client sends null when the focus goes to the page. Tried: Inspections and Advanced Settings then show their
   whole list, with another row under the pointer. Intentions does the same by its code. Ideate keeps the text (D99).
+
+## Addendum 2026-12-28 08:27 IST: the clear icon focuses the search field (issue 1001)
+
+In IntelliJ the ✕ is painted inside the text field (`TextFieldWithPopupHandlerUI.ClearExtension`), so a press on it
+puts the caret in the field, as a press anywhere in it does. In Ideate the icon only left a caret alone that was there
+already: a field without it stayed without, and the next keys went elsewhere. It now takes the focus. This goes for
+every field with the icon (`SearchTextField`). IntelliJ's side is from its sources, not tried.
