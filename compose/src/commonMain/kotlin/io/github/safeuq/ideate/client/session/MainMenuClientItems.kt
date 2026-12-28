@@ -69,6 +69,10 @@ internal object MainMenuClientItems {
         } == true
       },
     ),
+    WHITESPACES({ it.selectedTextFile != null }, isChecked = EditorSwitch.WHITESPACES::isOn),
+    LINE_NUMBERS({ it.selectedTextFile != null }, isChecked = EditorSwitch.LINE_NUMBERS::isOn),
+    GUTTER_ICONS({ it.selectedTextFile != null }, isChecked = EditorSwitch.GUTTER_ICONS::isOn),
+    INDENT_GUIDES({ it.selectedTextFile != null }, isChecked = EditorSwitch.INDENT_GUIDES::isOn),
     /** The find bar is open: off here, `EditorView` turns the row on (`SearchSession.KEY`). */
     FIND_BAR({ false }),
     NEXT_CHANGE({ state -> state.shownTextFile?.let(ChangeMarkers::hasNext) == true }),
@@ -498,6 +502,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Soft-Wrap",
         "EditorToggleShowWhitespaces",
+        On.WHITESPACES,
       ),
       Row(
         "View",
@@ -506,6 +511,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Show Whitespaces",
         "EditorToggleShowLineNumbers",
+        On.LINE_NUMBERS,
       ),
       Row(
         "View",
@@ -514,6 +520,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Show Line Numbers",
         "EditorToggleShowGutterIcons",
+        On.GUTTER_ICONS,
       ),
       Row(
         "View",
@@ -522,6 +529,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Show Gutter Icons",
         "EditorToggleShowIndentLines",
+        On.INDENT_GUIDES,
       ),
       Row(
         "View",

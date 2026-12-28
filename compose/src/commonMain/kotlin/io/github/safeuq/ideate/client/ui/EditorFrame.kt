@@ -299,6 +299,7 @@ internal fun frameKeys(
           shared.layoutActions.perform(actionId) ||
           shared.selectIn.perform(actionId) ||
           session.debugAction(actionId) ||
+          session.toggleInEditor(actionId) ||
           shared.toolWindowKeys.activate(actionId) ||
           IdeScale.perform(actionId)
       }

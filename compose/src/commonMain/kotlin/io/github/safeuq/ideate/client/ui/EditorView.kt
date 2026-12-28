@@ -165,6 +165,7 @@ import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.EditorSwitch
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.ExecutionPoint
 import io.github.safeuq.ideate.client.session.ExpressionField
@@ -742,7 +743,8 @@ fun EditorView(
       (kind == EditorKind.MAIN_EDITOR || kind == EditorKind.DIFF_SIDE || kind == EditorKind.PREVIEW)
   // "Show line numbers" off (EditorSettingsExternalizable.java:84) hides the numbers and narrows
   // the gutter; consoles and embedded editors show none either way.
-  val showLineNumbers = showGutter && editorShown.lineNumbers
+  val shownHere = EditorSwitch.shown(file.switches)
+  val showLineNumbers = showGutter && shownHere.lineNumbers
   val fonts = LocalClientFonts.current
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer(cacheSize = 512)
@@ -814,9 +816,9 @@ fun EditorView(
     }
   // By the rows without soft wraps: the gutter's width decides where lines are wrapped.
   val maxGutterIcons =
-    remember(file.gutterIcons, unwrapped, editorShown.gutterIcons) {
+    remember(file.gutterIcons, unwrapped, shownHere.gutterIcons) {
       // LINE_NUMBERS icons sit in the numbers column (isMergedWithLineNumbers) and take no room.
-      gutterIconsShown(editorShown.gutterIcons, file.gutterIcons) {
+      gutterIconsShown(shownHere.gutterIcons, file.gutterIcons) {
           unwrapped.value.visualRowOf(it)
         }
         .values
@@ -838,7 +840,7 @@ fun EditorView(
       annotationWidths,
       showLineNumbers,
       editorShown.foldingOutline,
-      editorShown.gutterIcons,
+      shownHere.gutterIcons,
       editorShown.fullLineHeightCaret,
     ) {
       with(density) {
@@ -891,7 +893,7 @@ fun EditorView(
           gutterRight(
             iconAreaLeft,
             maxGutterIcons,
-            editorShown.gutterIcons,
+            shownHere.gutterIcons,
             editorShown.foldingOutline,
             isConsole,
             kind == EditorKind.EMBEDDED || kind == EditorKind.DEFINITION,
@@ -1059,8 +1061,8 @@ fun EditorView(
   // Every icon of a visual row, in GutterIcons.ordered's order (ClientSession sorts them); an
   // icon on a line hidden in a fold goes to the fold's row, as IntelliJ's gutter.
   val gutterIconsByLine =
-    remember(file.gutterIcons, lines, visual, editorShown.gutterIcons) {
-      gutterIconsShown(editorShown.gutterIcons, file.gutterIcons) { visual.visualRowOf(it) }
+    remember(file.gutterIcons, lines, visual, shownHere.gutterIcons) {
+      gutterIconsShown(shownHere.gutterIcons, file.gutterIcons) { visual.visualRowOf(it) }
     }
   // Read by the pointer handlers, which restart only on a new file, font, density or tab size.
   latest.gutterIcons = gutterIconsByLine
@@ -1229,9 +1231,9 @@ fun EditorView(
   // IndentGuideRenderer: a guide is drawn on the lines after its start line and before its end
   // line.
   val guidesByLine =
-    remember(file.indentGuides, lines.count, editorShown.indentGuides) {
+    remember(file.indentGuides, lines.count, shownHere.indentGuides) {
       // "Show indent guides" off (EditorSettingsExternalizable.java:116): no guides at all.
-      indentGuidesShown(editorShown.indentGuides, HashMap<Int, MutableList<IndentGuide>>()) {
+      indentGuidesShown(shownHere.indentGuides, HashMap<Int, MutableList<IndentGuide>>()) {
         val result = HashMap<Int, MutableList<IndentGuide>>()
         for (guide in file.indentGuides) {
           for (line in guide.startLine + 1 until minOf(guide.endLine, lines.count)) {
@@ -1856,9 +1858,9 @@ fun EditorView(
   // IntelliJ's IndentsModel.getCaretIndentGuide plus IndentGuideRenderer.isCaretOnGuide: the guide
   // at the caret's column whose block holds the caret is drawn in the selected color.
   val caretGuide =
-    remember(file.indentGuides, caret, lines, editorShown.indentGuides) {
+    remember(file.indentGuides, caret, lines, shownHere.indentGuides) {
       // No guides shown: no caret guide either (IndentsModel.getCaretIndentGuide).
-      indentGuidesShown(editorShown.indentGuides, null) {
+      indentGuidesShown(shownHere.indentGuides, null) {
         val column = caret - lines.starts[caretLine]
         file.indentGuides.firstOrNull { guide ->
           val firstNonSpace =
@@ -4557,7 +4559,7 @@ fun EditorView(
               // The sticky-line call site below keeps the default (off): a sticky line's line is
               // drawn without whitespace marks, as in IntelliJ the strategy only sees the editor's
               // own settings.
-              whitespaces = editorShown.whitespaces,
+              whitespaces = shownHere.whitespaces,
               caretRowShown = caretRowShown,
               hasCaretBand = hasCaretBand(row),
               isCaretLine = caretInRows && caretLine in visualRow.firstLine..visualRow.lastLine,

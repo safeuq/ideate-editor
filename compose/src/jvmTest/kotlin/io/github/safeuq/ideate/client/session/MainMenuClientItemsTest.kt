@@ -185,6 +185,39 @@ class MainMenuClientItemsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1102
+   *
+   * The switches of Active Editor are checked as the settings say, until the user turns one in the
+   * shown editor. Find Action shows the same state as a switch.
+   */
+  @Test
+  fun `the switches of Active Editor follow the shown editor`() {
+    fun state(switches: Map<EditorSwitch, Boolean>): SessionState {
+      val file = EditorFile("/A.java", "a", emptyList(), emptyList(), switches = switches)
+      return SessionState(editors = listOf(file), selectedEditor = file.path)
+    }
+    fun checked(state: SessionState) =
+      EditorSwitch.entries.map { switch ->
+        MainMenuClientItems.ROWS.single { it.actionId == switch.actionId }
+          .on
+          ?.isChecked
+          ?.invoke(state)
+      }
+    assertEquals(listOf<Boolean?>(false, true, true, true), checked(state(emptyMap())))
+    val turned = state(mapOf(EditorSwitch.WHITESPACES to true, EditorSwitch.LINE_NUMBERS to false))
+    assertEquals(listOf<Boolean?>(true, false, true, true), checked(turned))
+
+    val search = ActionSearch()
+    search.clientActionsShown(FRONTEND_ONLY_CLIENT_ACTIONS)
+    val selected = EditorSwitch.entries.associate { it.actionId to it.isOn(turned) }
+    val rows =
+      search
+        .results("show line numbers", false, search.clientPresentations(selected = selected))
+        .rows
+    assertEquals(false, rows.single { it.actionId == EditorSwitch.LINE_NUMBERS.actionId }.toggle)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/735
    *
    * Expand to Level, a submenu of the submenu Folding, has its levels, and is no longer greyed.

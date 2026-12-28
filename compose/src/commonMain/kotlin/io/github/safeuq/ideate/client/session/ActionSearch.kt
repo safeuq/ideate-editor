@@ -85,8 +85,9 @@ internal class ActionSearch {
   /** Ideate's own actions: the tool windows it shows, Go to File and the like. */
   fun clientActionsShown(windows: List<ClientAction>) {
     clientActions = windows.associate { window ->
+      val model = if (window.isToggle) ::ToggleActionModel else ::ActionModel
       window.actionId to
-        ActionModel(
+        model(
           PresentationModel(
             if (window.enabled) ENABLED_AND_VISIBLE else VISIBLE_ONLY,
             window.text,
@@ -120,17 +121,20 @@ internal class ActionSearch {
 
   /**
    * The client actions' presentations, for [results]: disabled for the ones Ideate can't run and
-   * for those [isOn] says are off now. [texts]: the ones with another text now, by id.
+   * for those [isOn] says are off now. [texts]: the ones with another text now, by id. [selected]:
+   * the toggles' states.
    */
   fun clientPresentations(
     texts: Map<String, String?> = emptyMap(),
+    selected: Map<String, Boolean> = emptyMap(),
     isOn: (actionId: String) -> Boolean = { true },
   ) = clientActions.mapValues { (id, action) ->
     val shown = action.presentation
     val text = texts[id] ?: shown.text
     val flags = if (isOn(id)) ENABLED_AND_VISIBLE else VISIBLE_ONLY
-    if (isOn(id) && text == shown.text) shown
-    else PresentationModel(flags, text, null, null, null, false)
+    val properties = selected[id]?.let { listOf(NameBooleanValue(it, "selected")) }
+    if (isOn(id) && text == shown.text && properties == null) shown
+    else PresentationModel(flags, text, null, null, properties, false)
   }
 
   /**
@@ -515,6 +519,8 @@ data class ClientAction(
    * ([FRONTEND_ONLY_CLIENT_ACTIONS]).
    */
   val enabled: Boolean = true,
+  /** A `ToggleAction`: its row has a switch. */
+  val isToggle: Boolean = false,
 )
 
 /** The id prefix of [FRONTEND_ONLY_CLIENT_ACTIONS]: rows Ideate shows but cannot run. */
@@ -701,6 +707,7 @@ internal val FRONTEND_ONLY_CLIENT_ACTIONS =
         null,
         row.parent.ifEmpty { row.menu },
         enabled = row.on != null,
+        isToggle = EditorSwitch.of(row.actionId) != null,
       )
     } +
     EDITOR_CLIENT_ACTIONS.map { id ->

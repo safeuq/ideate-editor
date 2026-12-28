@@ -336,6 +336,7 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalSplits
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
+import io.github.safeuq.ideate.client.ui.theme.editorShown
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
 import io.grpc.StatusRuntimeException
 import java.io.File
@@ -2060,6 +2061,22 @@ class ClientSession(
     return true
   }
 
+  /** Turns an [EditorSwitch] of the selected text editor; false for any other action. */
+  fun toggleInEditor(actionId: String): Boolean {
+    val switch = EditorSwitch.of(actionId) ?: return false
+    val path = mutableState.value.selectedTextFile ?: return false
+    onRd {
+      val documentId =
+        tabControls.keys.firstOrNull { pathOf(it.documentId) == path }?.documentId
+          ?: return@onRd log("The editor is not there yet; $actionId does nothing")
+      val editor = shownEditor(documentId)
+      val choices = editorSwitches[editor].orEmpty()
+      editorSwitches[editor] = choices + (switch to !switch.isOn(choices))
+      publishDocument(documentId)
+    }
+    return true
+  }
+
   fun debugStop(id: String) = debugSessions?.stop(id)
 
   fun closeDebugTab(id: String) = debugSessions?.close(id, processClose())
@@ -2342,7 +2359,8 @@ class ClientSession(
         state,
         snapshotFlow { IdeScale.percent },
         snapshotFlow { ToolWindowDefaultLayoutManager.state },
-      ) { current, percent, layouts ->
+        snapshotFlow { editorShown },
+      ) { current, percent, layouts, _ ->
         listOf(
           MainMenuClientItems.ROWS.map { it.on?.test?.invoke(current) },
           MainMenuClientItems.ROWS.map { it.on?.isChecked?.invoke(current) },
@@ -5250,6 +5268,7 @@ class ClientSession(
           actionSearch
             .clientPresentations(
               resizeActions + MainMenuClientItems.changingLabels(mutableState.value),
+              EditorSwitch.entries.associate { it.actionId to it.isOn(mutableState.value) },
             ) {
               IdeScale.isOn(it) &&
                 MainMenuClientItems.isOn(it, mutableState.value) &&
@@ -7524,6 +7543,8 @@ class ClientSession(
 
   /** "Soft-Wrap" of an editor, once the user has changed it there. */
   private val softWrapChoices = mutableMapOf<ShownEditor, Boolean>()
+  /** What the user switched in an editor with [toggleInEditor]. */
+  private val editorSwitches = mutableMapOf<ShownEditor, Map<EditorSwitch, Boolean>>()
   /** Fold regions the user expanded or collapsed here, by editor and highlighter id. */
   private val foldStates = mutableMapOf<ShownEditor, MutableMap<Long, Boolean>>()
   private val loggedFolds = mutableMapOf<RdDocumentId, MutableSet<Long>>()
@@ -8615,6 +8636,7 @@ class ClientSession(
     foldStates.keys.removeAll { it.documentId == documentId }
     typedAt.remove(documentId)
     softWrapChoices.keys.removeAll { it.documentId == documentId }
+    editorSwitches.keys.removeAll { it.documentId == documentId }
     restoredIn.keys.removeAll { it.documentId == documentId }
     scrollsRestored.keys.removeAll { it.documentId == documentId }
     caretsMadeVisible.keys.removeAll { it.documentId == documentId }
@@ -12095,6 +12117,7 @@ class ClientSession(
             }
           },
         softWrap = softWrapChoices[editor],
+        switches = editorSwitches[editor].orEmpty(),
         caretToShow = caretToShow,
         caretFromTop = scrollsRestored[editor]?.takeIf { it.first == caretToShow }?.second,
         caretMakeVisible = caretsMadeVisible[editor] == caretToShow,

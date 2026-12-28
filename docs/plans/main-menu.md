@@ -627,3 +627,14 @@ Both rows of Edit ▸ Find work while a text editor is selected (`FindWordAtCare
   two are only in the menu and in Find Action.
 - **A difference:** after the last match Ideate goes on from the other end at once, as its Find Next does. IntelliJ first shows a
   hint and goes on with the next press.
+
+## Addendum (2026-12-29, 02:53 IST): the four switches of Active Editor (issue 1102)
+
+View ▸ Active Editor ▸ Show Whitespaces, Show Line Numbers, Show Gutter Icons and Show Indent Guides
+(`EditorToggleDecorationAction`) work while a text editor is selected.
+
+- **For one editor only:** the editor follows the settings until the user turns a switch there. Then it keeps its own
+  value for that switch until it is closed. Nothing is saved, as in IntelliJ, and the backend never hears of it.
+- **In code:** `EditorSwitch` names the four, `ClientSession.toggleInEditor` keeps the choices as it keeps Soft-Wrap's, and
+  `EditorFile.switches` brings them to `EditorView`.
+- **State:** a check mark in the menu. Find Action shows a switch, as for the backend's toggles.
