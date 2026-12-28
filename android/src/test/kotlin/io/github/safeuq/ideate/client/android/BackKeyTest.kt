@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowChoreographer
 
 @RunWith(RobolectricTestRunner::class)
 class BackKeyTest {
@@ -62,8 +64,16 @@ class BackKeyTest {
   }
 }
 
-/** One `idle()` isn't always enough for Compose to hand out the focus. */
+/**
+ * One `idle()` isn't always enough for Compose to hand out the focus.
+ *
+ * Frames come every 16 ms, as on a screen. By default Robolectric gives the next one at once, and
+ * an open popup asks for one after each: a popup's test took almost three minutes, now a few
+ * seconds.
+ */
 internal fun idleUntil(condition: () -> Boolean) {
+  ShadowChoreographer.setPaused(true)
+  ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
   val looper = shadowOf(Looper.getMainLooper())
   repeat(200) {
     looper.idleFor(16, TimeUnit.MILLISECONDS)
