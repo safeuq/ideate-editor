@@ -97,6 +97,38 @@ class EditorEffectsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1117
+   *
+   * A frame from 11 to 23 px at density 2 stands there, not at 10 to 22: EditorPainter's
+   * drawSimpleBorder cuts nothing.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun aFrameIsNotCutToWholeUnits() {
+    lateinit var pixels: PixelMap
+    showUi(
+      40,
+      40,
+      {
+        CompositionLocalProvider(LocalDensity provides Density(2f)) {
+          Canvas(Modifier.size(20.dp)) {
+            drawTextEffect(TextEffect.BOXED, Color.Red, 11f, 23f, 20f, 30f, EditorFont(12f))
+          }
+        }
+      },
+    ) {
+      pixels = onRoot().captureToImage().toPixelMap()
+    }
+    val alphas = (9..24).map { x -> pixels[x, 15].alpha }
+    val side = List(2) { 1f }
+    assertEquals(
+      List(2) { 0f } + side + List(8) { 0f } + side + List(2) { 0f },
+      alphas,
+      "x 9 to 24",
+    )
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/322
    *
    * Ends are cut to whole units.

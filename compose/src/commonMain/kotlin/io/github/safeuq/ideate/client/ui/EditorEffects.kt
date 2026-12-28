@@ -122,8 +122,10 @@ internal fun DrawScope.drawTextEffect(
   lineHeight: Float,
   font: EditorFont,
 ) {
-  val left = toWholeUnit(left, density)
-  val right = toWholeUnit(right, density)
+  // A frame keeps its place, only lines are cut.
+  val isFrame = effect == TextEffect.BOXED
+  val left = if (isFrame) left else toWholeUnit(left, density)
+  val right = if (isFrame) right else toWholeUnit(right, density)
   if (right <= left) return
   // Geometry in dp, drawn in px.
   val descent = (lineHeight - baseline) / density
