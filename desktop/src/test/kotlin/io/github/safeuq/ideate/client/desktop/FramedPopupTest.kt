@@ -89,7 +89,9 @@ class FramedPopupTest {
     if (GraphicsEnvironment.isHeadless()) return
     val realMouseIgnored = RealMouseIgnored()
     val eventQueue = Toolkit.getDefaultToolkit().systemEventQueue
-    eventQueue.push(realMouseIgnored)
+    // On the event thread, as the end below: swapped from here, a second event thread could start,
+    // and then nothing ran any more (issue 688).
+    SwingUtilities.invokeAndWait { eventQueue.push(realMouseIgnored) }
     lateinit var frame: ComposeWindow
     val open = mutableStateOf(true)
     val pinned = mutableStateOf(false)
@@ -160,8 +162,10 @@ class FramedPopupTest {
       loseFocus(popup, frame)
       assertTrue(!open.value, "an unpinned popup stayed open without the focus")
     } finally {
-      SwingUtilities.invokeAndWait { frame.dispose() }
-      realMouseIgnored.end()
+      SwingUtilities.invokeAndWait {
+        frame.dispose()
+        realMouseIgnored.end()
+      }
     }
   }
 
