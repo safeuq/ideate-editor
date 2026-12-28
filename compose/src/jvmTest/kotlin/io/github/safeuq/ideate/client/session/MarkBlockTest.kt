@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.session
 import com.jetbrains.rd.ide.model.DiffMarkerType
 import io.github.safeuq.ideate.client.ui.HighlightsByLine
 import io.github.safeuq.ideate.client.ui.onExecutionLine
+import java.lang.management.ManagementFactory
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -357,5 +358,36 @@ class MarkBlockTest {
     val same = after.blocks().toSet().intersect(before.blocks().toSet()).size
     assertEquals(before.blocks().size, after.blocks().size)
     assertTrue(after.blocks().size - same <= 4, "${after.blocks().size - same} blocks made anew")
+  }
+
+  /**
+   * The counter went through all 20,000 warnings again with every letter, 9 ms on a tablet. Now it
+   * counts those of the block the letter is in, and a warning that comes or goes still counts.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1084
+   */
+  @Test
+  fun aLetterDoesNotCountAllProblemsAgain() {
+    val marks = DocumentMarks()
+    marks.scheme = scheme
+    val document = marks.markup("document")
+    fun warning(id: Long) = markOfKind(2, mark(id, id.toInt() * 10, id.toInt() * 10 + 5), false)
+    for (id in 0L until 20_000L) document[id] = warning(id)
+    fun shown() = marks.shown(300_000) { true }.highlights(scheme)
+    fun count(highlights: List<Highlight>) =
+      ProblemsView.statusItems(highlights, emptyList()).single().count
+    assertEquals(20_000, count(shown()))
+    marks.move(listOf(EditSession.TextEdit(100_003, 0, 1)))
+    val typed = shown()
+    val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+    val before = threads.currentThreadAllocatedBytes
+    assertEquals(20_000, count(typed))
+    val allocated = threads.currentThreadAllocatedBytes - before
+    assertTrue(allocated < 200_000, "$allocated bytes for one letter")
+    document.remove(7L)
+    assertEquals(19_999, count(shown()))
+    document[20_001] = warning(20_001)
+    document[20_002] = warning(20_002)
+    assertEquals(20_001, count(shown()))
   }
 }

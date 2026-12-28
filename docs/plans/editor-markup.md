@@ -167,3 +167,11 @@ On a Mac, a file of 20,000 lines on a track of 800 px, medians of 41 runs:
 
 Not measured on a tablet yet. A letter still works them all out once, also when no mark gets another row; IntelliJ repaints nothing
 then.
+
+## Addendum 2026-12-29 00:43 IST: the problem counter counts per block (issue 1084)
+
+The numbers at the top right of the editor were counted anew from all problems with every letter: 9 ms of the main thread on a
+tablet with 20,001 warnings. `TrafficLightRenderer` adds or takes off one (`incErrorCount`) when a highlighter comes or goes.
+
+Each block now keeps how many problems of each severity it has (`MarkBlock.problemCounts`), and the counter adds up the blocks.
+A letter moves the other blocks without a new count and counts only the block it is typed in. Not measured on a tablet yet.

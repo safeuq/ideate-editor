@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicReferenceArray
 
 /**
@@ -35,6 +36,20 @@ internal class MarkBlock(val marks: List<Kept>) {
   fun ofKind(kind: MarkKind, scheme: EditorScheme): List<Kept> =
     ofDrawn[kind.ordinal]
       ?: marks.filter { kind.has(it.drawn(scheme)) }.also { ofDrawn[kind.ordinal] = it }
+
+  private val problems = AtomicReference<Map<Severity, Int>>()
+
+  /**
+   * How many problems of each severity. Counted once, as `TrafficLightRenderer.incErrorCount`
+   * counts a highlighter once: a letter only moves the block, or makes the one it is typed in anew.
+   */
+  fun problemCounts(scheme: EditorScheme): Map<Severity, Int> =
+    problems.get()
+      ?: ofKind(MarkKind.PROBLEM, scheme)
+        .mapNotNull { problemSeverity(it.drawn(scheme)) }
+        .groupingBy { it }
+        .eachCount()
+        .also { problems.set(it) }
 
   /** With other [marks] at the same shift. */
   fun with(marks: List<Kept>) = MarkBlock(marks).also { it.shift = shift }
@@ -223,6 +238,19 @@ internal class Highlights(
       pieces.flatMap { it.block.ofKind(kind, scheme).map { kept -> Found(kept, it.shift) } },
     ) + over.filter(kind.has)
 
+  fun problemCounts(): Map<Severity, Int> {
+    val counts = LinkedHashMap<Severity, Int>()
+    for (piece in pieces) {
+      for ((severity, count) in piece.block.problemCounts(scheme)) {
+        counts[severity] = (counts[severity] ?: 0) + count
+      }
+    }
+    for (severity in over.mapNotNull(::problemSeverity)) {
+      counts[severity] = (counts[severity] ?: 0) + 1
+    }
+    return counts
+  }
+
   fun with(marks: List<Highlight>) = Highlights(pieces, scheme, over + marks)
 
   /** Blocks that are the same objects at the same place needn't be looked into. */
@@ -309,6 +337,23 @@ internal fun List<Highlight>.touching(from: Int, to: Int): List<Highlight> =
 /** [Highlights.ofKind], also for a plain list. */
 internal fun List<Highlight>.ofKind(kind: MarkKind): List<Highlight> =
   if (this is Highlights) ofKind(kind) else filter(kind.has)
+
+/** A severity's id and its value. */
+internal typealias Severity = Pair<String, Int>
+
+/**
+ * The severity [highlight] counts with in the editor's problem counter, else null. It counts the
+ * document's project markup only, never an editor's own.
+ */
+private fun problemSeverity(highlight: Highlight): Severity? =
+  highlight.info
+    ?.takeIf { !highlight.editorMarkup && it.severity >= ProblemsView.FILE_LEVEL }
+    ?.let { it.severityId to it.severity }
+
+/** [Highlights.problemCounts], also for a plain list. */
+internal fun List<Highlight>.problemCounts(): Map<Severity, Int> =
+  if (this is Highlights) problemCounts()
+  else mapNotNull(::problemSeverity).groupingBy { it }.eachCount()
 
 /** These and [marks] on top of them. */
 internal fun List<Highlight>.with(marks: List<Highlight>): List<Highlight> =

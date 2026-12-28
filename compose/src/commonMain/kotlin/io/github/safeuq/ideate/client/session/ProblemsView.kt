@@ -153,16 +153,9 @@ object ProblemsView {
     highlights: List<Highlight>,
     severities: List<HighlightSeverity>,
   ): List<StatusItem> {
-    val counts =
-      highlights
-        .ofKind(MarkKind.PROBLEM)
-        // TrafficLightRenderer counts the document's project markup only, never an editor's own.
-        .filterNot { it.editorMarkup }
-        .mapNotNull { it.info }
-        .filter { it.severity >= FILE_LEVEL }
-        .groupingBy { it.severityId to it.severity }
-        .eachCount()
-    return counts.entries
+    return highlights
+      .problemCounts()
+      .entries
       .sortedByDescending { it.key.second }
       .map { (severity, count) ->
         val known = severities.firstOrNull { it.id == severity.first }
