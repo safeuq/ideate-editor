@@ -333,6 +333,9 @@ private fun VariablesView(
             session.debugValuesToCopy(tab.id, rows)?.let { clipboard.setText(AnnotatedString(it)) }
           }
         },
+        compareWithClipboard = {
+          session.compareDebugValue(tab.id, it, clipboard.getText()?.text.orEmpty())
+        },
         copyName = { clipboard.setText(AnnotatedString(it)) },
         evaluate = { row: Int? -> session.evaluateDebugValue(tab.id, row) }.takeIf { paused },
         focused = session.focusedValues,

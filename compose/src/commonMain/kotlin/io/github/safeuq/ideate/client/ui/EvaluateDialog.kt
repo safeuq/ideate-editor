@@ -147,14 +147,21 @@ internal fun treeActions(
   return remember(tree, tab, state, past) {
     if (tab == null || tree == null) ValueActions()
     // The backend has forgotten the values: what shows can still be copied.
-    else if (past)
+    else if (past) {
+      fun shown(rows: List<Int>) =
+        rows
+          .mapNotNull { tree.variables.value.rows[it]?.raw }
+          .takeIf { it.isNotEmpty() }
+          ?.joinToString("\n")
       ValueActions(
-        copy = { rows ->
-          val copied = rows.mapNotNull { tree.variables.value.rows[it]?.raw }
-          if (copied.isNotEmpty()) clipboard.setText(AnnotatedString(copied.joinToString("\n")))
+        copy = { rows -> shown(rows)?.let { clipboard.setText(AnnotatedString(it)) } },
+        compareWithClipboard = { rows ->
+          shown(rows)?.let {
+            session.compareValueWithClipboard(clipboard.getText()?.text.orEmpty(), it)
+          }
         },
       )
-    else
+    } else
       ValueActions(
         edit = { session.editDebugValue(tab.id, it, tree) },
         copy = { rows ->
@@ -163,6 +170,9 @@ internal fun treeActions(
               clipboard.setText(AnnotatedString(it))
             }
           }
+        },
+        compareWithClipboard = {
+          session.compareDebugValue(tab.id, it, clipboard.getText()?.text.orEmpty(), tree)
         },
         copyName = { clipboard.setText(AnnotatedString(it)) },
         evaluate =

@@ -1753,6 +1753,12 @@ internal class DebugSessions(
     }
   }
 
+  /** Gives [use] what Copy Value would copy; nothing for a row without a value yet. */
+  fun withText(id: String, rows: List<Int>, tree: ValueTree?, use: (String) -> Unit) {
+    val all = variablesIn(id, tree)?.rows ?: return
+    launch { textOf(rows, all)?.let(use) }
+  }
+
   private fun open(window: ValueWindow) = state.update {
     it.copy(valueWindows = it.valueWindows + window)
   }

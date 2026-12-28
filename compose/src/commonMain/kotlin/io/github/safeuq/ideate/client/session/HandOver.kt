@@ -119,11 +119,11 @@ internal val handOverFieldNames: Set<String>
   get() = panelFields.map { it.name }.toSet()
 
 /**
- * What the screen shows while a new session catches up after a reconnect: each panel of [previous]
+ * What the screen shows while a new session catches up after a reconnect: each panel of [before]
  * (the old session's last state) until [current] has its first value for it, then [current] for
  * good ([switched] remembers which, from the last result). Each open editor stays as it was, but
  * not editable, until [current]'s editor for that path is editable. Popups, menus, failures and the
- * like always come from [current].
+ * like always come from [current]. The tab of a [TextDiff] goes: only its session has the texts.
  *
  * [settled]: [current] has finished loading, so a panel it never sent a value for (e.g. a console
  * that no longer exists, or breadcrumbs of a file that is gone) takes [current]'s value, and an
@@ -132,12 +132,13 @@ internal val handOverFieldNames: Set<String>
  * (a long time after loading: the value must be one that never comes, e.g. a deleted folder).
  */
 fun handOver(
-  previous: SessionState,
+  before: SessionState,
   current: SessionState,
   switched: Set<String>,
   settled: Boolean = false,
   forced: Boolean = false,
 ): HandOverResult {
+  val previous = before.withoutTextDiffs()
   val nowSwitched = switched.toMutableSet()
   var shown = current
   for (field in panelFields) {

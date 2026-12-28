@@ -75,6 +75,7 @@ import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.VisualLines
+import io.github.safeuq.ideate.client.session.isTextDiff
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -332,7 +333,7 @@ internal fun DiffPanes(
               },
               // shortcut: none in the Unified viewer, measure what JetBrains Client shows there
               statusIcon =
-                if (listStates.size == 2) {
+                if (listStates.size == 2 && !isTextDiff(side.key)) {
                   {
                     InspectionsIcon(
                       remember(file.highlights, state.problems.severities) {

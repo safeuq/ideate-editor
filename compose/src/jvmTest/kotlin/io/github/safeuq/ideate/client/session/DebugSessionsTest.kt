@@ -2519,6 +2519,47 @@ class DebugSessionsTest {
   }
 
   /**
+   * The menu of a value had no Compare Value with Clipboard. It takes the text Copy Value copies:
+   * the whole one, or the backend's words when that can't be had.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aValueIsComparedWithWhatCopyValueCopies() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "greeting", 33 to "waiting")
+    present(20, 32, part("StringValue", "say \\\"hi\\\""))
+    val compared = mutableListOf<String>()
+    fun entry(vararg names: String) =
+      ValueActions(
+          compareWithClipboard = { rows ->
+            debug.withText(tab().id, rows, tree = null) { compared += it }
+          },
+        )
+        .entries(names.map(::row), pause().variables)
+        .filterIsInstance<MenuItem>()
+    val labels = entry("greeting").map { it.label }
+    val at = labels.indexOf("Compare Value with Clipboard")
+    assertEquals(listOf("Copy Value", "Copy Name"), listOf(labels[at - 1], labels[at + 1]))
+
+    entry("greeting")[at].onClick()
+    assertEquals(listOf("say \"hi\""), compared)
+    assertFalse(entry("waiting").single { it.label == labels[at] }.enabled)
+
+    val evaluator = """{"id":{"uid":77},"linkText":"View","isEnabledFlow":"on","attributes":null"""
+    fullValueLink(20, 32, """$evaluator,"isShowValuePopup":true}""")
+    answerFullValue("EvaluationError", "errorMessage", "gone")
+    entry("greeting")[at].onClick()
+    assertEquals("gone", compared.last())
+    answerFullValue("EvaluationError", "errorMessage", "gone")
+    assertEquals("gone", runBlocking { debug.textToCopy(tab().id, listOf(row("greeting").id)) })
+    assertTrue(log.none { "hi" in it || "gone" in it }, "a value is in the log: $log")
+  }
+
+  /**
    * The menu of a value had no Inspect…. Its window asks for the value's children again after a
    * change. When the program goes on, the backend forgets the values and would answer nothing: the
    * window keeps what it showed.

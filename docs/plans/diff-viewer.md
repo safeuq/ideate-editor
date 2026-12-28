@@ -1068,3 +1068,24 @@ lines, and a missing mapping leaves them as they are. The folds and the synced s
 - An empty mapping still means that both texts are the same.
 - Edits at several carets move the changes as one edit, from the first caret to the last. The next comparison puts that right.
 - Not checked: whether the merge window has the same fault.
+
+## Addendum 2026-12-28 12:20 IST: two texts of the client in a diff tab (issue 863, deviation D126)
+
+The debugger's menu entry Compare Value with Clipboard needs a diff of two texts that only the client has. It uses the tab, the panes
+and the marks described above; only where the content comes from is new.
+
+| Part | Where |
+|---|---|
+| The comparison and the marks: by line, then by word inside each change (`ComparisonManagerImpl.compareLinesInner`, `SimpleDiffChange`) | `session/TextDiff.kt` |
+| The one way in, for two titles and two texts | `ClientSession.showTextDiff` |
+| The menu entry, below Copy Value, for the values Copy Value can copy | `ui/ValueActions.kt` |
+
+- The tab's path is `diff:texts:<number>`, e.g. `diff:texts:1`. A backend's diff has `diff:<number>:…`.
+- The value is the text Copy Value copies: the whole one, or the backend's words when it can't be had. Example: "Collection was
+  garbage collected" stands on the right, not an empty side.
+- The clipboard is read on the click only. When it is empty or has no text, IntelliJ shows an empty left side and no message
+  (`DiffContentFactoryImpl.createClipboardContent`), and so does Ideate.
+- The texts are in no log and no saved state. `SessionState.withoutTextDiffs` leaves the tabs out of the saved tabs, the saved docks,
+  Android's saved screen and the hand-over to a new session. The tab stays while the same session comes back after a cut.
+- The editor's Compare with Clipboard (issue 870) needs only its menu entry and a call of `showTextDiff`.
+- Not measured in JetBrains Client: it would read the clipboard of the person at the computer.

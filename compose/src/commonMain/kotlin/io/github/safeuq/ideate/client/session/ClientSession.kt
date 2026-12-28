@@ -1797,6 +1797,53 @@ class ClientSession(
     debugSessions?.viewText(id, rows, tree)
   }
 
+  /**
+   * `XCompareWithClipboardAction`: the value of [rows], as Copy Value copies it, against
+   * [clipboard].
+   */
+  fun compareDebugValue(
+    id: String,
+    rows: List<Int>,
+    clipboard: String,
+    tree: ValueTree? = null,
+  ) = onRd {
+    debugSessions?.withText(id, rows, tree) { compareValueWithClipboard(clipboard, it) }
+  }
+
+  /** `DiffRequestFactoryImpl.createClipboardVsValue`. */
+  fun compareValueWithClipboard(clipboard: String, value: String) =
+    showTextDiff(
+      IdeateBundle.message("diff.clipboard.vs.value"),
+      IdeateBundle.message("diff.from.clipboard") to clipboard,
+      IdeateBundle.message("diff.selected.value") to value,
+    )
+
+  private val textDiffs = mutableMapOf<String, TextDiff>()
+  private val textDiffNumber = AtomicInteger()
+
+  /**
+   * Shows two texts of the client, each with its title, in a diff tab ([TextDiff]). The texts are
+   * kept only while the tab is open; they go neither into the log nor into what is saved.
+   */
+  fun showTextDiff(title: String, left: Pair<String, String>, right: Pair<String, String>) {
+    kotlinx.coroutines.CoroutineScope(ended + Dispatchers.Default).launch {
+      val diff =
+        TextDiff(
+          TextDiff.path(textDiffNumber.incrementAndGet()),
+          title,
+          listOf(left.first, right.first),
+          listOf(left.second, right.second).map(TextDiff::textOf),
+        )
+      onRd {
+        textDiffs[diff.path] = diff
+        insertAfterSelected(diff.path)
+        mutableState.update { it.withTextDiff(diff) }
+        showEditor(diff.path)
+        focusEditor()
+      }
+    }
+  }
+
   fun closeValueWindow(window: ValueWindow, text: String? = null) = onRd {
     debugSessions?.closeValueWindow(window, text)
   }
@@ -3194,6 +3241,7 @@ class ClientSession(
     if (recentFileId(path) != null) recentPlaces.closed(closing)
     val after = mutableState.updateAndGet { it.withoutEditor(path) }
     val next = after.selectedEditor
+    textDiffs -= path
     tabOrder -= path
     val compositeId = compositeIds.remove(path)
     if (compositeId != null) {
@@ -9539,7 +9587,7 @@ class ClientSession(
     if (!solutionLoaded || reopening.isNotEmpty()) return
     // The project closing ends its terminals; their tabs stay stored.
     if (shownSolutionLifetime?.isAlive != true) return
-    val shown = mutableState.value
+    val shown = mutableState.value.withoutTextDiffs()
     val state = shown.inMainWindow()
     val splitters = state.splitters
     val windows =
@@ -9596,7 +9644,7 @@ class ClientSession(
       val slot = savedEditors ?: return@queueUnlessStopped
       val id = projectId?.value ?: return@queueUnlessStopped
       if (!solutionLoaded || reopening.isNotEmpty()) return@queueUnlessStopped
-      val splitters = mutableState.value.splitters
+      val splitters = mutableState.value.withoutTextDiffs().splitters
       slot.saveDocks(
         id,
         splitters.docked.map { (dock, tree) ->
@@ -12270,6 +12318,10 @@ class ClientSession(
     if (mutableState.value.scheme?.name != resolved.name) log("Color scheme ${resolved.name} ready")
     mutableState.update { it.copy(scheme = resolved) }
     documentTexts.keys.forEach(::publishDocument)
+    for (diff in textDiffs.values) {
+      val editors = diff.editors(resolved)
+      mutableState.update { it.copy(embeddedEditors = it.embeddedEditors + editors) }
+    }
   }
 
   /**
@@ -12848,8 +12900,11 @@ internal fun SessionState.withoutEditor(path: String): SessionState {
       windows.fold(before.splitters) { splitters, window -> splitters.closeTab(window.id, path) },
     )
   // Another file is selected, e.g. one whose text hasn't come yet.
-  return if (selectedEditor == path) closed else closed.copy(selectedEditor = selectedEditor)
+  val selected = if (selectedEditor == path) closed else closed.withSelected(selectedEditor)
+  return selected.withoutTexts(path)
 }
+
+private fun SessionState.withSelected(path: String?) = copy(selectedEditor = path)
 
 /**
  * `EditorWindow.computeIndexToSelect`: the tab that is selected after the selected one at

@@ -48,7 +48,7 @@ class SavedScreen(
   companion object {
     /** The terminals keep only the lines on screen, not the 5000 lines of history. */
     fun of(shown: SessionState, openWindows: Map<String, String>): SavedScreen {
-      val state = shown.inMainWindow()
+      val state = shown.withoutTextDiffs().inMainWindow()
       return SavedScreen(
         state.project.projectName,
         state.tree,

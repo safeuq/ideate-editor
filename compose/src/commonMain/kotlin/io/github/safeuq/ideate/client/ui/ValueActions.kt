@@ -131,6 +131,7 @@ internal fun javaActions(session: ClientSession, tab: DebugTab, tree: ValueTree?
 internal class ValueActions(
   private val edit: (row: Int) -> Unit = {},
   private val copy: (rows: List<Int>) -> Unit = {},
+  private val compareWithClipboard: (rows: List<Int>) -> Unit = {},
   private val copyName: (name: String) -> Unit = {},
   /** Opens the Evaluate dialog with a row's expression; null while nothing can be evaluated. */
   private val evaluate: ((row: Int?) -> Unit)? = null,
@@ -204,6 +205,9 @@ internal class ValueActions(
         canCopy(values),
       ) {
         copy(values.map { it.id })
+      },
+      item(IdeateBundle.message("debug.compare.value.clipboard"), null, canCopy(values)) {
+        compareWithClipboard(values.map { it.id })
       },
       item(IdeateBundle.message("debug.copy.name"), null, value?.canBeWatched) {
         copyName(checkNotNull(value).name)
