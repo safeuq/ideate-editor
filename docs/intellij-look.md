@@ -1651,5 +1651,8 @@ round corners and a border. This also replaces what [plans/gutter-icons.md](plan
   the window's without the bars and the soft keyboard.
 - A list that opens under a resting mouse keeps its own selection until the mouse moves, as in `ListPopupImpl.isMouseMoved`
   (issue 1119). Context menus select the row under the mouse at once, as IntelliJ's do.
+- A press with any mouse button makes the split under it the current one and gives its editor the focus, as
+  `EditorImpl.MyMouseAdapter.mousePressed` (issue 1125). Before, a right click opened the menu of the other split. The terminal
+  takes the focus on a right click too. Trees' empty areas and tool window headers still wait for the left button (issue 1126).
 
 Not checked: a phone and a tablet.

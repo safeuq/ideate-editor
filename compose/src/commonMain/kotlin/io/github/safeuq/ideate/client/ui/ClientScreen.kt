@@ -77,6 +77,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -2582,7 +2583,11 @@ private val TWO_EDITORS_HEIGHT = 300.dp
 private fun Modifier.onPressBeside(tabs: () -> Dp, areTabsBelow: Boolean, onPress: () -> Unit) =
   pointerInput(tabs, areTabsBelow, onPress) {
     awaitEachGesture {
-      val down = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
+      // Any mouse button, as EditorImpl.mousePressed; `awaitFirstDown` waits for the left one.
+      val down =
+        awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull {
+          it.changedToDownIgnoreConsumed()
+        } ?: return@awaitEachGesture
       val fromTabsEdge = if (areTabsBelow) size.height - down.position.y else down.position.y
       if (fromTabsEdge < tabs().toPx()) return@awaitEachGesture
       if (down.type != PointerType.Touch) return@awaitEachGesture onPress()

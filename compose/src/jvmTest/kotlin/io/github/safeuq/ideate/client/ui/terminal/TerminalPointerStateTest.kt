@@ -1,12 +1,16 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.rightClick
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.terminal.TerminalCursor
@@ -43,6 +47,26 @@ class TerminalPointerStateTest {
       links,
     )
 
+  @Composable
+  private fun terminal(
+    tab: TerminalTabState,
+    actions: TerminalActions,
+    takesFocus: Boolean = true,
+  ) =
+    TerminalView(
+      tab,
+      EditorScheme(
+        "Test",
+        listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFFFFFFF, background = 0xFF000000))),
+        emptyList(),
+        emptyMap(),
+      ),
+      TerminalKeyInput({}, { _, _ -> }),
+      actions,
+      TerminalFocus(),
+      takesFocus = takesFocus,
+    )
+
   private fun showTab(
     first: TerminalTabState,
     actions: TerminalActions,
@@ -53,18 +77,7 @@ class TerminalPointerStateTest {
       400,
       300,
       content = {
-        TerminalView(
-          shown,
-          EditorScheme(
-            "Test",
-            listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFFFFFFF, background = 0xFF000000))),
-            emptyList(),
-            emptyMap(),
-          ),
-          TerminalKeyInput({}, { _, _ -> }),
-          actions,
-          TerminalFocus(),
-        )
+        terminal(shown, actions)
       },
     ) {
       // Pointer handlers start at their first event; this one starts them before the state changes,
@@ -120,4 +133,23 @@ class TerminalPointerStateTest {
     }
     assertNotNull(hovered.firstOrNull { it != null && it > 0 }, "hovered lines: $hovered")
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1125
+   *
+   * A right click gives the terminal the keyboard, as a left one.
+   */
+  @Test
+  fun aRightClickFocusesTheTerminal() =
+    showUi(
+      400,
+      300,
+      content = { terminal(tab(1), TerminalActions({ _, _ -> }, {}, {}, {}, {}, {}), false) },
+    ) {
+      onAllNodes(isFocused()).assertCountEquals(0)
+      onRoot().performMouseInput { rightClick(Offset(200f, 150f)) }
+      waitForIdle()
+      // The menu, and the terminal under it.
+      onAllNodes(isFocused()).assertCountEquals(2)
+    }
 }

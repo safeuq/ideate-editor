@@ -4034,6 +4034,9 @@ fun EditorView(
                       press.middlePress =
                         event.buttons.isTertiaryPressed ||
                           (event.buttons.isPrimaryPressed && event.keyboardModifiers.isAltPressed)
+                      // The other buttons focus the editor too; the left one's click is below.
+                      if (change.type == PointerType.Mouse && !event.buttons.isPrimaryPressed)
+                        focusAt(change.position)
                     }
                     // Only moves and a real leave count: when a popup layer opens (this fragment
                     // itself), Compose sends an Exit and an Enter at a position the pointer is not

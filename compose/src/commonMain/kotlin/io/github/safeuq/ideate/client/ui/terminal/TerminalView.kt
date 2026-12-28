@@ -641,7 +641,8 @@ fun TerminalView(
           terminalContextMenu(selection != null, screen.alternate) { performTerminalAction(it) }
         withLinkMenu(local, onLink = menuLinkId != null, linkMenuEntries)
       },
-      onOpen = { position, _ ->
+      onOpen = { position, byTouch ->
+        if (!byTouch) focusRequester.requestFocus()
         linkMenuEntries = null
         menuLinkId = linkAt(position)?.takeIf { it.uri == null }?.id
         menuLinkId?.let { link -> actions.linkMenu(link) { linkMenuEntries = it } }

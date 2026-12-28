@@ -407,6 +407,95 @@ class EditorSplitsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1125
+   *
+   * A right click in the other window is a press like any other: its own menu, its own caret and
+   * the keyboard. It was the current window's menu, and that window's caret moved.
+   */
+  @Test
+  fun aRightClickInAWindowMakesItCurrent() = screen {
+    clickEditor(0.5f)
+    run(SplitActions.MOVE_RIGHT)
+    assertEquals("*One | (*Two)", shown())
+    pressEditor(0.5f, MouseButton.Secondary)
+    assertEquals("(*One) | *Two", shown())
+    press(Key.Escape)
+    type(Key.Y)
+    assertTrue('y' in textOf(one))
+    assertFalse('y' in textOf(two))
+    pressEditor(0.9f, MouseButton.Tertiary)
+    assertEquals("*One | (*Two)", shown())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1125
+   *
+   * The menu's row acts on the file that was clicked.
+   */
+  @Test
+  fun aRightClicksMenuIsForTheWindowClicked() {
+    menuGroups = mapOf("EditorPopupMenu" to listOf("RenameElement"))
+    screen {
+      clickEditor(0.5f)
+      run(SplitActions.MOVE_RIGHT)
+      pressEditor(0.5f, MouseButton.Secondary)
+      val calls = mutableListOf<RdCallActionRequest>()
+      fakeBackend.backend { it.recordActionCalls(calls) }
+      onAllNodesWithText("RenameElement").onLast().performMouseInput { click() }
+      settle()
+      val models = calls.single { it.actionId == "RenameElement" }.timestampSetModel.models
+      assertEquals(
+        listOf(RdFileIdNew(6, 6, 0)),
+        models.filterIsInstance<FileEditorTimestampModel>().map {
+          it.fileEditorId.compositeId.fileId
+        },
+      )
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1125
+   *
+   * Any button takes the keyboard from a tool window; the view doesn't go to a caret out of it.
+   */
+  @Test
+  fun everyMouseButtonFocusesTheEditor() = screen {
+    for (button in listOf(MouseButton.Secondary, MouseButton.Tertiary)) {
+      clickEditor(0.5f)
+      press(Key.MoveHome, listOf(Key.MetaLeft))
+      val top = text()
+      onAllNodes(isRoot()).onLast().performMouseInput {
+        moveTo(Offset(width * 0.7f, height * 0.5f))
+        scroll(10f)
+      }
+      clickEditor(0.15f)
+      assertEquals("Project", session.activeToolWindow, "$button")
+      val before = text()
+      assertTrue(top != before, "$button scrolls")
+      // In the gutter, where the caret stays.
+      pressEditor(0.39f, button)
+      assertNull(session.activeToolWindow, "$button")
+      if (button == MouseButton.Secondary) press(Key.Escape)
+      assertTrue(before == text(), "$button stays")
+    }
+  }
+
+  /** The pixels of the first window's text and line numbers, below the middle. */
+  private fun ComposeUiTest.text(): List<Int> {
+    val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
+    val width = image.width / 3
+    val height = image.height / 5
+    return image.getRGB(width, height * 3, width, height, null, 0, width).toList()
+  }
+
+  private fun ComposeUiTest.pressEditor(share: Float, button: MouseButton) {
+    onAllNodes(isRoot()).onLast().performMouseInput {
+      click(Offset(width * share, height * 0.5f), button)
+    }
+    settle()
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/737
    *
    * ⌥Tab goes to the next window and round to the first, ⌥⇧Tab back; the keyboard goes along.
