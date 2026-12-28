@@ -268,7 +268,9 @@ fun Menu(
       .focusable()
       .width(IntrinsicSize.Max)
       .widthIn(min = minWidth, max = Menus.maxWidth)
-      .heightIn(max = Menus.maxHeight)
+      .heightIn(
+        max = with(LocalDensity.current) { LocalPopupRoom.current?.toDp() ?: Dp.Unspecified },
+      )
       .popupContainer(Menus.radius)
       .padding(horizontal = Menus.horizontalInset, vertical = Menus.verticalInset)
       .then(if (cascade) Modifier.onGloballyPositioned { rootCoordinates = it } else Modifier)
@@ -684,7 +686,6 @@ internal object Menus {
   val leastShortcutGap = 24.dp
   val minWidth = 180.dp // menuPopupMinWidth; the client's context menus have none (issue 1051)
   val maxWidth = 360.dp
-  val maxHeight = 560.dp
 }
 
 private const val CHECKED_ICON = "expui/actions/checked.svg"

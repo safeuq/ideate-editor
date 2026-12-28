@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.jetbrains.rd.ide.model.KeyStrokeModel
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.SpinningProgress
 import io.github.safeuq.ideate.client.ui.component.keep
@@ -138,8 +139,6 @@ fun ContextMenuArea(
   val currentOnOpen by rememberUpdatedState(onOpen)
   val currentOpensMenu by rememberUpdatedState(opensMenu)
   val currentAfterLongPress by rememberUpdatedState(afterLongPress)
-  val windowSize = LocalWindowInfo.current.containerSize
-  val density = LocalDensity.current
 
   Box(
     modifier.pointerInput(Unit) {
@@ -170,9 +169,7 @@ fun ContextMenuArea(
   ) {
     content()
     open?.let { menu ->
-      val phone =
-        with(density) { minOf(windowSize.width, windowSize.height).toDp() } < PHONE_SMALLEST_SIDE
-      val centered = menu.byTouch || phone
+      val centered = !LocalPopupHost.current.framesPopups && (menu.byTouch || isPhoneWindow())
       MenuOrSpinner(menu.anchor, centered, entries, cascade = !centered) { open = null }
     }
   }
@@ -206,11 +203,7 @@ internal fun MenuAt(
   atAnchorOnPhone: Boolean = false,
   close: () -> Unit,
 ) {
-  val windowSize = LocalWindowInfo.current.containerSize
-  val phone =
-    with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp() } <
-      PHONE_SMALLEST_SIDE
-  val centered = anchor == null || (phone && !atAnchorOnPhone)
+  val centered = anchor == null || (!atAnchorOnPhone && isPhoneWindow())
   MenuOrSpinner(anchor, centered, entries, cascade = !centered, close = close)
 }
 
@@ -295,6 +288,17 @@ private class SpinnerPosition(private val anchor: Offset?) : PopupPositionProvid
 private data class OpenMenu(val anchor: Offset, val byTouch: Boolean)
 
 internal val PHONE_SMALLEST_SIDE = 600.dp
+
+/**
+ * Whether menus open as on a phone: in the middle of a window under 600 dp, submenus in their
+ * place. Never on the desktop, where a menu is a window of its own and has the whole screen.
+ */
+@Composable
+internal fun isPhoneWindow(): Boolean {
+  val size = LocalWindowInfo.current.containerSize
+  val smallest = with(LocalDensity.current) { minOf(size.width, size.height).toDp() }
+  return !LocalPopupHost.current.framesPopups && smallest < PHONE_SMALLEST_SIDE
+}
 
 internal suspend fun AwaitPointerEventScope.consumeUntilUp() {
   while (true) {

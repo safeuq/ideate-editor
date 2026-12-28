@@ -160,6 +160,21 @@ class DialogFrame(
  */
 class WindowKeys(val preview: (KeyEvent) -> Boolean, val unhandled: (KeyEvent) -> Boolean)
 
+/**
+ * The height in px a menu has in the window: without the bars and the soft keyboard. Null where a
+ * popup has the screen (the desktop), whose height it gets when it is measured. Set by the
+ * outermost popup, as an Android popup gets no insets to work it out from.
+ */
+internal val LocalPopupRoom = compositionLocalOf<Int?> { null }
+
+@Composable
+private fun popupRoom(): Int {
+  val density = LocalDensity.current
+  val insets = WindowInsets.safeDrawing
+  val height = LocalWindowInfo.current.containerSize.height
+  return (height - insets.getTop(density) - insets.getBottom(density)).coerceAtLeast(0)
+}
+
 /** Compose's own popup, drawn inside the window. */
 object WindowLayerPopupHost : PopupHost {
   @Composable
@@ -175,6 +190,7 @@ object WindowLayerPopupHost : PopupHost {
     val back = remember { PopupBack() }
     val dismissOnBack = back.handlers.isEmpty()
     val ofPlatform = LocalPopupProperties.current
+    val room = LocalPopupRoom.current ?: popupRoom()
     if (!docks)
       return Popup(
         LocalDockPlace.current?.let { InDockRoom(position, it.room) } ?: position,
@@ -183,7 +199,11 @@ object WindowLayerPopupHost : PopupHost {
       ) {
         if (typedOver) LocalKeyboardIsNotOutside.current()
         if (focusable) LocalKeyboardOfPopup.current()
-        ZoomedLayer { if (focusable) back.Content(content) else content() }
+        ZoomedLayer {
+          CompositionLocalProvider(LocalPopupRoom provides room) {
+            if (focusable) back.Content(content) else content()
+          }
+        }
       }
     // One Popup for both places, so the content keeps its state when the phone is turned.
     val dockPlace = LocalDockPlace.current ?: dockPlace()
@@ -232,6 +252,7 @@ object WindowLayerPopupHost : PopupHost {
         CompositionLocalProvider(
           LocalDock provides place?.dock,
           LocalDockPlace provides dockPlace,
+          LocalPopupRoom provides room,
           LocalWindowTop provides { place?.let { it.top(height) - contentTop } ?: 0 },
         ) {
           Box(

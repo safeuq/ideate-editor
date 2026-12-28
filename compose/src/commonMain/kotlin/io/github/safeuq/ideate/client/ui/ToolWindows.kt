@@ -967,11 +967,8 @@ internal fun DropDownMenu(
   keepsIconColumn: Boolean = false,
   onDismiss: () -> Unit,
 ) {
-  // Submenus beside their parent, except on a phone (ContextMenu's rule: under 600 dp).
-  val windowSize = LocalWindowInfo.current.containerSize
-  val phone =
-    with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp() } <
-      PHONE_SMALLEST_SIDE
+  // Submenus beside their parent, except on a phone.
+  val phone = isPhoneWindow()
   AppPopup(DropDownPosition(beside, mirrored), onDismissRequest = onDismiss) {
     Menu({ entries }, cascade = !phone, keepsIconColumn = keepsIconColumn, close = onDismiss)
   }
