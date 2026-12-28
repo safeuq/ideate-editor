@@ -222,3 +222,8 @@ tree changes. This settles the open question of the addendum above.
 The other open values of this doc (issue 342), read in the client: a Search Everywhere row's text is at 34 px (compact 32), as
 in Ideate; a compact menu row is 24 apart with a 22 hover band and the text 32 px below its top, as in Ideate. In the
 Settings search field typed text is 36 px below the outline's top; in Ideate it is 38 px, 1 dp too low. That is not changed yet.
+
+## Addendum (2026-12-29, 00:34 IST): the search field's text (issue 342)
+
+The text in a search field with an icon now stands 1 dp higher: 36 px below the Settings search field's outline at scale 2, as in
+JetBrains Client. The bare fields without a frame and the ones that grow with several lines (Find in Files) keep their place.

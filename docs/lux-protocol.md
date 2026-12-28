@@ -1251,3 +1251,28 @@ A composite with a text editor, a diff or a picture goes its old way.
   restart; it brought back no tabs of its own there (issue 1068).
 
 Tried on macOS with a real backend. Not tried on a phone or tablet.
+
+## Addendum (2026-12-29, 00:34 IST): a finger scrolls a diagram (issue 1076)
+
+A finger's own events (`TouchScrollUtil`, scroll types 2 to 4) move what is in a `JBScrollPane`. A diagram's canvas is
+none: it did nothing with them. Measured with a real backend, a diagram open at its first zoom and at 125 %:
+
+| Sent to the diagram | What it does |
+|---|---|
+| wheel, type 0, rotation 3, amount 1 | moves 60 units down |
+| wheel, type 0, rotation 1, amount 5 | moves 100 units down |
+| the same with Shift (modifier 64) | moves sideways |
+| rotation 1 with a precise value of 0.25 | moves a whole step of 20: the precise value isn't used |
+| rotation 0 with a precise value of 0.25 | nothing |
+| a drag with the middle button | nothing |
+
+So a step is rotation × amount × 20 units of the view, at any zoom. Ideate sends a diagram (`UmlEditorProvider`) one
+wheel turn of amount 1 for each 20 units the finger moved and keeps the rest for the next turn. The point is where the
+finger went down. All other panels get a finger's own events, as before.
+
+- The diagram stops with the finger; it doesn't roll on.
+- On a phone a swipe sideways turns the page only when the panel under the finger has nothing more to show that way. The
+  painted scroll bar tells: the room between its thumb and the ends of its track. This holds for the tool windows the
+  backend paints too. Measured on the diagram's: at the end of its way the thumb is 2 or 3 units from the track's end.
+
+Not tried with a finger on a phone or tablet; the tests send the touches.

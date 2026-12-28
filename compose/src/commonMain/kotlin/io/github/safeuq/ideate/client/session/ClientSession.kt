@@ -11056,6 +11056,7 @@ class ClientSession(
       if (luxId != view.luxId || component !is LxPanel) return@view
       val host = LuxPanelHost(component, panelLifetime, luxId, ::log)
       diffPanels.getOrPut(editor.path) { mutableMapOf() }[luxId] = host
+      host.surface.scrollsByWheelOnly = editorId.providerId == DIAGRAM_EDITOR_PROVIDER
       editor.panel = host.surface
       publishPainted(editor.path)
     }
@@ -13224,6 +13225,9 @@ internal fun findFileParams(
 /** The bytes of a file as its document has them: no byte order mark, lines end with `\n`. */
 internal fun documentText(content: ByteArray): String =
   content.decodeToString().removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+
+/** The editor of the Diagrams plugin. */
+private const val DIAGRAM_EDITOR_PROVIDER = "UmlEditorProvider"
 
 /** `idea.max.intellisense.filesize`: larger files have no colours in IntelliJ either. */
 internal const val MAX_PREVIEW_BYTES = 2_500_000L

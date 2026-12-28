@@ -64,6 +64,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -888,11 +889,14 @@ internal fun Modifier.luxPointer(
             )
           fun scrollToFinger() {
             val movedBy = (scrolledTo - change.position) * toBackend
-            val down = movedBy.y.toInt()
-            val right = movedBy.x.toInt()
-            if (down != 0) touchScroll(TOUCH_UPDATE, down)
-            if (right != 0) touchScroll(TOUCH_UPDATE, right, sideways = true)
-            scrolledTo -= Offset(right / toBackend, down / toBackend)
+            // A wheel moves a diagram by whole lines; the rest of the way waits for the next one.
+            val type = if (dialog.scrollsByWheelOnly) WHEEL_UNITS else TOUCH_UPDATE
+            val unit = if (dialog.scrollsByWheelOnly) WHEEL_LINE else 1
+            val down = (movedBy.y / unit).toInt()
+            val right = (movedBy.x / unit).toInt()
+            if (down != 0) touchScroll(type, down)
+            if (right != 0) touchScroll(type, right, sideways = true)
+            scrolledTo -= Offset(right * unit / toBackend, down * unit / toBackend)
           }
           // `TouchScroll.FlingManager` throws the text 40 times as far as the last step alone, from
           // 3
@@ -955,6 +959,7 @@ internal fun Modifier.luxPointer(
             scrolling = true
             pressHeld = false
             scrolledTo = downAt
+            if (dialog.scrollsByWheelOnly) return
             touchScroll(TOUCH_BEGIN, 1)
             touchScroll(TOUCH_BEGIN, 1, sideways = true)
           }
@@ -1054,12 +1059,15 @@ internal fun Modifier.luxPointer(
                 scrolling = false
                 inside = false
                 scrollToFinger()
-                val velocity = speed.calculateVelocity()
-                lastStep(velocity.y, sideways = false)
-                lastStep(velocity.x, sideways = true)
-                // `JBScrollPane` passes an event of 0 pixels on; an end doesn't scroll by its 1.
-                touchScroll(TOUCH_END, 1)
-                touchScroll(TOUCH_END, 1, sideways = true)
+                // shortcut: a diagram stops with the finger; roll it on here if that is missed.
+                if (!dialog.scrollsByWheelOnly) {
+                  val velocity = speed.calculateVelocity()
+                  lastStep(velocity.y, sideways = false)
+                  lastStep(velocity.x, sideways = true)
+                  // `JBScrollPane` passes an event of 0 pixels on; an end doesn't scroll by its 1.
+                  touchScroll(TOUCH_END, 1)
+                  touchScroll(TOUCH_END, 1, sideways = true)
+                }
                 mouse(LxMouseEventType.Exited, 0, 0)
               } else if (pressHeld && (change.position - downAt).getDistance() > 8 * density) {
                 // It left without a move that tells where to: no caret and no selection.
@@ -1404,6 +1412,10 @@ private const val CURSOR_WAIT_MILLIS = 200L
 // Two frames, in which a late event of the finger comes.
 private const val LATE_EVENT_MILLIS = 32L
 
+/** `MouseWheelEvent.WHEEL_UNIT_SCROLL`, and how far a diagram goes for one, at any zoom. */
+private const val WHEEL_UNITS = 0
+private const val WHEEL_LINE = 20
+
 // `TouchScrollUtil`'s scroll types.
 private const val TOUCH_BEGIN = 2
 private const val TOUCH_UPDATE = 3
@@ -1435,7 +1447,7 @@ fun LuxPaneView(
   modifier: Modifier,
   /** Phone upright: see [stackedBuildView]. */
   portrait: Boolean = false,
-  /** The tool window's sideways scroll, for its console ([ConsoleEditor]). */
+  /** The sideways scroll of the page's place it is in, for the page swiper. */
   scroll: SidewaysScroll = remember { SidewaysScroll() },
   softKeyboardOpen: Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
   /** The popups opened from the panel that are drawn in its window; see [popupsInDialog]. */
@@ -1563,9 +1575,18 @@ fun LuxPaneView(
         )
       }
     } else {
+      var place by remember { mutableStateOf(Offset.Zero) }
+      DisposableEffect(scroll, panel) {
+        scroll.painted = { down, dragX ->
+          panel.handles.scrollsSideways((down - place) / density.density, toRight = dragX < 0)
+        }
+        onDispose { scroll.painted = null }
+      }
       Box(Modifier.fillMaxSize().verticalScroll(vertical, enabled = vertical.maxValue > 0)) {
         Box(
-          Modifier.fillMaxWidth().height((panelHeight * factor).dp),
+          Modifier.fillMaxWidth().height((panelHeight * factor).dp).onGloballyPositioned {
+            place = it.positionInRoot()
+          },
         ) {
           LuxSurface(
             panel,

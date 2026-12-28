@@ -78,4 +78,42 @@ class LuxHandlesTest {
     paint(rounded, Rect(322f, 456f, 400f, 484f))
     assertEquals(false, thumbAt(331f))
   }
+
+  private fun scrolls(x: Float, y: Float) =
+    listOf(false, true).map { toRight ->
+      handles.scrollsSideways(Offset(x, y), toRight)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1076
+   *
+   * A finger that moved a diagram sideways turned the phone's page: the painted scroll bar says
+   * whether there is more to the left and to the right.
+   */
+  @Test
+  fun theScrollBarTellsWhetherItScrollsFurther() {
+    assertEquals(listOf(false, false), scrolls(400f, 200f), "no bar: all of it shows")
+    paint(rounded, Rect(324f, 467f, 420f, 474f), alpha = 0.55f)
+    assertEquals(listOf(false, true), scrolls(400f, 200f))
+    paint(rounded, Rect(360f, 467f, 456f, 474f), alpha = 0.55f)
+    assertEquals(listOf(true, true), scrolls(400f, 200f))
+    paint(rounded, Rect(411f, 467f, 507f, 474f), alpha = 0.55f)
+    assertEquals(listOf(true, false), scrolls(400f, 200f))
+    assertEquals(listOf(false, false), scrolls(200f, 200f), "beside it")
+    assertEquals(listOf(false, false), scrolls(400f, 500f), "below it")
+    paint(rectangle, bar)
+    assertEquals(listOf(false, false), scrolls(400f, 200f), "nothing left to scroll")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1076
+   *
+   * A thumb that stands upright says nothing about the way sideways.
+   */
+  @Test
+  fun anUprightBarDoesNotCount() {
+    val upright = Rect(500f, 100f, 514f, 450f)
+    paint(rounded, Rect(503f, 150f, 510f, 250f), alpha = 0.55f, clip = upright)
+    assertEquals(listOf(false, false), scrolls(505f, 200f))
+  }
 }

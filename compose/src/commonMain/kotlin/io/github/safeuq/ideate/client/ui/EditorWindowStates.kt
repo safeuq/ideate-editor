@@ -14,6 +14,9 @@ import io.github.safeuq.ideate.client.session.EditorsSplitters
 /** What the view of one `EditorWindow` keeps: where its tabs are scrolled to, and its focus. */
 internal class EditorWindowState {
   val scroll = SidewaysScroll()
+
+  /** The one of an editor the backend paints whole, e.g. a diagram. */
+  val paintedScroll = SidewaysScroll()
   val places = EditorPlaces()
   val tabRow = TabRowScroll()
 
@@ -56,7 +59,8 @@ internal class EditorWindowState {
     if (tabRow.contains(down)) tabRow.canScroll(dragX)
     else
       places.stripScrollsAt(down, dragX) ||
-        scroll.scrollsAt(down, dragX) ||
+        // Not where the text before it was scrolled to.
+        (if (paintedScroll.painted != null) paintedScroll else scroll).scrollsAt(down, dragX) ||
         places.diffScrollsAt(down, dragX)
 }
 

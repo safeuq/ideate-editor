@@ -38,9 +38,15 @@ class LuxFingerDragTest {
     up()
   }
 
-  private fun fingerDrag(cursor: LxCursor?, stepMillis: Long = 100, thumb: Rect? = null) {
+  private fun fingerDrag(
+    cursor: LxCursor?,
+    stepMillis: Long = 100,
+    thumb: Rect? = null,
+    isDiagram: Boolean = false,
+  ) {
     val dialog = LuxDialog(1, true, false, false, "Merge", 300, 200)
     dialog.cursor = cursor
+    dialog.scrollsByWheelOnly = isDiagram
     if (thumb != null)
       dialog.handles.filled(LxRoundRectShape(0.0, 0.0, 7.0, 90.0, 7.0, 7.0), thumb, null, 0.5f)
     showUi(
@@ -111,6 +117,23 @@ class LuxFingerDragTest {
   fun aFingerScrollsAListAndLineNumbers() {
     fingerDrag(LxDefaultCursor(Cursor.DEFAULT_CURSOR))
     assertScrolled()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1076
+   *
+   * A diagram didn't move under a finger: its canvas takes the turns of a mouse wheel, 20 pixels
+   * each. The way of 10 pixels waits for the next 10.
+   */
+  @Test
+  fun aFingerScrollsADiagramAsAWheel() {
+    fingerDrag(LxDefaultCursor(Cursor.DEFAULT_CURSOR), stepMillis = 10, isDiagram = true)
+    assertEquals(emptyList(), buttons())
+    assertEquals(
+      listOf(Triple(0, 1, 0), Triple(0, 1, 0), Triple(0, 1, 64)),
+      wheels().map { Triple(it.scrollType, it.wheelRotation, it.modifiers) },
+    )
+    assertEquals(setOf(100 to 100), wheels().map { it.x to it.y }.toSet(), "where it started")
   }
 
   /** The step the backend throws the text by when the finger leaves: down, then right. */

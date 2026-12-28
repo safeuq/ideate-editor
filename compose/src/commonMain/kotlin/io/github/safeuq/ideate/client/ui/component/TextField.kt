@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -194,7 +195,10 @@ fun TextField(
         if (leadingIcon != null) Box(besideFirstLine) { leadingIcon() }
         Box(
           // SearchTextArea's text starts 1 lower than the buttons beside it.
-          Modifier.weight(1f).padding(top = if (newLines && !oneLine) 1.dp else 0.dp),
+          Modifier.weight(1f)
+            .padding(top = if (newLines && !oneLine) 1.dp else 0.dp)
+            // Swing's text line is 17 high; in a search field 28 high it starts at 5, not at 5.5.
+            .offset(y = if (leadingIcon != null && !undecorated && !newLines) (-1).dp else 0.dp),
           contentAlignment = if (oneLine) Alignment.CenterStart else Alignment.TopStart,
         ) {
           if (value.isEmpty() && placeholder != null)

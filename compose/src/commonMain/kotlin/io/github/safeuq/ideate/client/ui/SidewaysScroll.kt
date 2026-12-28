@@ -67,7 +67,14 @@ class SidewaysScroll {
    * the panel under the finger is asked, so on a split page (Project over Structure) a long name in
    * one doesn't keep the swipe from the other.
    */
-  internal fun scrollsAt(down: Offset, dragX: Float) = bounds.contains(down) && canScroll(dragX)
+  internal fun scrollsAt(down: Offset, dragX: Float) =
+    bounds.contains(down) && canScroll(dragX) || painted?.invoke(down, dragX) == true
+
+  /**
+   * Answers for a panel the backend paints and scrolls, while one shows here: from the scroll bar
+   * painted in it ([io.github.safeuq.ideate.client.ui.lux.LuxHandles]).
+   */
+  internal var painted: ((down: Offset, dragX: Float) -> Boolean)? = null
 
   /** Sets [max] and keeps [x] inside it. */
   internal fun fit(contentWidth: Float, viewportWidth: Float) {

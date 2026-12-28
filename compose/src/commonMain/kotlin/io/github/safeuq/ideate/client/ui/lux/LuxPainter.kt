@@ -686,6 +686,22 @@ class LuxDiffBase {
  */
 class LuxHandles {
   private val places = mutableListOf<Rect>()
+  /** The scroll bar of each of [places] that is a thumb of one. */
+  private val bars = mutableMapOf<Rect, Rect>()
+
+  /**
+   * Whether what is at [point] scrolls further, e.g. a finger that moves to the left shows more
+   * [toRight]: the scroll bar under it has room beside its thumb. Without a bar all of it shows.
+   */
+  fun scrollsSideways(point: Offset, toRight: Boolean): Boolean {
+    val (thumb, bar) =
+      bars
+        .filter { (thumb, bar) ->
+          thumb.width > thumb.height && point.x in bar.left..bar.right && point.y < bar.bottom
+        }
+        .minByOrNull { (_, bar) -> bar.top } ?: return false
+    return if (toRight) bar.right - thumb.right > BAR_EDGE else thumb.left - bar.left > BAR_EDGE
+  }
 
   operator fun contains(point: Offset): Boolean = places.any { it.contains(point) }
 
@@ -694,12 +710,21 @@ class LuxHandles {
     if (isHandle(shape, bounds, alpha)) {
       // Swing cuts the painting to the control, which has one thumb: this one replaces it.
       places.removeAll { clip == null || it.overlaps(clip) }
-      if (alpha > 0f) places += bounds
+      if (alpha > 0f) {
+        places += bounds
+        if (clip != null) bars[bounds] = clip
+      }
     } else if (alpha == 1f)
       places.removeAll { place ->
         val repainted = clip?.intersect(place) ?: place
         !repainted.isEmpty && bounds.intersect(repainted) == repainted
       }
+    bars.keys.retainAll(places.toSet())
+  }
+
+  private companion object {
+    /** The gap between a thumb at the end of its way and the end of its bar, and a bit more. */
+    const val BAR_EDGE = 5f
   }
 
   private fun isHandle(shape: LxShape, bounds: Rect, alpha: Float): Boolean {

@@ -2254,6 +2254,7 @@ private fun ToolWindowContent(
         send = session::projectPanelEvent,
         session = session,
         modifier = Modifier.fillMaxSize(),
+        scroll = scroll,
       )
     // Packages, Scopes: rows the backend draws (a BeTreeGrid); it opens what is double-tapped.
     window == ToolWindow.PROJECT &&
@@ -2698,6 +2699,7 @@ private fun EditorWindowView(
             Modifier.weight(1f).focusRequester(editorFocus).onFocusChanged { focus ->
               if (focus.hasFocus) session.paneFocused(FocusedPane.EDITOR)
             },
+            windowState.paintedScroll,
           )
         }
       }
@@ -3631,6 +3633,7 @@ private fun DiffPanel(
   state: SessionState,
   session: ClientSession,
   modifier: Modifier,
+  scroll: SidewaysScroll = remember { SidewaysScroll() },
 ) =
   LuxPaneView(
     panel,
@@ -3642,4 +3645,5 @@ private fun DiffPanel(
     send = { event -> session.diffPanelEvent(path, panel.id, event) },
     session = session,
     modifier = modifier.fillMaxWidth(),
+    scroll = scroll,
   )

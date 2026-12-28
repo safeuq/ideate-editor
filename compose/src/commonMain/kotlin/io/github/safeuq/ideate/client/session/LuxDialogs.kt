@@ -186,6 +186,11 @@ class LuxDialog(
   val diffBase = LuxDiffBase()
   /** The thumbs painted in it, which a finger drags; see [LuxHandles]. */
   val handles = LuxHandles()
+  /**
+   * What scrolls in it knows a mouse wheel only, not `TouchScrollUtil`'s events for a finger: a
+   * diagram, whose canvas (yFiles) is no `JBScrollPane`.
+   */
+  @Volatile var scrollsByWheelOnly = false
   /** The buttons painted in it; see [LuxButtons]. */
   internal val buttons = LuxButtons()
 

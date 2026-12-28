@@ -1,8 +1,17 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.unit.dp
 import com.jetbrains.codeWithMe.model.RdFileSnapshot
 import com.jetbrains.codeWithMe.model.navigationBarModel
 import com.jetbrains.codeWithMe.model.vfsModel
@@ -25,6 +34,7 @@ import com.jetbrains.rd.ide.model.GroupModel
 import com.jetbrains.rd.ide.model.ImageIconModel
 import com.jetbrains.rd.ide.model.ImageIconModelId
 import com.jetbrains.rd.ide.model.LxPanel
+import com.jetbrains.rd.ide.model.LxRoundRectShape
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
@@ -54,12 +64,14 @@ import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.solutionFor
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -172,6 +184,77 @@ class PaintedEditorTabTest {
     assertEquals("UmlEditorProvider" to 1, selected.last())
     open("JAVA/Square", 3)
     assertEquals("JAVA/Square", session.state.value.selectedEditor)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1076
+   *
+   * A finger scrolls a diagram as a mouse wheel does; other panels know a finger's own events.
+   */
+  @Test
+  fun onlyADiagramScrollsByWheel() {
+    connect()
+    open()
+    open("JAVA/Other", 2, "OtherEditorProvider")
+    val pictures = session.state.value.pictures
+    val byWheel = pictures.mapValues { assertIs<PictureFile.Painted>(it.value).panel }
+    assertEquals(
+      mapOf(CIRCLE to true, "JAVA/Other" to false),
+      byWheel.mapValues { it.value.scrollsByWheelOnly },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1076
+   *
+   * The phone's page stays while the diagram has more to show sideways, whatever the file shown
+   * before it was scrolled to. The panel starts at 40, below the tabs.
+   */
+  @Test
+  fun aDiagramKeepsASidewaysSwipe() {
+    connect()
+    open()
+    val panel =
+      assertIs<PictureFile.Painted>(session.state.value.pictures[CIRCLE])
+        .inWindow(
+          session.state.value.splitters.currentId,
+        )!!
+    panel.handles.filled(
+      LxRoundRectShape(0.0, 0.0, 1.0, 1.0, 1.0, 1.0),
+      Rect(3f, 143f, 200f, 150f),
+      Rect(0f, 140f, 300f, 154f),
+      1f,
+    )
+    val window = EditorWindowState()
+    window.scroll.bounds = Rect(0f, 0f, 300f, 200f)
+    window.scroll.fit(600f, 300f)
+    var isShown by mutableStateOf(true)
+    val state = session.state.value
+    showUi(
+      300,
+      200,
+      {
+        if (isShown)
+          LuxPaneView(
+            panel,
+            state,
+            { _, _, _, _ -> },
+            {},
+            {},
+            session,
+            Modifier.padding(top = 40.dp).fillMaxSize(),
+            scroll = window.paintedScroll,
+          )
+      },
+    ) {
+      val inIt = Offset(100f, 100f) * density.density
+      assertTrue(window.scrollsAt(inIt, dragX = -50f), "more to the right")
+      assertFalse(window.scrollsAt(inIt, dragX = 50f), "it is at its left end")
+      isShown = false
+      waitForIdle()
+      window.scroll.fit(600f, 300f)
+      assertTrue(window.scrollsAt(inIt, dragX = -50f), "the text's own again")
+    }
   }
 
   /** The path at the bottom is asked for the diagram, instead of staying on the file before. */
