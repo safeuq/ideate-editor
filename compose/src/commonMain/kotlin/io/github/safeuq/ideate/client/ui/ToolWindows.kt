@@ -89,7 +89,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -1541,8 +1540,9 @@ private fun HeaderEntryButtons(entries: List<MenuEntry>) {
 /**
  * A tool window's action toolbar from the backend, e.g. Gradle's: IntelliJ's horizontal
  * `ActionToolbarImpl` inside the content, insets 5 top and bottom and 7 at the sides
- * (`ToolBar.horizontalToolbarInsets` in the new UI), 22 dp buttons with 16 dp icons, separators 7
- * dp wide with a 1 dp line (`MySeparator`). A disabled action shows its icon faded and does
+ * (`ToolBar.horizontalToolbarInsets` in the new UI, the same down a [vertical] one), 22 dp buttons
+ * with 16 dp icons, each in an `ActionButtonBorder` of 2 along the toolbar and 1 across it (so 26 ×
+ * 24), separators 7 dp wide with a 1 dp line (`MySeparator`). A disabled action is faded and does
  * nothing; a group with an icon (Gradle's settings) opens its items below it. The text goes in the
  * description, as IntelliJ shows it in the tooltip.
  */
@@ -1561,12 +1561,13 @@ fun ToolWindowToolbar(
   rightSide: Boolean = false,
   /** Runs after an entry's action, e.g. to close the » popup. */
   onEntryRun: () -> Unit = {},
-  /** The debugger's toolbar has its own, 26 × 24. */
-  buttonSize: DpSize = DpSize(IconButtonLook.size, IconButtonLook.size),
   /** An item without an icon is a link (`ActionLink`), e.g. Hide Coverage; else it doesn't show. */
   linksShown: Boolean = false,
 ) {
   if (entries.isEmpty()) return
+  val border =
+    if (vertical) Modifier.padding(horizontal = 1.dp, vertical = 2.dp)
+    else Modifier.padding(horizontal = 2.dp, vertical = 1.dp)
   val items: @Composable () -> Unit = {
     for (entry in entries) {
       when (entry) {
@@ -1584,9 +1585,7 @@ fun ToolWindowToolbar(
             icon,
             entry.label,
             onClick = if (entry.enabled) onClick else ({}),
-            modifier = if (entry.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA),
-            size = buttonSize.height,
-            width = buttonSize.width,
+            modifier = if (entry.enabled) border else border.alpha(DISABLED_ALPHA),
             // A toggle that is on keeps the pressed fill (ActionButton's selected state).
             selected = entry.checked == true,
           )
@@ -1599,7 +1598,7 @@ fun ToolWindowToolbar(
               icon,
               entry.label,
               onClick = { if (entry.enabled) open = true },
-              modifier = if (entry.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA),
+              modifier = if (entry.enabled) border else border.alpha(DISABLED_ALPHA),
             )
             if (open) DropDownMenu(entry.entries, beside = false, onDismiss = { open = false })
           }
@@ -1641,8 +1640,8 @@ fun ToolWindowToolbar(
       contents = listOf(items, expandStrip),
       modifier =
         (if (vertical && overflow) Modifier.fillMaxHeight() else Modifier).padding(
-          horizontal = if (vertical) 5.dp else 7.dp,
-          vertical = if (vertical) 7.dp else 5.dp,
+          horizontal = 7.dp,
+          vertical = 5.dp,
         ),
     ) { (entryMeasurables, stripMeasurables), constraints ->
       val loose = constraints.copy(minWidth = 0, minHeight = 0)
@@ -1693,7 +1692,6 @@ fun ToolWindowToolbar(
             if (vertical) hiddenEntries(entries, firstHiddenIndex) else entries,
             vertical = vertical,
             overflow = false,
-            buttonSize = buttonSize,
             linksShown = linksShown,
             onEntryRun = {
               popupShown = false

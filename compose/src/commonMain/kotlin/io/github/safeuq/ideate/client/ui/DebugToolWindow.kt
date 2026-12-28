@@ -79,7 +79,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
@@ -149,7 +148,6 @@ internal fun DebugToolWindow(
       ToolWindowToolbar(
         debugToolbar(tab, session, state.connectionState.disconnected),
         Modifier.weight(1f, fill = false).widthIn(max = DEBUG_TOOLBAR_WIDTH),
-        buttonSize = DpSize(26.dp, 24.dp),
       )
       Spacer(Modifier.width(5.dp))
       for (view in DebugView.entries) HeaderTab(

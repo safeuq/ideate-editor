@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -143,7 +142,6 @@ private fun BackendHintView(
         toolbar.entries,
         Modifier.padding(1.dp).background(Color(look.scheme.background)),
         overflow = false,
-        buttonSize = DpSize(26.dp, 24.dp),
         linksShown = true,
       )
       return@AppPopup
@@ -208,7 +206,6 @@ private fun EditorFragmentHint(
   val buttons: @Composable () -> Unit = {
     ToolWindowToolbar(
       toolbar?.entries.orEmpty(),
-      buttonSize = DpSize(26.dp, 24.dp),
       linksShown = true,
     )
   }

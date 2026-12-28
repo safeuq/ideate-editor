@@ -838,3 +838,16 @@ Ideate took the missing state for "not loaded yet" and showed "Paused…" as lon
 
 Measured in JetBrains Client 263.7307.200. A `.java` file from a library's sources was never affected. Not measured: a
 class file in a diff.
+
+## Addendum 2026-12-28 23:57 IST: the room between a toolbar's buttons (issue 1071)
+
+Measured in JetBrains Client 263.7307.200 with Problems at the bottom:
+
+| What | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| From one button to the next | 26 | 22 | 26 |
+| The vertical strip | 38 wide, insets 5 above and 7 at the side | 32 wide, 7 and 5 | 38 wide, 5 and 7 |
+
+This is not special to Problems. Each `ActionButton` has an `ActionButtonBorder`, 2 along the toolbar and 1 across it, in
+every `ActionToolbarImpl` that sets no other; the Git log's toolbar has the same 26. So `ToolWindowToolbar` has it for all
+tool windows, and the debugger's own size (26 × 24) is no exception any more: 22 × 22 is what is filled on hover.
