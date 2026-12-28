@@ -90,14 +90,19 @@ import io.github.safeuq.ideate.client.session.DebugThread
 import io.github.safeuq.ideate.client.session.DebugValue
 import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.DebugView
+import io.github.safeuq.ideate.client.session.EVALUATE_EXPRESSION
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.FORCE_RUN_TO_CURSOR
 import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.JavaRenderer
+import io.github.safeuq.ideate.client.session.MainMenuClientItems
 import io.github.safeuq.ideate.client.session.NEW_ELEMENT
 import io.github.safeuq.ideate.client.session.PinnedMember
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProjectTree
+import io.github.safeuq.ideate.client.session.RESET_FRAME
+import io.github.safeuq.ideate.client.session.RUN_TO_CURSOR
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
@@ -146,7 +151,12 @@ internal fun DebugToolWindow(
     Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
       // On a phone the toolbar gives way to the tabs: its last buttons go behind ».
       ToolWindowToolbar(
-        debugToolbar(tab, session, state.connectionState.disconnected),
+        debugToolbar(tab, session, state.connectionState.disconnected) +
+          SubMenu(
+            IdeateBundle.message("debug.more"),
+            moreDebugEntries(state) { session.debugAction(it) },
+            iconPath = "expui/general/moreVertical.svg",
+          ),
         Modifier.weight(1f, fill = false).widthIn(max = DEBUG_TOOLBAR_WIDTH),
       )
       Spacer(Modifier.width(5.dp))
@@ -726,6 +736,23 @@ internal fun FrameList(
   pause.frames.getOrNull(arrow)?.let { frame ->
     LaunchedEffect(frame.id, frame.canDrop) { if (frame.canDrop == null) onAskDrop(frame) }
   }
+  val clipboard = LocalClipboardManager.current
+  // XDebugger.Frames.Tree.Popup, for the selected row: a right click selects its row first.
+  val menu = {
+    listOf(
+      MenuItem(
+        IdeateBundle.message("debug.reset.frame"),
+        ActionMenus.shortcutText(RESET_FRAME),
+        enabled = pause.currentFrame?.canDrop == true,
+        iconPath = RESET_FRAME_ICON,
+      ) {
+        pause.currentFrame?.let(onDrop)
+      },
+      MenuItem(IdeateBundle.message("debug.copy.stack")) {
+        clipboard.setText(AnnotatedString(pause.stackText()))
+      },
+    )
+  }
   LaunchedEffect(selected) {
     val visible = listState.layoutInfo.visibleItemsInfo
     if (selected >= 0 && visible.isNotEmpty() && visible.none { it.index == selected })
@@ -762,23 +789,31 @@ internal fun FrameList(
         val frame = pause.frames[index]
         if (frame.separatorAbove) GroupHeaderSeparator(frame.caption, hideLine = index == 0)
         val canDrop = index == arrow && frame.canDrop == true
-        FrameRow(
-          frame,
-          if (matcher == null) frame.text else search.marked(nodes[index], matcher),
-          index == selected,
-          focused,
-          // The frames that Reset Frame would leave.
-          goes =
-            hovered?.let { it.onIcon && index <= it.index } == true &&
-              pause.frames.getOrNull(arrow)?.canDrop == true,
-          onHover = { onIcon ->
-            if (onIcon != null) hovered = FrameHover(index, onIcon)
-            else if (hovered?.index == index) hovered = null
+        ContextMenuArea(
+          menu,
+          onOpen = { _, _ ->
+            focusRequester.requestFocus()
+            if (index != selected) onSelect(frame)
           },
-          onDrop = { onDrop(frame) }.takeIf { canDrop },
         ) {
-          focusRequester.requestFocus()
-          onSelect(frame)
+          FrameRow(
+            frame,
+            if (matcher == null) frame.text else search.marked(nodes[index], matcher),
+            index == selected,
+            focused,
+            // The frames that Reset Frame would leave.
+            goes =
+              hovered?.let { it.onIcon && index <= it.index } == true &&
+                pause.frames.getOrNull(arrow)?.canDrop == true,
+            onHover = { onIcon ->
+              if (onIcon != null) hovered = FrameHover(index, onIcon)
+              else if (hovered?.index == index) hovered = null
+            },
+            onDrop = { onDrop(frame) }.takeIf { canDrop },
+          ) {
+            focusRequester.requestFocus()
+            onSelect(frame)
+          }
         }
       }
       if (pause.framesLoading)
@@ -920,7 +955,7 @@ private fun ResetFrameArrow(filled: Boolean, onDrop: () -> Unit) {
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDrop),
       Alignment.Center,
     ) {
-      LocalIcons.current.painter("actions/inlineDropFrame.svg")?.let {
+      LocalIcons.current.painter(RESET_FRAME_ICON)?.let {
         val fill = if (filled) Islands.text.copy(alpha = 0.2f) else Color.Transparent
         Image(it, name, Modifier.size(16.dp).background(fill, RoundedCornerShape(2.5.dp)))
       }
@@ -1013,8 +1048,44 @@ private fun ThreadBox(
   Spacer(Modifier.fillMaxWidth().height(1.dp).background(Islands.toolbarSeparator))
 }
 
-/** Nine buttons, two lines and the insets: `7 + 2 × 26 + 7 + 5 × 26 + 7 + 2 × 26 + 7`. */
-private val DEBUG_TOOLBAR_WIDTH = 262.dp
+/** Ten buttons, two lines and the insets: `7 + 2 × 26 + 7 + 5 × 26 + 7 + 3 × 26 + 7`. */
+private val DEBUG_TOOLBAR_WIDTH = 288.dp
+
+/**
+ * The rows of the toolbar's ⋮ (`XDebugger.ToolWindow.TopToolbar3.Extra`) that Ideate can run, in
+ * IntelliJ's order. The Run menu's rows say their names and when they are on.
+ */
+internal fun moreDebugEntries(
+  state: SessionState,
+  run: (actionId: String) -> Unit,
+): List<MenuEntry> {
+  fun row(actionId: String, icon: String): MenuItem {
+    val row = MainMenuClientItems.ROWS.first { it.actionId == actionId }
+    return MenuItem(
+      row.label,
+      ActionMenus.shortcutText(actionId),
+      enabled = row.on?.test?.invoke(state) == true,
+      iconPath = icon,
+      id = actionId,
+    ) {
+      run(actionId)
+    }
+  }
+  return listOf(
+    row("ForceStepOver", "expui/run/forceStepOver.svg"),
+    row("ForceStepInto", "expui/run/forceStepInto.svg"),
+    MenuSeparator,
+    row(RUN_TO_CURSOR, "expui/run/runToCursor.svg"),
+    row(FORCE_RUN_TO_CURSOR, "expui/run/forceRunToCursor.svg"),
+    MenuSeparator,
+    row("ShowExecutionPoint", "expui/run/showCurrentFrame.svg"),
+    MenuSeparator,
+    row(EVALUATE_EXPRESSION, "expui/run/evaluateExpression.svg"),
+    row(RESET_FRAME, RESET_FRAME_ICON),
+  )
+}
+
+private const val RESET_FRAME_ICON = "actions/inlineDropFrame.svg"
 
 /** Stop, Resume, Pause and the steps; each is there all the time and works when it can. */
 internal fun debugToolbar(

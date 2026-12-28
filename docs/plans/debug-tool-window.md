@@ -1354,3 +1354,23 @@ Two more differences are gone: Remove All Watches is enabled as soon as the tree
 
 Not tried: these entries for a value inside a class instance, and a newer IntelliJ. The menu of a watch added by hand wasn't
 compared.
+
+## Addendum (2026-12-29, 02:58 IST): the toolbar's ⋮ and a frame's menu (issues 1107 and 1108)
+
+**The toolbar's ⋮** (`XDebugger.ToolWindow.TopToolbar3.Extra`) is the last button. It opens IntelliJ's rows, in IntelliJ's order,
+as far as Ideate can run them:
+
+- Force Step Over, Force Step Into
+- Run to Cursor, Force Run to Cursor
+- Show Execution Point
+- Evaluate Expression…, Reset Frame
+
+Each row runs the same action as its row in the Run menu and is on when that row is on (`MainMenuClientItems`). The Run
+menu's Reset Frame works now too: it takes the current frame back, when the backend allows it (`ResetFrameAction`).
+Not there yet: Smart Step Into (issue 1103), Step Out of Code Block, Get Thread Dump, Debugger Settings.
+
+**A right click on a frame** (`XDebugger.Frames.Tree.Popup`) selects the frame and opens a menu with Reset Frame and Copy
+Stack. Copy Stack copies the text of all rows, one line each, and " - " with the caption for each separator above a row
+(`XDebuggerFramesList.copyStack`). Only plain text is copied; IntelliJ adds the same text as HTML.
+Not there yet: Customize Threads View…, Add Stepping Filter…, Export Threads…, Async Stack Traces. Throw Exception and
+Force Return change the running program and are left out for now.

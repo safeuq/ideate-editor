@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,17 +26,23 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.ColorRef
 import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.DebugPause
+import io.github.safeuq.ideate.client.session.DebugState
+import io.github.safeuq.ideate.client.session.DebugTab
+import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
@@ -124,6 +132,90 @@ class FrameListTest {
     assertEquals(emptyList(), dropped)
     arrow.performClick()
     assertEquals(listOf(allowed), dropped)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1108
+   *
+   * A right click on a frame selects it and opens a menu. Reset Frame waits for the backend's word
+   * on that frame, and Copy Stack copies every row, with the separators.
+   */
+  @Test
+  fun aFramesMenuResetsItAndCopiesTheStack() = runComposeUiTest {
+    val top = frame(1, "top:5, Main")
+    val caller =
+      frame(2, "caller:7, Main").copy(separatorAbove = true, caption = "Async", canDrop = true)
+    var pause by mutableStateOf(pause(1, top, caller))
+    val dropped = mutableListOf<DebugFrame>()
+    // A stand-in: a test leaves the system's clipboard alone.
+    val clipboard =
+      object : ClipboardManager {
+        var copied: AnnotatedString? = null
+
+        override fun getText() = copied
+
+        override fun setText(annotatedString: AnnotatedString) {
+          copied = annotatedString
+        }
+      }
+    setContent {
+      CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+        FrameList(
+          pause,
+          { pause = pause.copy(frame = it.id) },
+          Modifier.size(400.dp, 200.dp),
+          onDrop = dropped::add,
+        )
+      }
+    }
+    onNodeWithText("top:5, Main").performMouseInput { rightClick() }
+    onNodeWithText("Reset Frame").performClick()
+    assertEquals(emptyList(), dropped)
+    onNodeWithText("Copy Stack").performClick()
+    assertEquals("top:5, Main\n - Async\ncaller:7, Main", clipboard.copied?.text)
+    onNodeWithText("caller:7, Main").performMouseInput { rightClick() }
+    assertEquals(caller.id, pause.frame)
+    onNodeWithText("Reset Frame").performClick()
+    assertEquals(listOf(caller), dropped)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1107
+   *
+   * The rows of the toolbar's ⋮ in IntelliJ's order, on as in the Run menu. Reset Frame is for the
+   * current frame.
+   */
+  @Test
+  fun theToolbarsMoreHasIntellijsRows() {
+    fun state(top: DebugFrame, paused: Boolean) =
+      SessionState(
+        debug =
+          DebugState(
+            tabs = listOf(DebugTab("a", "Main", paused = paused, pause = pause(1, top))),
+            selected = "a",
+          ),
+      )
+    val ran = mutableListOf<String>()
+    fun rows(state: SessionState) = moreDebugEntries(state, ran::add).filterIsInstance<MenuItem>()
+    val paused = rows(state(frame(1, "top"), paused = true))
+    assertEquals(
+      listOf(
+        "Force Step Over",
+        "Force Step Into",
+        "Run to Cursor",
+        "Force Run to Cursor",
+        "Show Execution Point",
+        "Evaluate Expression…",
+        "Reset Frame",
+      ),
+      paused.map { it.label },
+    )
+    assertFalse(paused.last().enabled)
+    val canReset = rows(state(frame(1, "top").copy(canDrop = true), paused = true)).last()
+    assertTrue(canReset.enabled)
+    canReset.onClick()
+    assertEquals(listOf("Debugger.PopFrame"), ran)
+    assertTrue(rows(state(frame(1, "top"), paused = false)).none { it.enabled })
   }
 
   /**

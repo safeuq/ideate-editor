@@ -118,6 +118,17 @@ data class DebugPause(
 ) {
   val currentFrame: DebugFrame?
     get() = frames.firstOrNull { it.id == frame }
+
+  /** Copy Stack's text (`XDebuggerFramesList.copyStack`): a line for each frame and separator. */
+  fun stackText(): String =
+    frames
+      .flatMap { frame ->
+        listOfNotNull(
+          " - ${frame.caption.orEmpty()}".takeIf { frame.separatorAbove },
+          frame.text.joinToString("") { it.text },
+        )
+      }
+      .joinToString("\n")
 }
 
 /** The views of a session's tab. */

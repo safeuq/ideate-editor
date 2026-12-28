@@ -2045,6 +2045,7 @@ class ClientSession(
       "StepOver" -> if (tab.canStepOver) debugStepOver(tab.id)
       "ForceStepOver" -> debugSessions?.stepOver(tab.id, ignoreBreakpoints = true)
       "StepOut" -> if (tab.canStepOut) debugStepOut(tab.id)
+      RESET_FRAME -> tab.pause?.currentFrame?.let { dropDebugFrame(tab.id, it) }
       RUN_TO_CURSOR,
       FORCE_RUN_TO_CURSOR ->
         if (tab.canRunToCursor) runToCursor(tab.id, actionId == FORCE_RUN_TO_CURSOR)
@@ -13625,6 +13626,7 @@ private const val EDITOR_SOURCE = "editor"
 internal const val RUN_TO_CURSOR = "RunToCursor"
 internal const val FORCE_RUN_TO_CURSOR = "ForceRunToCursor"
 internal const val EVALUATE_EXPRESSION = "EvaluateExpression"
+internal const val RESET_FRAME = "Debugger.PopFrame"
 
 /** `TargetElementUtilBase.adjustOffset`: right behind a name still means the name. */
 internal fun onIdentifier(text: String, offset: Int): Int {

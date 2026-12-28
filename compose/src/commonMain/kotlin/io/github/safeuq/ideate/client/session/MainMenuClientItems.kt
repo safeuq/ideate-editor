@@ -83,6 +83,7 @@ internal object MainMenuClientItems {
     FORCE_STEP_INTO({ it.pausedTab?.canForceStepInto == true }),
     STEP_OUT({ it.pausedTab?.canStepOut == true }),
     RUN_TO_CURSOR({ it.pausedTab?.canRunToCursor == true }),
+    RESET_FRAME({ it.pausedTab?.pause?.currentFrame?.canDrop == true }),
     /** `SplitAction.update`: enabled and visible at once. */
     SPLIT({ SplitActions.SPLIT_RIGHT.isOnNow(it) }, isHiddenWhenOff = true),
     SPLIT_AND_MOVE({ SplitActions.MOVE_RIGHT.isOnNow(it) }, isHiddenWhenOff = true),
@@ -804,6 +805,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Force Run to Cursor",
         "Debugger.PopFrame",
+        On.RESET_FRAME,
       ),
       Row(
         "Run",
