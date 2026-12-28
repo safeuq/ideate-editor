@@ -2356,6 +2356,9 @@ class ClientSession(
    * the menu as it was last published, and nothing asks for a new one then.
    */
   private suspend fun followClientRows() {
+    // Creates these states before snapshotFlow takes its snapshot: one that another thread creates
+    // after that can't be read in it, and the exception would end the app on Android.
+    listOf(IdeScale.percent, ToolWindowDefaultLayoutManager.state, editorShown)
     combine(
         state,
         snapshotFlow { IdeScale.percent },
