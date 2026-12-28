@@ -85,6 +85,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -1258,6 +1259,11 @@ fun ToolWindowPanel(
   onHeaderPress: () -> Unit = {},
   /** The focus is in another cell of a split window: the buttons show, the tabs stay grey. */
   windowActive: Boolean = false,
+  /**
+   * IntelliJ's setting `ide.always.show.tool.window.header.icons`, here on while the screen is used
+   * with a finger, which has no hover (docs/deviations.md D129).
+   */
+  alwaysShowsButtons: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
@@ -1274,7 +1280,13 @@ fun ToolWindowPanel(
   // narrow, hovered, active or has its ⋮ menu open, and fade out otherwise.
   val buttonsAlpha =
     headerButtonsAlpha(
-      narrow || windowHovered || optionsShown || hiddenTabs.listShown || isActive || windowActive,
+      narrow ||
+        alwaysShowsButtons ||
+        windowHovered ||
+        optionsShown ||
+        hiddenTabs.listShown ||
+        isActive ||
+        windowActive,
     )
   Column(
     modifier
@@ -1296,45 +1308,55 @@ fun ToolWindowPanel(
         .padding(start = if (title == null) 0.dp else Islands.headerLeftInset),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Bold in the new UI (ComboContentLayout: BaseLabel(ui, ExperimentalUI.isNewUI())). Inter
-      // has no Bold file; IntelliJ draws bold UI text with Inter SemiBold.
-      var viewsShown by remember { mutableStateOf(false) }
-      if (title != null)
-        Box {
-          Row(
-            if (views == null) Modifier
-            else
-              Modifier.focusProperties { canFocus = false }
-                .clickable { viewsShown = true }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            val style = fonts.toolWindowTitle()
-            BasicText(title, Modifier.stringWidth(title, style), style = style)
-            if (views != null)
-              LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
-                Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
-              }
+      // The buttons at the end get their room first, as ToolWindowHeader's toolbar in the EAST.
+      Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+        // Bold in the new UI (ComboContentLayout: BaseLabel(ui, ExperimentalUI.isNewUI())). Inter
+        // has no Bold file; IntelliJ draws bold UI text with Inter SemiBold.
+        var viewsShown by remember { mutableStateOf(false) }
+        if (title != null)
+          // Without tabs beside it the title is cut before the buttons that follow it.
+          Box(if (headerContent == null) Modifier.weight(1f, fill = false) else Modifier) {
+            Row(
+              if (views == null) Modifier
+              else
+                Modifier.focusProperties { canFocus = false }
+                  .clickable { viewsShown = true }
+                  .padding(vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              val style = fonts.toolWindowTitle()
+              BasicText(
+                title,
+                Modifier.weight(1f, fill = false).stringWidth(title, style),
+                style = style,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (views != null)
+                LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
+                  Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
+                }
+            }
+            if (viewsShown && views != null)
+              DropDownMenu(views, beside = false, onDismiss = { viewsShown = false })
           }
-          if (viewsShown && views != null)
-            DropDownMenu(views, beside = false, onDismiss = { viewsShown = false })
+        if (titleButtons.isNotEmpty()) {
+          Spacer(Modifier.width(4.dp))
+          Box(Modifier.alpha(buttonsAlpha)) { HeaderEntryButtons(titleButtons) }
         }
-      if (titleButtons.isNotEmpty()) {
-        Spacer(Modifier.width(4.dp))
-        Box(Modifier.alpha(buttonsAlpha)) { HeaderEntryButtons(titleButtons) }
+        if (headerContent != null) {
+          Spacer(
+            Modifier.width(
+              if (title == null) Islands.untitledHeaderTabStart else Islands.headerTitleEndInset,
+            ),
+          )
+          Box(Modifier.weight(1f)) {
+            CompositionLocalProvider(LocalHiddenHeaderTabs provides hiddenTabs) {
+              headerContent(isActive, buttonsAlpha)
+            }
+          }
+        }
       }
-      if (headerContent != null) {
-        Spacer(
-          Modifier.width(
-            if (title == null) Islands.untitledHeaderTabStart else Islands.headerTitleEndInset,
-          ),
-        )
-        Box(Modifier.weight(1f)) {
-          CompositionLocalProvider(LocalHiddenHeaderTabs provides hiddenTabs) {
-            headerContent(isActive, buttonsAlpha)
-          }
-        }
-      } else Spacer(Modifier.weight(1f))
       // `ToolWindowHeader`'s toolbarPanel: hidden buttons leave their room to the tabs, except in a
       // window at the bottom, where it is kept.
       if (buttonsAlpha > 0f || window.place.side == Side.BOTTOM)

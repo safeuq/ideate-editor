@@ -681,6 +681,39 @@ class PhoneScreenTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/732
+   *
+   * The buttons in a side window's header show without the focus while a finger is used, also
+   * before the first press. A click with a mouse on the same screen brings IntelliJ's rule back.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun `a finger needs no focus for the header's buttons`() {
+    val session = session(listOf("Main.java"))
+    showUi(
+      1200,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ClientScreen(session.state.collectAsState().value, session)
+        }
+      },
+    ) {
+      fun buttonsShow(): Boolean {
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        return onAllNodesWithContentDescription("Hide").fetchSemanticsNodes().isNotEmpty()
+      }
+      val inEditor = Offset(800f, 300f)
+      assertTrue(buttonsShow(), "before any press")
+      onRoot().performMouseInput { click(inEditor) }
+      assertFalse(buttonsShow(), "a mouse")
+      onRoot().performTouchInput { click(inEditor) }
+      assertTrue(buttonsShow(), "a finger")
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/552
    *
    * The focus goes with the editor that had it. Something on the screen has it then, as no key

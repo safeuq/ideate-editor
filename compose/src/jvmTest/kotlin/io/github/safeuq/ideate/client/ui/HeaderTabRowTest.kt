@@ -162,4 +162,41 @@ class HeaderTabRowTest {
       pointer { moveTo(Offset(100f, 100f)) }
       assertEquals(hide, onNodeWithContentDescription("Hide").getBoundsInRoot())
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/732
+   *
+   * A finger has no hover, so the buttons always show then. A title that is too long is cut before
+   * them, and before the buttons right after it.
+   */
+  @Test
+  fun `a long title is cut before the buttons`() =
+    showUi(
+      600,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.width(200.dp)) {
+            ToolWindowPanel(
+              ToolWindow("Bookmarks", "Bookmarks", null, Place.LEFT_TOP),
+              headerLine = true,
+              title = "A window with a very long title that needs more room",
+              actions = listOf(HeaderAction("expui/general/locate.svg", "Locate") {}),
+              titleButtons = listOf(MenuItem("Add") {}),
+              onHide = {},
+              alwaysShowsButtons = true,
+            ) {
+              Box(Modifier.fillMaxSize())
+            }
+          }
+        }
+      },
+    ) {
+      val title = onNodeWithText("A window", substring = true).getBoundsInRoot()
+      val locate = onNodeWithContentDescription("Locate").getBoundsInRoot()
+      val hide = onNodeWithContentDescription("Hide").getBoundsInRoot()
+      assertTrue(title.right < locate.left, "$title $locate")
+      assertTrue(locate.right <= hide.left && hide.right <= 200.dp, "$locate $hide")
+      assertTrue(locate.right - locate.left > 20.dp && hide.right - hide.left > 20.dp)
+    }
 }

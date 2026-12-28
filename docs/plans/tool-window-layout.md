@@ -1299,3 +1299,14 @@ window that is open in its project, and empty it (issue 880).
 Tests: `ProjectFocusTest`. Checked on the desktop with two projects, with and without a paused debugger. Not
 checked live: a phone or a tablet, and split terminals across a switch. An editor in a window of its own gets
 no focus back, as before. A Terminal restored when a project is first opened still takes the focus (issue 970).
+
+## Addendum (2026-12-28, 14:20 IST): a finger always sees the header's buttons (issue 732)
+
+- IntelliJ: `InternalDecoratorImpl.updateActiveAndHoverState` shows the buttons always when
+  `ide.always.show.tool.window.header.icons` is on. `ToolWindowPanel` has the same switch,
+  `alwaysShowsButtons`, and `ClientScreen` turns it on while `EditorFrame.fingerPress` is true (D129).
+- The header's row now has two parts: the title with its buttons and tabs, and the buttons at the end, which
+  get their room first. Without tabs a long title is cut with "…". Before, it pushed the buttons out of the
+  window: in a window 200 wide a title of 51 letters left Locate and Hide a width of 0.
+
+Tests: `PhoneScreenTest` (before any press, after a click, after a tap), `HeaderTabRowTest` (the long title).
