@@ -14,17 +14,20 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.jetbrains.ide.model.uiautomation.BeEditorImpl
@@ -40,6 +43,7 @@ import com.jetbrains.rd.ide.model.LxLocalBeControl
 import com.jetbrains.rd.ide.model.LxLocalComponentId
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxRect
+import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdFileIdInMem
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.TextControlLocation
@@ -54,6 +58,7 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.addToolWindow
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -62,6 +67,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.lux.KEY_ESCAPE
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -298,7 +304,7 @@ class ToolWindowActionsTest {
       press(Key.Six, listOf(Key.MetaLeft))
       settle()
       assertEquals("Problems View", session.activeToolWindow)
-      val project = onAllNodesWithText("No errors found by the IDE")
+      val project = onAllNodesWithText("No errors found by the IDE.")
       project.assertCountEquals(0)
       press(Key.RightBracket, listOf(Key.MetaLeft, Key.ShiftLeft))
       settle()
@@ -330,6 +336,31 @@ class ToolWindowActionsTest {
       }
       assertEquals("Version Control", session.activeToolWindow)
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1067
+   *
+   * An empty Project Errors was only a sentence in the corner. It is in the middle, above two
+   * links: Build Project and Inspect Code, as `setupEmptyStatusActions` adds them.
+   */
+  @Test
+  fun emptyProjectErrorsOffersToBuildAndToInspect() = inspectionResults {
+    val calls = CopyOnWriteArrayList<RdCallActionRequest>()
+    fakeBackend.backend { protocol -> protocol.recordActionCalls(calls) }
+    selectTab("Project Errors")
+    val text = onAllNodesWithText("No errors found by the IDE.").onFirst()
+    val links = onAllNodesWithText("Build Project", substring = true).onFirst()
+    val above = text.getUnclippedBoundsInRoot()
+    val below = links.getUnclippedBoundsInRoot()
+    assertEquals(6f, (below.top - above.bottom).value, 1f)
+    assertEquals((above.left + above.right).value, (below.left + below.right).value, 2f)
+    links.performFirstLinkClick()
+    links.performFirstLinkClick {
+      it.item.let { link -> (link as LinkAnnotation.Clickable).tag } == "InspectCode"
+    }
+    settle()
+    assertEquals(listOf("CompileDirty", "InspectCode"), calls.map { it.actionId })
+  }
 
   /** Problems as the backend sends it after Inspect Code, the results selected. */
   private fun inspectionResults(check: ComposeUiTest.() -> Unit) =
@@ -369,7 +400,7 @@ class ToolWindowActionsTest {
     selectTab("Project Errors")
     assertEquals(1, problems()?.selectedTab)
     onAllNodesWithTag("LuxPane").assertCountEquals(0)
-    onAllNodesWithText("No errors found by the IDE").assertCountEquals(1)
+    onAllNodesWithText("No errors found by the IDE.").assertCountEquals(1)
     selectTab("File")
     assertEquals(0, problems()?.selectedTab)
     onAllNodesWithTag("LuxPane").assertCountEquals(0)

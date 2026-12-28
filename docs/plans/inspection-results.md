@@ -131,3 +131,11 @@ IntelliJ uses the same text for the grouped header (Group Tabs) and for the list
 Read in the sources, not looked at in JetBrains Client: the grouped header, the list, and Project Errors with a number.
 Tests: `ProblemsToolWindowTest.theTabsShowHowManyProblemsTheyList`, `aTabWithoutProblemsHasNoNumber`,
 `groupedTabsShowTheNumberToo`.
+
+## Addendum 2026-12-28 23:31 IST: a Problems tab without problems (issue 1067)
+
+File and Project Errors are trees, and an empty one shows its `StatusText`: centred, a third of the free height above
+it, lines 2 px apart, in `Component.infoForeground`. Project Errors has a second line from `setupEmptyStatusActions`:
+"No errors found by the IDE." and below it "Build Project (⌘F9) or Inspect Code…", where the two names are links and
+each has the first shortcut of the keymap, if it has one. The links run `CompileDirty` and `InspectCode` for the
+project, as the main menu does. Test: `ToolWindowActionsTest.emptyProjectErrorsOffersToBuildAndToInspect`.

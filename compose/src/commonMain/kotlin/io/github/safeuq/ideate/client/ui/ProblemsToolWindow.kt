@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -26,10 +29,17 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connect.Termux
 import io.github.safeuq.ideate.client.connect.locationRelativeToUserHome
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorKind
@@ -98,18 +108,46 @@ internal fun problemCounts(state: SessionState, tabs: List<String>): List<Int> {
   }
 }
 
-/** `ProblemsViewPanel`'s tree without rows: its text, and it takes the focus as a full one does. */
+/**
+ * `ProblemsViewPanel`'s tree without rows: its text, and it takes the focus as a full one does.
+ * `StatusText.getTextComponentBound` centres the text, with a third of the free height above it;
+ * [actions] is its second line, 2 px below; `SimpleColoredComponent` has 2 px more above and below its
+ * text.
+ */
 @Composable
-private fun EmptyTree(text: String, modifier: Modifier) {
+private fun EmptyTree(text: String, modifier: Modifier, actions: AnnotatedString? = null) {
   val focus = remember { FocusRequester() }
   Box(
     modifier
       .focusRequester(focus)
       .focusable()
       .pointerInput(Unit) { detectTapGestures { focus.requestFocus() } }
-      .padding(12.dp),
+      .padding(horizontal = 12.dp),
+    contentAlignment = BiasAlignment(0f, -1 / 3f),
   ) {
-    BasicText(text, style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary))
+    val style =
+      LocalClientFonts.current
+        .uiWrappedText(color = Islands.textSecondary)
+        .copy(textAlign = TextAlign.Center)
+    Column(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+      BasicText(text, style = style)
+      actions?.let { BasicText(it, style = style) }
+    }
+  }
+}
+
+/** `setupEmptyStatusActions`: links to Build Project and Inspect Code, with their shortcuts. */
+private fun emptyStatusActions(run: (actionId: String) -> Unit) = buildAnnotatedString {
+  val linkStyle = TextLinkStyles(SpanStyle(Islands.link))
+  val actions =
+    listOf(
+      "CompileDirty" to IdeateBundle.message("action.CompileDirty.text"),
+      "InspectCode" to IdeateBundle.message("action.InspectCode.text"),
+    )
+  actions.forEachIndexed { index, (actionId, name) ->
+    if (index > 0) append(" ${IdeateBundle.message("problems.project.empty.or")} ")
+    withLink(LinkAnnotation.Clickable(actionId, linkStyle) { run(actionId) }) { append(name) }
+    ActionMenus.shortcutText(actionId)?.let { append(" ($it)") }
   }
 }
 
@@ -527,7 +565,11 @@ private fun ProjectErrorsPanel(
   ToolbarBeside(toolbar, modifier) {
     if (problems.isEmpty()) {
       // ProblemsViewBundle: problems.view.project.empty.
-      EmptyTree(IdeateBundle.message("problems.project.empty"), Modifier.fillMaxSize())
+      EmptyTree(
+        IdeateBundle.message("problems.project.empty") + ".",
+        Modifier.fillMaxSize(),
+        emptyStatusActions(session::runProjectAction),
+      )
       return@ToolbarBeside
     }
     ProjectTreeView(
