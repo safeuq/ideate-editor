@@ -105,3 +105,36 @@ What differs from the plan:
 - Only a file's own editor shows them, not a diff.
 
 Not measured: Islands Light.
+
+## Addendum (2026-12-28, 10:12 IST): what the backend answers to a click (issue 990)
+
+Read from one click on line 5's yellow mark, sent by a local test build. This answers "What the backend answers isn't known yet" in part 2.
+
+The client sends `LineMarkerActionEvent(id, BUTTON1)` through `LineMarkerActionModel.click` of the markup the mark came in. `id` is the mark's highlighter id, e.g. 113965. The backend opens the hint itself and sends it 0.2 s later through `hintCollection`, the channel Ideate already shows hints from:
+
+| Part of `BeHint` | Value |
+|---|---|
+| `context` | `BePopupPositionEditorGutterContext`: the editor, the line, a horizontal offset |
+| `displayFlags` | `HideByAnyKey`, `HideByTextChange`, `HideByOtherHint`, `HideByScrolling` |
+| `content` | a `BeIdeToolbar` (an action group, as in the backend's tool windows) and a `BeEditorFragment` (an editor of the kind `Preview`, the first and last line, fold column and gutter shown or not) |
+
+The fragment's text comes as a document of its own just before the hint, 38 characters for line 5.
+
+Ideate shows nothing today: `BackendPopups.showHint` knows neither of the two controls in a hint. It would also place the hint at the caret instead of the clicked line.
+
+### What IntelliJ's hint has (`CoverageLineMarkerRenderer`)
+
+| Entry of the toolbar | Shown | What it does |
+|---|---|---|
+| Previous Coverage Mark, ⌥⇧↑ | always; disabled when no line has another status | caret to the start of the nearest line above with another status, from the first line on to the last; that line in the middle of the view; the hint there |
+| Next Coverage Mark, ⌥⇧↓ | the same | the same downwards |
+| Show Covering Tests | only for a run that kept the coverage of each test | the list of those tests |
+| Show Bytecode | when the plugin has the action | the bytecode window |
+| Edit Coverage Colors | only for a line with coverage data | the colour page in Settings |
+| Hide Coverage | always | takes the marks away |
+
+Under the toolbar, after a line of 1: the report on the clicked line in the editor's font, with 4 above and below and 8 left and right. The border and the line are Gray 206 in a light theme, Gray 75 in a dark one.
+
+A click counts between the coverage column's left edge and the icons' left edge.
+
+Not measured yet: the hint's size and place in JetBrains Client.
