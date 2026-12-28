@@ -149,7 +149,12 @@ internal fun recentProjectItems(
 }
 
 /** `WelcomeScreenProjectProvider.getWelcomeScreenProjectName`, e.g. `IntelliJ IDEA Home`. */
-private fun homeName(ide: InstalledIde) = IdeateBundle.message("connect.ide.home", ide.name)
+private fun homeName(ide: InstalledIde) = homeName(ide.name)
+
+private fun homeName(ideName: String) = IdeateBundle.message("connect.ide.home", ideName)
+
+/** The one IDE `intellij-backend` runs. */
+private const val TERMUX_IDE = "IntelliJ IDEA"
 
 /**
  * A backend nobody has joined yet has no project: it is shown as the Home project that joining it
@@ -210,6 +215,8 @@ internal fun termuxProjectItems(
   val closed =
     saved
       .filter { entry -> state.discovered.none { it.project == entry.project } }
+      // Home is hidden unless it runs, as in [recentProjectItems].
+      .filter { state.termuxDetails[it.project]?.name != homeName(TERMUX_IDE) }
       .map { TermuxProject(it.project, it.port, null, it, state.termuxDetails[it.project]?.name) }
   val projects = running + closed
   val duplicates = getDuplicateProjectNames(projects.map { it.name })
@@ -252,7 +259,7 @@ internal fun termuxProjectItems(
 
 /** A project of Termux's backend: open in it ([backend]), [saved] from before, or both. */
 private class TermuxProject(
-  /** Null when the backend has no project open. */
+  /** Null for a backend nobody has joined yet: joining it opens Home ([unlistedBackendItems]). */
   val path: String?,
   port: Int,
   val backend: DiscoveredBackend?,
@@ -261,7 +268,7 @@ private class TermuxProject(
   ownName: String?,
 ) {
   val address = "127.0.0.1:$port"
-  val name = ownName ?: path?.trimEnd('/')?.substringAfterLast('/') ?: "port $port"
+  val name = ownName ?: path?.trimEnd('/')?.substringAfterLast('/') ?: homeName(TERMUX_IDE)
 }
 
 /**

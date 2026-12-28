@@ -223,8 +223,6 @@ class ConnectController(
    * opens or fails; only its detail line changes ([step]).
    */
   private var opening by mutableStateOf<OpeningProgress?>(null)
-  /** `start` is opening a project in a backend that already serves another: Cancel keeps it. */
-  private var startingOnRunningBackend = false
   private var busy by mutableStateOf<String?>(null)
   /** `intellij-backend stop` is running for this project: the "Stopping IDE Backend" popup. */
   private var stopping by mutableStateOf<String?>(null)
@@ -246,11 +244,19 @@ class ConnectController(
       if (value != null) opening = null
     }
 
-  /**
-   * `intellij-backend start` is running; its project. Cancel clears it, and the start's late result
-   * is then ignored.
-   */
-  private var starting by mutableStateOf<String?>(null)
+  /** A running `intellij-backend start`. */
+  private class Start(
+    /** Null: a backend without a project. */
+    val project: String?,
+    /** It opens a project in a backend that already serves another: Cancel keeps that one. */
+    val onRunningBackend: Boolean,
+  )
+
+  /** Null: nothing is starting. Cancel clears it, and the start's late result is then ignored. */
+  private var starting by mutableStateOf<Start?>(null)
+
+  /** What [Termux.startsWithoutProject] said of the installed `intellij-backend`. */
+  private var startsWithoutProject by mutableStateOf(false)
 
   private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -286,6 +292,8 @@ class ConnectController(
     val editorsKey: String,
     /** What the link's port goes through; SSH connections only. */
     val tunnel: SshPortForwarder?,
+    /** Runs once, when the backend shows its project; not again after a reconnect. */
+    val firstAction: String? = null,
   ) {
     /**
      * The host without the project, e.g. `ssh:me@mac.local`, `termux`, `link:127.0.0.1:5990`. The
@@ -383,6 +391,9 @@ class ConnectController(
       },
       allowTermux = { termux?.requestPermission() },
       openFolder = { folder -> if (busy == null) openTermux(folder) },
+      runWithoutProject = { action ->
+        if (busy == null && starting == null) termuxStatus(null, firstAction = action)
+      },
       stopTermux = ::stopTermux,
       listFolders = { path, onResult -> requireTermux().listFolders(path, onResult) },
       refresh = ::refresh,
@@ -411,6 +422,7 @@ class ConnectController(
       termuxDetails,
       keptEdits,
       lostEdits,
+      startsWithoutProject,
     )
 
   /**
@@ -618,7 +630,7 @@ class ConnectController(
     // A join token works once: after another client (e.g. Gateway) took over, the saved one is
     // declined.
     if (!accepted && failed?.resumed == true)
-      return termuxStatus(failed.project, resumeTried = true)
+      return termuxStatus(failed.project, resumeTried = true, firstAction = failed.firstAction)
     // FORCE_TERMINATE_WIRE (SplitWire): the backend ends our session when another client connects
     // with a fresh token.
     if (
@@ -1262,21 +1274,17 @@ class ConnectController(
         resumed,
         editorsKey(kind, joinLink, project, sshHost),
         tunnel,
+        firstAction,
       )
-    startSession(current, certificate, firstAction)
+    startSession(current, certificate)
   }
 
   /**
    * Makes [current] the attempt and starts its session. The connect screen shows "Connecting to …"
    * until the backend accepts; only then does the session become [session] and the editor window
-   * open. A failure before that shows its message on the connect screen. [firstAction] runs once,
-   * when the backend shows its project; not again after a reconnect.
+   * open. A failure before that shows its message on the connect screen.
    */
-  private fun startSession(
-    current: Attempt,
-    certificate: ClientCertificate?,
-    firstAction: String? = null,
-  ) {
+  private fun startSession(current: Attempt, certificate: ClientCertificate?) {
     // Like JetBrains Client, where a second join that the backend declines fails in a window of its
     // own and the first stays connected: a session that is open stays if this one fails (issue
     // 457).
@@ -1320,7 +1328,7 @@ class ConnectController(
           closedProjects = emptyList()
           showOpened(candidate)
           onAccepted(current, encoded)
-          if (firstAction != null) {
+          current.firstAction?.let { firstAction ->
             val state =
               candidate.state.first { it.loaded || it.connectionState.connectionLost != null }
             if (state.connectionState.connectionLost == null) runFirstAction(candidate, firstAction)
@@ -1562,8 +1570,7 @@ class ConnectController(
   ): String =
     when (kind) {
       ConnectionKind.LINK -> "link:${link.host}:${link.port}"
-      ConnectionKind.TERMUX ->
-        "termux:${requireNotNull(project) { "A Termux connection has a project" }}"
+      ConnectionKind.TERMUX -> "termux:${project ?: "/"}"
       ConnectionKind.SSH ->
         "ssh:${requireNotNull(sshHost) { "An SSH connection has a host" }}:${project ?: "/"}"
     }
@@ -1579,8 +1586,10 @@ class ConnectController(
     // The SSH page lists the host's projects itself; a forwarded link is no use after a restart.
     if (current.kind == ConnectionKind.SSH) return
     if (current.kind == ConnectionKind.TERMUX) {
-      val name = "$THIS_DEVICE · ${current.project?.substringAfterLast('/')}"
-      entryOf(current, name, current.project)?.let(history::save)
+      // A backend without a project has no row of its own to come back to once it is stopped.
+      val project = current.project ?: return
+      val name = "$THIS_DEVICE · ${project.substringAfterLast('/')}"
+      entryOf(current, name, project)?.let(history::save)
     } else {
       // The projects get their entries when the backend lists them ([projectsOpen]).
       val entry = entryOf(current, "${current.link.host}:${current.link.port}", null) ?: return
@@ -1798,12 +1807,17 @@ class ConnectController(
    *   earlier connection isn't taken for another device; else connect, asking "Take over?" first
    *   when another client is connected. [takingOver]: the user already chose to. [resumeTried]: the
    *   backend refused our identity, so don't try it again.
+   *
+   * Without a [project] (New Project, Clone Repository, a backend nobody has joined): the backend
+   * that runs, else one started without a project, which opens IntelliJ's Home once we join.
+   * [firstAction] is run there once.
    */
   private fun termuxStatus(
     project: String?,
     takingOver: Boolean = false,
     resumeTried: Boolean = false,
     started: Boolean = false,
+    firstAction: String? = null,
   ) {
     val termux = requireTermux()
     if (!termux.hasPermission) return termux.requestPermission()
@@ -1823,22 +1837,29 @@ class ConnectController(
               )
             // Like Gateway: opening a project whose backend isn't running starts it.
             !status.flag("running") ->
-              if (project != null) startInTermux(project, takingOver, resumeTried)
+              if (project != null || startsWithoutProject)
+                startInTermux(project, takingOver, resumeTried, firstAction = firstAction)
               else inform(IdeateBundle.message("connect.termux.not.running"))
             // After `start` the project is open, whatever its path looks like here: no second
             // `start`, which would loop.
             project != null && !started && openProject(status, project, started) == null ->
-              startInTermux(project, takingOver, resumeTried, onRunningBackend = true)
+              startInTermux(
+                project,
+                takingOver,
+                resumeTried,
+                onRunningBackend = true,
+                firstAction = firstAction,
+              )
             else -> {
               val shown =
                 project?.let { openProject(status, it, started) }
                   ?: openProjects(status).firstOrNull()
-              if (shown == null)
+              if (shown == null && project != null)
                 failLogged(
                   IdeateBundle.message("connect.termux.no.project"),
                   "intellij-backend status names no project: ${output.stdout}",
                 )
-              else joinTermux(status, shown, takingOver, resumeTried)
+              else joinTermux(status, shown, takingOver, resumeTried, firstAction)
             }
           }
         },
@@ -1847,12 +1868,16 @@ class ConnectController(
     }
   }
 
-  /** [project] is open in the running backend that [status] describes; see [termuxStatus]. */
+  /**
+   * [project] is open in the running backend that [status] describes, null: none is; see
+   * [termuxStatus].
+   */
   private fun joinTermux(
     status: JsonObject,
-    project: String,
+    project: String?,
     takingOver: Boolean,
     resumeTried: Boolean,
+    firstAction: String?,
   ) {
     val joinLink = status.getValue("joinLink").jsonPrimitive.content
     val backend = runCatching { JoinLink.parse(joinLink) }.getOrNull()
@@ -1881,16 +1906,23 @@ class ConnectController(
           openFile,
           ours.identity,
           resumed = true,
+          firstAction = firstAction,
         )
-      takingOver || !status.flag("controllerConnected") -> connectTermux(joinLink, project)
+      takingOver || !status.flag("controllerConnected") ->
+        connectTermux(joinLink, project, firstAction)
       else ->
         question =
           Question(
-            IdeateBundle.message("connect.take.over.message"),
+            if (project == null) IdeateBundle.message("connect.take.over.no.project")
+            else
+              IdeateBundle.message(
+                "connect.take.over.project",
+                termuxDetails[project]?.name ?: project.trimEnd('/').substringAfterLast('/'),
+              ),
             IdeateBundle.message("connect.take.over"),
             title = IdeateBundle.message("connect.take.over.title"),
           ) {
-            connectTermux(joinLink, project)
+            connectTermux(joinLink, project, firstAction)
           }
     }
   }
@@ -1924,32 +1956,33 @@ class ConnectController(
   }
 
   /**
-   * `intellij-backend start <project>`: starts a backend, or opens [project] in the running one;
+   * `intellij-backend start [<project>]`: starts a backend, or opens [project] in the running one;
    * then [termuxStatus] again to connect.
    */
   private fun startInTermux(
-    project: String,
+    project: String?,
     takingOver: Boolean = false,
     resumeTried: Boolean = false,
     /** The backend already serves another project; Cancel must not stop it. */
     onRunningBackend: Boolean = false,
+    firstAction: String? = null,
   ) {
     if (busy != null || starting != null) return
     message = null
-    starting = project
-    startingOnRunningBackend = onRunningBackend
+    val start = Start(project, onRunningBackend)
+    starting = start
     step(
       project,
       IdeateBundle.message("connect.termux.initializing"),
       cancellable = true,
     )
-    requireTermux().run(listOf("start", project)) { result ->
-      if (starting != project) return@run
+    requireTermux().run(listOfNotNull("start", project)) { result ->
+      if (starting !== start) return@run
       starting = null
       result.fold(
         onSuccess = { output ->
           when (output.exitCode) {
-            0 -> termuxStatus(project, takingOver, resumeTried, started = true)
+            0 -> termuxStatus(project, takingOver, resumeTried, started = true, firstAction)
             Termux.EXIT_SETTINGS_IN_USE ->
               fail(
                 output.stderr.trim().ifEmpty {
@@ -2001,11 +2034,11 @@ class ConnectController(
       attempt = null
       return
     }
-    if (startingOnRunningBackend) {
+    if (starting?.onRunningBackend == true) {
       starting = null
       return
     }
-    stopping = starting
+    stopping = starting?.project ?: "Termux"
     starting = null
     requireTermux().run(listOf("stop")) { result ->
       stopping = null
@@ -2028,7 +2061,7 @@ class ConnectController(
    * [joinTermux]'s job). The backend prints `0.0.0.0` when it listens on every address; from this
    * phone it is `127.0.0.1`.
    */
-  private fun connectTermux(printedLink: String, project: String?) {
+  private fun connectTermux(printedLink: String, project: String?, firstAction: String?) {
     step(project, IdeateBundle.message("connect.progress.connecting"))
     val text = printedLink.trim().replace("tcp://0.0.0.0:", "tcp://127.0.0.1:")
     val entry = saved.firstOrNull { it.kind == ConnectionKind.TERMUX && it.project == project }
@@ -2038,6 +2071,7 @@ class ConnectController(
       project,
       entry?.openFile ?: file.ifBlank { null },
       identity = null,
+      firstAction = firstAction,
     )
   }
 
@@ -2078,7 +2112,10 @@ class ConnectController(
                     joinLink,
                   )
                 }
-              localBackends = backends
+              // Nobody has joined it yet: a row all the same, so that it can be stopped.
+              localBackends = backends.ifEmpty {
+                listOf(DiscoveredBackend(THIS_DEVICE, port, null, joinLink))
+              }
             }
             else -> localBackends = emptyList()
           }
@@ -2086,6 +2123,17 @@ class ConnectController(
         },
         onFailure = { failure -> fail(failure.message ?: failure.toString()) },
       )
+    }
+    askWhetherItStartsWithoutProject()
+  }
+
+  /** Until it answers, and when it can't, the page has only Open: nothing is said about it. */
+  private fun askWhetherItStartsWithoutProject() {
+    if (startsWithoutProject) return
+    requireTermux().run(listOf("help")) { result ->
+      result
+        .onSuccess { startsWithoutProject = Termux.startsWithoutProject(it) }
+        .onFailure { println("intellij-backend help failed: ${it::class.simpleName}") }
     }
   }
 

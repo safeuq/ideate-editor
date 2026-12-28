@@ -1091,7 +1091,6 @@ class SshController(
 
   private companion object {
     const val QUESTION_TIMEOUT_SECONDS = 120L
-    /** The Termux page's words for the same question (ConnectController.termuxStatus). */
     val TAKE_OVER
       get() = IdeateBundle.message("connect.take.over.message")
 

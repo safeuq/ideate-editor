@@ -108,6 +108,8 @@ data class ConnectScreenState(
   val keptEdits: List<KeptEdit> = emptyList(),
   /** Unconfirmed text that is kept without its file's text (docs/deviations.md D28). */
   val lostEdits: List<LostEdit> = emptyList(),
+  /** Termux's `intellij-backend` can start without a project: New Project and Clone Repository. */
+  val startsWithoutProject: Boolean = false,
 )
 
 /**
@@ -178,6 +180,8 @@ class ConnectActions(
   val allowTermux: () -> Unit,
   /** Opens the chosen folder in Termux's backend, as a click on its row would. */
   val openFolder: (String) -> Unit,
+  /** Runs an action, e.g. `NewProject`, in Termux's backend, which needs no project for it. */
+  val runWithoutProject: (String) -> Unit,
   val stopTermux: () -> Unit,
   val listFolders: (path: String, onResult: (Result<List<Termux.Folder>>) -> Unit) -> Unit,
   val refresh: () -> Unit,
@@ -472,17 +476,27 @@ internal fun PhonePage(
   // Shown once each time the page opens or the access changes, not on every recomposition.
   var termuxDismissed by remember(state.termux) { mutableStateOf(false) }
   val termuxReady = state.termux == TermuxAccess.READY
+  val runWithoutProject = actions.runWithoutProject.takeIf { state.startsWithoutProject }
+  // Three buttons beside it leave an upright phone's title no room.
+  val areButtonsBelow = termuxReady && runWithoutProject != null && styles.twoLineRows
   Header(
     if (state.termux != null) IdeateBundle.message("connect.termux.recent.projects")
     else IdeateBundle.message("connect.backends.on", THIS_DEVICE),
     styles,
+    divider = !areButtonsBelow,
   ) {
     RowIconButton(
       "expui/general/refresh.svg",
       IdeateBundle.message("connect.refresh"),
       actions.refresh,
     )
-    if (termuxReady) OutlinedButton(IdeateBundle.message("connect.open"), onClick = onOpen)
+    if (termuxReady && !areButtonsBelow) WelcomeButtons(onOpen, runWithoutProject)
+  }
+  if (areButtonsBelow) {
+    Box(Modifier.padding(start = Gateway.contentInset, bottom = 12.dp)) {
+      WelcomeButtons(onOpen, runWithoutProject)
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Gateway.divider))
   }
   val projects = termuxProjectItems(state, search, actions)
   val selection = remember { RecentProjectSelection() }
@@ -541,6 +555,28 @@ internal fun PhonePage(
 }
 
 /**
+ * `ProjectsTabFactory`'s toolbar: WelcomeScreen.QuickStart.ProjectsState, 6 between the borders.
+ * Only Open without [runWithoutProject].
+ */
+@Composable
+private fun WelcomeButtons(onOpen: () -> Unit, runWithoutProject: ((String) -> Unit)?) =
+  Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    runWithoutProject?.let { run ->
+      OutlinedButton(
+        IdeateBundle.message("connect.new.project"),
+        onClick = { run("NewProject") },
+      )
+    }
+    OutlinedButton(IdeateBundle.message("connect.open"), onClick = onOpen)
+    runWithoutProject?.let { run ->
+      OutlinedButton(
+        IdeateBundle.message("connect.clone.repository"),
+        onClick = { run("Vcs.VcsClone") },
+      )
+    }
+  }
+
+/**
  * The desktop's This device page: this computer's IDE projects as IntelliJ's welcome screen shows
  * them ([RecentProjectFilteringTree], docs/plans/this-device-projects.md). Polled every 10 s. The
  * host's line shows only while there is something to say: connecting, or an error with Reconnect.
@@ -561,22 +597,7 @@ internal fun LocalPage(
     }
   }
   Header(IdeateBundle.message("connect.recent.projects"), styles) {
-    // `ProjectsTabFactory`'s toolbar: WelcomeScreen.QuickStart.ProjectsState, 6 between the
-    // borders.
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      OutlinedButton(
-        IdeateBundle.message("connect.new.project"),
-        onClick = { actions.runWithoutProject("NewProject") },
-      )
-      OutlinedButton(
-        IdeateBundle.message("connect.open"),
-        onClick = { actions.newProjectOn(localEntry) },
-      )
-      OutlinedButton(
-        IdeateBundle.message("connect.clone.repository"),
-        onClick = { actions.runWithoutProject("Vcs.VcsClone") },
-      )
-    }
+    WelcomeButtons({ actions.newProjectOn(localEntry) }, actions.runWithoutProject)
   }
   val projects =
     remember(local, details, search) { recentProjectItems(local, details, search, actions) }

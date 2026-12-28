@@ -153,7 +153,7 @@ class TermuxProjectsTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/633
    *
    * Open projects come first and only once. One that was never saved can't be removed, a backend
-   * without a project shows its port, and projects of the same name show their paths.
+   * without a project is Home as on the desktop, and projects of the same name show their paths.
    */
   @Test
   fun openProjectsComeFirst() {
@@ -169,7 +169,7 @@ class TermuxProjectsTest {
     assertEquals(
       listOf(
         "ledger",
-        "port 5990",
+        "IntelliJ IDEA Home",
         "${Termux.HOME}/work/payment",
         "${Termux.HOME}/old/payment",
       ),

@@ -21,6 +21,7 @@ internal fun testConnectActions(
   openSaved: (SavedConnection) -> Unit = {},
   stopTermux: () -> Unit = {},
   refresh: () -> Unit = {},
+  runWithoutProject: (String) -> Unit = {},
 ) =
   ConnectActions(
     pageChanged = {},
@@ -32,6 +33,7 @@ internal fun testConnectActions(
     removeSaved = {},
     allowTermux = {},
     openFolder = {},
+    runWithoutProject = runWithoutProject,
     stopTermux = stopTermux,
     listFolders = { _, _ -> },
     refresh = refresh,

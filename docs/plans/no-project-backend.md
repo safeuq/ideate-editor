@@ -103,3 +103,23 @@ Home, the wizard and the finished project work live, and so does a clone.
 
 Left for Android (issue 360 stays open): the four changes to Termux's `intellij-backend` listed above, i.e. `start`, `status`, `stop` and
 `status --json` without a project. Then the page there can get New Project and Clone Repository.
+
+## Addendum (2026-12-29, 02:19 IST): the phone's own backend can do it too (issue 360)
+
+Correction to the addendum of 26 December: Termux's `intellij-backend` was not missing anything. Its version of 10 December already has
+`start`, `status`, `link` and `stop` without a project, and `status --json` with `"project": null`. Only Ideate didn't use it.
+
+| What the page asks | Newer script | Script from before 10 December |
+|---|---|---|
+| `intellij-backend help` | `start [<project>] …` | `start <project> …` |
+| buttons on This device | New Project, Open, Clone Repository | Open |
+
+- The help is asked after the list, and only until it said yes. Without an answer or without Termux's permission the page has Open, and
+  no message (`Termux.startsWithoutProject`).
+- New Project and Clone Repository join the backend that runs, else `start` runs with no path. The action runs once, when the first
+  project is loaded, also if the backend first declines the identity we used before.
+- A backend that nobody has joined has the row "IntelliJ IDEA Home" with Stop, as on the desktop (D108). Joining it saves no row for later.
+- Held upright the three buttons stand under the title: beside it, 360 dp cut off "Clone Repository" and left the title no room.
+- "Take over?" says which project the other client has open, or that none is.
+
+Checked with a stand-in for Termux (`NewProjectInTermuxTest`), and both scripts' help texts on a Mac. Not checked in real Termux.

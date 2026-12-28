@@ -62,6 +62,15 @@ interface Termux {
     const val EXIT_SETTINGS_IN_USE = 4
 
     /**
+     * Whether the installed `intellij-backend` can start a backend without a project, from what
+     * `intellij-backend help` printed: `start [<project>] …` if it can, `start <project> …` from
+     * one before 10 December 2026. The script has no version command, and an older one takes a
+     * plain `start` for a mistake.
+     */
+    fun startsWithoutProject(help: Result): Boolean =
+      "start [<project>]" in help.stdout + help.stderr
+
+    /**
      * Shell script for [listFolders]: prints `<kind>/<visible><hidden>/<name>/` per sub-folder of
      * `$1`, e.g. `project/11/xtool/` or `folder/00/empty/`. `<kind>` is `project` (has `.idea`) or
      * `folder`; `<visible>` and `<hidden>` are 1 when the sub-folder itself holds folders whose
