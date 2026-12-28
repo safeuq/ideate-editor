@@ -70,7 +70,7 @@ class SettingsTreeTest {
         emptyList(),
         SettingsTree.CLIENT_PAGES,
       )
-    // Without their groups from the backend, Ideate's other two pages are at the root too.
+    // Without their groups from the backend, Ideate's other pages are at the root too.
     assertEquals(
       listOf(
         SettingsTree.NOTIFICATIONS,
@@ -78,10 +78,11 @@ class SettingsTreeTest {
         "a",
         "preferences.keymap",
         "b",
+        SettingsTree.EDITOR_TABS,
       ),
       result.roots.map { it.id },
     )
-    assertEquals(listOf(true, true, false, true, false), result.roots.map { it.isClientPage })
+    assertEquals(listOf(true, true, false, true, false, true), result.roots.map { it.isClientPage })
     assertEquals(listOf("preferences.keymap"), result.leftOut)
   }
 
@@ -103,6 +104,27 @@ class SettingsTreeTest {
     assertEquals(
       listOf("a", "trusted.domains.settings", "b"),
       SettingsTree.find(result.roots, "tools")?.children?.map { it.id },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Ideate's Editor Tabs page is under General, which has no page of its own.
+   */
+  @Test
+  fun editorTabsIsUnderGeneral() {
+    val result =
+      SettingsTree.build(
+        listOf(page("a", "preferences.editor"), page(SettingsTree.EDITOR_TABS, "editor")),
+        listOf(group("editor")),
+        emptySet(),
+        SettingsTree.CLIENT_PARENTS_WITHOUT_BODY,
+        SettingsTree.CLIENT_PAGES,
+      )
+    assertEquals(
+      setOf("a", SettingsTree.EDITOR_TABS),
+      SettingsTree.find(result.roots, "preferences.editor")?.children?.map { it.id }?.toSet(),
     )
   }
 

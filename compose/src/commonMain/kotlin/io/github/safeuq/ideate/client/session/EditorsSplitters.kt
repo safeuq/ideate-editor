@@ -53,7 +53,22 @@ data class EditorWindow(
    * `EditorComposite.isPreview`: the tab the next opened file replaces; a window has one at most.
    */
   val preview: String? = null,
+  /** [paths] in the order of their titles; null: not sorted. [settled] keeps it. */
+  @Transient private val sorted: List<String>? = null,
 ) {
+  /** `JBTabsImpl.getTabs`: the tabs as the row shows them; [paths] keeps the user's order. */
+  val tabs: List<String>
+    get() = sorted?.let { order -> order.filter { it in paths } + (paths - order.toSet()) } ?: paths
+
+  /** `JBTabsImpl.sortTabsAlphabetically`: the pinned ones and the others each on their own. */
+  fun sortedBy(titleOf: ((path: String) -> String)?): EditorWindow {
+    val order = titleOf?.let {
+      val byTitle = paths.sortedWith { one, other -> naturalCompare(it(one), it(other)) }
+      byTitle.filter { path -> path in pinned } + byTitle.filter { path -> path !in pinned }
+    }
+    return if (order == sorted) this else copy(sorted = order)
+  }
+
   /** `addComposite`: a new tab goes to [index], or right after the selected one. */
   fun add(path: String, select: Boolean = true, index: Int? = null): EditorWindow =
     copy(
@@ -66,13 +81,18 @@ data class EditorWindow(
       selected = if (select || selected == null) path else selected,
     )
 
-  fun remove(path: String): EditorWindow =
+  fun remove(
+    path: String,
+    rule: TabAfterClosing = TabAfterClosing.LEFT,
+    lastUsed: List<String> = emptyList(),
+  ): EditorWindow =
     copy(
       paths = paths - path,
       pinned = pinned - path,
       preview = preview.takeIf { it != path },
       selected =
-        if (selected == path) tabToSelectAfterClose(paths, paths.indexOf(path)) else selected,
+        if (selected == path) tabToSelectAfterClose(tabs, tabs.indexOf(path), rule, lastUsed)
+        else selected,
     )
 
   /**
@@ -168,6 +188,13 @@ data class EditorsSplitters(
   /** The editor window last used in each dock the focus has left; null: in the main window. */
   private val lastIn: Map<Int?, Int> = emptyMap(),
   val settings: SplitSettings = SplitSettings(),
+  /** The Editor Tabs page. */
+  val options: EditorTabsOptions = EditorTabsOptions(),
+  /**
+   * The files that were selected, the last one at the end. shortcut: empty after a start, and
+   * IntelliJ's isn't; read `EditorHistoryManager`'s entries when someone misses them.
+   */
+  val lastUsed: List<String> = emptyList(),
 ) {
   /** `currentWindow`: the one that has the focus, or had it last. */
   val currentWindow: EditorWindow
@@ -264,9 +291,14 @@ data class EditorsSplitters(
     select: Boolean = true,
     index: Int? = null,
   ): EditorsSplitters {
-    val opened = update(window(id).add(path, select, index))
+    val opened = update(window(id).add(path, select, index ?: placeAtTheEnd(window(id))))
     return if (select) opened.setCurrentWindow(id) else opened
   }
+
+  private fun placeAtTheEnd(window: EditorWindow) =
+    window.paths.size.takeIf { options.opensAtTheEnd }
+
+  private fun EditorWindow.without(path: String) = remove(path, options.afterClosing, lastUsed)
 
   /**
    * `split`: a new window after [id], or before it with [newFirst], with only [path]; it is the
@@ -316,7 +348,7 @@ data class EditorsSplitters(
   fun splitAndMove(id: Int, path: String, stacked: Boolean): EditorsSplitters {
     check(window(id).paths.size > 1) { "The window's only tab can't leave it" }
     val isPinned = path in window(id).pinned
-    return update(window(id).remove(path)).split(id, path, stacked, isPinned = isPinned)
+    return update(window(id).without(path)).split(id, path, stacked, isPinned = isPinned)
   }
 
   /**
@@ -333,12 +365,14 @@ data class EditorsSplitters(
     val side = target.side
     if (side == null) {
       val row = left.window(target.window)
-      val isBeforePinned = target.index?.let(row.paths::getOrNull) in row.pinned
-      val isAfterPinned = target.index?.let { row.paths.getOrNull(it - 1) } in row.pinned
+      val next = target.index?.let(row.tabs::getOrNull)
+      val isBeforePinned = next in row.pinned
+      val isAfterPinned = target.index?.let { row.tabs.getOrNull(it - 1) } in row.pinned
       val isPinned =
         if (target.index == null) wasPinned
         else isBeforePinned || wasPinned && (target.index == 0 || isAfterPinned)
-      val dropped = left.open(path, target.window, index = target.index)
+      val index = target.index?.let { next?.let(row.paths::indexOf) ?: row.paths.size }
+      val dropped = left.open(path, target.window, index = index)
       return if (isPinned) dropped.withPin(target.window, path, true) else dropped
     }
     return left.split(
@@ -379,7 +413,7 @@ data class EditorsSplitters(
    * (`DockableEditorTabbedContainer.closeIfEmpty`).
    */
   fun closeTab(id: Int, path: String): EditorsSplitters {
-    val closed = update(window(id).remove(path))
+    val closed = update(window(id).without(path))
     if (closed.window(id).paths.isNotEmpty()) return closed
     val tree = treeOf(id)
     val parent = tree.parentOf(id) ?: return dockOf(id)?.let(closed::withoutDock) ?: closed
@@ -459,7 +493,7 @@ data class EditorsSplitters(
     return inTree
       .filter { path in it.paths }
       .fold(this) { splitters, window ->
-        val left = window.remove(path)
+        val left = window.without(path)
         splitters.update(if (left.paths.isEmpty()) left.add(next) else left)
       }
   }
@@ -489,7 +523,10 @@ data class EditorsSplitters(
         .flatMap { other -> window(other).run { paths.map { it to (it in pinned) } } }
         .fold(window(id)) { window, (path, isPinned) ->
           if (path in window.paths) window
-          else window.add(path, select = false).run { if (isPinned) withPin(path, true) else this }
+          else
+            window.add(path, select = false, placeAtTheEnd(window)).run {
+              if (isPinned) withPin(path, true) else this
+            }
         }
         .pinnedFirst()
     return withTree(id, tree.replace(parent, SplitTree.Part(id)))
@@ -573,6 +610,7 @@ data class EditorsSplitters(
             preview = if (window.preview == old) new else window.preview,
           )
         },
+      lastUsed = lastUsed.map { if (it == old) new else it },
     )
   }
 
@@ -599,6 +637,16 @@ data class EditorsSplitters(
     return if (splitters.hasOneWindow) splitters.update(splitters.currentWindow.copy(paths = open))
     else splitters
   }
+
+  /** [sortedBy] for all windows, and [selected] as the last used file of the [open] ones. */
+  fun inStep(open: List<String>, selected: String?, titleOf: (String) -> String) =
+    copy(
+      windows =
+        windows.mapValues { it.value.sortedBy(titleOf.takeIf { options.sortsAlphabetically }) },
+      lastUsed =
+        if (selected == null || selected == lastUsed.lastOrNull()) lastUsed
+        else lastUsed.filter { it != selected && it in open } + selected,
+    )
 
   companion object {
     /** shortcut: IntelliJ keeps as many as the tab limit; when someone misses older ones. */
@@ -627,7 +675,11 @@ data class EditorsSplitters(
 internal fun SessionState.settled(): SessionState {
   val open = editors.map { it.path }
   val stillAwaited = awaited - open.toSet()
-  val settled = splitters.settled(open + stillAwaited, selectedEditor) { it in diffs }
+  val titles by lazy(LazyThreadSafetyMode.NONE) { tabTitles() }
+  val settled =
+    splitters
+      .settled(open + stillAwaited, selectedEditor) { it in diffs }
+      .inStep(open + stillAwaited, selectedEditor) { titles.getValue(it) }
   return if (settled == splitters && stillAwaited == awaited) this
   else copy(splitters = settled, awaited = stillAwaited)
 }

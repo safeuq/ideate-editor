@@ -596,9 +596,9 @@ internal fun terminalEditorTabMenu(
   splitGroup: List<MenuEntry>,
   rename: (() -> Unit)?,
   pin: MenuItem,
+  configure: MenuItem,
   returnToToolWindow: () -> Unit,
 ): List<MenuEntry> {
-  fun later(label: String) = MenuItem(label, enabled = false)
   return listOf(
     MenuItem(
       IdeateBundle.message("terminal.tab.menu.rename"),
@@ -617,6 +617,6 @@ internal fun terminalEditorTabMenu(
     listOf(
       MenuSeparator,
       pin,
-      later(IdeateBundle.message("editor.tabs.configure")),
+      configure,
     )
 }

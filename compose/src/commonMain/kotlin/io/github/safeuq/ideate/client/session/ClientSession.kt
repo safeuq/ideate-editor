@@ -2340,7 +2340,7 @@ class ClientSession(
     mutableState.update { it.copy(tree = it.tree.select(nodeId)) }
     pane?.selection?.set(nodeId)
     if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
-    val opensPreviews = mutableState.value.projectViews.opensPreviews
+    val opensPreviews = mutableState.value.splitters.options.opensPreviews
     openChosenRowSoon(opensPreviews) {
       val node = mutableState.value.tree.nodes[nodeId]
       node
@@ -2429,10 +2429,11 @@ class ClientSession(
     if (behavior == ProjectBehavior.ALWAYS_SELECT_OPENED_FILE) followOpenedFileSoon()
   }
 
-  /** The project's Enable Preview Tab, and the same to the backend, as JetBrains Client does. */
-  private fun bindPreviewTab(lifetime: Lifetime, model: SettingsModel, id: RdProjectId) {
-    val on = savedEditors?.previewTab(id.value) == true
-    updateProjectViews { it.copy(opensPreviews = on) }
+  /** The Editor Tabs page's options; Enable Preview Tab to the backend too, as JetBrains Client. */
+  private fun bindEditorTabsOptions(lifetime: Lifetime, model: SettingsModel, id: RdProjectId) {
+    val options = savedEditors?.editorTabsOptions(id.value) ?: EditorTabsOptions()
+    val on = options.opensPreviews
+    mutableState.update { it.copy(splitters = it.splitters.copy(options = options)) }
     val settings = SyncedSettings(model, id, "UISettings")
     previewTabSetting = settings
     // Off is IntelliJ's default.
@@ -2443,10 +2444,22 @@ class ClientSession(
   private var previewTabSetting: SyncedSettings? = null
 
   /** Project's ⋮ > Behavior > Enable Preview Tab; Ideate keeps it itself (D118). */
-  fun setPreviewTab(on: Boolean) = onRd {
-    savedEditors?.savePreviewTab(on)
-    updateProjectViews { it.copy(opensPreviews = on) }
-    previewTabSetting?.send(PREVIEW_TAB, if (on) "true" else null)
+  fun setPreviewTab(on: Boolean) =
+    setEditorTabsOptions(mutableState.value.splitters.options.copy(opensPreviews = on))
+
+  /**
+   * The Editor Tabs page's Apply (`FileEditorManagerImpl.uiSettingsChanged`): what differs from now
+   * is kept as the user's choice (D118).
+   */
+  fun setEditorTabsOptions(options: EditorTabsOptions) = onRd {
+    val before = mutableState.value.splitters.options
+    savedEditors?.saveEditorTabsOptions(options.changedSince(before))
+    mutableState.update { it.copy(splitters = it.splitters.copy(options = options)) }
+    if (options.opensPreviews != before.opensPreviews)
+      previewTabSetting?.send(PREVIEW_TAB, if (options.opensPreviews) "true" else null)
+    closeTabsOverLimit(
+      mutableState.value.splitters.windows.values.mapNotNull { it.selected }.toSet(),
+    )
   }
 
   private var projectViewGroupsRefresh: java.util.concurrent.ScheduledFuture<*>? = null
@@ -8230,7 +8243,7 @@ class ClientSession(
     }
     shownSolutionLifetime = solutionLifetime
     bindProjectViewSettings(solutionLifetime, protocol.settingsModel, newSolution.projectId)
-    bindPreviewTab(solutionLifetime, protocol.settingsModel, newSolution.projectId)
+    bindEditorTabsOptions(solutionLifetime, protocol.settingsModel, newSolution.projectId)
     updateProject { it.copy(shownProject = hostPath) }
     updateProject { it.copy(welcomeProject = isWelcomeProject(newSolution)) }
     kernelProjectId = description?.kernelProjectId
@@ -8473,8 +8486,7 @@ class ClientSession(
           } else {
             unnamedComposites[fileId.backendId] = compositeId
             val unnamed = "document-${fileId.backendId}"
-            tabOrder -= unnamed
-            tabOrder.add(indexForNewTab(tabOrder, mutableState.value.selectedEditor), unnamed)
+            insertAfterSelected(unnamed)
             vfs
               ?.findFile
               ?.start(compositeLifetime, RdFindFileParams(fileId, null, false, false))
@@ -9300,7 +9312,7 @@ class ClientSession(
     var nextId = 0
     val savedDocks = slot.readDocks(id)
     val noTabs = SplitTree.Part(WorkspaceWindow(emptyList()))
-    val limit = slot.tabLimit(id)
+    val limit = mutableState.value.splitters.options.limit
     val windows =
       (slot.readTabs(id) ?: noTabs.takeIf { savedDocks.isNotEmpty() })?.map {
         nextId++ to it.trimmed(limit)
@@ -9347,12 +9359,12 @@ class ClientSession(
             part.tabs.map { it.path },
             shownTab?.path,
             pinned = pinned,
-            preview = preview?.takeIf { state.projectViews.opensPreviews },
+            preview = preview?.takeIf { state.splitters.options.opensPreviews },
           )
         }
         val restored =
           EditorsSplitters.of(shown(windows), checkNotNull(current).first, docks.map(::shown))
-            .copy(settings = splitSettings)
+            .copy(settings = splitSettings, options = state.splitters.options)
         state.copy(
           awaited = saved.toSet(),
           splitters = restored,
@@ -9659,7 +9671,7 @@ class ClientSession(
    */
   private fun closeTabsOverLimit(opened: Set<String>) {
     val state = mutableState.value
-    val limit = tabLimit()
+    val limit = state.splitters.options.limit
     val windows = state.splitters.windows.values
     if (windows.none { it.paths.size > limit }) return
     val used = state.recentFiles.byKind[RecentFileKind.RECENTLY_OPENED].orEmpty().map { it.id }
@@ -9684,9 +9696,6 @@ class ClientSession(
       for (path in closing) closeNow(path, window.id)
     }
   }
-
-  private fun tabLimit(): Int =
-    projectId?.value?.let { savedEditors?.tabLimit(it) } ?: DEFAULT_TAB_LIMIT
 
   /**
    * The remembered selected tab can be of a file that is gone: the first tab takes its place, as in
@@ -10080,6 +10089,34 @@ class ClientSession(
     changeWindows { it.drop(from, path, target, copy && state.canSplit(path)) }
     requestWindowEditor(path)
     focusEditor()
+    stopSorting()
+  }
+
+  /** `DragHelper.disableSortingIfNeed`: the tab dragged by hand stays where it was put. */
+  private fun stopSorting() {
+    val options = mutableState.value.splitters.options
+    if (!options.sortsAlphabetically || options.alwaysSorts) return
+    setEditorTabsOptions(options.withSorting(false))
+    lateinit var balloon: NotificationBalloon
+    fun action(text: String, isAlways: Boolean) =
+      NotificationBalloon.Action(text) {
+        val now = mutableState.value.splitters.options
+        setEditorTabsOptions(now.copy(sortsAlphabetically = true, alwaysSorts = isAlways))
+        notifications.expire(balloon)
+      }
+    balloon =
+      NotificationBalloon(
+        "System Messages",
+        NotificationBalloon.Type.INFORMATION,
+        IdeateBundle.message("alphabetical.mode.is.on.notification"),
+        content = "",
+        actions =
+          listOf(
+            action(IdeateBundle.message("editor.tabs.enable.sorting"), isAlways = false),
+            action(IdeateBundle.message("editor.tabs.always.keep.sorting"), isAlways = true),
+          ),
+      )
+    notifications.notify(balloon)
   }
 
   /**
@@ -10244,8 +10281,8 @@ class ClientSession(
         if (!isInEditor) return false
         val window = state.splitters.currentWindow
         val step = if (action == EditorTabActions.NEXT) 1 else -1
-        val next = (window.paths.indexOf(window.selected) + step).mod(window.paths.size)
-        selectEditor(window.paths[next], window.id)
+        val next = (window.tabs.indexOf(window.selected) + step).mod(window.tabs.size)
+        selectEditor(window.tabs[next], window.id)
       }
       EditorTabActions.PIN -> {
         val window = state.splitters.currentWindow
@@ -11858,14 +11895,14 @@ class ClientSession(
     tabOrder.indexOf(path).let { if (it < 0) Int.MAX_VALUE else it }
 
   /**
-   * Inserts [path] into [tabOrder] right after the currently selected editor, matching
-   * `EditorWindow.addComposite`'s default of `tabbedPane.selectedIndex + 1` when
-   * `UISettings.openTabsAtTheEnd` is false. If nothing is selected or the selected editor is not in
-   * [tabOrder], [path] goes at the end.
+   * `EditorWindow.addComposite`: [path] goes into [tabOrder] right after the selected editor, or at
+   * the end with [EditorTabsOptions.opensAtTheEnd] or without a selected one.
    */
   private fun insertAfterSelected(path: String) {
+    val state = mutableState.value
+    val selected = state.selectedEditor.takeIf { !state.splitters.options.opensAtTheEnd }
     tabOrder -= path
-    tabOrder.add(indexForNewTab(tabOrder, mutableState.value.selectedEditor), path)
+    tabOrder.add(indexForNewTab(tabOrder, selected), path)
   }
 
   private fun recordPath(backendId: Int, path: String) {
@@ -12298,6 +12335,7 @@ class ClientSession(
     /** Find in Files, which Ideate draws itself (row 28). */
     const val FIND_IN_PATH = "FindInPath"
     /** The Breakpoints dialog, which is the client's own too (`ViewBreakpointsAction`). */
+    const val CONFIGURE_EDITOR_TABS = "ConfigureEditorTabs"
     const val VIEW_BREAKPOINTS = "ViewBreakpoints"
     /** Go to Line:Column (⌘L). */
     const val GOTO_LINE = "GotoLine"
@@ -12668,13 +12706,26 @@ internal fun SessionState.withoutEditor(path: String): SessionState {
 }
 
 /**
- * The tab IntelliJ selects after the selected one at [closedIndex] in [paths] closes, with its
- * default settings (`EditorWindow.computeIndexToSelect`: neither "most recently used" nor "right
- * neighbour" is on): the left neighbour, or for the first tab the next one. Null when it was the
- * only tab.
+ * `EditorWindow.computeIndexToSelect`: the tab that is selected after the selected one at
+ * [closedIndex] in [paths] closes, by the [rule]. Without the one it names it is the left
+ * neighbour, or for the first tab the next one. Null when it was the only tab.
  */
-internal fun tabToSelectAfterClose(paths: List<String>, closedIndex: Int): String? =
-  paths.getOrNull(closedIndex - 1) ?: paths.getOrNull(closedIndex + 1)
+internal fun tabToSelectAfterClose(
+  paths: List<String>,
+  closedIndex: Int,
+  rule: TabAfterClosing = TabAfterClosing.LEFT,
+  lastUsed: List<String> = emptyList(),
+): String? {
+  val left = paths.getOrNull(closedIndex - 1)
+  val right = paths.getOrNull(closedIndex + 1)
+  val named =
+    when (rule) {
+      TabAfterClosing.LEFT -> left
+      TabAfterClosing.RIGHT -> right
+      TabAfterClosing.LAST_USED -> lastUsed.lastOrNull { it in paths && it != paths[closedIndex] }
+    }
+  return named ?: left ?: right
+}
 
 /**
  * A usage as a popup row: its line trimmed, the usage's place in it. [RdMergeableUsage] carries the

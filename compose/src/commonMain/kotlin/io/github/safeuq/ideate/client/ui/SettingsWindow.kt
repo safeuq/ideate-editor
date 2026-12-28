@@ -235,6 +235,8 @@ fun SettingsWindow(
     trustedDomains = null
   }
   val notifications = remember { NotificationsPageChanges() }
+  val editorTabs = remember { EditorTabsPageChanges() }
+  val tabsOptions = state.splitters.options
   var saveFailure by remember { mutableStateOf<String?>(null) }
 
   val selected = selectedId?.let { id -> roots?.let { SettingsTree.find(it, id) } }
@@ -272,6 +274,7 @@ fun SettingsWindow(
     if (ok) {
       applyTrustedDomains()
       notifications.apply()
+      editorTabs.apply(tabsOptions, session::setEditorTabsOptions)
     }
     closed[0] = true
     SettingsDialogState.splitterProportion(proportion)
@@ -297,11 +300,13 @@ fun SettingsWindow(
           status.applyEnabled ||
             keymaps.isModified ||
             trustedDomainsModified() ||
-            notifications.isModified,
+            notifications.isModified ||
+            editorTabs.isModified(tabsOptions),
       ) {
         applyKeymaps()
         applyTrustedDomains()
         notifications.apply()
+        editorTabs.apply(tabsOptions, session::setEditorTabsOptions)
         session.applySettingsPages()
       },
     )
@@ -393,6 +398,7 @@ fun SettingsWindow(
                 SettingsTree.KEYMAP -> keymaps.isModified
                 SettingsTree.TRUSTED_DOMAINS -> trustedDomainsModified()
                 SettingsTree.NOTIFICATIONS -> notifications.isModified
+                SettingsTree.EDITOR_TABS -> editorTabs.isModified(tabsOptions)
                 else -> status.revertEnabled
               }
             val revert: () -> Unit =
@@ -402,6 +408,7 @@ fun SettingsWindow(
                   trustedDomains = null
                 }
                 SettingsTree.NOTIFICATIONS -> notifications::reset
+                SettingsTree.EDITOR_TABS -> editorTabs::reset
                 else -> session::revertSettingsPage
               }
             if (narrow)
@@ -426,6 +433,7 @@ fun SettingsWindow(
                   TrustedDomainsPage(trustedDomains ?: TrustedDomains.domains) {
                     trustedDomains = it
                   }
+                selected.id == SettingsTree.EDITOR_TABS -> EditorTabsPage(tabsOptions, editorTabs)
                 selected.id == SettingsTree.NOTIFICATIONS ->
                   NotificationsPage(
                     session.notifications.groups.collectAsState().value.values,

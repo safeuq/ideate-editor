@@ -75,3 +75,49 @@ Editor > General > Editor Tabs, a panel 737 wide with insets 5, 16, 10, 16. x an
 
 The tooltip on Windows and Linux (20 dp comes from IntelliJ's theme file),
 touch on a device (a test covers that a finger shows no tooltip).
+
+## Addendum (2026-12-28, 06:21 IST): the page in Ideate (issue 853)
+
+The page has all rows of the table except these, which need something Ideate doesn't have yet:
+
+| Left out | Needs |
+|---|---|
+| Tab placement; Show tabs in (one row, several rows, squeeze); pinned tabs in a separate row | other tab rows |
+| Mark modified; When tabs exceed the limit (close unchanged first) | whether a file is saved, see below |
+
+Ideate closes the tab that was unused the longest, as "Close unused" does.
+
+**The unsaved state.** The backend sends no "this file is unsaved". It says when it has saved a document, with the saved version (`com.intellij.save.afterDocumentSaved`, [unconfirmed-edits.md](unconfirmed-edits.md)). From that Ideate could tell it for edits made while it is connected. For a file that was already unsaved when Ideate connected, nothing says so. Read in the code, not tried.
+
+**Rules** (`EditorTabsOptions`, `EditorsSplitters`):
+
+| Option | What it does |
+|---|---|
+| Sort tabs alphabetically | Only the order that is shown changes (`JBTabsImpl.sortTabsAlphabetically`): by the shown title, numbers by value (`B2` before `B10`), pinned tabs first. The user's own order is kept and comes back when sorting is turned off. |
+| A tab dragged while sorting is on | The tab stays where it was put, sorting goes off, and a balloon offers "Enable sorting" and "Always keep sorting enabled" (`DragHelper`). A tab dragged out into a window of its own leaves sorting on. |
+| Open new tabs at the end | Else right of the selected tab. The preview keeps its place either way. |
+| When the current tab is closed | Left: the first tab has none, so the next one. Right: the last tab has none, so the one before. Most recently opened: the file that was selected last, if it is still open in the window, else the left one. |
+| Close button position | Right or left of the name, or none. A pinned tab has its pin in all three; with None it is on the right. |
+| Show file extension | Off: `X.kt` is `X`, `.gitignore` stays. |
+| Tab limit | 1 to 100. A number outside gets a red border and OK takes the nearest one; text that isn't a number changes nothing. |
+
+"Most recently opened tab" starts empty after a start of Ideate: IntelliJ remembers the files of earlier runs, Ideate only those selected since.
+
+Configure Editor Tabs… in the tab's menu, the terminal tab's menu, the Window menu and Find Action opens the page.
+
+**The close button's place**, measured on JetBrains Client (dp from the tab's shape; each icon is 16 wide):
+
+| Close button | Close icon at | File icon or name at | Free after the name |
+|---|---|---|---|
+| Left | 4 (compact 4) | 26 (compact 20) | 4 (compact 2) |
+| None, no file icon | | 8 | 4 |
+
+None in compact mode (4 and 2) follows from the same insets and was not measured.
+
+**After a drag with sorting on** the other tabs go back to the user's own order at the same moment, so the dragged tab stays next to its neighbour and not at the same place in the row. `JBTabsImpl` keeps its own order in the same way (read in the sources, not tried in JetBrains Client).
+
+**Checked in the running app** (desktop, own backend): every row of the page, except Always keep sorting enabled in the balloon; the page from the tab's menu and from Find Action; a tab limit of 500 is saved as 100.
+
+**Not checked** in the running app: a pinned tab with the button on the left (its pin was scrolled out of view), compact mode, the terminal tab's menu entry, the Window menu, a tab limit that closes tabs, a tab dragged out into a window with sorting on, touch, Windows and Linux.
+
+Open: the selected tab is cut off by about 4 dp when the row scrolls to it (issue 994).

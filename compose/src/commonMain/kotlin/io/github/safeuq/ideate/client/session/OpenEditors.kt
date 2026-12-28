@@ -24,9 +24,6 @@ data class SavedEditors(
   val carets: Map<String, Int> = emptyMap(),
 )
 
-/** `UISettingsState.editorTabLimit`. */
-internal const val DEFAULT_TAB_LIMIT = 30
-
 /**
  * The editors open in each project, and the sizes of its tool window panes, kept on this device so
  * the next connection reopens them, as JetBrains Client keeps its own `FileEditorManager` state
@@ -112,8 +109,6 @@ class OpenEditors(
 
       override fun rememberSizeForEachToolWindow(projectId: String) =
         workspace.rememberSizeForEachToolWindow(projectId)
-
-      override fun tabLimit(projectId: String) = workspace.tabLimit(projectId)
 
       override fun stripeNames(projectId: String): StripeNames {
         val chosen = uiChoices.choices()
@@ -211,10 +206,12 @@ class OpenEditors(
       override fun saveScrollToResults(scroll: Boolean) =
         uiChoices.choose(SCROLL_TO_RESULTS, scroll.toString())
 
-      override fun previewTab(projectId: String) =
-        uiChoices.choices()[PREVIEW_TAB]?.toBoolean() ?: workspace.previewTab(projectId)
+      override fun editorTabsOptions(projectId: String) =
+        EditorTabsOptions.of(uiChoices.choices(), workspace.uiSettings(projectId))
 
-      override fun savePreviewTab(on: Boolean) = uiChoices.choose(PREVIEW_TAB, on.toString())
+      override fun saveEditorTabsOptions(changed: Map<String, String>) {
+        for ((name, value) in changed) uiChoices.choose(name, value)
+      }
 
       override fun documentationOptions(): DocumentationOptions {
         val chosen = uiChoices.choices()
@@ -318,9 +315,6 @@ class OpenEditors(
     /** IntelliJ's "Remember size for each tool window" for the project's JetBrains folder. */
     fun rememberSizeForEachToolWindow(projectId: String): Boolean
 
-    /** How many tabs an editor window keeps open ([JetBrainsWorkspace.tabLimit]). */
-    fun tabLimit(projectId: String): Int = DEFAULT_TAB_LIMIT
-
     /** The names under the tool windows' icons ([JetBrainsWorkspace.stripeNames]). */
     fun stripeNames(projectId: String): StripeNames = StripeNames()
 
@@ -390,12 +384,13 @@ class OpenEditors(
     fun saveScrollToResults(scroll: Boolean) {}
 
     /**
-     * Enable Preview Tab: the user's choice in Ideate, until then IntelliJ's own
-     * ([JetBrainsWorkspace.previewTab], docs/deviations.md D118).
+     * The Editor Tabs page: the user's choices in Ideate, until then IntelliJ's own
+     * ([JetBrainsWorkspace.uiSettings], docs/deviations.md D118).
      */
-    fun previewTab(projectId: String): Boolean = false
+    fun editorTabsOptions(projectId: String): EditorTabsOptions = EditorTabsOptions()
 
-    fun savePreviewTab(on: Boolean) {}
+    /** Keeps the options from [EditorTabsOptions.changedSince]. */
+    fun saveEditorTabsOptions(changed: Map<String, String>) {}
 
     /** Whether the editor shows the variables ([JetBrainsWorkspace.showValuesInline]). */
     fun showValuesInline(projectId: String): Boolean = true

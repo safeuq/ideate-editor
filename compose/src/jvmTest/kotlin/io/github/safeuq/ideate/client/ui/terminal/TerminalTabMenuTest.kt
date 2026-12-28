@@ -199,6 +199,7 @@ class TerminalTabMenuTest {
         listOf(MenuItem("Split and Move Right") {}),
         rename = null,
         pin = pinTabItem(false) {},
+        configure = MenuItem("Configure Editor Tabs…") {},
       ) {
         returned++
       }
@@ -212,7 +213,7 @@ class TerminalTabMenuTest {
         "Split and Move Right",
         "-",
         "Pin Tab",
-        "Configure Editor Tabs… (off)",
+        "Configure Editor Tabs…",
       ),
       entries.map {
         if (it == MenuSeparator) "-"

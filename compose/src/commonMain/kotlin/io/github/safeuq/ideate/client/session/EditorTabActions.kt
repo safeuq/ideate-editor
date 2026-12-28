@@ -80,7 +80,7 @@ enum class EditorTabActions(
     val windows =
       if (isInEditor || this == CLOSE_OTHERS) listOf(current) else state.splitters.orderedWindows
     return windows.flatMap { window ->
-      val paths = window.paths
+      val paths = window.tabs
       when (this) {
         CLOSE_OTHERS -> window.othersToClose(window.selected)
         CLOSE_ALL -> paths

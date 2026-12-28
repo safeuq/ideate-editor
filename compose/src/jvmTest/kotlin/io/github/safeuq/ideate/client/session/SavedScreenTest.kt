@@ -130,10 +130,14 @@ class SavedScreenTest {
         0.7f,
       )
     val split =
-      state.copy(
-        splitters = EditorsSplitters.of(windows, currentId = 2),
-        previewLayouts = mapOf(EditorTab(4, path) to TabPreview(isStacked = true)),
-      )
+      state
+        .copy(
+          splitters =
+            EditorsSplitters.of(windows, currentId = 2)
+              .copy(options = EditorTabsOptions(sortsAlphabetically = true)),
+          previewLayouts = mapOf(EditorTab(4, path) to TabPreview(isStacked = true)),
+        )
+        .settled()
     val screen = SavedScreen.of(split, emptyMap())
     val text = Json.encodeToString(SavedScreen.serializer(), screen)
     val restored = Json.decodeFromString(SavedScreen.serializer(), text).toState()

@@ -62,7 +62,7 @@ class PreviewTabTest {
    * the name of any other one with [lateName].
    */
   private fun start(on: Boolean, saved: String? = null) {
-    if (on) slot.savePreviewTab(true)
+    if (on) slot.saveEditorTabsOptions(mapOf(PREVIEW_TAB to "true"))
     fakeBackend.backend { protocol ->
       val solution = protocol.addSolution(1, "/home/demo")
       solution.isLoaded.set(true)
@@ -374,12 +374,12 @@ class PreviewTabTest {
         <option name="OPEN_IN_PREVIEW_TAB_IF_POSSIBLE" value="true" /></component></application>"""
     file.writeText(xml)
     start(on = false)
-    assertEquals(true, session.state.value.projectViews.opensPreviews)
+    assertEquals(true, session.state.value.splitters.options.opensPreviews)
     assertEquals(listOf<String?>("true"), sent.toList(), "the backend gets it at the start")
     session.setPreviewTab(false)
     fakeBackend.settle()
-    assertEquals(false, session.state.value.projectViews.opensPreviews)
-    assertEquals(false, slot.previewTab(project.value))
+    assertEquals(false, session.state.value.splitters.options.opensPreviews)
+    assertEquals(false, slot.editorTabsOptions(project.value).opensPreviews)
     assertEquals(listOf("true", null), sent.toList())
     assertEquals(xml, file.readText())
   }

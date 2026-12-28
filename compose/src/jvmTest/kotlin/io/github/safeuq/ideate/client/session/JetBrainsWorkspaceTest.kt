@@ -2585,13 +2585,13 @@ class JetBrainsWorkspaceTest {
   fun readsTheTabLimit() {
     val root = newRoot()
     val workspace = JetBrainsWorkspace(emptyList(), root)
-    assertEquals(30, workspace.tabLimit(projectId))
+    assertEquals(30, EditorTabsOptions.of(emptyMap(), workspace.uiSettings(projectId)).limit)
     File(root, "options").mkdirs()
     File(root, "options/ui.lnf.xml")
       .writeText(
         """<application><component name="UISettings"><option name="EDITOR_TAB_LIMIT" value="2" /></component></application>""",
       )
-    assertEquals(2, workspace.tabLimit(projectId))
+    assertEquals(mapOf("EDITOR_TAB_LIMIT" to "2"), workspace.uiSettings(projectId))
   }
 
   /**

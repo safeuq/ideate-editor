@@ -26,11 +26,13 @@ class SavedScreen(
   val windows: SavedWindows? = null,
   val currentWindow: Int = 0,
   val previewLayouts: List<Pair<EditorTab, TabPreview>> = emptyList(),
+  val tabsOptions: EditorTabsOptions = EditorTabsOptions(),
 ) {
   fun toState() =
     SessionState(
         splitters =
-          windows?.let { EditorsSplitters.of(it.toTree(), currentWindow) } ?: EditorsSplitters(),
+          (windows?.let { EditorsSplitters.of(it.toTree(), currentWindow) } ?: EditorsSplitters())
+            .copy(options = tabsOptions),
         previewLayouts = previewLayouts.toMap(),
         project = ProjectState(projectName = projectName),
         tree = tree,
@@ -62,6 +64,7 @@ class SavedScreen(
         SavedWindows.of(state.splitters.root.map(state.splitters::window)),
         state.splitters.currentId,
         state.previewLayouts.toList(),
+        state.splitters.options,
       )
     }
   }

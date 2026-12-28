@@ -1279,7 +1279,7 @@ class EditorSplitsSessionTest {
     openFile(
       savedEditors =
         object : OpenEditors.Slot by slot {
-          override fun tabLimit(projectId: String) = 2
+          override fun editorTabsOptions(projectId: String) = EditorTabsOptions(limit = 2)
         },
     )
     change()
@@ -1325,5 +1325,79 @@ class EditorSplitsSessionTest {
       listOf(path, "/home/demo/File32.java"),
       tabsAfterTwoMore { session.type('x') },
     )
+  }
+
+  /** The titles of the balloons on sorting. */
+  private fun sortingBalloons() =
+    session.notifications.entries.value.filter {
+      it.balloon.title == "Alphabetical tabs order is turned off"
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * A tab dragged while the tabs are sorted stays where it was put, and a balloon says that sorting
+   * is off now. "Always keep sorting enabled" keeps it from then on.
+   */
+  @Test
+  fun draggingATabTurnsSortingOff() {
+    val slot =
+      OpenEditors(
+          MemoryText(),
+          JetBrainsWorkspace(emptyList(), savedFiles),
+          uiChoices = MemoryText(),
+        )
+        .slot("link")
+    openFile(savedEditors = slot)
+    val other = openOther()
+    val window = session.state.value.splitters.currentId
+    fun options() = session.state.value.splitters.options
+    fun drag(tab: String, index: Int) {
+      session.dropTab(window, tab, TabDrop(window, index = index), copy = false)
+      fakeBackend.settle()
+    }
+    drag(other, 0)
+    assertEquals(emptyList(), sortingBalloons(), "sorting was off")
+    session.setEditorTabsOptions(options().withSorting(true))
+    fakeBackend.settle()
+    val sorted = session.state.value.splitters.currentWindow.tabs
+    drag(sorted.last(), 0)
+    assertEquals(sorted.reversed(), session.state.value.splitters.currentWindow.tabs)
+    assertEquals(false, options().sortsAlphabetically)
+    assertEquals(false, slot.editorTabsOptions(project.value).sortsAlphabetically)
+    sortingBalloons().single().balloon.actions.last().run()
+    fakeBackend.settle()
+    assertEquals(sorted, session.state.value.splitters.currentWindow.tabs)
+    drag(sorted.last(), 0)
+    assertEquals(sorted, session.state.value.splitters.currentWindow.tabs)
+    assertEquals(true, slot.editorTabsOptions(project.value).alwaysSorts)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * A new order, limit or close button loses no pinned tab and no letters that the backend hasn't
+   * confirmed.
+   */
+  @Test
+  fun changedOptionsKeepPinnedTabsAndUnconfirmedLetters() {
+    openFile()
+    session.type('x')
+    val typedIn = path
+    val pinned = openOther()
+    val window = session.state.value.splitters.currentId
+    session.pinTab(window, pinned, true)
+    fakeBackend.settle()
+    session.setEditorTabsOptions(
+      EditorTabsOptions(
+        closeButton = CloseButtonPosition.NONE,
+        sortsAlphabetically = true,
+        limit = 1,
+      ),
+    )
+    fakeBackend.settle()
+    assertEquals(setOf(typedIn, pinned), session.state.value.editors.map { it.path }.toSet())
+    assertEquals(setOf(pinned), session.state.value.splitters.currentWindow.pinned)
+    assertEquals("x$text", session.state.value.editors.first { it.path == typedIn }.text)
   }
 }

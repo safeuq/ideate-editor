@@ -1409,17 +1409,14 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     optionIsTrue(projectId, "ui.lnf.xml", "UISettings", "REMEMBER_SIZE_FOR_EACH_TOOL_WINDOW_NEW_UI")
 
   /**
-   * Editor Tabs > Tab limit (`UISettings.editorTabLimit`), from the same component. The client's
-   * own value counts, not the backend's.
+   * The options of the same component, by name, for [EditorTabsOptions]. The client's own values
+   * count, not the backend's.
    */
-  fun tabLimit(projectId: String): Int =
-    optionValue(projectId, "ui.lnf.xml", "UISettings", "EDITOR_TAB_LIMIT")
-      ?.toIntOrNull()
-      ?.coerceAtLeast(1) ?: DEFAULT_TAB_LIMIT
-
-  /** Enable Preview Tab (`UISettings.openInPreviewTabIfPossible`), from the same component. */
-  fun previewTab(projectId: String): Boolean =
-    optionIsTrue(projectId, "ui.lnf.xml", "UISettings", PREVIEW_TAB)
+  fun uiSettings(projectId: String): Map<String, String> =
+    settingsComponent(projectId, "ui.lnf.xml", "UISettings")
+      ?.children("option")
+      .orEmpty()
+      .associate { it.getAttribute("name") to it.getAttribute("value") }
 
   /** Show Tool Window Names and the bars' widths, from the same component. */
   fun stripeNames(projectId: String): StripeNames = StripeNames.of {

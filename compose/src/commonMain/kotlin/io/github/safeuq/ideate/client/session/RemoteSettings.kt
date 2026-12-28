@@ -157,12 +157,14 @@ object SettingsTree {
   const val KEYMAP = "preferences.keymap"
   const val TRUSTED_DOMAINS = "trusted.domains.settings"
   const val NOTIFICATIONS = "reference.settings.ide.settings.notifications"
+  const val EDITOR_TABS = "editor.preferences.tabs"
 
   /**
    * The client's own pages that Ideate has: Keymap at the root with its name and weight from
    * intellij.platform.ide.impl.xml:1004, Trusted Domains under Tools (the client's
-   * `TrustedDomainsSettingsConfigurable`, `groupWeight` 110), and Notifications under Appearance &
-   * Behavior (`NotificationsConfigurableProvider`, 110).
+   * `TrustedDomainsSettingsConfigurable`, `groupWeight` 110), Notifications under Appearance &
+   * Behavior (`NotificationsConfigurableProvider`, 110), and Editor Tabs under Editor | General
+   * (`EditorTabsConfigurable`).
    */
   val CLIENT_PAGES: List<SettingsNode>
     get() =
@@ -192,6 +194,15 @@ object SettingsTree {
           hasPage = true,
           isClientPage = true,
           clientGroupId = "appearance",
+        ),
+        SettingsNode(
+          EDITOR_TABS,
+          IdeateBundle.message("configurable.editor.tabs.display.name"),
+          0,
+          isGroup = false,
+          hasPage = true,
+          isClientPage = true,
+          clientGroupId = "preferences.editor",
         ),
       )
 
@@ -263,7 +274,7 @@ object SettingsTree {
       SettingsNode(parent.id, parent.displayName, parent.weight, isGroup = false, hasPage = false),
     )
 
-    val groupIds = groups.mapTo(HashSet()) { it.id }
+    val groupIds = (groups.map { it.id } + emptyParents.map { it.id }).toSet()
     for (page in clientPages) add(page.clientGroupId?.takeIf { it in groupIds }, page)
 
     val placed = HashSet<String>()

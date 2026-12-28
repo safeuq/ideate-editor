@@ -12,6 +12,23 @@ fun SessionState.uniqueTabNames(): Map<String, String> {
   return uniqueNames(files.filter { '/' in it }.toSet(), project.shownProject.orEmpty())
 }
 
+/**
+ * What the tabs show, as the Editor Tabs page says (`getEditorTabText`): with the folder where
+ * another file has the same name, and with or without the extension.
+ */
+fun SessionState.tabTitles(): Map<String, String> {
+  val options = splitters.options
+  val uniqueNames = if (options.showsDirectory) uniqueTabNames() else emptyMap()
+  fun titleOf(path: String, name: String): String {
+    val title = uniqueNames[path] ?: name
+    if (options.showsExtension) return title
+    val short = title.substringBeforeLast('.')
+    return if (short.isEmpty() || short.endsWith('/')) title else short
+  }
+  return awaited.associateWith { titleOf(it, it.substringAfterLast('/')) } +
+    editors.associate { it.path to if (it.title == null) titleOf(it.path, it.name) else it.name }
+}
+
 /** Only the files of [paths] that share their name; [root] is left out of the folders. */
 internal fun uniqueNames(paths: Set<String>, root: String): Map<String, String> =
   paths

@@ -83,7 +83,11 @@ private fun SessionState.withTerminalTab(
   title: String,
   isSelected: Boolean,
 ): SessionState {
-  val index = indexForNewTab(editors.map { it.path }, selectedEditor)
+  val index =
+    indexForNewTab(
+      editors.map { it.path },
+      selectedEditor.takeIf { !splitters.options.opensAtTheEnd },
+    )
   val file = EditorFile(path, "", emptyList(), emptyList(), title = title)
   return copy(
     editors = editors.take(index) + file + editors.drop(index),

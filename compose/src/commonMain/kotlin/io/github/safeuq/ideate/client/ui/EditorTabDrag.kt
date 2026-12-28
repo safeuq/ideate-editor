@@ -67,7 +67,8 @@ import kotlin.math.abs
 internal class DraggedTab(
   val tab: EditorTab,
   val name: String,
-  val iconPath: String,
+  /** Null: the tabs show no icons. */
+  val iconPath: String?,
   val byTouch: Boolean,
 )
 
@@ -144,7 +145,7 @@ internal class EditorTabDrag(
   /** Where the row's first tab starts: the row's padding. */
   private var rowStart = 0
 
-  private fun paths(window: Int) = splitters.windows[window]?.paths.orEmpty()
+  private fun paths(window: Int) = splitters.windows[window]?.tabs.orEmpty()
 
   private fun others(window: Int): List<String> {
     val tab = dragged?.tab ?: return paths(window)
@@ -546,8 +547,10 @@ private fun TabPicture(dragged: DraggedTab, modifier: Modifier) =
       .padding(horizontal = 11.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    LocalIcons.current.painter(dragged.iconPath)?.let { Image(it, null, Modifier.size(16.dp)) }
-    Spacer(Modifier.width(5.dp))
+    dragged.iconPath?.let(LocalIcons.current::painter)?.let {
+      Image(it, null, Modifier.size(16.dp))
+      Spacer(Modifier.width(5.dp))
+    }
     BasicText(
       dragged.name,
       style = LocalClientFonts.current.label(),

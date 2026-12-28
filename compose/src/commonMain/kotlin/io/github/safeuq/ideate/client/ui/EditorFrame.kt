@@ -242,6 +242,10 @@ internal fun frameKeys(
           session.openSettingsWindow(SettingsOpen())
           return true
         }
+        if (actionId == ClientSession.CONFIGURE_EDITOR_TABS) {
+          session.openSettingsWindow(SettingsOpen(SettingsTree.EDITOR_TABS))
+          return true
+        }
         if (actionId == ClientSession.FIND_IN_PATH) {
           session.openFindInFiles()
           return true

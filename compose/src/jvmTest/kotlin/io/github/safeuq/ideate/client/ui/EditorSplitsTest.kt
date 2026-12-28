@@ -62,11 +62,13 @@ import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.CloseButtonPosition
 import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorTabActions
+import io.github.safeuq.ideate.client.session.EditorTabsOptions
 import io.github.safeuq.ideate.client.session.FileStructureElement
 import io.github.safeuq.ideate.client.session.FileStructureRow
 import io.github.safeuq.ideate.client.session.FileStructureState
@@ -77,6 +79,7 @@ import io.github.safeuq.ideate.client.session.RecentFile
 import io.github.safeuq.ideate.client.session.RecentFileKind
 import io.github.safeuq.ideate.client.session.RecentFileLists
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.StatusWidget
@@ -1623,5 +1626,48 @@ class EditorSplitsTest {
     mainClock.advanceTimeBy(600)
     assertEquals(0, onAllNodesWithText(two).fetchSemanticsNodes().size)
     assertEquals(1, onAllNodesWithText(one).fetchSemanticsNodes().size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * The close button is left of the name, right of it, or nowhere; a pin stays in all of them.
+   */
+  @Test
+  fun theCloseButtonsPlace() = screen {
+    fun closes() = onAllNodesWithContentDescription("Close Two.java").fetchSemanticsNodes()
+    fun pins() = onAllNodesWithContentDescription("Unpin tab").fetchSemanticsNodes()
+    fun name() =
+      onNodeWithText("Two.java", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    fun choose(options: EditorTabsOptions) {
+      session.setEditorTabsOptions(options)
+      settle()
+    }
+    assertTrue(closes().single().boundsInRoot.left >= name().right)
+    val before = name()
+    choose(EditorTabsOptions(closeButton = CloseButtonPosition.LEFT))
+    assertTrue(closes().single().boundsInRoot.right <= name().left)
+    choose(EditorTabsOptions(closeButton = CloseButtonPosition.NONE))
+    assertEquals(0, closes().size)
+    session.pinTab(splitters().currentId, two, true)
+    settle()
+    assertEquals(1, pins().size)
+    session.pinTab(splitters().currentId, two, false)
+    choose(EditorTabsOptions())
+    assertEquals(before.width, name().width)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Configure Editor Tabs… in the tab's menu opens the page.
+   */
+  @Test
+  fun configureEditorTabsOpensThePage() = screen {
+    onAllNodesWithText("Two.java").onLast().performMouseInput { rightClick() }
+    settle()
+    onAllNodesWithText("Configure Editor Tabs…").onLast().performMouseInput { click() }
+    settle()
+    assertEquals(SettingsTree.EDITOR_TABS, session.state.value.settings?.configurableId)
   }
 }

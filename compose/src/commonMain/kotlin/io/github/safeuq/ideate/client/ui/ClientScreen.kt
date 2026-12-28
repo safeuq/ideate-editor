@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -108,6 +109,7 @@ import io.github.safeuq.ideate.client.connect.locationRelativeToUserHome
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.CloseButtonPosition
 import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
 import io.github.safeuq.ideate.client.session.DOCUMENTATION_WINDOW
 import io.github.safeuq.ideate.client.session.EditorTab
@@ -127,6 +129,7 @@ import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
+import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.StructureViews
@@ -137,9 +140,9 @@ import io.github.safeuq.ideate.client.session.canSplit
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.previewOf
+import io.github.safeuq.ideate.client.session.tabTitles
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
-import io.github.safeuq.ideate.client.session.uniqueTabNames
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
@@ -2065,7 +2068,7 @@ internal fun projectGearMenu(
   setBehavior: (ProjectBehavior, on: Boolean) -> Unit,
   setPreviewTab: (on: Boolean) -> Unit,
 ): List<MenuEntry> {
-  val opensPreviews = state.projectViews.opensPreviews
+  val opensPreviews = state.splitters.options.opensPreviews
   val previewRow =
     MenuItem(
       IdeateBundle.message("project.view.enable.preview.tab"),
@@ -2161,7 +2164,7 @@ private fun ToolWindowContent(
   // The trees' functions hold these and not the state, which is another one for each typed letter.
   val opensFilesWithClick =
     ProjectBehavior.OPEN_FILES_WITH_SINGLE_CLICK in state.projectViews.projectBehavior
-  val opensPreviews = state.projectViews.opensPreviews
+  val opensPreviews = state.splitters.options.opensPreviews
   val togglesOnClick =
     ProjectBehavior.OPEN_DIRECTORIES_WITH_SINGLE_CLICK in state.projectViews.projectBehavior
   val contextMenu = state.contextMenu
@@ -2491,16 +2494,19 @@ private fun EditorWindowView(
   ) {
     // Compose keeps a focus in each window of the system, IntelliJ has one for all.
     val isActive = focused && isCurrent
-    val uniqueNames = state.uniqueTabNames()
+    val options = state.splitters.options
+    val titles = state.tabTitles()
     val tabs =
       window.paths.mapNotNull { path ->
         state.editorIn(window.id, path)?.let {
           ShownTab(
             path,
             it.name,
-            uniqueNames[path] ?: it.name,
-            fileIconPath(state, path),
-            if (it.title == null) fileTooltipText(path, path == window.preview) else null,
+            titles[path] ?: it.name,
+            if (options.showsFileIcon) fileIconPath(state, path) else null,
+            if (options.showsTooltip && it.title == null)
+              fileTooltipText(path, path == window.preview)
+            else null,
           )
         }
       }
@@ -2513,6 +2519,7 @@ private fun EditorWindowView(
       session,
       windowState,
       tabDrag,
+      options.closeButton,
       isActive,
       isPhoneWidth,
       selectIn,
@@ -2634,12 +2641,12 @@ private fun EditorWindowView(
 internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boolean =
   hasTabs && !stickyShown
 
-/** What a tab shows of its file: [title] is [name], with its folder if another tab has it too. */
+/** What a tab shows of its file: [title] is [name] as [tabTitles] writes it. */
 private data class ShownTab(
   val path: String,
   val name: String,
   val title: String,
-  val iconPath: String,
+  val iconPath: String?,
   val tooltip: AnnotatedString?,
 )
 
@@ -2676,6 +2683,7 @@ private fun EditorTabs(
   session: ClientSession,
   windowState: EditorWindowState,
   tabDrag: EditorTabDrag,
+  closeButton: CloseButtonPosition,
   /** The focus is in this editor window: the selected tab in its active colours. */
   focused: Boolean,
   isPhoneWidth: Boolean,
@@ -2693,13 +2701,17 @@ private fun EditorTabs(
   // IntelliJ's tab context menu (EditorTabPopupMenu); what Ideate can't do yet is greyed out.
   fun tabMenu(path: String, name: String): List<MenuEntry> {
     val state = latestState.value
-    val paths = window.paths
+    val paths = window.tabs
     val index = paths.indexOf(path)
     val left = paths.take(index) - window.pinned
     val right = paths.drop(index + 1) - window.pinned
     val unpinned = window.unpinned
     val pin = pinTabItem(path in window.pinned) { session.pinTab(window.id, path, it) }
     fun close(targets: List<String>) = session.closeEditors(targets, window.id)
+    val configure =
+      MenuItem(IdeateBundle.message("editor.tabs.configure")) {
+        session.openSettingsWindow(SettingsOpen(SettingsTree.EDITOR_TABS))
+      }
     val closeGroup =
       listOfNotNull(
         MenuItem(IdeateBundle.message("editor.tabs.close"), shortcut("⌘W", "Ctrl+F4")) {
@@ -2747,6 +2759,7 @@ private fun EditorTabs(
         splitGroup,
         rename = { renaming = id }.takeIf { session.canRenameTerminal(id) },
         pin = pin,
+        configure = configure,
         returnToToolWindow = { session.moveTerminalToToolWindow(id) },
       )
     }
@@ -2786,7 +2799,7 @@ private fun EditorTabs(
         ) {
           session.openInNewWindow(path)
         },
-        MenuItem(IdeateBundle.message("editor.tabs.configure"), enabled = false),
+        configure,
       )
   }
 
@@ -2847,11 +2860,24 @@ private fun EditorTabs(
             ?.let { editor ->
               val selected = editor.path == window.selected
               val iconPath = editor.iconPath
+              val isPinned = editor.path in window.pinned
               val pill = RoundedCornerShape(Islands.tabRadius)
               val interaction = remember { MutableInteractionSource() }
               val hovered by interaction.collectIsHoveredAsState()
               // EditorTabbedContainer.paintDimmed: an unselected tab that isn't hovered is dimmed.
               val dimmed = !selected && !hovered
+              // EditorTabLabel.isShowTabActions, isTabActionsOnTheRight.
+              val hasClose = isPinned || closeButton != CloseButtonPosition.NONE
+              val closesOnLeft = closeButton == CloseButtonPosition.LEFT
+              val close =
+                @Composable {
+                  if (editorTabShowsClose(selected, hovered, isPinned))
+                    TabCloseButton(editor.name, isPinned) {
+                      if (isPinned) session.pinTab(window.id, editor.path, false)
+                      else session.closeEditor(editor.path, window.id)
+                    }
+                  else Spacer(Modifier.size(20.dp))
+                }
               val tab = EditorTab(window.id, editor.path)
               val byMouse = DraggedTab(tab, editor.title, iconPath, byTouch = false)
               val byFinger = DraggedTab(tab, editor.title, iconPath, byTouch = true)
@@ -2960,23 +2986,33 @@ private fun EditorTabs(
                       // wide
                       // against the client's 196 (scale 2); with 0 it is 197.
                       .padding(
-                        start = Islands.byDensity(8.dp, 4.dp),
-                        end = Islands.byDensity(2.dp, 0.dp),
+                        start =
+                          if (hasClose && closesOnLeft) Islands.byDensity(2.dp, 0.dp)
+                          else Islands.byDensity(8.dp, 4.dp),
+                        end =
+                          if (hasClose && !closesOnLeft) Islands.byDensity(2.dp, 0.dp)
+                          else Islands.byDensity(4.dp, 2.dp),
                       ),
                   ) {
                     Row(
                       Modifier.align(Alignment.Center),
                       verticalAlignment = Alignment.CenterVertically,
                     ) {
-                      icons.painter(iconPath)?.let {
+                      if (hasClose && closesOnLeft) {
+                        // tabContentInsets with the actions on the left: 6, 2 of it in the button's
+                        // box; compact 0, where the button's icon touches the file's.
+                        Box(Modifier.offset(x = Islands.byDensity(0.dp, 2.dp))) { close() }
+                        Spacer(Modifier.width(Islands.byDensity(4.dp, 0.dp)))
+                      }
+                      iconPath?.let(icons::painter)?.let {
                         Image(
                           it,
                           null,
                           Modifier.size(16.dp),
                           alpha = if (dimmed) Islands.editorTabUnselectedAlpha else 1f,
                         )
+                        Spacer(Modifier.width(5.dp))
                       }
-                      Spacer(Modifier.width(5.dp))
                       BasicText(
                         editor.title,
                         style =
@@ -3002,14 +3038,10 @@ private fun EditorTabs(
                         maxLines = 1,
                         softWrap = false,
                       )
-                      Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
-                      val isPinned = editor.path in window.pinned
-                      if (editorTabShowsClose(selected, hovered, isPinned))
-                        TabCloseButton(editor.name, isPinned) {
-                          if (isPinned) session.pinTab(window.id, editor.path, false)
-                          else session.closeEditor(editor.path, window.id)
-                        }
-                      else Spacer(Modifier.size(20.dp))
+                      if (hasClose && !closesOnLeft) {
+                        Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
+                        close()
+                      }
                     }
                   }
                 }

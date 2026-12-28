@@ -155,7 +155,7 @@ class HandOverTest {
         SplitTree.Part(EditorWindow(1, listOf("/a"), "/a")),
         0.5f,
       )
-    val split = EditorsSplitters.of(windows, currentId = 1)
+    val split = EditorsSplitters.of(windows, currentId = 1).copy(lastUsed = listOf("/a"))
     val old = previous.copy(splitters = split, selectedEditor = "/a")
     val connecting = handOver(old, SessionState(), emptySet())
     assertEquals(split, connecting.shown.splitters)

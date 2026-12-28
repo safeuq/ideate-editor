@@ -6,7 +6,7 @@ import io.github.safeuq.ideate.client.ui.MenuItem
  * The options of Project's ⋮ > Behavior, which the client carries out (`ProjectViewImpl.Action`,
  * `ActionRemoteBehaviorSpecification.Frontend`); the backend keeps them. [option]: the name in
  * `ProjectViewState`. Each is off by default. Enable Preview Tab isn't one of them, see
- * [ProjectViews.opensPreviews].
+ * [EditorTabsOptions.opensPreviews].
  */
 enum class ProjectBehavior(internal val option: String) {
   OPEN_FILES_WITH_SINGLE_CLICK("autoscrollToSource"),
