@@ -32,8 +32,8 @@ import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
+import kotlinx.coroutines.test.StandardTestDispatcher
 
 /**
  * Shared setup for Compose UI tests of the client's composables (issue 365). Reuse these rather
@@ -53,12 +53,12 @@ fun showUi(
   height: Int,
   content: @Composable () -> Unit,
   check: ComposeUiTest.() -> Unit,
-) = showUi(width, height, content, EmptyCoroutineContext, check)
+) = showUi(width, height, content, StandardTestDispatcher(), check)
 
 /**
- * Without a dispatcher in [effectContext] an effect goes on in the thread its `withContext` ended
- * in. A test that waits for such an effect (a project's saved layout) gives a
- * `StandardTestDispatcher()`, which comes back to the test's thread.
+ * The test dispatcher in [effectContext] brings an effect back to the test's thread, as the app's
+ * effects come back to the UI thread. Without one it goes on in the thread that woke it. What it
+ * then adds to a list can be missed by a `LazyColumn` that is counting its rows (issue 920).
  */
 @OptIn(ExperimentalTestApi::class)
 fun showUi(

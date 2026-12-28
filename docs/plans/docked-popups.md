@@ -555,3 +555,23 @@ passes the limit on.
 Tests: `aListWithTooLittleRoomLeavesTheCaretsLine`, `theListIsOnTheSideWithMoreRoom` (`EditorLookupTest`),
 `theRoomCountsInTheEditorToo` (`FullValuePopupTest`). Not checked: a device with a real soft keyboard, and both on the desktop in
 the running app.
+
+## Addendum 2026-12-28 19:18 IST: a row the list missed in a test (issue 920)
+
+`FindInFilesDockedTest` sometimes found "3 matches" in the title and two rows in the list. The cause was the test's setup:
+
+- `LazyColumn` keeps its number of rows in a `derivedStateOf`. That counts first and then notes which state the count belongs
+  to. A row that another thread adds in between is noted, but not counted, until the list changes again.
+- `showUi` gave effects no dispatcher. The search's effect went on in the background thread that brought the match, while the
+  test's thread laid out the list.
+
+| A row added by another thread at that moment | In the list | Shown |
+|---|---|---|
+| right after | 4 | 3 |
+| after one more row | 5 | 5 |
+
+`showUi` now gives effects a `StandardTestDispatcher`, which comes back to the test's thread (`EffectThreadTest`).
+
+In the app, effects come back to the UI thread by themselves. Read in the code: of its 13 `LazyColumn`s only Find in Files' counts
+a list that changes in place, and all four places that change it run on the UI thread. **A list like that must only be changed
+there**; what arrives on another thread goes through a channel, as Find's matches do.
