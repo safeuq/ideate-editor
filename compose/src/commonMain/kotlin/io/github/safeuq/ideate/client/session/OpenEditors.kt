@@ -139,6 +139,9 @@ class OpenEditors(
 
       override fun splitSettings(projectId: String) = workspace.splitSettings(projectId)
 
+      override fun alwaysShowsHeaderIcons(projectId: String) =
+        workspace.alwaysShowsHeaderIcons(projectId)
+
       override fun uiFontSize(projectId: String) = workspace.uiFontSize(projectId)
 
       override fun caretBlinking(projectId: String) = workspace.caretBlinking(projectId)
@@ -357,6 +360,9 @@ class OpenEditors(
 
     /** The advanced settings for editor splits ([JetBrainsWorkspace.splitSettings]). */
     fun splitSettings(projectId: String): SplitSettings = SplitSettings()
+
+    /** "Always show tool window header icons" ([JetBrainsWorkspace.alwaysShowsHeaderIcons]). */
+    fun alwaysShowsHeaderIcons(projectId: String): Boolean = false
 
     /** The UI font size ([JetBrainsWorkspace.uiFontSize]). */
     fun uiFontSize(projectId: String): Float = 13f

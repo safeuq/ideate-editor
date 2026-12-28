@@ -1261,7 +1261,7 @@ fun ClientScreen(
             if (cell == null) focus.windowRequest = window.id else terminalSplits.activate(cell)
           },
           windowActive = cell != null && focus.activeWindow == window.id,
-          alwaysShowsButtons = frame.fingerPress,
+          alwaysShowsButtons = frame.fingerPress || state.toolWindowsState.alwaysShowsHeaderIcons,
           options = if (hasButtons) gearRows else emptyList(),
           titleButtons =
             if (window == ToolWindow.DOCUMENTATION)

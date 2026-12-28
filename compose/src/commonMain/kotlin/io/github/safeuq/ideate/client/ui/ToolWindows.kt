@@ -1260,8 +1260,8 @@ fun ToolWindowPanel(
   /** The focus is in another cell of a split window: the buttons show, the tabs stay grey. */
   windowActive: Boolean = false,
   /**
-   * IntelliJ's setting `ide.always.show.tool.window.header.icons`, here on while the screen is used
-   * with a finger, which has no hover (docs/deviations.md D129).
+   * IntelliJ's setting `ide.always.show.tool.window.header.icons`, here also on while the screen is
+   * used with a finger, which has no hover (docs/deviations.md D129).
    */
   alwaysShowsButtons: Boolean = false,
   content: @Composable () -> Unit,

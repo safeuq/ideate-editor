@@ -714,6 +714,39 @@ class PhoneScreenTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1025
+   *
+   * With IntelliJ's setting on, the buttons show with a mouse too, without focus or hover.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun `the setting shows the header's buttons always`() {
+    val session = session(listOf("Main.java"))
+    var isOn by mutableStateOf(false)
+    showUi(
+      1200,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          val windows = state.toolWindowsState.copy(alwaysShowsHeaderIcons = isOn)
+          ClientScreen(state.copy(toolWindowsState = windows), session)
+        }
+      },
+    ) {
+      fun hideButtons(): Int {
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        return onAllNodesWithContentDescription("Hide").fetchSemanticsNodes().size
+      }
+      onRoot().performMouseInput { click(Offset(800f, 300f)) }
+      assertEquals(0, hideButtons())
+      isOn = true
+      assertEquals(1, hideButtons())
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/552
    *
    * The focus goes with the editor that had it. Something on the screen has it then, as no key

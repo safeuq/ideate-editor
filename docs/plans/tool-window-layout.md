@@ -1310,3 +1310,20 @@ no focus back, as before. A Terminal restored when a project is first opened sti
   window: in a window 200 wide a title of 51 letters left Locate and Hide a width of 0.
 
 Tests: `PhoneScreenTest` (before any press, after a click, after a tap), `HeaderTabRowTest` (the long title).
+
+## Addendum (2026-12-28, 21:03 IST): the setting "Always show tool window header icons" (issue 1025)
+
+- **Where it is in IntelliJ:** Settings, Advanced Settings, group Tool Windows, off by default. The client reads
+  its own value (`InternalDecoratorImpl.updateActiveAndHoverState`), so nothing is asked of the backend.
+- **What Ideate does:** it reads the value from the client's own `options/advancedSettings.xml` when the
+  project opens, as it does for the two settings for splits
+  ([editor-splits.md](editor-splits.md)). The file has the entry only when it is on:
+  `<entry key="ide.always.show.tool.window.header.icons" value="true" />`.
+- With it on, `ToolWindowPanel.alwaysShowsButtons` is on. Off changes nothing: with a mouse the buttons show
+  while the window is hovered or active, and with a finger always (D129).
+- **No page for it.** Ideate's Advanced Settings page is the one the backend draws, and it changes the
+  backend's own value. A change there does not reach the client's file, here or for the splits.
+- A change of the file needs a new connection.
+
+Tests: `JetBrainsWorkspaceTest` (the file), `EditorSplitsSessionTest` (into the state), `PhoneScreenTest` (the
+buttons).

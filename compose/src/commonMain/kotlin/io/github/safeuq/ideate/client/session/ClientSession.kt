@@ -9623,6 +9623,8 @@ class ClientSession(
     val slot = savedEditors ?: return
     val splitSettings = slot.splitSettings(id)
     mutableState.update { it.copy(splitters = it.splitters.copy(settings = splitSettings)) }
+    val alwaysShowsHeaderIcons = slot.alwaysShowsHeaderIcons(id)
+    updateToolWindows { it.copy(alwaysShowsHeaderIcons = alwaysShowsHeaderIcons) }
     slot.readProblemsOptions(id)?.let { options ->
       updateProblems { it.copy(problemsOptions = options) }
     }

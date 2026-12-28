@@ -44,6 +44,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 
 /** A session with one file open in two parts of the window (docs/plans/editor-splits.md). */
@@ -1343,6 +1344,23 @@ class EditorSplitsSessionTest {
     openSecond()
     fakeBackend.backend { it.setCompositeEditor(second, 25) }
     fakeBackend.settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1025
+   *
+   * The client's own "Always show tool window header icons" is in the state once the project is
+   * open.
+   */
+  @Test
+  fun `the setting for the header's buttons is read with the project`() {
+    openFile(
+      savedEditors =
+        object : OpenEditors.Slot by slot {
+          override fun alwaysShowsHeaderIcons(projectId: String) = true
+        },
+    )
+    assertTrue(session.state.value.toolWindowsState.alwaysShowsHeaderIcons)
   }
 
   /** With a limit of 2, the tabs left after opening two more files; [change] runs in between. */

@@ -1154,6 +1154,26 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1025
+   *
+   * "Always show tool window header icons" is off unless the file says otherwise.
+   */
+  @Test
+  fun readsAlwaysShowsHeaderIcons() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertFalse(workspace.alwaysShowsHeaderIcons(projectId))
+    File(root, "options").mkdirs()
+    File(root, "options/advancedSettings.xml")
+      .writeText(
+        """<application><component name="AdvancedSettings"><option name="settings"><map>
+          <entry key="ide.always.show.tool.window.header.icons" value="true" />
+          </map></option></component></application>""",
+      )
+    assertTrue(workspace.alwaysShowsHeaderIcons(projectId))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/196
    *
    * Row 169: the advanced setting's line-number size delta, -1 unless a whole number is saved.

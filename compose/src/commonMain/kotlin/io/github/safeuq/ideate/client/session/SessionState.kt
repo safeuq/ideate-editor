@@ -784,6 +784,8 @@ data class ToolWindowsState(
   val focusedPane: FocusedPane = FocusedPane.EDITOR,
   /** The Build trees shown, by the backend's model id (`BeSplitComponentControl.modelUid`). */
   val buildTrees: Map<Int, ProjectTree> = emptyMap(),
+  /** IntelliJ's advanced setting "Always show tool window header icons". */
+  val alwaysShowsHeaderIcons: Boolean = false,
 )
 
 /** Whether a session is connected, and what failed; one field of [SessionState]. */

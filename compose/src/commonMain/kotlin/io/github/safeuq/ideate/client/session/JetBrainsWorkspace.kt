@@ -1765,6 +1765,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       prefersOpenTab = advancedSetting(projectId, "editor.open.inactive.splitter") != "false",
     )
 
+  /**
+   * "Always show tool window header icons", from the same map
+   * (`InternalDecoratorImpl.updateActiveAndHoverState`).
+   */
+  fun alwaysShowsHeaderIcons(projectId: String): Boolean =
+    advancedSetting(projectId, "ide.always.show.tool.window.header.icons") == "true"
+
   /** Null when the setting has its default. */
   private fun advancedSetting(projectId: String, key: String): String? {
     val settings = File(rootFor(projectId), "options/advancedSettings.xml")
