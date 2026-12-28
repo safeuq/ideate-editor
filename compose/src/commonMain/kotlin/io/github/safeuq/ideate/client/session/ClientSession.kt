@@ -742,6 +742,8 @@ class ClientSession(
   private val caretsMadeVisible = mutableMapOf<ShownEditor, Int>()
   /** Where each shown editor's caret line is, as the view reported it (dp below its top). */
   private val caretsFromTop = mutableMapOf<EditorTab, Int>()
+  /** What each editor last showed, for [SavedScreen]; read on the main thread. */
+  internal val viewPlaces = ConcurrentHashMap<EditorTab, ViewPlace>()
   /** How often each file's caret was put back, for [EditorFile.caretToShow]. */
   private val caretsRestored = mutableMapOf<String, Int>()
   /** [caretsRestored] when it was last this editor's: the file's other window doesn't scroll. */
@@ -10253,15 +10255,18 @@ class ClientSession(
 
   /**
    * The view's report of where [path]'s caret line is in editor window [window], [fromTop] dp below
-   * its top. Not kept while the saved caret is still being put back: the view is not at the saved
-   * place yet.
+   * its top, and that its first row starts at the offset [top]. [fromTop] isn't kept while the
+   * saved caret is still being put back: the view is not at the saved place yet.
    */
-  fun caretFromTop(path: String, fromTop: Int, window: Int) = onRd {
+  fun caretFromTop(path: String, fromTop: Int, top: Int, window: Int) {
     val tab = EditorTab(window, path)
-    if (path in caretsToRestore || tab in windowCaretsToRestore || caretsFromTop[tab] == fromTop)
-      return@onRd
-    caretsFromTop[tab] = fromTop
-    saveEditorsSoon()
+    viewPlaces[tab] = ViewPlace(fromTop, top)
+    onRd {
+      if (path in caretsToRestore || tab in windowCaretsToRestore || caretsFromTop[tab] == fromTop)
+        return@onRd
+      caretsFromTop[tab] = fromTop
+      saveEditorsSoon()
+    }
   }
 
   /** A reopened file that doesn't open leaves its windows (`computeFileEntry` skips it). */

@@ -85,6 +85,19 @@ class BackupTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1120
+   *
+   * The saved screen, now in a file of its own, leaves the preferences, which are written again as
+   * a whole for each small change.
+   */
+  @Test
+  fun theOldSavedScreenIsRemoved() {
+    preferences("connection").edit().putString("savedSession", "old").putString("a", "b").commit()
+    movePrivateTexts(context)
+    assertEquals(setOf("a"), preferences("connection").all.keys)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/684
    *
    * Restored on another device, whose Keystore has another key: the secret counts as not saved, so

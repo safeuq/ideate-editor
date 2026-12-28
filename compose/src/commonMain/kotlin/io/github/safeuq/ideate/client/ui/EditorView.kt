@@ -463,8 +463,11 @@ class EditorActions(
   val closeUsages: () -> Unit = {},
   /** Typing found this row of the usages popup. */
   val selectUsage: (Int) -> Unit = {},
-  /** Where the caret line's top is: this file's path and dp below the view's top. */
-  val caretFromTop: (String, Int) -> Unit = { _, _ -> },
+  /**
+   * Where the caret line's top is: this file's path and dp below the view's top; and the offset in
+   * the text of the first row on the screen.
+   */
+  val caretFromTop: (String, Int, Int) -> Unit = { _, _, _ -> },
   /** Escape, or the caret left the call: close the Parameter Info popup. */
   val closeParameterInfo: () -> Unit = {},
   /** The fix the hover popup offers for the problem at this offset; null for none. */
@@ -1571,9 +1574,11 @@ fun EditorView(
         maxOf(0, latest.visual.visualRowOf(caret) - height / lineHeight / 2),
       )
     } else {
+      // Not counted in lines: texts above lines between the caret and the view take room too.
+      val caretTop = latest.mapper.visualLineToY(latest.visual.visualRowOf(caret))
       val (row, offset) =
-        restoredScroll(latest.visual.visualRowOf(caret), fromTop * density.density, lineHeight)
-      listState.requestScrollToItem(row, offset)
+        latest.mapper.scrollPosition(maxOf(0, caretTop - (fromTop * density.density).roundToInt()))
+      listState.requestScrollToItem(restoredRow(row, offset, lineHeight), 0)
     }
   }
 
@@ -1593,7 +1598,11 @@ fun EditorView(
       .collect { fromTop ->
         place.caretRow =
           fromTop?.let { it * density.density }?.let { it..(it + latest.mapper.lineHeight) }
-        if (fromTop != null && !readOnly) actions.caretFromTop(file.path, fromTop)
+        if (fromTop != null && !readOnly) {
+          val rows = latest.visual
+          val top = rows.row(listState.firstVisibleItemIndex.coerceAtMost(rows.rowCount - 1)).start
+          actions.caretFromTop(file.path, fromTop, top)
+        }
       }
   }
 
@@ -7188,13 +7197,12 @@ internal fun lineNumberFontSize(
 ): Float = max(1f, font.size + delta)
 
 /**
- * Where a saved place scrolls to, as the list's first row and the pixels into it: [caretRow]
- * [fromTopPx] below the view's top, rounded to whole lines so no line is cut at the top (the two
- * clients' line heights can differ). Example: caret row 40, 230 px below the top, 18 px lines: 13
- * lines above, so row 27 at offset 0.
+ * The row at the top for a saved place that is [offset] pixels into [row]: the nearer whole line,
+ * so that none is cut at the top (the two clients' line heights can differ). Example: 4 px into row
+ * 27 with 18 px lines is row 27, 12 px into it row 28.
  */
-internal fun restoredScroll(caretRow: Int, fromTopPx: Float, lineHeight: Int): Pair<Int, Int> =
-  maxOf(0, caretRow - (fromTopPx / lineHeight).roundToInt()) to 0
+internal fun restoredRow(row: Int, offset: Int, lineHeight: Int): Int =
+  if (offset * 2 > lineHeight) row + 1 else row
 
 /** The hover ghost's [line], the pointer's place [at] (for its tooltip) and its [type]. */
 private const val INTER_LINE_SHIFT_MS = 300

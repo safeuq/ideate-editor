@@ -40,7 +40,7 @@ class ResumedTabsTest {
     fakeBackend.settle()
     val session = fakeBackend.session("/home/demo", savedEditors = slot)
     fakeBackend.settle()
-    session.caretFromTop(path, 120, window = 0)
+    session.caretFromTop(path, 120, top = 0, window = 0)
     Thread.sleep(ClientSession.SAVE_DELAY_MS + 500)
     fakeBackend.settle()
     assertEquals(listOf(path), slot.savedTabs("p-demo")?.map { it.path })

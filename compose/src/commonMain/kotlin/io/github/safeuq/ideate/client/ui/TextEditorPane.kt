@@ -366,7 +366,7 @@ internal fun editorActions(session: ClientSession, path: String, window: Int) =
     session::chooseUsage,
     session::closeUsages,
     session::selectUsage,
-    { file, fromTop -> session.caretFromTop(file, fromTop, window) },
+    { file, fromTop, top -> session.caretFromTop(file, fromTop, top, window) },
     session::closeParameterInfo,
     { offset, found -> session.hoverFix(path, offset, found) },
     session::bulbAt,

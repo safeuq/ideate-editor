@@ -141,6 +141,42 @@ class StoredLostEditsTest {
     controller.close()
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1120
+   *
+   * Android can end the app as soon as it has left the screen: what was typed a moment ago is on
+   * the disk before the screen is saved, and also when saving that fails.
+   */
+  @Test
+  fun typedTextIsStoredBeforeTheScreen() {
+    val request = AtomicInteger()
+    typed = { listOf(unconfirmedFile("Main.java", request.incrementAndGet().toLong())) }
+    var storedBefore: List<LostEdit>? = null
+    val screen =
+      object : StoredText {
+        var text: String? = null
+
+        override fun read() = text
+
+        override fun write(text: String) {
+          if (text.isNotEmpty()) {
+            storedBefore = storedEdits()
+            error("no room")
+          }
+          this.text = text
+        }
+      }
+    val controller = connected(testConnectController(stored, savedSession = screen))
+    onMain {
+      assertEquals(null, storedEdits())
+      controller.saveScreen()
+      assertEquals(listOf(editOf("Main.java")), storedEdits())
+    }
+    assertEquals(listOf(editOf("Main.java")), storedBefore)
+    assertEquals("", screen.text)
+    controller.close()
+  }
+
   private fun connected(
     controller: ConnectController = testConnectController(stored),
   ): ConnectController {

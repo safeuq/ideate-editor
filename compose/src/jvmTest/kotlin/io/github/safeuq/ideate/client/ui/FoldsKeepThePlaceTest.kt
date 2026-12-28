@@ -57,7 +57,7 @@ class FoldsKeepThePlaceTest {
       undo = {},
       redo = {},
       setFoldsExpanded = { foldsSet = it },
-      caretFromTop = { _, fromTop -> savedDistances += fromTop },
+      caretFromTop = { _, fromTop, _ -> savedDistances += fromTop },
     )
 
   // Lines of 5 characters: line 150 starts at 750.

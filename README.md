@@ -98,6 +98,7 @@ docs/           all documentation (below)
 | [`plans/preview-tab.md`](docs/plans/preview-tab.md) | Enable Preview Tab (issue 835): when a file opens in a tab the next one replaces, what makes it a normal tab, IntelliJ's classes, what is left out |
 | [`plans/colour-chooser.md`](docs/plans/colour-chooser.md) | the colour chooser (issue 1004): IntelliJ's popup and dialog, what a remote client is asked, what happens in Ideate today, the smallest useful version |
 | [`plans/inspection-results.md`](docs/plans/inspection-results.md) | the results of Inspect Code (issue 1044): what the backend sends, what JetBrains Client shows, the smallest version in steps |
+| [`plans/saved-screen.md`](docs/plans/saved-screen.md) | the screen kept for the next start on Android (issue 1120): why it made Ideate stop responding, what it holds now, sizes |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.

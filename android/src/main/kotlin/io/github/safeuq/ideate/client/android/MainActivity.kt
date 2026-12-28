@@ -252,7 +252,7 @@ class MainActivity : ComponentActivity() {
           uiChoices = preferenceText("connection", "uiChoices"),
         ),
       termux = termux,
-      savedSession = preferenceText("connection", "savedSession"),
+      savedSession = PrivateText(noBackupFilesDir.resolve("saved-screen.json")),
       exitChoices = preferenceText("connection", "exitChoices"),
       storedLostEdits = PrivateText(noBackupFilesDir.resolve("lost-edits.json")),
       storedKeptEdits = KeptEdits(noBackupFilesDir.resolve("unconfirmed")),
@@ -338,6 +338,8 @@ internal fun movePrivateTexts(context: Context) {
     connection.edit(commit = true) { putString(new, text) }
     settings.edit { remove(old) }
   }
+  // Up to 18 MB, written again with every other entry (issue 1120); now in saved-screen.json.
+  if ("savedSession" in connection) connection.edit { remove("savedSession") }
 }
 
 /**

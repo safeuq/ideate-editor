@@ -601,3 +601,22 @@ soft keyboard opens. A letter typed before the file is loaded is lost. Not check
 
 A file opened by keys after a start without any press has the caret and takes the letters, also without a hardware keyboard
 (issue 867, by the change for issue 900).
+
+## Addendum (2026-12-29, 04:05 IST): the saved screen holds only what it shows (issue 1120)
+
+"The saved screen" and "When it is written" above are partly out of date. The plan with the measured sizes is
+[`plans/saved-screen.md`](plans/saved-screen.md).
+
+- Only the file each editor window shows is saved with its text. The other tabs keep their place, name and pin and come
+  back empty until the backend sends them.
+- Colours, icons, guides and blame are saved for 300 lines around the caret and around the first row on the screen. Texts
+  above lines and folds are saved for the whole file, because they decide where a line stands.
+- All files on screen together may need 4 million characters, their marks counted with 200 each. The current window's file
+  comes first; one that no longer fits is saved without its text.
+- What was typed and not yet confirmed by the backend is written before the screen, and `onStop` waits for it (at most
+  one second for the answer). Until now the first look at it still counted Ideate as in front and stored nothing; only
+  the second, a second later, did. When the screen can't be saved, a log line says so and nothing else is lost.
+- The saved screen opens where the user was reading, also far from the caret.
+- It is written to the file `saved-screen.json` in the app's no-backup folder, no longer to the preference
+  `connection/savedSession`. An old entry there is removed at the next start, so the first start after the update shows
+  the connections page once.

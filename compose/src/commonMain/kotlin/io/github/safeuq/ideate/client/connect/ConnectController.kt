@@ -93,6 +93,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -537,16 +538,32 @@ class ConnectController(
    * The app goes to the background (Android: the editor window stops): keeps what the screen shows
    * and how to reconnect, in case Android ends the process there. [restoreSaved] reads it back.
    * Nothing for an SSH connection (its local forward is gone with the process).
+   *
+   * What was typed goes first and is on the disk before the rest starts: the process can end right
+   * after this, and the screen is only a convenience.
    */
   fun saveScreen() {
-    session?.connection?.let(::storeUnconfirmedEdits)
+    session?.connection?.let { connection ->
+      storeUnconfirmedEditsNow(connection)
+      storeUnconfirmedEdits(connection)
+    }
+    try {
+      saveShownScreen()
+    } catch (failure: Exception) {
+      // An earlier screen would be older than this one. Its message could quote a text.
+      println("The screen can't be saved: ${failure::class.simpleName}")
+      savedSession?.write("")
+    }
+  }
+
+  private fun saveShownScreen() {
     (joined.values + listOfNotNull(session)).toSet().forEach { it.saveEditorsNow() }
     val storage = savedSession ?: return
     val current = attempt ?: return
     val identity = current.identity ?: return
     if (session == null || current.kind == ConnectionKind.SSH) return
     val state = shownBeforeReconnect() ?: return
-    val screen = SavedScreen.of(state, windows?.saved().orEmpty())
+    val screen = SavedScreen.of(state, windows?.saved().orEmpty(), session?.viewPlaces.orEmpty())
     storage.write(
       SavedSession(
           current.kind,
@@ -1113,10 +1130,8 @@ class ConnectController(
     storingEdits = main.launch {
       var seen = emptySet<Pair<String, Long>>()
       while (connection.lifetime.isAlive) {
-        val answer = CompletableDeferred<List<UnconfirmedFile>>()
-        connection.askUnconfirmedEdits { answer.complete(it) }
         // No answer: the connection ended between the question and its turn. The next one is told.
-        val files = withTimeoutOrNull(UNCONFIRMED_EDITS_MILLIS) { answer.await() } ?: continue
+        val files = unconfirmedFiles(connection, UNCONFIRMED_EDITS_MILLIS) ?: continue
         val atOnce = connection.disconnected.value || !inForeground
         keepEdits(
           files.filter { atOnce || it.path to it.oldestRequest in seen },
@@ -1126,6 +1141,24 @@ class ConnectController(
         delay(UNCONFIRMED_EDITS_MILLIS)
       }
     }
+  }
+
+  /** The unconfirmed edits, also those just typed, on the disk when this returns. */
+  private fun storeUnconfirmedEditsNow(connection: BackendConnection) {
+    if (storedLostEdits == null) return
+    val files = runBlocking { unconfirmedFiles(connection, EDITS_AT_STOP_MILLIS) }
+    if (files == null) println("The unconfirmed edits didn't come in time")
+    else keepEdits(files, attempt?.address)
+  }
+
+  /** Null when the rd thread doesn't answer in [timeout] ms. */
+  private suspend fun unconfirmedFiles(
+    connection: BackendConnection,
+    timeout: Long,
+  ): List<UnconfirmedFile>? {
+    val answer = CompletableDeferred<List<UnconfirmedFile>>()
+    connection.askUnconfirmedEdits { answer.complete(it) }
+    return withTimeoutOrNull(timeout) { answer.await() }
   }
 
   /**
@@ -2210,6 +2243,9 @@ private const val MOVED_LOOK_MILLIS = 10_000L
 
 /** How often the files with unconfirmed edits are looked at. */
 private const val UNCONFIRMED_EDITS_MILLIS = 1_000L
+
+/** How long the UI thread waits for them when the app stops; Android gives it 5 s and more. */
+private const val EDITS_AT_STOP_MILLIS = 1_000L
 
 /** After that, the project name, tree and terminals show the new value even if none came. */
 private const val FORCE_MS = 15_000L
