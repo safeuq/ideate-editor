@@ -740,6 +740,9 @@ object Islands {
   val tabRowHeight
     get() = if (isIslands) byDensity(40.dp, 30.dp) else 32.dp
 
+  /** The height of [rows] of editor tabs with the lines between them. */
+  fun tabRowsHeight(rows: Int): Dp = (tabRowHeight + 1.dp) * rows - 1.dp
+
   val tabHeight = 24.dp
 
   /** IslandsTabPainter `fullHeight`: the selected editor tab's shape. */

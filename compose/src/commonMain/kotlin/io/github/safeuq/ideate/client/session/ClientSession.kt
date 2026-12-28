@@ -2577,19 +2577,22 @@ class ClientSession(
     if (behavior == ProjectBehavior.ALWAYS_SELECT_OPENED_FILE) followOpenedFileSoon()
   }
 
-  /** The Editor Tabs page's options; Enable Preview Tab to the backend too, as JetBrains Client. */
+  /**
+   * The Editor Tabs page's options; Enable Preview Tab and the pinned tabs' own row to the backend
+   * too, as JetBrains Client.
+   */
   private fun bindEditorTabsOptions(lifetime: Lifetime, model: SettingsModel, id: RdProjectId) {
     val options = savedEditors?.editorTabsOptions(id.value) ?: EditorTabsOptions()
-    val on = options.opensPreviews
     mutableState.update { it.copy(splitters = it.splitters.copy(options = options)) }
     val settings = SyncedSettings(model, projectId = null, "UISettings")
-    previewTabSetting = settings
+    editorTabsSettings = settings
     // Off is IntelliJ's default.
-    if (on) settings.send(PREVIEW_TAB, "true")
-    lifetime.onTermination { if (previewTabSetting === settings) previewTabSetting = null }
+    if (options.opensPreviews) settings.send(PREVIEW_TAB, "true")
+    if (options.separatesPinned) settings.send(SEPARATE_PINNED, "true")
+    lifetime.onTermination { if (editorTabsSettings === settings) editorTabsSettings = null }
   }
 
-  private var previewTabSetting: SyncedSettings? = null
+  private var editorTabsSettings: SyncedSettings? = null
 
   /** Project's ⋮ > Behavior > Enable Preview Tab; Ideate keeps it itself (D118). */
   fun setPreviewTab(on: Boolean) =
@@ -2604,7 +2607,9 @@ class ClientSession(
     savedEditors?.saveEditorTabsOptions(options.changedSince(before))
     mutableState.update { it.copy(splitters = it.splitters.copy(options = options)) }
     if (options.opensPreviews != before.opensPreviews)
-      previewTabSetting?.send(PREVIEW_TAB, if (options.opensPreviews) "true" else null)
+      editorTabsSettings?.send(PREVIEW_TAB, if (options.opensPreviews) "true" else null)
+    if (options.separatesPinned != before.separatesPinned)
+      editorTabsSettings?.send(SEPARATE_PINNED, if (options.separatesPinned) "true" else null)
     closeTabsOverLimit(
       mutableState.value.splitters.windows.values.mapNotNull { it.selected }.toSet(),
     )

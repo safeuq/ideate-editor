@@ -32,9 +32,14 @@ enum class DropSide {
 /**
  * Where a dragged tab lands in the editor window [window]: in a new one on its [side], or in its
  * tab row before the tab at [index], not counting the dragged one; with neither after the selected
- * tab.
+ * tab. [inPinnedRow]: behind the last tab of the pinned ones' own row.
  */
-data class TabDrop(val window: Int, val index: Int? = null, val side: DropSide? = null)
+data class TabDrop(
+  val window: Int,
+  val index: Int? = null,
+  val side: DropSide? = null,
+  val inPinnedRow: Boolean = false,
+)
 
 /** A closed tab and the place it had among its window's tabs. */
 data class ClosedTab(val path: String, val index: Int, val isPinned: Boolean = false)
@@ -284,14 +289,19 @@ data class EditorsSplitters(
     return siblings(currentId).firstOrNull() ?: mainWindowId
   }
 
-  /** Opens [path] in window [id]; with [select] it is the one to look at. */
+  /**
+   * Opens [path] in window [id]; with [select] it is the one to look at. With [isPinned] it is
+   * pinned before the tabs are put in order, so that it stays at [index] among the pinned ones.
+   */
   fun open(
     path: String,
     id: Int = windowToOpen(path).id,
     select: Boolean = true,
     index: Int? = null,
+    isPinned: Boolean = false,
   ): EditorsSplitters {
-    val opened = update(window(id).add(path, select, index ?: placeAtTheEnd(window(id))))
+    val added = window(id).add(path, select, index ?: placeAtTheEnd(window(id)))
+    val opened = update(if (isPinned) added.withPin(path, true) else added)
     return if (select) opened.setCurrentWindow(id) else opened
   }
 
@@ -356,7 +366,7 @@ data class EditorsSplitters(
    * [target]; with [copy] it stays there too. The only tab dropped on its own window stays.
    *
    * A pinned tab stays pinned, but not when it lands between unpinned ones of a row; one dropped
-   * before a pinned tab is pinned.
+   * before a pinned tab, or in the pinned ones' own row, is pinned.
    */
   fun drop(from: Int, path: String, target: TabDrop, copy: Boolean = false): EditorsSplitters {
     if (target.window == from && window(from).paths.size == 1) return this
@@ -370,10 +380,10 @@ data class EditorsSplitters(
       val isAfterPinned = target.index?.let { row.tabs.getOrNull(it - 1) } in row.pinned
       val isPinned =
         if (target.index == null) wasPinned
-        else isBeforePinned || wasPinned && (target.index == 0 || isAfterPinned)
+        else
+          target.inPinnedRow || isBeforePinned || wasPinned && (target.index == 0 || isAfterPinned)
       val index = target.index?.let { next?.let(row.paths::indexOf) ?: row.paths.size }
-      val dropped = left.open(path, target.window, index = index)
-      return if (isPinned) dropped.withPin(target.window, path, true) else dropped
+      return left.open(path, target.window, index = index, isPinned = isPinned)
     }
     return left.split(
       target.window,

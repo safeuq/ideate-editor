@@ -45,9 +45,15 @@ class EditorTabsPageTest {
   fun changesAreSavedByApplyOnly() = show {
     assertFalse(changes.isModified(now))
     onNodeWithText("Show file icon").performClick()
+    onNodeWithText("Show pinned tabs in a separate row").performClick()
     onNodeWithText("The tab on the right").performClick()
     waitForIdle()
-    val wanted = now.copy(showsFileIcon = false, afterClosing = TabAfterClosing.RIGHT)
+    val wanted =
+      now.copy(
+        showsFileIcon = false,
+        separatesPinned = true,
+        afterClosing = TabAfterClosing.RIGHT,
+      )
     assertEquals(wanted, changes.shown(now))
     assertTrue(changes.isModified(now))
     // Changed elsewhere while the page is open: it stays.
@@ -93,6 +99,9 @@ class EditorTabsPageTest {
     fun top(text: String) = onNodeWithText(text).getUnclippedBoundsInRoot().top
     val step = top("Show file extension") - top("Show file icon")
     assertEquals(29f, step.value, 0.5f)
+    // The first of its group; the two above it are taller.
+    val first = top("Show file icon") - top("Show pinned tabs in a separate row")
+    assertEquals(29f, first.value, 0.5f)
     val group = top("Sort tabs alphabetically") - top("Tab Order")
     assertEquals(25f, group.value, 2f)
     assertTrue(onNodeWithText("Tab Order").getUnclippedBoundsInRoot().left == 16.dp)

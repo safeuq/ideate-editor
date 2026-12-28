@@ -582,6 +582,11 @@ class EditorsSplittersTest {
     assertEquals(emptySet(), tabs.drop(0, "one", TabDrop(0, index = 2)).pinned())
     assertEquals(setOf("one"), tabs.drop(0, "one", TabDrop(0, index = 0)).pinned())
     assertEquals(setOf("one"), tabs.drop(0, "one", TabDrop(0, side = DropSide.RIGHT)).pinned(1))
+    // Issue 853: behind them, but in their own row.
+    val inTheirRow = tabs.drop(0, "three", TabDrop(0, index = 1, inPinnedRow = true))
+    assertEquals(setOf("one", "three"), inTheirRow.pinned())
+    // In front of a pinned one it stays there, it doesn't go behind it.
+    assertEquals("(*three one two)", tabs.drop(0, "three", TabDrop(0, index = 0)).shown())
   }
 
   /**

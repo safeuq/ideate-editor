@@ -145,3 +145,71 @@ IntelliJ hands every wheel turn over a row of tabs on as a sideways one (`JBTabs
 Shift to it), so an upright wheel scrolls the row. Ideate's row does the same now (`wheelScrollsSideways`). The step is
 Compose's own, not IntelliJ's: 10 dp for a turn of 1 on a Mac, 64 dp elsewhere. IntelliJ's side is from its sources.
 **Not checked**: Windows, Linux, and a mouse on Android.
+
+## Addendum 2026-12-28 12:51 IST: pinned tabs in their own row (issue 853), measured before building
+
+`SHOW_PINNED_TABS_IN_A_SEPARATE_ROW` is **off** by default in IntelliJ, so it is off in Ideate too. The second row
+takes 41 dp of the editor's height, on a phone as well, and only for a user who switched the option on and has both
+pinned and other tabs open.
+
+Measured in JetBrains Client (Islands Dark, normal density, editor area 858 wide; dp from the area's top left corner):
+
+| Case | Pinned row | Other tabs | Editor from |
+|---|---|---|---|
+| Option off | | y 1, 41 high | y 42 |
+| Option on, no pinned tab | | y 1, 41 high | y 42 |
+| Option on, 2 pinned and 2 others | y 1, 41 high | y 42, 41 high | y 83 |
+
+A line over the full width is below each row. Neighbouring tabs overlap by 1. The ⋮ button stays in the upper row
+(x 826, y 9, 26×25); the arrow for hidden tabs is in the lower one (x 826, y 50, 26×25). Both rows end at x 819.
+
+The pinned row never scrolls, it is squeezed. The other row scrolls and keeps its normal sizes.
+
+| Pinned row | Left / right of the tab | Inside, before the icon / after the name | Width |
+|---|---|---|---|
+| Fits | 8 / 8 | 4 / 2 | the tab's own, e.g. Keys520.java 143 |
+| 5 tabs, a little too long | 10 / 5 (last tab 11 / 6) | 0 / 0 | the tab's own less insets, e.g. 136; no name cut |
+| 8 tabs, much too long | 4 / 4 | 0 / 0 | all longer ones 107 or 108, the name fades out; A.txt keeps its 73 |
+
+The pin stays whole (16 wide) in every case.
+
+The option needs `editor.keep.pinned.tabs.on.left`, which is on by default.
+
+**Dragging and pinning**, measured the same day. All of it agrees with the sources (`ScrollableMultiRowLayout`,
+`CompressibleTabsRow`, `MultiRowLayout`, `DockableEditorTabbedContainer`):
+
+| Case | Seen in JetBrains Client |
+|---|---|
+| Pin or unpin while the code is scrolled | the scroll offset stays (1672), the code on the screen moves by the row's 41 |
+| Lower tab over the blank part of the upper row | the gap is behind the last pinned tab; pinned by the drop only |
+| Pinned tab over the first lower tab | the gap is in the upper row, the tab stays pinned |
+| Pinned tab over the second lower tab | the gap is between the two; unpinned by the drop only |
+| Pinned tab behind the last lower tab | no gap; the drop splits the editor at the top, the pin stays |
+| The only pinned tab dragged out | its row goes at once, the code moves up, the drag goes on |
+
+Each split decides for itself whether it has two rows. A tab leaves two rows once it is a tenth of their height away
+from where it was pressed; the rule for a tab cut off at the row's end is only for a single row.
+
+**Built** (issue 853): the option `separatesPinned` with its checkbox, first in the Appearance group, sent to the
+backend without a project like the preview tab's; the two rows and the squeezing in `EditorTabRows.kt`; the rows' height
+from `Islands.tabRowsHeight` for the strip, the press on it, dragging and the places for a split. Tabs, gap and dragged
+tab are in one layout, because a tab that changes its parent would lose the pointer.
+
+Found on the way: a tab dropped in front of a pinned one landed behind it, because it was opened before it was pinned.
+It is pinned first now.
+
+**Different from IntelliJ, and older than this change**: its tab shapes have 7 dp between them, Ideate's have none.
+
+**Not measured**: several rows, the squeezed single row, compact mode. In compact mode the insets shrink by the same
+shares, down to the same 4 dp.
+
+**Checked in the running app** (desktop, own backend, 13:20 IST), all as in the client: the option through the page; one
+split with two rows next to one with a single row; pinning through the tab's menu; a tab from another split dropped on
+the blank part of the upper row (pinned) and from there on the second lower tab (unpinned); the drop behind a single
+row's last tab splits the editor.
+
+**Not checked by hand**: touch, a device, Windows and Linux, compact mode, a pinned tab in an extra window. Phone width
+(412 dp) only in pictures made by a test. As with every option of the page Ideate keeps the choice itself (D118); the
+backend is told, but its settings file didn't show it.
+
+Several rows, squeezing a single row and the tabs' placement stay later steps.

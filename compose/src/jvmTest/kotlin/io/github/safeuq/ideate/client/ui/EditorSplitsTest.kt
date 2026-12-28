@@ -106,6 +106,7 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.awt.image.BufferedImage
 import java.nio.file.Files
@@ -1720,5 +1721,132 @@ class EditorSplitsTest {
       assertTrue(end > tabRowsEnd())
       assertEquals(rowsStart, start)
     }
+  }
+
+  private fun ComposeUiTest.separatePinned(isOn: Boolean) {
+    session.setEditorTabsOptions(EditorTabsOptions(separatesPinned = isOn))
+    settle()
+  }
+
+  private fun ComposeUiTest.pin(path: String, isPinned: Boolean = true) {
+    session.pinTab(splitters().currentId, path, isPinned)
+    settle()
+  }
+
+  /** How far [below] is under [above]; both are at most once on the screen. */
+  private fun ComposeUiTest.rowsBetween(above: String, below: String) =
+    (tab(below).top - tab(above).top) / (Islands.tabRowHeight.value + 1)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Pinned tabs get a row of their own above the others, and only while there are both; off, all
+   * stay in one row.
+   */
+  @Test
+  fun pinnedTabsHaveTheirOwnRow() = screen {
+    pin(two)
+    assertEquals("(*Two One)", shown())
+    assertEquals(0f, rowsBetween("Two.java", "One.java"), "the option is off")
+    separatePinned(true)
+    assertEquals(1f, rowsBetween("Two.java", "One.java"))
+    assertEquals(tab("Two.java").left, tab("One.java").left)
+    pin(one)
+    assertEquals(0f, rowsBetween("Two.java", "One.java"), "only pinned tabs")
+    pin(one, false)
+    assertEquals(1f, rowsBetween("Two.java", "One.java"))
+    pin(two, false)
+    assertEquals(0f, rowsBetween("Two.java", "One.java"), "none pinned")
+    pin(two)
+    separatePinned(false)
+    assertEquals(0f, rowsBetween("Two.java", "One.java"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Each half decides for itself: two rows beside one.
+   */
+  @Test
+  fun eachHalfHasItsOwnRows() = screen {
+    separatePinned(true)
+    pin(one)
+    run(SplitActions.SPLIT_RIGHT)
+    assertEquals("One *Two | (*Two)", shown())
+    val twos = onAllNodesWithText("Two.java").fetchSemanticsNodes().map { it.boundsInRoot }
+    assertEquals(tab("One.java").top, twos.maxBy { it.left }.top)
+    assertEquals(
+      1f,
+      (twos.minBy { it.left }.top - tab("One.java").top) / (Islands.tabRowHeight.value + 1),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Dragged onto a pinned tab, a tab is pinned by the drop, not before.
+   */
+  @Test
+  fun aTabIsPinnedByTheDropInTheUpperRow() = screen {
+    separatePinned(true)
+    pin(one)
+    dragTab("Two.java", tab("One.java").center)
+    assertEquals(setOf(one), splitters().currentWindow.pinned)
+    letGo()
+    assertEquals("(*Two One)", shown())
+    assertEquals(setOf(one, two), splitters().currentWindow.pinned)
+    assertEquals(0f, rowsBetween("One.java", "Two.java"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * A pinned tab whose name is too long for the row is cut and keeps its pin; the other tab scrolls
+   * as before.
+   */
+  @Test
+  fun aLongPinnedTabIsCut() {
+    two = "/home/demo/${"Long".repeat(30)}.java"
+    screen {
+      pin(two)
+      val name = two.substringAfterLast('/')
+      val whole = tabEdges(name).run { second - first }
+      separatePinned(true)
+      val (start, end) = tabEdges(name)
+      assertTrue(end - start < whole, "${end - start} of $whole")
+      val root = onAllNodes(isRoot()).onLast().fetchSemanticsNode().boundsInRoot
+      val pin = onAllNodesWithContentDescription("Unpin tab").onFirst().fetchSemanticsNode()
+      assertTrue(pin.positionInRoot.x + pin.size.width <= root.right)
+      assertEquals(start, tabEdges("One.java").first)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Pinned while the code is scrolled: the code moves down with its editor, as in IntelliJ, and
+   * isn't scrolled.
+   */
+  @Test
+  fun theCodeStaysScrolled() = screen {
+    separatePinned(true)
+    onAllNodes(isRoot()).onLast().performMouseInput {
+      moveTo(Offset(width * 0.7f, height * 0.5f))
+      scroll(5f)
+    }
+    settle()
+    // The line numbers and the start of the text, [down] from the window's middle.
+    fun code(down: Int): List<Int> {
+      val image = onRoot().captureToImage().toAwtImage()
+      val left = tab("One.java").left.toInt()
+      return image.getRGB(left, 350 + down, 150, 100, null, 0, 150).toList()
+    }
+    val before = code(0)
+    assertTrue(before.toSet().size > 2, "there is text")
+    pin(one)
+    assertEquals(before, code((Islands.tabRowHeight.value + 1).toInt()))
+    assertNotEquals(before, code(0))
+    pin(one, false)
+    assertEquals(before, code(0))
   }
 }

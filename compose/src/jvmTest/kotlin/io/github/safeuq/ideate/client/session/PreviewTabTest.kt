@@ -59,6 +59,8 @@ class PreviewTabTest {
   private val composites = mutableMapOf<Int, RdFileEditorCompositeId>()
   private val sent = CopyOnWriteArrayList<String?>()
   private val sentForProjects = CopyOnWriteArrayList<RdProjectId?>()
+  /** The pinned tabs' own row: the value and the project. */
+  private val sentRows = CopyOnWriteArrayList<Pair<String?, RdProjectId?>>()
   private val lateName = RdTask<RdFileSnapshot?>()
   private lateinit var project: RdProjectId
   private lateinit var session: ClientSession
@@ -93,8 +95,9 @@ class PreviewTabTest {
    * Project with the rows 2 to 5: A.java to D.java; the backend can open the [saved] file. It tells
    * the name of any other one with [lateName].
    */
-  private fun start(on: Boolean, saved: String? = null) {
+  private fun start(on: Boolean, saved: String? = null, separatesPinned: Boolean = false) {
     if (on) slot.saveEditorTabsOptions(mapOf(PREVIEW_TAB to "true"))
+    if (separatesPinned) slot.saveEditorTabsOptions(mapOf(SEPARATE_PINNED to "true"))
     fakeBackend.backend { protocol ->
       val solution = protocol.addSolution(1, "/home/demo")
       solution.isLoaded.set(true)
@@ -104,6 +107,8 @@ class PreviewTabTest {
           sent += change.value?.let(::cborText)
           sentForProjects += change.projectId
         }
+        if (change.key == "UISettings.SHOW_PINNED_TABS_IN_A_SEPARATE_ROW")
+          sentRows += change.value?.let(::cborText) to change.projectId
       }
       val files =
         "ABCD".mapIndexed { index, name -> index + 2 to projectRow(1, "$name.java", false) }
@@ -510,5 +515,37 @@ class PreviewTabTest {
     fakeBackend.settle()
     assertEquals(listOf("true", null), sent.toList())
     assertEquals(listOf<RdProjectId?>(null, null), sentForProjects.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * The pinned tabs' own row is the same kind of option.
+   */
+  @Test
+  fun theBackendGetsThePinnedRowWithoutAProject() {
+    start(on = false, separatesPinned = true)
+    assertEquals(listOf<Pair<String?, RdProjectId?>>("true" to null), sentRows.toList())
+    val options = session.state.value.splitters.options
+    assertEquals(true, options.separatesPinned)
+    session.setEditorTabsOptions(options.copy(showsFileIcon = false))
+    fakeBackend.settle()
+    assertEquals(1, sentRows.size, "another option changed")
+    session.setEditorTabsOptions(options.copy(separatesPinned = false))
+    fakeBackend.settle()
+    assertEquals(listOf("true" to null, null to null), sentRows.toList<Any>())
+    assertEquals(false, slot.editorTabsOptions(project.value).separatesPinned)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Off is the default, and the backend hears nothing of it.
+   */
+  @Test
+  fun offTheBackendHearsNothingOfThePinnedRow() {
+    start(on = false)
+    assertEquals(false, session.state.value.splitters.options.separatesPinned)
+    assertEquals(emptyList(), sentRows.toList())
   }
 }

@@ -83,8 +83,8 @@ internal class EditorTabsPageChanges {
 
 /**
  * Settings | Editor | General | Editor Tabs (`EditorTabsConfigurable`). Without the options Ideate
- * doesn't have yet: the tabs' place and rows, "Mark modified" and closing unchanged files first
- * (docs/plans/editor-tabs.md). The distances are JetBrains Client's (the same document).
+ * doesn't have yet: the tabs' place, several rows, "Mark modified" and closing unchanged files
+ * first (docs/plans/editor-tabs.md). The distances are JetBrains Client's (the same document).
  */
 @Composable
 internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChanges) {
@@ -106,9 +106,16 @@ internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChang
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
     Group(IdeateBundle.message("group.tab.appearance"), top = 11.dp) {
       checkbox(
+        IdeateBundle.message("checkbox.show.pinned.tabs.in.a.separate.row"),
+        options.separatesPinned,
+        8.dp,
+      ) { it, on ->
+        it.copy(separatesPinned = on)
+      }
+      checkbox(
         IdeateBundle.message("checkbox.show.file.icon.in.editor.tabs"),
         options.showsFileIcon,
-        8.dp,
+        4.dp,
       ) { it, on ->
         it.copy(showsFileIcon = on)
       }

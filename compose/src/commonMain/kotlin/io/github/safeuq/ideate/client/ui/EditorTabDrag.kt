@@ -184,9 +184,40 @@ internal class EditorTabDrag(
 
   private fun widthOf(window: Int, path: String) = windows.of(window).tabs[path]?.second ?: 0
 
-  /** From the root into the scrolling row of [window]. */
-  private fun inRow(window: Int, x: Float): Float =
-    with(windows.of(window).tabRow) { x - bounds.left + (scroll?.value ?: 0) }
+  private fun pinnedIn(window: Int) = splitters.windows[window]?.pinned.orEmpty()
+
+  /** From the root into a row of [window]; the pinned tabs' own one doesn't scroll. */
+  private fun inRow(window: Int, x: Float, isPinnedRow: Boolean): Float =
+    with(windows.of(window).tabRow) {
+      x - bounds.left + (if (isPinnedRow) 0 else scroll?.value ?: 0)
+    }
+
+  /**
+   * How many of [rowOf] are in the pinned tabs' own row (`splitToPinnedUnpinned`), with the gap
+   * right behind the last one. 0: the option is off, or no tab is pinned.
+   */
+  fun pinnedRowSize(window: Int): Int {
+    if (!splitters.options.separatesPinned) return 0
+    val row = rowOf(window)
+    val pinned = pinnedIn(window)
+    val size = row.indexOfLast { it in pinned } + 1
+    return if (size in 1..<row.size && row[size] == null) size + 1 else size
+  }
+
+  /** One row of tabs, or two while there are pinned and other ones. Each window has its own. */
+  fun rowsOf(window: Int): Int = if (pinnedRowSize(window) in 1..<rowOf(window).size) 2 else 1
+
+  private fun isInPinnedRow(window: Int, path: String) =
+    rowOf(window).indexOf(path).let { it >= 0 && it < pinnedRowSize(window) }
+
+  /** Which of the [others] share a row with [tab], which is still in it. */
+  private fun ownRow(tab: EditorTab): IntRange {
+    val others = others(tab.window)
+    if (!splitters.options.separatesPinned) return others.indices
+    val pinned = pinnedIn(tab.window)
+    val count = others.count { it in pinned }
+    return if (tab.path in pinned) 0..<count else count..others.lastIndex
+  }
 
   fun start(tab: DraggedTab, position: Offset, density: Density) {
     val window = tab.tab.window
@@ -195,7 +226,7 @@ internal class EditorTabDrag(
     this.width = width
     pressed = position
     pointer = position
-    grab = Offset(inRow(window, position.x) - left, 0f)
+    grab = Offset(inRow(window, position.x, isInPinnedRow(window, tab.tab.path)) - left, 0f)
     rowStart = paths(window).firstNotNullOfOrNull { windows.of(window).tabs[it]?.first } ?: 0
     isOut = false
     drop = TabDrop(window, index = paths(window).indexOf(tab.tab.path))
@@ -263,32 +294,40 @@ internal class EditorTabDrag(
   }
 
   // SingleRowLayoutStrategy.Horizontal.isDragOut: a tab cut off at the row's end is out at once.
+  // MultiRowLayout.isDragOut has the height of all rows and doesn't ask for the end.
   private fun leavesRow(tab: EditorTab): Boolean {
     val row = windows.of(tab.window).tabRow.bounds
-    val height = with(density) { Islands.tabRowHeight.toPx() }
+    val rows = rowsOf(tab.window)
+    val height = with(density) { Islands.tabRowsHeight(rows).toPx() }
     val right = pressed.x - grab.x + width
     return right + pointer.x - pressed.x < row.left ||
-      right > row.right ||
+      rows == 1 && right > row.right ||
       abs(pointer.y - pressed.y) > height * DRAG_OUT_RATIO
   }
 
   /** The dragged tab's left edge in the scrolling row, never outside the row. */
-  private fun leftInRow(window: Int): Float {
-    val row = windows.of(window).tabRow.bounds
+  private fun leftInRow(tab: EditorTab): Float {
+    val row = windows.of(tab.window).tabRow.bounds
     val left = (pointer.x - grab.x).coerceIn(row.left, maxOf(row.left, row.right - width))
-    return inRow(window, left).coerceAtLeast(rowStart.toFloat())
+    return inRow(tab.window, left, isInPinnedRow(tab.window, tab.path))
+      .coerceAtLeast(rowStart.toFloat())
   }
 
   private fun placeInRow(tab: EditorTab): Int {
-    val widths = others(tab.window).map { widthOf(tab.window, it) }
-    return reorder(drop?.index ?: 0, leftInRow(tab.window) - rowStart, widths)
+    val row = ownRow(tab)
+    val widths = others(tab.window).slice(row).map { widthOf(tab.window, it) }
+    val index = (drop?.index ?: 0) - row.first
+    return row.first + reorder(index, leftInRow(tab) - rowStart, widths)
   }
 
   /** How far the dragged tab is drawn from its place in the row. */
   fun shiftInRow(): Float {
-    val window = dragged?.tab?.window ?: return 0f
-    val before = others(window).take(drop?.index ?: 0).sumOf { widthOf(window, it) }
-    return leftInRow(window) - rowStart - before
+    val tab = dragged?.tab ?: return 0f
+    val before =
+      others(tab.window).take(drop?.index ?: 0).drop(ownRow(tab).first).sumOf {
+        widthOf(tab.window, it)
+      }
+    return leftInRow(tab) - rowStart - before
   }
 
   /** The editor window at [position] of this window of the system. */
@@ -332,30 +371,50 @@ internal class EditorTabDrag(
     val id = windowAt(position) ?: return null
     // No other tab there: the whole window, whichever side.
     if (others(id).isEmpty()) return TabDrop(id)
-    val index = indexInRow(id, position)
-    if (index != null) return TabDrop(id, index)
+    // `MultiRowLayout.getDropIndexFor`: in the blank part of a row, once more a little below and
+    // above.
+    val tolerance = with(density) { ROW_TOLERANCE.dp.toPx() }
+    for (y in listOf(0f, tolerance, -tolerance)) {
+      val (index, isInPinnedRow) = indexInRows(id, position + Offset(0f, y)) ?: continue
+      // `DockableEditorTabbedContainer.add` asks for the pointer itself.
+      return TabDrop(id, index, inPinnedRow = isInPinnedRow && y == 0f)
+    }
     return TabDrop(id, side = dropSide(windows.of(id).bounds, position))
   }
 
   /**
    * `SingleRowLayout.getDropIndexFor`: before the tab under the pointer; over the gap it stays. Not
-   * over a tab: null.
+   * over a tab: null. Behind the tabs of the pinned ones' own row it is the other row's first
+   * place, and true: the tab would be pinned there.
    */
-  private fun indexInRow(window: Int, position: Offset): Int? {
+  private fun indexInRows(window: Int, position: Offset): Pair<Int, Boolean>? {
     val state = windows.of(window)
-    val row = state.tabRow.bounds
-    val tolerance = with(density) { ROW_TOLERANCE.dp.toPx() }
-    if (position.x < row.left || position.x >= row.right) return null
-    if (position.y < row.top - tolerance || position.y > row.bottom + tolerance) return null
-    val x = inRow(window, position.x)
-    val lefts = others(window).map { state.tabs[it] ?: return null }
+    val bounds = state.tabRow.bounds
+    if (position.x < bounds.left || position.x >= bounds.right) return null
+    if (position.y < bounds.top || position.y > bounds.bottom) return null
+    val others = others(window)
+    val pinned = pinnedIn(window)
+    val hasTwoRows = rowsOf(window) == 2
+    val pinnedCount = if (splitters.options.separatesPinned) others.count { it in pinned } else 0
+    val rowHeight = with(density) { (Islands.tabRowsHeight(2) - Islands.tabRowHeight).toPx() }
+    val isUpper = hasTwoRows && position.y - bounds.top < rowHeight
+    val row =
+      if (!hasTwoRows) others.indices
+      else if (isUpper) 0..<pinnedCount else pinnedCount..others.lastIndex
+    val x = inRow(window, position.x, isPinnedRow = isUpper || !hasTwoRows && pinnedCount > 0)
+    val lefts = others.slice(row).map { state.tabs[it] ?: return null }
     val under = lefts.indexOfFirst { (left, width) -> x >= left && x < left + width }
-    if (under >= 0) return under
-    val current = drop?.takeIf { it.window == window }?.index ?: return null
-    return current.takeIf { x < lefts.last().let { (left, width) -> left + width } }
+    if (under >= 0) return row.first + under to false
+    val current = drop?.takeIf { it.window == window }?.index
+    val isOverGap = current in row && x < lefts.lastOrNull().let { it?.run { first + second } ?: 0 }
+    return when {
+      isOverGap && current != null -> current to false
+      isUpper -> pinnedCount to true
+      else -> null
+    }
   }
 
-  /** What the row of [window] draws, in order; null is the gap for the dragged tab. */
+  /** What the rows of [window] draw, in order; null is the gap for the dragged tab. */
   fun rowOf(window: Int): List<String?> {
     val tab = dragged?.tab
     val index = drop?.takeIf { it.window == window }?.index
@@ -372,18 +431,18 @@ internal class EditorTabDrag(
   fun areas(): List<Rect> {
     val tab = dragged?.tab
     if (tab == null || !isOut) return emptyList()
-    val rowHeight = with(density) { Islands.tabRowHeight.toPx() }
+    fun rowsHeight(window: Int) = with(density) { Islands.tabRowsHeight(rowsOf(window)).toPx() }
     val emptied =
       windows
         .of(tab.window)
         .bounds
         .takeIf { tab.window in shown && others(tab.window).isEmpty() }
-        ?.let { it.copy(bottom = it.top + rowHeight) }
+        ?.let { it.copy(bottom = it.top + rowsHeight(tab.window)) }
     val target = drop?.takeIf { it.index == null }
     val area = target?.let {
       val bounds = windows.of(it.window).bounds
       if (others(it.window).isEmpty()) bounds
-      else bounds.copy(top = bounds.top + rowHeight).half(it.side)
+      else bounds.copy(top = bounds.top + rowsHeight(it.window)).half(it.side)
     }
     return listOfNotNull(emptied, area)
   }
@@ -487,7 +546,7 @@ internal fun Modifier.draggedInRow(drag: EditorTabDrag, tab: EditorTab): Modifie
 
 /** `TabLabel.paint` of a drop place: the tab's shape in the area's colour. */
 @Composable
-internal fun TabDropGap(drag: EditorTabDrag) {
+internal fun TabDropGap(drag: EditorTabDrag, modifier: Modifier) {
   val width = with(LocalDensity.current) { drag.width.toDp() }
   val shape =
     if (Islands.isIslands)
@@ -498,7 +557,7 @@ internal fun TabDropGap(drag: EditorTabDrag) {
           RoundedCornerShape(Islands.tabRadius),
         )
     else Modifier.height(Islands.tabRowHeight).background(Islands.color(AREA_BACKGROUND))
-  Spacer(shape.width(width))
+  Spacer(modifier.then(shape).width(width))
 }
 
 /** The drag of the window [dock] (null: the main one). */

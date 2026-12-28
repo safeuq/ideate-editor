@@ -17,11 +17,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorTab
+import io.github.safeuq.ideate.client.session.EditorTabsOptions
 import io.github.safeuq.ideate.client.session.EditorsSplitters
 import io.github.safeuq.ideate.client.session.TabDrop
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -406,5 +408,159 @@ class EditorTabDragTest {
         drops.toList<Any>(),
       )
     }
+  }
+
+  /** The tabs One to Four with [pinned] ones first, in their own row; 100 wide each. */
+  private fun placeRows(vararg pinned: String, separatesPinned: Boolean = true) {
+    var splitters = drag.splitters.open("Four", 0)
+    for (path in pinned) splitters = splitters.withPin(0, path, true)
+    drag.splitters = splitters.copy(options = EditorTabsOptions(separatesPinned = separatesPinned))
+    place(0, 0f)
+    val height = Islands.tabRowsHeight(drag.rowsOf(0)).value
+    states.of(0).tabRow.bounds = Rect(0f, 0f, 460f, height)
+    if (separatesPinned)
+      (drag.splitters.window(0).paths - pinned.toSet()).forEachIndexed { index, path ->
+        states.of(0).tabs[path] = index * 100 to 100
+      }
+  }
+
+  /** The middle of the pinned tabs' row, and of the other one. */
+  private val upper = 15
+  private val lower = 50
+
+  private fun startIn(row: Int, path: String) {
+    val left = states.of(0).tabs.getValue(path).first
+    drag.start(DraggedTab(EditorTab(0, path), path, "", false), at(left + 50, row), Density(1f))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Each editor window has two rows only while it has pinned and other tabs and the option is on.
+   */
+  @Test
+  fun eachWindowHasItsOwnRows() {
+    placeRows("One")
+    assertEquals(listOf(2, 1), listOf(0, right).map(drag::rowsOf))
+    assertEquals(listOf(1, 0), listOf(0, right).map(drag::pinnedRowSize))
+    placeRows("One", "Two", "Three", "Four")
+    assertEquals(1 to 4, drag.rowsOf(0) to drag.pinnedRowSize(0))
+    drag.splitters = EditorsSplitters().open("One").open("Two")
+    placeRows("One", separatesPinned = false)
+    assertEquals(1 to 0, drag.rowsOf(0) to drag.pinnedRowSize(0))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Behind the pinned tabs in their row: the gap is there, and only the drop pins the tab.
+   */
+  @Test
+  fun aTabDroppedInTheUpperRowIsPinnedThere() {
+    placeRows("One")
+    startIn(lower, "Three")
+    drag.move(at(300, upper))
+    assertEquals(true, drag.isOut)
+    assertEquals(listOf("One", null, "Two", "Four"), drag.rowOf(0))
+    assertEquals(2 to 2, drag.rowsOf(0) to drag.pinnedRowSize(0))
+    assertEquals(setOf("One"), drag.splitters.window(0).pinned)
+    drag.finish(PointerKeyboardModifiers())
+    val target = TabDrop(0, 1, inPinnedRow = true)
+    assertEquals(listOf(Triple(EditorTab(0, "Three"), target, false)), drops.toList<Any>())
+    assertEquals(setOf("One", "Three"), drag.splitters.drop(0, "Three", target).window(0).pinned)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * A pinned tab over the first of the others goes behind the pinned ones and stays pinned; over
+   * the next one it goes between those two and loses its pin.
+   */
+  @Test
+  fun aPinnedTabGoesToTheLowerRow() {
+    placeRows("One", "Two")
+    startIn(upper, "Two")
+    drag.move(at(50, lower))
+    assertEquals(TabDrop(0, 1), drag.drop)
+    assertEquals(2, drag.pinnedRowSize(0), "the gap is in the upper row")
+    drag.move(at(150, lower))
+    assertEquals(TabDrop(0, 2), drag.drop)
+    assertEquals(listOf("One", "Three", null, "Four"), drag.rowOf(0))
+    assertEquals(1, drag.pinnedRowSize(0))
+    // The tab under the pointer made room: the gap keeps its place.
+    states.of(0).tabs["Four"] = 200 to 100
+    drag.move(at(151, lower))
+    assertEquals(TabDrop(0, 2), drag.drop)
+    // Behind the last tab the editor is split.
+    drag.move(at(400, lower))
+    assertEquals(TabDrop(0, side = DropSide.TOP), drag.drop)
+    assertEquals(setOf("One"), drag.splitters.drop(0, "Two", TabDrop(0, 2)).window(0).pinned)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * Over the gap between two pinned tabs it stays there, it isn't behind them.
+   */
+  @Test
+  fun theGapBetweenPinnedTabsStays() {
+    placeRows("One", "Two")
+    startIn(lower, "Three")
+    drag.move(at(150, upper))
+    assertEquals(TabDrop(0, 1), drag.drop)
+    states.of(0).tabs["Two"] = 200 to 100
+    drag.move(at(151, upper))
+    assertEquals(TabDrop(0, 1), drag.drop)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * The last pinned tab leaves: one row is left at once, and the drag goes on.
+   */
+  @Test
+  fun theUpperRowGoesWithItsLastTab() {
+    placeRows("One")
+    startIn(upper, "One")
+    drag.move(at(50, 200))
+    assertEquals(true, drag.isOut)
+    assertEquals(1 to 0, drag.rowsOf(0) to drag.pinnedRowSize(0))
+    drag.move(at(250, 200))
+    assertEquals(TabDrop(0), drag.drop)
+    assertEquals("One", drag.dragged?.name)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * A tab changes places in its own row only, and leaves two rows by a tenth of their height.
+   */
+  @Test
+  fun aTabChangesPlacesInItsOwnRow() {
+    placeRows("One", "Two")
+    startIn(lower, "Four")
+    drag.move(at(-10, lower + 5))
+    assertEquals(false, drag.isOut)
+    assertEquals(listOf<String?>("One", "Two", "Four", "Three"), drag.rowOf(0))
+    assertEquals(0f, drag.shiftInRow())
+    drag.cancel()
+    startIn(upper, "One")
+    drag.move(at(250, upper))
+    assertEquals(listOf<String?>("Two", "One", "Three", "Four"), drag.rowOf(0))
+    assertEquals(2, drag.pinnedRowSize(0))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/853
+   *
+   * What would be filled for a split starts below both rows.
+   */
+  @Test
+  fun aSplitsPlaceIsBelowBothRows() {
+    placeRows("One")
+    startIn(lower, "Three")
+    drag.move(at(490, 200))
+    assertEquals(TabDrop(0, side = DropSide.RIGHT), drag.drop)
+    assertEquals(Islands.tabRowsHeight(2).value, drag.areas().single().top)
   }
 }

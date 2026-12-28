@@ -11,11 +11,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -2446,11 +2446,11 @@ private val TWO_EDITORS_HEIGHT = 300.dp
  * Calls [onPress] for a press below [top], or for a finger's tap or long press there, before the
  * view under it gets it. Consumes nothing: a finger that scrolls a window doesn't make it current.
  */
-private fun Modifier.onPressBelow(top: Dp, onPress: () -> Unit) =
+private fun Modifier.onPressBelow(top: () -> Dp, onPress: () -> Unit) =
   pointerInput(top, onPress) {
     awaitEachGesture {
       val down = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
-      if (down.position.y < top.toPx()) return@awaitEachGesture
+      if (down.position.y < top().toPx()) return@awaitEachGesture
       if (down.type != PointerType.Touch) return@awaitEachGesture onPress()
       // A little before the long press, which already works with the current window.
       val isScroll =
@@ -2494,6 +2494,11 @@ private fun EditorWindowView(
   // EditorTabbedContainer.isActiveTabs: the focus is somewhere in this editor window.
   var focused by remember { mutableStateOf(false) }
   val select = remember(session, window.id) { { session.selectWindow(window.id) } }
+  val isEmpty = window.paths.isEmpty()
+  val rowsHeight =
+    remember(tabDrag, window.id, isEmpty) {
+      { if (isEmpty) 0.dp else Islands.tabRowsHeight(tabDrag.rowsOf(window.id)) }
+    }
   Column(
     modifier
       .onGloballyPositioned { windowState.placed(it.boundsInRoot()) }
@@ -2504,7 +2509,7 @@ private fun EditorWindowView(
         focused = it.hasFocus
         windowState.hasFocus = it.hasFocus
       }
-      .onPressBelow(if (window.paths.isEmpty()) 0.dp else Islands.tabRowHeight, select),
+      .onPressBelow(rowsHeight, select),
   ) {
     // Compose keeps a focus in each window of the system, IntelliJ has one for all.
     val isActive = focused && isCurrent
@@ -2534,6 +2539,7 @@ private fun EditorWindowView(
       windowState,
       tabDrag,
       options.closeButton,
+      options.separatesPinned,
       isActive,
       isPhoneWidth,
       selectIn,
@@ -2698,6 +2704,8 @@ private fun EditorTabs(
   windowState: EditorWindowState,
   tabDrag: EditorTabDrag,
   closeButton: CloseButtonPosition,
+  /** For [tabDrag], which reads it from its splitters: a change composes the rows. */
+  separatesPinned: Boolean,
   /** The focus is in this editor window: the selected tab in its active colours. */
   focused: Boolean,
   isPhoneWidth: Boolean,
@@ -2818,7 +2826,8 @@ private fun EditorTabs(
   }
 
   // IntelliJ's single-row tabs (ScrollableSingleRowLayout): one row that scrolls sideways, names on
-  // one line, and the ▾ (TabListAction) listing the tabs that don't fully show.
+  // one line, and the ▾ (TabListAction) listing the tabs that don't fully show. Above it the pinned
+  // tabs can have a row of their own ([EditorTabRows]).
   val scroll = rememberScrollState()
   tabRow.scroll = scroll
   // Once the row is gone (the last tab closed), the page swiper must not ask the old row.
@@ -2830,14 +2839,23 @@ private fun EditorTabs(
   }
   val placed = windowState.tabs
   var viewport by remember { mutableIntStateOf(0) }
+  // A tab dragged out of the row stays composed, without a width: it has the pointer.
+  val away = window.paths.filter { tabDrag.isAway(window.id, it) }
+  val entries = tabDrag.rowOf(window.id)
+  val pinnedRow =
+    if (separatesPinned) entries.take(tabDrag.pinnedRowSize(window.id)) else emptyList()
+  val rows = tabDrag.rowsOf(window.id)
   fun shown(path: String): Boolean {
+    if (path in pinnedRow) return true
     val (left, width) = placed[path] ?: return true
     return left >= scroll.value && left + width <= scroll.value + viewport
   }
   val rowPadding = with(LocalDensity.current) { TAB_ROW_PADDING.roundToPx() }
   // The selected tab scrolls into view whole; of one wider than the row, the start
   // (`ScrollableSingleRowLayout.doScrollToSelectedTab`).
-  LaunchedEffect(window.selected, placed[window.selected], viewport) {
+  val isSelectedScrolled = window.selected !in pinnedRow
+  LaunchedEffect(window.selected, placed[window.selected], viewport, isSelectedScrolled) {
+    if (!isSelectedScrolled) return@LaunchedEffect
     val (left, width) = placed[window.selected] ?: return@LaunchedEffect
     if (tabDrag.dragged != null) return@LaunchedEffect
     when {
@@ -2854,27 +2872,28 @@ private fun EditorTabs(
   Row(
     Modifier.uncutByDock()
       .fillMaxWidth()
-      .height(Islands.tabRowHeight)
-      .then(if (islands) Modifier else Modifier.background(Islands.color("EditorTabs.background"))),
+      .height(Islands.tabRowsHeight(rows))
+      .then(if (islands) Modifier else Modifier.background(Islands.color("EditorTabs.background")))
+      .then(if (rows == 2) Modifier.lineUnderFirstTabRow() else Modifier),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Row(
-      // Full height, so a tab can sit at the row's top (Islands: [Islands.editorTabShapeTop]).
+    val hasIcon = editors.any { it.iconPath != null }
+    EditorTabRows(
+      rows,
+      scroll,
+      { tabSlack(closeButton == CloseButtonPosition.LEFT, hasIcon) },
       Modifier.weight(1f)
-        .fillMaxHeight()
         .onGloballyPositioned { tabRow.bounds = it.boundsInRoot() }
         .onSizeChanged { viewport = it.width }
         .wheelScrollsSideways(scroll)
         .horizontalScroll(scroll)
         .padding(horizontal = TAB_ROW_PADDING),
-      verticalAlignment = Alignment.CenterVertically,
     ) {
-      // A tab dragged out of the row stays composed, without a width: it has the pointer.
-      val away = window.paths.filter { tabDrag.isAway(window.id, it) }
       // Nothing beside the key in the loop, or a tab that changes places is made anew.
-      for (path in tabDrag.rowOf(window.id) + away) {
+      for (path in entries + away) {
         key(path) {
-          if (path == null) TabDropGap(tabDrag)
+          val isInPinnedRow = path in pinnedRow
+          if (path == null) TabDropGap(tabDrag, Modifier.inPinnedRow(isInPinnedRow))
           editors
             .firstOrNull { it.path == path }
             ?.let { editor ->
@@ -2889,14 +2908,16 @@ private fun EditorTabs(
               // EditorTabLabel.isShowTabActions, isTabActionsOnTheRight.
               val hasClose = isPinned || closeButton != CloseButtonPosition.NONE
               val closesOnLeft = closeButton == CloseButtonPosition.LEFT
+              val closeOffset = if (closesOnLeft) Islands.byDensity(0.dp, 2.dp) else 0.dp
               val close =
                 @Composable {
-                  if (editorTabShowsClose(selected, hovered, isPinned))
-                    TabCloseButton(editor.name, isPinned) {
-                      if (isPinned) session.pinTab(window.id, editor.path, false)
-                      else session.closeEditor(editor.path, window.id)
-                    }
-                  else Spacer(Modifier.size(20.dp))
+                  Box(Modifier.size(20.dp).offset(x = closeOffset)) {
+                    if (editorTabShowsClose(selected, hovered, isPinned))
+                      TabCloseButton(editor.name, isPinned) {
+                        if (isPinned) session.pinTab(window.id, editor.path, false)
+                        else session.closeEditor(editor.path, window.id)
+                      }
+                  }
                 }
               val tab = EditorTab(window.id, editor.path)
               val byMouse = DraggedTab(tab, editor.title, iconPath, byTouch = false)
@@ -2906,12 +2927,13 @@ private fun EditorTabs(
               // Measured on this wrapper: the row is its parent, and its padding doesn't count
               // there.
               Box(
-                Modifier.onPlaced { coordinates ->
+                Modifier.inPinnedRow(isInPinnedRow)
+                  .onPlaced { coordinates ->
+                    val left = coordinates.positionInParent().x.toInt()
                     placed[editor.path] =
-                      rowPadding + coordinates.positionInParent().x.toInt() to
+                      rowPadding + left - (if (isInPinnedRow) scroll.value else 0) to
                         coordinates.size.width
                   }
-                  .then(if (islands) Modifier.align(Alignment.Top) else Modifier)
                   .draggedInRow(tabDrag, tab)
                   .then(
                     if (islands) Modifier.padding(top = Islands.editorTabShapeTop) else Modifier,
@@ -2944,7 +2966,49 @@ private fun EditorTabs(
                       SWING_TOOLTIP_DELAY_MILLIS,
                     )
                   }
-                  Box(
+                  var isCut by remember { mutableStateOf(false) }
+                  EditorTabContent(
+                    closesOnLeft,
+                    close.takeIf { hasClose },
+                    iconPath?.let(icons::painter)?.let {
+                      {
+                        Image(
+                          it,
+                          null,
+                          Modifier.size(16.dp),
+                          alpha = if (dimmed) Islands.editorTabUnselectedAlpha else 1f,
+                        )
+                      }
+                    },
+                    {
+                      BasicText(
+                        editor.title,
+                        Modifier.fadesOut { isCut },
+                        style =
+                          fonts
+                            .label(
+                              if (dimmed)
+                                Islands.blendColorsInRgb(
+                                  Islands.color("EditorTabs.background"),
+                                  Islands.text,
+                                  Islands.editorTabUnselectedBlend,
+                                )
+                              else if (islands && selected)
+                                if (focused) Islands.editorTabSelectedForeground
+                                else Islands.editorTabSelectedInactiveForeground
+                              else Islands.text,
+                            )
+                            .copy(
+                              fontSize = Islands.editorTabFontSize.sp,
+                              // EditorsSplitters.applyTabColor
+                              fontStyle =
+                                if (editor.path == window.preview) FontStyle.Italic else null,
+                            ),
+                        maxLines = 1,
+                        softWrap = false,
+                        onTextLayout = { isCut = it.hasVisualOverflow },
+                      )
+                    },
                     Modifier.then(
                         if (islands) Modifier.height(Islands.editorTabShapeHeight).clip(pill)
                         else Modifier.height(Islands.tabRowHeight),
@@ -2999,73 +3063,8 @@ private fun EditorTabs(
                       .clickable {
                         session.selectEditor(editor.path, window.id, requestFocus = true)
                       }
-                      .dragsTab(tabDrag, byMouse)
-                      // Measured on JetBrains Client (row 189): icon box 8 (compact 4) in from the
-                      // shape,
-                      // close box 4 (compact 2) from its right edge; TabCloseButton's box is 2
-                      // wider on
-                      // each side than its icon. Compact end is 0: with 1 the tab measured 199 px
-                      // wide
-                      // against the client's 196 (scale 2); with 0 it is 197.
-                      .padding(
-                        start =
-                          if (hasClose && closesOnLeft) Islands.byDensity(2.dp, 0.dp)
-                          else Islands.byDensity(8.dp, 4.dp),
-                        end =
-                          if (hasClose && !closesOnLeft) Islands.byDensity(2.dp, 0.dp)
-                          else Islands.byDensity(4.dp, 2.dp),
-                      ),
-                  ) {
-                    Row(
-                      Modifier.align(Alignment.Center),
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      if (hasClose && closesOnLeft) {
-                        // tabContentInsets with the actions on the left: 6, 2 of it in the button's
-                        // box; compact 0, where the button's icon touches the file's.
-                        Box(Modifier.offset(x = Islands.byDensity(0.dp, 2.dp))) { close() }
-                        Spacer(Modifier.width(Islands.byDensity(4.dp, 0.dp)))
-                      }
-                      iconPath?.let(icons::painter)?.let {
-                        Image(
-                          it,
-                          null,
-                          Modifier.size(16.dp),
-                          alpha = if (dimmed) Islands.editorTabUnselectedAlpha else 1f,
-                        )
-                        Spacer(Modifier.width(5.dp))
-                      }
-                      BasicText(
-                        editor.title,
-                        style =
-                          fonts
-                            .label(
-                              if (dimmed)
-                                Islands.blendColorsInRgb(
-                                  Islands.color("EditorTabs.background"),
-                                  Islands.text,
-                                  Islands.editorTabUnselectedBlend,
-                                )
-                              else if (islands && selected)
-                                if (focused) Islands.editorTabSelectedForeground
-                                else Islands.editorTabSelectedInactiveForeground
-                              else Islands.text,
-                            )
-                            .copy(
-                              fontSize = Islands.editorTabFontSize.sp,
-                              // EditorsSplitters.applyTabColor
-                              fontStyle =
-                                if (editor.path == window.preview) FontStyle.Italic else null,
-                            ),
-                        maxLines = 1,
-                        softWrap = false,
-                      )
-                      if (hasClose && !closesOnLeft) {
-                        Spacer(Modifier.width(Islands.byDensity(2.dp, 0.dp)))
-                        close()
-                      }
-                    }
-                  }
+                      .dragsTab(tabDrag, byMouse),
+                  )
                 }
               }
             }
@@ -3078,42 +3077,74 @@ private fun EditorTabs(
       session.tabsHidden(window.id, hasHidden)
       if (!hasHidden) windowState.hiddenTabsOpen = false
     }
-    if (hasHidden) {
-      Box {
-        IconButton(
-          "expui/general/chevronDownLarge.svg",
-          IdeateBundle.message("editor.tabs.show.hidden"),
-          onClick = { windowState.hiddenTabsOpen = true },
-          modifier = Modifier.padding(horizontal = 4.dp),
-          size = Islands.tabHeight,
-          iconSize = 16.dp,
-        )
-        if (windowState.hiddenTabsOpen) {
-          // HiddenInfosListPopupStep: tabs cut off on the left, a separator, then those on the
-          // right.
-          val firstOnRight = hidden.indexOfFirst { (placed[it.path]?.first ?: 0) >= scroll.value }
-          DropDownMenu(
-            hidden.flatMapIndexed { index, editor ->
-              listOfNotNull(
-                MenuSeparator.takeIf { index == firstOnRight && index > 0 },
-                MenuItem(editor.title, iconPath = editor.iconPath) {
-                  session.selectEditor(editor.path, window.id)
+    val hiddenTabs =
+      @Composable {
+        if (hasHidden) {
+          Box {
+            IconButton(
+              "expui/general/chevronDownLarge.svg",
+              IdeateBundle.message("editor.tabs.show.hidden"),
+              onClick = { windowState.hiddenTabsOpen = true },
+              modifier = Modifier.padding(horizontal = 4.dp),
+              size = Islands.tabHeight,
+              iconSize = 16.dp,
+            )
+            if (windowState.hiddenTabsOpen) {
+              // HiddenInfosListPopupStep: tabs cut off on the left, a separator, then those on the
+              // right.
+              val firstOnRight = hidden.indexOfFirst {
+                (placed[it.path]?.first ?: 0) >= scroll.value
+              }
+              DropDownMenu(
+                hidden.flatMapIndexed { index, editor ->
+                  listOfNotNull(
+                    MenuSeparator.takeIf { index == firstOnRight && index > 0 },
+                    MenuItem(editor.title, iconPath = editor.iconPath) {
+                      session.selectEditor(editor.path, window.id)
+                    },
+                  )
                 },
-              )
-            },
-            beside = false,
-          ) {
-            windowState.hiddenTabsOpen = false
+                beside = false,
+              ) {
+                windowState.hiddenTabsOpen = false
+              }
+            }
           }
         }
       }
-    }
     val selected = window.selected
-    if (preview != null && selected != null)
-      PreviewLayoutSwitch(preview, isPhoneWidth) {
-        session.choosePreviewLayout(EditorTab(window.id, selected), it, isPhoneWidth)
+    val layoutSwitch =
+      @Composable {
+        if (preview != null && selected != null)
+          PreviewLayoutSwitch(preview, isPhoneWidth) {
+            session.choosePreviewLayout(EditorTab(window.id, selected), it, isPhoneWidth)
+          }
+      }
+    if (rows == 1) {
+      hiddenTabs()
+      layoutSwitch()
+    } else
+      Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+      ) {
+        for (part in listOf(layoutSwitch, hiddenTabs)) Row(
+          Modifier.height(Islands.tabRowHeight),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          part()
+        }
       }
   }
+}
+
+/** Each row of tabs has [EditorBorder]'s line below it; the last one's is `EditorWindowView`'s. */
+private fun Modifier.lineUnderFirstTabRow() = drawBehind {
+  drawRect(
+    Islands.underTabsBorder,
+    Offset(0f, Islands.tabRowHeight.toPx()),
+    Size(size.width, 1.dp.toPx()),
+  )
 }
 
 /**
