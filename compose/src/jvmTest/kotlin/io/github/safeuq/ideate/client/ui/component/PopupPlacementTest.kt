@@ -52,6 +52,25 @@ class PopupPlacementTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1129
+   *
+   * The numbers of a phone 2460 px high, for eight earlier searches of a docked field from 2050 to
+   * 2128: they end over the field, not on it.
+   */
+  @Test
+  fun aListOfADockedFieldLeavesItFree() {
+    val at =
+      InDockRoom(PopupPlacement(IntOffset(0, 84), flipBy = 84), IntSize(1080, 2413))
+        .calculatePosition(
+          IntRect(0, 2050, 1080, 2128),
+          IntSize(200_000, 200_000),
+          LayoutDirection.Ltr,
+          IntSize(330, 562),
+        )
+    assertEquals(IntOffset(0, 1488), at)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/990
    *
    * The coverage hint is measured against its window, here from 300 to 780 of a screen 1200 high.

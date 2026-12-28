@@ -177,7 +177,7 @@ object WindowLayerPopupHost : PopupHost {
     val ofPlatform = LocalPopupProperties.current
     if (!docks)
       return Popup(
-        position,
+        LocalDockPlace.current?.let { InDockRoom(position, it.room) } ?: position,
         onDismissRequest,
         ofPlatform(PopupProperties(focusable = focusable, dismissOnBackPress = dismissOnBack)),
       ) {
@@ -434,6 +434,9 @@ private data class DockPlace(
   /** How high a popup over the [line] can go. */
   val highest: Int = 0,
 ) : PopupPositionProvider {
+  /** The window without the soft keyboard or navigation bar. */
+  val room = IntSize(width, dock.bottom - dock.bottomBar)
+
   /** The place below [line], in what this one leaves over the status bar and navigation bar. */
   fun below(line: LinePlacement): DockPlace {
     val bottom =
@@ -456,6 +459,21 @@ private data class DockPlace(
   ) = IntOffset(0, top(popupContentSize.height))
 
   fun top(height: Int): Int = line?.top(height, highest, dock.bottom) ?: (dock.bottom - height)
+}
+
+/**
+ * [position] for a popup that a docked one opens. A docked popup may reach out of the window, so
+ * Android tells the popups in it that they have 200000 px each way, and none went above its button
+ * (issue 1129). Only [room] is there.
+ */
+internal data class InDockRoom(val position: PopupPositionProvider, val room: IntSize) :
+  PopupPositionProvider {
+  override fun calculatePosition(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+  ) = position.calculatePosition(anchorBounds, room, layoutDirection, popupContentSize)
 }
 
 /**

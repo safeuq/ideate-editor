@@ -40,7 +40,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
@@ -63,6 +67,7 @@ class DockedPopupTest {
   private var dock: Dock? = null
   private var innerDock: Dock? = null
   private var composed = 0
+  private var innerPlace: PopupPositionProvider = PopupPlacement(IntOffset(0, 0), 0)
 
   /** A popup 240 dp wide at (40, 50), over a navigation bar of 24 and under a status bar of 30. */
   private fun popup(
@@ -90,7 +95,7 @@ class DockedPopupTest {
                 Box(Modifier.testTag("popup").width(240.dp).frame()) {
                   Box(Modifier.testTag("content").fillMaxWidth().height(contentHeight))
                 }
-                AppPopup(PopupPlacement(IntOffset(0, 0), 0)) {
+                AppPopup(innerPlace) {
                   innerDock = LocalDock.current
                   Box(Modifier.testTag("inner").size(10.dp))
                 }
@@ -119,6 +124,36 @@ class DockedPopupTest {
     assertEquals(rect(0.dp, 691.dp, 412.dp, 915.dp), bounds("popup"))
     assertEquals(rect(0.dp, 691.dp, 412.dp, 891.dp), bounds("content"))
     assertEquals(Dock(NAVIGATION_BAR, 915), dock)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1129
+   *
+   * Android gives a popup in a docked one 200000 px of room. It gets the window's, over the
+   * navigation bar or the soft keyboard.
+   */
+  @Test
+  fun aPopupInADockedOneHasTheWindowsRoom() {
+    var room = IntSize.Zero
+    innerPlace =
+      object : PopupPositionProvider {
+        override fun calculatePosition(
+          anchorBounds: IntRect,
+          windowSize: IntSize,
+          layoutDirection: LayoutDirection,
+          popupContentSize: IntSize,
+        ): IntOffset {
+          room = windowSize
+          return IntOffset.Zero
+        }
+      }
+    popup {
+      waitForIdle()
+      assertEquals(IntSize(412, 891), room)
+      keyboard = 336
+      waitForIdle()
+      assertEquals(IntSize(412, 579), room)
+    }
   }
 
   /**
