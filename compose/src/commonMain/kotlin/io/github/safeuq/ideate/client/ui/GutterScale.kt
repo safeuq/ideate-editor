@@ -62,6 +62,6 @@ internal data class GutterScale(
 
   companion object {
     fun of(font: EditorFont): GutterScale =
-      GutterScale(EditorLineMetrics.of(font.size, font.lineSpacing), font.lineSpacing)
+      GutterScale(EditorLineMetrics.of(font), font.lineSpacing)
   }
 }

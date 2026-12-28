@@ -13,6 +13,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.testing.showUi
 import kotlin.test.Test
@@ -75,7 +76,15 @@ class EditorEffectsTest {
       {
         CompositionLocalProvider(LocalDensity provides Density(2f)) {
           Canvas(Modifier.size(20.dp)) {
-            drawTextEffect(TextEffect.LINE_UNDERSCORE, Color.Red, 10.6f, 21.9f, 20f, 30f, 12f)
+            drawTextEffect(
+              TextEffect.LINE_UNDERSCORE,
+              Color.Red,
+              10.6f,
+              21.9f,
+              20f,
+              30f,
+              EditorFont(12f),
+            )
           }
         }
       },

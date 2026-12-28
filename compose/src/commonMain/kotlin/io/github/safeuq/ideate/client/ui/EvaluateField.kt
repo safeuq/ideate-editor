@@ -116,7 +116,7 @@ internal fun expressionField(
     document.text,
     lookupShown = state.lookup?.let { it.path == key && it.isShown } == true,
     hasError = hasError(document.highlights),
-    lineHeight = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing).lineHeight.dp,
+    lineHeight = EditorLineMetrics.of(editorFont).lineHeight.dp,
     recentExpressions = recentExpressions,
     replaceText = { replaceExpression(key, it) },
   ) { modifier, background, expanded ->

@@ -169,6 +169,7 @@ import io.github.safeuq.ideate.client.session.ExecutionPoint
 import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Folding
+import io.github.safeuq.ideate.client.session.FontShape
 import io.github.safeuq.ideate.client.session.GutterArea
 import io.github.safeuq.ideate.client.session.GutterFill
 import io.github.safeuq.ideate.client.session.GutterIcon
@@ -765,7 +766,7 @@ fun EditorView(
   val textStyle =
     remember(fonts, scheme, useLigatures, font) {
       TextStyle(
-        fontFamily = fonts.editor,
+        fontFamily = fonts.family(font),
         fontSize = font.size.sp,
         color = Color(scheme.foreground),
         fontFeatureSettings = ligatureFeatures(useLigatures),
@@ -773,7 +774,7 @@ fun EditorView(
     }
   val lineNumberStyle =
     remember(fonts, font, lineNumberFontSizeDelta) {
-      TextStyle(fontFamily = fonts.editor, fontSize = lineNumberFontSize(font).sp)
+      TextStyle(fontFamily = fonts.family(font), fontSize = lineNumberFontSize(font).sp)
     }
 
   // Text annotations (row 155 group E): one column per provider, in provider order; a row shows
@@ -837,8 +838,7 @@ fun EditorView(
         // A density that is not a whole number (the phone, 2.625) gives whole units, not whole
         // pixels, so each value is rounded to a pixel; not compared with IntelliJ there.
         val sample = measurer.measure("0".repeat(100), textStyle)
-        val line =
-          EditorLineMetrics.of(font.size, font.lineSpacing, editorShown.fullLineHeightCaret)
+        val line = EditorLineMetrics.of(font, editorShown.fullLineHeightCaret)
         fun pixels(units: Int) = (units * density.density).roundToInt().toFloat()
         val gutterScale = GutterScale.of(font)
         fun numberWidth(largest: Int) =
@@ -6027,7 +6027,7 @@ private fun EditorLine(
     fun caretX(column: Int) = plainX(column) + hints.caretShift(column, hintsPassed[column])
     // The text in parts: each moved right by the hints before it.
     fun drawRowText(color: Color = Color.Unspecified) {
-      val top = textTop(metrics.baseline, layout)
+      val top = textTop(metrics.baseline, layout, font)
       if (hints.hints.isEmpty()) {
         drawText(layout, color = color, topLeft = Offset(textLeft, top))
         return
@@ -6174,7 +6174,7 @@ private fun EditorLine(
           }
           drawText(
             value,
-            topLeft = Offset(valueX, textTop(metrics.baseline, value)),
+            topLeft = Offset(valueX, textTop(metrics.baseline, value, font)),
           )
           val right = valueX + value.size.width
           if (inlineValues[index].row == hoveredInlineValue)
@@ -6326,7 +6326,7 @@ private fun EditorLine(
         drawText(
           number,
           color = numberColor,
-          topLeft = Offset(right - number.size.width, textTop(metrics.baseline, number)),
+          topLeft = Offset(right - number.size.width, textTop(metrics.baseline, number, font)),
         )
       }
       // Gutter icons (e.g. the green run marker), placed by their alignment.
@@ -6462,7 +6462,7 @@ private fun DrawScope.drawEffect(
     endX(to),
     metrics.baseline,
     metrics.lineHeight,
-    font.size,
+    font,
   )
 }
 
@@ -6767,7 +6767,7 @@ private fun EditorFragment(
       ?: Color(scheme.foreground)
   val labelStyle =
     TextStyle(
-      fontFamily = LocalClientFonts.current.editor,
+      fontFamily = LocalClientFonts.current.family(font),
       fontSize = (font.size * 0.8f).sp,
       color = Islands.text,
     )
@@ -6897,21 +6897,29 @@ internal fun StripeMarksTooltip(texts: List<AnnotatedString>) {
   }
 }
 
-/** [textTop] of [text] in the editor's font. */
-internal fun textTop(baseline: Float, text: TextLayoutResult): Float {
+/** [textTop] of [text] in the family of [font], at the size of its own style. */
+fun textTop(baseline: Float, text: TextLayoutResult, font: EditorFont): Float {
   val input = text.layoutInput
-  return textTop(baseline, text.firstBaseline, with(input.density) { input.style.fontSize.toPx() })
+  val fontPixels = with(input.density) { input.style.fontSize.toPx() }
+  return textTop(baseline, text.firstBaseline, fontPixels, font.shape)
 }
 
 /**
- * Where to draw a text in JetBrains Mono so its glyphs sit on [baseline]. Skia draws them at the
- * font's ascent rounded to a pixel, but the layout reports the rounded line height less the descent
- * as [firstBaseline]. At density 2, size 12: reported 24.8, drawn at 24; size 13: 26.2 and 27
- * (issue 850, measured for the sizes 9 to 20 at five densities).
+ * Where to draw a text in the font of [shape] so its glyphs sit on [baseline]. Skia draws them at
+ * the font's ascent rounded to a pixel, but the layout reports the rounded line height less the
+ * descent as [firstBaseline]. At density 2, size 12: reported 24.8, drawn at 24; size 13: 26.2 and
+ * 27 (issue 850, JetBrains Mono, measured for the sizes 9 to 20 at five densities).
  */
-internal fun textTop(baseline: Float, firstBaseline: Float, fontPixels: Float): Float {
-  val height = EditorLineMetrics.HEIGHT_EM * fontPixels
-  return baseline - floor(firstBaseline + height - floor(height + 0.5f) + 0.5f)
+internal fun textTop(
+  baseline: Float,
+  firstBaseline: Float,
+  fontPixels: Float,
+  shape: FontShape = FontShape.JETBRAINS_MONO,
+): Float {
+  val height = shape.height * fontPixels
+  // Half of the font's leading is above the letters, all of it in the reported baseline.
+  val ascent = firstBaseline + height - floor(height + 0.5f) - shape.leading * fontPixels / 2
+  return baseline - floor(ascent + 0.5f)
 }
 
 /** A console draws with the console's ligature flag, every other editor with the editor's. */

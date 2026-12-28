@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui.terminal
 
+import io.github.safeuq.ideate.client.session.EditorFont
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -17,9 +18,9 @@ class TerminalLineTest {
   fun matchesTheClientsTerminal() {
     // Size 12 at density 2: 17 and 13 units (measured in the client), not Compose's ceil(31.68) =
     // 32.
-    assertEquals(34f to 26f, terminalLine(12f, 1f, 2f))
+    assertEquals(34f to 26f, terminalLine(EditorFont(12f, 1f), 2f))
     // Size 13: ascent 14 + descent 4 = 18, baseline 14.
-    assertEquals(36f to 28f, terminalLine(13f, 1f, 2f))
+    assertEquals(36f to 28f, terminalLine(EditorFont(13f, 1f), 2f))
   }
 
   /**

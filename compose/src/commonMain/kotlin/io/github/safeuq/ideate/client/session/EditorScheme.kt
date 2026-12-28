@@ -218,19 +218,19 @@ class EditorScheme(
       )
     }
 
-    private fun EditorFont.toModel() =
+    internal fun EditorFont.toModel() =
       FontPreferencesModel(
-        listOf(FONT_FAMILY),
-        listOf(FONT_FAMILY),
-        listOf(FontFamily2Size(FONT_FAMILY, size)),
+        listOf(family ?: DEFAULT_FONT_FAMILY),
+        listOf(family ?: DEFAULT_FONT_FAMILY),
+        listOf(FontFamily2Size(family ?: DEFAULT_FONT_FAMILY, size)),
         null,
         null,
         false,
         lineSpacing,
       )
 
-    /** IntelliJ's default editor font (`FontPreferences.DEFAULT_FONT_NAME`), Ideate's only one. */
-    private const val FONT_FAMILY = "JetBrains Mono"
+    /** IntelliJ's default editor font (`FontPreferences.DEFAULT_FONT_NAME`), the bundled one. */
+    internal const val DEFAULT_FONT_FAMILY = "JetBrains Mono"
 
     /**
      * The key followed by its fallbacks, for later resolution against whichever scheme is current.

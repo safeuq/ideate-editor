@@ -107,6 +107,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import kotlin.math.roundToInt
@@ -716,11 +717,11 @@ internal fun documentationText(
     color.copy(alpha = percent / 100f).compositeOver(background)
   return DocumentationText(
     label = label,
-    signature = label.copy(fontFamily = fonts.editor),
+    signature = label.copy(fontFamily = fonts.family(editorFont)),
     code =
       label.copy(
         color = scheme?.let { Color(it.foreground) } ?: label.color,
-        fontFamily = fonts.editor,
+        fontFamily = fonts.family(editorFont),
       ),
     grey = Islands.color("ToolTip.grayedForeground"),
     link = Islands.link,

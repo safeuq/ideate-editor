@@ -91,6 +91,8 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.NO_KERNING
 import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
+import io.github.safeuq.ideate.client.ui.theme.consoleFont
+import io.github.safeuq.ideate.client.ui.theme.editorFont
 import kotlin.math.ceil
 
 /**
@@ -322,6 +324,16 @@ class LuxPainter(
     canvas.restore()
   }
 
+  /** The backend names the editor's or console's own font in a dialog's code (issue 497). */
+  private fun familyOf(name: String): FontFamily {
+    val chosen = listOf(editorFont, consoleFont).firstOrNull { it.family == name }
+    return when {
+      chosen != null -> fonts.family(chosen)
+      name.contains("Mono", ignoreCase = true) -> fonts.editor
+      else -> fonts.ui
+    }
+  }
+
   internal fun textStyle(font: LxFont?): TextStyle {
     val (name, style, size) =
       when (font) {
@@ -341,7 +353,7 @@ class LuxPainter(
       }
     val base =
       TextStyle(
-        fontFamily = if (name.contains("Mono", ignoreCase = true)) fonts.editor else fonts.ui,
+        fontFamily = familyOf(name),
         fontSize = size.sp,
         fontWeight = weight,
         fontFeatureSettings = NO_KERNING,

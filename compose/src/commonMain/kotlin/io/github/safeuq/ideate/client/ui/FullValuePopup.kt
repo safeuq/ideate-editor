@@ -263,8 +263,8 @@ internal fun editorTextStyle(color: Color) =
   TextStyle(
     color,
     editorFont.size.sp,
-    fontFamily = LocalClientFonts.current.editor,
-    lineHeight = EditorLineMetrics.of(editorFont.size, editorFont.lineSpacing).lineHeight.sp,
+    fontFamily = LocalClientFonts.current.family(editorFont),
+    lineHeight = EditorLineMetrics.of(editorFont).lineHeight.sp,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
   )
 

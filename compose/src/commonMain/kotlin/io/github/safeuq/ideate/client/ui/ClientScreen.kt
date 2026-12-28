@@ -354,15 +354,15 @@ fun ClientScreen(
   // IntelliJ's "Enable ligatures" of the project's JetBrains folder, read once per project.
   LaunchedEffect(state.project.projectId) {
     ligatures = withContext(Dispatchers.IO) { session.ligatures() }
-    editorFont = withContext(Dispatchers.IO) { session.editorFont() }
-    consoleFont = withContext(Dispatchers.IO) { session.consoleFont() }
+    editorFont = withContext(Dispatchers.IO) { fonts.find(session.editorFont()) }
+    consoleFont = withContext(Dispatchers.IO) { fonts.find(session.consoleFont()) }
     lineNumberFontSizeDelta = withContext(Dispatchers.IO) { session.lineNumberFontSizeDelta() }
     uiFontSize = withContext(Dispatchers.IO) { session.uiFontSize() }
     stripeNames = withContext(Dispatchers.IO) { session.stripeNames() }
     caretBlinking = withContext(Dispatchers.IO) { session.caretBlinking() }
     scrollToResults = withContext(Dispatchers.IO) { session.scrollToResults() }
     editorShown = withContext(Dispatchers.IO) { session.editorShown() }
-    terminalFont = withContext(Dispatchers.IO) { session.terminalFont() }
+    terminalFont = withContext(Dispatchers.IO) { fonts.find(session.terminalFont()) }
     terminalOptions = withContext(Dispatchers.IO) { session.terminalOptions() }
     // Only now, so that a size chosen meanwhile isn't overwritten by the one just read.
     snapshotFlow { chosenEditorFontSize }
@@ -371,7 +371,7 @@ fun ClientScreen(
         val (editor, console) =
           withContext(Dispatchers.IO) {
             session.saveEditorFontSize(chosen.size)
-            session.editorFont() to session.consoleFont()
+            fonts.find(session.editorFont()) to fonts.find(session.consoleFont())
           }
         // Not over a size chosen meanwhile.
         if (chosen == chosenEditorFontSize && chosen.size == null) editorFont = editor

@@ -289,3 +289,30 @@ The gutter now reads `LINE_NUMERATION` (`EditorSettingsExternalizable.java`:53, 
 `ui/EditorView.kt`: absolute (default), the row's distance to the caret's row, or the caret's row
 absolute with the others relative. Diff (unified) numbers keep priority, and the sticky-line call
 site keeps the absolute default.
+
+## Addendum (2026-12-28 20:25 IST): the font family (issue 497)
+
+Measured in JetBrains Client 263.7307.200 on macOS with scratch settings, size 13:
+
+| Client's file | Backend's file | Drawn | Line height | Baseline |
+|---|---|---|---|---|
+| `editor-font.xml`: Menlo | Monaco | Menlo, spacing 1.2 | 21 | 15 |
+| `terminal-font.xml`: Courier New | PT Mono | Courier New, spacing 1.0 | 15 | 11 |
+| `editor-font.xml`: a family that isn't installed | Monaco | JetBrains Mono | 22 | 16 |
+| `terminal-font.xml`: a family that isn't installed, editor in Menlo | PT Mono | JetBrains Mono, not the editor's | 18 | 14 |
+
+So the client's own files count and the backend's don't; the editor and the terminal count each for
+itself; a missing family is JetBrains Mono.
+
+Ideate does the same: `JetBrainsWorkspace` reads `FONT_FAMILY` (editor, console, terminal),
+`ClientFonts.find` in `ui/theme/Typography.kt` looks it up, and `EditorFont.shape` carries the font's own
+measures to `EditorLineMetrics`, the text effects and `textTop`. On the desktop the measures are Java's
+`LineMetrics`, as IntelliJ asks for them. For a font installed on macOS Java reports the same underline for
+every family (1/18 of the size under the baseline, 1/12 thick) and a strikeout at 0.4 of the ascent; only a
+font read from a file, as the bundled JetBrains Mono, gives the numbers of its own tables. JetBrains Mono
+keeps the fixed numbers it had.
+
+Android finds no family by name and keeps the bundled font.
+
+Not read: `FONT_REGULAR_SUB_FAMILY` and `FONT_BOLD_SUB_FAMILY` (another weight than regular and bold),
+`SECONDARY_FONT_FAMILY` (the font for characters the first one lacks) and `CHARACTER_VARIANTS`.

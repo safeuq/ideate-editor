@@ -108,7 +108,7 @@ private fun Density.numbersEdge() = (Islands.gutterEmptyAnnotationArea + Islands
 
 @Composable
 private fun lineNumberStyle(): TextStyle {
-  val family = LocalClientFonts.current.editor
+  val family = LocalClientFonts.current.family(fontFor(isConsole = false))
   val size = lineNumberFontSize(fontFor(isConsole = false))
   return remember(family, size) { TextStyle(fontFamily = family, fontSize = size.sp) }
 }
@@ -323,10 +323,7 @@ internal fun DiffGutter(
         drawRect(Color(it), Offset(border - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
       }
       val font = fontFor(isConsole = false)
-      val baseline =
-        (EditorLineMetrics.of(font.size, font.lineSpacing).baseline * density.density)
-          .roundToInt()
-          .toFloat()
+      val baseline = (EditorLineMetrics.of(font).baseline * density.density).roundToInt().toFloat()
       val numbersRight = size.width - numbersEdge()
       for (item in items) {
         if (item.index >= visual.rowCount) continue
@@ -345,7 +342,7 @@ internal fun DiffGutter(
             drawText(
               number,
               color = scheme.color(key)?.let { Color(it) } ?: Color.Gray,
-              topLeft = Offset(numbersRight - number.size.width, textTop(baseline, number)),
+              topLeft = Offset(numbersRight - number.size.width, textTop(baseline, number, font)),
             )
           }
           iconsByRow[item.index]?.let { shown ->

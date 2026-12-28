@@ -88,6 +88,7 @@ import com.jediterm.core.input.MouseWheelEvent
 import com.jetbrains.rd.ide.model.KeyStrokeModel
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.TextStyle as SchemeTextStyle
@@ -241,7 +242,7 @@ fun TerminalView(
   val baseStyle =
     remember(fonts, palette, useLigatures, terminalFont) {
       TextStyle(
-        fontFamily = fonts.editor,
+        fontFamily = fonts.family(terminalFont),
         fontSize = terminalFont.size.sp,
         color = Color(palette.foreground),
         fontFeatureSettings = ligatureFeatures(useLigatures),
@@ -257,8 +258,7 @@ fun TerminalView(
         val sample = measurer.measure("0".repeat(100), baseStyle)
         val glyphWidth = sample.size.width / 100f
         val (cellWidth, _) = cellMetricsWidths(glyphWidth, terminalFont.columnSpacing)
-        val (lineHeight, baseline) =
-          terminalLine(terminalFont.size, terminalFont.lineSpacing, density.density)
+        val (lineHeight, baseline) = terminalLine(terminalFont, density.density)
         CellMetrics(glyphWidth, cellWidth, lineHeight, baseline)
       },
     )
@@ -845,7 +845,7 @@ fun TerminalView(
           cursorShown = !focused || !screen.cursor.blinking || blinkOn,
           focused = focused,
           density = density.density,
-          fontSize = terminalFont.size,
+          font = terminalFont,
         )
       }
     }
@@ -973,8 +973,8 @@ internal fun withLinkMenu(
  * 1.0: 17 and 13 units, so 34 and 26 px, as measured in JetBrains Client (row 166); Compose's own
  * height, ceil(31.68) = 32, was 1 short.
  */
-internal fun terminalLine(fontSize: Float, lineSpacing: Float, density: Float): Pair<Float, Float> {
-  val line = EditorLineMetrics.of(fontSize, lineSpacing)
+internal fun terminalLine(font: EditorFont, density: Float): Pair<Float, Float> {
+  val line = EditorLineMetrics.of(font)
   return (line.lineHeight * density).roundToInt().toFloat() to
     (line.baseline * density).roundToInt().toFloat()
 }
@@ -1159,7 +1159,7 @@ private fun DrawScope.drawScreen(
   cursorShown: Boolean,
   focused: Boolean,
   density: Float,
-  fontSize: Float,
+  font: EditorFont,
 ) {
   val first = ((top - topInset) / metrics.lineHeight).toInt().coerceAtLeast(0)
   val last =
@@ -1254,7 +1254,7 @@ private fun DrawScope.drawScreen(
         topLeft =
           Offset(
             leftInset + run.column * metrics.cellWidth + indent.coerceAtLeast(0f),
-            textTop(y + metrics.baseline, layout),
+            textTop(y + metrics.baseline, layout, font),
           ),
       )
     }
@@ -1272,7 +1272,7 @@ private fun DrawScope.drawScreen(
         leftInset + span.end * metrics.cellWidth,
         metrics.baseline,
         metrics.lineHeight,
-        fontSize,
+        font,
       )
     }
   }
@@ -1317,7 +1317,7 @@ private fun DrawScope.drawScreen(
               drawText(
                 layout,
                 color = fieldBackground,
-                topLeft = Offset(x, textTop(y + metrics.baseline, layout)),
+                topLeft = Offset(x, textTop(y + metrics.baseline, layout, font)),
               )
             }
       }

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.session.CaretBlinking
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorShown
+import io.github.safeuq.ideate.client.session.FontShape
 import io.github.safeuq.ideate.client.session.Ligatures
 import io.github.safeuq.ideate.client.session.StripeNames
 import io.github.safeuq.ideate.client.session.TerminalOptions
@@ -33,7 +34,27 @@ import kotlin.math.roundToInt
 /**
  * Fonts the screens use; the platform supplies them (desktop: files in the JetBrains Client's JBR).
  */
-data class ClientFonts(val editor: FontFamily, val ui: FontFamily)
+data class ClientFonts(
+  /** The bundled JetBrains Mono; a text in the font of the settings takes [family]. */
+  val editor: FontFamily,
+  val ui: FontFamily,
+  /** A font of this computer by its family's name, null when there is none (always on Android). */
+  val installed: (String) -> InstalledFont? = { null },
+) {
+  /** What [font] is drawn with. */
+  fun family(font: EditorFont): FontFamily = font.family?.let(installed)?.family ?: editor
+
+  /**
+   * [font] with the measures of its family. One that isn't installed gives JetBrains Mono, as in
+   * JetBrains Client (issue 497).
+   */
+  fun find(font: EditorFont): EditorFont {
+    val found = font.family?.let(installed) ?: return font.copy(family = null)
+    return font.copy(shape = found.shape)
+  }
+}
+
+data class InstalledFont(val family: FontFamily, val shape: FontShape)
 
 val LocalClientFonts = staticCompositionLocalOf {
   ClientFonts(FontFamily.Monospace, FontFamily.SansSerif)
@@ -200,7 +221,7 @@ fun ClientFonts.h3(color: Color = Islands.text) = label(color).copy(fontSize = (
 
 /** The editor font at the user's size, for code, paths and the code popups. */
 fun ClientFonts.editor(color: Color = Islands.text) =
-  TextStyle(color = color, fontFamily = editor, fontSize = editorFont.size.sp)
+  TextStyle(color = color, fontFamily = family(editorFont), fontSize = editorFont.size.sp)
 
 /**
  * `FontMetrics.stringWidth` in dp: the text's exact advance, rounded. Compose's own width rounds

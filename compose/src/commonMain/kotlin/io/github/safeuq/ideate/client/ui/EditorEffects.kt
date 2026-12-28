@@ -9,8 +9,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.ErrorStripeSpot
+import io.github.safeuq.ideate.client.session.FontShape
 import io.github.safeuq.ideate.client.session.TextEffect
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -28,18 +30,6 @@ import kotlin.math.min
  * units, drawn 0.7 thick; a strikeout is 0.5 thick at -3.5.
  */
 internal data class EffectLine(val top: Float, val thickness: Float)
-
-/**
- * JetBrains Mono's line metrics in em (its `post` and `OS/2` tables: underlinePosition -155,
- * underlineThickness 50, yStrikeoutPosition 320, yStrikeoutSize 50, unitsPerEm 1000), which Java's
- * `LineMetrics` reports scaled by the font size.
- *
- * ponytail: constants for the one editor font; read the tables if the font becomes a setting.
- */
-private const val UNDERLINE_OFFSET_EM = 0.155f
-private const val UNDERLINE_THICKNESS_EM = 0.05f
-private const val STRIKEOUT_OFFSET_EM = 0.32f
-private const val STRIKEOUT_THICKNESS_EM = 0.05f
 
 /** `JBUIScale.DEF_SYSTEM_FONT_SIZE` and `UISettings.getDefFontSize()` on macOS. */
 private const val SYSTEM_FONT_SIZE = 13f
@@ -69,6 +59,7 @@ internal fun underlineOf(
   fontSize: Float,
   descent: Float,
   density: Float,
+  shape: FontShape = FontShape.JETBRAINS_MONO,
 ): EffectLine {
   val factor =
     when (effect) {
@@ -82,12 +73,12 @@ internal fun underlineOf(
     density > 1f && effect == TextEffect.WAVE_UNDERSCORE && fontSize / SYSTEM_FONT_SIZE <= 1
   var thickness =
     alignToPixel(
-      factor * scaledThickness(UNDERLINE_THICKNESS_EM * fontSize, fontSize, density),
+      factor * scaledThickness(shape.underlineThickness * fontSize, fontSize, density),
       density,
       ceiling,
     )
   if (thickness <= 0) thickness = pixel
-  var offset = min(descent - thickness, max(pixel, UNDERLINE_OFFSET_EM * fontSize))
+  var offset = min(descent - thickness, max(pixel, shape.underlineOffset * fontSize))
   if (offset < pixel) {
     offset = if (descent > 3 * pixel) pixel else 0f
     thickness = alignToPixel(min(thickness, descent - offset), density, ceiling)
@@ -96,11 +87,15 @@ internal fun underlineOf(
 }
 
 /** `EffectPainter2D.STRIKE_THROUGH`: a line through the text, above the baseline. */
-internal fun strikeoutOf(fontSize: Float, density: Float): EffectLine {
-  val offset = alignToPixel(STRIKEOUT_OFFSET_EM * fontSize, density, ceiling = false)
+internal fun strikeoutOf(
+  fontSize: Float,
+  density: Float,
+  shape: FontShape = FontShape.JETBRAINS_MONO,
+): EffectLine {
+  val offset = alignToPixel(shape.strikeoutOffset * fontSize, density, ceiling = false)
   var thickness =
     alignToPixel(
-      scaledThickness(STRIKEOUT_THICKNESS_EM * fontSize, fontSize, density),
+      scaledThickness(shape.strikeoutThickness * fontSize, fontSize, density),
       density,
       ceiling = false,
     )
@@ -125,7 +120,7 @@ internal fun DrawScope.drawTextEffect(
   right: Float,
   baseline: Float,
   lineHeight: Float,
-  fontSize: Float,
+  font: EditorFont,
 ) {
   val left = toWholeUnit(left, density)
   val right = toWholeUnit(right, density)
@@ -136,7 +131,7 @@ internal fun DrawScope.drawTextEffect(
   when (effect) {
     TextEffect.LINE_UNDERSCORE,
     TextEffect.BOLD_LINE_UNDERSCORE -> {
-      val line = underlineOf(effect, fontSize, descent, density)
+      val line = underlineOf(effect, font.size, descent, density, font.shape)
       drawRect(
         color,
         Offset(left, baseline + px(line.top)),
@@ -144,7 +139,7 @@ internal fun DrawScope.drawTextEffect(
       )
     }
     TextEffect.STRIKEOUT -> {
-      val line = strikeoutOf(fontSize, density)
+      val line = strikeoutOf(font.size, density, font.shape)
       drawRect(
         color,
         Offset(left, baseline + px(line.top)),
@@ -154,7 +149,7 @@ internal fun DrawScope.drawTextEffect(
     // Cached.BOLD_DOTTED_UNDERSCORE: dots as wide as the line is thick, every second one left
     // out, in step with the editor's x so neighbouring ranges line up.
     TextEffect.BOLD_DOTTED_LINE -> {
-      val line = underlineOf(effect, fontSize, descent, density)
+      val line = underlineOf(effect, font.size, descent, density, font.shape)
       val dot = px(line.thickness)
       val top = baseline + px(line.top)
       val round = line.thickness > 2 || density > 1f
@@ -170,7 +165,7 @@ internal fun DrawScope.drawTextEffect(
     // Cached.WAVE_UNDERSCORE: a zig-zag as tall as the "line" minus one unit, one step per that
     // height, 0.7 thick while the line is under 4 units tall; in step with the editor's x.
     TextEffect.WAVE_UNDERSCORE -> {
-      val line = underlineOf(effect, fontSize, descent, density)
+      val line = underlineOf(effect, font.size, descent, density, font.shape)
       val height = line.thickness
       val period = max(height - 1, 1f)
       var lower = height - 1

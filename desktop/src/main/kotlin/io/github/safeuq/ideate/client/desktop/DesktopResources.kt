@@ -2,19 +2,26 @@ package io.github.safeuq.ideate.client.desktop
 
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.loadSvgPainter
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.text.platform.SystemFont
 import androidx.compose.ui.unit.Density
+import io.github.safeuq.ideate.client.session.FontShape
 import io.github.safeuq.ideate.client.ui.IconJar
 import io.github.safeuq.ideate.client.ui.IconProvider
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
+import io.github.safeuq.ideate.client.ui.theme.InstalledFont
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
+import java.awt.font.FontRenderContext
 import java.io.File
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
+import org.jetbrains.skia.FontMgr
 
 /**
  * Desktop sources for fonts and icons: both ship with JetBrains Client, next to the protocol jars.
@@ -43,8 +50,49 @@ object DesktopResources {
           font("Inter-Regular.otf", FontWeight.Normal),
           font("Inter-SemiBold.otf", FontWeight.SemiBold),
         ),
+      installed = ::installedFont,
     )
   }
+
+  private val installedFonts = ConcurrentHashMap<String, Optional<InstalledFont>>()
+
+  /**
+   * The font family [name] of this computer, e.g. "Menlo", with what Java reports for it, as
+   * IntelliJ's editor asks Java. Java gives its "Dialog" for a name it doesn't know
+   * (`EditorFontCacheImpl.getFallbackName`).
+   */
+  @OptIn(ExperimentalTextApi::class)
+  internal fun installedFont(name: String): InstalledFont? =
+    installedFonts
+      .computeIfAbsent(name) {
+        val font = java.awt.Font(name, java.awt.Font.PLAIN, 1).deriveFont(MEASURED_SIZE)
+        val isKnown =
+          font.family != java.awt.Font.DIALOG && FontMgr.default.matchFamily(name).count() > 0
+        if (!isKnown) return@computeIfAbsent Optional.empty()
+        val measures = font.getLineMetrics("", FontRenderContext(null, true, true))
+        Optional.of(
+          InstalledFont(
+            FontFamily(
+              listOf(FontWeight.Normal, FontWeight.Bold).flatMap { weight ->
+                listOf(FontStyle.Normal, FontStyle.Italic).map { SystemFont(name, weight, it) }
+              },
+            ),
+            FontShape(
+              ascent = measures.ascent / MEASURED_SIZE,
+              descent = measures.descent / MEASURED_SIZE,
+              leading = measures.leading / MEASURED_SIZE,
+              underlineOffset = measures.underlineOffset / MEASURED_SIZE,
+              underlineThickness = measures.underlineThickness / MEASURED_SIZE,
+              strikeoutOffset = -measures.strikethroughOffset / MEASURED_SIZE,
+              strikeoutThickness = measures.strikethroughThickness / MEASURED_SIZE,
+            ),
+          ),
+        )
+      }
+      .orElse(null)
+
+  /** Large, so that dividing by it leaves no rounding of a small font. */
+  private const val MEASURED_SIZE = 1000f
 
   /**
    * IntelliJ IDEA's UI density on this computer, read (never written) from the newest

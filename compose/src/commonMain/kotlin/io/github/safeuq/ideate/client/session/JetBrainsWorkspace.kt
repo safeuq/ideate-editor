@@ -1508,8 +1508,15 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     return EditorFont(
       size = chosenSize ?: fontSize(projectId, "editor-font.xml", "DefaultFont"),
       lineSpacing = lineSpacing,
+      family = fontFamily(projectId, "editor-font.xml", "DefaultFont"),
     )
   }
+
+  /** `FONT_FAMILY` of `options/[file]`'s `[component]`; null for JetBrains Mono, the default. */
+  private fun fontFamily(projectId: String, file: String, component: String): String? =
+    optionValue(projectId, file, component, "FONT_FAMILY")?.takeIf {
+      it.isNotBlank() && it != EditorScheme.DEFAULT_FONT_FAMILY
+    }
 
   /**
    * The size from `options/[file]`'s `[component]`: `FONT_SIZE_2D` when it is not IntelliJ's
@@ -1766,6 +1773,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         lineSpacing =
           optionValue(projectId, "console-font.xml", "ConsoleFont", "LINE_SPACING")?.toFloatOrNull()
             ?: 1.2f,
+        family = fontFamily(projectId, "console-font.xml", "ConsoleFont"),
       )
     }
     return editorFont(projectId, chosenSize)
@@ -1794,6 +1802,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         columnSpacing =
           optionValue(projectId, "terminal-font.xml", "TerminalFontOptions", "COLUMN_SPACING")
             ?.toFloatOrNull() ?: 1.0f,
+        family = fontFamily(projectId, "terminal-font.xml", "TerminalFontOptions"),
       )
     }
     // NoStateLoaded: the console's font, and its line spacing unless it is the default 1.2.
@@ -1804,6 +1813,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         console.lineSpacing.takeIf {
           it != 1.2f
         } ?: 1.0f,
+      family = console.family,
     )
   }
 
@@ -2438,7 +2448,45 @@ data class EditorFont(
   val size: Float = 13f,
   val lineSpacing: Float = 1.2f,
   val columnSpacing: Float = 1f,
+  /** The chosen family, e.g. "Menlo"; null is the bundled JetBrains Mono. */
+  val family: String? = null,
+  /** The family's own measures, known once it is found on this computer. */
+  val shape: FontShape = FontShape.JETBRAINS_MONO,
 )
+
+/** What Java's `LineMetrics` reports for a font of size 1, all measured from the baseline. */
+data class FontShape(
+  val ascent: Float,
+  val descent: Float,
+  val leading: Float,
+  /** Under the baseline. */
+  val underlineOffset: Float,
+  val underlineThickness: Float,
+  /** Above the baseline. */
+  val strikeoutOffset: Float,
+  val strikeoutThickness: Float,
+) {
+  val height
+    get() = ascent + descent + leading
+
+  companion object {
+    /**
+     * The bundled font's tables, of 1000 units per em: `hhea` ascent 1020, descent 300; `post`
+     * underlinePosition -155, underlineThickness 50; `OS/2` yStrikeoutPosition 320,
+     * yStrikeoutSize 50.
+     */
+    val JETBRAINS_MONO =
+      FontShape(
+        ascent = 1.02f,
+        descent = 0.30f,
+        leading = 0f,
+        underlineOffset = 0.155f,
+        underlineThickness = 0.05f,
+        strikeoutOffset = 0.32f,
+        strikeoutThickness = 0.05f,
+      )
+  }
+}
 
 /**
  * The caret's blinking: whether it blinks and every how many milliseconds; the defaults are

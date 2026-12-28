@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.EditorFont
+import io.github.safeuq.ideate.client.session.FontShape
 import kotlin.math.ceil
 
 /**
@@ -18,7 +20,7 @@ internal const val ROUNDING_UP = 0.95f
  * [descent] 6, [baseline] 15, [caretTop] 2, [caretHeight] 17. Size 13: 14 + 4 = 18, 22, 6, 16, 2,
  * 18. JetBrains Client measured 21 and 15 at size 12 (row 156, 2026-12-04).
  */
-internal data class EditorLineMetrics(
+data class EditorLineMetrics(
   val lineHeight: Int,
   /** From the line's top. */
   val baseline: Int,
@@ -30,24 +32,20 @@ internal data class EditorLineMetrics(
 ) {
   companion object {
 
-    /**
-     * JetBrains Mono's `hhea` ascent 1020 and descent 300 of 1000 units per em; leading 0.
-     *
-     * ponytail: constants for the one editor font (as in EditorEffects.kt); read the tables if the
-     * font becomes a setting.
-     */
-    private const val ASCENT_EM = 1.02f
-    private const val DESCENT_EM = 0.30f
-    const val HEIGHT_EM = ASCENT_EM + DESCENT_EM
+    fun of(font: EditorFont, fullLineHeightCaret: Boolean = false): EditorLineMetrics =
+      of(font.size, font.lineSpacing, fullLineHeightCaret, font.shape)
 
     fun of(
       fontSize: Float,
       lineSpacing: Float,
       fullLineHeightCaret: Boolean = false,
+      shape: FontShape = FontShape.JETBRAINS_MONO,
     ): EditorLineMetrics {
-      val ascent = (ROUNDING_UP + ASCENT_EM * fontSize).toInt()
-      val fontDescent = (ROUNDING_UP + DESCENT_EM * fontSize).toInt()
-      val fontHeight = ascent + fontDescent
+      val ascent = (ROUNDING_UP + shape.ascent * fontSize).toInt()
+      val fontDescent = (ROUNDING_UP + shape.descent * fontSize).toInt()
+      // FontDesignMetrics.initMatrixAndMetrics: the leading is rounded together with the descent.
+      val leading = (ROUNDING_UP + (shape.descent + shape.leading) * fontSize).toInt() - fontDescent
+      val fontHeight = ascent + fontDescent + leading
       val lineHeight = ceil(fontHeight * lineSpacing).toInt()
       val descent = fontDescent + (lineHeight - fontHeight) / 2
       val topOverhang = fontHeight - lineHeight + descent - fontDescent

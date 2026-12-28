@@ -980,6 +980,35 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/497
+   *
+   * The editor's and the terminal's families are read each from its own file; without a terminal
+   * file the terminal takes the console's, which is the editor's. JetBrains Mono is the bundled
+   * font, so naming it changes nothing.
+   */
+  @Test
+  fun readsTheFontFamilies() {
+    val root = newRoot()
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    File(root, "options").mkdirs()
+    fun family(file: String, component: String, name: String) =
+      File(root, "options/$file")
+        .writeText(
+          """<application><component name="$component">
+              <option name="FONT_FAMILY" value="$name" /></component></application>""",
+        )
+    family("editor-font.xml", "DefaultFont", "JetBrains Mono")
+    assertEquals(EditorFont(), workspace.editorFont(projectId))
+    family("editor-font.xml", "DefaultFont", "Menlo")
+    assertEquals(EditorFont(family = "Menlo"), workspace.editorFont(projectId))
+    assertEquals(EditorFont(family = "Menlo"), workspace.consoleFont(projectId))
+    assertEquals("Menlo", workspace.terminalFont(projectId).family)
+    family("terminal-font.xml", "TerminalFontOptions", "Courier New")
+    assertEquals("Menlo", workspace.editorFont(projectId).family)
+    assertEquals("Courier New", workspace.terminalFont(projectId).family)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/196
    *
    * Row 169: the terminal's own file wins, its line spacing defaults to 1.0; without it the
