@@ -587,3 +587,7 @@ Found on the Redmi with the docked popups. A plain Android text field was the ya
 | 1065 | the same after a tool window is closed | the editor got the focus back, and a new input connection opens the keyboard | `focusEditor` in `ClientScreen` goes through `SoftKeyboard.giveFocus`, which closes it again if it was closed before |
 
 A Ctrl shortcut sent with adb makes Gboard open by itself, so the keyboard can only be judged by touch.
+
+## Addendum 2026-12-29 00:59 IST: a popup waits for its line to scroll (issue 1064)
+
+A list that needs the code to scroll stood where its line was going to be, so for about 0.2 s (on the Redmi) it covered the line being typed. Now a popup below its line isn't drawn while it would cover that line (`LinePlacement.coversLine`), 500 ms at most. With room below the line, and in a wide window, it is drawn as soon as it has its size.

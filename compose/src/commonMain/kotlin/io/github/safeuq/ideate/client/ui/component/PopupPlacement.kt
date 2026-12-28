@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ import io.github.safeuq.ideate.client.ui.PHONE_SMALLEST_SIDE
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * Shows the app's menus and popups (docs/intellij-look.md section 24). The default is Compose's
@@ -184,6 +186,14 @@ object WindowLayerPopupHost : PopupHost {
     val dockPlace = LocalDockPlace.current ?: dockPlace()
     val place = (position as? LinePlacement)?.let { dockPlace?.below(it) } ?: dockPlace
     var height by remember { mutableIntStateOf(0) }
+    // Not seen before its line is scrolled to its place (issue 1064). Once seen it stays.
+    val isSeen = remember { booleanArrayOf(false) }
+    var hasWaited by remember { mutableStateOf(false) }
+    if (position is LinePlacement)
+      LaunchedEffect(Unit) {
+        delay(LONGEST_SCROLL_MS)
+        hasWaited = true
+      }
     if (place?.dock?.isAtBottom == true)
       DisposableEffect(place.dock.bottom) {
         val top = { place.dock.bottom - height }
@@ -218,6 +228,11 @@ object WindowLayerPopupHost : PopupHost {
                 Modifier.width(place.width.toDp())
                   .heightIn(max = place.mostHeight.toDp())
                   .onSizeChanged { height = it.height }
+                  .drawWithContent {
+                    val covers = place.line?.coversLine(height, place.dock.bottom) == true
+                    if (!covers || hasWaited) isSeen[0] = true
+                    if (isSeen[0]) drawContent()
+                  }
               },
             propagateMinConstraints = true,
           ) {
@@ -305,6 +320,9 @@ val LocalDock = compositionLocalOf<Dock?> { null }
  * its tree, goes there, as an Android popup gets no insets to work it out from.
  */
 private val LocalDockPlace = compositionLocalOf<DockPlace?> { null }
+
+/** A popup whose line hasn't come to its place after this long is shown all the same. */
+private const val LONGEST_SCROLL_MS = 500L
 
 /** The first child lowest, the next ones over it. */
 internal object BottomUp : Arrangement.Vertical {
@@ -452,6 +470,12 @@ internal data class LinePlacement(
 
   /** Whether the editor scrolls the line up when the popup needs more room, down to [dock]. */
   fun scrolls(dock: Int): Boolean = highest != null && dock - highest >= fiveRows
+
+  /**
+   * Whether a popup [height] px high is still over its line, which the editor has yet to scroll.
+   */
+  fun coversLine(height: Int, dock: Int): Boolean =
+    scrolls(dock) && bottom(height, dock) - height < line.last - 1
 
   /** The line's lower edge, or the editor's first line's when it is scrolled out over the top. */
   private val under = maxOf(line.last, highest ?: line.last)

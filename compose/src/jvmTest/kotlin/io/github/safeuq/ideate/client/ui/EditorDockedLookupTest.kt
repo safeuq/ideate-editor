@@ -320,6 +320,80 @@ class EditorDockedLookupTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1064
+   *
+   * The list was seen at its place some frames before the code scrolled there, over the line being
+   * typed. In no frame is it over the caret's line.
+   */
+  @Test
+  fun theListIsNotSeenBeforeTheCodeScrolls() = editor {
+    mainClock.autoAdvance = false
+    lookup = lookup(items(8))
+    var seenIn = 0
+    repeat(30) { frame ->
+      mainClock.advanceTimeByFrame()
+      waitForIdle()
+      if (onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty()) return@repeat
+      val popup = onAllNodes(isPopup()).onLast().captureToImage().toPixelMap()
+      val top =
+        (0 until 915).firstOrNull { y -> (0..411).all { popup[it, y] == Islands.popupBorder } }
+      if (top == null) return@repeat
+      seenIn++
+      val (_, bottom) = caretLine()
+      assertTrue(top.dp >= bottom - 1.dp, "frame $frame: the list from $top, the line to $bottom")
+    }
+    assertTrue(seenIn > 15, "seen in $seenIn frames")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1064
+   *
+   * Only a list that the code scrolls for waits: with room below the line, and in a wide window, it
+   * is seen as soon as it has its size.
+   */
+  @Test
+  fun aListWithRoomIsSeenAtOnce() = editor {
+    caretRow = 50
+    waitForIdle()
+    rows.requestScrollToItem(48)
+    waitForIdle()
+    assertSeenAtOnce()
+    size = DpSize(1000.dp, 915.dp)
+    caretRow = LAST_ROW
+    waitForIdle()
+    assertSeenAtOnce()
+  }
+
+  private fun ComposeUiTest.assertSeenAtOnce() {
+    mainClock.autoAdvance = false
+    lookup = lookup(items(8))
+    var frames = 0
+    while (onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty()) {
+      assertTrue(frames++ < 30, "no list")
+      mainClock.advanceTimeByFrame()
+      waitForIdle()
+    }
+    // A popup's first frame is always empty, its size isn't known yet.
+    val seenIn =
+      (0..2).firstOrNull {
+        val popup = onAllNodes(isPopup()).onLast().captureToImage().toPixelMap()
+        val isSeen =
+          (0 until popup.height).any { y ->
+            (0 until popup.width).count { popup[it, y] == Islands.popupBorder } > 100
+          }
+        if (!isSeen) {
+          mainClock.advanceTimeByFrame()
+          waitForIdle()
+        }
+        isSeen
+      }
+    assertTrue(seenIn != null, "not seen in its first frames, $size")
+    mainClock.autoAdvance = true
+    lookup = null
+    waitForIdle()
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
    * While the user types the list gets shorter and longer: the line stays where it is, also the
