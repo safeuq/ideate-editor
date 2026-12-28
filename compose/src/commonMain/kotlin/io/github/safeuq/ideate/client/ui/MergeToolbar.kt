@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.intellij.diff.util.ThreeSide
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -56,7 +57,7 @@ internal fun MergeToolbar(
   round.revision
   val state = round.state
   val model = round.model
-  DiffToolbarPanel(Modifier.padding(horizontal = 7.dp)) {
+  DiffToolbarPanel(7.dp) {
     if (!isStacked) {
       DifferenceButtons(round, enabled)
       ToolbarLine()
@@ -155,26 +156,27 @@ internal fun DifferenceButtons(
   }
 
 /**
- * The panel of a diff's and the merge window's toolbar (`DiffToolbarIslandPanelUI`), measured in
- * docs/plans/diff-viewer.md, issue 1016.
+ * The panel of a diff's and the merge window's toolbar, measured in docs/plans/diff-viewer.md,
+ * issues 1016 and 1027: round and [inset] from the edges in the Islands themes
+ * (`DiffToolbarIslandPanelUI`), a flat row in the others (`DiffToolbarPlainPanelUI`).
  */
 @Composable
-internal fun DiffToolbarPanel(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+internal fun DiffToolbarPanel(inset: Dp, content: @Composable RowScope.() -> Unit) {
   val shape = RoundedCornerShape(5.dp)
-  // shortcut: the other themes keep this shape, DiffToolbarPlainPanelUI has a flat one.
-  val isIslands = Islands.isIslands
-  val fill = Islands.color(if (isIslands) "Editor.SearchField.background" else "Panel.background")
   val border = Islands.color("Borders.color")
-  val outline =
-    if (isIslands) Islands.color("Editor.SearchField.borderColor") { border } else border
+  val look =
+    if (Islands.isIslands)
+      Modifier.padding(start = inset, top = 2.dp, end = inset)
+        .height(40.dp)
+        .background(Islands.color("Editor.SearchField.background"), shape)
+        .border(1.dp, Islands.color("Editor.SearchField.borderColor") { border }, shape)
+        .padding(horizontal = 9.dp)
+    else
+      Modifier.height(34.dp)
+        .background(Islands.color("Panel.background"))
+        .padding(horizontal = inset + 3.dp)
   Row(
-    modifier
-      .fillMaxWidth()
-      .padding(top = 2.dp)
-      .height(40.dp)
-      .background(fill, shape)
-      .border(1.dp, outline, shape)
-      .padding(horizontal = 9.dp),
+    Modifier.fillMaxWidth().then(look),
     verticalAlignment = Alignment.CenterVertically,
     content = content,
   )

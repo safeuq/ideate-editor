@@ -1,5 +1,8 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +23,9 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -35,7 +40,13 @@ import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.theme.DARK
+import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
+import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LIGHT
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -65,6 +76,8 @@ class MergeWindowTest {
       emptyMap(),
     )
   }
+
+  @AfterTest fun backToDark() = LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
 
   private fun showWindow(
     width: Int = 1000,
@@ -410,4 +423,37 @@ class MergeWindowTest {
     showWindow(900) {
       assertEquals(boundsOfText("Local version").top, boundsOfText("Patched version").top)
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1027
+   *
+   * The toolbar of a diff (6 from the edges) and of the merge window (7) is a round panel in the
+   * Islands themes and a flat row from edge to edge in the others.
+   */
+  @Test
+  fun theToolbarIsFlatWithoutIslands() {
+    for ((theme, isFlat) in listOf(LIGHT to true, DARK to true, ISLANDS_LIGHT to false)) {
+      LafManager.setCurrentLookAndFeel(theme)
+      for (inset in listOf(6, 7)) showUi(
+        300,
+        60,
+        {
+          Column {
+            DiffToolbarPanel(inset.dp) { Box(Modifier.size(22.dp).testTag("button")) }
+            Box(Modifier.size(1.dp).testTag("below"))
+          }
+        },
+      ) {
+        val button = onNodeWithTag("button").getBoundsInRoot()
+        val height = onNodeWithTag("below").getBoundsInRoot().top
+        assertEquals(if (isFlat) (inset + 3).dp else (inset + 9).dp, button.left)
+        assertEquals(if (isFlat) 6.dp else 11.dp, button.top)
+        assertEquals(if (isFlat) 34.dp else 42.dp, height)
+        val pixels = onRoot().captureToImage().toPixelMap()
+        val fill = Islands.color("Panel.background")
+        val edges = listOf(pixels[0, 0], pixels[299, 0], pixels[0, 33], pixels[150, 33])
+        if (isFlat) assertEquals(List(4) { fill }, edges) else assertTrue(pixels[0, 0] != fill)
+      }
+    }
+  }
 }

@@ -1200,3 +1200,17 @@ Islands Dark; it gets the right one with this. Themes other than Islands have a 
 | while the program is paused | the arrows work; F7 stays Step Into |
 
 Left out for now: everything else of the last row of the first table, also the number of differences.
+
+## Addendum 2026-12-28 19:41 IST: the toolbar without Islands is a flat row (issue 1027)
+
+Measured in JetBrains Client, themes Dark (the diff of a changed file with its last commit) and Light (the same, and the
+merge window), in dp. In the sources it is `DiffToolbarPlainPanelUI`.
+
+| Part | Diff | Merge window (Light) |
+|---|---|---|
+| the row | 34 high, from edge to edge, directly below the line under the tabs; no outline, no round corners, no line below | the same, directly below the title bar |
+| its colour | `Panel.background`: `#2B2D30` in Dark, `#F7F8FA` in Light | `#F7F8FA` |
+| the first button | 22 wide, 9 from the edge; the next one 4 further | 10 from the edge |
+
+`DiffToolbarPanel` takes both looks; the Islands themes keep theirs. The sources draw a line below the row only if
+`needBottomSeparatorBorder` says so, seen in neither window. **Not measured**: the merge window in Dark.

@@ -234,7 +234,7 @@ internal fun DiffPanes(
   }
   // The backend paints the toolbar of its own diffs (D126).
   if (sideKeys.any(::isTextDiff))
-    DiffToolbarPanel(Modifier.padding(horizontal = 6.dp)) {
+    DiffToolbarPanel(6.dp) {
       DifferenceButtons(
         { differenceFrom(focusedSide, it) != null },
         { goToDifference(focusedSide, it) },
