@@ -3,6 +3,8 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -10,9 +12,12 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -255,4 +260,57 @@ class ProblemsToolWindowTest {
       }
     assertEquals(2f, insets[1] - insets[0])
   }
+
+  private fun toolbar(state: SessionState, tab: ProblemsTab, check: ComposeUiTest.() -> Unit) {
+    val session = ClientSession(JoinLink("127.0.0.1", 1, "token", "AB", "tcp://127.0.0.1:1"), null)
+    try {
+      showUi(
+        600,
+        300,
+        {
+          CompositionLocalProvider(
+            LocalClientFonts provides testFonts,
+            LocalIcons provides IconProvider { ColorPainter(Color.Red) },
+          ) {
+            ProblemsToolWindow(state, session, tab, {}, Modifier.fillMaxSize())
+          }
+        },
+        check,
+      )
+    } finally {
+      session.stop()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1071
+   *
+   * File without a file or problems had no toolbar. Its two last buttons are gray without a
+   * selection, and it never has Expand All and Collapse All (`HighlightingPanel.getTreeExpander`).
+   */
+  @Test
+  fun anEmptyFileTabKeepsItsToolbar() {
+    toolbar(SessionState(), ProblemsTab.FILE) {
+      onNodeWithContentDescription("View Options").assertIsEnabled()
+      onNodeWithContentDescription("Show Quick-Fixes").assertIsNotEnabled()
+      onNodeWithContentDescription("Open Editor Preview").assertIsNotEnabled()
+      onNodeWithContentDescription("Expand All").assertDoesNotExist()
+    }
+    toolbar(stateWithProblems(), ProblemsTab.FILE) {
+      onNodeWithContentDescription("Expand All").assertDoesNotExist()
+      onNodeWithContentDescription("Collapse All").assertDoesNotExist()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1071
+   *
+   * With no errors there is nothing to expand, but both buttons could be pressed.
+   */
+  @Test
+  fun emptyProjectErrorsHasNothingToExpand() =
+    toolbar(SessionState(), ProblemsTab.PROJECT_ERRORS) {
+      onNodeWithContentDescription("Expand All").assertIsNotEnabled()
+      onNodeWithContentDescription("Collapse All").assertIsNotEnabled()
+    }
 }

@@ -1590,6 +1590,7 @@ fun ToolWindowToolbar(
               border,
               enabled = entry.enabled,
             )
+            if (entry.hasArrow) DownArrow(entry.enabled)
             if (open) DropDownMenu(entry.entries, beside = false, onDismiss = { open = false })
           }
         }

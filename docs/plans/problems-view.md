@@ -866,3 +866,17 @@ disabled button now. The most frequent colours of the bulb:
 The one step is rounding. Icons in panels that the backend paints come gray from there. The main toolbar's run buttons
 keep their fainter icon. Not changed: the scope buttons of Find in Files, disabled rows in Search Everywhere, the pencil
 in Keymap and the terminal's key bar, which fade their icons themselves.
+
+## Addendum 2026-12-28 23:57 IST: the toolbar of an empty tab (issue 1071)
+
+Seen in JetBrains Client 263.7307.200:
+
+| What | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| File, nothing to show | View Options; Show Quick-Fixes and Open Editor Preview gray | no toolbar | the same |
+| Expand All, Collapse All in File | never there (`HighlightingPanel.getTreeExpander` is null) | there with problems | never there |
+| Expand All, Collapse All in an empty Project Errors | gray | could be pressed | gray |
+| View Options | a small arrow in the corner (`ActionButtonLook.paintDownArrow`) | no arrow | the arrow |
+
+Open: Project Errors has Open Editor Preview in IntelliJ too, and it works there with an error selected; Ideate has
+neither the button nor the preview (issue 1078). A group in a toolbar that comes from the backend has no arrow yet.

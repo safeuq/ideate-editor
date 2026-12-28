@@ -91,6 +91,8 @@ data class SubMenu(
   val onClick: (() -> Unit)? = null,
   /** True: a check mark in the icon column (a group that is `Toggleable`). */
   val checked: Boolean = false,
+  /** A toolbar draws the small arrow on its button: the action is a popup group itself. */
+  val hasArrow: Boolean = false,
 ) : MenuEntry
 
 data object MenuSeparator : MenuEntry

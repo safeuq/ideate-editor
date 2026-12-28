@@ -179,19 +179,28 @@ fun ProblemsToolWindow(
       if (file == null) emptyList()
       else ProblemsView.highlightingProblems(file.text, file.highlights)
     }
+  val options = state.problems.problemsOptions
   if (file == null || problems.isEmpty()) {
-    EmptyTree(
-      // ProblemsViewBundle: problems.view.highlighting.no.selected.file and
-      // problems.view.highlighting.problems.not.found.
-      if (file == null) IdeateBundle.message("problems.no.selected.file")
-      else IdeateBundle.message("problems.not.found.in.file", file.path.substringAfterLast('/')),
-      modifier,
-    )
+    val toolbar =
+      problemsToolbar(
+        options,
+        state.problems.severities,
+        session::setProblemsOptions,
+        quickFixesEntry(null, emptyList()) { _, _ -> },
+      )
+    ToolbarBeside(toolbar, modifier) {
+      EmptyTree(
+        // ProblemsViewBundle: problems.view.highlighting.no.selected.file and
+        // problems.view.highlighting.problems.not.found.
+        if (file == null) IdeateBundle.message("problems.no.selected.file")
+        else IdeateBundle.message("problems.not.found.in.file", file.path.substringAfterLast('/')),
+        Modifier.fillMaxSize(),
+      )
+    }
     return
   }
   var selection by remember(file.path) { mutableStateOf(ProblemsSelection()) }
   var collapsed by remember(file.path) { mutableStateOf(false) }
-  val options = state.problems.problemsOptions
   val arranged = remember(problems, options) { ProblemsView.arrange(problems, options) }
   val gray = Islands.textSecondary.toArgb().toLong() and 0xFFFFFFFFL
   val iconPath = state.tabIcons[file.path]
@@ -259,8 +268,7 @@ fun ProblemsToolWindow(
       state.problems.severities,
       session::setProblemsOptions,
       quickFixes,
-      expandAll = { collapsed = false },
-      collapseAll = ::collapse,
+      canPreview = selectedNodes.isNotEmpty(),
     )
   ToolbarBeside(toolbar, modifier) {
     PreviewBeside(
@@ -339,19 +347,24 @@ private fun PreviewBeside(
 }
 
 /**
- * `ProblemsView.Frontend.Toolbar` without Show Preview (row 44 step D): View Options (Show: a
- * toggle per severity and Show Other Problems; Sort By: Severity, Name; Group by Inspection), Show
- * Quick-Fixes ([quickFixes]), Expand All, Collapse All. [highlighting] false (the Project Errors
- * tab): View Options has only the sort items, as `SeverityFiltersActionGroup` and `GroupByToolId`
- * give nothing for a panel other than the File tab's.
+ * `ProblemsView.Frontend.Toolbar`: View Options (Show: a toggle per severity and Show Other
+ * Problems; Sort By: Severity, Name; Group by Inspection), Show Quick-Fixes ([quickFixes]), Open
+ * Editor Preview, Expand All, Collapse All. [highlighting] false (the Project Errors tab): View
+ * Options has only the sort items, as `SeverityFiltersActionGroup` and `GroupByToolId` give nothing
+ * for a panel other than the File tab's. The File tab gives no [expandAll] and [collapseAll]
+ * (`HighlightingPanel.getTreeExpander`), so it has neither button.
  */
 internal fun problemsToolbar(
   options: ProblemsOptions,
   severities: List<HighlightSeverity>,
   setOptions: (ProblemsOptions) -> Unit,
   quickFixes: MenuEntry,
-  expandAll: () -> Unit,
-  collapseAll: () -> Unit,
+  /** `MyShowPreviewOption.isEnabled`: something with a file is selected. */
+  canPreview: Boolean = false,
+  /** The tree has rows to expand (`DefaultTreeExpander.canExpand`). */
+  hasRows: Boolean = true,
+  expandAll: (() -> Unit)? = null,
+  collapseAll: (() -> Unit)? = null,
   highlighting: Boolean = true,
 ): List<MenuEntry> {
   val (main, other) = ProblemsView.severityFilters(severities)
@@ -411,28 +424,36 @@ internal fun problemsToolbar(
             ),
           ),
       iconPath = "expui/general/show.svg",
+      hasArrow = true,
     )
   return listOfNotNull(
     viewOptions,
     quickFixes,
-    // ProblemsView.Frontend.ShowPreview; the Project Errors tab has none yet (row 44 step D).
+    // Not in Project Errors, which has no preview yet (issue 1078).
     MenuItem(
         IdeateBundle.message("problems.toolbar.show.preview"),
+        enabled = canPreview,
         checked = options.showPreview,
         iconPath = "expui/general/previewVertically.svg",
         onClick = { setOptions(options.copy(showPreview = !options.showPreview)) },
       )
       .takeIf { highlighting },
-    MenuItem(
-      IdeateBundle.message("tree.expand.all"),
-      iconPath = "expui/general/expandAll.svg",
-      onClick = expandAll,
-    ),
-    MenuItem(
-      IdeateBundle.message("tree.collapse.all"),
-      iconPath = "expui/general/collapseAll.svg",
-      onClick = collapseAll,
-    ),
+    expandAll?.let {
+      MenuItem(
+        IdeateBundle.message("tree.expand.all"),
+        enabled = hasRows,
+        iconPath = "expui/general/expandAll.svg",
+        onClick = it,
+      )
+    },
+    collapseAll?.let {
+      MenuItem(
+        IdeateBundle.message("tree.collapse.all"),
+        enabled = hasRows,
+        iconPath = "expui/general/collapseAll.svg",
+        onClick = it,
+      )
+    },
   )
 }
 
@@ -559,6 +580,7 @@ private fun ProjectErrorsPanel(
       state.problems.severities,
       session::setProblemsOptions,
       quickFixesEntry(null, emptyList()) { _, _ -> },
+      hasRows = rows.isNotEmpty(),
       expandAll = { collapsed = emptySet() },
       collapseAll = { collapsed = rows.mapNotNull { row -> row.filePath }.toSet() },
       highlighting = false,
