@@ -194,3 +194,13 @@ follows the selection. Below the caret the upper edges are level, above it the l
 over the docked list in a narrow window, and a real device.
 
 With the soft keyboard open the list itself can cover the line being typed; that is issue 961.
+
+## Addendum (2026-12-28, 14:20 IST): Escape and a mouse that rests (issue 954)
+
+When a popup under the mouse closes, the editor hears `Enter` and then `Move` at the place where the mouse
+rests. The `Move` counted as a new hover, so the documentation came back after Escape. IntelliJ drops that one
+move (`EditorMouseHoverPopupManager`, `skipNextMovement` after `mouseEntered`: "we receive MOUSE_MOVED event
+after MOUSE_ENTERED even if the mouse wasn't physically moved, e.g., if a popup overlapping editor has been
+closed"). `EditorHover.moved` does the same by the place: a move to where the pointer was already is none.
+
+Test: `HoverDocumentationTest.afterEscapeItWaitsForAMove`.

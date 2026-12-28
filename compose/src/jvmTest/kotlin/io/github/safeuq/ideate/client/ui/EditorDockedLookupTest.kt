@@ -1018,7 +1018,11 @@ class EditorDockedLookupTest {
           .let {
             it.offset + it.size / 2
           }
-    onNodeWithTag("editor").performMouseInput { moveTo(Offset(100f, at.toFloat())) }
+    onNodeWithTag("editor").performMouseInput {
+      // The first event inside the editor isn't a move yet.
+      moveTo(Offset(99f, at.toFloat()))
+      moveTo(Offset(100f, at.toFloat()))
+    }
     mainClock.advanceTimeBy(1500)
     waitForIdle()
   }

@@ -9,13 +9,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
@@ -96,6 +99,8 @@ class HoverDocumentationTest {
       },
     ) {
       mainClock.autoAdvance = false
+      // The first event inside the editor isn't a move yet.
+      restAt("editor", 380f, 190f, milliseconds = 100)
       test()
     }
   }
@@ -147,6 +152,24 @@ class HoverDocumentationTest {
     assertEquals(emptyList(), asked)
     restAt("editor", 104f, 10f)
     assertEquals(listOf<Int?>(0), asked)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/954
+   *
+   * Escape closes it. When a popup goes, the window reports a move at the place where the mouse
+   * rests: only another place shows the page again.
+   */
+  @Test
+  fun afterEscapeItWaitsForAMove() = show {
+    onNodeWithTag("editor").performMouseInput { click(Offset(100f * density, 10f * density)) }
+    restAt("editor", 104f, 10f)
+    assertEquals(listOf<Int?>(0), asked)
+    onNodeWithTag("editor").performKeyInput { pressKey(Key.Escape) }
+    restAt("editor", 104f, 10f)
+    assertEquals(listOf(0, null), asked)
+    restAt("editor", 100f, 10f)
+    assertEquals(listOf(0, null, 0), asked)
   }
 
   /**

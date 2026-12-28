@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.AddedLogpointBox
 import io.github.safeuq.ideate.client.session.BreakpointHoverType
@@ -142,6 +143,17 @@ internal class EditorHover {
 
   // What the mouse pointer rests on; shown after TOOLTIP_DELAY_MS.
   var hovered by mutableStateOf<HoverContext?>(null)
+
+  // Where the last pointer event was. When a popup goes, the window reports a move there though the
+  // mouse rests: it shows nothing (EditorMouseHoverPopupManager.skipNextMovement).
+  private var pointerAt: Offset? = null
+
+  /** An event at [position]; false for a move to where the pointer was already. */
+  fun moved(type: PointerEventType, position: Offset): Boolean {
+    val isSamePlace = position == pointerAt
+    pointerAt = position
+    return type != PointerEventType.Move || !isSamePlace
+  }
 
   var hoverShown by mutableStateOf<HoverContext?>(null)
     private set

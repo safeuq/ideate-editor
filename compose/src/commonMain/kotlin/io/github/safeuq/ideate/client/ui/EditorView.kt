@@ -4040,26 +4040,27 @@ fun EditorView(
                     }
                     // None with a completion list open
                     // (EditorMouseHoverPopupManager.isPopupDisabled).
-                    hover.hovered =
-                      if (
-                        latest.lookup != null ||
-                          change.type != PointerType.Mouse ||
-                          event.type != PointerEventType.Move ||
-                          press.overGutter ||
-                          !overText(change.position)
-                      )
-                        null
-                      else {
-                        val offset = offsetAt(change.position)
-                        val problems = ProblemsView.problemsAt(latest.file.highlights, offset)
-                        // EditorMouseHoverPopupManager.getTargetOffset: no key or button is down.
-                        val isPlain =
-                          isPlainPress(event) && !event.buttons.areAnyPressed && !readOnly
-                        val word =
-                          if (isPlain) HoverContext.wordAt(latest.file.text, offset) else null
-                        if (problems.isEmpty() && word == null) null
-                        else HoverContext(problems, word, change.position)
-                      }
+                    if (hover.moved(event.type, change.position))
+                      hover.hovered =
+                        if (
+                          latest.lookup != null ||
+                            change.type != PointerType.Mouse ||
+                            event.type != PointerEventType.Move ||
+                            press.overGutter ||
+                            !overText(change.position)
+                        )
+                          null
+                        else {
+                          val offset = offsetAt(change.position)
+                          val problems = ProblemsView.problemsAt(latest.file.highlights, offset)
+                          // EditorMouseHoverPopupManager.getTargetOffset: no key or button is down.
+                          val isPlain =
+                            isPlainPress(event) && !event.buttons.areAnyPressed && !readOnly
+                          val word =
+                            if (isPlain) HoverContext.wordAt(latest.file.text, offset) else null
+                          if (problems.isEmpty() && word == null) null
+                          else HoverContext(problems, word, change.position)
+                        }
                     val hint =
                       if (change.type != PointerType.Mouse || event.type == PointerEventType.Exit)
                         null
