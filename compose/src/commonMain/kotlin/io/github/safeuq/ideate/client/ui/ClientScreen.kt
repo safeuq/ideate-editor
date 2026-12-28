@@ -2223,6 +2223,7 @@ private fun ToolWindowContent(
         onToggle = { session.toggle(it.id) },
         onSelect = { session.select(it.id) },
         onSelectRows = session::selectRows,
+        picksRows = true,
         // On a phone held upright the tree covers the editor.
         onClick = {
           if (

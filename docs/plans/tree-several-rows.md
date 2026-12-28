@@ -288,3 +288,37 @@ Not checked live: Copy Value and Copy Name (they would replace what is in the cl
 - After Step Over both are still selected, also when both are paused.
 - A right click on one of them keeps both. The menu says New Watch…, Remove Watch, Remove All Watches, Pause Watches;
   Edit… is there only for one watch.
+
+## Addendum 2026-12-28 14:21 IST: several rows with a finger (issue 1023, D102)
+
+The user approved it and chose the name **Select Multiple**. It replaces "Select Several" above. Project only.
+
+A long press on `a` opens the menu; Select Multiple is its last row, below a divider. A right click's menu doesn't have
+it. After it the menu is closed, `a` is still selected and the mode is on:
+
+| Input while it is on | What happens |
+|---|---|
+| Tap on `c` | `a c`; a tap on `c` again: `a`. No file opens, and no preview |
+| Tap on a folder | selects it or takes it out; it doesn't open or close, also with the single click option on |
+| Tap on a folder's arrow | opens or closes it, the mode stays on. A folder that closes over selected rows takes their place, as with the mouse |
+| Long press on a selected row | the menu for all selected rows |
+| Long press on another row | adds it, then the menu for all: a finger never drops what was selected |
+| Closing the menu without choosing | the mode stays on |
+| Swipe | scrolls, selects nothing |
+
+The menu has no Select Multiple while the mode is on; it would do nothing.
+
+What ends it: Back, before it closes anything else; the last selected row taken out, or gone; any row of the menu; a
+mouse press on a row (a right click then follows the mouse's own rule); a key the tree acts on; a row selected by
+somebody else, e.g. Select Opened File; the tree out of sight. After Back the rows stay selected and the next tap selects
+one row.
+
+How it is built: `TreePicking` in the view, nothing in `SessionState`. `picksRows` turns it on for a tree. Its Back
+handler is composed only while the mode is on, so it comes last and therefore first. The soft keyboard is closed when the
+mode starts, because Android gives Back to an open keyboard before the app. A phone keeps the page with the tree composed
+beside the editor, so the mode looks at whether the tree is on screen.
+
+The arrow takes a finger's tap up to 48 dp wide, as before this change (Compose's smallest touch target), so a tap on a
+folder's icon opens the folder in the mode too; a tap on its name or beside it selects it.
+
+Tests: `TreePickingTest`. Not checked: a device, the running app, and the soft keyboard and the Back swipe there.

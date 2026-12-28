@@ -87,6 +87,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
@@ -223,6 +224,8 @@ fun ProjectTreeView(
    * Null: one row only (`SINGLE_TREE_SELECTION`).
    */
   onSelectRows: ((ProjectTree) -> Unit)? = null,
+  /** A long press' menu has "Select Multiple" ([TreePicking]). Only with [onSelectRows]. */
+  picksRows: Boolean = false,
   /** The mouse drags the selected rows; null: it doesn't. Only with [onSelectRows]. */
   rowDrops: TreeRowDrops? = null,
 ) {
@@ -244,6 +247,13 @@ fun ProjectTreeView(
   LaunchedEffect(focused) { if (!focused) speedSearch?.focusLeft() }
   val listState = rememberLazyListState()
   val press = remember { TreePress() }
+  val picking = remember { TreePicking() }
+  picking.Follow(tree)
+  val softKeyboard = LocalSoftwareKeyboardController.current
+  fun pick(node: TreeNode) {
+    picking.add(node.id)
+    onSelectRows?.invoke(tree.clicked(node.id, extend = false, toggle = true))
+  }
   val rowDrag = remember(listState) { TreeRowDrag(listState) }
   val fileDrop = LocalFileDrop.current
   ReportHeaderScrolled(listState)
@@ -377,8 +387,11 @@ fun ProjectTreeView(
       .escape()
       .then(searchKeys)
       .then(modifier)
+      .then(picking.endsOffScreen())
       .onFocusChanged { focused = it.hasFocus }
-      .onPreviewKeyEvent { event -> event.type == KeyEventType.KeyDown && onKey(event) },
+      .onPreviewKeyEvent { event ->
+        (event.type == KeyEventType.KeyDown && onKey(event)).also { if (it) picking.end() }
+      },
     propagateMinConstraints = true,
   ) {
     LazyColumn(
@@ -408,13 +421,27 @@ fun ProjectTreeView(
         if (onRowShown != null) LaunchedEffect(node.path) { onRowShown(node) }
         MenuArea(
           onMenu?.let { menu ->
-            {
+            { byTouch ->
+              picking.menuOpened(byTouch)
               // Tree.MyMouseListener: on a selected row the selection stays.
-              if (tree.alsoSelected.isEmpty() || !tree.isSelected(node.id)) onSelect(node)
+              if (picking.isOn) {
+                if (!tree.isSelected(node.id)) pick(node)
+              } else if (tree.alsoSelected.isEmpty() || !tree.isSelected(node.id)) onSelect(node)
               menu(node)
             }
           },
-          menuEntries,
+          {
+            val entries = menuEntries()
+            if (!picksRows) entries
+            else
+              entries?.let {
+                picking.menu(it, tree) {
+                  focusRequester.requestFocus()
+                  // Or Back would close it before it ends the mode.
+                  softKeyboard?.hide()
+                }
+              }
+          },
         ) {
           TreeRow(
             node =
@@ -433,7 +460,9 @@ fun ProjectTreeView(
             wideSelection = wideSelection,
             onPress = {
               focusRequester.requestFocus()
-              if (press.severalRows) {
+              if (press.byMouse) picking.end()
+              if (picking.isOn) pick(node)
+              else if (press.severalRows) {
                 onSelectRows?.invoke(tree.clicked(node.id, press.extends, press.toggles))
               } else {
                 onSelect(node)
@@ -442,7 +471,7 @@ fun ProjectTreeView(
               }
             },
             onDoubleClick = {
-              if (press.severalRows) Unit
+              if (press.severalRows || picking.isOn) Unit
               else if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
               else if (!toggleOnClick || !node.hasChildren) openOrToggle(node)
             },
@@ -453,6 +482,7 @@ fun ProjectTreeView(
             },
             onChevron = {
               focusRequester.requestFocus()
+              picking.add(node.id)
               onToggle(node)
             },
             onCheck = { onCheck(node) },
@@ -497,7 +527,7 @@ fun ProjectTreeView(
   }
 }
 
-/** The keys held at the last press on a tree that takes several selected rows. */
+/** The last press on a tree that takes several selected rows, and the keys held then. */
 private class TreePress {
   /** `BasicTreeUI.isMultiSelectEvent`. */
   var extends = false
@@ -507,6 +537,9 @@ private class TreePress {
   var toggles = false
     private set
 
+  var byMouse = false
+    private set
+
   val severalRows
     get() = extends || toggles
 
@@ -514,6 +547,7 @@ private class TreePress {
     while (true) {
       val event = awaitPointerEvent(PointerEventPass.Initial)
       if (event.type != PointerEventType.Press) continue
+      byMouse = event.changes.first().type == PointerType.Mouse
       val keys = event.keyboardModifiers
       extends = keys.isShiftPressed
       toggles = if (IS_MAC) keys.isMetaPressed else keys.isCtrlPressed
@@ -571,13 +605,15 @@ internal fun DrawScope.drawSearchMatches(
 /** [content] with a context menu when [onOpen] is set. */
 @Composable
 private fun MenuArea(
-  onOpen: (() -> Unit)?,
+  onOpen: ((byTouch: Boolean) -> Unit)?,
   entries: () -> List<MenuEntry>?,
   content: @Composable () -> Unit,
 ) {
   if (onOpen == null) content()
   else
-    ContextMenuArea(entries, Modifier.fillMaxWidth(), onOpen = { _, _ -> onOpen() }) { content() }
+    ContextMenuArea(entries, Modifier.fillMaxWidth(), onOpen = { _, byTouch -> onOpen(byTouch) }) {
+      content()
+    }
 }
 
 @Composable
