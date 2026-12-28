@@ -5,10 +5,12 @@ import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.framework.impl.RdTask
 import com.jetbrains.rd.ide.model.RdDocumentId
+import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
+import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.settingsModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -213,6 +215,33 @@ class PreviewTabTest {
     assertEquals(listOf("A [C]"), tabs())
     assertEquals(path(4), selected())
     assertEquals(false, openInBackend(3))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/998
+   *
+   * The backend still sends something for a file whose tab was just closed: the tab doesn't come
+   * back, which would also close the preview. Opened again, it does.
+   */
+  @Test
+  fun aClosedTabStaysClosed() {
+    start(on = true)
+    openRow(2)
+    openRow(3)
+    click(4)
+    assertEquals(listOf("A B [C]"), tabs())
+    session.closeEditor(path(3))
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      val documentId = RdDocumentIdWithFileId(checkNotNull(composites[3]).fileId)
+      val document = checkNotNull(protocol.documentsOperationModel.documents[documentId])
+      document.textControls.values.single().tabSize.set(8)
+    }
+    fakeBackend.settleAfter(session, ClientSession.MARKUP_DELAY_MS)
+    assertEquals(listOf("A [C]"), tabs())
+    assertEquals(path(4), selected())
+    openRow(3)
+    assertEquals(listOf("A B"), tabs())
   }
 
   /** The fake backend never confirms the letter. */

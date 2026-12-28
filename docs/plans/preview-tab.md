@@ -88,3 +88,23 @@ Measured in JetBrains Client with the option on, for part (b) of issue 835:
 The client sends its value of the option to the backend at the start, and changes go both ways
 (`ProjectViewPaneRemoteSettingsProvider`, `InitialFromFrontend`). Problems and Bookmarks have the same rule as Project in
 the sources; not tried in the client.
+
+## Addendum 2026-12-28 08:11 IST: a closed tab came back (issue 998)
+
+`PreviewTabTest` failed about one run in four alone (12 of 50) and in most runs on a busy machine
+(39 of 50). There were two causes.
+
+1. **The test's wait ended too early.** A click on a file queues three steps one after the other on
+   the rd thread before the client asks the backend for the file, and sends nothing until then.
+   `FakeBackend.settle` only watched for messages, for two rounds, so it could end in between, and
+   the backend then filled a tab the client hadn't asked for yet. It now also goes on while either
+   scheduler has more queued.
+2. **A fault in the app.** The tab goes at once when it is closed, but the file's document stays
+   until the backend has answered. Anything that published it in that time, e.g. colours collected by
+   `publishMarkupLater`, made the tab again. With previews: click B, then C before B has come. B's
+   tab comes too late and is closed, comes back as a normal tab, and as a new tab it closes C, the
+   preview in front. The same could happen to any tab the user closes. `ClientSession.closedFiles`
+   now keeps such files without a tab until their document goes or a new editor of them comes.
+
+Proof: 50 runs alone and 50 with ten at a time, no failure. Not checked live: the time between the
+close and the backend's answer is too short to hit by hand.

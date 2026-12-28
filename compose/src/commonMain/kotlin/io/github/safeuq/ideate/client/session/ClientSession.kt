@@ -747,6 +747,12 @@ class ClientSession(
    */
   private val untabbedDocuments = mutableSetOf<RdDocumentId>()
 
+  /**
+   * Files whose tab was closed here, until the backend drops their document or opens an editor of
+   * them again: what still comes for them, e.g. their colours, would bring the tab back.
+   */
+  private val closedFiles = mutableSetOf<RdFileId>()
+
   /** The breakpoint expression editors' documents (issue 444); rd thread only. */
   val expressionEditors = ExpressionEditors {
     requireNotNull(connection.clientId) {
@@ -3136,6 +3142,7 @@ class ClientSession(
       (compositeId.fileId as? RdFileIdNew)?.let { recentFiles?.closed(it) }
       // The next selection must not name the closed editor as the old one.
       if (selectedEditorId?.compositeId == compositeId) selectedEditorId = null
+      closedFiles += compositeId.fileId
       // Every composite of the file: one tab shows them all.
       solution?.fileEditorsModel?.backendDeferredComposites?.let { composites ->
         composites.keys.filter { it.fileId == compositeId.fileId }.forEach(composites::remove)
@@ -8183,6 +8190,7 @@ class ClientSession(
     loggedVcsMarkers.remove(documentId)
     foreignDocuments.remove(documentId)
     val hadTab = !untabbedDocuments.remove(documentId)
+    (documentId as? RdDocumentIdWithFileId)?.let { closedFiles -= it.fileId }
     // The backend takes a document away whose file it doesn't find.
     previewTexts.remove(documentId)?.invoke(null)
     embeddedKeys.remove(documentId)?.let { key ->
@@ -8429,6 +8437,7 @@ class ClientSession(
       compositeLifetime,
       compositeId,
       deferred ->
+      closedFiles -= compositeId.fileId
       // The backend asks to show a file it opened for navigation (Go to Declaration into
       // another file): `selectAsCurrent` true. Files Ideate opens itself come with false.
       followOpenRequest(compositeId, deferred.openRequest)
@@ -11821,6 +11830,7 @@ class ClientSession(
       show()
       return log("Document $documentId has no EditorTab control: no file tab")
     }
+    if (!hasTab && (documentId as? RdDocumentIdWithFileId)?.fileId in closedFiles) return show()
     show { state ->
       val editors =
         if (state.editors.any { it.path == file.path })

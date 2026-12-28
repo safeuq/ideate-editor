@@ -18,6 +18,7 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -119,6 +120,26 @@ class FakeBackendTest {
     assertEquals(emptyList(), switches.toList())
     assertNull(alpha.state.value.connectionState.failure)
     assertNull(beta.state.value.connectionState.failure)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/998
+   *
+   * Work that queues its next step each time, and sends nothing, is waited for to its end: a click
+   * on a file takes three such steps before the client asks the backend for it.
+   */
+  @Test
+  fun settleWaitsForWorkThatQueuesMore() {
+    val done = AtomicInteger()
+    fakeBackend.backend { protocol ->
+      fun step() {
+        Thread.sleep(1)
+        if (done.incrementAndGet() < 50) protocol.scheduler.queue(::step)
+      }
+      protocol.scheduler.queue(::step)
+    }
+    fakeBackend.settle()
+    assertEquals(50, done.get())
   }
 
   /** The patch an edit request carries, null for requests that are not edits. */

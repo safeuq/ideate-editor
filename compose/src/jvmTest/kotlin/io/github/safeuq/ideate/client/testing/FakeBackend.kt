@@ -37,7 +37,7 @@ internal class FakeBackend : AutoCloseable {
 
   /** The client's connection, shared by every session made by [session]. */
   val connection = BackendConnection(link, null, { true }, {})
-  private val clientScheduler: IScheduler = SingleThreadScheduler(connection.lifetime, "rd")
+  private val clientScheduler = SingleThreadScheduler(connection.lifetime, "rd")
   private val backendProtocol: IProtocol
   private val sessions = mutableListOf<ClientSession>()
 
@@ -159,9 +159,11 @@ internal class FakeBackend : AutoCloseable {
 
   /**
    * Waits until both sides have nothing left to do: a marker queued on the backend, then on the
-   * client, repeated until two whole rounds in a row pass with no message sent by either wire (a
-   * handler may queue more work of its own before it sends). Fails after 5 s, naming the side that
-   * was still busy.
+   * client, repeated until two whole rounds in a row pass with no message sent by either wire and
+   * nothing queued behind either marker: a handler may queue more work of its own, step by step,
+   * before it sends. Fails after 5 s, naming the side that was still busy.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/998
    */
   fun settle() {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SETTLE_SECONDS)
@@ -169,14 +171,14 @@ internal class FakeBackend : AutoCloseable {
     while (quietRounds < 2) {
       val backendBefore = backendWire.sent.get()
       val clientBefore = clientWire.sent.get()
-      drain("backend", backendScheduler, deadline)
-      drain("client", clientScheduler, deadline)
-      val backendSent = backendWire.sent.get() != backendBefore
-      val clientSent = clientWire.sent.get() != clientBefore
-      quietRounds = if (backendSent || clientSent) 0 else quietRounds + 1
+      val backendHasMore = drain("backend", backendScheduler, deadline)
+      val clientHasMore = drain("client", clientScheduler, deadline)
+      val backendBusy = backendHasMore || backendWire.sent.get() != backendBefore
+      val clientBusy = clientHasMore || clientWire.sent.get() != clientBefore
+      quietRounds = if (backendBusy || clientBusy) 0 else quietRounds + 1
       check(System.nanoTime() < deadline) {
-        val busy = listOfNotNull("backend".takeIf { backendSent }, "client".takeIf { clientSent })
-        "Not settled after $SETTLE_SECONDS s: the ${busy.joinToString(" and ")} kept sending"
+        val busy = listOfNotNull("backend".takeIf { backendBusy }, "client".takeIf { clientBusy })
+        "Not settled after $SETTLE_SECONDS s: the ${busy.joinToString(" and ")} kept working"
       }
     }
   }
@@ -196,13 +198,20 @@ internal class FakeBackend : AutoCloseable {
     settle()
   }
 
-  private fun drain(side: String, scheduler: IScheduler, deadline: Long) {
+  /** Waits for what [scheduler] has queued; true when that queued more. */
+  private fun drain(side: String, scheduler: SingleThreadScheduler, deadline: Long): Boolean {
     val reached = CountDownLatch(1)
-    scheduler.queue { reached.countDown() }
+    var hasMore = false
+    scheduler.queue {
+      // The marker itself still counts as one.
+      hasMore = scheduler.tasksInQueue.get() > 1
+      reached.countDown()
+    }
     val left = deadline - System.nanoTime()
     check(left > 0 && reached.await(left, TimeUnit.NANOSECONDS)) {
       "Not settled after $SETTLE_SECONDS s: the $side's scheduler was still busy"
     }
+    return hasMore
   }
 
   /**
