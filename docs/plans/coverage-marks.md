@@ -138,3 +138,16 @@ Under the toolbar, after a line of 1: the report on the clicked line in the edit
 A click counts between the coverage column's left edge and the icons' left edge.
 
 Not measured yet: the hint's size and place in JetBrains Client.
+
+## Addendum (2026-12-28, 10:16 IST): the hint's place, from the sources (issue 990)
+
+A click on line 5's mark in JetBrains Client opened no hint in a test run with the client in the background. The likely reason: `LocalHintManager.showEditorHint` returns while the application isn't the active one. So the hint isn't measured; the place below is read from `LocalHintManager.showGutterHint` and `HintManagerImpl.getHintPosition`.
+
+| | Rule |
+|---|---|
+| Left edge | the gutter's left edge + 8 |
+| Top edge | the lower edge of the clicked line |
+| No room below in the window | above the line, if it fits there |
+| Focus | the toolbar's shortcuts belong to the editor, so the caret stays there |
+
+The toolbar's height and the space around its icons need a look at a client in front.
