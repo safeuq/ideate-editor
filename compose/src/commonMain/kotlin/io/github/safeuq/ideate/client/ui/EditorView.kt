@@ -2022,6 +2022,9 @@ fun EditorView(
   }
   val keyboardTarget =
     object : EditorTextTarget {
+      // Not from `latest`, which is the new file for the old target too.
+      override val file = file.path
+
       override fun type(character: Char) {
         if (latest.file.editable) actions.type(character)
       }

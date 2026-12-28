@@ -11,6 +11,13 @@ import io.github.safeuq.ideate.client.session.wordAround
  * it; the platform's input connection calls it.
  */
 interface EditorTextTarget {
+  /**
+   * The file in the view, which stays the same view for every tab: what the keyboard still has for
+   * one file isn't for the next one (issue 918). Null where each text has a view of its own.
+   */
+  val file: String?
+    get() = null
+
   /** One typed character, as a key press types it (`EditorActions.type`). */
   fun type(character: Char)
 

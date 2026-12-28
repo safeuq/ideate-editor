@@ -742,3 +742,18 @@ In a file outside the project the edit goes out as a finished patch, so the back
 the general gate, issue 982.
 
 Tests: `KeyboardCaretTest`, `EditRetryTest`, `TypingAtSeveralCaretsTest`.
+
+## Addendum 2026-12-28 06:52 IST: Android, a letter still on its way when another tab opens (issue 918)
+
+All tabs of an editor window are drawn by one view. It kept its connection to the keyboard app when the tab changed, so a letter
+pressed for `First.java` that came after `Second.java` was shown went into `Second.java`. Two `EditText` fields have a connection each,
+and what comes for the first one after the focus left is dropped.
+
+**Now** the text target names its file (`EditorTextTarget.file`). When that changes, the view does what it does when the focus goes
+elsewhere: letters pressed before count as gone, waiting arrows and Enter are dropped, a waiting shortcut still runs, and the keyboard
+gets a new connection. The sides of a diff and the terminals have a view each, so nothing changes there.
+
+**Intended:** in the moment between the click on a tab and the first frame with the new file, a letter goes to the newly chosen tab.
+IntelliJ handles the click first too, and gives the new editor the letter.
+
+Test: `KeyboardOverTabsTest`.

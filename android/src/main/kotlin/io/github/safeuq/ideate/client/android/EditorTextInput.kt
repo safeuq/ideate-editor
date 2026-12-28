@@ -105,8 +105,9 @@ private class EditorTextInputElement(private val target: EditorTextTarget) :
   override fun update(node: EditorTextInputNode) {
     // A list opened over the editor or closed: the keyboard's word is in the other text.
     val isOther = node.target.javaClass != target.javaClass
+    val isOtherFile = node.target.file != target.file
     node.target = target
-    if (isOther) node.restartInput()
+    if (isOtherFile) node.fileChanged() else if (isOther) node.restartInput()
   }
 
   // A new target every recomposition is fine: update() hands it to the same node.
@@ -133,6 +134,15 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
 
   fun restartInput() {
     connection?.restartInput()
+  }
+
+  /**
+   * Another tab in the same view (issue 918). As when the focus goes from one `EditText` to
+   * another: letters still on their way are for the file before and go nowhere.
+   */
+  fun fileChanged() {
+    order.focusLost()
+    restartInput()
   }
 
   /** As `TextView` and Compose's text field: the keyboard hears of every caret move (issue 896). */
