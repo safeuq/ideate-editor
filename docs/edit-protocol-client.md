@@ -581,3 +581,28 @@ A restored tab goes back to its saved place in the view, not to the middle, as b
 It is not a recent fault: the count took only `RdCaretStateChange` since 2026-11-19.
 
 **Checked live** on the desktop with 263.7307.200, each in a file never opened before: Go to File with a line, and with line and column; Go to Class with a line; Go to Symbol; Go to Declaration; a stack trace link; Find in Files; a text match in Search Everywhere. Also two restored tabs after a restart of backend and Ideate. Not checked on a phone or tablet: the code is the same there.
+
+## Addendum 2026-12-28 11:00 IST: errors wait while the user types (issue 825)
+
+A new or changed error doesn't flash up in a half-typed word any more:
+
+| Case | A new error |
+|---|---|
+| A letter was typed less than 500 ms ago, in any file | waits; each further letter starts the 500 ms again |
+| The completion list of its file is open | waits until the list closes |
+| Backspace, Delete, Enter, paste | comes at once |
+
+Warnings, colours and hints never wait, errors already shown stay, and one that the backend takes back goes at once. This
+is JetBrains Client's rule. They wait in `HeldHighlighters`, beside those for a text that isn't here yet.
+
+**Measured** with 263.7307.200: two Java lines (88 letters) typed at an even pace, without errors at the end.
+
+| Between two letters | Errors that came | Less than 500 ms after a letter | Gone again in under 1 s |
+|---|---|---|---|
+| 200 ms, before | 0 | 0 | 0 |
+| 400 ms, before | 21 | 21 | 13 |
+| 400 ms, now (typed twice) | 0 | 0 | 0 |
+| 700 ms, now (typed twice) | 44 | 0 | not counted |
+
+At 700 ms each came 500 to 510 ms after its letter. The backend looks for errors about 300 ms after the last change, so
+faster typing never showed them.

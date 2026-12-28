@@ -25,6 +25,7 @@ import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addHint
+import io.github.safeuq.ideate.client.testing.addProblem
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
@@ -36,6 +37,7 @@ import io.github.safeuq.ideate.client.testing.showBackendListPopup
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Where inline hints go when text is typed at their offset (`InlayModelImpl`), and their menu. */
 class TypingBesideHintsTest {
@@ -309,5 +311,62 @@ class TypingBesideHintsTest {
     assertEquals("of(1)", shown().first)
     backendAppends(";")
     assertEquals("of(<e1:>1);", shown().first)
+  }
+
+  private fun problems() =
+    session.state.value.editors
+      .single { it.path == path }
+      .highlights
+      .mapNotNull { it.info?.severityId }
+
+  private fun sendProblem(id: Long, severityId: String) {
+    fakeBackend.backend { it.addProblem(documentId, text, id, severityId) }
+    fakeBackend.settleAfter(session, 100)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/825
+   *
+   * An error comes 500 ms after the last typed letter at the earliest, a warning at once. One the
+   * backend takes back meanwhile never comes.
+   */
+  @Test
+  fun anErrorWaitsUntilTheTypingStops() {
+    open()
+    type('x')
+    sendProblem(1, "ERROR")
+    sendProblem(2, "ERROR")
+    fakeBackend.backend { it.removeHighlighters(documentId, 2) }
+    val lastLetter = System.nanoTime()
+    type('y')
+    sendProblem(3, "WARNING")
+    assertTrue("WARNING" in problems())
+    val deadline = lastLetter + 10_000_000_000
+    while ("ERROR" !in problems() && System.nanoTime() < deadline) Thread.sleep(5)
+    val waited = (System.nanoTime() - lastLetter) / 1_000_000
+    assertEquals(listOf("ERROR", "WARNING"), problems().sorted())
+    assertTrue(waited >= 500, "$waited ms")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/825
+   *
+   * An error waits while the completion list of its file is open, not for another file's.
+   */
+  @Test
+  fun anErrorWaitsForTheCompletionList() {
+    open()
+    fun showList(path: String?) = fakeBackend.client {
+      session.showLookup(path?.let { Lookup(it, emptyList(), 0, "", true, null) })
+    }
+    showList("/home/demo/Other.java")
+    sendProblem(1, "ERROR")
+    assertEquals(listOf("ERROR"), problems())
+    showList(path)
+    sendProblem(2, "ERROR")
+    assertEquals(listOf("ERROR"), problems())
+    showList(null)
+    fakeBackend.settleAfter(session, 100)
+    assertEquals(listOf("ERROR", "ERROR"), problems())
   }
 }

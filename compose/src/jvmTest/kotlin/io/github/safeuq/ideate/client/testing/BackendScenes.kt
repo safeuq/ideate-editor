@@ -24,6 +24,7 @@ import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.DefaultRegistryModel
 import com.jetbrains.ide.model.highlighterRegistration.HighlighterProperties
 import com.jetbrains.ide.model.highlighterRegistration.IdeaEffectType
+import com.jetbrains.ide.model.highlighterRegistration.IdeaHighlightInfoType
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributes
 import com.jetbrains.ide.model.highlighterRegistration.IdeaTextAttributesKey
 import com.jetbrains.ide.model.highlighterRegistration.highlighterRegistrationHostModel
@@ -102,6 +103,7 @@ import com.jetbrains.rd.ide.model.ChangeReason
 import com.jetbrains.rd.ide.model.CodeVisionHighlighterModel
 import com.jetbrains.rd.ide.model.CreationSide
 import com.jetbrains.rd.ide.model.DefaultFileEditorModel
+import com.jetbrains.rd.ide.model.DefaultHighlighterModel
 import com.jetbrains.rd.ide.model.DefaultPopupContent
 import com.jetbrains.rd.ide.model.DeferredCompositeModel
 import com.jetbrains.rd.ide.model.DiffExtensionData
@@ -124,6 +126,7 @@ import com.jetbrains.rd.ide.model.GatewayHostnameDisplayKind
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.GutterMarkRendererModel
+import com.jetbrains.rd.ide.model.HighlightInfoModel
 import com.jetbrains.rd.ide.model.HighlighterElement
 import com.jetbrains.rd.ide.model.HighlighterIdList
 import com.jetbrains.rd.ide.model.HighlighterList
@@ -946,6 +949,52 @@ internal fun IProtocol.addGutterFill(
     ),
   )
 }
+
+/**
+ * A problem of [severityId], e.g. `ERROR`, at the first character of [text]; see [addGutterIcon].
+ */
+internal fun IProtocol.addProblem(
+  documentId: RdDocumentId,
+  text: String,
+  id: Long,
+  severityId: String,
+) =
+  addHighlighter(
+    documentId,
+    DefaultHighlighterModel(
+      HighlightInfoModel(
+        IdeaHighlightInfoType(
+          severityId,
+          0,
+          IdeaTextAttributesKey(fallback = null, externalName = ""),
+          false,
+        ),
+        null,
+        null,
+        null,
+        null,
+        false,
+        false,
+        false,
+      ),
+      false,
+      null,
+      false,
+      false,
+      0,
+      true,
+      RdDocumentVersion(0, VersionHashes.reset(text)),
+      false,
+      false,
+      false,
+      null,
+      null,
+      id,
+      HighlighterProperties("", "", false, false, false, false),
+      0,
+      1,
+    ),
+  )
 
 private fun IProtocol.addHighlighter(
   documentId: RdDocumentId,

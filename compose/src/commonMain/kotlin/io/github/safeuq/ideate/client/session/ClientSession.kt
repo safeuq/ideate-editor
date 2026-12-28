@@ -478,6 +478,9 @@ class ClientSession(
 
   /** Of each markup of a document, the highlighters that wait for its text. */
   private val heldHighlighters = mutableMapOf<RdDocumentId, MutableList<HeldHighlighters>>()
+  /** Until then new errors wait, in every document; see [errorsWait]. */
+  private var errorsWaitUntilNanos = System.nanoTime()
+  private var errorsShownLater: ScheduledFuture<*>? = null
   private val loadedChildren = mutableSetOf<Int>()
 
   /**
@@ -3201,6 +3204,7 @@ class ClientSession(
   }
 
   private fun typeIn(session: EditSession, character: Char) {
+    errorsWaitForTyping()
     // Its tab isn't shown any more, so no completion.
     if (hiddenInput != null) return session.type(character)
     // Refused there with the hint; no completion for a character that isn't in the text.
@@ -5278,6 +5282,29 @@ class ClientSession(
     }
   }
 
+  /** A character was typed: new errors wait [ERRORS_AFTER_TYPING_MS] from now. */
+  private fun errorsWaitForTyping() {
+    errorsWaitUntilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ERRORS_AFTER_TYPING_MS)
+    errorsShownLater?.cancel(false)
+    errorsShownLater =
+      markupTimer.schedule(
+        { onRd(::showHeldHighlighters) },
+        ERRORS_AFTER_TYPING_MS,
+        TimeUnit.MILLISECONDS,
+      )
+  }
+
+  /**
+   * As in JetBrains Client, an error doesn't flash up in a half-typed word: it waits while the user
+   * types, in any document, and while this one's completion list is open. Those already shown stay.
+   */
+  private fun errorsWait(documentId: RdDocumentId) =
+    System.nanoTime() - errorsWaitUntilNanos < 0 ||
+      mutableState.value.lookup?.let { it.path == pathOf(documentId) } == true
+
+  private fun showHeldHighlighters() =
+    heldHighlighters.values.flatten().forEach(HeldHighlighters::flush)
+
   /** The ids of the completion list in the selected editor and of its selected item. */
   private fun selectedSuggestion(): Pair<String, String>? {
     val state = mutableState.value
@@ -5291,6 +5318,7 @@ class ClientSession(
    */
   internal fun showLookup(lookup: Lookup?) {
     val shown = documentationPopup?.takeIf { it.suggestion != null }
+    val wasOpen = mutableState.value.lookup != null
     if (lookup == null && shown != null) {
       shown.lifetime.terminate()
       documentationPopup = null
@@ -5298,6 +5326,7 @@ class ClientSession(
       mutableState.update { it.copy(quickDocumentation = null, lookup = null) }
     }
     mutableState.update { it.copy(lookup = lookup) }
+    if (wasOpen && lookup == null) showHeldHighlighters()
     val suggestion = selectedSuggestion()
     if (
       documentationWindowShown &&
@@ -11529,10 +11558,11 @@ class ClientSession(
     }
     val held =
       HeldHighlighters(
-        isEarly = { element ->
+        waits = { element ->
           val version = element.highlighter.documentVersion as? RdDocumentVersion
           val known = editSessions[documentId]?.documentVersionValue
-          version != null && known != null && known in 0..<version.value
+          val isEarly = version != null && known != null && known in 0..<version.value
+          isEarly || (element.isError && errorsWait(documentId))
         },
         ::add,
         ::update,
@@ -12456,6 +12486,12 @@ class ClientSession(
 
     /** How long a tab waits for its text, which else comes within some milliseconds. */
     private const val TEXT_WAIT_MS = 300L
+
+    /** How long after a typed character a new error waits, as in JetBrains Client. */
+    const val ERRORS_AFTER_TYPING_MS = 500L
+
+    private val HighlighterElement.isError
+      get() = (highlighter as? DefaultHighlighterModel)?.info?.type?.severityId == "ERROR"
 
     /** About two frames at 60 Hz. */
     const val MARKUP_DELAY_MS = 32L
