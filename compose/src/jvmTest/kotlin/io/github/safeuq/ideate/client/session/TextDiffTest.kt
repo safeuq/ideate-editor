@@ -6,10 +6,15 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.AnnotatedString
@@ -40,6 +45,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonNull
 
 /** Two texts of the client in a diff tab: Compare Value with Clipboard (issue 863). */
@@ -286,6 +292,66 @@ class TextDiffTest {
       fakeBackend.settle()
       waitForIdle()
       assertEquals(listOf("a\nsame\nb", "x\nsame\ny"), sides().map { it.text })
+    }
+  }
+
+  /**
+   * The toolbar's arrows go to the next and the previous difference on both sides; one is off when
+   * there is none that way from the caret. The focus stays in the text. They work while the program
+   * is paused, when F7 is Step Into.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1016
+   */
+  @Test
+  fun theArrowsGoToTheNextDifference() {
+    val session = sessionWithAFile()
+    fakeBackend.backend { it.sendEditorSchemes() }
+    fakeBackend.settle()
+    session.compare("same\na\nsame\nb\nsame", "same\nx\nsame\ny\nsame")
+    val clipboard = FakeClipboard(null)
+    showUi(
+      1200,
+      800,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalClipboardManager provides clipboard,
+        ) {
+          ClientScreen(session.state.collectAsState().value, session)
+        }
+      },
+    ) {
+      val previous = onNodeWithContentDescription("Previous Difference")
+      val next = onNodeWithContentDescription("Next Difference")
+      fun lineAtTheCaret(): String? {
+        onNode(isFocused()).performKeyInput {
+          withKeyDown(Key.ShiftLeft) { pressKey(Key.MoveEnd) }
+          withKeyDown(if (IS_MAC) Key.MetaLeft else Key.CtrlLeft) { pressKey(Key.C) }
+          pressKey(Key.MoveHome)
+        }
+        waitForIdle()
+        return clipboard.text
+      }
+      waitForIdle()
+      previous.assertIsNotEnabled()
+      next.performClick()
+      assertEquals("x", lineAtTheCaret())
+      previous.assertIsNotEnabled()
+      next.performClick()
+      assertEquals("y", lineAtTheCaret())
+      next.assertIsNotEnabled()
+      previous.performTouchInput { click() }
+      assertEquals("x", lineAtTheCaret())
+      next.assertIsEnabled()
+      val programs = fakeBackend.connection.debugSessions.getValue(project.value)
+      programs.state.update {
+        it.copy(tabs = listOf(DebugTab("1", "Main", paused = true)), selected = "1")
+      }
+      waitUntil(timeoutMillis = 5_000) { session.state.value.pausedTab != null }
+      onNode(isFocused()).performKeyInput { pressKey(Key.F7) }
+      assertEquals("x", lineAtTheCaret())
+      next.performClick()
+      assertEquals("y", lineAtTheCaret())
     }
   }
 

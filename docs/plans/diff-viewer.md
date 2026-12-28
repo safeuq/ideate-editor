@@ -1173,3 +1173,30 @@ At connect the order stays theme, then scheme (deviation D112): the schemes come
 Looked at live on the desktop, scratch project, the conflict in Merge.java: Light to Dark and back to Light, no click needed, both
 right. After Close and Keep Running the backend's own scheme was "Light" again, as before. Not looked at: Android, a painted dialog with
 an editor that is open during the change.
+
+## Addendum 2026-12-28 14:37 IST: a toolbar painted by Ideate for the diff of two client texts (issue 1016)
+
+First step: the previous and the next difference. Measured in JetBrains Client, Islands Dark, the diff of a changed file
+with its last commit, in dp:
+
+| Part | Value |
+|---|---|
+| the panel | 40 high with its outline, 2 below the line under the tabs, nothing below it, 6 from the editor's left and right edge, round corners (`DiffToolbarIslandPanelUI`) |
+| its colours | fill `#212326` (`Editor.SearchField.background`), outline `#26282C`, 1 wide (`Editor.SearchField.borderColor`) |
+| the buttons | 22 wide, 4 apart, the first one 9 from the panel's left edge, in the middle of the height |
+| the icons | 16, `expui/general/up.svg` and `down.svg`; faded when there is no difference that way, e.g. the upper one with the caret in line 1 |
+| next to them | a line, Edit Source, Collapse Unchanged Fragments; at the right "3 differences", side by side or unified, the settings |
+
+The merge window's toolbar is the same panel with the same two buttons, so both use one: `DiffToolbarPanel` and
+`DifferenceButtons`. The merge window took `Panel.background`, which is the same colour in Islands Light but `#191A1C` in
+Islands Dark; it gets the right one with this. Themes other than Islands have a flat panel in IntelliJ
+(`DiffToolbarPlainPanelUI`); there the row keeps `Panel.background`, and its shape, as in the merge window so far.
+
+| | |
+|---|---|
+| where the arrows start | the caret of the side that had the focus last, the right one at first; both sides' carets go to the difference, as with F7 |
+| when one is off | as `PrevNextDifferenceIterableBase.canGoNext` and `canGoPrev`: no difference below or above that caret |
+| the focus | stays in the text; the soft keyboard is not checked on a device |
+| while the program is paused | the arrows work; F7 stays Step Into |
+
+Left out for now: everything else of the last row of the first table, also the number of differences.

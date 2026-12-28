@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,17 +56,7 @@ internal fun MergeToolbar(
   round.revision
   val state = round.state
   val model = round.model
-  val shape = RoundedCornerShape(5.dp)
-  Row(
-    Modifier.fillMaxWidth()
-      .padding(horizontal = 7.dp)
-      .padding(top = 2.dp)
-      .height(40.dp)
-      .background(Islands.color("Panel.background"), shape)
-      .border(1.dp, Islands.color("Borders.color"), shape)
-      .padding(horizontal = 9.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
+  DiffToolbarPanel(Modifier.padding(horizontal = 7.dp)) {
     if (!isStacked) {
       DifferenceButtons(round, enabled)
       ToolbarLine()
@@ -137,20 +128,57 @@ internal fun MergeDifferenceBar(round: MergeRound, enabled: Boolean) {
 
 @Composable
 private fun DifferenceButtons(round: MergeRound, enabled: Boolean) =
+  DifferenceButtons({ enabled && round.hasDifference(it) }, { round.nextDifference(it) })
+
+/**
+ * Previous and next difference (`DiffPreviousDifferenceAction`, `DiffNextDifferenceAction`), off
+ * where [has] says there is none.
+ */
+@Composable
+internal fun DifferenceButtons(
+  has: (forward: Boolean) -> Boolean,
+  goTo: (forward: Boolean) -> Unit,
+) =
   Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
     IconButton(
       "expui/general/up.svg",
       IdeateBundle.message("merge.previous"),
-      { round.nextDifference(forward = false) },
-      enabled = enabled && round.hasDifference(forward = false),
+      { goTo(false) },
+      enabled = has(false),
     )
     IconButton(
       "expui/general/down.svg",
       IdeateBundle.message("merge.next"),
-      { round.nextDifference(forward = true) },
-      enabled = enabled && round.hasDifference(forward = true),
+      { goTo(true) },
+      enabled = has(true),
     )
   }
+
+/**
+ * The panel of a diff's and the merge window's toolbar (`DiffToolbarIslandPanelUI`), measured in
+ * docs/plans/diff-viewer.md, issue 1016.
+ */
+@Composable
+internal fun DiffToolbarPanel(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+  val shape = RoundedCornerShape(5.dp)
+  // shortcut: the other themes keep this shape, DiffToolbarPlainPanelUI has a flat one.
+  val isIslands = Islands.isIslands
+  val fill = Islands.color(if (isIslands) "Editor.SearchField.background" else "Panel.background")
+  val border = Islands.color("Borders.color")
+  val outline =
+    if (isIslands) Islands.color("Editor.SearchField.borderColor") { border } else border
+  Row(
+    modifier
+      .fillMaxWidth()
+      .padding(top = 2.dp)
+      .height(40.dp)
+      .background(fill, shape)
+      .border(1.dp, outline, shape)
+      .padding(horizontal = 9.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+  )
+}
 
 /** `MyMergeStatusPanel`: green with a tick when nothing is left. */
 @Composable

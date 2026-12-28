@@ -217,3 +217,10 @@ Example: Inspect… has a Close button at the bottom, where IntelliJ's has only 
 
 D125 was meant for "Show types" in the debugger, kept in Ideate's own settings. It wasn't built
 ([plans/debug-tool-window.md](plans/debug-tool-window.md), addendum of that day). The number isn't used again.
+
+## Addendum (2026-12-28, 14:53 IST): D126 has a toolbar with two arrows
+
+The diff of Compare Value with Clipboard now has IntelliJ's toolbar with the previous and the next difference
+([plans/diff-viewer.md](plans/diff-viewer.md), addendum of that day; issue 1016). So both work by touch, and also while the
+program is paused, when F7 is Step Into. The rest of the entry stays: no other choices in the toolbar, always side by side,
+spaces always count, neither side can be edited.

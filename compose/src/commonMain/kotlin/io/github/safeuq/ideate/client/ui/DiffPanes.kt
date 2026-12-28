@@ -207,6 +207,39 @@ internal fun DiffPanes(
     lastIconClick[0] = TimeSource.Monotonic.markNow()
     iconActions.run(key, actionId, point)
   }
+  // By side: the caret and the selection's other end where nothing can be typed, so it follows at
+  // once.
+  val ownSelections =
+    diff.sides.mapIndexed { index, side ->
+      val file = files[index]
+      remember(side.key, file?.caretToShow) {
+        val caret = file?.caret ?: 0
+        mutableStateOf(caret to caret)
+      }
+    }
+  fun selectionOf(side: Int): Pair<Int, Int> =
+    files[side]?.takeIf { it.editable }?.let { it.caret to it.primaryCaret.anchor }
+      ?: ownSelections[side].value
+  fun differenceFrom(side: Int, forward: Boolean): Int? {
+    val lines = lineStarts[side]
+    val line = lines.lineOf(selectionOf(side).first)
+    return DiffGeometry.nextDifference(changedLines[side], line, lines.size, forward)
+  }
+  fun goToDifference(side: Int, forward: Boolean): Boolean {
+    val change = differenceFrom(side, forward) ?: return false
+    leader = side
+    // Both sides' carets go to the change, as the backend moves them.
+    showChange.values.forEach { it(change) }
+    return true
+  }
+  // The backend paints the toolbar of its own diffs (D126).
+  if (sideKeys.any(::isTextDiff))
+    DiffToolbarPanel(Modifier.padding(horizontal = 6.dp)) {
+      DifferenceButtons(
+        { differenceFrom(focusedSide, it) != null },
+        { goToDifference(focusedSide, it) },
+      )
+    }
   Row(modifier) {
     diff.sides.forEachIndexed { index, side ->
       if (index == 1 && listStates.size == 2)
@@ -252,14 +285,11 @@ internal fun DiffPanes(
         if (hasTitles)
           DiffTitle(side, gutterSizes[index], clickTick = { iconActions.clickTick(side.key) })
         if (file == null) return@Column
-        // A side that can't be typed in keeps its selection here, so it follows at once.
-        var ownSelection by
-          remember(side.key, file.caretToShow) { mutableStateOf(file.caret to file.caret) }
-        val selection = if (file.editable) file.caret to file.primaryCaret.anchor else ownSelection
+        val selection = selectionOf(index)
         var differencesShown by remember(side.key) { mutableIntStateOf(0) }
         fun select(offset: Int, anchor: Int, shown: EditorFile?) {
           val end = file.text.length
-          ownSelection = offset.coerceIn(0, end) to anchor.coerceIn(0, end)
+          ownSelections[index].value = offset.coerceIn(0, end) to anchor.coerceIn(0, end)
           moveCaret(side.key, offset, anchor, shown)
         }
         showChange[index] = { change ->
@@ -286,21 +316,7 @@ internal fun DiffPanes(
               place.scrolls[index],
               selection,
               ::select,
-              nextDifference = { forward ->
-                val ranges = changedLines[index]
-                val lines = lineStarts[index]
-                DiffGeometry.nextDifference(
-                    ranges,
-                    lines.lineOf(selection.first),
-                    lines.size,
-                    forward,
-                  )
-                  ?.let { change ->
-                    leader = index
-                    // Both sides' carets go to the change, as the backend moves them.
-                    showChange.values.forEach { it(change) }
-                  } != null
-              },
+              nextDifference = { goToDifference(index, it) },
               caretToShow = file.caretToShow + differencesShown,
               // Clipped, so a long line scrolls sideways under its own edge, not the other side.
               Modifier.weight(1f)
