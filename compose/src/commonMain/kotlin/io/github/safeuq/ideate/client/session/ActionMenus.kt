@@ -121,7 +121,6 @@ internal class ActionMenus(
    * answer is in. [uiKind] goes into every request (the main menu's is `PopupKindModel(true,
    * false)`). [onItem]: when set, a chosen item calls it with its action id instead of running the
    * presentation the menu showed (the main menu runs it with the context at the click).
-   * [shownActions]: items of [UNSHOWN_ACTIONS] left enabled here ([MAIN_MENU_SHOWN_ACTIONS]).
    * [firstAnswer]: [groupId]'s items when the backend already sent them, so only submenus are asked
    * for. [beforeRest]: gets the items before the missing states are asked for by id, so that a menu
    * doesn't wait for them; without missing states only [result] is called.
@@ -133,7 +132,6 @@ internal class ActionMenus(
     uiKind: ActionUiKindModel = PopupKindModel(false, false),
     maxRequests: Int = MAX_REQUESTS,
     onItem: ((actionId: String) -> Unit)? = null,
-    shownActions: Set<String> = emptySet(),
     reshow: (() -> Unit)? = null,
     firstAnswer: AsyncActionGroupExpandResponse? = null,
     clientItems: Map<String, ClientItem> = emptyMap(),
@@ -141,8 +139,7 @@ internal class ActionMenus(
     result: (List<MenuEntry>) -> Unit,
   ) {
     val menu =
-      MenuTree(place, timestamps, iconPath, log, shownActions, clientItems) { actionId, presentation
-        ->
+      MenuTree(place, timestamps, iconPath, log, clientItems) { actionId, presentation ->
         if (onItem != null) onItem(actionId)
         else {
           val done = reshow?.takeIf { actionId in KEEP_POPUP_ACTIONS } ?: {}
@@ -608,21 +605,11 @@ internal class ActionMenus(
         "Jdbc.OpenEditor.DDL",
         "GotoRow",
         "sql.SelectInDatabaseView",
-        // Not tried: it can ask a server about the project's libraries.
+        // Its tab isn't part of a remote-development backend, in JetBrains Client neither (issue
+        // 1061).
         "PCAnalyzeVulnerableDependencies",
         // Its hint is a piece of the editor (issue 972).
         "EditorContextInfo",
-      )
-
-    /**
-     * Items of [UNSHOWN_ACTIONS] the main menu leaves enabled: what they open reaches Ideate (a
-     * tool window it doesn't show), so ClientSession says "… is not supported in Ideate yet".
-     * Context menus keep them greyed.
-     */
-    val MAIN_MENU_SHOWN_ACTIONS =
-      setOf(
-        // Not tried, so left as it was.
-        "PCAnalyzeVulnerableDependencies",
       )
 
     /**
@@ -701,8 +688,6 @@ internal class MenuTree(
   val timestamps: ActionTimestampSetModel,
   private val iconPath: (IconModel) -> String?,
   private val log: (String) -> Unit,
-  /** Items of [ActionMenus.UNSHOWN_ACTIONS] left enabled in this menu. */
-  private val shownActions: Set<String> = emptySet(),
   /** Actions the backend doesn't send (`ActionRemoteBehavior.Frontend`), by their group. */
   private val clientItems: Map<String, ClientItem> = emptyMap(),
   private val onItem: (actionId: String, presentation: PresentationModel) -> Unit,
@@ -838,7 +823,7 @@ internal class MenuTree(
           val text = ActionMenus.label(presentation)
           // Items whose result Ideate doesn't show yet stay greyed out.
           val unshown =
-            (child.actionId in ActionMenus.UNSHOWN_ACTIONS && child.actionId !in shownActions) ||
+            child.actionId in ActionMenus.UNSHOWN_ACTIONS ||
               (child.actionId == ActionMenus.DOWNLOAD_FILE && DownloadFolders.unfinished == null)
           listOf(
             MenuItem(

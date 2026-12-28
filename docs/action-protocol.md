@@ -832,3 +832,8 @@ source now, so they are no longer grey in the menus (issue 1047, [plans/quick-de
 
 **Addendum, 28 Dec 2026, 23:05 IST.** Show Diagram opens its diagram in a tab, so it is no longer grey in the menus (issue 1046,
 [lux-protocol.md](lux-protocol.md)).
+
+**Addendum, 28 Dec 2026, 23:40 IST.** Vulnerable Dependencies was tried in JetBrains Client (263.7307.200) and in Ideate, on a project without
+libraries: nothing opens in either, and no account or consent is asked for. The tab comes from the module
+`intellij.packageChecker.securityTab`, which needs `intellij.platform.monolith`, and a remote-development backend leaves that
+out (its log lists it as excluded). The item stays grey, now in the main menu too (issue 1061).

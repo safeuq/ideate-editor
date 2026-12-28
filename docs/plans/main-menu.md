@@ -599,3 +599,6 @@ Measured with a project of 638 menu entries, 100 letters typed at once into a Ja
 **Addendum, 28 Dec 2026, 22:23 IST.** Quick Definition, Quick Type Definition and Show Siblings are shown now (issue 1047,
 [quick-definition.md](quick-definition.md)). Of the hidden actions the main menu leaves enabled, only Analyze Vulnerable
 Dependencies is left.
+
+**Addendum, 28 Dec 2026, 23:40 IST.** The main menu has no exception for hidden actions any more. Its last one, Analyze Vulnerable Dependencies,
+opens nothing over a remote backend (issue 1061, [action-protocol.md](../action-protocol.md)), so it is grey here too.

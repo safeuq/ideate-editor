@@ -3684,7 +3684,6 @@ class ClientSession(
       PopupKindModel(true, false),
       maxRequests = MAIN_MENU_MAX_REQUESTS,
       onItem = ::runMainMenuAction,
-      shownActions = ActionMenus.MAIN_MENU_SHOWN_ACTIONS,
     ) { entries ->
       val menus = entries.filterIsInstance<SubMenu>().map(::withOwnItems)
       mutableState.update { it.copy(mainMenu = withClientRows(menus, it)) }

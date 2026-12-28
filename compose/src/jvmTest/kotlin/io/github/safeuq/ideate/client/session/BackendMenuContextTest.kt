@@ -203,6 +203,33 @@ class BackendMenuContextTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1061
+   *
+   * Vulnerable Dependencies opens nothing over a remote backend, so the main menu greys it as the
+   * context menus do, though the backend sends it enabled.
+   */
+  @Test
+  fun theMainMenuGreysTheActionsWhoseResultIsNotShown() {
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      protocol.asyncActionsModel.expandGroup.set { request ->
+        withoutState(request.actionId, "PCAnalyzeVulnerableDependencies")
+      }
+      protocol.asyncActionsModel.update.set { _ ->
+        PresentationModel(0x3, "Throw Exception", null, null, null, false)
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    session.refreshMainMenu()
+    fakeBackend.settle()
+    val run = session.state.value.mainMenu.single { it.label == "Run" }
+    val item = run.entries.filterIsInstance<MenuItem>().single { it.label == "Throw Exception" }
+    assertEquals(false, item.enabled)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/776
    *
    * A context menu opens without waiting for the states asked for by id; its row turns grey when
@@ -239,7 +266,7 @@ class BackendMenuContextTest {
   }
 
   /** [groupId] with the group Run, whose one item Throw Exception comes without a state. */
-  private fun withoutState(groupId: String) =
+  private fun withoutState(groupId: String, actionId: String = "Debugger.ThrowException") =
     AsyncActionGroupExpandResponse(
       emptyList(),
       listOf(
@@ -258,7 +285,7 @@ class BackendMenuContextTest {
               false,
               false,
               false,
-              "Debugger.ThrowException",
+              actionId,
             ),
           ),
         ),

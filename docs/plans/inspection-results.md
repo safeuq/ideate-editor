@@ -154,3 +154,6 @@ or a terminal's tab, stays as it was.
 Not measured: the header with its tabs in one list, and compact mode. Between the two lines of an empty Project Errors
 (addendum of issue 1067) are 6 dp: the 2 px of `StatusText`, and 2 px below and above the texts of
 `SimpleColoredComponent`. Test: `ProblemsToolWindowTest.aProblemsTabHasMoreRoomThanAPlainOne`.
+
+**Addendum, 28 Dec 2026, 23:40 IST.** Vulnerable Dependencies isn't one of the tabs that can come to Problems: a remote-development backend doesn't
+have it, so JetBrains Client doesn't show it either (issue 1061, [action-protocol.md](../action-protocol.md)).
