@@ -1594,3 +1594,38 @@ A disabled menu row's icon is grey, as `ActionMenuItem` draws it (issue 1111). N
 Anything… | Project Structure… (when the backend has it), Settings… | Theme… (grey while the theme follows the system's), Keymap….
 Left out, because Ideate can't run them: Plugins…, View Mode…, Backup and Sync…, Customize Main Toolbar…. When the header has no
 room, the gear goes first, before a name gets shorter. Not checked: a phone and a tablet.
+
+## Addendum (2026-12-29, 03:50 IST): keys that inherit their style, and a boxed mark's frame (issues 1118, 1117)
+
+An entry of a color scheme can say "the same as my base key" instead of a style:
+`<option name="STATIC_FIELD_ATTRIBUTES" baseAttributes="DEFAULT_STATIC_FIELD"/>`. IntelliJ keeps that as
+`AbstractColorsScheme.INHERITED_ATTRS_MARKER`, and `EditorColorsSchemeImpl.getAttributes` then takes the base key's style
+and never the parent scheme's. Ideate dropped such entries while reading the scheme, so the parent scheme's older style
+won. For these keys of the bundled schemes that made a difference:
+
+| Scheme | Keys that got the parent scheme's style |
+|---|---|
+| Light (also the theme Islands Light) | annotation name, instance field and static final field (both were bold), static field, Groovy keyword, custom keyword 1, custom number, custom string |
+| Dark, Islands Dark | annotation name, HTML attribute value, six regular expression keys (braces, brackets, parentheses, escaped character, quote character, meta character), JavaScript global function, Kotlin type parameter, default function call, custom string, custom valid escape |
+| High contrast | annotation name, HTML tag name (and the CSS identifier, which falls back to it), HTML attribute value, XML attribute name, CSS URL, Kotlin type parameter, invalid escape in properties, template language (and Qute's background), custom string, custom valid escape |
+
+The order is now IntelliJ's: per scheme, from the chosen one to its parents, the key and then its base keys; a scheme that
+has the key answers, also when it only says "inherited".
+
+The frame of a boxed mark (`EffectType.BOXED`) isn't cut to whole units: `EditorPainter.drawSimpleBorder` takes the
+position as it is, while the lines under and through a text cut it (`(int) xFrom`). Ideate cut both, so the frame stood up
+to one device pixel too far left at scale 2.
+
+Checked for the whole table: all 397 text keys and 151 colors a backend sent for Darcula, Light, Dark, High contrast and
+Islands Dark, looked up by Ideate and by IntelliJ's own `EditorColorsSchemeImpl`. Every text key is the same. One color
+differs: "Light" says that selected text has no color of its own (`SELECTION_FOREGROUND`), and Ideate takes the parent's;
+nothing in Ideate asks for it. No console or diff key changed. Not covered: styles that only a key's own code gives.
+
+Seen in both programs, Islands Dark and Light: fields, constants and annotations look the same now. The other keys of the
+table and the frame weren't looked at in both; the comparison and tests cover them.
+
+Still different, and kept so (D142 in [deviations.md](deviations.md), issue 1124): in Islands Dark the brackets of a
+regular expression in a string, and the character after an escape's backslashes, are green in JetBrains Client, as the
+string around them. Their entries say "inherited", and the client paints nothing for them there. By IntelliJ's own lookup
+they have the color of brackets and of an escape, as in Ideate. In Light, where the scheme has no such entry, the client
+paints the whole escape.
