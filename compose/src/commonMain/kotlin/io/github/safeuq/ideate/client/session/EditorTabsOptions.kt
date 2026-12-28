@@ -21,6 +21,20 @@ enum class CloseButtonPosition {
   NONE,
 }
 
+/** Where the tabs are, with IntelliJ's [number] (`SwingConstants`, `UISettings.TABS_NONE`). */
+enum class TabPlacement(internal val number: Int) {
+  TOP(1),
+  BOTTOM(3),
+  /** No tabs: the main toolbar names the file, with the other ones behind it. */
+  NONE(0);
+
+  companion object {
+    /** IntelliJ's left and right, which Ideate doesn't have, are the top too. */
+    internal fun of(number: String?): TabPlacement =
+      entries.find { it.number.toString() == number } ?: TOP
+  }
+}
+
 /**
  * Settings | Editor | General | Editor Tabs, with IntelliJ's defaults (`UISettingsState`). Each
  * option is the user's choice in Ideate, until then the value in the client's `ui.lnf.xml`, else
@@ -44,6 +58,7 @@ data class EditorTabsOptions(
   val separatesPinned: Boolean = false,
   /** Tabs that don't fit are squeezed into the row; off, the row scrolls. */
   val squeezes: Boolean = false,
+  val placement: TabPlacement = TabPlacement.TOP,
 ) {
   /** By the names Ideate keeps them under; the two that IntelliJ has as a pair are one here. */
   private fun values(): Map<String, String> =
@@ -61,9 +76,13 @@ data class EditorTabsOptions(
       AFTER_CLOSING to afterClosing.name,
       SEPARATE_PINNED to separatesPinned.toString(),
       SCROLLS_TABS to (!squeezes).toString(),
+      TAB_PLACEMENT to placement.number.toString(),
     )
 
-  /** What the user changed since [before]: only that is kept, the rest follows the file. */
+  /**
+   * What the user changed since [before]: only that is kept, the rest follows the file. So a file's
+   * tabs at the left, shown at the top here, stay what they are for IntelliJ.
+   */
   fun changedSince(before: EditorTabsOptions): Map<String, String> =
     values().filter { (name, value) -> before.values()[name] != value }
 
@@ -113,6 +132,7 @@ data class EditorTabsOptions(
           },
         flag(SEPARATE_PINNED, defaults.separatesPinned),
         !flag(SCROLLS_TABS, !defaults.squeezes),
+        TabPlacement.of(chosen[TAB_PLACEMENT] ?: inFile[TAB_PLACEMENT]),
       )
     }
   }

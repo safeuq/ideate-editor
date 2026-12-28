@@ -243,6 +243,8 @@ internal fun FindBar(
         val y = size.height - 0.5.dp.toPx()
         drawLine(border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
       }
+      // `IslandsUICustomization.searchReplaceEmptyTopSpace`.
+      .padding(top = if (LocalTabsAreAbove.current) 0.dp else 6.dp)
       .padding(horizontal = 8.dp, vertical = 3.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {

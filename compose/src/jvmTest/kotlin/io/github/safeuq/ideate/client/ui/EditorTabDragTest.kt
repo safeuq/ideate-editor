@@ -20,6 +20,7 @@ import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorTabsOptions
 import io.github.safeuq.ideate.client.session.EditorsSplitters
 import io.github.safeuq.ideate.client.session.TabDrop
+import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
@@ -411,13 +412,21 @@ class EditorTabDragTest {
   }
 
   /** The tabs One to Four with [pinned] ones first, in their own row; 100 wide each. */
-  private fun placeRows(vararg pinned: String, separatesPinned: Boolean = true) {
+  private fun placeRows(
+    vararg pinned: String,
+    separatesPinned: Boolean = true,
+    placement: TabPlacement = TabPlacement.TOP,
+  ) {
     var splitters = drag.splitters.open("Four", 0)
     for (path in pinned) splitters = splitters.withPin(0, path, true)
-    drag.splitters = splitters.copy(options = EditorTabsOptions(separatesPinned = separatesPinned))
+    drag.splitters =
+      splitters.copy(
+        options = EditorTabsOptions(separatesPinned = separatesPinned, placement = placement),
+      )
     place(0, 0f)
     val height = Islands.tabRowsHeight(drag.rowsOf(0)).value
-    states.of(0).tabRow.bounds = Rect(0f, 0f, 460f, height)
+    val top = if (placement == TabPlacement.BOTTOM) states.of(0).bounds.bottom - height else 0f
+    states.of(0).tabRow.bounds = Rect(0f, top, 460f, top + height)
     if (separatesPinned)
       (drag.splitters.window(0).paths - pinned.toSet()).forEachIndexed { index, path ->
         states.of(0).tabs[path] = index * 100 to 100
@@ -562,5 +571,26 @@ class EditorTabDragTest {
     drag.move(at(490, 200))
     assertEquals(TabDrop(0, side = DropSide.RIGHT), drag.drop)
     assertEquals(Islands.tabRowsHeight(2).value, drag.areas().single().top)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * With the tabs at the bottom the pinned ones' row is the lower one, and a split's place ends
+   * above both rows.
+   */
+  @Test
+  fun atTheBottomThePinnedRowIsTheLowerOne() {
+    placeRows("One", placement = TabPlacement.BOTTOM)
+    val top = states.of(0).tabRow.bounds.top.toInt()
+    startIn(top + upper, "Three")
+    drag.move(at(300, top + lower))
+    assertEquals(TabDrop(0, 1, inPinnedRow = true), drag.drop)
+    drag.move(at(50, top + upper))
+    assertEquals(TabDrop(0, 1), drag.drop, "before Two in the upper row")
+    drag.move(at(490, 200))
+    assertEquals(TabDrop(0, side = DropSide.RIGHT), drag.drop)
+    assertEquals(top.toFloat(), drag.areas().single().bottom)
+    assertEquals(0f, drag.areas().single().top)
   }
 }

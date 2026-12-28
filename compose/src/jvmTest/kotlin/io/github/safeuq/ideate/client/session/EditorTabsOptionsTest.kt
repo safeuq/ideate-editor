@@ -120,4 +120,32 @@ class EditorTabsOptionsTest {
       titles(EditorTabsOptions(showsExtension = false)),
     )
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * IntelliJ's tabs at the left (2) or right (4) are at the top in Ideate, and the choice of
+   * another option doesn't keep "Top" in their place; only the user's own choice does.
+   */
+  @Test
+  fun tabsAtTheLeftStayThatForIntelliJ() {
+    for (number in listOf("2", "4")) {
+      val inFile = mapOf("EDITOR_TAB_PLACEMENT" to number)
+      val shown = EditorTabsOptions.of(emptyMap(), inFile)
+      assertEquals(TabPlacement.TOP, shown.placement)
+      assertEquals(setOf("HIDE_TABS_IF_NEED"), shown.copy(squeezes = true).changedSince(shown).keys)
+      val none = shown.copy(placement = TabPlacement.NONE).changedSince(shown)
+      assertEquals(mapOf("EDITOR_TAB_PLACEMENT" to "0"), none)
+      assertEquals(TabPlacement.NONE, EditorTabsOptions.of(none, inFile).placement)
+    }
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/1019 */
+  @Test
+  fun tabsAtTheBottomAreIntelliJsThree() {
+    val inFile = mapOf("EDITOR_TAB_PLACEMENT" to "3")
+    val shown = EditorTabsOptions.of(emptyMap(), inFile)
+    assertEquals(TabPlacement.BOTTOM, shown.placement)
+    assertEquals(inFile, shown.changedSince(EditorTabsOptions()))
+  }
 }

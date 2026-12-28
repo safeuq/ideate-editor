@@ -2,10 +2,13 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -13,11 +16,15 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorTabsOptions
+import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
@@ -31,6 +38,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The three buttons in the tab row of a file with a preview, and what each one shows. */
@@ -166,4 +174,40 @@ class TextEditorWithPreviewViewTest {
   private companion object {
     const val TEXT = "# Title\n\nsome text\n"
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * Without tabs the three buttons float over the editor's top right corner while the mouse moves,
+   * and go when a key is typed.
+   */
+  @Test
+  fun withoutTabsTheButtonsFloat() =
+    screen("/home/demo/notes.md", width = 1200) {
+      session.setEditorTabsOptions(EditorTabsOptions(placement = TabPlacement.NONE))
+      waitForIdle()
+      fakeBackend.settle()
+      waitForIdle()
+      onNodeWithContentDescription("Editor").assertDoesNotExist()
+      mainClock.autoAdvance = false
+      onAllNodes(isRoot()).onLast().performMouseInput {
+        moveTo(Offset(width * 0.7f, height / 2f))
+        click()
+        moveBy(Offset(5f, 5f))
+      }
+      mainClock.advanceTimeBy(700)
+      val button = onNodeWithContentDescription("Preview").getUnclippedBoundsInRoot()
+      assertTrue(button.right < 1200.dp - 20.dp)
+      onAllNodes(isRoot()).onLast().performKeyInput { pressKey(Key.X) }
+      mainClock.advanceTimeBy(1200)
+      onNodeWithContentDescription("Preview").assertDoesNotExist()
+      onAllNodes(isRoot()).onLast().performMouseInput { moveBy(Offset(5f, 5f)) }
+      mainClock.advanceTimeBy(700)
+      onNodeWithContentDescription("Editor").performClick()
+      mainClock.advanceTimeBy(700)
+      mainClock.autoAdvance = true
+      fakeBackend.settle()
+      waitForIdle()
+      assertFalse(isPreviewShown())
+    }
 }

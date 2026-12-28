@@ -224,3 +224,9 @@ The diff of Compare Value with Clipboard now has IntelliJ's toolbar with the pre
 ([plans/diff-viewer.md](plans/diff-viewer.md), addendum of that day; issue 1016). So both work by touch, and also while the
 program is paused, when F7 is Step Into. The rest of the entry stays: no other choices in the toolbar, always side by side,
 spaces always count, neither side can be edited.
+
+## Addendum (2026-12-28, 19:40 IST): D131, D132 and D133 are withdrawn
+
+They were meant for the open file's button without editor tabs (D131: terminals and diffs in its list, D132: names left
+out of a narrow toolbar) and for tabs in several rows (D133). The user wants the editor tabs' options as IntelliJ has
+them, and no several rows (issue 1019). The numbers aren't used again.

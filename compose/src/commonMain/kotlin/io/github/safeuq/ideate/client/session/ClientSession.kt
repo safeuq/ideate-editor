@@ -2590,6 +2590,8 @@ class ClientSession(
     if (options.opensPreviews) settings.send(PREVIEW_TAB, "true")
     if (options.separatesPinned) settings.send(SEPARATE_PINNED, "true")
     if (options.squeezes) settings.send(SCROLLS_TABS, "false")
+    if (options.placement != TabPlacement.TOP)
+      settings.send(TAB_PLACEMENT, options.placement.number.toString())
     lifetime.onTermination { if (editorTabsSettings === settings) editorTabsSettings = null }
   }
 
@@ -2613,6 +2615,11 @@ class ClientSession(
       editorTabsSettings?.send(SEPARATE_PINNED, if (options.separatesPinned) "true" else null)
     if (options.squeezes != before.squeezes)
       editorTabsSettings?.send(SCROLLS_TABS, if (options.squeezes) "false" else null)
+    if (options.placement != before.placement)
+      editorTabsSettings?.send(
+        TAB_PLACEMENT,
+        options.placement.takeIf { it != TabPlacement.TOP }?.number?.toString(),
+      )
     closeTabsOverLimit(
       mutableState.value.splitters.windows.values.mapNotNull { it.selected }.toSet(),
     )

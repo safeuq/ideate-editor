@@ -136,6 +136,7 @@ import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.StructureViews
+import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.session.TabPreview
 import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.ToolWindowFocus
@@ -1471,6 +1472,11 @@ fun ClientScreen(
         onRunConfigurations = session::runConfigurationsMenu,
         runConfigurationEntries = state.contextMenu?.entries,
         onProject = session::projectWidgetClicked,
+        file =
+          filenameWidget(state, session) {
+            onNavigated()
+            frame.editorRequests++
+          },
         mainMenu = if (mainMenuButton) mainMenu else null,
         mainMenuOpen = mainMenuOpen,
         onMainMenuOpen = openMainMenu,
@@ -2423,8 +2429,12 @@ internal fun EditorIsland(
     only = only,
   ) { id, partModifier ->
     val windowState = editorWindows.of(id)
+    val areAbove = state.splitters.options.placement == TabPlacement.TOP
     windowState.view {
-      CompositionLocalProvider(LocalPopupOwners provides editorWindows.popups) {
+      CompositionLocalProvider(
+        LocalPopupOwners provides editorWindows.popups,
+        LocalTabsAreAbove provides areAbove,
+      ) {
         EditorWindowView(
           state.splitters.window(id),
           windowState,
@@ -2449,14 +2459,16 @@ internal fun EditorIsland(
 private val TWO_EDITORS_HEIGHT = 300.dp
 
 /**
- * Calls [onPress] for a press below [top], or for a finger's tap or long press there, before the
- * view under it gets it. Consumes nothing: a finger that scrolls a window doesn't make it current.
+ * Calls [onPress] for a press outside the tabs, or for a finger's tap or long press there, before
+ * the view under it gets it. [tabs] is their height, at the top or [areTabsBelow]. Consumes
+ * nothing: a finger that scrolls a window doesn't make it current.
  */
-private fun Modifier.onPressBelow(top: () -> Dp, onPress: () -> Unit) =
-  pointerInput(top, onPress) {
+private fun Modifier.onPressBeside(tabs: () -> Dp, areTabsBelow: Boolean, onPress: () -> Unit) =
+  pointerInput(tabs, areTabsBelow, onPress) {
     awaitEachGesture {
       val down = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
-      if (down.position.y < top().toPx()) return@awaitEachGesture
+      val fromTabsEdge = if (areTabsBelow) size.height - down.position.y else down.position.y
+      if (fromTabsEdge < tabs().toPx()) return@awaitEachGesture
       if (down.type != PointerType.Touch) return@awaitEachGesture onPress()
       // A little before the long press, which already works with the current window.
       val isScroll =
@@ -2500,10 +2512,12 @@ private fun EditorWindowView(
   // EditorTabbedContainer.isActiveTabs: the focus is somewhere in this editor window.
   var focused by remember { mutableStateOf(false) }
   val select = remember(session, window.id) { { session.selectWindow(window.id) } }
-  val isEmpty = window.paths.isEmpty()
+  val placement = state.splitters.options.placement
+  val hasTabs = window.paths.isNotEmpty() && placement != TabPlacement.NONE
+  val areTabsBelow = placement == TabPlacement.BOTTOM
   val rowsHeight =
-    remember(tabDrag, window.id, isEmpty) {
-      { if (isEmpty) 0.dp else Islands.tabRowsHeight(tabDrag.rowsOf(window.id)) }
+    remember(tabDrag, window.id, hasTabs) {
+      { if (!hasTabs) 0.dp else Islands.tabRowsHeight(tabDrag.rowsOf(window.id)) }
     }
   Column(
     modifier
@@ -2515,47 +2529,54 @@ private fun EditorWindowView(
         focused = it.hasFocus
         windowState.hasFocus = it.hasFocus
       }
-      .onPressBelow(rowsHeight, select),
+      .onPressBeside(rowsHeight, areTabsBelow, select),
   ) {
     // Compose keeps a focus in each window of the system, IntelliJ has one for all.
     val isActive = focused && isCurrent
     val options = state.splitters.options
     val titles = state.tabTitles()
     val tabs =
-      window.paths.mapNotNull { path ->
-        state.editorIn(window.id, path)?.let {
-          ShownTab(
-            path,
-            it.name,
-            titles[path] ?: it.name,
-            if (options.showsFileIcon) fileIconPath(state, path) else null,
-            if (options.showsTooltip && it.title == null)
-              fileTooltipText(path, path == window.preview)
-            else null,
-          )
+      window.paths
+        .filter { hasTabs }
+        .mapNotNull { path ->
+          state.editorIn(window.id, path)?.let {
+            ShownTab(
+              path,
+              it.name,
+              titles[path] ?: it.name,
+              if (options.showsFileIcon) fileIconPath(state, path) else null,
+              if (options.showsTooltip && it.title == null)
+                fileTooltipText(path, path == window.preview)
+              else null,
+            )
+          }
         }
-      }
-    EditorTabs(
-      window,
-      // The same list while nothing in it changed, so that a typed letter doesn't compose the tabs.
-      remember(tabs) { tabs },
-      window.selected?.let { state.previewOf(EditorTab(window.id, it)) },
-      rememberUpdatedState(state),
-      session,
-      windowState,
-      tabDrag,
-      options.closeButton,
-      options.separatesPinned,
-      options.squeezes,
-      isActive,
-      isPhoneWidth,
-      selectIn,
-    )
+    val strip: @Composable () -> Unit = {
+      EditorTabs(
+        window,
+        // The same list while nothing in it changed, so that a typed letter doesn't compose the
+        // tabs.
+        remember(tabs) { tabs },
+        window.selected?.let { state.previewOf(EditorTab(window.id, it)) },
+        rememberUpdatedState(state),
+        session,
+        windowState,
+        tabDrag,
+        options.closeButton,
+        options.separatesPinned,
+        options.squeezes,
+        areTabsBelow,
+        isActive,
+        isPhoneWidth,
+        selectIn,
+      )
+    }
+    if (!areTabsBelow) strip()
     // JBEditorTabsBorder in the new UI: a line under the tab row in
     // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
     // request): their panel starts right there.
     var stickyShown by remember { mutableStateOf(false) }
-    if (underTabsBorderShown(window.paths.isNotEmpty(), stickyShown))
+    if (!areTabsBelow && underTabsBorderShown(hasTabs, stickyShown))
       EditorBorder(Islands.underTabsBorder)
     val scheme = state.scheme
     val diff = selected?.let { state.diffs[it.path] }
@@ -2657,6 +2678,10 @@ private fun EditorWindowView(
           )
         }
     }
+    if (areTabsBelow) {
+      if (hasTabs) EditorBorder(Islands.underTabsBorder)
+      strip()
+    }
   }
 }
 
@@ -2715,6 +2740,7 @@ private fun EditorTabs(
   separatesPinned: Boolean,
   /** Tabs that don't fit get narrower, instead of a row that scrolls. */
   squeezes: Boolean,
+  areBelow: Boolean,
   /** The focus is in this editor window: the selected tab in its active colours. */
   focused: Boolean,
   isPhoneWidth: Boolean,
@@ -2844,6 +2870,8 @@ private fun EditorTabs(
     onDispose {
       tabRow.scroll = null
       tabRow.bounds = Rect.Zero
+      session.tabsHidden(window.id, false)
+      windowState.hiddenTabsOpen = false
     }
   }
   val placed = windowState.tabs
@@ -2883,13 +2911,14 @@ private fun EditorTabs(
       .fillMaxWidth()
       .height(Islands.tabRowsHeight(rows))
       .then(if (islands) Modifier else Modifier.background(Islands.color("EditorTabs.background")))
-      .then(if (rows == 2) Modifier.lineUnderFirstTabRow() else Modifier),
+      .then(if (rows == 2) Modifier.lineBetweenTabRows() else Modifier),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     val hasIcon = editors.any { it.iconPath != null }
     EditorTabRows(
       rows,
       squeezes,
+      areBelow,
       scroll,
       { hasClose -> tabSlack(hasClose, closeButton == CloseButtonPosition.LEFT, hasIcon) },
       Modifier.weight(1f)
@@ -3062,7 +3091,8 @@ private fun EditorTabs(
                               val radius = Islands.editorTabUnderlineRadius.toPx()
                               drawRoundRect(
                                 Islands.editorTabUnderline(focused),
-                                topLeft = Offset(0f, size.height - height),
+                                // The edge at the editor: `JBEditorTabPainter.underlineRectangle`.
+                                topLeft = Offset(0f, if (areBelow) 0f else size.height - height),
                                 size = Size(size.width, height),
                                 cornerRadius = CornerRadius(radius, radius),
                               )
@@ -3135,7 +3165,7 @@ private fun EditorTabs(
     val layoutSwitch =
       @Composable {
         if (preview != null && selected != null)
-          PreviewLayoutSwitch(preview, isPhoneWidth) {
+          PreviewLayoutSwitch(preview, isPhoneWidth, Modifier.padding(end = 6.dp)) {
             session.choosePreviewLayout(EditorTab(window.id, selected), it, isPhoneWidth)
           }
       }
@@ -3147,7 +3177,8 @@ private fun EditorTabs(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(1.dp),
       ) {
-        for (part in listOf(layoutSwitch, hiddenTabs)) Row(
+        val parts = listOf(layoutSwitch, hiddenTabs)
+        for (part in if (areBelow) parts.reversed() else parts) Row(
           Modifier.height(Islands.tabRowHeight),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -3157,8 +3188,8 @@ private fun EditorTabs(
   }
 }
 
-/** Each row of tabs has [EditorBorder]'s line below it; the last one's is `EditorWindowView`'s. */
-private fun Modifier.lineUnderFirstTabRow() = drawBehind {
+/** The line between two rows; the one between them and the editor is `EditorWindowView`'s. */
+private fun Modifier.lineBetweenTabRows() = drawBehind {
   drawRect(
     Islands.underTabsBorder,
     Offset(0f, Islands.tabRowHeight.toPx()),
@@ -3170,7 +3201,7 @@ private fun Modifier.lineUnderFirstTabRow() = drawBehind {
  * `EditorTabbedContainer.TabMouseListener`: [close] on the release of the middle button or of
  * Shift+click over the tab; with Alt+Shift+click, `others`: the tab stays and the others close.
  */
-private fun Modifier.onCloseClick(close: (others: Boolean) -> Unit): Modifier = composed {
+internal fun Modifier.onCloseClick(close: (others: Boolean) -> Unit): Modifier = composed {
   val latest by rememberUpdatedState(close)
   pointerInput(Unit) {
     awaitEachGesture {

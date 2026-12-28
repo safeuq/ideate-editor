@@ -128,6 +128,7 @@ class NarrowMainToolbarTest {
       listOf("Run", "Debug", "More").map {
         RunToolbarButton(it, it, null, "expui/run/run.svg", true)
       },
+    file: FilenameWidgetLook? = null,
     check: ComposeUiTest.() -> Unit,
   ) =
     showUi(
@@ -143,6 +144,7 @@ class NarrowMainToolbarTest {
             runSelector = RunSelector("Current File"),
             runButtons = buttons,
             onSearch = {},
+            file = file,
           )
         }
       },
@@ -159,5 +161,36 @@ class NarrowMainToolbarTest {
     assertEquals(listOf(70, 30, 60), compressedWidths(160, listOf(100, 30, 60), listOf(40, 30, 40)))
     assertEquals(listOf(50, 30, 50), compressedWidths(130, listOf(100, 30, 60), listOf(40, 30, 40)))
     assertEquals(listOf(40, 30, 40), compressedWidths(90, listOf(100, 30, 60), listOf(40, 30, 40)))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * The open file stands in the middle of a wide toolbar. On a narrow one the names are cut, the
+   * widest first, and every button stays whole and inside the window.
+   */
+  @Test
+  fun theOpenFileLeavesTheButtonsInTheWindow() {
+    val file =
+      FilenameWidgetLook("Second.java", "expui/fileTypes/java.svg", null, { emptyList() }, {})
+    toolbar(1000, "project", file = file) {
+      val button = onNodeWithText("Second.java").getUnclippedBoundsInRoot()
+      // The row has 6 dp at its right end and the islands' gap at its left one.
+      assertEquals(500f, (button.left + button.right).value / 2, 3f)
+    }
+    for (width in listOf(393, 360)) toolbar(width, LONG_NAME, file = file) {
+      for (button in listOf("Run", "Debug", "More", "Search Everywhere")) {
+        val bounds = onNodeWithContentDescription(button).getUnclippedBoundsInRoot()
+        val expected =
+          if (button == "Search Everywhere") Islands.toolbarButton else Islands.runButtonWidth
+        assertEquals(expected, bounds.width, "$button at $width")
+        assertTrue(bounds.right <= width.dp, "$button at $width ends at ${bounds.right}")
+      }
+      val names = listOf(LONG_NAME, "Second.java", "Current File")
+      val buttons = names.map { onNodeWithText(it).getUnclippedBoundsInRoot() }
+      // The file's button keeps its icon and its arrow, and none covers the next one.
+      assertTrue(buttons[1].width >= 40.dp, "${buttons[1].width} at $width")
+      buttons.zipWithNext { left, right -> assertTrue(left.right <= right.left, "at $width") }
+    }
   }
 }

@@ -29,6 +29,7 @@ import io.github.safeuq.ideate.client.session.EditorTabsOptions
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.TAB_LIMITS
 import io.github.safeuq.ideate.client.session.TabAfterClosing
+import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.ComboBox
 import io.github.safeuq.ideate.client.ui.component.RadioButtonRow
@@ -83,39 +84,57 @@ internal class EditorTabsPageChanges {
 
 /**
  * Settings | Editor | General | Editor Tabs (`EditorTabsConfigurable`). Without the options Ideate
- * doesn't have: the tabs' place, several rows, "Mark modified" and closing unchanged files first
- * (docs/plans/editor-tabs.md). The distances are JetBrains Client's (the same document).
+ * doesn't have: tabs at the left or right, several rows, "Mark modified" and closing unchanged
+ * files first (docs/plans/editor-tabs.md). The distances are JetBrains Client's (the same
+ * document).
  */
 @Composable
 internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChanges) {
   val options = changes.shown(now)
+  // `enabledIf` of the rows that say how the tabs look.
+  val hasTabs = options.placement != TabPlacement.NONE
   @Composable
   fun checkbox(
     text: String,
     checked: Boolean,
     top: Dp,
+    enabled: Boolean = true,
     change: (EditorTabsOptions, Boolean) -> EditorTabsOptions,
   ) =
     CheckboxRow(
       text,
       checked,
       Modifier.padding(start = 36.dp, top = top).heightIn(min = 25.dp),
+      enabled = enabled,
     ) { on ->
       changes.change(text) { change(it, on) }
     }
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
     Group(IdeateBundle.message("group.tab.appearance"), top = 11.dp) {
+      val placements = TabPlacement.entries
+      ComboBoxRow(
+        IdeateBundle.message("combobox.editor.tab.placement"),
+        placements.map { it.label() },
+        placements.indexOf(options.placement),
+        91.dp,
+        top = 5.dp,
+      ) { chosen ->
+        changes.change("combobox.editor.tab.placement") {
+          it.copy(placement = placements[chosen])
+        }
+      }
       // A label, not a choice of its own, as long as there is no "Multiple rows".
       BasicText(
         IdeateBundle.message("radio.one.row"),
         Modifier.padding(start = 40.dp, top = 9.dp, end = 16.dp, bottom = 4.dp),
-        style = LocalClientFonts.current.label(),
+        style = LocalClientFonts.current.label(labelColor(hasTabs)),
       )
       for (squeezes in listOf(false, true)) RadioButtonRow(
         if (squeezes) IdeateBundle.message("radio.squeeze.tabs")
         else IdeateBundle.message("radio.scroll.tabs.panel"),
         options.squeezes == squeezes,
         Modifier.padding(start = 60.dp, bottom = 4.dp).heightIn(min = 25.dp),
+        enabled = hasTabs,
       ) {
         changes.change("radio.one.row") { it.copy(squeezes = squeezes) }
       }
@@ -123,6 +142,7 @@ internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChang
         IdeateBundle.message("checkbox.show.pinned.tabs.in.a.separate.row"),
         options.separatesPinned,
         8.dp,
+        hasTabs,
       ) { it, on ->
         it.copy(separatesPinned = on)
       }
@@ -130,6 +150,7 @@ internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChang
         IdeateBundle.message("checkbox.show.file.icon.in.editor.tabs"),
         options.showsFileIcon,
         4.dp,
+        hasTabs,
       ) { it, on ->
         it.copy(showsFileIcon = on)
       }
@@ -137,6 +158,7 @@ internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChang
         IdeateBundle.message("checkbox.show.file.extension.in.editor.tabs"),
         options.showsExtension,
         4.dp,
+        hasTabs,
       ) { it, on ->
         it.copy(showsExtension = on)
       }
@@ -144,35 +166,30 @@ internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChang
         IdeateBundle.message("checkbox.show.directory.for.non.unique.files"),
         options.showsDirectory,
         4.dp,
+        hasTabs,
       ) { it, on ->
         it.copy(showsDirectory = on)
       }
-      checkbox(IdeateBundle.message("checkbox.show.tabs.tooltips"), options.showsTooltip, 4.dp) {
-        it,
-        on ->
+      checkbox(
+        IdeateBundle.message("checkbox.show.tabs.tooltips"),
+        options.showsTooltip,
+        4.dp,
+        hasTabs,
+      ) { it, on ->
         it.copy(showsTooltip = on)
       }
-      Row(
-        Modifier.padding(start = 40.dp, top = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        BasicText(
-          IdeateBundle.message("tabs.close.button.placement") + ":",
-          Modifier.padding(end = 3.dp),
-          style = LocalClientFonts.current.label(),
-        )
-        val positions = CloseButtonPosition.entries
-        ComboBox(
-          options.closeButton.label(),
-          86.dp,
-          rows = { positions.map { PopupRow(null, it.label()) } },
-          selected = { positions.indexOf(options.closeButton) },
-          onChoose = { chosen ->
-            changes.change("tabs.close.button.placement") {
-              it.copy(closeButton = positions[chosen])
-            }
-          },
-        )
+      val positions = CloseButtonPosition.entries
+      ComboBoxRow(
+        IdeateBundle.message("tabs.close.button.placement") + ":",
+        positions.map { it.label() },
+        positions.indexOf(options.closeButton),
+        86.dp,
+        top = 13.dp,
+        enabled = hasTabs,
+      ) { chosen ->
+        changes.change("tabs.close.button.placement") {
+          it.copy(closeButton = positions[chosen])
+        }
       }
     }
     Group(IdeateBundle.message("group.tab.order"), top = 29.dp) {
@@ -242,6 +259,38 @@ internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChang
   }
 }
 
+/** A label and its combo box; [onChoose] gets the row's index. */
+@Composable
+private fun ComboBoxRow(
+  label: String,
+  choices: List<String>,
+  selected: Int,
+  width: Dp,
+  top: Dp,
+  enabled: Boolean = true,
+  onChoose: (Int) -> Unit,
+) =
+  Row(
+    Modifier.padding(start = 40.dp, top = top),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    BasicText(
+      label,
+      Modifier.padding(end = 3.dp),
+      style = LocalClientFonts.current.label(labelColor(enabled)),
+    )
+    ComboBox(
+      choices[selected],
+      width,
+      rows = { choices.map { PopupRow(null, it) } },
+      selected = { selected },
+      enabled = enabled,
+      onChoose = onChoose,
+    )
+  }
+
+private fun labelColor(enabled: Boolean) = if (enabled) Islands.text else Islands.textDisabled
+
 /** `Panel.group`: a `TitledSeparator` and the rows under it. */
 @Composable
 private fun Group(title: String, top: Dp, content: @Composable ColumnScope.() -> Unit) = Column {
@@ -256,6 +305,14 @@ private fun Group(title: String, top: Dp, content: @Composable ColumnScope.() ->
   }
   content()
 }
+
+/** `EditorTabPlacement.asTabPlacement`. */
+private fun TabPlacement.label() =
+  when (this) {
+    TabPlacement.TOP -> IdeateBundle.message("combobox.tab.placement.top")
+    TabPlacement.BOTTOM -> IdeateBundle.message("combobox.tab.placement.bottom")
+    TabPlacement.NONE -> IdeateBundle.message("combobox.tab.placement.none")
+  }
 
 private fun CloseButtonPosition.label() =
   when (this) {

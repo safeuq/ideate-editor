@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -54,7 +55,11 @@ import io.github.safeuq.ideate.client.session.ProjectWidgetLook
 import io.github.safeuq.ideate.client.session.RunSelector
 import io.github.safeuq.ideate.client.session.RunToolbarButton
 import io.github.safeuq.ideate.client.ssh.ProjectColor
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.TooltipHover
+import io.github.safeuq.ideate.client.ui.component.tooltipHover
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -79,14 +84,18 @@ internal fun ToolbarDropdown(
   height: Dp? = Islands.toolbarButton,
   /** Filled as when hovered, e.g. while its popup is open (`MyPopupModel.isSelected`). */
   selected: Boolean = false,
+  /** For the whole button. */
+  tooltip: AnnotatedString? = null,
   content: @Composable RowScope.() -> Unit,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
   val shape = RoundedCornerShape(Islands.toolbarButtonRadius)
+  val tooltipHover = remember { TooltipHover() }
   Row(
     modifier
       .then(control)
+      .tooltipHover(tooltipHover)
       .then(if (height != null) Modifier.height(height) else Modifier)
       .clip(shape)
       .background(if (hovered || selected) Islands.toolbarHover else Color.Transparent)
@@ -105,6 +114,9 @@ internal fun ToolbarDropdown(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     content()
+    tooltip?.let {
+      HelpTooltip(tooltipHover, it, TooltipAlignment.BOTTOM, TOOLTIP_DELAY_MILLIS)
+    }
   }
 }
 
@@ -164,6 +176,8 @@ fun MainToolbar(
   runConfigurationEntries: List<MenuEntry>? = null,
   /** The project widget was pressed; [bounds]: its place in the window, dp. */
   onProject: (bounds: IntRect) -> Unit = {},
+  /** The open file, while the editor has no tabs. */
+  file: FilenameWidgetLook? = null,
   /** The main menu for the three-line button first in the row; null: no button (macOS). */
   mainMenu: (() -> List<MenuEntry>)? = null,
   /** Whether the main menu's popup is open; held by the caller for the Alt+\\ shortcut. */
@@ -257,6 +271,10 @@ fun MainToolbar(
         icons.painter("expui/general/chevronDown.svg")?.let {
           Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
         }
+      }
+      file?.let {
+        Spacer(nextInTheMiddle)
+        FilenameWidget(it, text, control)
       }
       Spacer(restAtTheRight)
       var selectorOpen by remember { mutableStateOf(false) }

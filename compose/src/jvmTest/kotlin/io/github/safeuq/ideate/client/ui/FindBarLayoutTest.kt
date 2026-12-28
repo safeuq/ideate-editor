@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
@@ -165,5 +167,42 @@ class FindBarLayoutTest {
       waitForIdle()
       assertTrue(closed)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * Without tabs above it the search bar has 6 more at its top.
+   */
+  @Test
+  fun hasMoreRoomAtTheTopWithoutTabsAboveIt() {
+    val heights =
+      listOf(true, false).map { areAbove ->
+        var height = 0
+        showUi(
+          600,
+          200,
+          content = {
+            CompositionLocalProvider(
+              LocalTabsAreAbove provides areAbove,
+              LocalClientFonts provides testFonts,
+            ) {
+              Box(Modifier.onSizeChanged { height = it.height }) {
+                FindBar(
+                  remember { FindBarState().apply { options = FindOptions("local") } },
+                  5,
+                  0,
+                  {},
+                  {},
+                )
+              }
+            }
+          },
+        ) {
+          waitForIdle()
+        }
+        height
+      }
+    assertEquals(6, heights[1] - heights[0])
   }
 }

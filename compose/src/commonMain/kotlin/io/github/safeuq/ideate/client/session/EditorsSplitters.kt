@@ -271,11 +271,16 @@ data class EditorsSplitters(
   /**
    * `EditorsSplitters.getOrCreateCurrentWindow`: another window only when [path] is open there and
    * not here, and only one of the same tree. Open in a dock alone, a file opened from the main
-   * window gets a tab there too. Without [SplitSettings.prefersOpenTab] it is always the current
-   * one.
+   * window gets a tab there too. Without [SplitSettings.prefersOpenTab], or without tabs, it is
+   * always the current one.
    */
   fun windowToOpen(path: String): EditorWindow =
-    if (!settings.prefersOpenTab || path in currentWindow.paths) currentWindow
+    if (
+      !settings.prefersOpenTab ||
+        options.placement == TabPlacement.NONE ||
+        path in currentWindow.paths
+    )
+      currentWindow
     else treeOf(currentId).parts().map(::window).firstOrNull { path in it.paths } ?: currentWindow
 
   /**

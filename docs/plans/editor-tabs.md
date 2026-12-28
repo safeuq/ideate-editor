@@ -249,3 +249,80 @@ stopped the layout. An overfull pinned row had it before too. `squeezedWidths` n
 
 **Not measured**: compact mode, themes without Islands (the sources draw lines between tabs there once all are cut;
 Ideate doesn't), tabs narrower than 39, dragging in JetBrains Client's squeezed row. **Not checked**: touch, a device.
+
+## 2026-12-28, 16:21 IST: no tabs, and tabs at the bottom (issue 1019)
+
+`UISettings.editorTabPlacement` (`EDITOR_TAB_PLACEMENT` in ui.lnf.xml): 1 top (default), 2 left, 3 bottom, 4 right,
+0 none.
+
+**Measured in JetBrains Client** (Islands Dark, normal density, window 1400 × 1000):
+
+| Placement | Case | Seen |
+|---|---|---|
+| None | editor | no strip and no line, the text starts at the island's top |
+| None | main toolbar | the open file's button in the middle (`FilenameToolbarWidgetAction`): icon, name, chevron like the project's; 141 × 40 for `Second.java`, insets 6, 5, 4, 5, width 108 to 350 |
+| None | its popup | right under the button; rows 24 high, 8 above and below, insets 16 and 8; the recently opened files without the current one |
+| None | Markdown | the three buttons of the preview float over editor and preview (`LayoutActionsFloatingToolbar`): 92 × 34, 20 from the right and 25 from the top, insets 5 and 7, buttons 26 × 24 |
+| None | settings page | everything from "One row, and if tabs don't fit:" to "Close button position" is off; order, opening and closing stay on |
+| Bottom | strip | at the bottom, 41 high with the line on its upper edge; its buttons are 25 high and centred; the tabs look the same as at the top |
+| Bottom | top of the editor | 1 px in the toolbar border's colour |
+
+"Tab placement:" is the first row of Appearance on the page, its list 91 × 28.
+
+**From the sources only**: the floating buttons show when the mouse moves, start to go after 1400 ms or when a key is
+typed (`TextEditorWithPreview.MyMouseListener`). Without tabs a file opens in the current window
+(`FileEditorManagerImpl.isFileOpenInWindow`). At the bottom row 0, the pinned tabs' row, is the lowest one
+(`MultiRowLayout.getRowY`), every row has a line on its upper edge (`JBEditorTabsBorder`), and the search bar has 6 more
+above it (`searchReplaceEmptyTopSpace`).
+
+**Built: none.** `TabPlacement` in `EditorTabsOptions`; `FilenameWidget` in the main toolbar; `FloatingPreviewSwitch`.
+All files stay open, with their pins. Left and right in the backend's file show as top here; Ideate doesn't write top in
+their place. In a narrow toolbar the names are cut by IntelliJ's rule, then by D114's, so every button stays in the
+window: at 393 wide `w`, `Sh`, `C`, at 360 hardly a letter. In a window narrower than about 342 the row is wider than
+the window. The button lists files only, as IntelliJ's. Close Tab in the main menu closes the open file, on a phone too.
+
+**Built: bottom** (16:35 IST). `EditorWindowView` puts the strip under the editor, one per split, the line above it; the
+pinned tabs' row is the lowest (`EditorTabRows`), and dragging follows (`EditorTabDrag`: rows, places for a split). In
+themes with an underline it is at the tab's upper edge (`JBEditorTabPainter.underlineRectangle`). On a phone held
+upright: editor, breadcrumbs, tabs, tool window buttons; with the soft keyboard open the tabs are right above the key
+bar. Without tabs or with tabs at the bottom the search bar has its 6 at the top (`LocalTabsAreAbove`).
+
+**Not built**: left and right; the 1 px at the editor's top. **Not measured**: compact mode, themes without Islands, the
+floating buttons while they show. **Not checked**: a device, touch.
+
+**Checked in the running app** (19:23 IST; desktop, dark, two splits, pinned tabs' row, squeezed tabs). Bottom: the
+settings page, switching files, a tab dragged to the other split and into its pinned row, the search bar, a restart.
+None: the options that turn gray, the file button's tooltip, list and middle click, the button following the split in
+use, the search bar, Close Tab by its shortcut, a restart. Back at the top all tabs and pins are there. **Not checked**
+there: Close Tab from the menu itself (a test has it), a narrow window. At that time the button's list also had the
+window's terminals and diffs, and names were cut in another way; both are out again, seen only in tests and pictures.
+
+## 2026-12-28, 19:33 IST: several rows, measured only (issue 1019)
+
+`UISettings.scrollTabLayoutInEditor` (`SCROLL_TAB_LAYOUT_IN_EDITOR` in ui.lnf.xml; false is "Multiple rows"), then
+`WrapMultiRowLayout`, whatever `HIDE_TABS_IF_NEED` says. **Not built: the user doesn't want it**
+(2026-12-28, 19:31 IST, for its look). The page keeps "One row, and if tabs don't fit:" as a label.
+
+**Measured in JetBrains Client** (Islands Dark, normal density, window 1400 × 1000, editor 858 wide):
+
+| Case | Seen |
+|---|---|
+| Breaking | the tabs keep their order and width; the one that doesn't fit starts the next row; rows aren't filled up |
+| Size | every row 41 high with a line under it: the editor starts at 83 with two rows, at 165 with four |
+| Buttons | the ⋮ is only in the first row, which is shorter by it; the others have the whole width |
+| Selecting | no row moves, no order changes |
+| Dragging to another row | the tab leaves its row, the rows break anew without it, its gap takes part in that |
+| Pinned tabs' own row | they are alone in the first row with the ⋮, the others break below it |
+| A name wider than the row | a row of its own, cut at the window's edge, its × out of reach |
+| Such a tab as the first one | an empty row above it |
+
+**From the sources only**: there is no limit to the rows and no scrolling, only the tab limit (30) ends it. At the bottom
+the first row is the lowest and further ones go up (`MultiRowLayout.getRowY`). A tab leaves the rows after a tenth of the
+height of all of them (`isDragOut`). Over the blank end of a row the place is the next row's first (`getDropIndexFor`).
+
+**The plan was** (its deviation, D133, is withdrawn): the rows take a third of the split's height at most, the pinned
+tabs' row included, at least one; beyond that they scroll, with the button for hidden tabs. The selected tab's row stays
+among the visible ones when the keyboard opens, and the rows scroll when a tab is dragged near their upper or lower edge.
+A name wider than the row is squeezed to it, without an empty row above.
+
+**Not measured**: tabs at the bottom, the settings page with "Multiple rows", compact mode.

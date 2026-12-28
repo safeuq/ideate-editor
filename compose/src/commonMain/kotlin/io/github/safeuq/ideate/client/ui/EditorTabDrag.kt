@@ -58,6 +58,7 @@ import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorsSplitters
 import io.github.safeuq.ideate.client.session.TabDrop
+import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
@@ -174,6 +175,9 @@ internal class EditorTabDrag(
 
   /** Where the row's first tab starts: the row's padding. */
   private var rowStart = 0
+
+  private val areTabsBelow
+    get() = splitters.options.placement == TabPlacement.BOTTOM
 
   private fun paths(window: Int) = splitters.windows[window]?.tabs.orEmpty()
 
@@ -368,6 +372,8 @@ internal class EditorTabDrag(
 
   /** `DockableEditorTabbedContainer.processDropOver`. */
   private fun dropAt(position: Offset): TabDrop? {
+    // `getContentResponse`: nothing is dropped where there are no tabs.
+    if (splitters.options.placement == TabPlacement.NONE) return null
     val id = windowAt(position) ?: return null
     // No other tab there: the whole window, whichever side.
     if (others(id).isEmpty()) return TabDrop(id)
@@ -397,11 +403,12 @@ internal class EditorTabDrag(
     val hasTwoRows = rowsOf(window) == 2
     val pinnedCount = if (splitters.options.separatesPinned) others.count { it in pinned } else 0
     val rowHeight = with(density) { (Islands.tabRowsHeight(2) - Islands.tabRowHeight).toPx() }
-    val isUpper = hasTwoRows && position.y - bounds.top < rowHeight
+    val isUpper = position.y - bounds.top < rowHeight
+    val isPinnedRow = hasTwoRows && isUpper != areTabsBelow
     val row =
       if (!hasTwoRows) others.indices
-      else if (isUpper) 0..<pinnedCount else pinnedCount..others.lastIndex
-    val x = inRow(window, position.x, isPinnedRow = isUpper || !hasTwoRows && pinnedCount > 0)
+      else if (isPinnedRow) 0..<pinnedCount else pinnedCount..others.lastIndex
+    val x = inRow(window, position.x, isPinnedRow || !hasTwoRows && pinnedCount > 0)
     val lefts = others.slice(row).map { state.tabs[it] ?: return null }
     val under = lefts.indexOfFirst { (left, width) -> x >= left && x < left + width }
     if (under >= 0) return row.first + under to false
@@ -409,7 +416,7 @@ internal class EditorTabDrag(
     val isOverGap = current in row && x < lefts.lastOrNull().let { it?.run { first + second } ?: 0 }
     return when {
       isOverGap && current != null -> current to false
-      isUpper -> pinnedCount to true
+      isPinnedRow -> pinnedCount to true
       else -> null
     }
   }
@@ -437,12 +444,21 @@ internal class EditorTabDrag(
         .of(tab.window)
         .bounds
         .takeIf { tab.window in shown && others(tab.window).isEmpty() }
-        ?.let { it.copy(bottom = it.top + rowsHeight(tab.window)) }
+        ?.let {
+          val height = rowsHeight(tab.window)
+          if (areTabsBelow) it.copy(top = it.bottom - height) else it.copy(bottom = it.top + height)
+        }
     val target = drop?.takeIf { it.index == null }
     val area = target?.let {
       val bounds = windows.of(it.window).bounds
       if (others(it.window).isEmpty()) bounds
-      else bounds.copy(top = bounds.top + rowsHeight(it.window)).half(it.side)
+      else {
+        val height = rowsHeight(it.window)
+        val editor =
+          if (areTabsBelow) bounds.copy(bottom = bounds.bottom - height)
+          else bounds.copy(top = bounds.top + height)
+        editor.half(it.side)
+      }
     }
     return listOfNotNull(emptied, area)
   }

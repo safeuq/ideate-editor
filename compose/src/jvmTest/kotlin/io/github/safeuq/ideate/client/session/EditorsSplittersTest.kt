@@ -599,4 +599,16 @@ class EditorsSplittersTest {
     val window = EditorWindow(0, listOf("a", "b", "c"), selected = "c", pinned = setOf("a"))
     assertEquals(listOf("b"), window.tabsOverLimit(2, listOf("c", "b", "a"), { true }, { true }))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * Without tabs nobody sees that a file is open in another window as well: it opens here.
+   */
+  @Test
+  fun withoutTabsAFileOpensInTheCurrentWindow() {
+    val split = oneTwo.splitAndMove(0, "two", stacked = false)
+    val none = split.copy(options = EditorTabsOptions(placement = TabPlacement.NONE))
+    assertEquals("[*one | (two *one)]", none.open("one").shown())
+  }
 }

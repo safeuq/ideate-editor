@@ -26,6 +26,14 @@ internal val restAtTheRight = Modifier.layoutId(REST_AT_THE_RIGHT)
 
 private const val REST_AT_THE_RIGHT = "restAtTheRight"
 
+/**
+ * The next child of this one stands in the middle of a [CompressingRow], or as near to it as the
+ * others let it (`MainToolbarCenter`). It comes before [restAtTheRight].
+ */
+internal val nextInTheMiddle = Modifier.layoutId(NEXT_IN_THE_MIDDLE)
+
+private const val NEXT_IN_THE_MIDDLE = "nextInTheMiddle"
+
 /** An empty place in a [CompressingRow] that is given up before the names get illegible. */
 internal val emptySlot = Modifier.layoutId(EMPTY_SLOT)
 
@@ -60,6 +68,7 @@ internal fun RowScope.CompressibleText(
   text: String,
   style: TextStyle,
   modifier: Modifier = Modifier,
+  hasTooltip: Boolean = true,
 ) {
   var isCut by remember { mutableStateOf(false) }
   // Without room for a letter and the "…" nothing at all would be drawn: the letters alone then.
@@ -74,7 +83,7 @@ internal fun RowScope.CompressibleText(
     TooltipAlignment.BOTTOM,
     Modifier.weight(1f, fill = false).then(modifier),
     delayMillis = TOOLTIP_DELAY_MILLIS,
-    enabled = isCut,
+    enabled = isCut && hasTooltip,
   ) {
     BasicText(
       text,
@@ -90,7 +99,7 @@ internal fun RowScope.CompressibleText(
 }
 
 /** The registry's `ide.tooltip.initialDelay`. */
-private const val TOOLTIP_DELAY_MILLIS = 1200L
+internal const val TOOLTIP_DELAY_MILLIS = 1200L
 
 /**
  * A toolbar row that is short of room as IntelliJ's (`CompressingLayoutStrategy`): the children
@@ -133,7 +142,9 @@ internal fun CompressingRow(modifier: Modifier = Modifier, content: @Composable 
       var x = 0
       placeables.forEachIndexed { index, placeable ->
         val y = Alignment.CenterVertically.align(placeable.height, height)
-        placeable.placeRelative(x, y)
+        val isInTheMiddle = measurables.getOrNull(index - 1)?.layoutId == NEXT_IN_THE_MIDDLE
+        val middle = (constraints.maxWidth - placeable.width) / 2
+        placeable.placeRelative(if (isInTheMiddle) middle.coerceIn(x, x + left) else x, y)
         x += placeable.width
         if (measurables[index].layoutId == REST_AT_THE_RIGHT) x += left
       }

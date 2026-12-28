@@ -3,6 +3,8 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorTabsOptions
 import io.github.safeuq.ideate.client.session.TabAfterClosing
+import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -119,5 +122,31 @@ class EditorTabsPageTest {
     onNodeWithText("Scroll the tabs panel").performClick()
     waitForIdle()
     assertFalse(changes.isModified(now))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * Without tabs nothing is left to say about their look; their order and closing still count.
+   */
+  @Test
+  fun withoutTabsTheirLookIsOff() = show {
+    val look =
+      listOf(
+        "Scroll the tabs panel",
+        "Squeeze tabs",
+        "Show pinned tabs in a separate row",
+        "Show file icon",
+        "Show file extension",
+      )
+    look.forEach { onNodeWithText(it).assertIsEnabled() }
+    onNodeWithText("Top").performClick()
+    waitForIdle()
+    onNodeWithText("None").performClick()
+    waitForIdle()
+    assertEquals(now.copy(placement = TabPlacement.NONE), changes.shown(now))
+    look.forEach { onNodeWithText(it).assertIsNotEnabled() }
+    onNodeWithText("Sort tabs alphabetically").assertIsEnabled()
+    onNodeWithText("The tab on the right").assertIsEnabled()
   }
 }

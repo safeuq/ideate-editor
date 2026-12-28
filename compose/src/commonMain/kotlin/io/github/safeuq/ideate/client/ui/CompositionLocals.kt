@@ -119,6 +119,9 @@ val LocalWindowBounds = staticCompositionLocalOf<WindowBoundsStore?> { null }
  */
 val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
 
+/** False where the editor starts at its island's top, without tabs above it. */
+val LocalTabsAreAbove = staticCompositionLocalOf { true }
+
 /**
  * Composed in a popup that leaves the focus and closes on a press outside: a key of the soft
  * keyboard is no such press. Android: [Popup][androidx.compose.ui.window.Popup] takes it for one.

@@ -61,6 +61,7 @@ class PreviewTabTest {
   private val sentForProjects = CopyOnWriteArrayList<RdProjectId?>()
   /** The pinned tabs' own row: the value and the project. */
   private val sentSqueezes = CopyOnWriteArrayList<Pair<String?, RdProjectId?>>()
+  private val sentPlacements = CopyOnWriteArrayList<Pair<String?, RdProjectId?>>()
   private val sentRows = CopyOnWriteArrayList<Pair<String?, RdProjectId?>>()
   private val lateName = RdTask<RdFileSnapshot?>()
   private lateinit var project: RdProjectId
@@ -110,6 +111,8 @@ class PreviewTabTest {
         }
         if (change.key == "UISettings.SHOW_PINNED_TABS_IN_A_SEPARATE_ROW")
           sentRows += change.value?.let(::cborText) to change.projectId
+        if (change.key == "UISettings.EDITOR_TAB_PLACEMENT")
+          sentPlacements += change.value?.let(::cborText) to change.projectId
         if (change.key == "UISettings.HIDE_TABS_IF_NEED")
           sentSqueezes += change.value?.let(::cborText) to change.projectId
       }
@@ -570,5 +573,47 @@ class PreviewTabTest {
     fakeBackend.settle()
     assertEquals(listOf("false" to null, null to null), sentSqueezes.toList<Any>())
     assertEquals(false, slot.editorTabsOptions(project.value).squeezes)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * The tabs' place is told as IntelliJ's number, the default as none; another option's change says
+   * nothing about it.
+   */
+  @Test
+  fun theBackendHearsWhereTheTabsAre() {
+    start(on = false)
+    val options = session.state.value.splitters.options
+    session.setEditorTabsOptions(options.copy(squeezes = true))
+    fakeBackend.settle()
+    assertEquals(emptyList(), sentPlacements.toList())
+    session.setEditorTabsOptions(options.copy(placement = TabPlacement.NONE))
+    fakeBackend.settle()
+    assertEquals(listOf<Pair<String?, RdProjectId?>>("0" to null), sentPlacements.toList())
+    assertEquals(TabPlacement.NONE, slot.editorTabsOptions(project.value).placement)
+    session.setEditorTabsOptions(options)
+    fakeBackend.settle()
+    assertEquals(listOf("0" to null, null to null), sentPlacements.toList<Any>())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/1019 */
+  @Test
+  fun aFreshProfileHasItsTabsAtTheTop() {
+    start(on = false)
+    tabsAreAtTheTop()
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/1019 */
+  @Test
+  fun aProfileWithoutThePlacementHasItsTabsAtTheTop() {
+    start(on = true, separatesPinned = true)
+    tabsAreAtTheTop()
+  }
+
+  private fun tabsAreAtTheTop() {
+    openRow(2)
+    assertEquals(TabPlacement.TOP, session.state.value.splitters.options.placement)
+    assertEquals(emptyList(), sentPlacements.toList(), "the backend hears nothing of it")
   }
 }

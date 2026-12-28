@@ -134,14 +134,15 @@ private fun FilePreview(
   }
 }
 
-/** `ChangePreviewLayoutAction`: the three layouts at the right end of the tab row. */
+/** `ChangePreviewLayoutAction`: the three layouts, at the right end of the tab row. */
 @Composable
 internal fun PreviewLayoutSwitch(
   preview: TabPreview,
   isNarrow: Boolean,
+  modifier: Modifier = Modifier,
   onChoose: (PreviewLayout) -> Unit,
 ) {
-  Row(Modifier.padding(end = 6.dp)) {
+  Row(modifier) {
     for (layout in PreviewLayout.entries) {
       val (icon, name) =
         when (layout) {

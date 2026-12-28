@@ -7,7 +7,9 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -76,21 +78,40 @@ fun EditorFloatingToolbars(
 ) {
   if (toolbars.isEmpty()) return
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-    toolbars.forEach { toolbar -> FloatingToolbarBox(toolbar, pointerMoves, escapes, pointer) }
+    toolbars.forEach { toolbar ->
+      FloatingToolbarBox(toolbar.autoHide, pointerMoves, escapes, pointer) {
+        toolbar.items.forEach { item ->
+          val iconPath = item.iconPath ?: return@forEach
+          IconButton(
+            iconPath,
+            item.label,
+            item.onClick,
+            // ActionToolbarImpl's ActionButtonBorder(2, 1) around a 22 × 22 minimum button.
+            Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
+            size = 22.dp,
+            enabled = item.enabled,
+          )
+        }
+      }
+    }
   }
 }
 
 /** `AbstractFloatingToolbarComponent` with `TransparentComponentAnimator`'s timings. */
 @Composable
 private fun FloatingToolbarBox(
-  toolbar: FloatingToolbar,
+  autoHide: Boolean,
   pointerMoves: Int,
   escapes: Int,
   pointer: Offset,
+  /** How many keys were typed in the editor: each lets the box fade. */
+  keys: Int = 0,
+  retentionMillis: Long = RETENTION_TIME_MS,
+  content: @Composable RowScope.() -> Unit,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
-  var shown by remember { mutableStateOf(!toolbar.autoHide) }
+  var shown by remember { mutableStateOf(!autoHide) }
   // Esc's hideImmediately: gone at once, no fade, until the next move.
   var hiddenByEscape by remember { mutableStateOf(false) }
   var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -103,7 +124,7 @@ private fun FloatingToolbarBox(
       tween(if (shown) SHOWING_TIME_MS.toInt() else HIDING_TIME_MS.toInt()),
     )
   val visible = !hiddenByEscape && (opacity != 0f || shown)
-  if (toolbar.autoHide) {
+  if (autoHide) {
     // A move shows it; RETENTION_TIME_MS after the last one it hides, unless held by the pointer.
     LaunchedEffect(pointerMoves, hovered) {
       if (pointerMoves == 0 && !hovered) return@LaunchedEffect
@@ -113,8 +134,11 @@ private fun FloatingToolbarBox(
       shown = true
       hiddenByEscape = false
       if (hovered) return@LaunchedEffect
-      delay(SHOWING_TIME_MS + RETENTION_TIME_MS)
+      delay(SHOWING_TIME_MS + retentionMillis)
       shown = false
+    }
+    LaunchedEffect(keys) {
+      if (keys > 0) shown = false
     }
     LaunchedEffect(escapes) {
       if (escapes == 0) return@LaunchedEffect
@@ -134,21 +158,34 @@ private fun FloatingToolbarBox(
       )
       // JBUI.CurrentTheme.Toolbar.horizontalToolbarInsets(): insets(5, 7) in the new UI.
       .padding(horizontal = 7.dp, vertical = 5.dp),
-  ) {
-    toolbar.items.forEach { item ->
-      val iconPath = item.iconPath ?: return@forEach
-      IconButton(
-        iconPath,
-        item.label,
-        item.onClick,
-        // ActionToolbarImpl's ActionButtonBorder(2, 1) around a 22 × 22 minimum button.
-        Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
-        size = 22.dp,
-        enabled = item.enabled,
-      )
+    content = content,
+  )
+}
+
+/**
+ * `TextEditorWithPreview.LayoutActionsFloatingToolbar`: without tabs the layout's buttons float at
+ * the top right of the editor and its preview. They show when the mouse moves there or a finger
+ * touches it (D12), and fade 1400 ms later or as soon as a key is typed.
+ */
+@Composable
+internal fun FloatingPreviewSwitch(
+  pointerMoves: () -> Int,
+  keys: () -> Int,
+  modifier: Modifier,
+  content: @Composable () -> Unit,
+) =
+  Box(modifier) {
+    FloatingToolbarBox(
+      autoHide = true,
+      pointerMoves(),
+      escapes = 0,
+      Offset.Unspecified,
+      keys(),
+      retentionMillis = 1400,
+    ) {
+      content()
     }
   }
-}
 
 /** `TransparentComponentAnimator`'s defaults (FloatingToolbarProvider). */
 private const val SHOWING_TIME_MS = 500L

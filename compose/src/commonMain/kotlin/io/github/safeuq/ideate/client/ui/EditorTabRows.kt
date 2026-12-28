@@ -39,6 +39,8 @@ internal fun Modifier.inTabRow(place: TabPlace?): Modifier = layoutId(place ?: U
 internal fun EditorTabRows(
   rows: Int,
   squeezes: Boolean,
+  /** The pinned row is the lower one: the tabs are under the editor (`MultiRowLayout.getRowY`). */
+  isPinnedRowBelow: Boolean,
   scroll: ScrollState,
   /** [tabSlack] of a tab that has a button, or none. */
   slack: Density.(hasClose: Boolean) -> Int,
@@ -65,15 +67,15 @@ internal fun EditorTabRows(
       max(constraints.minWidth, otherRow.sumOf { it.width }),
       Islands.tabRowsHeight(rows).roundToPx(),
     ) {
+      val lower = Islands.tabRowsHeight(rows).roundToPx() - Islands.tabRowHeight.roundToPx()
       var left = scroll.value
       for (tab in pinnedRow) {
-        tab.placeRelative(left, 0)
+        tab.placeRelative(left, if (isPinnedRowBelow) lower else 0)
         left += tab.width
       }
       left = 0
-      val top = Islands.tabRowsHeight(rows).roundToPx() - Islands.tabRowHeight.roundToPx()
       for (tab in otherRow) {
-        tab.placeRelative(left, top)
+        tab.placeRelative(left, if (isPinnedRowBelow) 0 else lower)
         left += tab.width
       }
     }

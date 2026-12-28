@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -42,7 +43,9 @@ import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.session.WatchPlace
+import io.github.safeuq.ideate.client.session.previewOf
 import io.github.safeuq.ideate.client.session.stripsIn
 import io.github.safeuq.ideate.client.ui.component.blankUnderDock
 import io.github.safeuq.ideate.client.ui.popup.BackendBalloonView
@@ -93,6 +96,10 @@ internal fun ColumnScope.TextEditorPane(
   var editorPointer by remember { mutableStateOf(Offset.Unspecified) }
   var editorOrigin by remember { mutableStateOf(Offset.Zero) }
   var editorEscapes by remember { mutableIntStateOf(0) }
+  var editorKeys by remember { mutableIntStateOf(0) }
+  val tab = EditorTab(window.id, selected.path)
+  val floatingPreview =
+    if (state.splitters.options.placement == TabPlacement.NONE) state.previewOf(tab) else null
   val actions =
     remember(session, selected.path, window.id) {
       editorActions(session, selected.path, window.id)
@@ -127,13 +134,14 @@ internal fun ColumnScope.TextEditorPane(
       }
       .onPreviewKeyEvent { event ->
         if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) editorEscapes++
+        if (floatingPreview != null && event.type == KeyEventType.KeyDown) editorKeys++
         false
       },
   ) {
     // Not `state` in the callback: the editor would run again at every change.
     val contextMenu = state.contextMenu
     TextEditorWithPreviewView(
-      EditorTab(window.id, selected.path),
+      tab,
       state,
       session,
       editorPlaces,
@@ -282,6 +290,16 @@ internal fun ColumnScope.TextEditorPane(
         },
       )
     }
+    if (floatingPreview != null)
+      FloatingPreviewSwitch(
+        { editorPointerMoves },
+        { editorKeys },
+        Modifier.align(Alignment.TopEnd).padding(top = 25.dp, end = 20.dp),
+      ) {
+        PreviewLayoutSwitch(floatingPreview, isPhoneWidth) {
+          session.choosePreviewLayout(tab, it, isPhoneWidth)
+        }
+      }
   }
   EditorStrips(
     state.stripsIn(window.id, selected.path).filterNot { it.top },

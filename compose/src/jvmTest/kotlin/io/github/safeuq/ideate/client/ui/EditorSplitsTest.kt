@@ -42,6 +42,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -84,6 +85,7 @@ import io.github.safeuq.ideate.client.session.SplitActions
 import io.github.safeuq.ideate.client.session.SplitTree
 import io.github.safeuq.ideate.client.session.StatusWidget
 import io.github.safeuq.ideate.client.session.TabDrop
+import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.session.ToolWindowFocus
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
@@ -249,6 +251,7 @@ class EditorSplitsTest {
                 fileStructure = fileStructure,
                 recentFiles = recentFiles,
               )
+              .let { if (mainMenu.isEmpty()) it else it.copy(mainMenu = mainMenu) }
           // The dock is drawn beside the root's content, which must be wide enough for clicks
           // there.
           if (withDocks) Spacer(Modifier.fillMaxSize())
@@ -264,6 +267,9 @@ class EditorSplitsTest {
     )
   }
 
+  /** Empty: the backend's, which has none here. */
+  private var mainMenu by mutableStateOf<List<SubMenu>>(emptyList())
+
   private val recentFiles =
     RecentFileLists(
       mapOf(
@@ -273,6 +279,7 @@ class EditorSplitsTest {
             RecentFile(RdFileIdNew(6, 6, 0), "One.java"),
           ),
       ),
+      selectedId = 7,
     )
 
   private val secondEditors = mutableMapOf<RdFileId, () -> SuccessfulRequestComposite>()
@@ -1882,5 +1889,106 @@ class EditorSplitsTest {
       assertEquals(1f, rowsBetween(name, "One.java"))
       assertTrue(tabEdges(name).second <= end)
     }
+  }
+
+  private fun ComposeUiTest.withoutTabs() {
+    session.setEditorTabsOptions(EditorTabsOptions(placement = TabPlacement.NONE))
+    settle()
+  }
+
+  private fun ComposeUiTest.clickText(text: String) {
+    onAllNodesWithText(text).onLast().performClick()
+    settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * Without tabs the editor starts at the top. All files stay open: the main toolbar names the one
+   * shown, and a click there lists the others.
+   */
+  @Test
+  fun withoutTabsTheToolbarNamesTheFile() = screen {
+    pin(two)
+    fun editorTop() =
+      onNodeWithContentDescription("Inspections").fetchSemanticsNode().boundsInRoot.top
+    val top = editorTop()
+    onAllNodesWithText("Two.java").assertCountEquals(1)
+    withoutTabs()
+    assertEquals(top - Islands.tabRowHeight.value - 1, editorTop())
+    onAllNodesWithText("One.java").assertCountEquals(0)
+    assertTrue(tab("Two.java").bottom <= Islands.toolbarHeight.value, "in the toolbar")
+    assertEquals("(*Two One)", shown())
+    clickText("Two.java")
+    clickText("One.java")
+    assertEquals("(Two *One)", shown())
+    onAllNodesWithText("One.java").assertCountEquals(1)
+    session.setEditorTabsOptions(EditorTabsOptions())
+    settle()
+    assertEquals(setOf(two), splitters().currentWindow.pinned)
+    assertEquals(top, editorTop())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * Without a tab to close, Close Tab of the main menu closes the open file, on a phone held
+   * upright too, and so does the middle button over the file's name.
+   */
+  @Test
+  fun withoutTabsAFileCanBeClosed() {
+    for (window in listOf(size, upright)) screen {
+      if (window != DpSize.Zero) resize(window)
+      withoutTabs()
+      mainMenu = session.withClientRows(listOf(SubMenu("VCS", emptyList())))
+      settle()
+      onNodeWithContentDescription("Main Menu").performClick()
+      settle()
+      for (item in listOf("Window", "Editor Tabs", "Close Tab")) clickText(item)
+      assertEquals("(*One)", shown())
+    }
+    screen {
+      withoutTabs()
+      val name = tab("Two.java").center
+      onAllNodes(isRoot()).onLast().performMouseInput {
+        moveTo(name)
+        press(MouseButton.Tertiary)
+        release(MouseButton.Tertiary)
+      }
+      settle()
+      assertEquals("(*One)", shown())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * At the bottom the tabs are under the editor, the pinned ones in the lowest row. They work as at
+   * the top, and nothing of them is lost on the way.
+   */
+  @Test
+  fun tabsAtTheBottom() = screen {
+    pin(two)
+    fun editorTop() =
+      onNodeWithContentDescription("Inspections").fetchSemanticsNode().boundsInRoot.top
+    val top = editorTop()
+    val tabTop = tab("Two.java").top
+    session.setEditorTabsOptions(
+      EditorTabsOptions(separatesPinned = true, placement = TabPlacement.BOTTOM),
+    )
+    settle()
+    assertEquals(top - Islands.tabRowHeight.value - 1, editorTop())
+    assertTrue(tab("One.java").top > 500, "${tab("One.java")}")
+    assertEquals(1f, rowsBetween("One.java", "Two.java"))
+    assertEquals("(*Two One)", shown())
+    clickText("One.java")
+    assertEquals("(Two *One)", shown())
+    run(SplitActions.SPLIT_RIGHT)
+    val inTheOther = onAllNodesWithText("One.java").onLast().getBoundsInRoot()
+    assertEquals(tab("Two.java").top, inTheOther.top.value, "one row there, level with the lowest")
+    session.setEditorTabsOptions(EditorTabsOptions())
+    settle()
+    assertEquals(setOf(two), splitters().windows.getValue(0).pinned)
+    assertEquals(tabTop, tab("Two.java").top)
   }
 }
