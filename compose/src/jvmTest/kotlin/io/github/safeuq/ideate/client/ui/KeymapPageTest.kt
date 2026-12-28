@@ -2,11 +2,12 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -53,6 +55,9 @@ import io.github.safeuq.ideate.client.ui.keymap.SystemShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.withShortcut
 import io.github.safeuq.ideate.client.ui.keymap.withoutShortcuts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -143,7 +148,11 @@ class KeymapPageTest {
   }
 
   @Composable
-  private fun Page(keymaps: KeymapSchemes, lowRoom: Boolean = false) =
+  private fun Page(
+    keymaps: KeymapSchemes,
+    lowRoom: Boolean = false,
+    tree: List<KeymapTreeRow.Group> = this.tree,
+  ) =
     KeymapPage(
       keymaps,
       loadKey = Unit,
@@ -160,12 +169,15 @@ class KeymapPageTest {
     keymaps: KeymapSchemes,
     width: Int = 700,
     height: Int = 600,
+    tree: List<KeymapTreeRow.Group> = this.tree,
     check: ComposeUiTest.() -> Unit,
   ) =
     showUi(
       width,
       height,
-      { CompositionLocalProvider(LocalClientFonts provides testFonts) { Page(keymaps) } },
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) { Page(keymaps, tree = tree) }
+      },
     ) {
       waitUntil { shown("Main Menu") }
       onNodeWithContentDescription("Expand All").performClick()
@@ -665,15 +677,66 @@ class KeymapPageTest {
       onNodeWithText("Mouse shortcut").performMouseInput {
         doubleClick(button = MouseButton.Tertiary)
       }
-      try {
-        waitUntil(timeoutMillis = 3_000) { shown("No Keys") && !shown("Reformat Code") }
-      } catch (timeout: ComposeTimeoutException) {
-        // Seen twice under load, cause unknown (issue 770): did the click or the tree not arrive?
-        val state =
-          listOf("Mouse shortcut", "No Keys", "Reformat Code", "Main Menu", "Nothing to show")
-            .joinToString { "$it: ${if (shown(it)) "shown" else "not shown"}" }
-        throw AssertionError("The tree isn't filtered by the click. $state", timeout)
+      waitUntil(timeoutMillis = 3_000) { shown("No Keys") && !shown("Reformat Code") }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/770
+   *
+   * The second click comes while the tree for the first one is made: the tree for the second one
+   * was folded, so the action it found wasn't to be seen. Here the first tree waits for the click.
+   */
+  @Test
+  fun `a click while the tree for the one before is made leaves the tree unfolded`() {
+    val keymaps = KeymapSchemes()
+    keymaps.edit { it.withShortcut("NoKeys", KeymapShortcut.Mouse("button3")) }
+    val isHeld = AtomicBoolean()
+    val hasStarted = CountDownLatch(1)
+    val secondClick = CountDownLatch(1)
+    val children = tree.single().children
+    val slowTree =
+      listOf(
+        KeymapTreeRow.Group(
+          "Main Menu",
+          null,
+          object : AbstractList<KeymapTreeRow>() {
+            override val size = children.size
+
+            override fun get(index: Int): KeymapTreeRow {
+              if (isHeld.compareAndSet(true, false)) {
+                hasStarted.countDown()
+                secondClick.await(5, TimeUnit.SECONDS)
+              }
+              return children[index]
+            }
+          },
+        ),
+      )
+    // Called when the second click's filter is set, before anything is composed with it.
+    val observer = Snapshot.registerApplyObserver { changed, _ ->
+      val isFilter = changed.any { (it as? State<*>)?.value is KeymapFilter.Shortcut }
+      if (isFilter && hasStarted.count == 0L && secondClick.count == 1L) {
+        secondClick.countDown()
+        // For the first tree to be done.
+        Thread.sleep(200)
       }
+    }
+    try {
+      showPage(keymaps, tree = slowTree) {
+        onNodeWithContentDescription("Find Actions by Shortcut").performClick()
+        waitUntil { shown("Mouse shortcut") }
+        isHeld.set(true)
+        onNodeWithText("Mouse shortcut").performMouseInput { click(button = MouseButton.Tertiary) }
+        waitUntil(timeoutMillis = 5_000) { hasStarted.count == 0L }
+        onNodeWithText("Mouse shortcut").performMouseInput { click(button = MouseButton.Secondary) }
+        waitUntil(timeoutMillis = 5_000) { shown("Main Menu") && !shown("Reformat Code") }
+        waitForIdle()
+        assertEquals(0L, secondClick.count, "the second click came while the first tree was made")
+        waitUntil("The action that the second click found is shown", 5_000) { shown("No Keys") }
+      }
+    } finally {
+      observer.dispose()
     }
   }
 }

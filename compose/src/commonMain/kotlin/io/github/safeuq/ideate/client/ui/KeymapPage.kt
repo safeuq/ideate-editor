@@ -392,6 +392,8 @@ internal fun KeymapPage(
   // Without conflicts there is no button to show the other actions again.
   val onlyConflicts = showOnlyConflicts && conflicts.isNotEmpty()
   LaunchedEffect(keymap, loadKey, filter, onlyConflicts, conflicts) {
+    // Read once: a click while the tree is made changes it, and this tree is not for that click.
+    val current = filter
     val shortcuts = KeymapShortcuts.allShortcuts(keymap)
     shown =
       withContext(Dispatchers.Default) {
@@ -402,13 +404,13 @@ internal fun KeymapPage(
             else it
           }
         val rows =
-          when (val current = filter) {
+          when (current) {
             null -> all
             is KeymapFilter.Text -> all.matching(current.text, descriptionOf)
             is KeymapFilter.Shortcut ->
               all.withShortcut(current.shortcut) { shortcuts[it].orEmpty() }
           }
-        KeymapTreeNodes(rows, iconPath, filter, onlyConflicts)
+        KeymapTreeNodes(rows, iconPath, current, onlyConflicts)
       }
   }
   Column(
