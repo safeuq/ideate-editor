@@ -1374,3 +1374,33 @@ Stack. Copy Stack copies the text of all rows, one line each, and " - " with the
 (`XDebuggerFramesList.copyStack`). Only plain text is copied; IntelliJ adds the same text as HTML.
 Not there yet: Customize Threads View…, Add Stepping Filter…, Export Threads…, Async Stack Traces. Throw Exception and
 Force Return change the running program and are left out for now.
+
+## Addendum (2026-12-29, 03:00 IST): plan for Smart Step Into (issue 1103)
+
+Read in `XDebuggerSmartStepIntoHandler` and `XDebugSessionApi` of the IntelliJ sources, not built yet.
+
+**What IntelliJ does.** Smart Step Into (⇧F7) is on while the program is paused and its debugger supports it
+(`smartStepIntoHandlerDto`). It asks the backend for the calls on the execution line (`computeSmartStepTargets`):
+
+| The answer | What happens |
+|---|---|
+| null, or no text editor for the top frame's file | Step Into |
+| an empty list | `smartStepIntoEmpty` |
+| one call | the program steps into it at once (`smartStepInto` with its id) |
+| more calls, each with a range | they are marked in the editor, and the first one is chosen |
+| more calls, some without a range | a popup list at the line: icon and text, with the handler's title |
+
+**Choosing in the editor.** All targets have the colour of "Smart step into target", the chosen one that of "Smart step
+into selection". ← and → go to the previous and next target, ↑ and ↓ to the nearest one on another line, Tab to the next,
+Enter or ⇧F7 again steps into the chosen one, a click into the clicked one. Escape, an edit, or any news of the session
+(resumed, paused, stopped, another frame) ends the choice. The first three times a hint above the target explains the keys.
+
+**Steps for Ideate.**
+
+1. `DebugSessionKernel`: the three calls. `DebugSessions`: a `SmartStep(targets, chosen)` in the tab's pause, so that every
+   new pause drops it by itself. The table above and the choice of the neighbour are plain functions with tests.
+2. `EditorView`: draws the two colours over the ranges, and takes the keys and the click while a choice is open. All other
+   keys work as before and an edit ends the choice.
+3. The Run menu's row, Find Action, the key from the active keymap, and the row in the Debug toolbar's ⋮ after Force Step
+   Into. F7 stays Step Into.
+4. The popup for targets without a range uses the existing list popup.
