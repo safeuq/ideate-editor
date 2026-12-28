@@ -67,24 +67,17 @@ class StripeLookTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/225
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
    *
-   * Only tool window icons are tinted when focused.
+   * A focused button's icon has one colour, a plugin's too. A picture can't be recoloured.
    */
   @Test
-  fun onlyToolWindowIconsAreTintedWhenFocused() {
+  fun everyIconIsTintedWhenFocused() {
     val white = androidx.compose.ui.graphics.Color.White
-    kotlin.test.assertEquals(
-      "colorize/FFFFFF/expui/toolwindows/project.svg",
-      stripeIconPath("expui/toolwindows/project.svg", white),
-    )
-    kotlin.test.assertEquals(
-      "icons/database/toolWindowDatabase.svg",
-      stripeIconPath("icons/database/toolWindowDatabase.svg", white),
-    )
-    kotlin.test.assertEquals(
-      "expui/toolwindows/project.svg",
-      stripeIconPath("expui/toolwindows/project.svg", null),
-    )
+    for (path in listOf("expui/toolwindows/project.svg", "icons/toolWindowDatabase.svg")) {
+      kotlin.test.assertEquals("stroke/FFFFFF/$path", stripeIconPath(path, white))
+      kotlin.test.assertEquals(path, stripeIconPath(path, null))
+    }
+    kotlin.test.assertEquals("image/107.png", stripeIconPath("image/107.png", white))
   }
 }

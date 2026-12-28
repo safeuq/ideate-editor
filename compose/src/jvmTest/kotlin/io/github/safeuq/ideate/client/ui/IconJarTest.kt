@@ -201,4 +201,31 @@ class IconJarTest {
       assertEquals(null, IconJar.image("expui/nodes/folder.svg"))
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/252
+   *
+   * An icon in one stroke colour: the light file's strokes in that colour, its backgrounds clear
+   * and any other colour as drawn. A `_stroke` file goes first, and only its white changes.
+   */
+  @Test
+  fun `a plugin's icon can be drawn in one stroke colour`() {
+    val jar = iconJar()
+    fun send(path: String, body: String) =
+      IconJar.remember(path, mapOf(path to "<svg>$body</svg>".toByteArray()))
+    send(
+      "plugin252/window.svg",
+      """<path fill="#EBECF0" stroke="#6C707E"/><path fill="#123456"/>""",
+    )
+    send("plugin252/both.svg", """<path fill="#6C707E"/>""")
+    send("plugin252/both_stroke.svg", """<path fill="white" stroke="#6C707E"/>""")
+
+    val window = """<path fill="none" stroke="#FFFFFF"/><path fill="#123456"/>"""
+    assertEquals("<svg>$window</svg>", jar.svg("stroke/FFFFFF/plugin252/window.svg", ISLANDS_DARK))
+    assertEquals(
+      """<svg><path fill="#112233" stroke="#6C707E"/></svg>""",
+      jar.svg("stroke/112233/plugin252/both.svg", ISLANDS_DARK),
+    )
+    assertEquals(null, jar.svg("stroke/FFFFFF/plugin252/missing.svg", ISLANDS_DARK))
+  }
 }

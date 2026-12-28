@@ -1191,18 +1191,12 @@ fun stripeLook(
   }
 
 /**
- * The icon a stripe button draws: with a [tint] (a focused button),
- * SquareStripeButtonLook.paintIcon's toStrokeIcon. Only the expui tool window icons go through
- * colorize/: they paint nothing but the stroke palette (#6C707E, white), so recolouring every paint
- * gives the same icon. Any other icon (a plugin's, from the backend) keeps its own colours.
- *
- * ponytail: other icons are drawn untinted, not stroke-converted; port toStrokeIcon's palette swap
- * if a plugin's focused stripe icon must match the client.
+ * The icon a stripe button draws: with a [tint] (a focused button) in that one colour, as
+ * SquareStripeButtonLook.paintIcon's toStrokeIcon ([IconJar.STROKE_PREFIX]). A picture (PNG) has no
+ * strokes and stays as it is.
  */
 internal fun stripeIconPath(path: String, tint: Color?): String =
-  if (tint != null && path.startsWith(TOOL_WINDOW_ICONS)) "colorize/${tint.hex()}/$path" else path
-
-private const val TOOL_WINDOW_ICONS = "expui/toolwindows/"
+  if (tint != null && path.endsWith(".svg")) "${IconJar.STROKE_PREFIX}${tint.hex()}/$path" else path
 
 private fun Color.hex() = "%06X".format(toArgb() and 0xFFFFFF)
 

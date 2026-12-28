@@ -65,18 +65,47 @@ class IconJar(file: File) {
       val (color, base) = match.destructured
       return svg(base, theme, isDark)?.replace(PAINT, "$1=\"#$color\"")
     }
+    STROKE.matchEntire(path)?.let { match ->
+      val (color, base) = match.destructured
+      if (base.startsWith(LAYERED_PREFIX)) {
+        val layers = base.removePrefix(LAYERED_PREFIX).split(LAYER_SEPARATOR)
+        return svg(layeredPath(layers.map { "$STROKE_PREFIX$color/$it" }), theme, isDark)
+      }
+      return strokeSvg(base, "#$color")
+    }
     val palette = iconPalette(theme)
-    val files = imageFiles(path, isDark)
-    val body =
-      files.firstNotNullOfOrNull { name ->
-        jar.getEntry(name)?.let { entry ->
-          jar.getInputStream(entry).use { it.readBytes().decodeToString() }
-        }
-      } ?: files.firstNotNullOfOrNull(SENT_ICONS::get) ?: return null
+    val body = read(imageFiles(path, isDark)) ?: return null
     // A project's own icon keeps its colours: IntelliJ loads it without the theme's patcher. So
     // does a colour's square.
     val keepsColours = path.startsWith(PROJECT_ICON_PREFIX) || path.startsWith(COLOUR_PREFIX)
     return if (keepsColours) body else palette.patch(path, body)
+  }
+
+  /** The first of [files] the jar has, else the first one the backend sent. */
+  private fun read(files: List<String>): String? =
+    files.firstNotNullOfOrNull { name ->
+      jar.getEntry(name)?.let { entry ->
+        jar.getInputStream(entry).use { it.readBytes().decodeToString() }
+      }
+    } ?: files.firstNotNullOfOrNull(SENT_ICONS::get)
+
+  /**
+   * `toStrokeIcon` (stroke.kt): the icon's `_stroke` file with white as [color]; an icon without
+   * one is its light file with the stroke colours as [color] and the backgrounds clear. The theme's
+   * own palette isn't used.
+   */
+  private fun strokeSvg(path: String, color: String): String? {
+    val name = path.removePrefix("/")
+    read(listOf(name.removeSuffix(".svg") + "_stroke.svg"))?.let { body ->
+      return body.withPaints { if (it in WHITE) color else null }
+    }
+    return read(listOf(name))?.withPaints {
+      when (it) {
+        in STROKE_COLOURS -> color
+        in STROKE_BACKGROUNDS -> "none"
+        else -> null
+      }
+    }
   }
 
   companion object {
@@ -85,6 +114,11 @@ class IconJar(file: File) {
      * `layered/expui/nodes/class.svg|expui/nodes/runnableMark.svg`.
      */
     const val LAYERED_PREFIX = "layered/"
+
+    /**
+     * Prefix of an icon in one stroke colour, e.g. `stroke/FFFFFF/expui/toolwindows/project.svg`.
+     */
+    const val STROKE_PREFIX = "stroke/"
 
     /** Separator between a stacked icon's layers in a [LAYERED_PREFIX] path. */
     const val LAYER_SEPARATOR = '|'
@@ -224,7 +258,25 @@ class IconJar(file: File) {
     }
 
     private val COLORIZED = Regex("""colorize/([0-9A-Fa-f]{6})/(.+)""")
-    private val PAINT = Regex("""\b(fill|stroke)="(?!none")[^"]+"""")
+    private val STROKE = Regex("${STROKE_PREFIX}([0-9A-Fa-f]{6})/(.+)")
+    // stroke.kt's strokeColorsForReplacer, strokeColors and backgroundColors
+    private val WHITE = setOf("white", "#ffffff")
+    private val STROKE_COLOURS =
+      WHITE +
+        setOf("black", "#000000", "#818594", "#6c707e", "#3574f0", "#5fb865", "#e35252") +
+        setOf("#eb7171", "#e3ae4d", "#fcc75b", "#f28c35", "#955ae0", "#a8adbd", "#ced0d6")
+    private val STROKE_BACKGROUNDS =
+      setOf("#ebecf0", "#e7effd", "#dff2e0", "#f2fcf3", "#ffe8e8", "#fff5f5") +
+        setOf("#fff8e3", "#fff4eb", "#eee0ff")
+
+    /** Every fill and stroke replaced by [change] of it in small letters; null keeps it. */
+    private fun String.withPaints(change: (String) -> String?): String =
+      PAINT.replace(this) { paint ->
+        val (attribute, colour) = paint.destructured
+        change(colour.lowercase())?.let { "$attribute=\"$it\"" } ?: paint.value
+      }
+
+    private val PAINT = Regex("""\b(fill|stroke)="(?!none")([^"]+)"""")
 
     private val TAG_WITH_ID = Regex("""<[^>]*\sid="([^"]+)"[^>]*>""")
 

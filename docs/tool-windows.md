@@ -777,3 +777,20 @@ seen.
 
 Project's ⋮ > Behavior now starts with Enable Preview Tab, as in IntelliJ. See
 [plans/preview-tab.md](plans/preview-tab.md) and D118 in [deviations.md](deviations.md).
+
+## Addendum (2026-12-29, 01:25 IST): every focused stripe icon has one colour (issue 252)
+
+A focused stripe button draws its icon with `toStrokeIcon` (`SquareStripeButtonLook.paintIcon`). Ideate did that only for
+`expui/toolwindows/` icons; a plugin's icon kept its own colours. `IconJar.svg` answers `stroke/RRGGBB/<path>` as
+`toStrokeIcon` now, and `stripeIconPath` uses it for every SVG:
+
+- With a `_stroke.svg` beside it, that file is drawn, its white in the wanted colour.
+- Else the light file: 14 stroke colours (`#6C707E`, `#3574F0`, white, black, …) become the wanted one, 9 backgrounds
+  (`#EBECF0`, `#E7EFFD`, …) become clear, any other colour stays. So an icon in colours of its own keeps them.
+- The theme's own icon palette isn't used.
+
+A picture (PNG) has no strokes and stays as it is. The run widget and the debugger's Resume icon have `_stroke` files
+in one colour and are drawn as before.
+
+The hover on a selected editor tab without the focus, open since 2026-12-04, is there: `headerTabColors` has
+`hoverBackground` with the inactive border, as `IslandsTabPainter.getColors`.
