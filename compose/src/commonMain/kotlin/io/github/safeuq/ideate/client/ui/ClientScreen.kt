@@ -2284,6 +2284,7 @@ private fun ToolWindowContent(
         speedSearch = remember { TreeSpeedSearch() },
         onMenu = { session.projectMenu(it.id) },
         menuEntries = { contextMenu?.entries },
+        menuTakesFocus = true,
         // The scheme's FILESTATUS_<id> colour, e.g. FILESTATUS_IDEA_FILESTATUS_IGNORED D69A6B.
         fileStatusColor = { status -> scheme?.color("FILESTATUS_$status")?.let(::Color) },
       )

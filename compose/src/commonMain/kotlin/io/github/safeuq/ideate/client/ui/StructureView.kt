@@ -84,6 +84,7 @@ fun StructureView(
     // ProjectTreeView selects the row first, which moves the caret to the element.
     onMenu = { session.structureMenu() },
     menuEntries = { state.contextMenu?.entries },
+    menuTakesFocus = true,
     opensParents = true,
     speedSearch = remember { TreeSpeedSearch() },
   )

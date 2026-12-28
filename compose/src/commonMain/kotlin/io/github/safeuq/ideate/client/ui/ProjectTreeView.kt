@@ -155,6 +155,12 @@ fun ProjectTreeView(
   onMenu: ((TreeNode) -> Unit)? = null,
   /** The open menu's items; null while they load. */
   menuEntries: () -> List<MenuEntry>? = { null },
+  /**
+   * Opening the menu gives the tree the focus, so the keys are its own after Escape. IntelliJ does
+   * this in Project and Structure only: in the debugger's variables, Commit, Problems and
+   * Breakpoints the focus stays where it was (measured, issue 1039).
+   */
+  menuTakesFocus: Boolean = false,
   /** The name colour for a [TreeNode.fileStatus], or null for the default text colour. */
   fileStatusColor: (String) -> Color? = { null },
   /**
@@ -422,6 +428,7 @@ fun ProjectTreeView(
         MenuArea(
           onMenu?.let { menu ->
             { byTouch ->
+              if (menuTakesFocus) focusRequester.requestFocus()
               picking.menuOpened(byTouch)
               // Tree.MyMouseListener: on a selected row the selection stays.
               if (picking.isOn) {
