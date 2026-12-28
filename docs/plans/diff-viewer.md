@@ -1214,3 +1214,26 @@ merge window), in dp. In the sources it is `DiffToolbarPlainPanelUI`.
 
 `DiffToolbarPanel` takes both looks; the Islands themes keep theirs. The sources draw a line below the row only if
 `needBottomSeparatorBorder` says so, seen in neither window. **Not measured**: the merge window in Dark.
+
+## Addendum 2026-12-28 20:58 IST: the panel shows between the titles (issue 1038)
+
+Ideate painted the divider in the editor's colour over its full height, so a square of it stood between the two titles. Measured in
+JetBrains Client, the diff of a changed file opened from Commit:
+
+| Theme | Between the titles | Beside the texts |
+|---|---|---|
+| Dark | `#2B2D30`, the panel's colour | `#1E1F22`, the editor's |
+| Islands Dark | `#191A1C` | `#191A1C`, the same colour |
+
+The divider now starts where the texts do, as `DiffDividerDrawUtil.getDividerGraphics` cuts it. The merge window's titles aren't beside
+its dividers, so nothing changes there.
+
+The sources draw a line along the bottom of the titles in the Islands themes (`DiffSplitter.paintTitleSeparator`,
+`DiffContentPanel`). JetBrains Client shows none in Islands Dark, so Ideate has none either.
+
+The titles are 26 high in Dark and 37 in Islands Dark; Ideate has 37 everywhere (issue 1040).
+
+Looked at in the running app in Dark: the two-sided diff, the three-sided diff of a conflict and the merge window (with the change for
+issue 1034). None shows a square.
+
+Not measured: the light themes.

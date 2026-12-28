@@ -699,12 +699,7 @@ internal fun DiffDivider(
   /** The scheme's key of a change's colour. */
   colorKey: (DiffChange) -> String = { DiffMarks.key(DiffGeometry.type(it)) },
 ) {
-  Canvas(
-    Modifier.width(DIVIDER_WIDTH)
-      .fillMaxHeight()
-      .clipToBounds()
-      .background(Color(scheme.background)),
-  ) {
+  Canvas(Modifier.width(DIVIDER_WIDTH).fillMaxHeight().clipToBounds()) {
     // y of a line's top on side [index], in the divider's coordinates.
     fun y(index: Int, line: Int): Float? {
       val first = listStates[index].layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
@@ -718,6 +713,7 @@ internal fun DiffDivider(
     }
     // Not over the titles above the texts: `DiffDividerDrawUtil.getDividerGraphics`.
     clipRect(top = editorTops.min()) {
+      drawRect(Color(scheme.background))
       for ((change, block) in changes.zip(blocks)) {
         val leftTop = y(0, change.start1) ?: return@clipRect
         val leftBottom = y(0, change.end1) ?: return@clipRect

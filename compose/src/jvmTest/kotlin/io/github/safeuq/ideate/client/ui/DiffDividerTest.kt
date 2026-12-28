@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -32,14 +33,32 @@ class DiffDividerTest {
    */
   @Test
   fun aChangeAboveTheTextsIsNotPaintedBesideTheTitles() {
-    val changed = 0xFFFF0000
+    fun redRows(firstLine: Int) = dividerColumn(firstLine).count { it == Color(CHANGED) }
+    assertEquals(20, redRows(firstLine = 0), "the change is in view")
+    assertEquals(0, redRows(firstLine = 2), "the change is above the texts")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1038
+   *
+   * Between the titles the panel shows, the editor's colour starts where the texts do.
+   */
+  @Test
+  fun thePanelShowsBetweenTheTitles() {
+    val column = dividerColumn(firstLine = 2)
+    assertEquals(setOf(Color(PANEL)), column.take(40).toSet())
+    assertEquals(setOf(Color(EDITOR)), column.drop(40).toSet())
+  }
+
+  /** The colours down the divider's middle, over a panel; the texts start 40 below its top. */
+  private fun dividerColumn(firstLine: Int): List<Color> {
     val scheme =
       EditorScheme(
         "Test",
         listOf(
           mapOf(
-            "TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22),
-            "CHANGED" to TextStyle(background = changed),
+            "TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = EDITOR),
+            "CHANGED" to TextStyle(background = CHANGED),
           ),
         ),
         listOf(emptyMap()),
@@ -47,39 +66,41 @@ class DiffDividerTest {
       )
     val lineStarts = IntArray(20) { it * 2 }
     val visual = VisualLines(lineStarts, 40, emptyList())
-    fun redRows(firstLine: Int): Int {
-      var rows = 0
-      val states = List(2) { LazyListState(firstLine) }
-      showUi(
-        200,
-        200,
-        {
-          Row(Modifier.size(200.dp).testTag("diff")) {
-            for (state in states) {
-              LazyColumn(Modifier.size(50.dp, 160.dp), state) {
-                items(20) { Box(Modifier.height(20.dp)) }
-              }
+    var column = emptyList<Color>()
+    val states = List(2) { LazyListState(firstLine) }
+    showUi(
+      200,
+      200,
+      {
+        Row(Modifier.size(200.dp).background(Color(PANEL)).testTag("diff")) {
+          for (state in states) {
+            LazyColumn(Modifier.size(50.dp, 160.dp), state) {
+              items(20) { Box(Modifier.height(20.dp)) }
             }
-            DiffDivider(
-              states,
-              listOf(visual, visual),
-              listOf(40f, 40f),
-              listOf(DiffChange(1, 2, 1, 2)),
-              listOf(null),
-              emptyList(),
-              null,
-              scheme,
-              colorKey = { "CHANGED" },
-            )
           }
-        },
-      ) {
-        val pixels = onNodeWithTag("diff").captureToImage().toPixelMap()
-        rows = (0 until pixels.height).count { y -> pixels[101, y] == Color(changed) }
-      }
-      return rows
+          DiffDivider(
+            states,
+            listOf(visual, visual),
+            listOf(40f, 40f),
+            listOf(DiffChange(1, 2, 1, 2)),
+            listOf(null),
+            emptyList(),
+            null,
+            scheme,
+            colorKey = { "CHANGED" },
+          )
+        }
+      },
+    ) {
+      val pixels = onNodeWithTag("diff").captureToImage().toPixelMap()
+      column = (0 until pixels.height).map { y -> pixels[101, y] }
     }
-    assertEquals(20, redRows(firstLine = 0), "the change is in view")
-    assertEquals(0, redRows(firstLine = 2), "the change is above the texts")
+    return column
+  }
+
+  private companion object {
+    const val CHANGED = 0xFFFF0000
+    const val EDITOR = 0xFF1E1F22
+    const val PANEL = 0xFF2B2D30
   }
 }

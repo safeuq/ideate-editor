@@ -1022,3 +1022,28 @@ Seen in the running app: ⋮ on the selected row in HTML and in Java, and the su
 → does nothing in these lists, before this change too; in IntelliJ's source it goes to ⋮ or opens the submenu (issue 1037).
 
 Not checked: → on such a row in JetBrains Client, and Ideate on a device.
+
+## Addendum 2026-12-28 20:58 IST: → opens a row's submenu (issue 1037)
+
+In a list popup of the backend's (Alt+Enter's, a menu's) → did nothing. It never had; the change for issue 877 didn't break it.
+
+IntelliJ's rules, read in its sources (`ListPopupImpl`, `ListActions.Right` and `Left`):
+
+| Key | Row | What happens |
+|---|---|---|
+| → | ⋮ is its only button, as in Alt+Enter's list | the submenu opens at once (`nextExtendedButton`) |
+| → | the usual arrow | the submenu opens (`handleRightKeyPressed`) |
+| → | no submenu | nothing |
+| ← or Escape | in the submenu | only the submenu closes, and the first list has the keys again |
+
+Ideate does the same now; ← and Escape already did. While the list's search field is being typed in, → stays with the text.
+
+Measured in JetBrains Client, Dark, Alt+Enter with the caret in `<html>`, with the mouse: **each** of the three rows gets ⋮ once it is
+selected, "Add to agent context" too. That corrects the table of the addendum on issue 1035, where that row wasn't selected. A click on
+its ⋮ opens a submenu. So there was no row without ⋮ to try a click at the end of.
+
+In the running app (desktop, Islands Dark, the same list): → opens the submenu of the first and of the second row, ← and Escape close
+only the submenu, and a second Escape closes the list. "Add to agent context" isn't in Ideate's list. The list gets 4 dp wider when the
+second row is selected (issue 1041).
+
+Not checked: the keys in JetBrains Client (the Mac's screen was locked, so no window could take keys), and a device.

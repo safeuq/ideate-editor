@@ -300,7 +300,13 @@ private fun BackendPopupView(
         // and its speed search are not sent to the backend.
         if (
           list != null &&
-            listKey(list, event, clipboardText, isTypingInField) { row ->
+            listKey(
+              list,
+              event,
+              clipboardText,
+              isTypingInField,
+              onExpand = { row -> session.popupExpand(list, row) },
+            ) { row ->
               session.popupSelect(list, row)
             }
         )
@@ -659,9 +665,16 @@ internal fun listKey(
   clipboardText: () -> String?,
   /** The list's search field has the focus: it takes the characters and Backspace itself. */
   isTypingInField: Boolean = false,
+  /** Opens a row's submenu; null: the list has none. */
+  onExpand: ((PopupRow) -> Unit)? = null,
   onChoose: (PopupRow) -> Unit,
 ): Boolean {
   when (event.key) {
+    // ListActions.Right: the submenu, also for a row whose only button is ⋮ (nextExtendedButton).
+    Key.DirectionRight -> {
+      if (onExpand == null || isTypingInField) return false
+      list.rows.getOrNull(list.selected)?.takeIf { it.hasSubmenu }?.let(onExpand)
+    }
     Key.DirectionUp -> list.move(-1)
     Key.DirectionDown -> list.move(1)
     Key.Enter,
