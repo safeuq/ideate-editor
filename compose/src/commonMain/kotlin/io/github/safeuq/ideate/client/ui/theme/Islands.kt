@@ -639,8 +639,8 @@ object Islands {
   /**
    * Selected editor tab text when the focus is in that editor window
    * (`IslandsTabPainter.getColors`, underlinedTabForeground): `EditorTabs.underlinedTabForeground`,
-   * else `DefaultTabs.underlinedTabForeground`, else [text]. Ideate has no file-status colours on
-   * tabs; the client's "file has its own colour" case does not apply.
+   * else `DefaultTabs.underlinedTabForeground`, else [text]. A file's own colour, by its status,
+   * comes before it.
    */
   val editorTabSelectedForeground
     get() = color("EditorTabs.underlinedTabForeground")

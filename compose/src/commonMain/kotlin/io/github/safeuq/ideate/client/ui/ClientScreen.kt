@@ -2599,6 +2599,7 @@ private fun EditorWindowView(
               if (options.showsTooltip && it.title == null)
                 fileTooltipText(path, path == window.preview)
               else null,
+              it.nameColorKey?.let { key -> state.scheme?.color(key) }?.let(::Color),
             )
           }
         }
@@ -2765,6 +2766,8 @@ private data class ShownTab(
   val title: String,
   val iconPath: String?,
   val tooltip: AnnotatedString?,
+  /** `EditorsSplitters.applyTabColor`: by the file's status in the version control. */
+  val nameColor: Color?,
 )
 
 /**
@@ -3106,9 +3109,10 @@ private fun EditorTabs(
                               if (dimmed)
                                 Islands.blendColorsInRgb(
                                   Islands.color("EditorTabs.background"),
-                                  Islands.text,
+                                  editor.nameColor ?: Islands.text,
                                   Islands.editorTabUnselectedBlend,
                                 )
+                              else if (editor.nameColor != null) editor.nameColor
                               else if (islands && selected)
                                 if (focused) Islands.editorTabSelectedForeground
                                 else Islands.editorTabSelectedInactiveForeground
@@ -3224,7 +3228,11 @@ private fun EditorTabs(
                 hidden.flatMapIndexed { index, editor ->
                   listOfNotNull(
                     MenuSeparator.takeIf { index == firstOnRight && index > 0 },
-                    MenuItem(editor.title, iconPath = editor.iconPath) {
+                    MenuItem(
+                      editor.title,
+                      iconPath = editor.iconPath,
+                      labelColor = editor.nameColor,
+                    ) {
                       session.selectEditor(editor.path, window.id)
                     },
                   )

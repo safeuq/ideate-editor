@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -326,6 +327,7 @@ fun Menu(
                 false,
                 rowHeight,
                 text,
+                labelColor = entry.labelColor,
                 selected = selected == key,
                 onHover = {},
                 onHoverRest = null,
@@ -346,6 +348,7 @@ fun Menu(
               false,
               rowHeight,
               text,
+              labelColor = entry.labelColor,
               selected = selected == key,
               onHover = { selected = key },
               onHoverRest = null,
@@ -443,6 +446,7 @@ private fun MenuRow(
   trailingChevron: Boolean,
   rowHeight: Dp,
   text: TextStyle,
+  labelColor: Color? = null,
   selected: Boolean = false,
   onHover: (() -> Unit)? = null,
   onHoverRest: (() -> Unit)? = null,
@@ -501,7 +505,7 @@ private fun MenuRow(
       val shown = swingText(label, colored = enabled)
       BasicText(
         shown,
-        style = text.copy(color = if (enabled) Islands.text else Menus.disabled),
+        style = text.copy(color = if (enabled) labelColor ?: Islands.text else Menus.disabled),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier =

@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -64,6 +65,8 @@ data class MenuItem(
    * element's icon, its name. Example: the Java icon of a type filter row.
    */
   val labelIconPath: String? = null,
+  /** The label's own colour, e.g. a changed file's in the list of hidden tabs. */
+  val labelColor: Color? = null,
   /**
    * Runs instead of [onClick] in a [Menu], for a popup that opens at the mouse: gets the place of
    * the press on the screen, or null when a key chose the row.

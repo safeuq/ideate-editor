@@ -17,6 +17,7 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.PlatformInsets
 import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
@@ -53,14 +55,25 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.jetbrains.codeWithMe.model.TabsColorInfo
+import com.jetbrains.codeWithMe.model.editorTabsModel
+import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeColorEntry
+import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
+import com.jetbrains.ide.model.highlighterRegistration.DefaultRegistryModel
+import com.jetbrains.ide.model.highlighterRegistration.highlighterRegistrationHostModel
+import com.jetbrains.rd.ide.model.IdeaColorKey
+import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.fileEditorsModel
+import com.jetbrains.rd.ide.model.solutionModel
 import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.CloseButtonPosition
@@ -1895,6 +1908,115 @@ class EditorSplitsTest {
     assertNotEquals(before, code(0))
     pin(one, false)
     assertEquals(before, code(0))
+  }
+
+  /** The version control's colour for the name of the file [id], as the backend sends it. */
+  private fun colourName(id: Int, key: String?) {
+    fakeBackend.backend { protocol ->
+      val project = protocol.solutionModel.solutions.values.single()
+      val document = RdDocumentIdWithFileId(RdFileIdNew(id, id, 0))
+      val colours = project.editorTabsModel.activeTabsColorInfo
+      val info = colours[document] ?: TabsColorInfo(null).also { colours[document] = it }
+      info.foregroundColor.set(key?.let { IdeaColorKey(null, it, null) })
+    }
+    fakeBackend.settle()
+  }
+
+  private fun sendStatusColours() {
+    fakeBackend.backend { protocol ->
+      fun colour(key: String, value: RgbColor) =
+        ColorsSchemeColorEntry(IdeaColorKey(null, key, null), false, value)
+      (protocol.highlighterRegistrationHostModel.registry.valueOrNull as DefaultRegistryModel)
+        .colorsScheme
+        .fire(
+          ColorsSchemeModel(
+            "Islands Dark",
+            emptyList(),
+            listOf(
+              colour("FILESTATUS_MODIFIED", RgbColor(0x70, 0xAE, 0xFF)),
+              colour("FILESTATUS_UNKNOWN", RgbColor(0xF7, 0x54, 0x64)),
+            ),
+          ),
+        )
+    }
+    fakeBackend.settle()
+  }
+
+  private fun ComposeUiTest.nameColour(name: String): Color {
+    val layouts = mutableListOf<TextLayoutResult>()
+    onAllNodesWithText(name, useUnmergedTree = true)
+      .onFirst()
+      .fetchSemanticsNode()
+      .config[SemanticsActions.GetTextLayoutResult]
+      .action!!
+      .invoke(layouts)
+    return layouts.single().layoutInput.style.color
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1080
+   *
+   * The names in the tabs were all in the default colour. A changed file's is blue, a new one's
+   * red, also in the selected tab; an unselected tab dims it. After a revert it is gone.
+   */
+  @Test
+  fun aTabsNameHasTheColourOfItsStatus() = screen {
+    sendStatusColours()
+    settle()
+    val plain = nameColour("Two.java")
+    val plainOther = nameColour("One.java")
+    colourName(7, "FILESTATUS_MODIFIED")
+    settle()
+    assertEquals(Color(0xFF70AEFF), nameColour("Two.java"))
+    assertEquals(plainOther, nameColour("One.java"), "only its own tab")
+    colourName(6, "FILESTATUS_UNKNOWN")
+    settle()
+    val dimmed =
+      Islands.blendColorsInRgb(
+        Islands.color("EditorTabs.background"),
+        Color(0xFFF75464),
+        Islands.editorTabUnselectedBlend,
+      )
+    assertEquals(dimmed, nameColour("One.java"))
+    colourName(7, "FILESTATUS_NOT_CHANGED")
+    settle()
+    assertEquals(plain, nameColour("Two.java"), "a status without a colour")
+    colourName(7, "FILESTATUS_MODIFIED")
+    session.selectEditor(one)
+    colourName(7, null)
+    session.selectEditor(two)
+    settle()
+    assertEquals(plain, nameColour("Two.java"), "reverted while another tab was selected")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1080
+   *
+   * The colour stays with the tab while its text changes, and is there in the list of the tabs that
+   * don't fit.
+   */
+  @Test
+  fun theColourStaysWhenTheTextChanges() {
+    two = "/home/demo/${"Long".repeat(30)}.java"
+    screen {
+      sendStatusColours()
+      colourName(6, "FILESTATUS_MODIFIED")
+      colourName(7, "FILESTATUS_MODIFIED")
+      clickEditor(0.5f)
+      type(Key.X)
+      assertTrue('x' in textOf(two))
+      assertEquals(Color(0xFF70AEFF), nameColour(two.substringAfterLast('/')))
+      onAllNodesWithContentDescription("Show Hidden Tabs").onFirst().performClick()
+      settle()
+      val layouts = mutableListOf<TextLayoutResult>()
+      onAllNodesWithText("One.java", useUnmergedTree = true)
+        .onLast()
+        .fetchSemanticsNode()
+        .config[SemanticsActions.GetTextLayoutResult]
+        .action!!
+        .invoke(layouts)
+      assertEquals(Color(0xFF70AEFF), layouts.single().layoutInput.style.color)
+    }
   }
 
   /**

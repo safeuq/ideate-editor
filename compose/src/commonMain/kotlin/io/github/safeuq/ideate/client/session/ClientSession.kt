@@ -20,6 +20,7 @@ import com.jetbrains.codeWithMe.model.DndFileFromBackendToClientFs
 import com.jetbrains.codeWithMe.model.DndFileFromBackendToClientFsResult
 import com.jetbrains.codeWithMe.model.DndFileFromClientFsToBackend
 import com.jetbrains.codeWithMe.model.DndItemsInsideSelf
+import com.jetbrains.codeWithMe.model.EditorTabsModel
 import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
 import com.jetbrains.codeWithMe.model.RdFileIconParams
 import com.jetbrains.codeWithMe.model.RdFileProperties
@@ -752,6 +753,8 @@ class ClientSession(
     )
   /** The backend's analysis state per document (`RdMarkupModel.daemon`). */
   private val daemonStates = mutableMapOf<RdDocumentId, DaemonStatus>()
+  /** The colour key of each open file's name; see [followTabColors]. */
+  private val nameColorKeys = mutableMapOf<RdDocumentId, String>()
   /** Console documents (Run, Build Output): text from patches only, no edit session. */
   private val consoles = ConsoleDocuments { reason -> log("Console out of step: $reason") }
   /** What follows each console's links, by the console's kernel editor id. */
@@ -8792,7 +8795,7 @@ class ClientSession(
         mutableState.update { it.copy(search = null, searchAvailable = false) }
       }
     }
-    newSolution.editorTabsModel
+    followTabColors(newSolution.editorTabsModel, solutionLifetime)
     // Creates the diff viewers' extension, which registers its serializers
     // (intellij.platform.vcs.protocol.split.generated.jar) before a composite whose editor is a
     // DiffBeFileEditorModel arrives; without them that composite's model can't be read.
@@ -12223,6 +12226,7 @@ class ClientSession(
             },
           editable = session != null && (sideOf(sideKey) == null || sideKey in editableSides),
           daemon = daemonStates[documentId] ?: DaemonStatus(),
+          nameColorKey = nameColorKeys[documentId],
           canUndo = session?.canUndo == true,
           canRedo = session?.canRedo == true,
           annotations = resolveAnnotations(documentId, text, scheme),
@@ -12465,6 +12469,30 @@ class ClientSession(
     paintedEditors.values.forEach { if (it.path == old) it.path = new }
     diffPanels.rename(old, new)
     mutableState.update { it.withRenamedFile(old, new) }
+  }
+
+  /**
+   * The colour of each open file's name in its tab, from the version control
+   * (`ThinClientEditorTabColorProvider`): the backend sends it again when the file's status
+   * changes.
+   */
+  private fun followTabColors(model: EditorTabsModel, solutionLifetime: Lifetime) {
+    model.activeTabsColorInfo.view(solutionLifetime) { colorLifetime, documentId, info ->
+      info.foregroundColor.advise(colorLifetime) { setNameColor(documentId, it?.externalName) }
+      colorLifetime.onTermination { setNameColor(documentId, null) }
+    }
+  }
+
+  private fun setNameColor(documentId: RdDocumentId, key: String?) {
+    if (key == null) nameColorKeys.remove(documentId) else nameColorKeys[documentId] = key
+    val path = filePathOf(documentId) ?: return
+    mutableState.update { state ->
+      if (state.editors.none { it.path == path && it.nameColorKey != key }) state
+      else
+        state.copy(
+          editors = state.editors.map { if (it.path == path) it.copy(nameColorKey = key) else it },
+        )
+    }
   }
 
   private fun pathOf(documentId: RdDocumentId): String {

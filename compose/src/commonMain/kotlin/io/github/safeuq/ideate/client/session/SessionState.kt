@@ -574,6 +574,8 @@ data class EditorFile(
   val canUndo: Boolean = false,
   /** Redo has something: right after an undo, until the next edit. */
   val canRedo: Boolean = false,
+  /** The scheme's colour for the tab's name, by the file's status, e.g. `FILESTATUS_MODIFIED`. */
+  @Transient val nameColorKey: String? = null,
   /** The tab's text when it isn't the file name, e.g. a diff tab's "Diff". */
   val title: String? = null,
   /** Text annotations (Git blame) of the open annotation providers, per line. */

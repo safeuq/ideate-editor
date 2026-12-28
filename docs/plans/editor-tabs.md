@@ -326,3 +326,18 @@ among the visible ones when the keyboard opens, and the rows scroll when a tab i
 A name wider than the row is squeezed to it, without an empty row above.
 
 **Not measured**: tabs at the bottom, the settings page with "Multiple rows", compact mode.
+
+## Addendum (2026-12-29, 00:36 IST): the colour of a file's name (issue 1080)
+
+A tab's name has the colour of the file's status in the version control: a changed file is blue, a new one red. Ideate
+drew every name in the default colour.
+
+- **Where it comes from:** the solution's `EditorTabsModel.activeTabsColorInfo`, a map from document to `TabsColorInfo`.
+  Its `foregroundColor` is a colour key of the editor scheme, e.g. `FILESTATUS_MODIFIED`. The backend sends a new key
+  when the status changes, so nothing is asked per tab. JetBrains Client reads the same map
+  (`ThinClientEditorTabColorProvider`).
+- **How it is drawn** (`EditorsSplitters.applyTabColor`, `IslandsTabPainter`): the selected tab shows the colour as it
+  is, also when its window has no focus; an unselected one dims it as it dims the default colour. The list of hidden
+  tabs shows it undimmed.
+- A key that the scheme has no colour for (`FILESTATUS_NOT_CHANGED`) leaves the default colour.
+- **Not built:** the tab's background by scope (`TabsColorInfo.scope`, File Colors), issue 1086.
