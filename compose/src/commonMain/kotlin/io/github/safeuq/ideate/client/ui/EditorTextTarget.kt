@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextRange
 import io.github.safeuq.ideate.client.session.isInWord
 import io.github.safeuq.ideate.client.session.isWholeWord
@@ -17,6 +18,9 @@ interface EditorTextTarget {
    */
   val file: String?
     get() = null
+
+  /** Whether a tap at [position] brings a closed soft keyboard back. */
+  fun opensKeyboardAt(position: Offset) = true
 
   /** One typed character, as a key press types it (`EditorActions.type`). */
   fun type(character: Char)

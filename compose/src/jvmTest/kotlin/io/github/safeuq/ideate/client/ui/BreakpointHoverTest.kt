@@ -284,6 +284,36 @@ class BreakpointHoverTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1088
+   *
+   * A tap in the gutter of the focused editor leaves a closed soft keyboard closed.
+   */
+  @Test
+  fun onlyATapInTheTextOpensTheKeyboard() {
+    lateinit var keyboard: EditorTextTarget
+    val textInput = { target: EditorTextTarget ->
+      keyboard = target
+      Modifier
+    }
+    val actions = EditorActions({}, {}, { _, _, _ -> }, {}, {}, {})
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides textInput,
+        ) {
+          EditorView(file, scheme, actions, Modifier.size(300.dp, 200.dp))
+        }
+      },
+    ) {
+      val opens = { x: Float -> keyboard.opensKeyboardAt(Offset(x * density.density, 11f)) }
+      assertEquals(listOf(false, false, true), listOf(15f, 31f, 200f).map(opens))
+    }
+  }
+
   @Test fun aLineThatTakesABreakpointShowsTheAddTooltip() = hoverSecondLineNumber(true, 1)
 
   @Test fun aLineThatTakesNoBreakpointShowsNothing() = hoverSecondLineNumber(false, 0)

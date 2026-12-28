@@ -2025,6 +2025,9 @@ fun EditorView(
       // Not from `latest`, which is the new file for the old target too.
       override val file = file.path
 
+      // As the tap itself, which leaves the focus there (D41).
+      override fun opensKeyboardAt(position: Offset) = position.x >= latest.metrics.gutterWidth
+
       override fun type(character: Char) {
         if (latest.file.editable) actions.type(character)
       }

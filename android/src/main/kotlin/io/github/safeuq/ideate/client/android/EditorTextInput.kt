@@ -221,7 +221,11 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
         val tapped =
           change.uptimeMillis - pressedTime < configuration.longPressTimeoutMillis &&
             (change.position - start).getDistance() < configuration.touchSlop
-        if (tapped && !currentValueOf(LocalView).isSoftKeyboardOpen()) {
+        if (
+          tapped &&
+            target.opensKeyboardAt(change.position) &&
+            !currentValueOf(LocalView).isSoftKeyboardOpen()
+        ) {
           session?.cancel()
           startSession()
         }
