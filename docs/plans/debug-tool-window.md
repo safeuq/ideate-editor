@@ -1296,3 +1296,33 @@ other than Java.
   `SettingsChanged` comes back (`settingsChangedFromFrontend`).
 
 The number D125 isn't used again.
+
+## Addendum (2026-12-28, 15:15 IST): the backend doesn't send its debugger settings (issue 1012)
+
+No: not when Ideate connects, and not while a Java program is being debugged.
+
+Listened to every settings change the backend sends (`settingsChanges`), with names and sizes only, on a scratch backend:
+
+| When | Changes | `DebuggerSettings` |
+|---|---|---|
+| Connecting, then 20 to 45 s, three runs | 103 each time, e.g. `ProjectViewState`, `VcsManagerConfiguration`, `XDebuggerSettings.debuggers` | none |
+| A debug session of `Forever.java`, 40 s, one run | none | none |
+
+The backend had something to send: its `options/debugger.xml` holds a `DebuggerSettings` with the stepping filters.
+
+This is how the sources declare it: `JavaDebuggerSettingsProvider` says `InitialFromFrontend`. Later changes go both ways, but the
+first value comes from the client only, so the client's settings count. `ShowTypesAction` is a `SplitDebuggerAction`
+(`FrontendOnly`): it changes the client's own `DebuggerSettings`, and the client saves and sends them. The backend can't
+be asked to run the action. "Show types" is on no settings page either.
+
+What that leaves for Ideate:
+
+| Way | What it means |
+|---|---|
+| As the sources do it: keep a complete `DebuggerSettings` in Ideate and send it | It replaces the backend's own: stepping filters added in IntelliJ on that computer would be gone |
+| Read the backend's `options/debugger.xml`, change one option, send the whole | Not IntelliJ's way, and the file can be older than what the backend has in memory |
+| Leave "Show types" out | As now; types always show |
+
+Not checked: whether the backend sends the whole element after one of these options is changed on its side, e.g. on the Stepping
+page of the settings. That would have been a change of a setting. It also wouldn't help before the first such change. Nor was a pause
+at a breakpoint checked.
