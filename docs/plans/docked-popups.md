@@ -575,3 +575,15 @@ the running app.
 In the app, effects come back to the UI thread by themselves. Read in the code: of its 13 `LazyColumn`s only Find in Files' counts
 a list that changes in place, and all four places that change it run on the UI thread. **A list like that must only be changed
 there**; what arrives on another thread goes through a channel, as Find's matches do.
+
+## Addendum 2026-12-29 00:59 IST: the soft keyboard around popups (issues 1063, 1065)
+
+Found on the Redmi with the docked popups. A plain Android text field was the yardstick.
+
+| Issue | Seen | Cause | Now |
+|---|---|---|---|
+| 1063 | the open keyboard closes and opens again when Search Everywhere or Find in Files opens | a new window with the focus says nothing about the keyboard, so Android closes it; then the search field opens it | the popup's window says "leave the keyboard as it is" (`SOFT_INPUT_STATE_UNCHANGED`, `PopupKeepsKeyboard`). Only these popups, whose field has the focus from the start |
+| 1065 | a keyboard the user closed opens again after the long-press menu | the end of a long press counted as a tap | a press as long as a long press is no tap, as in `TextView` (`mDiscardNextActionUp`) |
+| 1065 | the same after a tool window is closed | the editor got the focus back, and a new input connection opens the keyboard | `focusEditor` in `ClientScreen` goes through `SoftKeyboard.giveFocus`, which closes it again if it was closed before |
+
+A Ctrl shortcut sent with adb makes Gboard open by itself, so the keyboard can only be judged by touch.

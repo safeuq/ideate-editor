@@ -87,6 +87,26 @@ internal fun PopupMovesAtOnce() {
   }
 }
 
+/**
+ * In a popup with a text field that has the focus from the start: an open soft keyboard stays.
+ * Android closes it for a new window with the focus, and the field would open it again.
+ */
+@Composable
+internal fun PopupKeepsKeyboard() {
+  val view = LocalView.current
+  val window = view.parent as? View ?: return
+  DisposableEffect(window) {
+    val parameters = window.layoutParams as WindowManager.LayoutParams
+    parameters.softInputMode =
+      parameters.softInputMode and
+        WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE.inv() or
+        WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
+    // Now, before the window gets the focus. Compose passes the same object on later.
+    view.context.getSystemService(WindowManager::class.java).updateViewLayout(window, parameters)
+    onDispose {}
+  }
+}
+
 private const val MOVED_WAIT_MS = 200L
 
 /** Longer than Gboard needs from naming a word to its suggestion (2 ms on a tablet, issue 912). */
@@ -129,6 +149,7 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
 
   private var session: Job? = null
   private var pressedAt: Offset? = null
+  private var pressedTime = 0L
   private var connection: EditorInputConnection? = null
   private val order = KeyOrder { currentValueOf(LocalView) }
 
@@ -182,14 +203,18 @@ private class EditorTextInputNode(var target: EditorTextTarget) :
     when (pointerEvent.type) {
       PointerEventType.Press -> {
         pressedAt = change.position
+        pressedTime = change.uptimeMillis
         order.tapped()
         connection?.dropNamed()
       }
       PointerEventType.Release -> {
         val start = pressedAt ?: return
         pressedAt = null
+        val configuration = currentValueOf(LocalViewConfiguration)
+        // Not after a long press: TextView drops that release too (`mDiscardNextActionUp`).
         val tapped =
-          (change.position - start).getDistance() < currentValueOf(LocalViewConfiguration).touchSlop
+          change.uptimeMillis - pressedTime < configuration.longPressTimeoutMillis &&
+            (change.position - start).getDistance() < configuration.touchSlop
         if (tapped && !currentValueOf(LocalView).isSoftKeyboardOpen()) {
           session?.cancel()
           startSession()

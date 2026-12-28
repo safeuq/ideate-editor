@@ -209,6 +209,7 @@ import io.github.safeuq.ideate.client.ui.theme.terminalOptions
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.uiWrappedText
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -518,6 +519,19 @@ fun ClientScreen(
         ?: latestButtons.value.run { byPlace.values.flatten() + more }.firstOrNull { it == window }
         ?: window
 
+    val softKeyboard = rememberSoftKeyboard()
+    val focusScope = rememberCoroutineScope()
+    // The soft keyboard stays as it is: the focus opens it, also one the user had closed.
+    fun focusEditor() {
+      val keyboardWasOpen = softKeyboard.isOpen
+      // At once, as the caller may change what has the focus right after it.
+      focusScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        softKeyboard.giveFocus(keyboardWasOpen, { currentEditor.hasFocus }) {
+          frame.editorRequests++
+        }
+      }
+    }
+
     // Closes [window]; on a phone upright the last one of a side page takes you back to the middle.
     // The window that had the focus gives it to the editor, as ToolWindowManagerImpl.hideToolWindow
     // does (moveFocusAfter → activateEditorComponent).
@@ -526,7 +540,7 @@ fun ClientScreen(
       // Or is about to get it: a press on the cross of its last tab asks for it.
       val getsFocus = focus.windowRequest == window.id
       if (getsFocus) focus.windowRequest = null
-      if (getsFocus || focus.activeWindow == window.id) frame.editorRequests++
+      if (getsFocus || focus.activeWindow == window.id) focusEditor()
       windows.close(window)
       if (
         layout == ScreenLayout.PORTRAIT &&
@@ -753,7 +767,7 @@ fun ClientScreen(
       hiddenLayout =
         HiddenLayout(windows.open.values.toList(), manager.buttonsLayout, panes.weights)
       windows.open.values.toList().forEach(::closeWindow)
-      frame.editorRequests++
+      focusEditor()
       return true
     }
     // Window | Layouts (ToolWindowManagerImpl.setLayout). On a phone the page in front stays, as
@@ -769,7 +783,7 @@ fun ClientScreen(
         panes,
       )
       manager.leaveEmptyPage(windows)
-      if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) frame.editorRequests++
+      if (hadFocus != null && windows.open.values.none { it.id == hadFocus }) focusEditor()
     }
     val isLayoutRestored =
       manager.layoutRestoredFor != null && manager.layoutRestoredFor == state.project.projectId
@@ -841,7 +855,6 @@ fun ClientScreen(
     // `CloseAction` with the `CloseTarget` of what has the focus: the selected tab of the editor
     // window (`EditorTabbedContainer`) or of the tool window, which hides when that tab can't be
     // closed (`ToolWindowContentUi.computeCloseTarget`). The terminal closes its own tab.
-    val focusScope = rememberCoroutineScope()
     fun closeContent(): Boolean {
       val window = buttons.all.firstOrNull { it.id == focus.activeWindow }
       if (window == null) {
@@ -872,14 +885,14 @@ fun ClientScreen(
           withTimeoutOrNull(FOCUS_WAIT_MS) {
             session.state.map(::tabCount).first { it < before }
           }
-        if (left == 0) frame.editorRequests++ else if (left != null) focus.windowRequest = window.id
+        if (left == 0) focusEditor() else if (left != null) focus.windowRequest = window.id
       }
       return true
     }
     // EditorsSplitters' ACTIVATE_EDITOR_ON_ESCAPE_HANDLER: Escape no view took.
     toolWindowKeys.focusEditor = {
       val takesFocus = focus.activeWindow != null || session.state.value.crumbBar != null
-      if (takesFocus) frame.editorRequests++
+      if (takesFocus) focusEditor()
       takesFocus
     }
     // JetBrains Client's ActivateToolWindowAction, which runs on the frontend: the window that has
@@ -909,7 +922,7 @@ fun ClientScreen(
       if (focus.activeWindow == window.id) {
         closeWindow(window)
         focus.activeWindow = null
-        frame.editorRequests++
+        focusEditor()
       } else {
         if (window in shown) manager.touched(window) else barClick(window)
         focus.windowRequest = window.id
@@ -996,15 +1009,9 @@ fun ClientScreen(
 
     // Which terminal has the keyboard, for the keyboard bar under the tool window bar.
     val terminalFocus = remember { TerminalFocus() }
-    val softKeyboard = rememberSoftKeyboard()
     fun onOpenedFromWindow() {
-      val keyboardWasOpen = softKeyboard.isOpen
       onNavigated()
-      focusScope.launch {
-        softKeyboard.giveFocus(keyboardWasOpen, { currentEditor.hasFocus }) {
-          frame.editorRequests++
-        }
-      }
+      focusEditor()
     }
     KeepEditorFocus(state, session, frame, currentEditor, softKeyboard, ::onNavigated)
     KeepFocusInNewLayout(
@@ -1510,11 +1517,7 @@ fun ClientScreen(
         onRunConfigurations = session::runConfigurationsMenu,
         runConfigurationEntries = state.contextMenu?.entries,
         onProject = session::projectWidgetClicked,
-        file =
-          filenameWidget(state, session) {
-            onNavigated()
-            frame.editorRequests++
-          },
+        file = filenameWidget(state, session, ::onOpenedFromWindow),
         mainMenu = if (mainMenuButton) mainMenu else null,
         mainMenuOpen = mainMenuOpen,
         onMainMenuOpen = openMainMenu,

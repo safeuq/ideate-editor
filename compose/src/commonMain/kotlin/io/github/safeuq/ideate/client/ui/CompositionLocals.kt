@@ -135,6 +135,12 @@ val LocalKeyboardIsNotOutside = staticCompositionLocalOf<@Composable () -> Unit>
 val LocalPopupMovesAtOnce = staticCompositionLocalOf<@Composable () -> Unit> { {} }
 
 /**
+ * Composed in a popup whose text field has the focus from the start: a soft keyboard that is open
+ * stays open. Android closes it for a popup that takes the focus.
+ */
+val LocalPopupKeepsKeyboard = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
+/**
  * Composed in a popup that takes the focus: the main window gets the soft keyboard's height from it
  * where Android tells only the window with the focus.
  */

@@ -1056,6 +1056,29 @@ class EditorSplitsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1065
+   *
+   * The text gets the focus back from a tool window that closes, or at Escape, and with it the soft
+   * keyboard would open.
+   */
+  @Test
+  fun aClosedKeyboardStaysClosedWhenAToolWindowGivesTheFocusBack() {
+    for (isOpen in listOf(false, true)) for (escape in listOf(false, true)) screen {
+      keyboardHides = 0
+      floatingKeyboard = isOpen
+      press(Key.One, listOf(Key.MetaLeft))
+      settle()
+      assertEquals("Project", session.activeToolWindow)
+      if (escape) press(Key.Escape) else press(Key.One, listOf(Key.MetaLeft))
+      settle()
+      assertEquals(null, session.activeToolWindow)
+      assertEquals(!isOpen, keyboardHides > 0, "told to close, open $isOpen, Escape $escape")
+      type(Key.X)
+      assertTrue('x' in textOf(two), "open $isOpen, Escape $escape")
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/815
    *
    * A floating keyboard over a free window takes no room from it: it counted as closed and was told

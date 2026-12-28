@@ -69,6 +69,7 @@ import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalBackOfPopup
 import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
 import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
+import io.github.safeuq.ideate.client.ui.LocalPopupKeepsKeyboard
 import io.github.safeuq.ideate.client.ui.LocalPopupMovesAtOnce
 import io.github.safeuq.ideate.client.ui.LocalPopupProperties
 import io.github.safeuq.ideate.client.ui.LocalTitleBarArea
@@ -623,7 +624,8 @@ fun AppPopup(
 
 /**
  * A focusable popup drawn inside the window on every platform, with [AppPopup]s of its own. One
- * that [docks] does so where an [AppPopup] would, so not on the desktop.
+ * that [docks] does so where an [AppPopup] would, so not on the desktop. A text field in it has the
+ * focus from the start ([LocalPopupKeepsKeyboard]).
  */
 @Composable
 fun LayerPopup(
@@ -635,7 +637,10 @@ fun LayerPopup(
   val host = LocalPopupHost.current
   val properties = LocalPopupProperties.current(PopupProperties(focusable = true))
   if (docks && host === WindowLayerPopupHost)
-    host.Show(position, onDismissRequest, focusable = true, frame = null, docks = true, content)
+    host.Show(position, onDismissRequest, focusable = true, frame = null, docks = true) {
+      LocalPopupKeepsKeyboard.current()
+      content()
+    }
   else
     Popup(position, onDismissRequest, properties) {
       ZoomedLayer { host.Content(content) }

@@ -51,6 +51,7 @@ import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
 import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
 import io.github.safeuq.ideate.client.ui.LocalPictureDecoder
+import io.github.safeuq.ideate.client.ui.LocalPopupKeepsKeyboard
 import io.github.safeuq.ideate.client.ui.LocalPopupMovesAtOnce
 import io.github.safeuq.ideate.client.ui.LocalPopupProperties
 import io.github.safeuq.ideate.client.ui.LocalSoftKeyboardOpen
@@ -291,6 +292,7 @@ internal fun IdeateWindow(
       LocalEditorTextInput provides ::editorTextInput,
       LocalSoftKeyboardOpen provides remember(view) { { view.isSoftKeyboardOpen() } },
       LocalKeyboardIsNotOutside provides { KeyboardIsNotOutside() },
+      LocalPopupKeepsKeyboard provides { PopupKeepsKeyboard() },
       LocalPopupMovesAtOnce provides { PopupMovesAtOnce() },
       LocalKeyboardOfPopup provides { popupKeyboard?.Follow() },
       LocalBackOfPopup provides { onBack -> BackOfPopup(onBack) },
