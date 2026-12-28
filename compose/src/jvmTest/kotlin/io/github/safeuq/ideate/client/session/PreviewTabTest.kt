@@ -13,6 +13,11 @@ import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.settingsModel
+import fleet.rpc.RemoteApi
+import fleet.rpc.RemoteApiDescriptor
+import fleet.rpc.client.proxy.ServiceProxy
+import fleet.rpc.core.InstanceId
+import fleet.util.UID
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.addComposite
@@ -31,6 +36,14 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Enable Preview Tab (docs/plans/preview-tab.md): a file chosen in Project opens in a tab that the
@@ -48,6 +61,22 @@ class PreviewTabTest {
   private val lateName = RdTask<RdFileSnapshot?>()
   private lateinit var project: RdProjectId
   private lateinit var session: ClientSession
+
+  /** The session asks for the running programs: its [DebugSessions] is there. */
+  private val asksForPrograms = CompletableDeferred<Unit>()
+  private var stops = 0
+
+  private val services =
+    object : ServiceProxy {
+      override fun <A : RemoteApi<*>> proxy(
+        remoteApiDescriptor: RemoteApiDescriptor<A>,
+        route: UID,
+        instanceId: InstanceId,
+      ): A = remoteApiDescriptor.clientStub { method, _ ->
+        if (method == "sessions") asksForPrograms.complete(Unit)
+        awaitCancellation()
+      }
+    }
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
@@ -85,7 +114,7 @@ class PreviewTabTest {
       }
     }
     fakeBackend.settle()
-    session = fakeBackend.session("/home/demo", savedEditors = slot)
+    session = fakeBackend.session("/home/demo", savedEditors = slot, services = services)
     fakeBackend.settle()
   }
 
@@ -217,13 +246,26 @@ class PreviewTabTest {
     assertEquals(false, openInBackend(3))
   }
 
-  /** The debugger stops in the file of [row]. */
+  /**
+   * The debugger stops in the file of [row]. The pause goes the way a real one does: a session's
+   * first "nothing is paused" comes 25 ms late and would undo a direct `showExecutionPoint`.
+   */
   private fun stopIn(row: Int) {
     val isOpen = session.state.value.editors.any { it.path == path(row) }
     if (!isOpen) answerOpen(row)
     val fileId = checkNotNull(composites[row]).fileId as RdFileIdNew
-    fakeBackend.client {
-      session.showExecutionPoint(DebugPosition(virtualFileIdJson(fileId), 0, 0), isTopFrame = true)
+    val line = stops++
+    val position = DebugPosition(virtualFileIdJson(fileId), line, 0)
+    val pause = DebugPause(JsonPrimitive(line), thread = null, position = position)
+    runBlocking {
+      withTimeout(5.seconds) {
+        asksForPrograms.await()
+        val programs = fakeBackend.connection.debugSessions.getValue(project.value)
+        programs.state.update {
+          it.copy(tabs = listOf(DebugTab("1", "Main", pause = pause)), selected = "1")
+        }
+        session.state.first { it.debug.executionPoint == ExecutionPoint(path(row), line, true) }
+      }
     }
     fakeBackend.settle()
     if (!isOpen) arrive(row)
