@@ -24,17 +24,32 @@ class GutterMarkupsTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/326
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1015
    *
-   * Remove source drops only that sources entries.
+   * A closed document's marks go, those of another document stay: both have the same source.
    */
   @Test
-  fun removeSourceDropsOnlyThatSourcesEntries() {
+  fun removeMarkupLeavesOtherDocumentsMarks() {
+    val markups = GutterMarkups<String>()
+    markups.put("document", 7, "one document's markup")
+    markups.put("document", 8, "another document's markup")
+    markups.removeMarkup("one document's markup")
+    assertNull(markups["document:7"])
+    assertEquals("another document's markup", markups["document:8"])
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/326
+   *
+   * Remove markup drops all of its entries and no other's.
+   */
+  @Test
+  fun removeMarkupDropsOnlyItsEntries() {
     val markups = GutterMarkups<String>()
     markups.put("document", 7, "document markup")
     markups.put("editor", 7, "editor markup")
-    markups.put("editor", 8, "editor markup 8")
-    markups.removeSource("editor")
+    markups.put("editor", 8, "editor markup")
+    markups.removeMarkup("editor markup")
     assertEquals("document markup", markups["document:7"])
     assertNull(markups["editor:7"])
     assertNull(markups["editor:8"])

@@ -11644,13 +11644,13 @@ class ClientSession(
     markup.highlightersCleared.advise(markupLifetime) {
       held.clear()
       highlights.clear()
-      markupsById.removeSource(source)
+      markupsById.removeMarkup(markup)
       publishMarkupLater(documentId)
     }
     markupLifetime.onTermination {
       heldOfDocument -= held
       highlights.clear()
-      markupsById.removeSource(source)
+      markupsById.removeMarkup(markup)
     }
   }
 

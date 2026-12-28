@@ -18,8 +18,9 @@ internal class GutterMarkups<M> {
     bySourceAndId.remove("$source:$id")
   }
 
-  fun removeSource(source: String) {
-    bySourceAndId.keys.removeAll { it.startsWith("$source:") }
+  /** By the markup, not its source: every document's own markup has the source `document`. */
+  fun removeMarkup(markup: M) {
+    bySourceAndId.values.removeAll { it === markup }
   }
 }
 
