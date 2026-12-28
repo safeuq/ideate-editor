@@ -14,6 +14,8 @@ import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlContainer
 import com.jetbrains.ide.model.uiautomation.BeControlSize
 import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
+import com.jetbrains.ide.model.uiautomation.BeEditorFragment
+import com.jetbrains.ide.model.uiautomation.BeEditorImpl
 import com.jetbrains.ide.model.uiautomation.BeEmptyData
 import com.jetbrains.ide.model.uiautomation.BeGrid
 import com.jetbrains.ide.model.uiautomation.BeGridLayoutPanel
@@ -21,6 +23,7 @@ import com.jetbrains.ide.model.uiautomation.BeHeader
 import com.jetbrains.ide.model.uiautomation.BeHintLabel
 import com.jetbrains.ide.model.uiautomation.BeHtmlViewer
 import com.jetbrains.ide.model.uiautomation.BeIcon
+import com.jetbrains.ide.model.uiautomation.BeIdeToolbar
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.ide.model.uiautomation.BeMargin
 import com.jetbrains.ide.model.uiautomation.BeMarginModifier
@@ -39,6 +42,7 @@ import com.jetbrains.ide.model.uiautomation.ValidationTrigger
 import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.AbstractColor
+import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionPopupContent
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
@@ -53,6 +57,7 @@ import com.jetbrains.rd.ide.model.BePopupPositionContext
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BePopupPositionEditorAnchorContext
 import com.jetbrains.rd.ide.model.BePopupPositionEditorContext
+import com.jetbrains.rd.ide.model.BePopupPositionEditorGutterContext
 import com.jetbrains.rd.ide.model.BePopupPositionMousePositionContext
 import com.jetbrains.rd.ide.model.BePopupPositionScreenPointContext
 import com.jetbrains.rd.ide.model.DefaultPopupContent
@@ -72,6 +77,7 @@ import com.jetbrains.rd.ide.model.shellModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.reactive.IViewableList
+import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
@@ -119,6 +125,20 @@ class PopupHintLabel(
   /** In the client's icon jar, e.g. `expui/status/error.svg`. */
   val icon: String?,
 ) : PopupItem
+
+/**
+ * A `BeEditorFragment`: the lines from [startLine] until [endLine] of the text [key]
+ * ([SessionState.embeddedEditors]), e.g. a line's coverage report.
+ *
+ * shortcut: neither gutter nor folding; add them when a hint asks for them.
+ */
+class PopupFragment(val key: String, val startLine: Int, val endLine: Int) : PopupItem
+
+/** A `BeIdeToolbar`: its [entries] come a moment after the popup. */
+class PopupToolbar : PopupItem {
+  var entries by mutableStateOf(emptyList<MenuEntry>())
+    internal set
+}
 
 /** A `BeHtmlViewer`, e.g. the text of `JBPopupFactory.createHtmlTextBalloonBuilder`. */
 class PopupHtml(internal val viewer: BeHtmlViewer) : PopupItem {
@@ -477,6 +497,11 @@ internal class BackendPopups(
   private val later: (Long, () -> Unit) -> Unit = { _, action -> action() },
   private val publishBalloons: (List<BackendBalloon>) -> Unit = {},
   private val publishHints: (List<BackendHint>) -> Unit = {},
+  /** Asks for the items of a hint's toolbar: its group, in a place. */
+  private val loadToolbar:
+    (groupId: String, place: String, loaded: (List<MenuEntry>) -> Unit) -> Unit =
+    { _, _, _ ->
+    },
   private val publish: (List<BackendPopup>) -> Unit,
 ) {
   private val shown = linkedMapOf<Int, BackendPopup>()
@@ -705,10 +730,11 @@ internal class BackendPopups(
     hideHints(onlyOne = false, BeHintDisplayFlags.HideByOtherHint)
     val items = mutableListOf<PopupItem>()
     val unknown = mutableListOf<String>()
-    flatten(model.content, items, mutableMapOf(), unknown, hintLifetime)
-    // shortcut: a gutter hint and one for another line stand at the caret; place them there when
-    // an action needs it.
+    flatten(model.content, items, mutableMapOf(), unknown, hintLifetime, inHint = true)
+    // shortcut: one for another line of the text stands at the caret; place it there when an
+    // action needs it.
     val context = model.context.valueOrNull
+    val gutter = context as? BePopupPositionEditorGutterContext
     val path = (context as? BePopupPositionEditorContext)?.let(editorPath)
     val anchor = if (path == null) anchorOf(context) else null
     log(
@@ -719,7 +745,17 @@ internal class BackendPopups(
     // shortcut: none in an editor outside the tabs (console, diff) or at an unknown place; it may
     // also belong to another project's window.
     if (items.isEmpty() || path == null && anchor == null) return
-    val hint = BackendHint(id, items, path, anchor, activeDock(), model)
+    val hint =
+      BackendHint(
+        id,
+        items,
+        path,
+        gutter?.line,
+        gutter?.horizontalOffset ?: 0,
+        anchor,
+        activeDock(),
+        model,
+      )
     hints[id] = hint
     publishHints(hints.values.toList())
     model.onHidden.advise(hintLifetime) { hideHint(hint) }
@@ -781,6 +817,8 @@ internal class BackendPopups(
     shortcuts: MutableMap<String, MutableList<BeShortcutListener>>,
     unknown: MutableList<String>,
     popupLifetime: Lifetime,
+    /** shortcut: a piece of an editor and a toolbar show only in a hint; when a popup has one. */
+    inHint: Boolean = false,
   ) {
     when (control) {
       is BeTextBox -> {
@@ -800,6 +838,17 @@ internal class BackendPopups(
             control.text.advise(popupLifetime) { page.html = it.orEmpty() }
           }
       is BeSpacer -> Unit
+      is BeEditorFragment -> {
+        val editor = control.editor as? BeEditorImpl
+        if (!inHint || editor == null)
+          unknown += "BeEditorFragment of ${control.editor::class.simpleName}"
+        else
+          items +=
+            PopupFragment(embeddedEditorKey(editor.editorId), control.startLine, control.endLine)
+      }
+      is BeIdeToolbar ->
+        if (inHint) items += PopupToolbar().also { loadToolbar(control, it) }
+        else unknown += "BeIdeToolbar"
       is BeTreeGrid -> {
         val children = control.fakeRoot.children
         val list = PopupList(children.toList().map(::row))
@@ -822,7 +871,7 @@ internal class BackendPopups(
       // New ▸ Java Class: the name field above the list of kinds (Class, Interface, …).
       is BeGrid ->
         control.items.valueOrNull.orEmpty().forEach { element ->
-          flatten(element.content, items, shortcuts, unknown, popupLifetime)
+          flatten(element.content, items, shortcuts, unknown, popupLifetime, inHint)
         }
       // A Lux panel inside the popup, e.g. New ▸ File's "already exists" hint. As JetBrains
       // Client's
@@ -856,12 +905,20 @@ internal class BackendPopups(
         control.behavior.filterIsInstance<BeShortcutListener>().forEach { listener ->
           listener.shortcuts.forEach { shortcuts.getOrPut(it) { mutableListOf() } += listener }
         }
-        flatten(control.content, items, shortcuts, unknown, popupLifetime)
+        flatten(control.content, items, shortcuts, unknown, popupLifetime, inHint)
       }
       // BeStyleControl (margins, colors) and other wrappers: their content is what shows.
-      is BeControlContainer -> flatten(control.content, items, shortcuts, unknown, popupLifetime)
+      is BeControlContainer ->
+        flatten(control.content, items, shortcuts, unknown, popupLifetime, inHint)
       else -> unknown += control::class.simpleName.orEmpty()
     }
+  }
+
+  private fun loadToolbar(control: BeIdeToolbar, toolbar: PopupToolbar) {
+    val groupId = (control.group.presentation as? ActionModelWithId)?.actionId
+    val place = control.place.value
+    if (groupId == null || place == null) return log("A popup's toolbar without a group or place")
+    loadToolbar(groupId, place) { toolbar.entries = it }
   }
 
   /**

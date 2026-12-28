@@ -50,8 +50,10 @@ import com.jetbrains.ide.model.popups.RdPopupMenuModelBase
 import com.jetbrains.ide.model.popups.RdPopupMenuSessionParameters
 import com.jetbrains.ide.model.popups.RdScreenPositionPopupWindowContext
 import com.jetbrains.ide.model.uiautomation.BeButton
+import com.jetbrains.ide.model.uiautomation.BeContextActionBehavior
 import com.jetbrains.ide.model.uiautomation.BeContextIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeControl
+import com.jetbrains.ide.model.uiautomation.BeLink
 import com.jetbrains.ide.model.uiautomation.BePoint
 import com.jetbrains.ide.model.uiautomation.BeToolWindowIdTimestampModel
 import com.jetbrains.ide.model.uiautomation.BeneluxView
@@ -60,6 +62,7 @@ import com.jetbrains.ide.model.uiautomation.uIAutomationInteractionModel
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.framework.SerializationCtx
 import com.jetbrains.rd.framework.UnsafeBuffer
+import com.jetbrains.rd.ide.model.ActionComponentRequest
 import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
@@ -139,6 +142,8 @@ import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.KeyboardShortcutModel
 import com.jetbrains.rd.ide.model.LensPoint
 import com.jetbrains.rd.ide.model.LineAnnotationStateModel
+import com.jetbrains.rd.ide.model.LineMarkerActionEvent
+import com.jetbrains.rd.ide.model.LineMarkerActionModel
 import com.jetbrains.rd.ide.model.LineMarkerHighlighterModel
 import com.jetbrains.rd.ide.model.LineMarkerPosition
 import com.jetbrains.rd.ide.model.LxKeyEvent
@@ -151,6 +156,7 @@ import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.MarkupDocumentExtension
 import com.jetbrains.rd.ide.model.MarkupTextControlExtension
+import com.jetbrains.rd.ide.model.MouseButtonKind
 import com.jetbrains.rd.ide.model.MouseEventModel
 import com.jetbrains.rd.ide.model.NavigatablesArrayTimestampModel
 import com.jetbrains.rd.ide.model.NotificationTimestampModel
@@ -595,6 +601,8 @@ class ClientSession(
    * Toolbars being loaded for backend tool windows: the menu serial and the window, e.g. Gradle.
    */
   private val toolbarSerials = mutableMapOf<Int, String>()
+  /** Who waits for the items of a hint's toolbar, by its [menuSerials] number; rd thread only. */
+  private val hintToolbars = mutableMapOf<Int, (List<MenuEntry>) -> Unit>()
   /** The menu serial of the Commit window's toolbar being loaded; rd thread only. */
   private var changesToolbarSerial = 0
   /** The changes list's open context menu, by its [menuSerials] number. */
@@ -993,6 +1001,47 @@ class ClientSession(
   val backendHints: StateFlow<List<BackendHint>> = mutableBackendHints.asStateFlow()
 
   fun hideHint(hint: BackendHint) = onRd { backendPopups?.hideHint(hint) }
+
+  /**
+   * [loaded] gets a hint's toolbar, and again with each link's text: an action that makes its own
+   * component (`CustomComponentAction`) has none in its presentation. The link closes the hints as
+   * well (`HideCoverageInfoAction`).
+   */
+  private fun withLinkTexts(
+    entries: List<MenuEntry>,
+    place: String,
+    loaded: (List<MenuEntry>) -> Unit,
+  ) {
+    loaded(entries)
+    val project = projectId ?: return
+    val actions = luxProtocol?.asyncActionsModel ?: return
+    val shown = entries.toMutableList()
+    for ((index, item) in entries.withIndex()) {
+      if (item !is MenuItem || item.label.isNotEmpty()) continue
+      val request =
+        ActionComponentRequest(item.id ?: continue, place, connection.nextFactoryId(), project)
+      actions.getComponent.start(lifetime, request).result.advise(lifetime) {
+        val answer = runCatching { it.unwrap() }
+        val control = answer.getOrNull()
+        val link = ((control as? BeContextActionBehavior)?.content ?: control) as? BeLink
+        if (link == null) {
+          val got = control?.let { it::class.simpleName } ?: answer.exceptionOrNull()?.message
+          log("A hint's button without a text, ${item.id}: $got")
+          return@advise
+        }
+        shown[index] =
+          item.copy(
+            label = link.content,
+            iconPath = null,
+            onClick = {
+              item.onClick()
+              backendHints.value.forEach(::hideHint)
+            },
+          )
+        loaded(shown.toList())
+      }
+    }
+  }
 
   /** The notifications on this project's screen. */
   val balloons = BalloonLayout()
@@ -7339,8 +7388,8 @@ class ClientSession(
   }
 
   /**
-   * The markup model the highlighter of each gutter mark and inline hint came in, by
-   * [GutterIcon.markupKey] and [InlineHint.markupKey].
+   * The markup model the highlighter of each gutter mark, inline hint and line marker came in, by
+   * [GutterIcon.markupKey], [InlineHint.markupKey] and [GutterFill.markupKey].
    */
   private val markupsById = GutterMarkups<RdMarkupModel>()
 
@@ -7367,6 +7416,19 @@ class ClientSession(
     hover.hover.fire(
       RdGutterHoverRequest(id, if (start) HoverEventType.Start else HoverEventType.End),
     )
+  }
+
+  /**
+   * A click on the line marker [mark], e.g. a line's coverage (`ActiveGutterRenderer.doAction`):
+   * the backend opens what belongs to it, a hint for the coverage.
+   */
+  fun lineMarkerClicked(mark: GutterFill) = onRd {
+    val events =
+      markupsById[mark.markupKey]
+        ?.extensions
+        ?.filterIsInstance<LineMarkerActionModel>()
+        ?.firstOrNull() ?: return@onRd log("Line marker ${mark.id} is gone; its click not sent")
+    events.click.fire(LineMarkerActionEvent(mark.id, MouseButtonKind.BUTTON1))
   }
 
   /**
@@ -7868,6 +7930,14 @@ class ClientSession(
           later = ::later,
           publishBalloons = { mutableBackendBalloons.value = it },
           publishHints = { mutableBackendHints.value = it },
+          loadToolbar = loadToolbar@{ groupId, place, loaded ->
+              // The editor is the toolbar's target (`CoverageLineMarkerRenderer`). For the toolbar
+              // itself the backend runs nothing, as it never shows there.
+              val context = actionContext() ?: return@loadToolbar
+              val serial = menuSerials.incrementAndGet()
+              hintToolbars[serial] = { withLinkTexts(it, place, loaded) }
+              actionMenus?.show(serial, groupId, place, context, once = true)
+            },
         ) { popups ->
           mutableState.update { it.copy(backendPopups = popups) }
         }
@@ -7956,6 +8026,10 @@ class ClientSession(
                   },
                 )
               mutableState.update { it.copy(changesToolbar = toolbar) }
+              return@publish
+            }
+            hintToolbars.remove(serial)?.let { loaded ->
+              loaded(entries)
               return@publish
             }
             toolbarSerials.remove(serial)?.let { windowId ->
@@ -11579,7 +11653,11 @@ class ClientSession(
         highlights[it.highlighter.id] = same ?: added
       }
       elements.forEach {
-        if (it.highlighter is GutterMarkHighlighterModel || InlineHints.isHint(it.highlighter))
+        if (
+          it.highlighter is GutterMarkHighlighterModel ||
+            it.highlighter is LineMarkerHighlighterModel ||
+            InlineHints.isHint(it.highlighter)
+        )
           markupsById.put(source, it.highlighter.id, markup)
         // Row 155 group C: every field the VCS change marker carries, once per highlighter.
         val vcs = it.highlighter as? VcsGutterMarkHighlighterModel
@@ -12222,6 +12300,8 @@ class ClientSession(
     val codeVision: CodeVisionEntry? = null,
     /** The colour's key chain and the width of a [Highlight.gutterFill]. */
     val gutterFill: Pair<List<String>, Int>? = null,
+    /** [GutterFill.markupKey]. */
+    val fillMarkupKey: String = "",
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -12249,7 +12329,9 @@ class ClientSession(
         gutterFill =
           gutterFill?.let { (keys, maxWidth) ->
             val fill = scheme.style(listOf(keys))
-            (fill.background ?: fill.foreground)?.let { GutterFill(it, maxWidth) }
+            (fill.background ?: fill.foreground)?.let {
+              GutterFill(it, maxWidth, id, fillMarkupKey)
+            }
           },
       )
     }
@@ -12613,6 +12695,7 @@ class ClientSession(
         raw.copy(
           gutterIcon = raw.gutterIcon?.copy(markupKey = "$source:${highlighter.id}"),
           hint = raw.hint?.copy(markupKey = "$source:${highlighter.id}"),
+          fillMarkupKey = if (raw.gutterFill != null) "$source:${highlighter.id}" else "",
           editorMarkup = source.substringBefore('#') == EDITOR_SOURCE,
         )
       }

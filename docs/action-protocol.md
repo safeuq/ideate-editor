@@ -751,3 +751,21 @@ Tried with two tests of a class in the light theme and compared with JetBrains C
 The backend sends an icon for a group as for an action, e.g. the globe of Open in Browser in the menu of an HTML file.
 Ideate's menus had it but never drew it. They do now, as `ActionMenu.updateIcon` does, so other groups show theirs as
 well, e.g. Diagrams. Seen in the editor's menu in the light theme.
+
+## Addendum (2026-12-28, 11:59 IST): a button without a text, and Context Info (issues 990, 972)
+
+An action that makes its own component (`CustomComponentAction`) can come without a text. `HideCoverageInfoAction` in the
+hint of a line's coverage has the flags of a visible, enabled action (0x883) and the text null: its text is that of the
+`LinkLabel` in `createCustomComponent`.
+
+| Step | Value |
+|---|---|
+| Ideate asks | `asyncActionsModel.getComponent` with `ActionComponentRequest(actionId, place, factoryId, projectId)`, e.g. the place of the hint's toolbar and a new `factoryId` |
+| The backend answers | the component as a control, for a link a `BeLink`; its `content` is the text |
+| A click | runs the action by its id, as for the other buttons, and closes the hints as the link's `doClick` does |
+
+`ClientSession.withLinkTexts` does this for the toolbars of hints only. The project widget asks the same way
+(`ProjectWidget`).
+
+Context Info: Ideate draws a `BeEditorFragment` in a hint now, but the entry stays grey. JetBrains Client shows nothing
+for it either, tried with the caret in a method whose first line is scrolled off the top; the reason isn't known.

@@ -111,6 +111,7 @@ import io.github.safeuq.ideate.client.ui.component.Border
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.IconButtonLook
+import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.keep
@@ -1534,23 +1535,27 @@ fun ToolWindowToolbar(
   onEntryRun: () -> Unit = {},
   /** The debugger's toolbar has its own, 26 × 24. */
   buttonSize: DpSize = DpSize(IconButtonLook.size, IconButtonLook.size),
+  /** An item without an icon is a link (`ActionLink`), e.g. Hide Coverage; else it doesn't show. */
+  linksShown: Boolean = false,
 ) {
   if (entries.isEmpty()) return
   val items: @Composable () -> Unit = {
     for (entry in entries) {
       when (entry) {
         is MenuItem -> {
-          val icon = entry.iconPath ?: continue
+          val onClick = {
+            entry.onClick()
+            onEntryRun()
+          }
+          val icon = entry.iconPath
+          if (icon == null) {
+            if (linksShown) Link(entry.label, onClick, enabled = entry.enabled)
+            continue
+          }
           IconButton(
             icon,
             entry.label,
-            onClick =
-              if (entry.enabled)
-                ({
-                  entry.onClick()
-                  onEntryRun()
-                })
-              else ({}),
+            onClick = if (entry.enabled) onClick else ({}),
             modifier = if (entry.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA),
             size = buttonSize.height,
             width = buttonSize.width,
@@ -1661,6 +1666,7 @@ fun ToolWindowToolbar(
             vertical = vertical,
             overflow = false,
             buttonSize = buttonSize,
+            linksShown = linksShown,
             onEntryRun = {
               popupShown = false
               onEntryRun()

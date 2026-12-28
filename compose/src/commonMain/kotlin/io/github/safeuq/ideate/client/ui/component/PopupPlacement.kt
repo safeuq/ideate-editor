@@ -402,6 +402,12 @@ class PopupPlacement(
   private val above: Boolean = false,
   /** The button that opens it, px in the window, if one does (as [DropDownPosition.button]). */
   val button: IntRect? = null,
+  /**
+   * The window's top and bottom, px from the parent's top: a popup under the line stays between
+   * them, on the side with more room if it fits on neither (docs/deviations.md D127). Null: only
+   * the screen counts, or on Android the window.
+   */
+  private val window: IntRange? = null,
 ) : PopupPositionProvider {
   /** The popup's upper edge under the line, before anything moves it. */
   internal fun top(anchorBounds: IntRect) = anchorBounds.top + offset.y
@@ -417,6 +423,12 @@ class PopupPlacement(
     if (above) {
       y -= popupContentSize.height
       if (y < 0) y += popupContentSize.height + flipBy
+    } else if (window != null) {
+      val top = anchorBounds.top + window.first
+      val lowest = anchorBounds.top + window.last - popupContentSize.height
+      val yAbove = y - flipBy - popupContentSize.height
+      if (y > lowest) y = if (yAbove >= top || yAbove - top > lowest - y) yAbove else lowest
+      y = y.coerceAtLeast(top)
     } else if (y + popupContentSize.height > windowSize.height) {
       val yAbove = y - flipBy - popupContentSize.height
       if (yAbove >= 0) y = yAbove

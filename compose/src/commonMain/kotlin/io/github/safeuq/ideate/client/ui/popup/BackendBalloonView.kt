@@ -1,11 +1,16 @@
 package io.github.safeuq.ideate.client.ui.popup
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -14,26 +19,36 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.jetbrains.rd.ide.model.BeHintDisplayFlags
 import io.github.safeuq.ideate.client.session.BackendBalloon
 import io.github.safeuq.ideate.client.session.BackendHint
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.PopupFragment
 import io.github.safeuq.ideate.client.session.PopupHintLabel
 import io.github.safeuq.ideate.client.session.PopupHtml
 import io.github.safeuq.ideate.client.session.PopupLabel
 import io.github.safeuq.ideate.client.session.PopupLux
+import io.github.safeuq.ideate.client.session.PopupToolbar
 import io.github.safeuq.ideate.client.ui.BalloonPointer
 import io.github.safeuq.ideate.client.ui.BalloonPopup
 import io.github.safeuq.ideate.client.ui.BalloonPosition
 import io.github.safeuq.ideate.client.ui.CaretBalloon
+import io.github.safeuq.ideate.client.ui.EditorTextLook
 import io.github.safeuq.ideate.client.ui.InformationHint
 import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.ToolWindowToolbar
 import io.github.safeuq.ideate.client.ui.balloonText
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
@@ -79,9 +94,13 @@ internal fun caretHint(hint: BackendHint, session: ClientSession): CaretBalloon 
         hideBy(reason, BeHintDisplayFlags.HideByAnyKey)
       else hideBy(reason)
     },
-  ) { tip, lineHeight ->
+    gutterLine = hint.gutterLine,
+    gutterOffset = hint.gutterOffset,
+  ) { tip, lineHeight, look ->
     val y = if (hint.isAbove) tip.y else tip.y + lineHeight
-    BackendHintView(hint, IntOffset(tip.x, y), lineHeight, hint.isAbove, session)
+    // A gutter hint's toolbar stands at the offset, the empty edge around it outside.
+    val edge = if (hint.gutterLine == null) 0 else with(LocalDensity.current) { 1.dp.roundToPx() }
+    BackendHintView(hint, IntOffset(tip.x - edge, y), lineHeight, hint.isAbove, session, look)
   }
 }
 
@@ -93,6 +112,8 @@ private fun BackendHintView(
   lineHeight: Int,
   above: Boolean,
   session: ClientSession,
+  /** The editor's it belongs to; null for one outside. */
+  look: EditorTextLook? = null,
 ) {
   if (hint.timeout > 0)
     LaunchedEffect(hint) {
@@ -100,12 +121,34 @@ private fun BackendHintView(
       session.hideHint(hint)
     }
   AppPopup(
-    PopupPlacement(corner, lineHeight, above),
+    PopupPlacement(
+      corner,
+      lineHeight,
+      above,
+      window = look?.window.takeIf { hint.gutterLine != null },
+    ),
     onDismissRequest = {
       if (hint.goesWith(BeHintDisplayFlags.HideByAnyKey)) session.hideHint(hint)
     },
     focusable = false,
   ) {
+    val fragment = hint.items.firstNotNullOfOrNull { it as? PopupFragment }
+    val toolbar = hint.items.firstNotNullOfOrNull { it as? PopupToolbar }
+    if (fragment != null && look != null) {
+      EditorFragmentHint(fragment, toolbar, look, session)
+      return@AppPopup
+    }
+    // Without a report, e.g. while one test's coverage is shown: the whole toolbar alone.
+    if (toolbar != null && look != null) {
+      ToolWindowToolbar(
+        toolbar.entries,
+        Modifier.padding(1.dp).background(Color(look.scheme.background)),
+        overflow = false,
+        buttonSize = DpSize(26.dp, 24.dp),
+        linksShown = true,
+      )
+      return@AppPopup
+    }
     for (item in hint.items) when (item) {
       is PopupHintLabel -> {
         val background = resolveLuxColor(item.background) ?: Islands.tooltipBackground
@@ -119,6 +162,68 @@ private fun BackendHintView(
       is PopupHtml -> Box(Modifier.hintBox()) { PopupHtmlText(item, session) }
       is PopupLux -> Box(Modifier.hintBox()) { LuxScale { LuxSurface(item, session) } }
       else -> Unit
+    }
+  }
+}
+
+/**
+ * A text of the backend's under its [toolbar], e.g. a line's coverage
+ * (`CoverageLineMarkerRenderer`, `EditorFragmentComponent`), as measured in
+ * docs/plans/coverage-marks.md. The text sets the width; a button that doesn't fit goes behind the
+ * toolbar's arrow. In a window too narrow for the text it wraps, in a too low one it scrolls.
+ */
+@Composable
+private fun EditorFragmentHint(
+  fragment: PopupFragment,
+  toolbar: PopupToolbar?,
+  look: EditorTextLook,
+  session: ClientSession,
+) {
+  val state by session.state.collectAsState()
+  val text = state.embeddedEditors[fragment.key]?.text ?: return
+  // One line at least; the end line isn't shown itself.
+  val lines =
+    text.lines().drop(fragment.startLine).take(maxOf(1, fragment.endLine - fragment.startLine))
+  val scheme = look.scheme
+  val lineHeight = with(LocalDensity.current) { look.lineHeight.toSp() }
+  val style =
+    look.textStyle.copy(
+      color = Color(scheme.foreground),
+      lineHeight = lineHeight,
+      lineHeightStyle =
+        LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),
+    )
+  val space = rememberTextMeasurer().measure(" ", style, softWrap = false).size.width
+  val report: @Composable () -> Unit = {
+    BasicText(
+      lines.joinToString("\n"),
+      Modifier.padding(start = 8.dp, top = 5.dp, end = 8.dp, bottom = 4.dp)
+        .background(Color(scheme.color("CARET_ROW_COLOR") ?: scheme.background))
+        .border(1.dp, scheme.color("SELECTED_TEARLINE_COLOR")?.let(::Color) ?: Islands.popupBorder)
+        .padding(3.dp)
+        .verticalScroll(rememberScrollState())
+        .padding(end = with(LocalDensity.current) { space.toDp() }),
+      style = style,
+    )
+  }
+  val buttons: @Composable () -> Unit = {
+    ToolWindowToolbar(
+      toolbar?.entries.orEmpty(),
+      buttonSize = DpSize(26.dp, 24.dp),
+      linksShown = true,
+    )
+  }
+  Layout(listOf(buttons, report), Modifier.padding(1.dp).background(Color(scheme.background))) {
+    (buttonMeasurables, reportMeasurables),
+    constraints ->
+    val top = if (toolbar == null) 0 else 39.dp.roundToPx()
+    val room = constraints.copy(minWidth = 0, minHeight = 0).offset(vertical = -top)
+    val reportPlaceable = reportMeasurables.single().measure(room)
+    val width = reportPlaceable.width
+    val row = buttonMeasurables.map { it.measure(Constraints.fixedWidth(width)) }
+    layout(width, top + reportPlaceable.height) {
+      row.forEach { it.place(0, 0) }
+      reportPlaceable.place(0, top)
     }
   }
 }

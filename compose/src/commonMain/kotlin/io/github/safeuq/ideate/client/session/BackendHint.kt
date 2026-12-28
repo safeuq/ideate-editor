@@ -14,6 +14,10 @@ class BackendHint(
   val items: List<PopupItem>,
   /** The file in whose editor it stands at the caret; null: it stands at [anchor]. */
   val path: String?,
+  /** The 0-based line of [path] it stands under, at the gutter; null: it stands at the caret. */
+  val gutterLine: Int?,
+  /** Its left edge, in dp from the gutter's. */
+  val gutterOffset: Int,
   /** Its upper left corner, in window dp. */
   val anchor: LxPoint?,
   /** The editor window the user worked in when it came ([EditorsSplitters.activeDock]). */

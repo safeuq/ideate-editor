@@ -171,3 +171,27 @@ From the gutter's left edge: the hint starts at 7 (its empty 1), the toolbar at 
 "Next" puts the caret at the start of the next marked line (6:1 from line 5) and shows that line's hint. Shift alone leaves the hint open, an arrow key closes it. The caret stays where it was after a click on the mark.
 
 Not tried: scrolling, a line with no room below it, and a click behind the ">".
+
+## Addendum (2026-12-28, 12:39 IST): the hint is built (issue 990)
+
+The three cases left open above, seen in JetBrains Client with a window 480 high, and what Ideate does:
+
+| Case | JetBrains Client | Ideate |
+|---|---|---|
+| Scrolling | the hint closes | the same |
+| Pointer on the ">" | the whole toolbar opens over the hint's upper left corner, without a click; "Hide coverage" has the width 0 in it, so it can't be seen or clicked | opens at the same place; "Hide coverage" is there and works |
+| No room below (line 16, hint 78 high) | measured against the window, not the screen. The hint's top is at the clicked line's top: it covers the line and ends 12 below the window | the hint's bottom is at the line's top (deviation D127) |
+
+The place without room below comes from `HintManagerImpl._getHintPosition`: it takes the hint's height off for a hint above the line only when `showByBalloon` is off, and `getHintPosition` passes `EDITOR_BALLOON_HINTS`, which is on.
+
+How it works in Ideate:
+
+- `EditorView` finds the mark with `gutterFillAt`; `ClientSession.lineMarkerClicked` sends the click through the markup the mark came in. The backend decides what opens.
+- `BackendPopups.showHint` makes a `PopupToolbar` and a `PopupFragment` of the two controls. `BackendBalloonView` draws them at the line's gutter; `PopupPlacement` gets the window's top and bottom.
+- The toolbar is asked for, and its buttons run, with the editor's context. With the toolbar's own context the backend runs nothing ("target component is not showing"), because it never shows the toolbar itself.
+- "Hide coverage" has no text in its presentation. The text comes from the action's own component (`AsyncActionsModel.getComponent`, a `BeLink`).
+- Show Bytecode is grey although the backend sends it enabled: it is on the list of actions whose result Ideate doesn't show yet (issue 870).
+
+Only gutter hints are measured against the window. Hints at the caret go by the same rule in `HintManagerImpl`, but in Ideate they still go by the screen; that isn't measured.
+
+Found on the way (issue 1015, there since 4 December): when any document closed, the marks of all documents were forgotten, because every document's own markup has the source name `document`. The hint's report is a document too, so the marks answered only until the first hint closed. `GutterMarkups.removeMarkup` now drops the entries of the one markup.

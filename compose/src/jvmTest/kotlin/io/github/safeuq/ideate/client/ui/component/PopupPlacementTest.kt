@@ -49,4 +49,28 @@ class PopupPlacementTest {
       )
     assertEquals(IntOffset(100, 182), at)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/990
+   *
+   * The coverage hint is measured against its window, here from 300 to 780 of a screen 1200 high.
+   * The editor begins 80 under the window's top. With no room below, the hint ends at the line's
+   * top; where it fits on neither side it goes to the one with more room and stays in the window.
+   */
+  @Test
+  fun aHintStaysInsideItsWindow() {
+    fun top(lineTop: Int, height: Int) =
+      PopupPlacement(IntOffset(0, lineTop + 22), flipBy = 22, window = -80..400)
+        .calculatePosition(
+          IntRect(0, 380, 900, 780),
+          IntSize(2000, 1200),
+          LayoutDirection.Ltr,
+          IntSize(134, height),
+        )
+        .y
+    assertEquals(380 + 122, top(lineTop = 100, height = 78), "room below")
+    assertEquals(380 + 330 - 78, top(lineTop = 330, height = 78), "above the line")
+    assertEquals(300, top(lineTop = 200, height = 300), "more room above")
+    assertEquals(780 - 330, top(lineTop = 60, height = 330), "more room below")
+  }
 }

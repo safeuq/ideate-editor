@@ -470,6 +470,8 @@ class EditorActions(
   val gutterHover: (GutterIcon, Boolean) -> Unit = { _, _ -> },
   /** The tooltip text (HTML) of this gutter icon; null for none. */
   val gutterTooltip: (GutterIcon, (String?) -> Unit) -> Unit = { _, found -> found(null) },
+  /** A click or tap on a line marker, e.g. a line's coverage. */
+  val gutterFill: (GutterFill) -> Unit = {},
   /**
    * A right click on the gutter off any icon, at [area] on 0-based [line]: IntelliJ's gutter menu.
    */
@@ -1594,6 +1596,7 @@ fun EditorView(
         gutterFills.associate { visual.visualRowOf(it.start) to it.gutterFill!! },
       )
     }
+  latest.gutterFills = marks.gutterFills
   // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
   // offset in the line.
   val caretColumn = visual.columnOf(caretRow, caret)
@@ -3006,6 +3009,17 @@ fun EditorView(
     return ChangeMarkers.at(latest.changeRanges, y, latest.mapper)
   }
 
+  /**
+   * The line marker under [position]: between the line numbers' and the icons' left edge, as wide
+   * as the room for it (`EditorGutterComponentImpl.getActiveRendererByMouseEvent`).
+   */
+  fun gutterFillAt(position: Offset): GutterFill? {
+    if (!showGutter) return null
+    val left = metrics.iconAreaLeft - metrics.gutterScale.fillArea * density.density
+    if (position.x <= left || position.x >= metrics.iconAreaLeft) return null
+    return latest.gutterFills[rowAt(position) ?: return null]
+  }
+
   fun rightClickAt(position: Offset): GutterIcons.RightClick =
     GutterIcons.rightClickMenu(
       gutterIconAt(position),
@@ -4108,6 +4122,13 @@ fun EditorView(
                       showChange(changed, (item?.let { it.offset + it.size } ?: 0).toFloat())
                       return@detectTapGestures
                     }
+                    // A line's coverage: its hint opens, the caret stays (doAction).
+                    val fill = gutterFillAt(position)
+                    if (fill != null) {
+                      if (!press.fingerPress) focus.focusRequester.requestFocus()
+                      actions.gutterFill(fill)
+                      return@detectTapGestures
+                    }
                     // A press focuses the editor, in the gutter too (EditorImpl.MyMouseAdapter); a
                     // finger's in the gutter doesn't, as the keyboard would cover the code (D41).
                     val onBreakpoint =
@@ -4759,10 +4780,24 @@ fun EditorView(
         // a third in from the left, halfway down.
         @Composable
         fun BalloonAtCaret(balloon: CaretBalloon) {
-          val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == caretRow }
-          if (item == null) return balloon.at(IntOffset(viewport.width / 3, viewport.height / 2), 0)
+          val editorTop = press.editorOrigin.y.roundToInt()
+          val window = -editorTop..LocalWindowInfo.current.containerSize.height - editorTop
+          val look = EditorTextLook(scheme, textStyle, metrics.lineHeight, window)
+          val gutterLine = balloon.gutterLine
+          val shownRow =
+            if (gutterLine == null) caretRow
+            else visual.visualRowOf(lines.starts[gutterLine.coerceIn(lines.starts.indices)])
+          val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == shownRow }
+          if (gutterLine != null) {
+            // LocalHintManager.showGutterHint. Out of view: "Next" is still scrolling to the line.
+            if (item == null) return
+            val x = with(density) { balloon.gutterOffset.dp.roundToPx() }
+            return balloon.at(IntOffset(x, item.offset), item.size, look)
+          }
+          if (item == null)
+            return balloon.at(IntOffset(viewport.width / 3, viewport.height / 2), 0, look)
           val x = metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x
-          balloon.at(IntOffset(x.roundToInt().coerceAtLeast(0), item.offset), item.size)
+          balloon.at(IntOffset(x.roundToInt().coerceAtLeast(0), item.offset), item.size, look)
         }
         caretBalloon?.let { BalloonAtCaret(it) }
         if (closeReadOnlyHint != null)
@@ -5344,7 +5379,21 @@ class CaretBalloon(
   val onEscape: (() -> Unit)? = null,
   /** The editor changed as a hint's flag says: its text, its caret or what it scrolled to. */
   val onChange: ((BeHintDisplayFlags) -> Unit)? = null,
-  val at: @Composable (tip: IntOffset, lineHeight: Int) -> Unit,
+  /** The line at whose gutter it stands, [gutterOffset] dp from its left; null: at the caret. */
+  val gutterLine: Int? = null,
+  val gutterOffset: Int = 0,
+  val at: @Composable (tip: IntOffset, lineHeight: Int, look: EditorTextLook) -> Unit,
+)
+
+/**
+ * How the editor writes, for a piece of text in a hint, and where its window's top and bottom are,
+ * from the editor's top. [lineHeight] and [window] in px.
+ */
+class EditorTextLook(
+  val scheme: EditorScheme,
+  val textStyle: TextStyle,
+  val lineHeight: Float,
+  val window: IntRange,
 )
 
 /** The listeners of `LocalHintManager`: tells [onChange] what changed since [balloon] came. */

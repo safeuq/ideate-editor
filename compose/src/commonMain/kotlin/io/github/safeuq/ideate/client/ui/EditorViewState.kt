@@ -411,6 +411,7 @@ internal class EditorLatest {
   var searchHighlights by LatestState<List<Highlight>>()
   var annotationsByLine by LatestState<Map<Int, List<LineAnnotation?>>>()
   var gutterIcons by LatestState<Map<Int, List<GutterIcon>>>()
+  var gutterFills by LatestState<Map<Int, GutterFill>>()
   var changeRanges by LatestState<List<ChangeLines>>()
 
   /** By line; [breakpointList] has all of them. */

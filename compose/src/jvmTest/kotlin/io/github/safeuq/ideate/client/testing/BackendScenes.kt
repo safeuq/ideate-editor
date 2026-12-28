@@ -138,6 +138,7 @@ import com.jetbrains.rd.ide.model.ImageIconModelId
 import com.jetbrains.rd.ide.model.InlayPlacement
 import com.jetbrains.rd.ide.model.InlayProperties
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.LineMarkerActionModel
 import com.jetbrains.rd.ide.model.LineMarkerHighlighterModel
 import com.jetbrains.rd.ide.model.LineMarkerPosition
 import com.jetbrains.rd.ide.model.LiveTemplateHighlighterModel
@@ -996,6 +997,14 @@ internal fun IProtocol.addProblem(
     ),
   )
 
+/** The clicks on [documentId]'s line markers go to [clicks], by their ids. */
+internal fun IProtocol.recordLineMarkerClicks(documentId: RdDocumentId, clicks: MutableList<Long>) =
+  markupOf(documentId).extensions.filterIsInstance<LineMarkerActionModel>().single().click.advise(
+    lifetime,
+  ) {
+    clicks += it.id
+  }
+
 private fun IProtocol.addHighlighter(
   documentId: RdDocumentId,
   highlighter: HighlighterModel,
@@ -1402,24 +1411,37 @@ internal fun IProtocol.recordActionCalls(calls: MutableList<RdCallActionRequest>
  * The backend expands each group of [groups] to its actions (ids), each visible and enabled, and
  * every other group to nothing; each request is added to [asked]. For toolbars the client asks for
  * by group, e.g. the editor's floating toolbar (`ExternalSystem.ProjectRefreshActionGroup`).
+ * Actions of [withoutText] have none in their presentation, as those with their own component.
  */
 internal fun IProtocol.answerToolbarGroups(
   groups: Map<String, List<String>>,
   asked: MutableList<AsyncActionUpdateRequest> = CopyOnWriteArrayList(),
+  withoutText: Set<String> = emptySet(),
 ) {
   asyncActionsModel.expandGroup.set { request ->
     asked += request
     val actionIds = groups[request.actionId].orEmpty()
     AsyncActionGroupExpandResponse(
       actionIds.map { id ->
-        ActionIdAndPresentationModel(id, PresentationModel(0x3, id, null, null, emptyList(), false))
+        val text = id.takeUnless { it in withoutText }
+        ActionIdAndPresentationModel(
+          id,
+          PresentationModel(0x3, text, null, null, emptyList(), false),
+        )
       },
       listOf(
         GroupIdAndChildrenModel(
           request.actionId,
           actionIds.map { id ->
             ActionModel(
-              PresentationModel(0x3, id, null, null, emptyList(), false),
+              PresentationModel(
+                0x3,
+                id.takeUnless { it in withoutText },
+                null,
+                null,
+                emptyList(),
+                false,
+              ),
               emptyList(),
               OwnerAccessRequirementsModel(),
               ActionBehaviourSpecificationModel.BackendOnly,

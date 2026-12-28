@@ -335,7 +335,14 @@ data class Highlight(
 }
 
 /** `FillingLineMarkerRenderer`, e.g. a line's coverage: a bar at most [maxWidth] dp wide. */
-@Serializable data class GutterFill(val color: Long, val maxWidth: Int)
+@Serializable
+data class GutterFill(
+  val color: Long,
+  val maxWidth: Int,
+  /** Its highlighter's id, and where the session finds its markup, as [GutterIcon.markupKey]. */
+  val id: Long = 0,
+  val markupKey: String = "",
+)
 
 /**
  * IntelliJ's `HighlightInfo` as the backend sends it with a highlighter (`HighlightInfoModel`).

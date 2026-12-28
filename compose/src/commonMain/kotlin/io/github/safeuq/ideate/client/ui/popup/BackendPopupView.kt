@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.PopupFragment
 import io.github.safeuq.ideate.client.session.PopupHintLabel
 import io.github.safeuq.ideate.client.session.PopupHtml
 import io.github.safeuq.ideate.client.session.PopupItem
@@ -108,6 +109,7 @@ import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupLux
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.PopupTextField
+import io.github.safeuq.ideate.client.session.PopupToolbar
 import io.github.safeuq.ideate.client.ui.LastPress
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalIcons
@@ -405,6 +407,9 @@ private fun BackendPopupView(
           if (first) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
           first = false
         }
+        // Only a hint has them (BackendPopups.flatten).
+        is PopupFragment,
+        is PopupToolbar -> Unit
       }
     }
   }

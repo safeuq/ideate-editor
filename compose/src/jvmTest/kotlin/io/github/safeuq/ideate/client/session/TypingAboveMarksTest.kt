@@ -118,7 +118,7 @@ class TypingAboveMarksTest {
     }
       .highlights
       .single()
-    assertEquals(GutterFill(0xFF1E1F22, 8), mark.gutterFill)
+    assertEquals(0xFF1E1F22 to 8, mark.gutterFill?.run { color to maxWidth })
     assertEquals(TextStyle(), mark.style)
     assertEquals(null, mark.errorStripeColor)
   }

@@ -80,8 +80,10 @@ internal fun ColumnScope.TextEditorPane(
     remember(balloon, hint) {
       hint?.let { caretHint(it, session) }
         ?: balloon?.let {
-          CaretBalloon({ if (it.settings.hideOnKeyOutside) session.hideBalloon(it) }) { tip, height
-            ->
+          CaretBalloon({ if (it.settings.hideOnKeyOutside) session.hideBalloon(it) }) {
+            tip,
+            height,
+            _ ->
             BackendBalloonView(it, tip, height, session)
           }
         }
@@ -331,6 +333,7 @@ internal fun editorActions(session: ClientSession, path: String, window: Int) =
     session::gutterMenu,
     session::gutterHover,
     session::gutterTooltip,
+    session::lineMarkerClicked,
     session::gutterAreaMenu,
     session::changeMarkerOldContent,
     session::changeMarkerActionsEnabled,
