@@ -388,6 +388,58 @@ class BreakpointHoverTest {
     assertEquals(whole, iconRows(caret = 22))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1008
+   *
+   * With three digits the line numbers' column is wider than the breakpoint's icon. The icon, its
+   * ghost and the ghost between two lines are at its right end, so as far from the icons right of
+   * it as with one digit; they were in the column's middle.
+   */
+  @Test
+  fun theIconIsAtTheRightEndOfAWideNumberColumn() {
+    fun gapsToTheIcons(lineCount: Int, interLine: Boolean): List<Int> {
+      var gaps = emptyList<Int>()
+      val text = "class Main {\n" + "  int a;\n".repeat(lineCount - 1)
+      val breakpoint =
+        LineBreakpoint(
+          JsonPrimitive("b3"),
+          "/Main.java",
+          5,
+          enabled = true,
+          temporary = false,
+          generalDescription = "Line breakpoint",
+        )
+      hoverSecondLineNumber(
+        true,
+        1,
+        listOf(breakpoint),
+        interLine = interLine,
+        y = if (interLine) 21.5f else 32f,
+        tooltip = if (interLine) "Add Logpoint" else "Add Breakpoint",
+        shown = file.copy(text = text, gutterIcons = listOf(GutterIcon(0, listOf("run.svg")))),
+      ) {
+        val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+        fun columns(rows: IntRange, matches: (Color) -> Boolean) =
+          (0 until pixels.width).filter { x ->
+            rows.any { y -> matches(pixels[x, (y * density.density).toInt()]) }
+          }
+        // Line 1's icon, right of the numbers. Then line 6's breakpoint and line 2's ghost, which
+        // is
+        // paler; the tooltip covers its lower half.
+        val icon = columns(0..18) { it == Color.Red }.min()
+        val breakpointAt = columns(110..122) { it == Color.Red }.min()
+        val ghostAt = columns(14..30) { it != Color.Red && it.red - it.blue > 0.1f }.min()
+        gaps = listOf(icon - breakpointAt, icon - ghostAt)
+      }
+      return gaps
+    }
+    for (interLine in listOf(false, true)) assertEquals(
+      gapsToTheIcons(9, interLine),
+      gapsToTheIcons(1000, interLine),
+      "$interLine",
+    )
+  }
+
   private fun ghostAlpha(theme: UiTheme, expected: Float) {
     LafManager.setCurrentLookAndFeel(theme)
     // A real breakpoint on line 3 gives the icon's own colour next to line 2's ghost.

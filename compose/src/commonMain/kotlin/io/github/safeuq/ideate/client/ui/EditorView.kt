@@ -6129,13 +6129,13 @@ private fun EditorLine(
         )
       }
       // Gutter icons (e.g. the green run marker), placed by their alignment.
-      // The breakpoint (its renderer's alignment is LINE_NUMBERS in the new UI): centred over the
-      // line numbers column.
+      // The breakpoint (its renderer's alignment is LINE_NUMBERS in the new UI): at the right end
+      // of
+      // the line numbers column.
       // The hover ghost at the theme's `Breakpoint.iconHoverAlpha` (Islands Dark 0.35).
       (breakpointPainter ?: ghostPainter)?.let { painter ->
-        val numbersLeft = metrics.annotationColumns.numbersLeft
         translate(
-          numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
+          metrics.lineNumbersRight - scale.iconWidth.dp.toPx(),
           scale.iconTop.dp.toPx(),
         ) {
           with(painter) {
@@ -6165,13 +6165,11 @@ private fun EditorLine(
         }
       }
     }
-    // The inter-line ghost: 0.75 of the icon, its right edge where the full icon's is, centred on
-    // the line's top edge (paintLineNumbers: `iconX = offset − width`, `iconY = y − height / 2`).
+    // The inter-line ghost: 0.75 of the icon, at the column's right end too, centred on the line's
+    // top edge (paintLineNumbers: `iconX = offset − width`, `iconY = y − height / 2`).
     interLineGhostPainter?.let { painter ->
-      val numbersLeft = metrics.annotationColumns.numbersLeft
       val small = iconSize * Breakpoints.INTER_LINE_ICON_SCALE
-      val right = numbersLeft + (metrics.lineNumbersRight - numbersLeft + iconSize) / 2
-      translate(right - small, -small / 2) {
+      translate(metrics.lineNumbersRight - small, -small / 2) {
         with(painter) { draw(Size(small, small), alpha = Islands.breakpointHoverAlpha) }
       }
     }
@@ -6223,9 +6221,8 @@ private fun LogpointGap(
       .drawBehind {
         if (!showGutter || icon == null) return@drawBehind
         val iconSize = metrics.gutterScale.iconSize.dp.toPx()
-        val numbersLeft = metrics.annotationColumns.numbersLeft
         translate(
-          numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
+          metrics.lineNumbersRight - metrics.gutterScale.iconWidth.dp.toPx(),
           (size.height - iconSize) / 2,
         ) {
           with(icon) { draw(Size(iconSize, iconSize)) }

@@ -1505,3 +1505,21 @@ The rules behind it, from `EditorGutterComponentImpl` and `EditorUIUtil` in inte
 Ideate had fixed sizes for all of them, and 6 instead of 9 after the fold arrows, so its gutter was 3 narrower at every size: 64 at size 13. The 6 came from an older measurement in compact mode, which took the gaps there as 4 instead of 2. By the rules the gutter in compact mode is 57; it wasn't measured again.
 
 Ideate's console keeps only the fold arrows' column, which grows in the same way. Not measured: the console, the change bars and the coverage marks at other sizes.
+
+## Addendum (2026-12-28, 11:24 IST): where a breakpoint's icon is (issue 1008)
+
+A breakpoint's icon takes the place of the line number and ends where the numbers end. It isn't
+centred in the number column. In a file with up to 9 lines one can't see the difference, with 100
+lines and more one can. The same holds for the pale icon under the pointer and for the one between
+two lines.
+
+Measured on a file of 292 lines, in pixels at scale 2, counted from the left of each picture:
+
+| | Icon | Last digit ends at |
+|---|---|---|
+| JetBrains Client | 34 to 57 | 57 to 58 |
+| Ideate before | 22 to 45 | 54 |
+| Ideate now | 30 to 53 | 53 |
+
+The icon between two lines ends at 56 in JetBrains Client and at 53 in Ideate now, so there it is at
+most one point further right than in JetBrains Client, measured from the digits.
