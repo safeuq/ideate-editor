@@ -198,8 +198,7 @@ class EditorLookupTest {
       onNodeWithTag("editor").performClick()
       shownLookup = lookup
       waitForIdle()
-      parameterInfo =
-        ParameterInfoState("/Main.java", 0, 4, listOf(SignatureRow("int a", null)), null)
+      parameterInfo = ParameterInfoState("/Main.java", 0, listOf(SignatureRow("int a", null)), null)
       waitForIdle()
       onNodeWithText("int a").assertExists()
       onNodeWithText("toString", substring = true).performMouseInput { scroll(3f) }
@@ -221,6 +220,48 @@ class EditorLookupTest {
       onNodeWithText("toString", substring = true).performMouseInput { click() }
       waitForIdle()
       assertEquals(listOf("choose 1"), keys)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1026
+   *
+   * Letters typed quickly take the caret past the range the backend sent last. The hint stays: the
+   * backend closes it when the caret has left the call, as `BackendParameterInfoController` does.
+   */
+  @Test
+  fun parameterInfoStaysOpenWhileTheRangeIsBehind() {
+    var closed = 0
+    val actionsWithClose =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _, _ -> },
+        undo = {},
+        redo = {},
+        closeParameterInfo = { closed++ },
+      )
+    showUi(
+      400,
+      400,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actionsWithClose,
+            Modifier.testTag("editor"),
+            parameterInfo =
+              ParameterInfoState("/Main.java", 2, listOf(SignatureRow("int a", null)), null),
+          )
+        }
+      },
+    ) {
+      waitForIdle()
+      mainClock.advanceTimeBy(1000)
+      waitForIdle()
+      assertEquals(0, closed)
+      onNodeWithText("int a").assertExists()
     }
   }
 

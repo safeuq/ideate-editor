@@ -114,3 +114,11 @@ Checked live on the Mac at 1400 × 900, Ctrl+Space and then ⌘P in `System.out.
 | near the top | 261 to 554 | 564 to 774, 10 under the list |
 
 The list over the caret's line and a small screen have not been looked at live. The hint closes when several letters are typed quickly, with and without the list: issue 1026.
+
+## Addendum (2026-12-28, 15:05 IST): only the backend closes the hint when the caret leaves the call (issue 1026)
+
+Ideate closed the hint itself when the caret was outside the range the backend had sent last, for 300 ms. The backend sends a new range 200 ms after the last letter (`ParameterInfoControllerBase.DELAY`) plus its own work and the way there and back, so letters typed quickly lost that race. For example: range 180..186, three letters typed, caret at 189, the hint is gone before 180..189 arrives.
+
+`FrontendParameterInfoMediator` has no such check. `BackendParameterInfoController.updateComponent` runs after each letter and each caret move and ends its context when the caret has left the call; the hint goes away with it. Ideate does the same now: its own check, the delay and `ParameterInfoState.to` are gone. Escape still closes it in Ideate.
+
+Checked live on the Mac: ten letters typed quickly into `System.out.println()` leave the hint open, also five letters over a connection with 300 ms added each way, and Home closes it both times. In `Math.max(1, 2)` the four overloads show with the second parameter in bold. No row is highlighted, because the backend sends no matching signature (`matchedSignature` = null, issue 362).

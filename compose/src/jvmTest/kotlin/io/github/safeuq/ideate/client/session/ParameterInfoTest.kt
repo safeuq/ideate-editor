@@ -106,7 +106,7 @@ class ParameterInfoTest {
         true,
       )
     assertEquals(
-      ParameterInfoState("/p/Main.java", 193, 195, listOf(SignatureRow("int ch", 0 until 6)), 0),
+      ParameterInfoState("/p/Main.java", 193, listOf(SignatureRow("int ch", 0 until 6)), 0),
       ParameterInfo.toState("/p/Main.java", context),
     )
   }

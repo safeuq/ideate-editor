@@ -249,7 +249,7 @@ class UsagesSearchTest {
     assertEquals(true, isCaretDrawn(), "completion")
     lookup = null
     val signature = SignatureRow("int count", 0 until 9)
-    parameterInfo = ParameterInfoState("/Order.java", 0, 5, listOf(signature), 0)
+    parameterInfo = ParameterInfoState("/Order.java", 0, listOf(signature), 0)
     waitForIdle()
     onNode(isPopup()).assertExists()
     assertEquals(true, isCaretDrawn(), "parameter info")

@@ -43,9 +43,8 @@ class ParameterInfo(
   }
 
   /**
-   * Ideate closed the popup (Escape, caret out of the call). JetBrains Client fires the signal when
-   * its hint closes by itself; Ideate fires it on every close it makes (best guess, written in the
-   * plan).
+   * Ideate closed the popup (Escape). JetBrains Client fires the signal when its hint closes by
+   * itself; Ideate fires it on every close it makes (best guess, written in the plan).
    */
   fun close() {
     val contexts = shown ?: return
@@ -74,7 +73,6 @@ class ParameterInfo(
       ParameterInfoState(
         path,
         context.range.from,
-        context.range.to,
         context.items.map(::toRow),
         context.matchedSignature,
       )

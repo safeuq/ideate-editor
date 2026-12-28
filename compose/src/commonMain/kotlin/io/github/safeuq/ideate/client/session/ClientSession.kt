@@ -5753,7 +5753,7 @@ class ClientSession(
 
   fun lookupKey(key: LookupKey) = onRd { completion?.key(key) }
 
-  /** Escape, or the caret left the call: closes the Parameter Info popup. */
+  /** Escape: closes the Parameter Info popup. */
   fun closeParameterInfo() = onRd { parameterInfo.close() }
 
   /** The image cache backend dialogs share (docs/lux-protocol.md); null before connecting. */

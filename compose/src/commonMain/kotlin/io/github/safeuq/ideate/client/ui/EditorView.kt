@@ -1234,14 +1234,6 @@ fun EditorView(
   val memory = remember(file.path) { EditorCaretMemory(addedLogpointBox) }
   memory.keptColumns.typedAt = file.typedAt
   memory.sentMoves.latest(file.movedCarets(actions), file.text)
-  // ParameterInfoController closes the hint when the caret leaves the call's argument range. The
-  // backend widens the range as you type inside it; the wait lets that update arrive first.
-  LaunchedEffect(caret, parameterInfo?.from, parameterInfo?.to) {
-    val info = parameterInfo ?: return@LaunchedEffect
-    if (caret in info.from..info.to) return@LaunchedEffect
-    delay(PARAMETER_INFO_CLOSE_DELAY_MILLIS)
-    actions.closeParameterInfo()
-  }
   val focus = remember(textFocus) { EditorFocus(textFocus) }
   // IntentionsUIImpl.update: only the editor that has the focus (not a Log box in it) shows one.
   // Each window of the system keeps a Compose focus, so the window in use counts too.
@@ -6579,9 +6571,6 @@ private class Same(private val value: Any) {
 
   override fun hashCode() = 0
 }
-
-/** How long a caret outside the Parameter Info range waits for the backend's wider range. */
-private const val PARAMETER_INFO_CLOSE_DELAY_MILLIS = 300L
 
 /**
  * The bulb icon's top, in the editor's visible area, as

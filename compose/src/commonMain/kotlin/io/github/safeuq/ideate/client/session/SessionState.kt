@@ -1160,14 +1160,13 @@ data class StructureNode(
 
 /**
  * IntelliJ's Parameter Info popup for the editor of [path], from the backend's
- * `ParameterInfoContext` (docs/plans/parameter-info.md). [from]..[to] is the call's argument range:
- * the popup sits above [from] and closes when the caret leaves the range. [matched] is the row of
+ * `ParameterInfoContext` (docs/plans/parameter-info.md). The popup sits above [from], where the
+ * call's arguments start; the backend closes it when the caret leaves them. [matched] is the row of
  * the signature that fits the arguments, if the backend knows it.
  */
 data class ParameterInfoState(
   val path: String,
   val from: Int,
-  val to: Int,
   val rows: List<SignatureRow>,
   val matched: Int?,
 )
