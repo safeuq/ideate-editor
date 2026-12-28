@@ -758,7 +758,10 @@ internal fun SessionState.withSplitters(splitters: EditorsSplitters): SessionSta
 @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
 internal class SettledState(
   private val flow: MutableStateFlow<SessionState>,
-  /** Files got a new tab in a window, or their tab a new name; called once the change is in. */
+  /**
+   * Files got a new tab in a window, or their tab a new name; called once the change is in. A tab
+   * that gets its first name instead of [UNNAMED] counts as new.
+   */
   private val onNewTabs: (tabs: List<EditorTab>, areRenamed: Boolean) -> Unit = { _, _ -> },
 ) : MutableStateFlow<SessionState> by flow {
   override var value: SessionState
@@ -792,7 +795,10 @@ internal class SettledState(
           EditorTab(id, it)
         }
       }
-    if (new.isNotEmpty()) onNewTabs(new, after.renamedFiles !== before.renamedFiles)
+    if (new.isNotEmpty()) {
+      val isRenamed = after.renamedFiles !== before.renamedFiles
+      onNewTabs(new, isRenamed && !after.renamedFiles.last().first.startsWith(UNNAMED))
+    }
   }
 
   /** Most changes touch neither, e.g. a console's text. */
@@ -810,6 +816,9 @@ internal class SettledState(
         if (previews == settled.previewLayouts) settled else settled.copy(previewLayouts = previews)
       }
 }
+
+/** The start of a file's name until the backend tells its path, e.g. `document-938`. */
+internal const val UNNAMED = "document-"
 
 /** The open file [old] is [new] now: its tab stays where it is, in every window. */
 internal fun SessionState.withRenamedFile(old: String, new: String): SessionState {

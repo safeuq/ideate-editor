@@ -1,7 +1,12 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.codeWithMe.model.RdFileSnapshot
+import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.framework.impl.RdTask
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.fileEditorsModel
@@ -12,6 +17,7 @@ import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addProjectPane
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.javaFile
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.projectRow
 import io.github.safeuq.ideate.client.testing.resetDocument
@@ -37,6 +43,7 @@ class PreviewTabTest {
   private val known = mutableMapOf<String, Int>()
   private val composites = mutableMapOf<Int, RdFileEditorCompositeId>()
   private val sent = CopyOnWriteArrayList<String?>()
+  private val lateName = RdTask<RdFileSnapshot?>()
   private lateinit var project: RdProjectId
   private lateinit var session: ClientSession
 
@@ -50,7 +57,10 @@ class PreviewTabTest {
       )
       .slot("link")
 
-  /** Project with the rows 2 to 5: A.java to D.java; the backend can open the [saved] file. */
+  /**
+   * Project with the rows 2 to 5: A.java to D.java; the backend can open the [saved] file. It tells
+   * the name of any other one with [lateName].
+   */
   private fun start(on: Boolean, saved: String? = null) {
     if (on) slot.savePreviewTab(true)
     fakeBackend.backend { protocol ->
@@ -64,7 +74,13 @@ class PreviewTabTest {
       val files =
         "ABCD".mapIndexed { index, name -> index + 2 to projectRow(1, "$name.java", false) }
       addProjectPane(solution, mapOf(1 to projectRow(null, "demo", true)) + files)
-      saved?.let { composites[9] = protocol.answerFileOpen(project, it, 9, 9, known = known) }
+      saved?.let {
+        composites[9] = protocol.answerFileOpen(project, it, 9, 9, known = known)
+        val found = RdFileSnapshot(checkNotNull(composites[9]).fileId, javaFile(it))
+        protocol.vfsModel.findFile.set { _, file ->
+          if (file.path == it || file.id == found.id) RdTask.fromResult(found) else lateName
+        }
+      }
     }
     fakeBackend.settle()
     session = fakeBackend.session("/home/demo", savedEditors = slot)
@@ -90,6 +106,14 @@ class PreviewTabTest {
       protocol.setCompositeEditor(composite, row)
     }
     fakeBackend.settle()
+  }
+
+  /** The backend opens [path], [composites]' [row], unasked: the client learns its name later. */
+  private fun IProtocol.openItself(path: String, row: Int) {
+    val composite = checkNotNull(composites[row])
+    addComposite(composite.fileId, composite)
+    openDocument(project, path, "class X {}", fileId = composite.fileId, withCaret = true)
+    setCompositeEditor(composite, row)
   }
 
   /** One click on [row]; the file opens after `FOLLOW_DELAY_MS`. */
@@ -292,6 +316,45 @@ class PreviewTabTest {
     fakeBackend.settle()
     assertEquals("class Y {}", session.state.value.editors.single().text)
     assertEquals(listOf("[Y]"), tabs())
+  }
+
+  /** Its editor comes before its name, as a tab of its own that isn't a new file. */
+  @Test
+  fun aRestoredFileWithoutItsNameLeavesThePreview() {
+    saveTabs()
+    start(on = true, saved = "/home/demo/Y.java")
+    fakeBackend.backend { it.openItself("/home/demo/Y.java", 9) }
+    fakeBackend.settle()
+    val path = "/home/demo/X.java"
+    val snapshot = RdFileSnapshot(RdFileIdNew(8, 8, 0), javaFile(path))
+    fakeBackend.backend {
+      val composite = RdFileEditorCompositeId(snapshot.id, "c", 8, project)
+      composites[8] = composite
+      it.solutionFor(project).fileEditorsModel.requestComposite.set { _ ->
+        SuccessfulRequestComposite(composite)
+      }
+      it.openItself(path, 8)
+    }
+    fakeBackend.settle()
+    assertEquals(true, "[Y]" in tabs().single(), "${tabs()}")
+    fakeBackend.backend { lateName.set(snapshot) }
+    fakeBackend.settle()
+    assertEquals(listOf("X [Y]"), tabs())
+  }
+
+  @Test
+  fun aFileTheBackendOpensClosesThePreview() {
+    start(on = true)
+    openRow(2)
+    click(3)
+    assertEquals(listOf("A [B]"), tabs())
+    val path = "/home/demo/X.java"
+    fakeBackend.backend {
+      composites[9] = it.answerFileOpen(project, path, 9, 9, known = known)
+      it.openItself(path, 9)
+    }
+    fakeBackend.settle()
+    assertEquals(setOf("A", "X"), tabs().single().split(" ").toSet())
   }
 
   @Test

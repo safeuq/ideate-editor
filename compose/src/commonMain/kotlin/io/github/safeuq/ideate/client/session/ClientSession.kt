@@ -3017,13 +3017,14 @@ class ClientSession(
 
   /**
    * `EditorWindow.addComposite` and `doTrimSize`: a tab asked for as a preview is its window's
-   * preview now, in the place of the one before; any new tab closes that one.
+   * preview now, in the place of the one before; any new tab closes that one, once it has its name:
+   * it can be a restored one.
    */
   private fun placePreviews(tabs: List<EditorTab>, areRenamed: Boolean) {
     for ((windowId, paths) in tabs.groupBy({ it.window }, { it.path })) {
       val overtaken = paths.filter(overtakenPreviews::remove)
       overtaken.forEach { closeNow(it, windowId) }
-      val arrived = paths - overtaken.toSet()
+      val arrived = paths.filter { it !in overtaken && !it.startsWith(UNNAMED) }
       val window = mutableState.value.splitters.windows[windowId] ?: continue
       if (arrived.none { it in window.paths }) continue
       val old = window.preview?.takeIf { it !in arrived }
@@ -11891,6 +11892,10 @@ class ClientSession(
     val unnamed = "document-$backendId"
     if (unnamed !in tabOrder && path !in tabOrder) insertAfterSelected(path)
     renameTab(unnamed, path)
+    // A restored file goes to its saved place, which its placeholder didn't know.
+    mutableState.update { state ->
+      state.copy(editors = state.editors.sortedBy { tabIndex(it.path) })
+    }
     // After the rename: the restored caret is published under the path, onto the renamed editor.
     restoreCaretOnceNamed(backendId, path)
     textMayBeThere(path)
@@ -11944,7 +11949,7 @@ class ClientSession(
 
   private fun pathOf(documentId: RdDocumentId): String {
     val fileId = (documentId as? RdDocumentIdWithFileId)?.fileId as? RdFileIdNew
-    return filePathOf(documentId) ?: "document-${fileId?.backendId ?: documentId.hashCode()}"
+    return filePathOf(documentId) ?: "$UNNAMED${fileId?.backendId ?: documentId.hashCode()}"
   }
 
   /** The path of [documentId]'s file; null when it has none or the backend hasn't named it yet. */

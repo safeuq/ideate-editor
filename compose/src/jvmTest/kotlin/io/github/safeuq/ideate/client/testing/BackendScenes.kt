@@ -1040,7 +1040,7 @@ internal fun IProtocol.answerFileOpen(
   return compositeId
 }
 
-private fun javaFile(path: String, length: Long = 0): RdFileProperties {
+internal fun javaFile(path: String, length: Long = 0): RdFileProperties {
   val fileType = RdFileType("JAVA", "Java", "java", null, false, false, RdLanguage("JAVA"))
   return RdFileProperties(
     path.substringAfterLast('/'),
