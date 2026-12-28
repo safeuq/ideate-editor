@@ -323,6 +323,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Scroll to Results During Typing",
         "FindWordAtCaret",
+        On.EDITOR,
       ),
       Row(
         "Edit",
@@ -331,6 +332,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Next Occurrence of the Word at Caret",
         "FindPrevWordAtCaret",
+        On.EDITOR,
       ),
       Row(
         "Edit",

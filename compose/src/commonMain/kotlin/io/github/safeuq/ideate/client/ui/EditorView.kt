@@ -215,6 +215,7 @@ import io.github.safeuq.ideate.client.session.ofKind
 import io.github.safeuq.ideate.client.session.placeOf
 import io.github.safeuq.ideate.client.session.touching
 import io.github.safeuq.ideate.client.session.with
+import io.github.safeuq.ideate.client.session.wordAt
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LinePlacement
 import io.github.safeuq.ideate.client.ui.component.LocalDock
@@ -2201,6 +2202,34 @@ fun EditorView(
   }
 
   /**
+   * `FindUtil.findWordAtCaret`: the next or previous place with the selected text, or with the word
+   * around the caret; case-sensitive, also inside longer words. Find Next goes on with it.
+   *
+   * shortcut: goes on from the other end at once, as Find Next does here; IntelliJ first shows a
+   * hint. Upgrade together with Find Next.
+   */
+  fun findWordAtCaret(forward: Boolean) {
+    val now = latest.file
+    val low = minOf(now.selectionStart, now.selectionEnd)
+    val high = maxOf(now.selectionStart, now.selectionEnd)
+    val word =
+      if (low < high) now.text.substring(low, high)
+      else now.text.substring(wordAt(now.text, now.caret) ?: return)
+    val options = FindOptions(word, matchCase = true)
+    lastOccurrence = options
+    lastFindOptions = lastFindOptions.copy(query = word)
+    if (find.open) {
+      find.options = find.options.copy(query = word)
+      // The bar shows the word's matches and leaves the selection to this action.
+      find.searched = find.options
+    }
+    val ranges = (findAll(now.text, options) as? FindResult.Matches)?.ranges.orEmpty()
+    // Backwards the word that ends at the caret doesn't count (`FindManagerBase.doFindString`).
+    val before = if (low < high) low else now.caret - 1
+    if (ranges.isNotEmpty()) showMatch(nextMatch(ranges, before, maxOf(high, now.caret), forward))
+  }
+
+  /**
    * EditorSearchSession.selectAllOccurrences and `close`: a caret at every match. The view stays,
    * or shows the next match when typing the query didn't (Scroll to Results During Typing off).
    */
@@ -2808,6 +2837,8 @@ fun EditorView(
       "Replace" -> openFind(replace = file.editable && !readOnly)
       "FindNext" -> findNext(forward = true)
       "FindPrevious" -> findNext(forward = false)
+      "FindWordAtCaret" -> findWordAtCaret(forward = true)
+      "FindPrevWordAtCaret" -> findWordAtCaret(forward = false)
       "NextDiff" -> return actions.nextDifference(true)
       "PreviousDiff" -> return actions.nextDifference(false)
       else -> {

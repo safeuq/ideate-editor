@@ -238,20 +238,6 @@ internal class CaretActions(private val tooManyCarets: () -> Unit = {}) {
   private fun EditorCaret.selecting(range: IntRange) =
     copy(selectionStart = range.first, selectionEnd = range.last + 1)
 
-  private fun isWordPart(text: String, index: Int) =
-    index in text.indices && Character.isJavaIdentifierPart(text[index])
-
-  /** `SelectWordUtil.getWordSelectionRange` with `JAVA_IDENTIFIER_PART_CONDITION`. */
-  private fun wordAt(text: String, caret: Int): IntRange? {
-    val inside = if (!isWordPart(text, caret) && isWordPart(text, caret - 1)) caret - 1 else caret
-    if (!isWordPart(text, inside)) return null
-    var start = inside
-    while (isWordPart(text, start - 1)) start--
-    var end = inside
-    while (isWordPart(text, end + 1)) end++
-    return start..end
-  }
-
   /** `FindManager.findString` for what [caret] selects, case-sensitive, from [from] on. */
   private fun nextOccurrence(
     text: String,
@@ -278,4 +264,18 @@ internal class CaretActions(private val tooManyCarets: () -> Unit = {}) {
         "FindPrevious",
       )
   }
+}
+
+private fun isWordPart(text: String, index: Int) =
+  index in text.indices && Character.isJavaIdentifierPart(text[index])
+
+/** `SelectWordUtil.getWordSelectionRange` with `JAVA_IDENTIFIER_PART_CONDITION`. */
+internal fun wordAt(text: String, caret: Int): IntRange? {
+  val inside = if (!isWordPart(text, caret) && isWordPart(text, caret - 1)) caret - 1 else caret
+  if (!isWordPart(text, inside)) return null
+  var start = inside
+  while (isWordPart(text, start - 1)) start--
+  var end = inside
+  while (isWordPart(text, end + 1)) end++
+  return start..end
 }

@@ -615,3 +615,15 @@ opens nothing over a remote backend (issue 1061, [action-protocol.md](../action-
 - **The check mark follows the state** as the enabled rows do (`ClientSession.followClientRows`).
 - **A difference:** on a line that can't take a breakpoint, a blank one for example, IntelliJ greys Line Breakpoint once it
   knows the line. In Ideate the row stays live and nothing happens, as with Temporary Line Breakpoint.
+
+## Addendum (2026-12-29, 02:52 IST): Next and Previous Occurrence of the Word at Caret (issue 1101)
+
+Both rows of Edit ▸ Find work while a text editor is selected (`FindWordAtCaretAction`, `FindUtil.findWordAtCaret`).
+
+- **What is looked for:** the selected text, or without a selection the word around the caret. Case counts, and a match inside
+  a longer word counts too. Find Next and Find Previous go on with the same text.
+- **Backwards** the word that ends right at the caret doesn't count, as in IntelliJ.
+- **Keys:** from the active keymap, Ctrl+F3 and Ctrl+Shift+F3 in `$default`. The macOS keymap has none for them, so there the
+  two are only in the menu and in Find Action.
+- **A difference:** after the last match Ideate goes on from the other end at once, as its Find Next does. IntelliJ first shows a
+  hint and goes on with the next press.
