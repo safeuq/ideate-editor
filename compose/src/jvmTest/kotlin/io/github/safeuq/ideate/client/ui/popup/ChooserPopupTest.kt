@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -150,6 +151,21 @@ class ChooserPopupTest {
     assertEquals(Outcome(emptyList(), SECOND), outcome)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/976
+   *
+   * The title is in the middle, and the list follows it at once, after the title's own 10.
+   */
+  @Test
+  fun theTitleIsInTheMiddle() {
+    after(title = TITLE) {
+      val title = onNodeWithText(TITLE, useUnmergedTree = true).getUnclippedBoundsInRoot()
+      val row = onNodeWithText(FIRST).getUnclippedBoundsInRoot()
+      assertEquals(300f, ((title.left + title.right) / 2).value, 1f)
+      assertEquals(10f, (row.top - title.bottom).value, 1f)
+    }
+  }
+
   /** The selected row at each choice the backend got, and the row selected at the end. */
   private data class Outcome(val chosen: List<String>, val selected: String?)
 
@@ -158,6 +174,7 @@ class ChooserPopupTest {
   private fun after(
     selection: BeTreeSelection = BeTreeSelection.Single,
     above: BeControl? = null,
+    title: String? = null,
     act: ComposeUiTest.() -> Unit,
   ): Outcome {
     val lines =
@@ -179,7 +196,8 @@ class ChooserPopupTest {
         val grid = BeTreeGrid(root, configuration(selection))
         val content = if (above == null) grid else diffGrid(above, grid)
         val project = protocol.addSolution(7, "/work/project7").projectId
-        shown = protocol.showBackendPopup(7, project, content, null, closeOnEnter = true)
+        shown =
+          protocol.showBackendPopup(7, project, content, null, closeOnEnter = true, title = title)
         shown.accept.advise(Lifetime.Eternal) { chosen += selected().toString() }
       }
       settle()

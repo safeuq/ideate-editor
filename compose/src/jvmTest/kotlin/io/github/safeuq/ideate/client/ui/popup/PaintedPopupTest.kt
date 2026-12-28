@@ -222,8 +222,8 @@ class PaintedPopupTest {
           BeneluxView(9),
           BePopupPositionDirectTransferContext(3, 20, 40, BePosition.BOTTOM),
           focused = false,
+          title = "Diagram for Shape",
         )
-      popup.title?.text?.set("Diagram for Shape")
       popup.minimumSize.set(BeControlSizeCustom(750, 525))
     }
     fakeBackend.settle()

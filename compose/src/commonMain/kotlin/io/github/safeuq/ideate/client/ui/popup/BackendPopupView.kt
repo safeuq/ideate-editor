@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,6 +79,7 @@ import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -333,17 +335,20 @@ private fun BackendPopupView(
         if (popup.onlyPanel != null) Modifier.clip(RoundedCornerShape(Look.radius))
         else if (list?.searchHint != null)
           Modifier.padding(horizontal = Look.listInset).padding(bottom = Look.listInset)
-        else Modifier.padding(if (list != null) Look.listInset else Look.inset),
+        else {
+          val inset = if (list != null) Look.listInset else Look.inset
+          Modifier.padding(horizontal = inset)
+            .padding(top = if (popup.title.isEmpty()) inset else 0.dp, bottom = inset)
+        },
       ),
-    verticalArrangement = Arrangement.spacedBy(Look.gap),
+    // A list follows its title at once: the title has its own room below.
+    verticalArrangement =
+      Arrangement.spacedBy(
+        if (popup.title.isNotEmpty() && popup.items.singleOrNull() is PopupList) 0.dp else Look.gap,
+      ),
   ) {
-    if (popup.title.isNotEmpty()) {
-      BasicText(
-        swingText(popup.title),
-        Modifier.fillMaxWidth(),
-        style = LocalClientFonts.current.uiWrappedText(color = Islands.textSecondary),
-      )
-    }
+    if (popup.title.isNotEmpty())
+      PopupTitle(swingText(popup.title), Modifier.align(Alignment.CenterHorizontally))
     var first = true
     popup.items.forEach { item ->
       when (item) {
@@ -513,13 +518,7 @@ fun ClientListPopupView(
       ),
   ) {
     if (title != null)
-      // TitlePanel: 39 high, bold in the middle, 12 above the text.
-      BasicText(
-        title,
-        Modifier.align(Alignment.CenterHorizontally).height(39.dp).padding(top = 12.dp),
-        style = LocalClientFonts.current.label().copy(fontWeight = FontWeight.SemiBold),
-        maxLines = 1,
-      )
+      PopupTitle(AnnotatedString(title), Modifier.align(Alignment.CenterHorizontally))
     PopupListView(
       list,
       plain = plainInset != null,
@@ -530,6 +529,22 @@ fun ClientListPopupView(
     )
   }
 }
+
+/**
+ * A popup's title as IntelliJ's `TitlePanel` shows it: bold, 39 high with one line of text, 12
+ * above it (`JBUI.CurrentTheme.Popup.headerInsets`). The caller puts it in the middle. A title in
+ * HTML may have several lines.
+ */
+@Composable
+private fun PopupTitle(text: AnnotatedString, modifier: Modifier) =
+  BasicText(
+    text,
+    modifier.heightIn(min = 39.dp).padding(top = 12.dp, bottom = 10.dp),
+    style =
+      LocalClientFonts.current
+        .uiWrappedText()
+        .copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+  )
 
 /**
  * The popup itself has the keyboard. Not its rows or its background: on Android a `clickable` can't

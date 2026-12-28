@@ -1271,6 +1271,7 @@ internal fun IProtocol.showBackendPopup(
   cancelOnClickOutside: Boolean = true,
   /** True for a chooser popup: Enter also closes it. */
   closeOnEnter: Boolean = false,
+  title: String? = null,
 ): BeAbstractPopup =
   showPopup(
     id,
@@ -1280,6 +1281,7 @@ internal fun IProtocol.showBackendPopup(
     focused,
     cancelOnClickOutside,
     closeOnEnter = closeOnEnter,
+    title = title,
   )
 
 /**
@@ -1357,6 +1359,7 @@ private fun IProtocol.showPopup(
   cancelOnClickOutside: Boolean = true,
   searchHint: String? = null,
   closeOnEnter: Boolean = false,
+  title: String? = null,
 ): BeAbstractPopup {
   val settings =
     BeAbstractPopupSettings(
@@ -1381,7 +1384,7 @@ private fun IProtocol.showPopup(
     BeAbstractPopup(
       projectId,
       popupContent,
-      null,
+      title?.let { text -> BeLabel(false).also { it.text.set(text) } },
       // No title toolbars and no footer: empty labels.
       BeLabel(false),
       BeLabel(false),
