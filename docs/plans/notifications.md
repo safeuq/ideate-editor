@@ -210,3 +210,106 @@ Dark and light theme, a window of 1400x1000. The page is as measured. Typing "bu
 whose default is No popup. With Sticky balloon and Apply, the next build gave a balloon. "Settings…" in its ⋯ menu opened
 the page with "Build finished" selected. Seen in tests only: balloons turned off, no entry, "Unconfirmed changes", the
 page on a phone's width.
+
+## Addendum 2026-12-29 02:11 IST: plan for "Enable system notifications" (issue 791, first part)
+
+Read in the sources only; nothing was sent to a screen. Not built yet.
+
+### What IntelliJ does
+
+`SystemNotifications.notify` (`SystemNotificationsImpl`) sends one only if the setting is on (`SYSTEM_NOTIFICATIONS`,
+on by default, saved as `systemNotifications`) and none of IntelliJ's windows is active. The notification groups'
+settings don't matter for it. The open sources have these senders:
+
+| Event | Title | Text | Condition |
+|---|---|---|---|
+| Tests ended (`TestsUIUtil.notifyByBalloon`) | Tests Passed, Tests Failed, Tests Ignored, … | `5 passed`, `1 failed, 4 passed` | always |
+| IntelliJ's own compiler ended (`CompilerTask`) | Compilation Finished | `0 Errors, 1 Warnings` | took more than 5 s |
+| Find Usages ended (`UsageViewManagerImpl`) | Find Usages Finished | `12 Usages` | took more than 5 s |
+| Ant task ended (`AntConfigurationImpl`) | from `AntBundle` | none | took more than 5 s |
+| Build failed, e.g. Gradle (`MultipleBuildsViewImpl`) | the failure's title | the failure's text | the failure has a notification |
+
+A Gradle build that succeeds sends none. A click brings the application to the front and does nothing else: none of
+these senders passes `onActivated`. On macOS (`MacOsNotifications`) all of the application's notifications go away when
+one of its windows becomes active, and when it closes. They have no sound.
+
+### In a remote session
+
+- The senders above run on the backend. There `Main.initRemoteDevGraphicsEnvironment` sets `IdeGraphicsEnvironment`, so
+  `GraphicsUtil.isRemoteEnvironment()` is true and `getPlatformNotifier` gives null: the backend shows nothing, and
+  there is no call that passes it on to the client.
+- The one exception is `FrontendMultipleBuildsView`: with the split Build window the client shows a failed build itself.
+  `build.toolwindow.split` is false by default, so that doesn't run.
+- So JetBrains Client has the setting but, for tests and builds, shows no system notification. IntelliJ does.
+- What does reach the client are the ordinary notifications of the same two events, which Ideate has already
+  (`BackendNotifications.show`). Both groups have no balloon by default, only an entry in the Notifications window:
+
+| Group | Message | Type |
+|---|---|---|
+| `Test Runner` | `Tests passed: 5`, `Tests failed: 1, passed: 4` | INFO, WARN, ERROR |
+| `Compiler` | `Build completed successfully in 6 sec, 120 ms`, inside a link | INFO, WARN, ERROR |
+
+For Find Usages, Ant and a failed Gradle build no such message was found in the sources. They stay out.
+
+### macOS
+
+| Way | Verdict |
+|---|---|
+| `NSUserNotificationCenter`, as IntelliJ | **Take this.** Old, but the class is still there in macOS 27.2 and IntelliJ 2026.3 uses it. Needs no library: `java.lang.foreign`, as in `KeychainPasswordStore` |
+| `UNUserNotificationCenter` | Apple's newer one. Needs Objective-C blocks for its answers, and may refuse an app that is only signed ad hoc, as ours is |
+| `osascript` "display notification" | Comes from Script Editor, and a click opens that |
+| `java.awt.TrayIcon` | Needs an icon of ours in the menu bar |
+
+macOS itself asks the user at the first notification whether Ideate may send them; until then, or after "Don't Allow",
+the call does nothing and gives no error. This is from what macOS generally does and has to be seen in the live check.
+A click brings the app to the front without code of ours, so no Objective-C delegate is needed.
+
+Started through Gradle, Ideate runs as JBR's `java` (`com.jetbrains.jbr.java`): macOS would ask for "java". So the real
+notifier exists only in the packaged app (jpackage's launcher sets `jpackage.app-path`). That also keeps every test and
+every `hotRun` silent.
+
+### Android
+
+Leave it out, and don't show the check box there:
+
+- Android 13 and newer need `POST_NOTIFICATIONS`, a question to the user, and a channel. Ideate has none of them.
+- It would hardly ever come: while Ideate is away nothing keeps its connection alive (`docs/android-app.md`), the system
+  freezes the app, and the user decided against a foreground service (issue 23, `ForegroundTest.noForegroundService`).
+  Only in split screen or on Android's desktop, next to another app, would it work.
+
+### What to build
+
+1. `session/SystemNotifications.kt` (new, after IntelliJ's class): `fun interface SystemNotifier { fun notify(title:
+   String, text: String) }` and `object SystemNotifications` with `@Volatile var notifier: SystemNotifier? = null`,
+   `@Volatile var isAppActive: () -> Boolean = { true }`, and `notify(title, text)`: only with a notifier, the setting on
+   and the app not active. Tags are taken out of the title and text (`StringUtil.stripHtml`).
+2. `NotificationsState`: `val systemNotifications: Boolean = true`. An older `notifications.json` without it reads as on.
+3. `BackendNotifications.show`: for the groups `Test Runner` and `Compiler`, right after the check of the project and
+   before the group's settings, as those don't matter here. Only for a new notification (`isNew`) and not for the ones a
+   backend sends again to a new connection (`isReplay`).
+4. `desktop/MacNotifier.kt` (new): `setTitle:`, `setInformativeText:`, `deliverNotification:` as in `MacOsNotifications`,
+   with an autorelease pool round them; `removeAllDeliveredNotifications` when a window becomes active and at the end.
+   `Main.kt` sets it only on macOS in the packaged app; `isAppActive` comes from `ApplicationDeactivation.isActive`.
+5. `NotificationsPage`: the check box "Enable system notifications" 29 below the first one, as measured above; it moves
+   the list down. Only shown when there is a notifier. The text is a key in `IdeateBundle.properties`.
+
+Texts: IntelliJ's own titles and counts don't reach the client, and taking them out of a translated sentence would break
+with another language. So the title is the message itself, `Tests passed: 5` or `Build completed successfully in 6 sec,
+120 ms`, and the text is the project's name. This differs from IntelliJ and needs an entry in `docs/deviations.md`.
+
+Tests, all with a fake notifier: sent when the app isn't active; not sent when it is, with the setting off, for another
+group, for another project's, or for one that is sent again after a reconnect; sent although the group is on "No popup"
+with its entry off; tags taken out; an old settings file; the check box and Apply; no check box without a notifier.
+`MacNotifier` itself has no test, as one would show a notification: it is for the live check, with the user's knowledge.
+
+### Questions
+
+1. The 5 seconds for a build: the message has the time only as text. Without the rule a 2 s build notifies too, though only
+   while another app is in front. Proposal: leave the rule out, with a line in the same entry of `docs/deviations.md`.
+2. The project's name as the text is ours; IntelliJ doesn't name the project. Without it the text is empty.
+
+### Left out for now
+
+- Location (D63): a combo box, plus the balloons' places for four corners in `balloonTops`, and what a phone does with it.
+- Sound per group: IntelliJ's `soundSignals`; the sound files, a player each for desktop and Android, one check box.
+- Read aloud: macOS only; one check box, and a call to macOS's speech.
