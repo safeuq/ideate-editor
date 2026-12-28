@@ -42,6 +42,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.jetbrains.codeWithMe.model.RdFileSnapshot
+import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
@@ -56,12 +60,15 @@ import io.github.safeuq.ideate.client.session.StructureTree
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.withDebug
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerBreadcrumbs
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.javaFile
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -101,11 +108,20 @@ class PhoneScreenTest {
       protocol.expectEditorSchemes()
       val solution = protocol.addSolution(1, "/home/demo")
       if (crumbs.isNotEmpty()) answerBreadcrumbs(solution, *crumbs)
-      for (file in files) protocol.openDocument(
-        solution.projectId,
-        "/home/demo/$file",
-        text,
-      )
+      // The files' ids are their places in [files], from 1.
+      protocol.vfsModel.findFile.set { file ->
+        (file.id as? RdFileIdNew)?.let { id ->
+          RdFileSnapshot(id, javaFile("/home/demo/${files[id.backendId - 1]}"))
+        }
+      }
+      files.forEachIndexed { index, file ->
+        val fileId = RdFileIdNew(index + 1, index + 1, 0)
+        protocol.openDocument(solution.projectId, "/home/demo/$file", text, fileId = fileId)
+        // With a tab's editor there the client asks for the file's name.
+        val compositeId = RdFileEditorCompositeId(fileId, "c", index + 1, solution.projectId)
+        protocol.addComposite(fileId, compositeId)
+        protocol.setCompositeEditor(compositeId, index + 1)
+      }
     }
     fakeBackend.settle()
     val session = fakeBackend.session("/home/demo")
@@ -356,8 +372,8 @@ class PhoneScreenTest {
     onAllNodesWithContentDescription(name).fetchSemanticsNodes().maxBy { it.boundsInRoot.top }
 
   /**
-   * Whether the editor page shows: a text containing [name] (the tab; the fake backend names it
-   * "document-<n>") lies inside the 411 dp screen.
+   * Whether the editor page shows: a text containing [name] (the tab) lies inside the 411 dp
+   * screen.
    */
   private fun ComposeUiTest.editorPageShows(name: String) =
     onAllNodesWithText(name, substring = true).fetchSemanticsNodes().any { node ->
@@ -376,16 +392,16 @@ class PhoneScreenTest {
   fun tappingAnOpenWindowsButtonClosesIt() {
     val session = session(listOf("Main.java"))
     showPhone(session) {
-      waitUntil(timeoutMillis = 5_000) { editorPageShows("document-") }
+      waitUntil(timeoutMillis = 5_000) { editorPageShows("Main.java") }
       val button = barButton("Project").boundsInRoot.center
       onRoot().performTouchInput { click(button) }
       mainClock.advanceTimeBy(2_000)
       waitForIdle()
-      assertTrue(!editorPageShows("document-"), "the first tap opens the Project page")
+      assertTrue(!editorPageShows("Main.java"), "the first tap opens the Project page")
       onRoot().performTouchInput { click(button) }
       mainClock.advanceTimeBy(2_000)
       waitForIdle()
-      assertTrue(editorPageShows("document-"), "the second tap closes Project: the editor page")
+      assertTrue(editorPageShows("Main.java"), "the second tap closes Project: the editor page")
     }
   }
 
@@ -479,9 +495,9 @@ class PhoneScreenTest {
         }
       },
     ) {
-      waitUntil(timeoutMillis = 5_000) { !editorPageShows("document-") }
+      waitUntil(timeoutMillis = 5_000) { !editorPageShows("Main.java") }
       backendRequests++
-      waitUntil(timeoutMillis = 5_000) { editorPageShows("document-") }
+      waitUntil(timeoutMillis = 5_000) { editorPageShows("Main.java") }
     }
   }
 
@@ -689,7 +705,7 @@ class PhoneScreenTest {
           it.config.getOrNull(SemanticsProperties.Focused) == true
         }
       waitUntil(timeoutMillis = 5_000) {
-        onAllNodesWithText("document-", substring = true).fetchSemanticsNodes().isNotEmpty()
+        onAllNodesWithText("Main.java", substring = true).fetchSemanticsNodes().isNotEmpty()
       }
       onRoot().performMouseInput { click(Offset(900f, 300f)) }
       waitForIdle()

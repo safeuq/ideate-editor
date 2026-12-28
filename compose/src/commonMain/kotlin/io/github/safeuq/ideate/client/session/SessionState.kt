@@ -570,8 +570,9 @@ data class EditorFile(
   val carets
     get() = (otherCarets + primaryCaret).sortedWith(CARET_ORDER)
 
+  /** Empty until the backend has named the file ([UNNAMED]): its tab shows the icon alone. */
   val name: String
-    get() = title ?: path.substringAfterLast('/')
+    get() = title ?: if (path.startsWith(UNNAMED)) "" else path.substringAfterLast('/')
 }
 
 /**

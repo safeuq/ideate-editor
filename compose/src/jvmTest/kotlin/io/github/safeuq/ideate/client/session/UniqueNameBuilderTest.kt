@@ -75,6 +75,19 @@ class UniqueNameBuilderTest {
       names("/work/demo/a/pom.xml", "/home/me/other/pom.xml"),
     )
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1000
+   *
+   * A restored library tab was called `document-938` until the backend told its path. Now it has no
+   * name till then; a file really called so keeps its own.
+   */
+  @Test
+  fun aFileWithoutItsPathShowsNoInternalName() {
+    val paths = listOf("document-938", "/work/demo/document-938")
+    val state = SessionState(editors = paths.map { EditorFile(it, "", emptyList(), emptyList()) })
+    assertEquals(listOf("", "document-938"), state.tabTitles().values.toList())
+  }
+
   @Test
   fun titlesAndUnnamedFilesStay() {
     fun file(path: String, title: String? = null) =

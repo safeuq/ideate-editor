@@ -76,3 +76,10 @@ Read in one log with 26 starts, 20 of which reopened tabs:
 
 Checked live at 19:49 IST with the remembered selected tab set to a file that doesn't exist: `ManyImports.java`, the
 first tab, was shown and analysed, and Debug started the program.
+
+## Addendum 2026-12-28 08:29 IST: no tab shows `document-<id>` any more (issue 1000)
+
+Until the backend answers with its path, a file the backend kept open has the internal name `document-<id>`, and its
+tab said so. The tab now shows its icon and no text for that moment (`EditorFile.name`). JetBrains Client never waits:
+it saves the file's id with each tab. Ideate could do so too, but an id saved from another run can belong to another
+file, and then the tab would have a wrong name, so this wasn't done.

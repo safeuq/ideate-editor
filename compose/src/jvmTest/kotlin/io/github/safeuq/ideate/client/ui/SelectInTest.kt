@@ -15,17 +15,24 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
+import com.jetbrains.codeWithMe.model.RdFileSnapshot
 import com.jetbrains.codeWithMe.model.RdProjectViewBePane
 import com.jetbrains.codeWithMe.model.projectViewModel
+import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addProjectPane
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.javaFile
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.projectRow
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showLuxPane
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -82,7 +89,17 @@ class SelectInTest {
         val packages = solution.projectViewModel.panes.last() as RdProjectViewBePane
         packages.expandByPath.set { _ -> packagesAnswer }
       }
-      if (file != null) protocol.openDocument(solution.projectId, file, "class A {}\n")
+      if (file != null) {
+        val fileId = RdFileIdNew(1, 1, 0)
+        protocol.openDocument(solution.projectId, file, "class A {}\n", fileId = fileId)
+        // With a tab's editor there the client asks for the file's name, which its tab shows.
+        protocol.vfsModel.findFile.set { asked ->
+          asked.id?.let { RdFileSnapshot(it, javaFile(file)) }
+        }
+        val compositeId = RdFileEditorCompositeId(fileId, "c", 1, solution.projectId)
+        protocol.addComposite(fileId, compositeId)
+        protocol.setCompositeEditor(compositeId, 1)
+      }
     }
     fakeBackend.settle()
     session = fakeBackend.session("/home/demo")
@@ -172,7 +189,8 @@ class SelectInTest {
    */
   @Test
   fun theTabsMenuOpensTheList() =
-    screen("/home/demo/A.java") {
+    // Not the project tree's A.java: the tab is found by its text.
+    screen("/home/demo/B.java") {
       press(Key.Escape)
       val tab = checkNotNull(session.state.value.selectedEditor).substringAfterLast('/')
       onAllNodesWithText(tab, useUnmergedTree = true).onFirst().performMouseInput { rightClick() }
