@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -26,17 +27,22 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.jetbrains.ide.model.uiautomation.BeEditorImpl
 import com.jetbrains.ide.model.uiautomation.BeLabel
+import com.jetbrains.ide.model.uiautomation.BePosition
 import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.LxKeyEvent
+import com.jetbrains.rd.ide.model.LxKeyEventType
 import com.jetbrains.rd.ide.model.LxLocalBeControl
 import com.jetbrains.rd.ide.model.LxLocalComponentId
+import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.RdFileIdInMem
 import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
+import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.session.ActionItemRow
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -52,7 +58,9 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.lux.KEY_ESCAPE
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -429,6 +437,60 @@ class ToolWindowActionsTest {
     press(Key.Escape)
     assertNull(session.activeToolWindow)
     assertEquals(setOf("Project", "Structure"), open())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/852
+   *
+   * In a window the backend paints, Escape did nothing when the panel had no use for it. One the
+   * panel uses, and one that comes back after the focus went to another window, move nothing.
+   */
+  @Test
+  fun escapeLeavesAPaintedWindowOnlyWhenThePanelHasNoUseForIt() {
+    val answer = AtomicReference("uses it")
+    val kept = AtomicReference<LxKeyEvent>()
+    lateinit var panel: LxPanel
+    screen(
+      scene = { solution ->
+        panel = addLuxPanel(5)
+        panel.events.advise(Lifetime.Eternal) { event ->
+          if (event !is LxKeyEvent || event.type != LxKeyEventType.Pressed) return@advise
+          if (answer.get() == "sends it back") panel.unprocessedKeyEvents.fire(event)
+          else kept.compareAndSet(null, event)
+        }
+        addToolWindow(solution, "Problems View", BePosition.BOTTOM)
+        addToolWindow(solution, "Version Control")
+          .content
+          .tabs
+          .add(BeTab(BeLabel(false), BeneluxView(5), false))
+      },
+    ) {
+      fun openAndPressEscape() {
+        if (session.activeToolWindow != "Version Control") press(Key.Nine, listOf(Key.MetaLeft))
+        settle()
+        onNodeWithTag("LuxPane").performMouseInput { click(center) }
+        settle()
+        assertEquals("Version Control", session.activeToolWindow)
+        press(Key.Escape)
+        settle()
+      }
+      openAndPressEscape()
+      assertEquals(KEY_ESCAPE, kept.get().keyCode)
+      assertEquals("Version Control", session.activeToolWindow, "the panel used it")
+
+      press(Key.Six, listOf(Key.MetaLeft))
+      settle()
+      assertEquals("Problems View", session.activeToolWindow)
+      assertTrue("Version Control" in open(), "the panel is still there")
+      fakeBackend.backend { panel.unprocessedKeyEvents.fire(kept.get()) }
+      settle()
+      assertEquals("Problems View", session.activeToolWindow, "it came back too late")
+
+      answer.set("sends it back")
+      openAndPressEscape()
+      assertNull(session.activeToolWindow)
+      assertTrue("Version Control" in open())
+    }
   }
 
   /**

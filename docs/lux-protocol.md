@@ -1141,3 +1141,22 @@ Ideate never told the backend that the focus had left the panel. `LuxFocus` does
 Checked on macOS: Structure's search, its context menu, two Settings pages (a drop-down, a half-filled field), the commit
 message and back, Amend's list, Rollback opened and closed, two projects. Not checked: Android, JetBrains Client side by
 side, and the switch to another app, which only a test covers.
+
+## Addendum (2026-12-28, 06:31 IST): Escape leaves a painted tool window (issue 852)
+
+The backend sends a key that nothing in the panel used back in `LxPanel.unprocessedKeyEvents`. When that is the Escape
+pressed there, `leavesOnUnusedEscape` gives the editor the focus, as `EditorsSplitters`'
+`ACTIVATE_EDITOR_ON_ESCAPE_HANDLER` does with an Escape nobody consumed. The tool window stays open.
+
+| Escape in Git ▸ Log | What happens |
+|---|---|
+| on a commit, or in the branch tree | the editor has the focus |
+| with the branch tree's search open | only the search closes |
+| with the tree's context menu open | only the menu closes; the next Escape leaves |
+| with the Branch filter's popup open | only the popup closes; after it no key works until a click (issue 993) |
+
+In Ideate's own Terminal Escape stays with the shell. An Escape that comes back after the focus went elsewhere moves
+nothing (a test only).
+
+Checked on macOS with a real backend. Not checked: JetBrains Client side by side, and a terminal the backend paints.
+On Android the Back key takes its own way, unchanged.

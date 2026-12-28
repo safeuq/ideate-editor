@@ -160,6 +160,7 @@ import io.github.safeuq.ideate.client.ui.component.paneGap
 import io.github.safeuq.ideate.client.ui.component.tooltipHover
 import io.github.safeuq.ideate.client.ui.component.uncutByDock
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
+import io.github.safeuq.ideate.client.ui.lux.LocalLeaveToolWindow
 import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.lux.PopupOwner
@@ -1277,6 +1278,7 @@ fun ClientScreen(
               CompositionLocalProvider(
                 LocalWindowFields provides focus.windowFields,
                 LocalTreeSpeedSearches provides speedSearches,
+                LocalLeaveToolWindow provides { toolWindowKeys.focusEditor() },
               ) {
                 ToolWindowContent(
                   window,

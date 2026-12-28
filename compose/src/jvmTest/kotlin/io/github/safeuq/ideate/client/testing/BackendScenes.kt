@@ -1066,13 +1066,17 @@ internal fun IProtocol.renameFile(backendId: Int, path: String) =
  * closeable, as `toolWindowModel.availableToolWindows` gets it. Returns the window, whose `state`
  * the backend sets.
  */
-internal fun addToolWindow(solution: Solution, id: String): BeToolWindow {
+internal fun addToolWindow(
+  solution: Solution,
+  id: String,
+  position: BePosition = BePosition.LEFT,
+): BeToolWindow {
   val window =
     BeToolWindow(
       BeLabel(false),
       BeTabbedControl(BeDock.TOP, BeTabbedStyle.HORIZONTAL),
       true,
-      BePosition.LEFT,
+      position,
       false,
       false,
       GridOrientation.Vertical,

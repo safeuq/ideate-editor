@@ -2,10 +2,13 @@ package io.github.safeuq.ideate.client.ui.lux
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -20,7 +23,9 @@ import com.jetbrains.rd.ide.model.LxPopupWindowRef
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.LxWindowRef
+import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.ui.isFocusEditorKey
 import kotlinx.coroutines.launch
 
 /**
@@ -103,6 +108,34 @@ internal fun Modifier.reportsFocus(id: Int, focus: LuxFocus, send: (LxEvent) -> 
     }
     .onPreviewKeyEvent {
       if (hasFocus) focus.enter(panel)
+      false
+    }
+}
+
+/** Gives the editor the focus of the tool window a panel is in; null where there is none. */
+internal val LocalLeaveToolWindow = compositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Leaves the tool window with an Escape that [panel] had no use for: the backend sends it back
+ * (`unprocessedKeyEvents`). One it used, e.g. to close a speed search, leaves the focus where it
+ * is, as the consumed key in `EditorsSplitters`' `ACTIVATE_EDITOR_ON_ESCAPE_HANDLER`. So does one
+ * that comes back after the focus went elsewhere.
+ */
+@Composable
+internal fun Modifier.leavesOnUnusedEscape(panel: LuxDialog): Modifier {
+  val leave = LocalLeaveToolWindow.current ?: return this
+  val currentLeave by rememberUpdatedState(leave)
+  var isPressedHere by remember(panel) { mutableStateOf(false) }
+  LaunchedEffect(panel) {
+    panel.unusedKeys.collect { key ->
+      if (!isPressedHere || !isFocusEditorKey(key)) return@collect
+      isPressedHere = false
+      currentLeave()
+    }
+  }
+  return onFocusChanged { if (!it.hasFocus) isPressedHere = false }
+    .onPreviewKeyEvent { event ->
+      if (isFocusEditorKey(event)) isPressedHere = true
       false
     }
 }

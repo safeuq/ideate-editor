@@ -3,8 +3,12 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
+import com.jetbrains.rd.ide.model.KeyStrokeModel
+import com.jetbrains.rd.ide.model.LxKeyEvent
+import com.jetbrains.rd.ide.model.LxKeyEventType
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.SavedLayout
+import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 
@@ -67,5 +71,14 @@ internal class HiddenLayout(
 
 /** Whether [event] presses the keymap's `FocusEditor`, Escape in IntelliJ's keymaps. */
 internal fun isFocusEditorKey(event: KeyEvent): Boolean =
-  event.type == KeyEventType.KeyDown &&
-    keyStrokeOf(event)?.let { "FocusEditor" in KeymapShortcuts.actionIdsFor(it) } == true
+  event.type == KeyEventType.KeyDown && keyStrokeOf(event)?.let(::isFocusEditorKey) == true
+
+private fun isFocusEditorKey(stroke: KeyStrokeModel): Boolean =
+  "FocusEditor" in KeymapShortcuts.actionIdsFor(stroke)
+
+/** The same for a key a painted panel sent back; both sides use the bits of `InputEvent`. */
+internal fun isFocusEditorKey(event: LxKeyEvent): Boolean =
+  event.type == LxKeyEventType.Pressed &&
+    isFocusEditorKey(
+      KeyStrokeModel(KeyStrokeText.UNDEFINED_CHAR, event.keyCode, event.modifiers, false),
+    )
