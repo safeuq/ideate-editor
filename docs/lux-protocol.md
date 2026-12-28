@@ -1184,3 +1184,17 @@ click. Example: Git's log, the Branch filter's popup, Escape, Down.
 Tried on macOS with a real backend, in a build that counts its window as focused: with the change "start" is
 selected, without it "Page" stays. Not checked yet: whether a painted dialog leaves the same gap when it
 closes.
+
+## Addendum (2026-12-28, 13:52 IST): the focus from one dialog to the next (issue 1007)
+
+Two dialogs one after the other, e.g. "Non-Project Files Protection" and then "Clear Read-Only Status". The
+backend's focus trace shows this order:
+
+| Step | The backend's focus |
+|---|---|
+| the first dialog closes | the project's frame, moved by the backend itself |
+| Ideate sends `Activated` and `GainedFocus` for the second dialog | that dialog, then its OK button |
+| Escape | the dialog closes, the frame has the focus |
+
+So a closed dialog needs no `LostFocus` from Ideate. The lost first Escape of issue 1007 did not come back in 125
+tries, and its cause is not known; the issue lists what was tried.
