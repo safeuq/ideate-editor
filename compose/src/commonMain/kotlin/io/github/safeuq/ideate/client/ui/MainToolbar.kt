@@ -332,7 +332,8 @@ fun MainToolbar(
             val label = button.description ?: button.text ?: button.actionId
             // RunWidgetButtonLook: a running Run (and Debug) and Stop are filled; the strokes
             // are
-            // white on a fill, green on the other execution buttons, grey on the rest.
+            // white on a fill, green on the other execution buttons, grey on the rest and on a
+            // disabled button.
             val execution = button.executorStatus != null
             val filled =
               button.enabled &&
@@ -347,7 +348,7 @@ fun MainToolbar(
               Islands.color(
                 when {
                   filled -> "RunWidget.runningIconColor"
-                  execution -> "RunWidget.runIconColor"
+                  execution && button.enabled -> "RunWidget.runIconColor"
                   else -> "RunWidget.iconColor"
                 },
               )

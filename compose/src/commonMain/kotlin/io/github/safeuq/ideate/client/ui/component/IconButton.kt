@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -124,8 +123,10 @@ fun IconButton(
     Image(
       icon,
       contentDescription = contentDescription,
-      modifier = Modifier.size(iconSize).alpha(if (enabled || tint == null) 1f else 0.4f),
-      colorFilter = tint?.let { ColorFilter.tint(it) } ?: disabledIconFilter.takeIf { !enabled },
+      modifier = Modifier.size(iconSize),
+      colorFilter =
+        tint?.let { ColorFilter.tint(if (enabled) it else headerDisabledColor(it)) }
+          ?: disabledIconFilter.takeIf { !enabled },
     )
   }
 }
@@ -140,6 +141,15 @@ internal val disabledIconFilter: ColorFilter
 // `grayFilter` in darcula.theme.json and intellijlaf.theme.json.
 private val darkGrayFilter = ColorFilter.colorMatrix(grayFilter(brightness = -70, contrast = -70))
 private val lightGrayFilter = ColorFilter.colorMatrix(grayFilter(brightness = 33, contrast = -35))
+
+/**
+ * `HeaderToolbarButtonLook.getDisabledIcon`: the main toolbar has a filter of its own,
+ * `GrayFilter(0, 0, 30)`, a gray as bright as [color] at 30 % opacity.
+ */
+internal fun headerDisabledColor(color: Color): Color {
+  val gray = 0.30f * color.red + 0.59f * color.green + 0.11f * color.blue
+  return Color(gray, gray, gray, alpha = 0.3f)
+}
 
 /** `GrayFilter.filterRGB` as a matrix; [contrast] is 0 or less, as in both themes. */
 internal fun grayFilter(brightness: Int, contrast: Int): ColorMatrix {

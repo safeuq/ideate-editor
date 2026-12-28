@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -101,6 +100,7 @@ import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.SpinningProgress
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.disabledIconFilter
 import io.github.safeuq.ideate.client.ui.component.isDockedAtBottom
 import io.github.safeuq.ideate.client.ui.component.isNarrowWindow
 import io.github.safeuq.ideate.client.ui.component.popupContainer
@@ -600,8 +600,8 @@ private fun RowScope.SeDefaultListItemRenderer(row: BasicRow, selected: Boolean)
  * IntelliJ's `SeActionItemPresentationRenderer` (frontend/src/tabs/actions): icon, the action's
  * text, its shortcut just after it (smaller, bold, grey), and on the right the group in grey; a
  * toggle reads "group: text" and has its on/off switch on the right instead of the group. A
- * disabled action, unless selected, has grey text and its icon and shortcut dimmed
- * (`Label.disabledForeground`). Example: `Reformat Code ⌥⌘L` … `Code`.
+ * disabled action, unless selected, has grey text, its shortcut dimmed (`Label.disabledForeground`)
+ * and its icon grey (`GotoActionModel.createLayeredIcon`). Example: `Reformat Code ⌥⌘L` … `Code`.
  */
 @Composable
 private fun RowScope.SeActionItemPresentationRenderer(
@@ -623,7 +623,7 @@ private fun RowScope.SeActionItemPresentationRenderer(
   val name =
     if (row.toggle != null && !row.location.isNullOrEmpty()) "${row.location}: ${row.text}"
     else row.text
-  Box(Modifier.alpha(if (disabled) 0.5f else 1f)) { Icon(row.iconPath) }
+  Icon(row.iconPath, disabled)
   Spacer(Modifier.width(Looks.gap))
   // The name and the shortcut take what the right-hand group or switch leaves.
   Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -1054,11 +1054,18 @@ internal fun textToggleFor(key: Key, options: TextOptions): TextOptions? =
   }
 
 @Composable
-private fun Icon(path: String?) {
+private fun Icon(path: String?, disabled: Boolean = false) {
   val icons = LocalIcons.current
   // requiredSize: a row out of room cuts the icon, never squashes it.
   Box(Modifier.requiredSize(Looks.iconSize)) {
-    path?.let(icons::painter)?.let { Image(it, null, Modifier.size(Looks.iconSize)) }
+    path?.let(icons::painter)?.let {
+      Image(
+        it,
+        null,
+        Modifier.size(Looks.iconSize),
+        colorFilter = disabledIconFilter.takeIf { disabled },
+      )
+    }
   }
 }
 

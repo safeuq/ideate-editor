@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,6 +38,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.ui.IS_MAC
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.component.IconButtonLook
+import io.github.safeuq.ideate.client.ui.component.disabledIconFilter
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 
@@ -161,12 +161,12 @@ private fun KeyButton(
   }
 }
 
-/** A key with an icon from the icons jar, at 0.4 alpha when [enabled] is false, as `IconButton`. */
+/** A key with an icon from the icons jar, grey when [enabled] is false, as `IconButton`. */
 @Composable
 private fun IconKey(iconPath: String, description: String, enabled: Boolean, onTap: () -> Unit) {
   val painter = LocalIcons.current.painter(iconPath) ?: return
   KeyButton(description, selected = false, onTap = onTap, enabled = enabled) {
-    Image(painter, null, Modifier.size(16.dp).alpha(if (enabled) 1f else 0.4f))
+    Image(painter, null, Modifier.size(16.dp), colorFilter = disabledIconFilter.takeIf { !enabled })
   }
 }
 

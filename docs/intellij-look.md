@@ -1567,3 +1567,20 @@ A context menu has no least width (the client's View Mode is 157 dp wide). The 1
 A menu gets 360 dp wide at most, on a narrow phone as wide as the screen. The editor's menu (271 dp) and Folding in place
 (303 dp, with the column) fit. In a row that doesn't fit, the gap shrinks from 42 to 24 dp before the label is cut; the
 shortcut is never cut.
+
+## Addendum (2026-12-29, 01:23 IST): disabled icons outside a button (issue 1083)
+
+An icon that is off is flat grey, not a paler version of itself. Measured in JetBrains Client 263.7307.200:
+
+| Place | Islands Dark | Islands Light |
+|---|---|---|
+| an action that is off in Search Everywhere | 5A5A5A | not measured |
+| the arrow of the file mask in Find in Files | 5A5A5A | not measured |
+| Edit Shortcut in Keymap, pencil and arrow | 5A5A5A | not measured |
+| Run and Debug in the main toolbar | 56575A on 26282C | C7C7CA on E9EAEE |
+
+The main toolbar has a filter of its own (`HeaderToolbarButtonLook.getDisabledIcon`, `GrayFilter(0, 0, 30)`): a grey as
+bright as the icon, at 30 % opacity. It starts from `RunWidget.iconColor`, so Run isn't green while it is off.
+
+- The keys above the keyboard (Undo, Redo and the terminal's) exist in Ideate only and take the usual grey.
+- The scope buttons in Find in Files are never off in IntelliJ and have no icon; they are left as they were.

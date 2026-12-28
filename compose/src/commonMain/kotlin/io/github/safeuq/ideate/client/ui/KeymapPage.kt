@@ -92,6 +92,7 @@ import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.ShortcutKeyCaps
 import io.github.safeuq.ideate.client.ui.component.ShortcutTextField
 import io.github.safeuq.ideate.client.ui.component.TextField
+import io.github.safeuq.ideate.client.ui.component.disabledIconFilter
 import io.github.safeuq.ideate.client.ui.component.keyCap
 import io.github.safeuq.ideate.client.ui.component.keyCapElements
 import io.github.safeuq.ideate.client.ui.component.popupContainer
@@ -1029,7 +1030,12 @@ private fun KeymapToolbar(
           onEdit,
         )
         LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
-          Image(it, null, Modifier.size(16.dp), alpha = if (canEdit) 1f else 0.5f)
+          Image(
+            it,
+            null,
+            Modifier.size(16.dp),
+            colorFilter = disabledIconFilter.takeIf { !canEdit },
+          )
         }
       }
       if (onlyConflicts != null)

@@ -107,6 +107,7 @@ import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
+import io.github.safeuq.ideate.client.ui.component.disabledIconFilter
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
 import io.github.safeuq.ideate.client.ui.component.isDockedAtBottom
 import io.github.safeuq.ideate.client.ui.component.isNarrowWindow
@@ -1116,14 +1117,16 @@ private fun ChoiceField(
         Box(Modifier.width(1.dp).fillMaxHeight().background(Islands.controlBorder))
       }
       Box(
-        Modifier.width(FindLooks.arrowWidth)
-          .fillMaxHeight()
-          .alpha(if (enabled) 1f else DISABLED_SCOPE_ALPHA)
-          .clickable(enabled) { open = true },
+        Modifier.width(FindLooks.arrowWidth).fillMaxHeight().clickable(enabled) { open = true },
         contentAlignment = Alignment.Center,
       ) {
         LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
-          Image(it, null, Modifier.size(16.dp))
+          Image(
+            it,
+            null,
+            Modifier.size(16.dp),
+            colorFilter = disabledIconFilter.takeIf { !enabled },
+          )
         }
       }
     }
