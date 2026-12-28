@@ -431,3 +431,20 @@ The 12:47 addendum used an 8 dp gap. `Islands.islandGap` is 6 dp (4 dp in compac
 |---|---|---|
 | `true` | 408 dp (was written as 404) | 414 dp (was written as 412) |
 | `false` | 420 dp | 426 dp (was written as 428) |
+
+## Addendum (2026-12-29, 00:13 IST): the bar in themes without Islands, and compact (issue 339)
+
+Measured in JetBrains Client 263.7307.200, except "Islands, normal", which is from IntelliJ's source and was built before:
+
+| | Bar's left / right inset | Under the bar | Height |
+|---|---|---|---|
+| Islands, normal | 39 / 40 | 2 | 30 |
+| Islands, compact | 34 / 35 | 2 | 30 |
+| Without Islands, both densities | 0 / 0 | 0 | 30 |
+
+Without Islands Ideate had 41 / 42 and 2 (compact 36 / 37 and 2). The bar now goes from edge to edge, and each tab is a filled
+rectangle with a 1 line at its top and sides when selected, as `WindowTabsComponent` paints it.
+
+While the window has no focus, the selected tab without Islands has `MainWindow.Tab.selectedInactiveBackground` (#393B40 in Dark).
+
+Not compared with JetBrains Client: the light themes and tabs that are pinned. Its values above come from the dark themes.

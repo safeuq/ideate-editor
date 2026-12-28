@@ -274,6 +274,18 @@ object Islands {
   val projectTabSelectedBackground
     get() = color("MainWindow.Tab.selectedBackground") { islandBackground }
 
+  /** Only without Islands: with them the header shows behind the tabs. */
+  val projectTabBackground
+    get() = color("MainWindow.Tab.background", 0xFF000000, 0xFF131314)
+
+  /** The selected tab without Islands while the window has no focus. */
+  val projectTabSelectedInactiveBackground
+    get() = color("MainWindow.Tab.selectedInactiveBackground", 0xFF383A42, 0xFF393B40)
+
+  /** Around the selected tab without Islands. */
+  val projectTabBorder
+    get() = color("MainWindow.Tab.borderColor", 0xFF383A42, 0xFF1E1F22)
+
   val projectTabHoverBackground
     get() =
       color("MainWindow.Tab.hoverBackground") {
@@ -734,11 +746,11 @@ object Islands {
    * The editor tabs row, without the 1-unit line under it. Islands, normal: the client's TabLabel
    * is 41 high from the island's top and its last unit is that line (read on JetBrains Client,
    * Islands Dark). Compact: read on JetBrains Client: a 31 high label whose last unit is the line,
-   * the shape 3 below the label's top, both [islandContentInset] below the painted island. Every
-   * theme without Islands: measured earlier, not read from the client's tree.
+   * the shape 3 below the label's top, both [islandContentInset] below the painted island. The same
+   * without Islands (read in Dark).
    */
   val tabRowHeight
-    get() = if (isIslands) byDensity(40.dp, 30.dp) else 32.dp
+    get() = byDensity(40.dp, 30.dp)
 
   /** The height of [rows] of editor tabs with the lines between them. */
   fun tabRowsHeight(rows: Int): Dp = (tabRowHeight + 1.dp) * rows - 1.dp

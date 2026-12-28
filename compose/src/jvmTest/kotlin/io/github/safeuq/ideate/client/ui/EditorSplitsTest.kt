@@ -108,8 +108,12 @@ import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.keymap.Keymap
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
+import io.github.safeuq.ideate.client.ui.theme.DARK
+import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import java.awt.image.BufferedImage
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -879,7 +883,8 @@ class EditorSplitsTest {
     dragTab("Two.java", Offset(5f, 300f))
     letGo()
     assertEquals("(One *Two)", shown(), "over the Project window")
-    assertTrue(tab("Two.java").left >= tab("One.java").right)
+    // The labels overlap by 1.
+    assertTrue(tab("Two.java").left >= tab("One.java").right - 1)
   }
 
   /**
@@ -1697,7 +1702,7 @@ class EditorSplitsTest {
    */
   @Test
   fun theRowScrollsToTheWholeSelectedTab() {
-    two = "/home/demo/${"Long".repeat(8)}.java"
+    two = "/home/demo/${"Long".repeat(7)}.java"
     screen {
       val start = tabEdges("One.java").first
       // Project keeps its 400 dp.
@@ -1728,6 +1733,41 @@ class EditorSplitsTest {
       assertTrue(end > tabRowsEnd())
       assertEquals(rowsStart, start)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/349
+   *
+   * A tab's label is wider than its shape with Islands and overlaps the next one by 1, as measured
+   * in JetBrains Client: the space before the name is the same in both kinds of theme, only compact
+   * tabs have 2 less without Islands. All rows are 40 high, compact 30.
+   */
+  @Test
+  fun tabsAreIntelliJsLabels() {
+    val density = Islands.density
+    val beforeName = mutableListOf<Float>()
+    try {
+      for (uiDensity in listOf(UiDensity.NORMAL, UiDensity.COMPACT)) {
+        for (theme in listOf(ISLANDS_DARK, DARK)) {
+          Islands.density = uiDensity
+          LafManager.setCurrentLookAndFeel(theme)
+          assertEquals(if (uiDensity == UiDensity.COMPACT) 30.dp else 40.dp, Islands.tabRowHeight)
+          screen {
+            assertEquals(tabEdges("One.java").second - 1, tabEdges("Two.java").first)
+            val name =
+              onAllNodesWithText("One.java", useUnmergedTree = true).onFirst().fetchSemanticsNode()
+            beforeName += name.positionInRoot.x - tabEdges("One.java").first
+          }
+        }
+      }
+    } finally {
+      Islands.density = density
+      LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
+    }
+    val (islands, dark, compactIslands, compactDark) = beforeName
+    assertEquals(islands, dark)
+    assertEquals(6f, islands - compactIslands)
+    assertEquals(2f, compactIslands - compactDark)
   }
 
   private fun ComposeUiTest.separatePinned(isOn: Boolean) {
@@ -1874,8 +1914,7 @@ class EditorSplitsTest {
       settle()
       hiddenTabs().assertCountEquals(0)
       val end = onAllNodes(isRoot()).onLast().fetchSemanticsNode().boundsInRoot.right
-      // JetBrains Client's tabs have 7 between their shapes, 3 in compact mode.
-      assertEquals(tabEdges("One.java").second + 3, tabEdges(name).first)
+      assertEquals(tabEdges("One.java").second - 1, tabEdges(name).first)
       assertTrue(tabEdges(name).second <= end, "the tab ends at ${tabEdges(name).second} of $end")
       fun nameWidth() =
         onAllNodesWithText(name, useUnmergedTree = true).onFirst().fetchSemanticsNode().size.width

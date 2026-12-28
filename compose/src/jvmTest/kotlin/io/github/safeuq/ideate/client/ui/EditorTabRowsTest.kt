@@ -12,7 +12,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.ui.theme.DARK
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import kotlin.math.roundToInt
 import kotlin.test.AfterTest
@@ -84,6 +86,33 @@ class EditorTabRowsTest {
       val insets = tabInsets(hasClose = true, closesOnLeft = false, hasIcon = true)
       assertEquals(TabInsets(12, 5, 2, 8), insets)
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/349
+   *
+   * Without Islands: 6 between the name and the button, and 4 instead of 6 before the icon of a
+   * compact tab.
+   */
+  @Test
+  fun aTabsInsetsWithoutIslands() {
+    fun insets() =
+      Density(1f).run { tabInsets(hasClose = true, closesOnLeft = false, hasIcon = true) }
+    val compactIslands = Islands.withCompact { insets() }
+    LafManager.setCurrentLookAndFeel(DARK)
+    try {
+      assertEquals(TabInsets(12, 5, 6, 8), insets())
+      val compact = Islands.withCompact { insets() }
+      assertEquals(compactIslands.copy(cornerToText = 4), compact)
+      assertEquals(6, compactIslands.cornerToText)
+    } finally {
+      LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
+    }
+  }
+
+  private fun <T> Islands.withCompact(action: () -> T): T {
+    density = UiDensity.COMPACT
+    return action().also { density = UiDensity.NORMAL }
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/1019

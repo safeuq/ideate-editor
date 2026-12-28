@@ -880,3 +880,7 @@ Seen in JetBrains Client 263.7307.200:
 
 Open: Project Errors has Open Editor Preview in IntelliJ too, and it works there with an error selected; Ideate has
 neither the button nor the preview (issue 1078). A group in a toolbar that comes from the backend has no arrow yet.
+
+## Addendum (2026-12-29, 00:13 IST): the counter popup's levels (issue 267)
+
+The values read in JetBrains Client are in issue 1072, which builds what is missing.

@@ -423,3 +423,31 @@ Review note: qwen's first port returned the upper-case difference in the charact
 The problem hover now lists every highlight that covers the pointer, as `DaemonTooltipRendererProvider.java:38-83` and `HighlightInfo.createCompositeTooltip` (1458-1475) do. `ProblemsView.problemsAt(highlights, offset)` keeps one entry per text (`toolTip ?: description`) and sorts by severity, highest first, then by text. For example, an error "Unresolved reference" and a warning "Unused variable" at offset 12 show error first. Between two texts sits a 1 dp line in `Tooltip.separatorColor` with 6 dp above and below (`LineTooltipRenderer.colorizeSeparators`, 284-299: margin-top 6, padding-top 6), so 13 dp in all. The hover delay restarts only when the set of problem ids changes, not on every mouse move.
 
 Review note: qwen's fix put `height(1.dp)` before `padding(vertical = 6.dp)`, which made the whole separator 1 dp; the order is now padding, then height. Totals: compose 715 / 711 passed / 4 skipped / 0 failed, desktop 57 / 42 / 15 / 0. Not checked live.
+
+## Addendum (2026-12-29, 00:13 IST): the editor tab's label, themes without Islands, the status bar (issue 349)
+
+Measured in JetBrains Client 263.7307.200 with the same two files open (`Main.java`, `Greeter.java`); units are IntelliJ's.
+
+**The tab's label.** The width IntelliJ lays out is the label's, not the painted shape's. Neighbouring labels overlap by 1.
+
+| | Normal, Islands | Normal, without | Compact, Islands | Compact, without |
+|---|---|---|---|---|
+| Row height | 40 | 40 + a 1 line | 30 | 30 + a 1 line |
+| First label starts at (`IslandsTabPainter.firstTabOffset`) | 3 | 0 | 3 | 0 |
+| Shape inside its label, each side | 4 | 0 | 2 | 0 |
+| Label's left edge to the icon | 12 | 12 | 6 | 4 |
+| Icon to name | 5 | 5 | 5 | 5 |
+| Name to the close button (`EditorTabs.tabContentActionsRightInsets`) | 2 | 6 | 0 | 0 |
+
+- The gap of 6 is JBUI's default; the Islands themes and High Contrast set 2, and `.compact` is 0 in every theme.
+- Without Islands the selected tab is a filled rectangle over its whole label. Its underline is 4 high (compact 3) and
+  covers the 1 line under the tabs, so it ends where the editor begins.
+- Ideate had the widths of the shape, with the space between two shapes added to a squeezed row. It now lays out the label.
+
+**(e) The status bar.** 29 high, compact 24; 10 free at the left and right. A text widget has 6 at its sides, a widget
+with an icon is 32 × 28 (6 beside and 6 above and below its 16 icon). The navigation bar in it: insets 3, 0, 4, 4, items 21
+high, the text's baseline at 15. Ideate's bar is 29 and 23.
+
+**Not measured**: a light theme in the client.
+
+Not compared with JetBrains Client: the light themes and tabs that are pinned. Its values above come from the dark themes.

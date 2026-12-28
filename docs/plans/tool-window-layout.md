@@ -1327,3 +1327,9 @@ Tests: `PhoneScreenTest` (before any press, after a click, after a tap), `Header
 
 Tests: `JetBrainsWorkspaceTest` (the file), `EditorSplitsSessionTest` (into the state), `PhoneScreenTest` (the
 buttons).
+
+## Addendum (2026-12-29, 00:13 IST): the round corners stay as they are (issue 341)
+
+Compared pixel by pixel with JetBrains Client 263.7307.200: drawing a corner the way the client does comes no closer than
+Ideate's own drawing (all differences together 7.7 against 6.0, the worst pixel 0.61 against 0.95). What differs is the
+smoothing of the edge, not its shape. Nothing changes.

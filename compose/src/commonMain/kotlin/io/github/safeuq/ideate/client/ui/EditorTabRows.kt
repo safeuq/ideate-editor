@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlin.math.max
 import kotlin.math.round
@@ -51,9 +52,8 @@ internal fun EditorTabRows(
     fun squeezed(tabs: List<Measurable>): List<Placeable> {
       val natural = tabs.map { it.maxIntrinsicWidth(Constraints.Infinity) }
       if (natural.sum() <= constraints.minWidth) return tabs.map { it.measure(Constraints()) }
-      val withGaps = natural.map { it + squeezedGap() }
       val slacks = tabs.map { slack((it.layoutId as TabPlace).hasClose) }
-      return tabs.zip(squeezedWidths(withGaps, constraints.minWidth, slacks)) { tab, width ->
+      return tabs.zip(squeezedWidths(natural, constraints.minWidth, slacks)) { tab, width ->
         tab.measure(Constraints(maxWidth = width))
       }
     }
@@ -81,25 +81,30 @@ internal fun EditorTabRows(
     }
   }
 
-/**
- * Room behind a squeezed tab, or a cut name would touch the next tab's icon: IntelliJ's labels are
- * wider than their shapes and overlap by 1. [EditorTabRows] sets a width only for squeezed tabs.
- */
-internal fun Modifier.gapWhenSqueezed(): Modifier = layout { measurable, constraints ->
-  if (!constraints.hasBoundedWidth) {
-    val tab = measurable.measure(constraints)
-    return@layout layout(tab.width, tab.height) { tab.placeRelative(0, 0) }
-  }
-  val room = max(constraints.maxWidth - squeezedGap(), 0)
-  val tab = measurable.measure(constraints.copy(minWidth = 0, maxWidth = room))
-  layout(constraints.maxWidth, tab.height) { tab.placeRelative(0, 0) }
+/** Labels overlap by this much; the row has it as room behind the last one. */
+internal val tabOverlap = 1.dp
+
+/** The next tab's label starts on the last unit of this one's, as IntelliJ's do. */
+internal fun Modifier.overlapsNextTab(): Modifier = layout { measurable, constraints ->
+  val overlap = tabOverlap.roundToPx()
+  val label = measurable.measure(constraints.offset(horizontal = overlap))
+  layout(max(label.width - overlap, 0), label.height) { label.placeRelative(0, 0) }
 }
 
-private fun Density.squeezedGap() = 2 * labelMargin.roundToPx() - 1.dp.roundToPx()
+/**
+ * `IslandsTabPainter.getHOffsetUnscaled`: how far a tab's shape is inside its label at each side.
+ * Without Islands a tab fills its label.
+ */
+internal val tabShapeMargin
+  get() = if (Islands.isIslands) labelMargin else 0.dp
+
+/** `IslandsTabPainter.firstTabOffset`: the first label's distance to the row's start. */
+internal val firstTabOffset
+  get() = if (Islands.isIslands) 3.dp else 0.dp
 
 /**
  * The room inside a tab in px, `CompressibleTabsRow.TabInsets`. The two to the corner are counted
- * from the tab's label, which is [labelMargin] wider than its shape on each side.
+ * from the tab's label, which is [tabShapeMargin] wider than its shape on each side.
  */
 internal data class TabInsets(
   val cornerToText: Int,
@@ -214,8 +219,11 @@ internal fun Density.tabInsets(
   // (compact 2) from its right edge; TabCloseButton's box is 2 wider on each side than its icon.
   // Compact end is 0: with 1 the tab measured 199 px wide against the client's 196 (scale 2); with
   // 0 it is 197.
+  // Compact without Islands: `EditorTabs.tabInsets.compact` has 4 on the left, with them 6.
+  val compactAtText = if (Islands.isIslands) 4.dp else 2.dp
   val atText =
-    if (hasClose && closesOnLeft) Islands.byDensity(4.dp, 2.dp) else Islands.byDensity(8.dp, 4.dp)
+    if (hasClose && closesOnLeft) Islands.byDensity(4.dp, 2.dp)
+    else Islands.byDensity(8.dp, compactAtText)
   val atButton = if (hasClose) Islands.byDensity(2.dp, 0.dp) else Islands.byDensity(4.dp, 2.dp)
   val actionsGap =
     when {
@@ -223,25 +231,28 @@ internal fun Density.tabInsets(
       // tabContentInsets with the actions on the left: 6, 2 of it in the button's box; compact 0,
       // where the button's icon touches the file's.
       closesOnLeft -> Islands.byDensity(4.dp, 0.dp)
-      else -> Islands.byDensity(2.dp, 0.dp)
+      // `EditorTabs.tabContentActionsRightInsets`: 2 with Islands, JBUI's default without.
+      else -> Islands.byDensity(if (Islands.isIslands) 2.dp else 6.dp, 0.dp)
     }
   return TabInsets(
     cornerToText = atText.roundToPx() + labelMargin.roundToPx(),
     iconGap = if (hasIcon) 5.dp.roundToPx() else 0,
     actionsGap = actionsGap.roundToPx(),
-    cornerToActions = atButton.roundToPx() + actionsMargin(hasClose),
+    cornerToActions = atButton.roundToPx() + labelMargin.roundToPx() + buttonMargin(hasClose),
   )
 }
 
-/**
- * `IslandsTabPainter.getHOffsetUnscaled`: a label is this much wider than its shape at each side.
- */
+/** The part of a label's insets that is outside the tab's shape with Islands. */
 private val labelMargin
   get() = Islands.byDensity(4.dp, 2.dp)
 
-/** From the label's edge to where [TabInsets.cornerToActions] counts for Ideate's button box. */
+/** What of [TabInsets.cornerToActions] is in Ideate's button box. */
+private fun Density.buttonMargin(hasClose: Boolean): Int =
+  if (hasClose) BUTTON_MARGIN.dp.roundToPx() else 0
+
+/** From the edge of the tab's shape to where its label's insets count from. */
 private fun Density.actionsMargin(hasClose: Boolean): Int =
-  labelMargin.roundToPx() + if (hasClose) BUTTON_MARGIN.dp.roundToPx() else 0
+  tabShapeMargin.roundToPx() + buttonMargin(hasClose)
 
 /** `CORNER_TO_TEXT_INSET_MIN`, `CORNER_TO_ACTIONS_INSET_MIN`. */
 private fun Density.leastInset() = LEAST_INSET.dp.roundToPx()
@@ -268,7 +279,7 @@ internal fun EditorTabContent(
   Layout(listOf(close ?: {}, icon ?: {}, name), modifier) { (closes, icons, names), constraints ->
     val button = closes.firstOrNull()?.measure(Constraints())
     val icon = icons.firstOrNull()
-    val margins = labelMargin.roundToPx() + actionsMargin(button != null)
+    val margins = tabShapeMargin.roundToPx() + actionsMargin(button != null)
     val iconWidth = icon?.maxIntrinsicWidth(Constraints.Infinity) ?: 0
     val nameWidth = names.single().maxIntrinsicWidth(Constraints.Infinity)
     var insets = tabInsets(button != null, closesOnLeft, icon != null)
@@ -298,7 +309,7 @@ internal fun EditorTabContent(
       fun Placeable.at(left: Int) =
         placeRelative(left, Alignment.CenterVertically.align(this.height, height))
       val atButton = insets.cornerToActions - actionsMargin(button != null)
-      var left = insets.cornerToText - labelMargin.roundToPx()
+      var left = insets.cornerToText - tabShapeMargin.roundToPx()
       if (closesOnLeft && button != null) {
         if (!givesUpClose) button.at(atButton)
         left = atButton + buttonRoom + insets.actionsGap
@@ -316,7 +327,8 @@ private fun buttonOf(button: Placeable?) = button?.width ?: 0
  * `TabLabel.createLayeredIcon`: in a tab that is very narrow the icon is cut, to a half at most.
  */
 private fun Density.squeezedIcon(iconWidth: Int, tabWidth: Int): Int {
-  val tooNarrow = MIN_WIDTH_TO_CROP_ICON.dp.roundToPx() - (tabWidth + 2 * labelMargin.roundToPx())
+  val tooNarrow =
+    MIN_WIDTH_TO_CROP_ICON.dp.roundToPx() - (tabWidth + 2 * tabShapeMargin.roundToPx())
   return if (tooNarrow > 0) max(iconWidth - tooNarrow, iconWidth / 2) else iconWidth
 }
 

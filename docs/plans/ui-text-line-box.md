@@ -212,3 +212,13 @@ Row "Build, Execution, Deployment": the tree gives it x 3, width 241, height 25.
   `RelativeFont$MyFont[Inter, bold, 13]`). Next read: `component_properties` of that text label's font, and the
   width of the same string through the label's own `FontMetrics` in the client.
 - This is pending row 188; nothing in Ideate's tree width changes until it is known.
+
+## Addendum (2026-12-29, 00:13 IST): the 3 units are the label's inner border (issue 348)
+
+Read in JetBrains Client 263.7307.200: the painted text is 184 wide, as in Ideate. 187 is the preferred width of its
+`SimpleColoredComponent`, which adds its inner border to the text. So the text was never wider, and nothing in Ideate's
+tree changes. This settles the open question of the addendum above.
+
+The other open values of this doc (issue 342), read in the client: a Search Everywhere row's text is at 34 px (compact 32), as
+in Ideate; a compact menu row is 24 apart with a 22 hover band and the text 32 px below its top, as in Ideate. In the
+Settings search field typed text is 36 px below the outline's top; in Ideate it is 38 px, 1 dp too low. That is not changed yet.

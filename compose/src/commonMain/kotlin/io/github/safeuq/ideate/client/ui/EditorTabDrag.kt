@@ -566,14 +566,15 @@ internal fun TabDropGap(drag: EditorTabDrag, modifier: Modifier) {
   val width = with(LocalDensity.current) { drag.width.toDp() }
   val shape =
     if (Islands.isIslands)
-      Modifier.padding(top = Islands.editorTabShapeTop)
+      Modifier.padding(horizontal = tabShapeMargin)
+        .padding(top = Islands.editorTabShapeTop)
         .height(Islands.editorTabShapeHeight)
         .background(
           Islands.color(AREA_BACKGROUND),
           RoundedCornerShape(Islands.tabRadius),
         )
     else Modifier.height(Islands.tabRowHeight).background(Islands.color(AREA_BACKGROUND))
-  Spacer(modifier.then(shape).width(width))
+  Spacer(modifier.width(width).then(shape))
 }
 
 /** The drag of the window [dock] (null: the main one). */

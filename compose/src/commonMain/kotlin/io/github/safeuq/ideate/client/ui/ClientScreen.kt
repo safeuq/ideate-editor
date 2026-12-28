@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connect.locationRelativeToUserHome
 import io.github.safeuq.ideate.client.session.BackendToolWindow
@@ -2951,7 +2952,8 @@ private fun EditorTabs(
     val (left, width) = placed[path] ?: return true
     return left >= scroll.value && left + width <= scroll.value + viewport
   }
-  val rowPadding = with(LocalDensity.current) { TAB_ROW_PADDING.roundToPx() }
+  val rowPadding = with(LocalDensity.current) { firstTabOffset.roundToPx() }
+  val overlap = with(LocalDensity.current) { tabOverlap.roundToPx() }
   // The selected tab scrolls into view whole; of one wider than the row, the start
   // (`ScrollableSingleRowLayout.doScrollToSelectedTab`).
   val isSelectedScrolled = window.selected !in pinnedRow
@@ -2961,9 +2963,9 @@ private fun EditorTabs(
     if (tabDrag.dragged != null) return@LaunchedEffect
     when {
       left < scroll.value -> scroll.animateScrollTo(left - rowPadding)
-      left + width > scroll.value + viewport ->
+      left + width + overlap > scroll.value + viewport ->
         scroll.animateScrollTo(
-          if (width < viewport) left + width + rowPadding - viewport else left - rowPadding,
+          if (width < viewport) left + width + overlap - viewport else left - rowPadding,
         )
     }
   }
@@ -2971,7 +2973,9 @@ private fun EditorTabs(
   // full-height tabs, the selected one filled and underlined.
   val islands = Islands.isIslands
   Row(
-    Modifier.uncutByDock()
+    // Over the line below it, for the selected tab's underline.
+    Modifier.zIndex(1f)
+      .uncutByDock()
       .fillMaxWidth()
       .height(Islands.tabRowsHeight(rows))
       .then(if (islands) Modifier else Modifier.background(Islands.color("EditorTabs.background")))
@@ -2990,7 +2994,7 @@ private fun EditorTabs(
         .onSizeChanged { viewport = it.width }
         .wheelScrollsSideways(scroll)
         .horizontalScroll(scroll)
-        .padding(horizontal = TAB_ROW_PADDING),
+        .padding(start = firstTabOffset, end = tabOverlap),
     ) {
       // Nothing beside the key in the loop, or a tab that changes places is made anew.
       for (path in entries + away) {
@@ -2999,7 +3003,7 @@ private fun EditorTabs(
           if (path == null)
             TabDropGap(
               tabDrag,
-              Modifier.inTabRow(TabPlace(isInPinnedRow)).gapWhenSqueezed(),
+              Modifier.inTabRow(TabPlace(isInPinnedRow)),
             )
           editors
             .firstOrNull { it.path == path }
@@ -3042,7 +3046,7 @@ private fun EditorTabs(
                         coordinates.size.width
                   }
                   .draggedInRow(tabDrag, tab)
-                  .gapWhenSqueezed()
+                  .overlapsNextTab()
                   .then(
                     if (islands) Modifier.padding(top = Islands.editorTabShapeTop) else Modifier,
                   ),
@@ -3121,7 +3125,23 @@ private fun EditorTabs(
                         onTextLayout = { isCut = it.hasVisualOverflow },
                       )
                     },
-                    Modifier.then(
+                    Modifier.hoverable(interaction)
+                      // EditorTabbedContainer.doProcessDoubleClick
+                      .onSecondPress(byTouch = true) { session.keepTab(editor.path, window.id) }
+                      .onCloseClick { others ->
+                        val paths =
+                          if (others) window.othersToClose(editor.path) else listOf(editor.path)
+                        session.closeEditors(paths, window.id)
+                      }
+                      // The tab's editor takes the focus, not the tab.
+                      .focusProperties { canFocus = false }
+                      .clickable(interactionSource = null, indication = null) {
+                        session.selectEditor(editor.path, window.id, requestFocus = true)
+                      }
+                      .dragsTab(tabDrag, byMouse)
+                      // The label takes the pointer, also beside the tab's shape.
+                      .padding(horizontal = tabShapeMargin)
+                      .then(
                         if (islands) Modifier.height(Islands.editorTabShapeHeight).clip(pill)
                         else Modifier.height(Islands.tabRowHeight),
                       )
@@ -3156,27 +3176,19 @@ private fun EditorTabs(
                               drawRoundRect(
                                 Islands.editorTabUnderline(focused),
                                 // The edge at the editor: `JBEditorTabPainter.underlineRectangle`.
-                                topLeft = Offset(0f, if (areBelow) 0f else size.height - height),
+                                // It covers the line between the tabs and the editor.
+                                topLeft =
+                                  Offset(
+                                    0f,
+                                    if (areBelow) -1.dp.toPx()
+                                    else size.height + 1.dp.toPx() - height,
+                                  ),
                                 size = Size(size.width, height),
                                 cornerRadius = CornerRadius(radius, radius),
                               )
                             }
                         },
-                      )
-                      .hoverable(interaction)
-                      // EditorTabbedContainer.doProcessDoubleClick
-                      .onSecondPress(byTouch = true) { session.keepTab(editor.path, window.id) }
-                      .onCloseClick { others ->
-                        val paths =
-                          if (others) window.othersToClose(editor.path) else listOf(editor.path)
-                        session.closeEditors(paths, window.id)
-                      }
-                      // The tab's editor takes the focus, not the tab.
-                      .focusProperties { canFocus = false }
-                      .clickable {
-                        session.selectEditor(editor.path, window.id, requestFocus = true)
-                      }
-                      .dragsTab(tabDrag, byMouse),
+                      ),
                   )
                 }
               }
@@ -3324,9 +3336,6 @@ internal fun editorTabShowsClose(
   hovered: Boolean,
   isPinned: Boolean = false,
 ): Boolean = selected || hovered || isPinned
-
-/** Before the first tab and after the last one; it scrolls with them. */
-private val TAB_ROW_PADDING = 4.dp
 
 /**
  * IntelliJ's tab close button: `closeSmall`, `closeSmallHovered` under the pointer. On a pinned tab
