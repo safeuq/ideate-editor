@@ -339,8 +339,7 @@ internal fun DiffGutter(
             drawText(
               number,
               color = scheme.color(key)?.let { Color(it) } ?: Color.Gray,
-              topLeft =
-                Offset(numbersRight - number.size.width, textTop(baseline, number.firstBaseline)),
+              topLeft = Offset(numbersRight - number.size.width, textTop(baseline, number)),
             )
           }
           iconsByRow[item.index]?.let { shown ->

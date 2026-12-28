@@ -75,6 +75,30 @@ class EditorLineMetricsTest {
   fun textIsDrawnSoItsGlyphsSitOnTheBaseline() {
     // JetBrains Mono 12 at density 2 reports its first baseline at 24.8 px and Skia draws the
     // glyphs at 24: for a baseline at 30 px the layout goes 6 px down, not 5.2 (1 px too high).
-    assertEquals(6f, textTop(30f, 24.799927f))
+    assertEquals(6f, textTop(30f, 24.799927f, 24f))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/850
+   *
+   * The glyphs' place is the rounded ascent, above or below what the layout reports: the text was 1
+   * px too low at size 13, the terminal's.
+   */
+  @Test
+  fun textOfEverySizeSitsOnTheBaseline() {
+    // Font size in px, the baseline the layout reports, the row Skia draws the glyphs on.
+    listOf(
+        Triple(13f, 13.09996f, 13),
+        Triple(20f, 19.999939f, 20),
+        Triple(26f, 26.19992f, 27),
+        Triple(28f, 28.599915f, 29),
+        Triple(32f, 32.399902f, 33),
+        Triple(36f, 37.19989f, 37),
+        Triple(34.125f, 34.762398f, 35),
+        Triple(39f, 39.29988f, 40),
+      )
+      .forEach { (pixels, reported, drawn) ->
+        assertEquals(50f - drawn, textTop(50f, reported, pixels), "$pixels px")
+      }
   }
 }

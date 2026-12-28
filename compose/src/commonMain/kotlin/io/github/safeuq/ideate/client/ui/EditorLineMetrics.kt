@@ -38,6 +38,7 @@ internal data class EditorLineMetrics(
      */
     private const val ASCENT_EM = 1.02f
     private const val DESCENT_EM = 0.30f
+    const val HEIGHT_EM = ASCENT_EM + DESCENT_EM
 
     fun of(
       fontSize: Float,

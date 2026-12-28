@@ -5833,7 +5833,7 @@ private fun EditorLine(
     fun caretX(column: Int) = plainX(column) + hints.caretShift(column, hintsPassed[column])
     // The text in parts: each moved right by the hints before it.
     fun drawRowText(color: Color = Color.Unspecified) {
-      val top = textTop(metrics.baseline, layout.firstBaseline)
+      val top = textTop(metrics.baseline, layout)
       if (hints.hints.isEmpty()) {
         drawText(layout, color = color, topLeft = Offset(textLeft, top))
         return
@@ -5980,7 +5980,7 @@ private fun EditorLine(
           }
           drawText(
             value,
-            topLeft = Offset(valueX, textTop(metrics.baseline, value.firstBaseline)),
+            topLeft = Offset(valueX, textTop(metrics.baseline, value)),
           )
           val right = valueX + value.size.width
           if (inlineValues[index].row == hoveredInlineValue)
@@ -6098,7 +6098,8 @@ private fun EditorLine(
         topLeft =
           Offset(
             left + TextAnnotations.GAP_BETWEEN_ANNOTATIONS.dp.toPx() / 2,
-            textTop(metrics.baseline, layout.firstBaseline),
+            // The UI font's own ascent isn't known here: at most one pixel off.
+            metrics.baseline - floor(layout.firstBaseline),
           ),
       )
     }
@@ -6130,8 +6131,7 @@ private fun EditorLine(
         drawText(
           number,
           color = numberColor,
-          topLeft =
-            Offset(right - number.size.width, textTop(metrics.baseline, number.firstBaseline)),
+          topLeft = Offset(right - number.size.width, textTop(metrics.baseline, number)),
         )
       }
       // Gutter icons (e.g. the green run marker), 14 dp, placed by their alignment.
@@ -6698,14 +6698,22 @@ internal fun StripeMarksTooltip(texts: List<AnnotatedString>) {
   }
 }
 
+/** [textTop] of [text] in the editor's font. */
+internal fun textTop(baseline: Float, text: TextLayoutResult): Float {
+  val input = text.layoutInput
+  return textTop(baseline, text.firstBaseline, with(input.density) { input.style.fontSize.toPx() })
+}
+
 /**
- * Where to draw a text layout so its glyphs sit on [baseline]. Skia draws the glyphs on a whole
- * pixel, the [firstBaseline] cut down, not on the fraction the layout reports: JetBrains Mono 12 at
- * density 2 reports 24.8 px and draws at 24, so `baseline - firstBaseline` put the glyphs 1 px
- * above the line's baseline (measured against JetBrains Client, row 156, 2026-12-04). Measured at
- * density 2 with JetBrains Mono 12 only: "cut down" is not known for density 2.625 or another size.
+ * Where to draw a text in JetBrains Mono so its glyphs sit on [baseline]. Skia draws them at the
+ * font's ascent rounded to a pixel, but the layout reports the rounded line height less the descent
+ * as [firstBaseline]. At density 2, size 12: reported 24.8, drawn at 24; size 13: 26.2 and 27
+ * (issue 850, measured for the sizes 9 to 20 at five densities).
  */
-internal fun textTop(baseline: Float, firstBaseline: Float) = baseline - floor(firstBaseline)
+internal fun textTop(baseline: Float, firstBaseline: Float, fontPixels: Float): Float {
+  val height = EditorLineMetrics.HEIGHT_EM * fontPixels
+  return baseline - floor(firstBaseline + height - floor(height + 0.5f) + 0.5f)
+}
 
 /** A console draws with the console's ligature flag, every other editor with the editor's. */
 internal fun usesLigatures(settings: Ligatures, isConsole: Boolean): Boolean =

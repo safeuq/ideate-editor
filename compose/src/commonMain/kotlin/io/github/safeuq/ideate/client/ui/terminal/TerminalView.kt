@@ -1254,7 +1254,7 @@ private fun DrawScope.drawScreen(
         topLeft =
           Offset(
             leftInset + run.column * metrics.cellWidth + indent.coerceAtLeast(0f),
-            textTop(y + metrics.baseline, layout.firstBaseline),
+            textTop(y + metrics.baseline, layout),
           ),
       )
     }
@@ -1317,7 +1317,7 @@ private fun DrawScope.drawScreen(
               drawText(
                 layout,
                 color = fieldBackground,
-                topLeft = Offset(x, textTop(y + metrics.baseline, layout.firstBaseline)),
+                topLeft = Offset(x, textTop(y + metrics.baseline, layout)),
               )
             }
       }

@@ -1442,3 +1442,38 @@ severity's (`HighlightersUtilKt.getErrorStripeColor`), and the highlighter's own
 
 Seen in JetBrains Client in Islands Light, a class with about 60 unused fields: every mark orange. Ideate mixed orange and
 yellow, because each field has two highlighters on one layer that arrive in changing order.
+
+## Addendum 2026-12-28 09:12 IST: the text's baseline at every font size (issue 850)
+
+JetBrains Client draws the letters' bottom at the line's ascent (`EditorLineMetrics`) times the density. Measured at size 13 and density 2, from the top of the line:
+
+| Where | Line height | Ascent | Letters' bottom |
+|---|---|---|---|
+| editor | 22 | 16 | 32 px |
+| terminal | 18 | 14 | 28 px |
+
+Ideate placed a text by the baseline its layout reports, cut down to a pixel. That is the drawn one at size 12, but not at 13, so the terminal's text was 1 px too low. JetBrains Mono at density 2, in px:
+
+| Size | Reported | Cut down | Drawn |
+|---|---|---|---|
+| 12 | 24.8 | 24 | 24 |
+| 13 | 26.2 | 26 | 27 |
+| 14 | 28.6 | 28 | 29 |
+| 16 | 32.4 | 32 | 33 |
+| 18 | 37.2 | 37 | 37 |
+
+The drawn one is the font's ascent (1.02 em) rounded to a pixel. The layout reports the rounded line height less the descent. `textTop` works the ascent out from that. It fits all 60 cases measured on the desktop: sizes 9 to 20 at the densities 1, 1.5, 2, 2.625 and 3. Cutting down was wrong in 31 of them, by 1 px each.
+
+Not measured: Android, and a fallback font. The author hints beside the line numbers are in the UI font and keep the old rule.
+
+Checked in the running app with a real backend (09:46 IST), size 13, density 2, before and after the change:
+
+| Part of a line | Moves | Afterwards |
+|---|---|---|
+| editor text, also selected and folded | 1 px up | plain text on the same rows as JetBrains Client; selected and folded text not compared |
+| text in a diff, console and terminal | 1 px up | not compared again with JetBrains Client |
+| line numbers, in the editor and a diff | no, they were right before | the same rows as JetBrains Client in the editor |
+| hints in the UI font ("1 usage", "sides:") | no | "1 usage" on the same rows as JetBrains Client |
+| selection, caret row and the terminal's caret | no | |
+
+An input method's word has no drawing of its own on the desktop: it is typed into the line and is part of its text.
