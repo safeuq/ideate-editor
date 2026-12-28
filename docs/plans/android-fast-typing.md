@@ -253,3 +253,16 @@ inside and at the end), with 0.3 s between the letters and with none: 16 of 16 r
 **Not solved:** a suggestion tapped with the caret inside or in front of a word does nothing (the text stays as it is). After
 a cut and a paste with a hardware keyboard, an arrow key can still come after the next letter; the endless restarts weren't
 the only cause.
+
+## Addendum 2026-12-28 06:26 IST: a suggestion with the caret inside a word (issue 912)
+
+The first point under "Not solved" above is done: a suggestion tapped with the caret inside a word replaces the word. In front of a
+word Gboard only sends the new word, so it goes in there, as in a plain `EditText`. What Gboard sends and what is checked is in
+[the edit protocol](../edit-protocol.md), addendum of the same day.
+
+Checked on a tablet: nine places (behind, inside and in front of a word, before a comma, at a line's end, in the last line, a word
+with an apostrophe), ten taps each: 90 of 90 right, nothing else in the file changed, and one Undo brought the old text back each
+time.
+
+**Not checked:** a suggestion tapped while fast letters are still on their way. A hardware keyboard hides the soft keyboard, so such
+a tap has to be tried with letters typed on the soft keyboard.

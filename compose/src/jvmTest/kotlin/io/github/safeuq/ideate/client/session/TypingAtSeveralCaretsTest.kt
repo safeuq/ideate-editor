@@ -572,10 +572,17 @@ class TypingAtSeveralCaretsTest {
     assertEquals("a = aek aekk", replaced { backspace() })
     assertEquals(shown, replaced { moveCaret(13) }, "the same word at another place")
     assertEquals(shown, replaced { moveCaret(8, 4) }, "a selection")
-    val letters = OwnTextEditor("aaa", {})
-    letters.act { moveCaret(3) }
-    letters.act { replaceWord("aaa", 1, 3, "b") }
-    assertEquals("aaa", letters.session.text, "no whole word")
+    val inside = OwnTextEditor("say wintr orange", {})
+    inside.act { moveCaret(7) }
+    inside.act { replaceWord("say wintr orange", 7, 10, "ter ") }
+    assertEquals(
+      "say winter orange",
+      inside.session.text,
+      "a part of the word, on behind the caret",
+    )
+    assertEquals(11, inside.session.caret)
+    inside.act { replaceWord("say winter orange", 10, 11, " ") }
+    assertEquals("say winter orange", inside.session.text)
     open("aekk aekk", caret(1, 4), caret(2, 9))
     session.replaceWord("aekk aekk", 0, 4, "sell ")
     assertEquals("aekk aekk", session.text, "two carets")

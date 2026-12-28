@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.ui.text.TextRange
 import io.github.safeuq.ideate.client.session.isInWord
 import io.github.safeuq.ideate.client.session.isWholeWord
+import io.github.safeuq.ideate.client.session.wordAround
 
 /**
  * What the editor offers a platform's text input (Android's soft keyboard): the same edits as its
@@ -192,22 +193,58 @@ class KeyboardText(private val target: () -> EditorTextTarget) {
    * word that is only marked ([isMark]) may also go on behind the caret.
    */
   fun namedWord(start: Int, end: Int, time: Long, isMark: Boolean = false): NamedWord? {
-    val shown = target().shownText() ?: return null
-    val last = reports.lastOrNull()?.shown ?: return null
-    val isReported = shown.text === last.text && shown.selection == last.selection
+    val shown = toldText() ?: return null
     val caret = shown.selection.min
-    val isAtCaret = shown.selection.collapsed && (end == caret || isMark && caret in start..end)
-    if (!isReported || !isAtCaret || !isWholeWord(shown.text, start, end)) return null
-    if (composing.isNotEmpty() || isMoved) return null
-    val word = shown.text.substring(start, end)
-    val isSame = reports.all {
-      (time - it.time > REPORT_WAIT_MS) || !it.shown.hasOtherWord(word, start, end, caret)
-    }
+    val isAtCaret = end == caret || isMark && caret in start..end
+    if (!isAtCaret || !isWholeWord(shown.text, start, end)) return null
+    val isSame =
+      wasTold(shown, start, end, time) &&
+        reportsAt(caret, time).all {
+          isWholeWord(it.text, start, end)
+        }
     return NamedWord(shown, TextRange(start, end)).takeIf { isSame }
   }
 
-  private fun ShownText.hasOtherWord(word: String, start: Int, end: Int, caret: Int) =
-    selection.max == caret && !(isWholeWord(text, start, end) && text.startsWith(word, start))
+  /**
+   * The part of the word at the caret, from [start] to [end], that the keyboard names together with
+   * its new text [replacement] (issue 912); null as for [namedWord]. Gboard names only what
+   * differs, also behind the caret: `win|tr b` becomes `winter b` with "ter " for "tr ".
+   *
+   * It takes the space behind the word if [replacement] ends with one. A range that leaves it there
+   * is refused, though a plain field would then have two spaces: it can be from an older text.
+   */
+  fun namedPart(start: Int, end: Int, replacement: String, time: Long): NamedWord? {
+    val shown = toldText() ?: return null
+    val text = shown.text
+    val caret = shown.selection.min
+    val word = wordAround(text, caret)
+    val wordEnd = word.last + 1
+    val takesSpace = replacement.endsWith(' ') && text.getOrNull(wordEnd) == ' '
+    val isPart = start in word.first..caret && end == wordEnd + (if (takesSpace) 1 else 0)
+    if (!isPart || text.getOrNull(start)?.isLowSurrogate() == true) return null
+    return NamedWord(shown, TextRange(start, end)).takeIf { wasTold(shown, word.first, end, time) }
+  }
+
+  /** The text as it is, if the keyboard was told of it and of its one caret. */
+  private fun toldText(): ShownText? {
+    val shown = target().shownText() ?: return null
+    val last = reports.lastOrNull()?.shown ?: return null
+    val isReported = shown.text === last.text && shown.selection == last.selection
+    val isPlain = shown.selection.collapsed && composing.isEmpty() && !isMoved
+    return shown.takeIf { isReported && isPlain }
+  }
+
+  /** What the keyboard may have read last, with the caret at [caret]. */
+  private fun reportsAt(caret: Int, time: Long) =
+    reports
+      .filter { time - it.time <= REPORT_WAIT_MS && it.shown.selection.max == caret }
+      .map { it.shown }
+
+  /** Whether the keyboard, whichever report it read, saw the same letters there. */
+  private fun wasTold(shown: ShownText, start: Int, end: Int, time: Long) =
+    reportsAt(shown.selection.min, time).all {
+      it.text.regionMatches(start, shown.text, start, end - start)
+    }
 
   /** False when the text or the caret is another one by now, or [text] is no suggestion. */
   fun replace(named: NamedWord, text: String, composes: Boolean): Boolean {

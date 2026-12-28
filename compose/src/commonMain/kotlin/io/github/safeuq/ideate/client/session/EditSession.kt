@@ -1032,21 +1032,28 @@ class EditSession(
   }
 
   /**
-   * A suggestion picked on the soft keyboard: [replacement] for the word from [start] to [end], in
-   * one piece and with an Undo of its own. Only while the text is still [shown] and the one caret
-   * stands behind that word; an edit or a caret move that was still waiting makes it do nothing.
+   * A suggestion picked on the soft keyboard: [replacement] for the word from [start] to [end], or
+   * a part of it, in one piece and with an Undo of its own. Only while the text is still [shown]
+   * and the one caret stands in that range or at its ends; an edit or a caret move that was still
+   * waiting makes it do nothing.
    */
   fun replaceWord(shown: String, start: Int, end: Int, replacement: String) {
-    if (text != shown || carets.singleOrNull()?.offset != end) return
+    val offset = carets.singleOrNull()?.offset ?: return
+    if (text != shown || offset !in start..end) return
     val word = shown.substring(start, end)
     perform {
-      // Looked at again here: the edit may run once more on a newer text.
+      // Looked at again here, with a letter on both sides: the edit may run once more on a newer
+      // text.
       val caret = carets.singleOrNull() ?: return@perform
-      val from = caret.offset - word.length
-      if (caret.hasSelection || caret.past > 0 || !isWholeWord(text, from, caret.offset))
-        return@perform
-      if (!text.startsWith(word, from)) return@perform
-      editHere("#", "#Typing", null, null) { CaretEdit(from, word, replacement) }
+      val from = caret.offset - (offset - start)
+      val isSame =
+        (-1..word.length).all {
+          text.getOrNull(from + it) == shown.getOrNull(start + it)
+        }
+      if (caret.hasSelection || caret.past > 0 || !isSame) return@perform
+      editHere("#", "#Typing", null, null) {
+        CaretEdit(from, word, replacement, movesOnly = word == replacement)
+      }
     }
   }
 
@@ -3403,6 +3410,21 @@ internal fun isWholeWord(text: String, start: Int, end: Int): Boolean =
     text.substring(start, end).none(Char::isWhitespace) &&
     text.getOrNull(start - 1)?.isInWord() != true &&
     text.getOrNull(end)?.isInWord() != true
+
+/**
+ * The word at [offset] of [text], empty when there is none. An apostrophe can be in it (`don't`).
+ */
+internal fun wordAround(text: String, offset: Int): IntRange {
+  fun isLetter(at: Int) = text.getOrNull(at)?.isInWord() == true
+  fun isInWord(at: Int) =
+    isLetter(at) ||
+      text.getOrNull(at)?.let { it in "'’" } == true && isLetter(at - 1) && isLetter(at + 1)
+  var start = offset
+  while (isInWord(start - 1)) start--
+  var end = offset
+  while (isInWord(end)) end++
+  return start..<end
+}
 
 internal fun Char.isInWord() =
   isLetterOrDigit() || this == '_' || isSurrogate() || category in WORD_MARKS

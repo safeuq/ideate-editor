@@ -318,6 +318,22 @@ class EditRetryTest {
     assertTrue(outOfStep.isEmpty())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/912
+   *
+   * The backend made another word out of the one a suggestion was for, before it got the
+   * suggestion: that would now replace a part of the other word.
+   */
+  @Test
+  fun aSuggestionIsDroppedWhenTheBackendChangedItsWord() {
+    session.type('a')
+    session.replaceWord("a", 0, 1, "I ")
+    assertEquals("I ", session.text)
+    session.response(1, insert(0, "as", 0, 1))
+    assertEquals("as", session.text)
+    assertTrue(outOfStep.isEmpty())
+  }
+
   /** [answer] with the caret put once more where it is, as the backend's paste does. */
   private fun withOneMoreCaretStep(answer: RdPatch, caret: Int): RdPatch {
     editor = RdEditorVersion(editor.caretModelVersion + 1, editor.documentHash, editor.hash)

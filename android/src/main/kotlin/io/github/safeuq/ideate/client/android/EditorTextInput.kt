@@ -11,6 +11,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.TextAttribute
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -328,6 +329,9 @@ internal class EditorInputConnection(
   private var named: KeyboardText.NamedWord? = null
   private val restartWithoutSuggestion = Runnable { dropNamed() }
 
+  /** A range named inside a batch, where its text comes at once ([replaceText]). */
+  private var part: TextRange? = null
+
   /** [word] is null when it is in doubt which word the keyboard means. */
   private class Mark(val word: KeyboardText.NamedWord?)
 
@@ -412,6 +416,7 @@ internal class EditorInputConnection(
 
   override fun endBatchEdit(): Boolean {
     if (batches > 0) batches--
+    if (!isInBatch) namePart()
     if (!isInBatch && !isEmptied) finishEmptied()
     return isInBatch
   }
@@ -419,6 +424,7 @@ internal class EditorInputConnection(
   override fun closeConnection() {
     batches = 0
     named = null
+    part = null
     finishEmptied()
     super.closeConnection()
   }
@@ -430,7 +436,43 @@ internal class EditorInputConnection(
     val selection = target().selection()
     if (isInBatch && selection?.collapsed == false && start == end && end == selection.max)
       emptied = selection
+    else if (isInBatch && !order.isLetterWaiting) part = TextRange(start, end)
     else nameWord(start, end)
+    return true
+  }
+
+  /**
+   * Compose doesn't pass this call on, so Android makes the same calls out of it. Should it do so
+   * one day: the base class would write into a text of its own.
+   */
+  override fun replaceText(
+    start: Int,
+    end: Int,
+    text: CharSequence,
+    newCursorPosition: Int,
+    textAttribute: TextAttribute?,
+  ): Boolean {
+    beginBatchEdit()
+    finishComposingText()
+    setSelection(start, end)
+    commitText(text, newCursorPosition)
+    endBatchEdit()
+    return true
+  }
+
+  /** No text came with the range. */
+  private fun namePart() {
+    val range = part ?: return
+    part = null
+    nameWord(range.start, range.end)
+  }
+
+  private fun replacePart(text: String): Boolean {
+    val range = part ?: return false
+    part = null
+    val word = keyboardText.namedPart(range.start, range.end, text, SystemClock.uptimeMillis())
+    if (word != null && keyboardText.replace(word, text, composes = false)) checkForRefusal()
+    else restartInput()
     return true
   }
 
@@ -448,6 +490,7 @@ internal class EditorInputConnection(
 
   /** Something else came than the suggestion: the keyboard takes a word for selected that isn't. */
   fun dropNamed() {
+    namePart()
     if (takeNamed() != null) restartInput()
   }
 
@@ -506,6 +549,7 @@ internal class EditorInputConnection(
   }
 
   private fun commit(text: CharSequence): Boolean {
+    if (replacePart(text.toString())) return true
     if (replaceNamed(text.toString(), composes = false)) return true
     if (text.isEmpty()) finishEmptied() else forgetEmptied()
     keyboardText.commit(text.toString())
@@ -522,6 +566,7 @@ internal class EditorInputConnection(
     }
 
   private fun compose(text: CharSequence): Boolean {
+    namePart()
     if (isOld) return false
     if (replaceNamed(text.toString(), composes = true)) return true
     if (text.isEmpty()) finishEmptied() else forgetEmptied()

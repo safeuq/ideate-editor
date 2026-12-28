@@ -342,8 +342,9 @@ class KeyboardCaretTest {
    */
   @Test
   fun aSuggestionReplacesTheWordBeforeTheCaret() {
-    listOf("say aekk|" to "say sell |", "say aekk| b" to "say sell | b", "aekk|()" to "sell |()")
+    listOf("say aekk|" to "say sell |", "say aekk| b" to "say sell| b", "aekk|()" to "sell |()")
       .forEach { (before, after) ->
+        val suggestion = after.substringBefore('|').removePrefix("say ")
         val start = before.indexOf("aekk")
         val calls =
           listOf<InputConnection.() -> Unit>(
@@ -355,7 +356,7 @@ class KeyboardCaretTest {
           keyboard.showAndTell(before)
           keyboard.beginBatchEdit()
           keyboard.nameWord()
-          keyboard.commitText("sell ", 1)
+          keyboard.commitText(suggestion, 1)
           keyboard.endBatchEdit()
           assertEquals(after, text.replaceRange(selected.min, selected.min, "|"))
           // The same connection goes on.
@@ -465,6 +466,107 @@ class KeyboardCaretTest {
       assertEquals(before, text to selected, case)
       assertEquals("say aekk", text.trimEnd(), case)
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/912
+   *
+   * The calls Gboard makes on a plain `EditText` when the suggestion "winter" is tapped, measured
+   * on a tablet: only the part of the word that differs, also behind the caret, with the space
+   * after it. Nothing happened here, because the range had to be a whole word before the caret.
+   */
+  @Test
+  fun aSuggestionReplacesAPartOfTheWord() {
+    val cases =
+      listOf(
+        Suggested("yellow wintr| orange", 11, 13, "er ", "yellow winter |orange"),
+        Suggested("yellow win|tr orange", 10, 13, "ter ", "yellow winter |orange"),
+        Suggested("yellow wintr|, orange", 11, 12, "er", "yellow winter|, orange"),
+        Suggested("yellow win|tr, orange", 10, 12, "ter", "yellow winter|, orange"),
+        Suggested("yellow wintr|", 11, 12, "er ", "yellow winter |"),
+        Suggested("yellow win|tr", 10, 12, "ter ", "yellow winter |"),
+        Suggested("yellow wol|dn't orange", 9, 15, "uldn't ", "yellow wouldn't |orange"),
+        Suggested("yellow wol|dn’t orange", 9, 15, "uldn’t ", "yellow wouldn’t |orange"),
+        Suggested("win|tr orange", 3, 6, "ter ", "winter |orange"),
+        Suggested("a\nwin|tr\nb", 5, 7, "ter ", "a\nwinter |\nb"),
+        // The word stays and the caret goes behind the space.
+        Suggested("yellow winter| orange", 13, 14, " ", "yellow winter |orange"),
+      )
+    cases.forEach {
+      val keyboard = newConnection()
+      keyboard.showLongAgo(it.shown)
+      keyboard.replaceText(it.start, it.end, it.text, 1, null)
+      assertEquals(it.wanted, shown(), it.shown)
+      keyboard.commitText("x", 1)
+      assertEquals(it.wanted.replace("|", "x|"), shown(), "goes on after ${it.shown}")
+    }
+  }
+
+  private class Suggested(
+    val shown: String,
+    val start: Int,
+    val end: Int,
+    val text: String,
+    val wanted: String,
+  )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/912
+   *
+   * A range that may be one in an older text changes nothing.
+   */
+  @Test
+  fun aPartOfAnotherTextIsNotReplaced() {
+    val cases =
+      listOf(
+        Suggested("yellow wintr| orange", 11, 14, "er ", "goes into the next word"),
+        Suggested("yellow wintr| orange", 11, 12, "er ", "leaves the space, so it was the end"),
+        Suggested("yellow wintr| orange", 11, 13, "er", "takes the space for nothing"),
+        Suggested("yellow wintr|, orange", 11, 13, "er ", "no space there"),
+        Suggested("yellow wintr|\norange", 11, 13, "er ", "a line break there"),
+        Suggested("yellow wintr|, orange", 11, 11, "er", "before the caret, a letter was typed"),
+        Suggested("yellow wint|r, orange", 10, 11, "ter", "ends inside the word"),
+        Suggested("yellow wi|ntr orange", 10, 13, "ter ", "starts behind the caret"),
+        Suggested("yellow wintr| orange", 5, 13, "w winter ", "starts in the word before"),
+        Suggested("say 😀wintr| b", 5, 12, "winter ", "starts with half an emoji"),
+        Suggested("say wintr|😀 b", 8, 9, "er", "ends before an emoji of the word"),
+        Suggested("say winte|\u0301r b", 8, 9, "er", "ends before the accent"),
+        Suggested("yellow wintr| orange", 11, 13, "", "no text"),
+        Suggested("yellow wintr| orange", 11, 13, "a\nb ", "lines"),
+      )
+    fun unchanged(case: Suggested, prepare: EditorInputConnection.() -> Unit) {
+      val keyboard = newConnection()
+      keyboard.prepare()
+      val before = text to selected
+      keyboard.replaceText(case.start, case.end, case.text, 1, null)
+      pass(300)
+      assertEquals(before, text to selected, case.wanted)
+    }
+    cases.forEach { unchanged(it) { showLongAgo(it.shown) } }
+    val right = "yellow wintr| orange"
+    fun doubt(name: String) = Suggested(right, 11, 13, "er ", name)
+    unchanged(doubt("a letter is on its way")) {
+      showLongAgo(right)
+      letterPressed('s')
+    }
+    unchanged(doubt("the caret moved since the report")) {
+      showLongAgo(right)
+      selected = TextRange(9)
+    }
+    unchanged(doubt("the text changed since the report")) {
+      showLongAgo(right)
+      text = "yellow wintr oranges"
+    }
+    unchanged(doubt("the report may not be read yet")) {
+      showAndTell("yellow wirds| orange")
+      showAndTell(right)
+    }
+    unchanged(doubt("a selection")) {
+      show("yellow wintr orange", TextRange(11, 12))
+      toldCaret()
+    }
+    knowsText = false
+    unchanged(doubt("several carets, or read-only")) { showLongAgo(right) }
   }
 
   /** The text with `|` at the caret. */

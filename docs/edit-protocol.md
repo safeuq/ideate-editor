@@ -706,3 +706,39 @@ on its way, so none of them is written later or into another field. A Backspace 
 Only a hardware keyboard's letters are known like that. A letter of the soft keyboard is refused as before.
 
 Test: `KeyboardCaretTest`.
+
+## Addendum 2026-12-28 06:07 IST: Android, a suggestion for a part of a word (issue 912)
+
+Gboard puts a suggestion in with one call, `InputConnection.replaceText(start, end, text)`. It names only the part that differs,
+also behind the caret, and the space after the word. Compose doesn't pass that call on, so Android makes five calls out of it:
+`beginBatchEdit`, `finishComposingText`, `setSelection`, `commitText`, `endBatchEdit`. In a plain `EditText` on a tablet, the suggestion
+`winter` for `wintr` (for the word in the last row: `wouldn't`), `|` is the caret:
+
+| Before | Gboard names | After |
+|---|---|---|
+| `wintr\| orange` | 11 to 13: `"er "` | `winter \|orange` |
+| `win\|tr orange` | 10 to 13: `"ter "` | `winter \|orange` |
+| `wintr\|, orange` | 11 to 12: `"er"` | `winter\|, orange` |
+| `wintr\|` at a line's end | 11 to 12: `"er "` | `winter \|` |
+| `wol\|dn't orange` | 9 to 15: `"uldn't "` | `wouldn't \|orange` |
+| `\|wintr orange` | nothing, only `commitText("winter ")` | `winter \|wintr orange` |
+
+**Until now** a range had to be one whole word that ends at the caret, so nothing happened in the first two rows.
+
+**Now** a range named inside a batch is looked at together with its text (`KeyboardText.namedPart`). It is replaced if all of this is
+true, else nothing is written and the input starts over:
+
+- It starts in the word at the caret, not behind the caret, and ends where that word ends. An apostrophe between two letters is
+  in the word.
+- If the new text ends with a space and one follows the word, the range takes that space. A plain field would have two spaces when
+  it doesn't; here it is refused on purpose, because such a range can be from an older text.
+- Text and caret are those of the last report, and every report of the last second with the caret at this place had the same
+  letters there.
+
+`EditSession.replaceWord` compares the range and one character on each side again when the edit runs, also when it runs again on
+a newer text. It is one Undo step. A range without a text in the same batch goes the way it went before (section 13).
+
+In a file outside the project the edit goes out as a finished patch, so the backend's question comes after it: that belongs to
+the general gate, issue 982.
+
+Tests: `KeyboardCaretTest`, `EditRetryTest`, `TypingAtSeveralCaretsTest`.
