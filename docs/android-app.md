@@ -580,3 +580,24 @@ back when Android ended the process in the background.
 With the soft keyboard open, the first Escape of a hardware keyboard closes the soft keyboard and the second one goes to
 the dialog, popup or editor, as in every Android text field. Seen with Rename and the editor, and in the search of
 Android's Settings.
+
+## Addendum (2026-12-29, 01:47 IST): the focus after a connect with a hardware keyboard (issues 867, 984)
+
+After a connect on Android no view had the focus, so that the soft keyboard stays closed. With a hardware keyboard the
+letters went nowhere until a tap in the editor. Now the restored editor has the focus when Android reports a keyboard with
+letters that isn't folded away (`Configuration.keyboard`, `hardKeyboardHidden`), as on the desktop. Without one nothing
+changes. A keyboard attached after the connect gives the editor no focus by itself.
+
+Seen on the tablet with a simulated USB keyboard (`qwerty` in Android's configuration), typing without a tap:
+
+| | Letters sent after the connect | Letters in the file |
+|---|---|---|
+| before | 16 | 0 |
+| now | 20 | 20 |
+| now, without a keyboard | 2 (sent by adb) | 0, soft keyboard closed |
+
+The keyboard app shows its small bar while the keyboard is attached. When it is taken away with the focus in the text, the
+soft keyboard opens. A letter typed before the file is loaded is lost. Not checked: a real keyboard.
+
+A file opened by keys after a start without any press has the caret and takes the letters, also without a hardware keyboard
+(issue 867, by the change for issue 900).

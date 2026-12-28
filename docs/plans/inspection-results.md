@@ -186,3 +186,16 @@ tabs and said which one is selected:
 
 Ideate had selected nothing itself, so it showed what it was told. A test replays the new tab and its selection in both orders;
 the results show in both. Nothing was changed: guessing from a new tab would also move the user away from a tab they had chosen.
+
+## Addendum 2026-12-29 01:47 IST: strip buttons and the toolbar on the tablet (issues 1056, 1071)
+
+By touch, with the focus in a file:
+
+| Window | Soft keyboard before | With the window open | After its button again |
+|---|---|---|---|
+| Problems | closed | closed | closed, caret in the editor |
+| Problems | open | closed, it has no text | open, typing goes on in the file |
+| Terminal | closed | closed, Terminal has the focus | closed |
+| Terminal | open | open, Terminal has the focus | not checked |
+
+Problems' toolbar is there with an empty File tab, and View Options opens by a tap. Still not checked: a phone.
