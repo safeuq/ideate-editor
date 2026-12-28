@@ -342,3 +342,20 @@ shorter, lines added below, and the caret out of view). Without the change the c
 On a redo the backend's caret arrives a frame before its text, so the caret was no longer in the changed part of the old text,
 and the view treated the change as one away from the caret. A caret that stays where it is and lies in the new part of the new text
 now counts as "at the caret" too (`ShownRows.isChangedAtCaret`). Test: `aRedoneEnterDoesNotScroll`.
+
+## Addendum 2026-12-28 08:24 IST: a selection that starts or ends at a wrap (issue 981)
+
+Looked at in JetBrains Client 263.7307.200 with a wrapped text file, and in `EditorPainter`
+(`paintSelectionOnFirstSoftWrapLineIfNecessary`, `paintSelectionOnSecondSoftWrapLineIfNecessary`): the place of a wrap counts to
+the row after it.
+
+| Selection | Row before the wrap | Row after it |
+|---|---|---|
+| starts at the wrap ("forest", first word of a row) | not coloured | the word |
+| ends at the wrap ("cloud ", last word of a row) | to the row's end | its indent |
+
+Ideate coloured the end of the row before in the first case, and in the second only the letters. It now does the same as the table.
+
+Left as it is: IntelliJ ends the colour a little behind the row's text, Ideate at the editor's right edge, as for every line that a
+selection goes past. And the caret's two sides of a wrap aren't told apart for a selection: one started with the caret shown at the end
+of the row before is coloured from the next row on.

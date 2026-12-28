@@ -5857,14 +5857,22 @@ private fun EditorLine(
         // continues
         // past.
         for (caret in selections) {
+          // EditorPainter.paintSelectionOnFirstSoftWrapLineIfNecessary: the place of a soft wrap is
+          // on the row after it. One that starts there leaves this row alone, one that ends there
+          // goes over the wrap.
+          val atWrap = rowPart?.endsWithWrap == true
+          if (atWrap && caret.selectionStart == rowEnd && caret.startPast == 0) continue
+          val isPastEnd =
+            caret.selectionEnd > rowEnd ||
+              atWrap && caret.selectionEnd == rowEnd && caret.endPast == 0
           // To the caret's place, so a hint between the caret and the selected text is in it.
           val to =
-            if (caret.selectionEnd > rowEnd) size.width + scrollX
+            if (isPastEnd) size.width + scrollX
             else caretX(column(caret.selectionEnd) + caret.endPast)
           // One that comes over a soft wrap covers the wrapped row's indent too.
           val left =
             if (
-              wrapIndent > 0f && caret.selectionStart < lineStart && caret.selectionEnd > lineStart
+              wrapIndent > 0f && caret.selectionStart < lineStart && caret.selectionEnd >= lineStart
             )
               metrics.gutterWidth + scrollX
             else caretX(column(maxOf(caret.selectionStart, lineStart)) + caret.startPast)

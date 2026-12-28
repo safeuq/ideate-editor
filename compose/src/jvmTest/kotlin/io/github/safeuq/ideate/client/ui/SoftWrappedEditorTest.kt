@@ -51,6 +51,7 @@ class SoftWrappedEditorTest {
           "LINE_NUMBERS_COLOR" to 0xFFFFFF00,
           "LINE_NUMBER_ON_CARET_ROW_COLOR" to 0xFFFFFF00,
           "SOFT_WRAP_SIGN_COLOR" to 0xFF00FFFF,
+          "SELECTION_BACKGROUND" to 0xFF00FF00,
         ),
       ),
       emptyMap(),
@@ -326,6 +327,46 @@ class SoftWrappedEditorTest {
       assertEquals(rowEnd - 1, file.caret, "before the row's last space")
       press(Key.MoveEnd)
       assertEquals(rowEnd to listOf(0), file.caret to rowsWith(Color.Red))
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/981 — a selection that starts at a soft
+   * wrap coloured the end of the row before too, and one that ends there stopped at the last
+   * letter.
+   */
+  @Test
+  fun aSelectionAtAWrapIsOnTheRightRows() =
+    showEditor("word ".repeat(40) + "\nnext") {
+      // For each row, how many pixels are selected in its last line of pixels.
+      fun selectedPixels(start: Int, end: Int): List<Int> {
+        file = file.copy(caret = end, selectionStart = start, selectionEnd = end)
+        waitForIdle()
+        val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+        val height = pixels.height / HEIGHT * rowHeight
+        return (0 until pixels.height / height).map { row ->
+          (0 until pixels.width).count { pixels[it, (row + 1) * height - 1] == Color.Green }
+        }
+      }
+      clickRow(0, atEnd = false)
+      press(Key.MoveEnd)
+      press(Key.MoveEnd)
+      val wrap = file.caret
+      assertEquals(0, wrap % 5, "a word's start")
+
+      val word = selectedPixels(wrap, wrap + 4)
+      assertEquals(listOf(1), word.indices.filter { word[it] > 0 }, "a word behind the wrap")
+
+      val before = selectedPixels(wrap - 5, wrap)
+      assertEquals(listOf(0, 1), before.indices.filter { before[it] > 0 }, "a word before it")
+      assertTrue(
+        before[0] > word[1] * 5 / 4,
+        "only the letters: ${before[0]}, a word is ${word[1]}",
+      )
+      assertTrue(before[1] < word[1], "more than the indent: ${before[1]}")
+
+      val lineEnd = file.text.indexOf('\n')
+      val lineBreak = selectedPixels(lineEnd, lineEnd + 1)
+      assertEquals(1, lineBreak.count { it > 0 }, "a line break is selected on its own row")
     }
 
   /**
