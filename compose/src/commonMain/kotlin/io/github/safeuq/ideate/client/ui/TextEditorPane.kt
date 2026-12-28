@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import io.github.safeuq.ideate.client.session.TabPlacement
 import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.session.previewOf
 import io.github.safeuq.ideate.client.session.stripsIn
+import io.github.safeuq.ideate.client.ui.component.IconButtonLook
 import io.github.safeuq.ideate.client.ui.component.blankUnderDock
 import io.github.safeuq.ideate.client.ui.popup.BackendBalloonView
 import io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups
@@ -286,8 +288,10 @@ internal fun ColumnScope.TextEditorPane(
             selected.daemon,
             onToggleProblems,
             { session.runEditorAction(listOf(it)) },
-            // Over the editor's top right corner, left of the scrollbar's marks strip.
-            Modifier.padding(end = ErrorStripe.THICKNESS.dp),
+            // Over the editor's top right corner, left of the scrollbar's marks strip. The code
+            // stops in front of it (`EditorInspectionsActionToolbar.paintComponent`).
+            Modifier.padding(end = ErrorStripe.THICKNESS.dp)
+              .background(Color(scheme.background), IconButtonLook.shape),
           )
           EditorFloatingToolbars(
             state.floatingToolbars.filter { isCurrent && it.path == selected.path },
