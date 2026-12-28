@@ -1291,3 +1291,15 @@ Ideate's own Stop buttons are on the connect page, which shows after `ConnectCon
 ## Addendum (2026-12-24, 14:20 IST): tooltips the backend paints (issue 672)
 
 A tooltip arrives as a popup with a `PopupLux`, `isFocused` false, `modality` MODAL and `cancelOnClickOutside` true. Its `Exited` for the panel closes it. Compose sends that when the popup layer covers the panel, and also once when a layer appears between the pointer and the panel. So `PopupLayer` stands beside the screen in the same parent (`sharePointerInputWithSiblings` reaches only siblings), and it is there with no popup too.
+
+## Addendum (2026-12-28, 09:53 IST): Stop right after leaving a project (issue 685)
+
+The last paragraph of the addendum on issue 663 left open whether a Stop that arrives before our connection has ended loses the backend's theme and keymap. It doesn't. Measured on a Mac, with a backend set to Darcula and the keymap `Default for XWin`, one Save All while Ideate was connected, and a terminal program that ignores the hang-up, so that our connection stays open for up to 6 s after leaving:
+
+| Moment | Theme and keymap in the backend's files |
+|---|---|
+| after Save All | neither: Ideate's (Islands Dark, macOS) are the defaults, which aren't written |
+| Close and Keep Running, then `remote-dev-server.sh stop` about 1 s later | still neither |
+| 4 s after that | Darcula and `Default for XWin` again |
+
+IntelliJ's stop tells the client, waits up to 4 s for it, and then ends the connection itself, before it saves. All our Stop buttons use this command: This device and SSH directly, Termux through `intellij-backend stop`. So Stop needs no wait of its own. Only a plain SIGTERM loses them, as the table for 663 says; `intellij-backend stop` sends one only when the backend is still there after its time limit.
