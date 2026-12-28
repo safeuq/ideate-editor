@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.ui.geometry.Size
+import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARCULA
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
@@ -183,6 +184,9 @@ class IconJarTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/518
    *
    * The IDE's icon in the connection widget's popup comes as a PNG; a broken one shows nothing.
+   *
+   * In a window: without one Compose has nothing to read pictures with, and the test failed when no
+   * other test had opened one before it (issue 728).
    */
   @Test
   fun `a picture the backend sent is painted from its bytes`() {
@@ -190,9 +194,11 @@ class IconJarTest {
     val picture = BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB)
     ImageIO.write(picture, "png", png)
 
-    val painter = IconJar.image(IconJar.rememberImage(518_001, png.toByteArray()))
-    assertEquals(Size(32f, 32f), painter?.intrinsicSize)
-    assertEquals(null, IconJar.image(IconJar.rememberImage(518_002, byteArrayOf(1, 2, 3))))
-    assertEquals(null, IconJar.image("expui/nodes/folder.svg"))
+    showUi(32, 32, {}) {
+      val painter = IconJar.image(IconJar.rememberImage(518_001, png.toByteArray()))
+      assertEquals(Size(32f, 32f), painter?.intrinsicSize)
+      assertEquals(null, IconJar.image(IconJar.rememberImage(518_002, byteArrayOf(1, 2, 3))))
+      assertEquals(null, IconJar.image("expui/nodes/folder.svg"))
+    }
   }
 }
