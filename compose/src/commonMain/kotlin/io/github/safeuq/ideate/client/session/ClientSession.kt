@@ -2589,6 +2589,7 @@ class ClientSession(
     // Off is IntelliJ's default.
     if (options.opensPreviews) settings.send(PREVIEW_TAB, "true")
     if (options.separatesPinned) settings.send(SEPARATE_PINNED, "true")
+    if (options.squeezes) settings.send(SCROLLS_TABS, "false")
     lifetime.onTermination { if (editorTabsSettings === settings) editorTabsSettings = null }
   }
 
@@ -2610,6 +2611,8 @@ class ClientSession(
       editorTabsSettings?.send(PREVIEW_TAB, if (options.opensPreviews) "true" else null)
     if (options.separatesPinned != before.separatesPinned)
       editorTabsSettings?.send(SEPARATE_PINNED, if (options.separatesPinned) "true" else null)
+    if (options.squeezes != before.squeezes)
+      editorTabsSettings?.send(SCROLLS_TABS, if (options.squeezes) "false" else null)
     closeTabsOverLimit(
       mutableState.value.splitters.windows.values.mapNotNull { it.selected }.toSet(),
     )

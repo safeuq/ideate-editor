@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -2544,6 +2546,7 @@ private fun EditorWindowView(
       tabDrag,
       options.closeButton,
       options.separatesPinned,
+      options.squeezes,
       isActive,
       isPhoneWidth,
       selectIn,
@@ -2710,6 +2713,8 @@ private fun EditorTabs(
   closeButton: CloseButtonPosition,
   /** For [tabDrag], which reads it from its splitters: a change composes the rows. */
   separatesPinned: Boolean,
+  /** Tabs that don't fit get narrower, instead of a row that scrolls. */
+  squeezes: Boolean,
   /** The focus is in this editor window: the selected tab in its active colours. */
   focused: Boolean,
   isPhoneWidth: Boolean,
@@ -2884,8 +2889,9 @@ private fun EditorTabs(
     val hasIcon = editors.any { it.iconPath != null }
     EditorTabRows(
       rows,
+      squeezes,
       scroll,
-      { tabSlack(closeButton == CloseButtonPosition.LEFT, hasIcon) },
+      { hasClose -> tabSlack(hasClose, closeButton == CloseButtonPosition.LEFT, hasIcon) },
       Modifier.weight(1f)
         .onGloballyPositioned { tabRow.bounds = it.boundsInRoot() }
         .onSizeChanged { viewport = it.width }
@@ -2897,7 +2903,11 @@ private fun EditorTabs(
       for (path in entries + away) {
         key(path) {
           val isInPinnedRow = path in pinnedRow
-          if (path == null) TabDropGap(tabDrag, Modifier.inPinnedRow(isInPinnedRow))
+          if (path == null)
+            TabDropGap(
+              tabDrag,
+              Modifier.inTabRow(TabPlace(isInPinnedRow)).gapWhenSqueezed(),
+            )
           editors
             .firstOrNull { it.path == path }
             ?.let { editor ->
@@ -2931,7 +2941,7 @@ private fun EditorTabs(
               // Measured on this wrapper: the row is its parent, and its padding doesn't count
               // there.
               Box(
-                Modifier.inPinnedRow(isInPinnedRow)
+                Modifier.inTabRow(TabPlace(isInPinnedRow, hasClose).takeIf { path !in away })
                   .onPlaced { coordinates ->
                     val left = coordinates.positionInParent().x.toInt()
                     placed[editor.path] =
@@ -2939,6 +2949,7 @@ private fun EditorTabs(
                         coordinates.size.width
                   }
                   .draggedInRow(tabDrag, tab)
+                  .gapWhenSqueezed()
                   .then(
                     if (islands) Modifier.padding(top = Islands.editorTabShapeTop) else Modifier,
                   ),
@@ -2974,12 +2985,16 @@ private fun EditorTabs(
                   EditorTabContent(
                     closesOnLeft,
                     close.takeIf { hasClose },
+                    keepsClose = isPinned || !dimmed,
                     iconPath?.let(icons::painter)?.let {
                       {
                         Image(
                           it,
                           null,
-                          Modifier.size(16.dp),
+                          // Cut at its end in a tab that is too narrow for it.
+                          Modifier.clipToBounds()
+                            .wrapContentWidth(Alignment.Start, unbounded = true)
+                            .size(16.dp),
                           alpha = if (dimmed) Islands.editorTabUnselectedAlpha else 1f,
                         )
                       }

@@ -1849,4 +1849,38 @@ class EditorSplitsTest {
     pin(one, false)
     assertEquals(before, code(0))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * Squeezed, all tabs are in the row: the long name is cut, nothing scrolls, and there is no
+   * button for hidden tabs. Pinned tabs may have their own row as well.
+   */
+  @Test
+  fun tabsThatDontFitAreSqueezed() {
+    two = "/home/demo/${"Long".repeat(30)}.java"
+    screen {
+      val name = two.substringAfterLast('/')
+      fun hiddenTabs() = onAllNodesWithContentDescription("Show Hidden Tabs")
+      hiddenTabs().assertCountEquals(1)
+      session.setEditorTabsOptions(EditorTabsOptions(squeezes = true))
+      settle()
+      hiddenTabs().assertCountEquals(0)
+      val end = onAllNodes(isRoot()).onLast().fetchSemanticsNode().boundsInRoot.right
+      // JetBrains Client's tabs have 7 between their shapes, 3 in compact mode.
+      assertEquals(tabEdges("One.java").second + 3, tabEdges(name).first)
+      assertTrue(tabEdges(name).second <= end, "the tab ends at ${tabEdges(name).second} of $end")
+      fun nameWidth() =
+        onAllNodesWithText(name, useUnmergedTree = true).onFirst().fetchSemanticsNode().size.width
+      val besideTheButton = nameWidth()
+      session.selectEditor(one)
+      settle()
+      assertTrue(nameWidth() > besideTheButton, "the button's room is the name's")
+      pin(two)
+      session.setEditorTabsOptions(EditorTabsOptions(squeezes = true, separatesPinned = true))
+      settle()
+      assertEquals(1f, rowsBetween(name, "One.java"))
+      assertTrue(tabEdges(name).second <= end)
+    }
+  }
 }

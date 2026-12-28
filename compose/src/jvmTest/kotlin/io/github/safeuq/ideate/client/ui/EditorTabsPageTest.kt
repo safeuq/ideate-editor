@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
@@ -105,5 +106,18 @@ class EditorTabsPageTest {
     val group = top("Sort tabs alphabetically") - top("Tab Order")
     assertEquals(25f, group.value, 2f)
     assertTrue(onNodeWithText("Tab Order").getUnclippedBoundsInRoot().left == 16.dp)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/1019 */
+  @Test
+  fun tabsThatDontFitScrollOrAreSqueezed() = show {
+    onNodeWithText("Scroll the tabs panel").assertIsSelected()
+    onNodeWithText("Squeeze tabs").performClick()
+    waitForIdle()
+    onNodeWithText("Squeeze tabs").assertIsSelected()
+    assertEquals(now.copy(squeezes = true), changes.shown(now))
+    onNodeWithText("Scroll the tabs panel").performClick()
+    waitForIdle()
+    assertFalse(changes.isModified(now))
   }
 }

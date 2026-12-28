@@ -42,6 +42,8 @@ data class EditorTabsOptions(
   val afterClosing: TabAfterClosing = TabAfterClosing.LEFT,
   /** The pinned tabs in a row of their own above the others. */
   val separatesPinned: Boolean = false,
+  /** Tabs that don't fit are squeezed into the row; off, the row scrolls. */
+  val squeezes: Boolean = false,
 ) {
   /** By the names Ideate keeps them under; the two that IntelliJ has as a pair are one here. */
   private fun values(): Map<String, String> =
@@ -58,6 +60,7 @@ data class EditorTabsOptions(
       LIMIT to limit.toString(),
       AFTER_CLOSING to afterClosing.name,
       SEPARATE_PINNED to separatesPinned.toString(),
+      SCROLLS_TABS to (!squeezes).toString(),
     )
 
   /** What the user changed since [before]: only that is kept, the rest follows the file. */
@@ -109,6 +112,7 @@ data class EditorTabsOptions(
             else -> defaults.afterClosing
           },
         flag(SEPARATE_PINNED, defaults.separatesPinned),
+        !flag(SCROLLS_TABS, !defaults.squeezes),
       )
     }
   }

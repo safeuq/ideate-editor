@@ -213,3 +213,39 @@ row's last tab splits the editor.
 backend is told, but its settings file didn't show it.
 
 Several rows, squeezing a single row and the tabs' placement stay later steps.
+
+## 2026-12-28, 15:24 IST: tabs squeezed into one row (issue 1019)
+
+"Squeeze tabs" of the Editor Tabs page, first of the options left out above. IntelliJ keeps it as
+`HIDE_TABS_IF_NEED` (`UISettingsState.hideTabsIfNeeded`), the other way round: true scrolls (default), false squeezes.
+
+**Measured in JetBrains Client** (Islands Dark, normal density, editor area 858 wide, neighbouring tabs overlap by 1):
+
+| Case | Seen |
+|---|---|
+| 7 tabs, a little too long | only the insets get smaller, no name is cut; the close button's room (16) stays although it isn't shown. `Second.java` 122, `Rect.txt` 95 |
+| 9 tabs | each 91 or 92, insets 4 and 4; `Rect.txt` keeps its own least width, 92 |
+| 10 tabs | each 82 or 83, `G.java` keeps its 83 |
+| A cut tab, neither selected nor under the mouse | no room for the close button: the name gets 75 of 83, and one that fits then isn't cut |
+| The same tab selected or under the mouse | the button is back, 16 wide at 62 of 82; the name gets 58 and fades out before it |
+| A pinned tab in the same row | always keeps its pin, the name is cut before it; squeezed like the others |
+| Half an editor, 429 wide, 8 tabs | each 39 wide: the icon and a bit of the name; beside a button or a pin the icon itself is cut off |
+| Between two tabs' shapes | 7 always, so a cut name doesn't touch the next icon |
+| All tabs cut | no lines between them in the Islands themes |
+| Always | nothing scrolls, no arrow for hidden tabs |
+
+**From the sources only**: with pinned tabs in their own row both rows are squeezed (`CompressibleMultiRowLayout`);
+under 39 the icon loses what the tab lacks, its half at most (`TabLabel`).
+
+**Built**: `EditorTabsOptions.squeezes`, sent to the backend like the pinned row's option; `EditorTabRows` squeezes the
+other row too, with those 7 between the tabs as soon as they are squeezed, also in the pinned tabs' own row (rows that
+fit keep having none); `EditorTabContent` gives the button's room to a cut name; the two choices on the page, under "One row, and
+if tabs don't fit:". That line is only a label until "Multiple rows" is there to choose instead.
+
+**Checked in the running app** (desktop, own backend, 15:55 IST): the choice on the page, kept over a restart; a tab
+dragged within the squeezed row, up to the pinned tabs, to the other split, and out of an overfull pinned row. The first
+try found a fault: a tab dragged out of a row is drawn without a width, and giving up its slack made that negative, which
+stopped the layout. An overfull pinned row had it before too. `squeezedWidths` now takes no more than a tab has.
+
+**Not measured**: compact mode, themes without Islands (the sources draw lines between tabs there once all are cut;
+Ideate doesn't), tabs narrower than 39, dragging in JetBrains Client's squeezed row. **Not checked**: touch, a device.

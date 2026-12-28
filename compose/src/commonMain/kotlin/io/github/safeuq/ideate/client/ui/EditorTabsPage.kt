@@ -83,8 +83,8 @@ internal class EditorTabsPageChanges {
 
 /**
  * Settings | Editor | General | Editor Tabs (`EditorTabsConfigurable`). Without the options Ideate
- * doesn't have yet: the tabs' place, several rows, "Mark modified" and closing unchanged files
- * first (docs/plans/editor-tabs.md). The distances are JetBrains Client's (the same document).
+ * doesn't have: the tabs' place, several rows, "Mark modified" and closing unchanged files first
+ * (docs/plans/editor-tabs.md). The distances are JetBrains Client's (the same document).
  */
 @Composable
 internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChanges) {
@@ -105,6 +105,20 @@ internal fun EditorTabsPage(now: EditorTabsOptions, changes: EditorTabsPageChang
     }
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
     Group(IdeateBundle.message("group.tab.appearance"), top = 11.dp) {
+      // A label, not a choice of its own, as long as there is no "Multiple rows".
+      BasicText(
+        IdeateBundle.message("radio.one.row"),
+        Modifier.padding(start = 40.dp, top = 9.dp, end = 16.dp, bottom = 4.dp),
+        style = LocalClientFonts.current.label(),
+      )
+      for (squeezes in listOf(false, true)) RadioButtonRow(
+        if (squeezes) IdeateBundle.message("radio.squeeze.tabs")
+        else IdeateBundle.message("radio.scroll.tabs.panel"),
+        options.squeezes == squeezes,
+        Modifier.padding(start = 60.dp, bottom = 4.dp).heightIn(min = 25.dp),
+      ) {
+        changes.change("radio.one.row") { it.copy(squeezes = squeezes) }
+      }
       checkbox(
         IdeateBundle.message("checkbox.show.pinned.tabs.in.a.separate.row"),
         options.separatesPinned,

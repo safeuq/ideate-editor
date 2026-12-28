@@ -2549,6 +2549,9 @@ internal const val DEBUG_FRAMES_PROPORTION = "debugger.layout.watches.defaultThr
 internal const val SHOW_LIBRARY_FRAMES = "showLibraryStackFrames"
 internal const val PREVIEW_TAB = "OPEN_IN_PREVIEW_TAB_IF_POSSIBLE"
 internal const val SEPARATE_PINNED = "SHOW_PINNED_TABS_IN_A_SEPARATE_ROW"
+
+/** `UISettingsState.hideTabsIfNeeded`: false squeezes the tabs that don't fit. */
+internal const val SCROLLS_TABS = "HIDE_TABS_IF_NEED"
 internal const val SCROLL_TO_RESULTS = "SCROLL_TO_RESULTS_DURING_TYPING"
 internal const val SKIP_DOCUMENTATION_POPUP = "documentation.skip.popup"
 internal const val UPDATE_DOCUMENTATION = "documentation.auto.update"

@@ -60,6 +60,7 @@ class PreviewTabTest {
   private val sent = CopyOnWriteArrayList<String?>()
   private val sentForProjects = CopyOnWriteArrayList<RdProjectId?>()
   /** The pinned tabs' own row: the value and the project. */
+  private val sentSqueezes = CopyOnWriteArrayList<Pair<String?, RdProjectId?>>()
   private val sentRows = CopyOnWriteArrayList<Pair<String?, RdProjectId?>>()
   private val lateName = RdTask<RdFileSnapshot?>()
   private lateinit var project: RdProjectId
@@ -109,6 +110,8 @@ class PreviewTabTest {
         }
         if (change.key == "UISettings.SHOW_PINNED_TABS_IN_A_SEPARATE_ROW")
           sentRows += change.value?.let(::cborText) to change.projectId
+        if (change.key == "UISettings.HIDE_TABS_IF_NEED")
+          sentSqueezes += change.value?.let(::cborText) to change.projectId
       }
       val files =
         "ABCD".mapIndexed { index, name -> index + 2 to projectRow(1, "$name.java", false) }
@@ -547,5 +550,25 @@ class PreviewTabTest {
     start(on = false)
     assertEquals(false, session.state.value.splitters.options.separatesPinned)
     assertEquals(emptyList(), sentRows.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1019
+   *
+   * Squeezing is IntelliJ's option to scroll, turned off.
+   */
+  @Test
+  fun theBackendHearsThatTabsDontScroll() {
+    start(on = false)
+    assertEquals(emptyList(), sentSqueezes.toList())
+    val options = session.state.value.splitters.options
+    session.setEditorTabsOptions(options.copy(squeezes = true))
+    fakeBackend.settle()
+    assertEquals(listOf<Pair<String?, RdProjectId?>>("false" to null), sentSqueezes.toList())
+    assertEquals(true, slot.editorTabsOptions(project.value).squeezes)
+    session.setEditorTabsOptions(options)
+    fakeBackend.settle()
+    assertEquals(listOf("false" to null, null to null), sentSqueezes.toList<Any>())
+    assertEquals(false, slot.editorTabsOptions(project.value).squeezes)
   }
 }

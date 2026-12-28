@@ -11,7 +11,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -20,37 +22,47 @@ import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlin.math.max
 import kotlin.math.round
 
-/** [EditorTabRows] puts what has this `layoutId` into the pinned tabs' squeezed row. */
-internal object InPinnedRow
+/** Where [EditorTabRows] puts a tab, and whether it has a close button: that decides its slack. */
+internal data class TabPlace(val isInPinnedRow: Boolean, val hasClose: Boolean = true)
 
-internal fun Modifier.inPinnedRow(isIn: Boolean): Modifier =
-  if (isIn) layoutId(InPinnedRow) else this
+/** null: dragged out of the row, so it has no part in the squeezing. */
+internal fun Modifier.inTabRow(place: TabPlace?): Modifier = layoutId(place ?: Unit)
 
 /**
- * The tabs of an editor window: the ones [inPinnedRow] squeezed into the row's width, the others in
- * a row that scrolls with [scroll], below them when [rows] is 2 (`ScrollableMultiRowLayout`). One
- * layout for all, so that a dragged tab keeps its pointer when its row comes or goes. It belongs
- * into a `horizontalScroll`, whose width it gets as the least one.
+ * The tabs of an editor window: the ones in the pinned row squeezed into the row's width, the
+ * others in a row that scrolls with [scroll], below them when [rows] is 2
+ * (`ScrollableMultiRowLayout`), or [squeezes] too (`CompressibleMultiRowLayout`). One layout for
+ * all, so that a dragged tab keeps its pointer when its row comes or goes. It belongs into a
+ * `horizontalScroll`, whose width it gets as the least one.
  */
 @Composable
 internal fun EditorTabRows(
   rows: Int,
+  squeezes: Boolean,
   scroll: ScrollState,
-  /** [tabSlack] of the pinned tabs. */
-  slack: Density.() -> Int,
+  /** [tabSlack] of a tab that has a button, or none. */
+  slack: Density.(hasClose: Boolean) -> Int,
   modifier: Modifier,
   content: @Composable () -> Unit,
 ) =
   Layout(content, modifier) { measurables, constraints ->
-    val (pinned, others) = measurables.partition { it.layoutId == InPinnedRow }
-    val natural = pinned.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-    val pinnedRow =
-      pinned.zip(squeezedWidths(natural, constraints.minWidth, slack())) { tab, width ->
+    fun squeezed(tabs: List<Measurable>): List<Placeable> {
+      val natural = tabs.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+      if (natural.sum() <= constraints.minWidth) return tabs.map { it.measure(Constraints()) }
+      val withGaps = natural.map { it + squeezedGap() }
+      val slacks = tabs.map { slack((it.layoutId as TabPlace).hasClose) }
+      return tabs.zip(squeezedWidths(withGaps, constraints.minWidth, slacks)) { tab, width ->
         tab.measure(Constraints(maxWidth = width))
       }
-    val scrolledRow = others.map { it.measure(Constraints()) }
+    }
+    val (inRow, away) = measurables.partition { it.layoutId is TabPlace }
+    val (pinned, others) = inRow.partition { (it.layoutId as TabPlace).isInPinnedRow }
+    val pinnedRow = squeezed(pinned)
+    val otherRow =
+      (if (squeezes) squeezed(others) else others.map { it.measure(Constraints()) }) +
+        away.map { it.measure(Constraints()) }
     layout(
-      max(constraints.minWidth, scrolledRow.sumOf { it.width }),
+      max(constraints.minWidth, otherRow.sumOf { it.width }),
       Islands.tabRowsHeight(rows).roundToPx(),
     ) {
       var left = scroll.value
@@ -60,12 +72,28 @@ internal fun EditorTabRows(
       }
       left = 0
       val top = Islands.tabRowsHeight(rows).roundToPx() - Islands.tabRowHeight.roundToPx()
-      for (tab in scrolledRow) {
+      for (tab in otherRow) {
         tab.placeRelative(left, top)
         left += tab.width
       }
     }
   }
+
+/**
+ * Room behind a squeezed tab, or a cut name would touch the next tab's icon: IntelliJ's labels are
+ * wider than their shapes and overlap by 1. [EditorTabRows] sets a width only for squeezed tabs.
+ */
+internal fun Modifier.gapWhenSqueezed(): Modifier = layout { measurable, constraints ->
+  if (!constraints.hasBoundedWidth) {
+    val tab = measurable.measure(constraints)
+    return@layout layout(tab.width, tab.height) { tab.placeRelative(0, 0) }
+  }
+  val room = max(constraints.maxWidth - squeezedGap(), 0)
+  val tab = measurable.measure(constraints.copy(minWidth = 0, maxWidth = room))
+  layout(constraints.maxWidth, tab.height) { tab.placeRelative(0, 0) }
+}
+
+private fun Density.squeezedGap() = 2 * labelMargin.roundToPx() - 1.dp.roundToPx()
 
 /**
  * The room inside a tab in px, `CompressibleTabsRow.TabInsets`. The two to the corner are counted
@@ -148,16 +176,17 @@ private fun decreaseProportionally(
 
 /**
  * `CompressibleTabsRow.calculateCompressibleLengths`: the widths of tabs that are [natural] wide,
- * in a row of [room]. Each gives up the same, at most its [slack]; if that isn't enough, the
- * longest ones are cut to one width.
+ * in a row of [room]. Each gives up the same, at most its own of the [slacks]; if that isn't
+ * enough, the longest ones are cut to one width.
  */
-internal fun squeezedWidths(natural: List<Int>, room: Int, slack: Int): List<Int> {
+internal fun squeezedWidths(natural: List<Int>, room: Int, slacks: List<Int>): List<Int> {
   val extra = natural.sum() - room
   if (extra <= 0) return natural
   val each = extra / natural.size
   val more = extra % natural.size
   val decreased = natural.mapIndexed { index, width ->
-    width - minOf(each + if (index < more) 1 else 0, slack)
+    // A tab dragged out has no width: less than its slack.
+    width - minOf(each + if (index < more) 1 else 0, slacks[index], width)
   }
   if (decreased.sum() <= room) return decreased
   // `decreaseMaxLengths`: the shortest keep theirs as long as they are under the others' share.
@@ -216,55 +245,78 @@ private fun Density.actionsMargin(hasClose: Boolean): Int =
 private fun Density.leastInset() = LEAST_INSET.dp.roundToPx()
 
 /** How much narrower than its content a squeezed tab gets before its name is cut. */
-internal fun Density.tabSlack(closesOnLeft: Boolean, hasIcon: Boolean): Int =
-  tabInsets(hasClose = true, closesOnLeft, hasIcon).slack(leastInset())
+internal fun Density.tabSlack(hasClose: Boolean, closesOnLeft: Boolean, hasIcon: Boolean): Int =
+  tabInsets(hasClose, closesOnLeft, hasIcon).slack(leastInset())
 
 /**
  * The [close] button (or its room), the [icon] and the [name] of a tab, as wide as they are; in a
- * squeezed row the insets between them get smaller, then the name is cut.
+ * squeezed row the insets between them get smaller, then the name is cut. Unless the tab
+ * [keepsClose], the name takes the button's room before that (`TabLabelLayout.layoutCompressible`).
  */
 @Composable
 internal fun EditorTabContent(
   closesOnLeft: Boolean,
   close: (@Composable () -> Unit)?,
+  /** Pinned, selected or under the mouse. */
+  keepsClose: Boolean,
   icon: (@Composable () -> Unit)?,
   name: @Composable () -> Unit,
   modifier: Modifier,
 ) =
   Layout(listOf(close ?: {}, icon ?: {}, name), modifier) { (closes, icons, names), constraints ->
     val button = closes.firstOrNull()?.measure(Constraints())
-    val image = icons.firstOrNull()?.measure(Constraints())
+    val icon = icons.firstOrNull()
     val margins = labelMargin.roundToPx() + actionsMargin(button != null)
-    val things = (button?.width ?: 0) + (image?.width ?: 0) - margins
-    var insets = tabInsets(button != null, closesOnLeft, image != null)
-    val natural = insets.sum + things + names.single().maxIntrinsicWidth(Constraints.Infinity)
-    val isSqueezed = natural > constraints.maxWidth
-    if (isSqueezed) insets = insets.decreasedBy(natural - constraints.maxWidth, leastInset())
+    val iconWidth = icon?.maxIntrinsicWidth(Constraints.Infinity) ?: 0
+    val nameWidth = names.single().maxIntrinsicWidth(Constraints.Infinity)
+    var insets = tabInsets(button != null, closesOnLeft, icon != null)
+    val natural = insets.sum - margins + (button?.width ?: 0) + iconWidth + nameWidth
+    val width = minOf(natural, constraints.maxWidth)
+    val isSqueezed = natural > width
+    if (isSqueezed) insets = insets.decreasedBy(natural - width, leastInset())
+    val room = width - insets.sum + margins
+    val leastButton = if (keepsClose) buttonOf(button) else 0
+    val iconRoom = minOf(squeezedIcon(iconWidth, width), max(room - leastButton, 0))
+    val image = icon?.measure(if (isSqueezed) Constraints(maxWidth = iconRoom) else Constraints())
+    // How much of the name doesn't fit beside the button.
+    val missing = nameWidth + (image?.width ?: 0) + buttonOf(button) - room
+    val givesUpClose = isSqueezed && !keepsClose && button != null && missing > 0
+    val buttonRoom = if (givesUpClose) max(buttonOf(button) - missing, 0) else buttonOf(button)
     val text =
       names
         .single()
         .measure(
-          if (isSqueezed) Constraints(maxWidth = max(constraints.maxWidth - insets.sum - things, 0))
+          if (isSqueezed) Constraints(maxWidth = max(room - buttonRoom - (image?.width ?: 0), 0))
           else Constraints(),
         )
     val children = listOfNotNull(button, image, text)
     val height =
       if (constraints.hasBoundedHeight) constraints.maxHeight else children.maxOf { it.height }
-    layout(insets.sum + things + text.width, height) {
+    layout(width, height) {
       fun Placeable.at(left: Int) =
         placeRelative(left, Alignment.CenterVertically.align(this.height, height))
       val atButton = insets.cornerToActions - actionsMargin(button != null)
       var left = insets.cornerToText - labelMargin.roundToPx()
       if (closesOnLeft && button != null) {
-        button.at(atButton)
-        left = atButton + button.width + insets.actionsGap
+        if (!givesUpClose) button.at(atButton)
+        left = atButton + buttonRoom + insets.actionsGap
       }
       image?.at(left)
       left += (image?.width ?: 0) + insets.iconGap
       text.at(left)
-      if (!closesOnLeft) button?.at(left + text.width + insets.actionsGap)
+      if (!closesOnLeft && !givesUpClose) button?.at(width - atButton - button.width)
     }
   }
+
+private fun buttonOf(button: Placeable?) = button?.width ?: 0
+
+/**
+ * `TabLabel.createLayeredIcon`: in a tab that is very narrow the icon is cut, to a half at most.
+ */
+private fun Density.squeezedIcon(iconWidth: Int, tabWidth: Int): Int {
+  val tooNarrow = MIN_WIDTH_TO_CROP_ICON.dp.roundToPx() - (tabWidth + 2 * labelMargin.roundToPx())
+  return if (tooNarrow > 0) max(iconWidth - tooNarrow, iconWidth / 2) else iconWidth
+}
 
 /** `TabLabel.paintFadeout`: a cut name fades out before the pin. */
 internal fun Modifier.fadesOut(isCut: () -> Boolean): Modifier = drawWithContent {
@@ -285,6 +337,7 @@ internal fun Modifier.fadesOut(isCut: () -> Boolean): Modifier = drawWithContent
 /** From the button's box to its icon. */
 private const val BUTTON_MARGIN = 2
 private const val LEAST_INSET = 4
+private const val MIN_WIDTH_TO_CROP_ICON = 39
 
 /** `ide.editor.tabs.fadeout.width`. */
 private const val FADEOUT_WIDTH = 10
