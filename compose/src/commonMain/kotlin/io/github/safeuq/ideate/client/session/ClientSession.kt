@@ -5486,6 +5486,7 @@ class ClientSession(
 
   /** [EditorFile.tabSize], as the backend sent it for a document's editors. */
   private val tabSizes = mutableMapOf<RdDocumentId, Int>()
+  private val indentGuides = mutableMapOf<RdDocumentId, IndentGuides.Made>()
   /** The text controls of the editors in tabs, e.g. for their `altEnterModel`. */
   private val tabControls = mutableMapOf<ShownEditor, TextControlModel>()
 
@@ -8207,6 +8208,7 @@ class ClientSession(
       mutableState.update { it.copy(consoles = it.consoles - id) }
     }
     documentHighlights.remove(documentId)
+    indentGuides.remove(documentId)
     tabSizes.remove(documentId)
     daemonStates.remove(documentId)
     val path = pathOf(documentId)
@@ -11716,35 +11718,28 @@ class ClientSession(
     fun tokens(kind: RawKind) = joinedRanges(raw.ofKind(kind).map { it.start until it.end })
     val comments = tokens(RawKind.COMMENT)
     val guides =
-      IndentGuides.compute(
+      IndentGuides.after(
+        indentGuides[documentId],
         text,
-        isComment = { offset ->
-          val index =
-            comments.binarySearchBy(offset) { it.first }.let { if (it >= 0) it else -it - 2 }
-          index >= 0 && offset <= comments[index].last
-        },
+        comments,
+        session?.change,
         tabSizes[documentId] ?: IndentGuides.TAB_SIZE,
       )
+    indentGuides[documentId] = guides
     val gutterIcons =
       GutterIcons.ordered(raw.ofKind(RawKind.GUTTER_ICON).mapNotNull { it.gutterIcon }).sortedBy {
         it.offset
       }
-    val stickyRanges =
-      raw
-        .ofKind(RawKind.STICKY_LINE)
-        .map { StickyRange(it.start, it.end) }
-        .distinct()
-        .sortedBy { it.start }
     val file =
       EditorFile(
           pathOf(documentId),
           text,
           highlights,
-          guides,
+          guides.guides,
           comments,
           tokens(RawKind.STRING),
           gutterIcons,
-          stickyRanges,
+          raw.stickyRanges(),
           changeMarkers =
             raw.ofKind(RawKind.CHANGE).mapNotNull { highlight ->
               highlight.changeType?.let {

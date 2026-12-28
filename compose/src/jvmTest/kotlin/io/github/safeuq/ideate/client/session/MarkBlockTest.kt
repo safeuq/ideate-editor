@@ -148,6 +148,22 @@ class MarkBlockTest {
         assertEquals(expected, asked.touching(from, to), "$from..$to at step $step")
         assertEquals(ProblemsView.problemsAt(all, from), ProblemsView.problemsAt(asked, from))
       }
+      // Issue 985: the scopes for sticky lines, as a list and at some rows.
+      val scopes =
+        raw
+          .filter(RawKind.STICKY_LINE.has)
+          .map { StickyRange(it.start, it.end) }
+          .distinct()
+          .sortedBy { it.start }
+      val sticky = shown.stickyRanges()
+      val top = random.nextInt(text.length + 1)
+      assertEquals(
+        scopes.filter { it.start <= top + 60 && it.end >= top }.toSet(),
+        sticky.stickyTouching(top, top + 60).toSet(),
+        "sticky at $top, step $step",
+      )
+      assertEquals(scopes.toSet(), sticky.toSet(), "sticky at step $step")
+      assertEquals(scopes.map { it.start }, sticky.map { it.start }, "sticky at step $step")
       assertEquals(
         ProblemsView.statusItems(all, emptyList()),
         ProblemsView.statusItems(asked, emptyList()),

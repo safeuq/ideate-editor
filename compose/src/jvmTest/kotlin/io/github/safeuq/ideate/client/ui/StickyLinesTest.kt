@@ -1,5 +1,14 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DocumentLines
+import io.github.safeuq.ideate.client.session.DocumentMarks
+import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.LineWraps
+import io.github.safeuq.ideate.client.session.SoftWrap
+import io.github.safeuq.ideate.client.session.StickyRange
+import io.github.safeuq.ideate.client.session.VisualLines
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -104,5 +113,83 @@ class StickyLinesTest {
   @Test
   fun aShortEditorPinsNothing() {
     assertEquals(StickyPanel.EMPTY, stickyPanel(scopes, 12 * lineHeight, mapper, 60f))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/985
+   *
+   * The panel went through all scopes of the file at each step of a scroll and at each letter. Of
+   * 5,000 methods in a class it now gets the class and those at its rows.
+   */
+  @Test
+  fun onlyTheScopesAtTheTopRowsAreLookedAt() {
+    val text = "class A {\n" + "  m {\n1\n2\n3\n4\n5\n  }\n".repeat(5_000) + "}\n"
+    val lines = DocumentLines.of(text)
+    val visual = VisualLines(lines.starts, text.length, emptyList())
+    val method = "  m {\n1\n2\n3\n4\n5\n  }\n".length
+    val marks = DocumentMarks()
+    val ranges =
+      listOf(StickyRange(6, text.length - 2)) +
+        List(5_000) { StickyRange(12 + it * method, 9 + (it + 1) * method) }
+    ranges.forEachIndexed { id, range -> marks.markup("document")[id.toLong()] = sticky(id, range) }
+    val shown = marks.shown(text.length) { true }.stickyRanges()
+    val mapper = EditorCoordinateMapper(20, visual.rowCount)
+    assertEquals(
+      listOf(0, 17_501, 17_508),
+      stickyScopesAt(shown, 17_504 * 20, mapper, visual, 5).map { it.primaryLine },
+    )
+  }
+
+  private fun sticky(id: Int, range: StickyRange) =
+    ClientSession.RawHighlight(
+      id.toLong(),
+      range.start,
+      range.end,
+      0,
+      listOf(listOf(ClientSession.STICKY_LINE_MARKER)),
+      emptyList(),
+      null,
+      false,
+      "Test",
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/985
+   *
+   * What is pinned out of the scopes at the top rows is what is pinned out of all: at every place,
+   * with folded regions, wrapped lines and a box between two lines.
+   */
+  @Test
+  fun theScopesAtTheTopRowsGiveTheSamePanel() {
+    val random = Random(985)
+    repeat(300) { round ->
+      val text = (0 until 120).joinToString("\n") { "x".repeat(random.nextInt(30)) }
+      val lines = DocumentLines.of(text)
+      fun range(): Pair<Int, Int> {
+        val start = random.nextInt(text.length)
+        return start to minOf(text.length, start + 1 + random.nextInt(random.nextInt(1, 900)))
+      }
+      val folds =
+        List(random.nextInt(6)) { range() }
+          .mapIndexed { id, (start, end) -> FoldRegion(id.toLong(), start, end, "...", false) }
+      val wrap = LineWraps { _, start, end, folded ->
+        if (folded != null) emptyList() else (10 until end - start step 10).map { SoftWrap(it, 0f) }
+      }
+        .takeIf { round % 2 == 0 }
+      val visual = VisualLines(lines.starts, text.length, folds, wrap)
+      val ranges = List(40) { range() }.map { (start, end) -> StickyRange(start, end) }
+      val mapper = EditorCoordinateMapper(20, visual.rowCount, mapOf(random.nextInt(60) to 50))
+      val all = ranges.map {
+        StickyScope(visual.visualRowOf(it.start), visual.visualRowOf(it.end), it.start)
+      }
+      for (scrollY in 0..visual.rowCount * 20 + 100 step 7) {
+        val near = stickyScopesAt(ranges, scrollY, mapper, visual, 5)
+        assertEquals(
+          stickyPanel(all, scrollY.toFloat(), mapper, editorHeight),
+          stickyPanel(near, scrollY.toFloat(), mapper, editorHeight),
+          "round $round at $scrollY",
+        )
+      }
+    }
   }
 }

@@ -16,6 +16,95 @@ object IndentGuides {
   /** IntelliJ's default, until the backend has sent the editor's own (`TextControlModel`). */
   const val TAB_SIZE = 4
 
+  /** [guides] and what they were computed from. */
+  class Made(
+    val text: String,
+    val comments: List<IntRange>,
+    val tabSize: Int,
+    val guides: List<IndentGuide>,
+  )
+
+  /**
+   * The guides of [text], whose [comments] are in order and apart. IntelliJ's pass runs in the
+   * background when the typing pauses; here a letter that leaves its line's indent and the comments
+   * alone gives the very list of [previous] (issue 985). [change] made [text], if it is known.
+   */
+  fun after(
+    previous: Made?,
+    text: String,
+    comments: List<IntRange>,
+    change: TextChange?,
+    tabSize: Int = TAB_SIZE,
+  ): Made {
+    val kept = previous?.takeIf { it.tabSize == tabSize && sameIndents(it, text, comments, change) }
+    val guides = kept?.guides ?: compute(text, { isIn(comments, it) }, tabSize)
+    return Made(text, comments, tabSize, guides)
+  }
+
+  private fun isIn(ranges: List<IntRange>, offset: Int): Boolean {
+    val index = ranges.binarySearchBy(offset) { it.first }.let { if (it >= 0) it else -it - 2 }
+    return index >= 0 && offset <= ranges[index].last
+  }
+
+  /** False also when finding out would take as long as computing. */
+  private fun sameIndents(
+    previous: Made,
+    text: String,
+    comments: List<IntRange>,
+    change: TextChange?,
+  ): Boolean {
+    val before = previous.text
+    val edit =
+      if (text == before) TextChange(before, 0, 0, 0)
+      else change?.takeIf { it.before === before } ?: return false
+    val start = edit.start
+    val oldEnd = start + edit.removedLength
+    val newEnd = start + edit.insertedLength
+    if ('\n' in before.substring(start, oldEnd) || '\n' in text.substring(start, newEnd))
+      return false
+    // Where a comment ends inside the changed text says nothing about the other lines.
+    fun moved(old: Int, new: Int) =
+      if (old < start) new == old
+      else if (old > oldEnd) new == old + newEnd - oldEnd else new in start..newEnd
+    val sameComments =
+      comments.size == previous.comments.size &&
+        comments.indices.all {
+          val old = previous.comments[it]
+          val new = comments[it]
+          moved(old.first, new.first) && moved(old.last + 1, new.last + 1)
+        }
+    if (!sameComments) return false
+    val lineStart = text.lastIndexOf('\n', start - 1) + 1
+    fun lineIn(text: String, comments: List<IntRange>): Pair<Int, Boolean> {
+      val end = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
+      val indent = lineIndent(text, lineStart, end, previous.tabSize) { isIn(comments, it) }
+      val first = (lineStart until end).firstOrNull { text[it] != ' ' && text[it] != '\t' }
+      return indent to (first != null && text[first] in CLOSING_BRACES)
+    }
+    return lineIn(before, previous.comments) == lineIn(text, comments)
+  }
+
+  /** In columns; -1 for a line that is blank or a comment. */
+  private inline fun lineIndent(
+    text: String,
+    start: Int,
+    end: Int,
+    tabSize: Int,
+    isComment: (Int) -> Boolean,
+  ): Int {
+    var column = 0
+    var offset = start
+    while (offset < end) {
+      when (text[offset]) {
+        ' ' -> column++
+        '\t' -> column = (column / tabSize + 1) * tabSize
+        else -> break
+      }
+      offset++
+    }
+    return if (offset == end || isComment(offset)) -1 else column
+  }
+
   fun compute(
     text: String,
     isComment: (Int) -> Boolean,
@@ -41,20 +130,8 @@ object IndentGuides {
 
     // Negative: the line is blank or a comment, and its indent (the absolute value) was taken from
     // the lines around it.
-    val lineIndents = IntArray(starts.size)
-    for (line in lineIndents.indices) {
-      var column = 0
-      var offset = starts[line]
-      while (offset < lineEnd(line)) {
-        when (text[offset]) {
-          ' ' -> column++
-          '\t' -> column = (column / tabSize + 1) * tabSize
-          else -> break
-        }
-        offset++
-      }
-      lineIndents[line] = if (offset == lineEnd(line) || isComment(offset)) -1 else column
-    }
+    val lineIndents =
+      IntArray(starts.size) { lineIndent(text, starts[it], lineEnd(it), tabSize, isComment) }
 
     var topIndent = 0
     var line = 0

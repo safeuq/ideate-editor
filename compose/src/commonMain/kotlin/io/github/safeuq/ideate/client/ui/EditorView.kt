@@ -4515,23 +4515,19 @@ fun EditorView(
         // Sticky lines (IntelliJ's StickyLinesPanel): the start lines of the scopes the top of the
         // view
         // is in, pinned over the text, with a border line and a shadow under them.
-        val stickyScopes =
-          remember(file.stickyRanges, lines, visual) {
-            // In rows, as the list scrolls; the pinned line is drawn from its row's first line.
-            file.stickyRanges.map {
-              StickyScope(
-                visual.visualRowOf(it.start),
-                visual.visualRowOf(it.end),
-                it.start,
-              )
-            }
-          }
         val stickyAt =
-          remember(stickyScopes, mapper, viewportHeight, editorShown) {
+          remember(file.stickyRanges, visual, mapper, viewportHeight, editorShown) {
             { scrollY: Int ->
               stickyPanelShown(
                 editorShown.stickyLines,
-                stickyScopes,
+                // In rows, as the list scrolls; the pinned line is drawn from its row's first line.
+                stickyScopesAt(
+                  file.stickyRanges,
+                  scrollY,
+                  mapper,
+                  visual,
+                  editorShown.stickyLinesLimit,
+                ),
                 scrollY.toFloat(),
                 mapper,
                 viewportHeight.toFloat(),

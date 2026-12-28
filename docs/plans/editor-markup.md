@@ -127,3 +127,24 @@ What is left in one publish: 16 ms for the sticky lines, 11 ms for the indent gu
 ## Not in this plan
 
 Indent guides, the lines' text itself, and lost or late letters (issue 918).
+
+## Addendum 2026-12-28 07:18 IST: sticky lines and indent guides (issue 985)
+
+Both were worked out for the whole file at each letter.
+
+- **Sticky lines:** `EditorFile.stickyRanges` reads the blocks when it is asked. The panel asks for the scopes that touch its rows,
+  as `VisualStickyLines.collectLogical` does (`stickyScopesAt`). Before, it also filtered and sorted all scopes at each step of a scroll.
+- **Indent guides:** IntelliJ's pass runs in the background when the typing pauses. Ideate computes them with the text, but a letter
+  that leaves its line's indent and all comments alone keeps the list as it is (`IndentGuides.after`). A changed indent, a new or
+  removed line, or a comment that opens or closes computes them anew. Example: `x` typed behind `call` keeps them, a space typed in
+  front of it doesn't.
+
+On a Mac, a file of 20,003 lines with 80,001 marks, 2,501 scopes and 5,000 guides, medians of 41 runs:
+
+| | before | now |
+|---|---|---|
+| indent guides for one letter | 1.41 ms | 0.005 ms |
+| scopes for one letter, with their rows | about 0.17 ms | nothing until the panel asks |
+| the panel at one step of a scroll | 0.76 ms | 0.03 ms |
+
+Not measured on a tablet yet; there the two took 11 ms and 16 ms for a letter.

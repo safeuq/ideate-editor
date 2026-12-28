@@ -1,5 +1,9 @@
 package io.github.safeuq.ideate.client.ui
 
+import io.github.safeuq.ideate.client.session.StickyRange
+import io.github.safeuq.ideate.client.session.VisualLines
+import io.github.safeuq.ideate.client.session.stickyTouching
+
 /**
  * A scope the backend marks for sticky lines, in lines: [primaryLine] holds its start (e.g. `public
  * class Main {`), [scopeLine] its end; a tap on the pinned line moves the caret to
@@ -14,6 +18,25 @@ internal data class PinnedLine(val scope: StickyScope, val y: Float)
 internal data class StickyPanel(val lines: List<PinnedLine>, val height: Float) {
   companion object {
     val EMPTY = StickyPanel(emptyList(), 0f)
+  }
+}
+
+/**
+ * The scopes [stickyPanel] can pin at [scrollY], in rows: those that touch the first [limit] rows
+ * of the view (`VisualStickyLines.collectLogical`). It is asked at every step of a scroll.
+ */
+internal fun stickyScopesAt(
+  ranges: List<StickyRange>,
+  scrollY: Int,
+  mapper: EditorCoordinateMapper,
+  visual: VisualLines,
+  limit: Int,
+): List<StickyScope> {
+  fun rowAt(y: Int) = visual.rows[mapper.yToVisualLine(y).coerceIn(0, visual.rowCount - 1)]
+  val from = rowAt(scrollY).start
+  val to = rowAt(scrollY + limit * mapper.lineHeight).end
+  return ranges.stickyTouching(from, to).map {
+    StickyScope(visual.visualRowOf(it.start), visual.visualRowOf(it.end), it.start)
   }
 }
 

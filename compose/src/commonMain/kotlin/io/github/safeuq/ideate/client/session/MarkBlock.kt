@@ -140,6 +140,9 @@ internal class ShownMarks(private val pieces: List<MarkPiece>) {
     )
   }
 
+  fun stickyRanges(): List<StickyRange> =
+    StickyRanges(pieces.filter { it.block.ofKind(RawKind.STICKY_LINE).isNotEmpty() })
+
   fun without(kind: RawKind): ShownMarks =
     ShownMarks(
       pieces.mapNotNull { piece ->
@@ -251,6 +254,50 @@ internal class Highlights(
       }
   }
 }
+
+/**
+ * The scopes for sticky lines, by start. The panel asks only for those at its rows ([touching]), as
+ * `StickyLinesModelImpl.processStickyLines` does; the whole list is made only for who reads it.
+ */
+internal class StickyRanges(private val pieces: List<MarkPiece>) : AbstractList<StickyRange>() {
+  private val all by lazy { touching(0, Int.MAX_VALUE) }
+
+  override val size
+    get() = all.size
+
+  override fun get(index: Int) = all[index]
+
+  fun touching(from: Int, to: Int): List<StickyRange> {
+    val found = LinkedHashSet<StickyRange>()
+    for (piece in pieces) {
+      if (piece.block.endAt(piece.shift) < from) continue
+      for (kept in piece.block.ofKind(RawKind.STICKY_LINE)) {
+        if (kept.mark.start + piece.shift > to) break
+        if (kept.mark.end + piece.shift >= from)
+          found += StickyRange(kept.mark.start + piece.shift, kept.mark.end + piece.shift)
+      }
+    }
+    return found.sortedBy { it.start }
+  }
+
+  /** As [Highlights.equals]: the same blocks at the same place needn't be looked into. */
+  override fun equals(other: Any?) =
+    if (other !is StickyRanges) super.equals(other)
+    else
+      other === this ||
+        pieces.size == other.pieces.size &&
+          pieces.indices.all {
+            pieces[it].block === other.pieces[it].block &&
+              pieces[it].shift == other.pieces[it].shift
+          } ||
+        super.equals(other)
+
+  override fun hashCode() = super.hashCode()
+}
+
+/** [StickyRanges.touching], also for a plain list. */
+internal fun List<StickyRange>.stickyTouching(from: Int, to: Int): List<StickyRange> =
+  if (this is StickyRanges) touching(from, to) else filter { it.start <= to && it.end >= from }
 
 /** [Highlights.touching], also for a plain list. */
 internal fun List<Highlight>.touching(from: Int, to: Int): List<Highlight> =
