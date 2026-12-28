@@ -69,6 +69,13 @@ internal val DebugSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
       signature("stepInto", debuggerUnit, "sessionId" to debuggerJson),
       signature("forceStepInto", debuggerUnit, "sessionId" to debuggerJson),
       signature(
+        "computeSmartStepTargets",
+        RemoteKind.Data(JsonElement.serializer().nullable),
+        "sessionId" to debuggerJson,
+      ),
+      signature("smartStepInto", debuggerUnit, "smartStepTargetId" to debuggerJson),
+      signature("smartStepIntoEmpty", debuggerUnit, "sessionId" to debuggerJson),
+      signature(
         "runToPosition",
         debuggerUnit,
         "sessionId" to debuggerJson,

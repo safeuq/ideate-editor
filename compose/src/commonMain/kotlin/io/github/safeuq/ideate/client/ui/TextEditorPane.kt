@@ -224,6 +224,14 @@ internal fun ColumnScope.TextEditorPane(
                   onDismiss = selectIn::close,
                 )
               }
+              ?: state.smartStepIn(selected.path, isInText = false)?.let { step ->
+                EditorCaretPopup(
+                  { SmartStepPopup(step, session) },
+                  onDismiss = {
+                    session.state.value.pausedTab?.let { session.chooseSmartStep(it.id) { null } }
+                  },
+                )
+              }
               ?: state.quickDocumentation
                 ?.takeIf { it.path == selected.path && !it.isHover }
                 ?.let { documentation ->
@@ -270,7 +278,7 @@ internal fun ColumnScope.TextEditorPane(
             }
           },
         executionPoint = state.debug.executionPoint?.takeIf { it.path == selected.path },
-        inlineValues = inlineValues(state, selected.path, session),
+        inlineValues = inlineValues(state, selected.path, session, isCurrent),
         codeVision = state.codeVision,
         breakpointEditor = state.breakpoints.breakpointEditor.takeIf { isCurrent },
         logpointBoxes = state.breakpoints.logpointBoxes,
@@ -434,6 +442,7 @@ private fun inlineValues(
   state: SessionState,
   path: String,
   session: ClientSession,
+  isCurrentWindow: Boolean,
 ): InlineValueLinks {
   val variables = state.debug.selectedTab?.pause?.variables
   val isShown = state.debug.executionPoint?.path == path
@@ -490,6 +499,9 @@ private fun inlineValues(
     ) { value, line, position, close ->
       InlineValuePopup(state, value, WatchPlace(path, line), session, position, close)
     }
+  links.smartStep.step = state.smartStepIn(path, isInText = true)?.takeIf { isCurrentWindow }
+  links.smartStep.change = { change -> tab?.let { session.chooseSmartStep(it.id, change) } }
+  links.smartStep.stepInto = { target -> tab?.let { session.stepIntoTarget(it.id, target) } }
   LaunchedEffect(links, session) {
     session.quickEvaluations.collect { (at, caret) ->
       if (at == path) links.quick.showAtCaret(caret)

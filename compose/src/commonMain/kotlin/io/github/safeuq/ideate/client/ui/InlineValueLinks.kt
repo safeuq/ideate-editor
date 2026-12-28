@@ -56,6 +56,9 @@ class InlineValueLinks(
   /** The button that runs the program to the line under the mouse; here for the same reason. */
   internal val runToCursor = RunToCursorButton()
 
+  /** Smart Step Into's choice; here for the same reason. */
+  internal val smartStep = SmartStepChoice()
+
   /** Null where the selected text can't be dragged; here for the same reason as [quick]. */
   internal var watchDrag: WatchDrag? = null
 

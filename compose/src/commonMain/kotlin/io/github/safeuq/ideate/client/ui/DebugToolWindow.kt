@@ -103,6 +103,7 @@ import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProjectTree
 import io.github.safeuq.ideate.client.session.RESET_FRAME
 import io.github.safeuq.ideate.client.session.RUN_TO_CURSOR
+import io.github.safeuq.ideate.client.session.SMART_STEP_INTO
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
@@ -1074,6 +1075,7 @@ internal fun moreDebugEntries(
   return listOf(
     row("ForceStepOver", "expui/run/forceStepOver.svg"),
     row("ForceStepInto", "expui/run/forceStepInto.svg"),
+    row(SMART_STEP_INTO, "expui/run/smartStepInto.svg"),
     MenuSeparator,
     row(RUN_TO_CURSOR, "expui/run/runToCursor.svg"),
     row(FORCE_RUN_TO_CURSOR, "expui/run/forceRunToCursor.svg"),

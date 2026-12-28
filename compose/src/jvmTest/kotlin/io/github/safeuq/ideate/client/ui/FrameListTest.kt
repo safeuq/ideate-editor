@@ -202,6 +202,7 @@ class FrameListTest {
       listOf(
         "Force Step Over",
         "Force Step Into",
+        "Smart Step Into",
         "Run to Cursor",
         "Force Run to Cursor",
         "Show Execution Point",

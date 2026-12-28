@@ -81,6 +81,7 @@ internal object MainMenuClientItems {
     PAUSED({ it.pausedTab != null }),
     STEP_OVER({ it.pausedTab?.canStepOver == true }),
     FORCE_STEP_INTO({ it.pausedTab?.canForceStepInto == true }),
+    SMART_STEP_INTO({ it.pausedTab?.smartStepTitle != null }),
     STEP_OUT({ it.pausedTab?.canStepOut == true }),
     RUN_TO_CURSOR({ it.pausedTab?.canRunToCursor == true }),
     RESET_FRAME({ it.pausedTab?.pause?.currentFrame?.canDrop == true }),
@@ -770,7 +771,8 @@ internal object MainMenuClientItems {
         "Smart Step Into",
         Kind.ITEM,
         "Force Step Into",
-        "SmartStepInto",
+        SMART_STEP_INTO,
+        On.SMART_STEP_INTO,
       ),
       Row(
         "Run",

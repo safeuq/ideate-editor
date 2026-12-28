@@ -1173,6 +1173,7 @@ fun EditorView(
       link ?: inlineValues.quick.link,
       evaluated,
       evaluatedKey,
+      inlineValues.smartStep.step,
       linkStyle,
       searchHighlights,
       executionText,
@@ -1185,6 +1186,7 @@ fun EditorView(
         listOfNotNull(executionText) +
           searchHighlights +
           over(evaluated, scheme.style(listOf(listOf(evaluatedKey)))) +
+          inlineValues.smartStep.marks(scheme, file.text.length) +
           over(link ?: inlineValues.quick.link, linkStyle),
       )
     }
@@ -2503,6 +2505,12 @@ fun EditorView(
   val lifecycle = LocalLifecycleOwner.current.lifecycle
 
   fun performEditorAction(actionId: String): Boolean {
+    val isTaken =
+      inlineValues.smartStep.takes(actionId) { offset ->
+        val row = latest.visual.visualRowOf(offset)
+        row to caretX(row, latest.visual.columnOf(row, offset))
+      }
+    if (isTaken) return true
     val order = actions.inputOrder
     if (
       order != null &&
@@ -4292,6 +4300,8 @@ fun EditorView(
                     }
                     // Shift alone extends the selection (EditorImpl.processMousePressed).
                     if (press.shiftPress) extendTo(position) else clickTo(clickedPlaceAt(position))
+                    if (overText(position) && inlineValues.smartStep.click(offsetAt(position)))
+                      return@detectTapGestures
                     textLinkAt(position)?.let { latest.actions.followLink?.invoke(it.id) }
                   },
                 )
@@ -5022,6 +5032,7 @@ fun EditorView(
               popup(placement) { LinePopupContent(memory, placement, row, it) }
             },
         ) {
+          inlineValues.smartStep.TakesFocus(focus.focusRequester)
           inlineValues.quick.Tips(listState, scroll, file.text, scheme) {
             listState.layoutInfo.visibleItemsInfo
               .firstOrNull { it.index == caretRow }

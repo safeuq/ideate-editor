@@ -2041,6 +2041,11 @@ class ClientSession(
       "Resume" -> debugResume(tab.id)
       "StepInto" -> debugStepInto(tab.id)
       "ForceStepInto" -> if (tab.canForceStepInto) debugSessions?.forceStepInto(tab.id)
+      SMART_STEP_INTO ->
+        if (tab.smartStepTitle != null)
+          debugSessions?.smartStepInto(tab.id) {
+            it != null && it == mutableState.value.selectedTextFile
+          }
       "ShowExecutionPoint" -> debugSessions?.showExecutionPoint(tab.id)
       "StepOver" -> if (tab.canStepOver) debugStepOver(tab.id)
       "ForceStepOver" -> debugSessions?.stepOver(tab.id, ignoreBreakpoints = true)
@@ -2061,6 +2066,12 @@ class ClientSession(
     }
     return true
   }
+
+  /** Changes the open choice of Smart Step Into in session [id]; null closes it. */
+  fun chooseSmartStep(id: String, choose: (SmartStep) -> SmartStep?) =
+    debugSessions?.chooseSmartStep(id, choose)
+
+  fun stepIntoTarget(id: String, index: Int) = debugSessions?.stepIntoTarget(id, index)
 
   /** Turns an [EditorSwitch] of the selected text editor; false for any other action. */
   fun toggleInEditor(actionId: String): Boolean {
@@ -7186,6 +7197,8 @@ class ClientSession(
         ?: return {
           it
         }
+    // HighlightManager.HIDE_BY_TEXT_CHANGE.
+    mutableState.value.pausedTab?.let { tab -> chooseSmartStep(tab.id) { null } }
     debugSessions?.moveInlineValues { Breakpoints.movedLineEnd(it, oldText, newText, edits) }
     val moved =
       point.copy(line = Breakpoints.movedLineStart(point.line, oldText, newText, edits) ?: -1)
@@ -13689,6 +13702,7 @@ private const val EDITOR_SOURCE = "editor"
 internal const val RUN_TO_CURSOR = "RunToCursor"
 internal const val FORCE_RUN_TO_CURSOR = "ForceRunToCursor"
 internal const val EVALUATE_EXPRESSION = "EvaluateExpression"
+internal const val SMART_STEP_INTO = "SmartStepInto"
 internal const val RESET_FRAME = "Debugger.PopFrame"
 
 /** `TargetElementUtilBase.adjustOffset`: right behind a name still means the name. */

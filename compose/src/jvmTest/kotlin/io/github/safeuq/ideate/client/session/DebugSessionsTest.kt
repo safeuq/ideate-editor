@@ -105,7 +105,7 @@ class DebugSessionsTest {
   private fun api(
     name: String,
     descriptor: RemoteApiDescriptor<DebuggerJsonApi>,
-    answer: (String) -> Any? = { Unit },
+    answer: suspend (String) -> Any? = { Unit },
   ) =
     fake(descriptor) { method, args ->
       calls += "$name.$method ${args.last()}"
@@ -149,6 +149,27 @@ class DebugSessionsTest {
   /** What `setValue` gave, one for each call. */
   private val valueAnswers = mutableListOf<CompletableDeferred<JsonElement>>()
 
+  /** The answer of `computeSmartStepTargets`. */
+  private var smartTargets = CompletableDeferred<JsonElement?>()
+
+  private fun target(id: Int, start: Int? = null, end: Int = 0) =
+    """{"id":{"uid":$id},"iconId":null,"text":"call$id()","description":null,
+      "textRange":${start?.let { """{"startOffset":$it,"endOffset":$end}""" }},
+      "needsForcedSmartStepInto":false}"""
+
+  private fun answerTargets(vararg targets: String) {
+    smartTargets.complete(Json.parseToJsonElement("[${targets.joinToString()}]"))
+  }
+
+  /** A paused program that was asked for the calls of its line. */
+  private fun smartStepAsked() {
+    follow()
+    start(9)
+    pauseAt(9, context = 18)
+    debug.smartStepInto(tab().id) { it == stoppedIn }
+    assertEquals("""session.computeSmartStepTargets {"uid":9}""", calls.last())
+  }
+
   private val debug =
     DebugSessions(
       DebugApis(
@@ -158,6 +179,7 @@ class DebugSessionsTest {
           api("session", DebugSessionApiDescriptor) {
             when (it) {
               "computeExecutionStacks" -> threads.receiveAsFlow()
+              "computeSmartStepTargets" -> smartTargets.await()
               "createDocument" -> message("""{"expressionFlow":"events"}""")
               else -> Unit
             }
@@ -262,7 +284,7 @@ class DebugSessionsTest {
   private fun session(id: Int, name: String = "Main", state: String = state()): String {
     sessionEvents[id] = Channel(Channel.UNLIMITED)
     return """{"id":{"uid":$id},"runContentDescriptorId":{"uid":${id + 100}},
-      "initialSessionState":$state,"sessionName":"$name","isLibraryFrameFilterSupported":true,"sessionEvents":"session$id","processDescriptor":"process",
+      "initialSessionState":$state,"sessionName":"$name","isLibraryFrameFilterSupported":true,"smartStepIntoHandlerDto":{"title":"Step Into"},"sessionEvents":"session$id","processDescriptor":"process",
       "sessionDataDto":{"id":{"uid":10},"configurationName":"Application","initialBreakpointsMuted":false,"breakpointsMutedFlow":"muted"},
       "consoleViewData":{"remoteData":{"consoleId":$id}},
       "processHandlerDto":{"processHandlerId":{"uid":17},"killableProcessInfo":{"canKillProcess":true}}}"""
@@ -521,6 +543,102 @@ class DebugSessionsTest {
     assertEquals("session.stepOver false", calls.last())
     debug.stepOver(tab().id, ignoreBreakpoints = true)
     assertEquals("session.stepOver true", calls.last())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1103
+   *
+   * A debugger without an answer: Smart Step Into is Step Into.
+   */
+  @Test
+  fun smartStepIntoWithoutAnAnswerIsStepInto() {
+    smartStepAsked()
+    smartTargets.complete(null)
+    assertEquals("""session.stepInto {"uid":9}""", calls.last())
+    assertNull(pause().smartStep)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1103
+   *
+   * With another file in front there is nothing to choose in: Step Into, and nothing is asked.
+   */
+  @Test
+  fun smartStepIntoNeedsTheLinesFileInFront() {
+    follow()
+    start(9)
+    pauseAt(9, context = 18)
+    debug.smartStepInto(tab().id) { false }
+    assertEquals("""session.stepInto {"uid":9}""", calls.last())
+    assertFalse(calls.any { "computeSmartStepTargets" in it })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1103
+   *
+   * One call is stepped into at once; for a line without any the backend decides.
+   */
+  @Test
+  fun smartStepIntoTakesTheOnlyCall() {
+    smartStepAsked()
+    answerTargets(target(5, 10, 14))
+    assertEquals("""session.smartStepInto {"uid":5}""", calls.last())
+    assertNull(pause().smartStep)
+    smartTargets = CompletableDeferred()
+    answerTargets()
+    debug.smartStepInto(tab().id) { true }
+    assertEquals("""session.smartStepIntoEmpty {"uid":9}""", calls.last())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1103
+   *
+   * Several calls: in the order of the text, the backend's first one chosen; the action again takes
+   * the chosen one.
+   */
+  @Test
+  fun smartStepIntoAgainTakesTheChosenCall() {
+    smartStepAsked()
+    answerTargets(target(5, 20, 24), target(6, 10, 30), target(7, 10, 14))
+    val step = checkNotNull(pause().smartStep)
+    assertEquals(listOf("call7()", "call6()", "call5()"), step.targets.map { it.text })
+    assertEquals(2, step.chosen)
+    debug.chooseSmartStep(tab().id) { it.next(forward = true) }
+    debug.smartStepInto(tab().id) { true }
+    assertEquals("""session.smartStepInto {"uid":7}""", calls.last())
+    assertNull(pause().smartStep)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1103
+   *
+   * Escape closes the choice, and so does a new pause; nothing is stepped into.
+   */
+  @Test
+  fun aNewPauseClosesTheSmartStepChoice() {
+    smartStepAsked()
+    answerTargets(target(5, 10, 14), target(6, 20, 24))
+    debug.chooseSmartStep(tab().id) { null }
+    assertNull(pause().smartStep)
+    debug.smartStepInto(tab().id) { true }
+    assertEquals(2, pause().smartStep?.targets?.size)
+    pauseAt(9, context = 19)
+    assertNull(pause().smartStep)
+    assertFalse(calls.any { "smartStepInto" in it })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1103
+   *
+   * The calls of a line that the program has left open no choice, and nothing is stepped into.
+   */
+  @Test
+  fun aLateAnswerOfAnEarlierPauseIsDropped() {
+    smartStepAsked()
+    pauseAt(9, context = 19)
+    answerTargets(target(5, 10, 14), target(6, 20, 24))
+    assertNull(pause().smartStep)
+    assertFalse(calls.any { "smartStepInto" in it || "stepInto" in it })
   }
 
   /**
@@ -792,6 +910,7 @@ class DebugSessionsTest {
       DebugTab(
         """{"uid":9}""",
         "Main",
+        smartStepTitle = "Step Into",
         rerunIconPath = "expui/run/restartDebug.svg",
         libraryFilter = true,
         consoleId = 9,

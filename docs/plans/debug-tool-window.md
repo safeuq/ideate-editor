@@ -1404,3 +1404,35 @@ Enter or ⇧F7 again steps into the chosen one, a click into the clicked one. Es
 3. The Run menu's row, Find Action, the key from the active keymap, and the row in the Debug toolbar's ⋮ after Force Step
    Into. F7 stays Step Into.
 4. The popup for targets without a range uses the existing list popup.
+
+## Addendum (2026-12-29, 03:06 IST): Smart Step Into as built (issue 1103)
+
+- `SmartStep` holds the calls and the chosen one, in `DebugPause.smartStep`: a new pause, news of the session or an edit of
+  the paused file ends the choice. `DebugSessions.smartStepInto` does what the plan's first table says. An answer for a
+  pause that is over is dropped.
+- `SmartStepChoice` marks the calls and takes the keys and the click; `EditorView` only asks it.
+- **Differs from IntelliJ:** when the paused line's file is not the tab in front, Ideate does Step Into. The hints
+  that explain the keys and describe a call are left out: our hint stands at the caret, not at a call. The popup, for
+  calls without a place in the text, opens at the caret and does not mark the selected row's call.
+
+## Addendum (2026-12-29, 03:40 IST): Smart Step Into beside JetBrains Client (issue 1103)
+
+Compared on the Mac on `System.out.println(size(3));`, Islands Dark and Islands Light. The same calls are marked, `size` is
+chosen first in both, the fill and frame colours are equal, and a click on `size` stops in `size`. JetBrains Client also
+shows the hint about the arrow keys and Escape, which is left out here.
+
+Tried in Ideate only: the arrow key, Tab, Escape, and the shortcut while the Debug window has the focus. Not tried live:
+Enter, up and down, a click elsewhere, the row in the ⋮ menu, the popup for calls without a place, and touch.
+
+## Addendum (2026-12-29, 04:37 IST): Smart Step Into, the rest of the live check (issue 1103)
+
+Tried in Ideate on the Mac, on the same line, after the rebase:
+
+- **Smart Step Into** in the ⋮ menu of the Debug window marks the calls like the shortcut.
+- ↑ and ↓ move to the other call, and the caret stays where it is. Enter steps into the chosen call. The file's text did
+  not change.
+- A click beside the calls moves the caret, and the choice stays open. IntelliJ's sources have nothing that closes it on such
+  a click either.
+- The shortcut pressed while the choice is open steps into the chosen call, as in `XDebuggerSmartStepIntoHandler`.
+
+Still not tried: the popup for calls without a place in the text, and touch.

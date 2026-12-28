@@ -36,6 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -313,6 +314,34 @@ class PreviewTabTest {
     stopIn(3)
     stopIn(4)
     assertEquals(listOf("A B C"), tabs())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1103
+   *
+   * A letter in the file closes Smart Step Into's choice: its places in the text are old then.
+   */
+  @Test
+  fun aLetterClosesTheSmartStepChoice() {
+    start(on = true)
+    openRow(2)
+    stopIn(2)
+    val programs = fakeBackend.connection.debugSessions.getValue(project.value)
+    val calls = List(2) { SmartStepTarget(JsonPrimitive(it), "call", null, it, it + 1) }
+    programs.state.update { debug ->
+      debug.copy(
+        tabs =
+          debug.tabs.map {
+            it.copy(paused = true, pause = it.pause?.copy(smartStep = SmartStep(calls)))
+          },
+      )
+    }
+    runBlocking {
+      withTimeout(5.seconds) { session.state.first { it.pausedTab?.pause?.smartStep != null } }
+    }
+    session.type('x')
+    fakeBackend.settle()
+    assertNull(programs.state.value.selectedTab?.pause?.smartStep)
   }
 
   /**

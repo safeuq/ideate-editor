@@ -115,6 +115,10 @@ data class DebugPause(
   val frameSameAs: JsonElement? = null,
   /** Null until they are asked for. */
   val variables: DebugVariables? = null,
+  /** Where the program stopped (`getTopFramePosition`), whichever frame is chosen. */
+  val top: DebugPosition? = null,
+  /** The choice of Smart Step Into while it is open. */
+  val smartStep: SmartStep? = null,
 ) {
   val currentFrame: DebugFrame?
     get() = frames.firstOrNull { it.id == frame }
@@ -152,6 +156,8 @@ data class DebugTab(
   val canStepOut: Boolean = true,
   val canRunToCursor: Boolean = true,
   val canForceStepInto: Boolean = true,
+  /** The title of Smart Step Into's popup; null for a debugger without it. */
+  val smartStepTitle: String? = null,
   /** The run configuration's icon. */
   val iconPath: String? = null,
   /** Null for a session that can't be run again. */
@@ -412,6 +418,11 @@ internal class DebugSessions(
               if (restart == null) null
               else iconPath(environment?.get("rerunIcon")) ?: "expui/run/restartDebug.svg",
             starting = environment?.get("isStartingInitial")?.jsonPrimitive?.boolean == true,
+            smartStepTitle =
+              (session["smartStepIntoHandlerDto"] as? JsonObject)
+                ?.getValue("title")
+                ?.jsonPrimitive
+                ?.content,
             muted = data["initialBreakpointsMuted"]?.jsonPrimitive?.boolean == true,
           )
         }
@@ -545,8 +556,8 @@ internal class DebugSessions(
             val next = tab.with(fields)
             when (type) {
               "SessionPaused" -> (event["suspendData"] as? JsonObject)?.let(next::atPause) ?: next
-              "StackFrameChanged" -> next.atFrame(event)
-              else -> next
+              "StackFrameChanged" -> next.withoutSmartStep().atFrame(event)
+              else -> next.withoutSmartStep()
             }
           }
         }
@@ -2040,6 +2051,51 @@ internal class DebugSessions(
   /** `ForceStepIntoAction`: also into methods that the stepping filters pass over. */
   fun forceStepInto(id: String) = onSession(id) { apis.session.call("forceStepInto", it.sessionId) }
 
+  /**
+   * `XDebuggerSmartStepIntoHandler.perform`: asks for the calls of the paused line. One is stepped
+   * into at once, of more the user chooses one; the action again takes the chosen one. Without an
+   * answer, or when the line's file isn't in front ([isShown]), it is Step Into.
+   */
+  fun smartStepInto(id: String, isShown: (path: String?) -> Boolean) =
+    onSession(id) { session ->
+      val pause = pauseOf(id) ?: return@onSession
+      if (pause.smartStep != null) return@onSession stepIntoTarget(id, pause.smartStep.chosen)
+      val targets =
+        if (!isShown(pause.top?.let { pathOf(it) })) null
+        else
+          try {
+            SmartStep.targets(
+              apis.session.call("computeSmartStepTargets", session.sessionId) as JsonElement?,
+            )
+          } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            log("Debug: no targets for Smart Step Into: ${failure::class.simpleName}")
+            null
+          }
+      // The program went on meanwhile: the answer is for a line it has left.
+      if (pauseOf(id)?.context != pause.context) return@onSession
+      when (targets?.size) {
+        null -> apis.session.call("stepInto", session.sessionId)
+        0 -> apis.session.call("smartStepIntoEmpty", session.sessionId)
+        1 -> apis.session.call("smartStepInto", targets.single().id)
+        else -> change(id, pause) { it.copy(smartStep = SmartStep.of(targets)) }
+      }
+    }
+
+  /** Changes the open choice of Smart Step Into; null closes it. */
+  fun chooseSmartStep(id: String, choose: (SmartStep) -> SmartStep?) = state.update { debug ->
+    debug.changing(id) { tab ->
+      tab.copy(pause = tab.pause?.copy(smartStep = tab.pause.smartStep?.let(choose)))
+    }
+  }
+
+  /** `SmartStepData.stepInto`: the choice closes and the program goes into target [index]. */
+  fun stepIntoTarget(id: String, index: Int) {
+    val target = pauseOf(id)?.smartStep?.targets?.getOrNull(index) ?: return
+    chooseSmartStep(id) { null }
+    onSession(id) { apis.session.call("smartStepInto", target.id) }
+  }
+
   fun stepOut(id: String) = onSession(id) { apis.session.call("stepOut", it.sessionId) }
 
   /** Pin Tab: the next run leaves tab [id] alone. Only the client knows of it, as in IntelliJ. */
@@ -2251,9 +2307,13 @@ private fun DebugTab.atPause(suspended: JsonObject): DebugTab {
         frame?.id,
         frame?.position ?: positionOf(suspended["topSourcePositionDto"]),
         frameSameAs = frame?.sameAs,
+        top = positionOf(suspended["topSourcePositionDto"]),
       ),
   )
 }
+
+/** Any news of the session closes Smart Step Into's choice (`XDebugSessionListener`). */
+private fun DebugTab.withoutSmartStep() = copy(pause = pause?.copy(smartStep = null))
 
 /** The tab with a `StackFrameChanged` event's frame, chosen on the backend or here. */
 private fun DebugTab.atFrame(event: JsonObject): DebugTab {
