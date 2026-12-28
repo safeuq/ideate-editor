@@ -118,6 +118,55 @@ class EditorBulbTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/481
+   *
+   * `InlayRunToCursorEditorListener` sets `SHOW_INTENTION_BULB_ON_ANOTHER_LINE` while a program is
+   * paused: the bulb leaves the caret line and goes right by the button's width and gap.
+   */
+  @Test
+  fun aPausedProgramMovesTheBulbAwayFromTheRunToCursorButton() {
+    var isPaused by mutableStateOf(false)
+    val text = "class A {\n\n      first();\n}"
+    val paused = RunToCursorActions(null, { _, answer -> answer(true) }, {}, {})
+    val actions =
+      EditorActions({}, {}, { _, _, _ -> }, {}, {}, bulbAt = { _, found -> found("bulb.svg") })
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            EditorFile("/A.java", text, emptyList(), emptyList(), caret = text.indexOf("first")),
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp),
+            inlineValues =
+              rememberInlineValueLinks(
+                "/A.java",
+                emptyMap(),
+                runToCursor = paused.takeIf { isPaused },
+              ) { _, _, _, _ ->
+              },
+          )
+        }
+      },
+    ) {
+      onRoot().performClick()
+      mainClock.advanceTimeBy(BULB_DELAY_MILLIS * 3)
+      fun bulb() =
+        onNodeWithContentDescription(IdeateBundle.message("editor.menu.show.context.actions"))
+          .fetchSemanticsNode()
+          .boundsInRoot
+      val running = bulb()
+      assertEquals(44f + 3f, running.top, "in the caret line, the third of 22 px")
+      isPaused = true
+      waitForIdle()
+      assertEquals(running.left + 24f, bulb().left)
+      assertEquals(44f - 16f - 6f, bulb().top, "above the caret line")
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/479
    *
    * `IntentionHintComponent.getPositionMultiLine`: with no room left of the text the bulb goes
