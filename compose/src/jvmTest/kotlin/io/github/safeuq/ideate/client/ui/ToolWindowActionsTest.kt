@@ -455,6 +455,32 @@ class ToolWindowActionsTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1087
+   *
+   * The results once came with File still selected: the backend itself had said so. Whichever of
+   * the new tab and its selection comes first, the results show.
+   */
+  @Test
+  fun newResultsShowWhicheverOfTabAndSelectionComesFirst() {
+    for (tabFirst in listOf(true, false)) inspectionResults {
+      selectTab("File")
+      fakeBackend.backend {
+        val results =
+          BeTab(BeLabel(false).apply { text.set("Inspection Results") }, BeneluxView(20), true)
+        if (tabFirst) git.content.tabs.add(results)
+        git.content.selectedIndex.set(4)
+        if (!tabFirst) git.content.tabs.add(results)
+      }
+      settle()
+      assertEquals(
+        "Inspection Results",
+        problems()?.run { tabs[selectedTab] },
+        "tab first $tabFirst",
+      )
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/1056
    *
    * The counter opened Problems and the focus stayed in the editor: Down moved the caret, not the

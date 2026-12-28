@@ -173,3 +173,16 @@ tap into the editor forgets it. A window that the backend opens itself (Run, Deb
 Checked in the desktop app: after Terminal's button the next letters go into the terminal; after the counter, Down moves in the
 list. The first time Problems opens in a session, its tabs come from the backend: keys pressed before they are there still go to
 the editor. Not checked on a phone yet.
+
+## Addendum 2026-12-29 01:27 IST: File stayed selected once after an inspection (issue 1087)
+
+Seen once in four runs on the tablet, and the app's log of that run was still there. After the inspection the backend listed the
+tabs and said which one is selected:
+
+| Run | Tabs | Selected, as the backend said |
+|---|---|---|
+| the faulty one | File, Project Errors, Qodana, Inspections on … | 0, File, for 18 s, until a tap on the results |
+| the good ones | the same | 3, the results |
+
+Ideate had selected nothing itself, so it showed what it was told. A test replays the new tab and its selection in both orders;
+the results show in both. Nothing was changed: guessing from a new tab would also move the user away from a tab they had chosen.
