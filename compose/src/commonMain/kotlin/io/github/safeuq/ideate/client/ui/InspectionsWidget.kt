@@ -71,6 +71,14 @@ internal fun heldItems(
 ): List<StatusItem>? = lastFinished?.takeIf { emptyRun && it.first == path }?.second
 
 /**
+ * `DaemonCodeAnalyzerImpl.isHighlightingAvailable`: a compiled file is never analysed, so its
+ * editor has no state in the corner (`ErrorStripeUpdateManager.isEditorEligible`) and the backend
+ * sends none.
+ */
+// shortcut: by the ending; use the backend's `RdFileType.isBinary` once another such type opens.
+private fun isHighlightingAvailable(path: String) = !path.endsWith(".class", ignoreCase = true)
+
+/**
  * IntelliJ's `TrafficLightButton` with its `NavigationGroup` (EditorMarkupModelImpl.kt): the
  * problem counts at the editor's corner, and `TrafficLightPopup` while the pointer rests on them.
  */
@@ -84,6 +92,7 @@ internal fun InspectionsWidget(
   runAction: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  if (!isHighlightingAvailable(path)) return
   val counted = countedItems(items, daemon)
   val running = daemon.analysis == AnalysisState.RUNNING
   // TrafficLightAction.update: once an analysis has finished, a new one with nothing found yet

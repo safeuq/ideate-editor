@@ -824,3 +824,17 @@ Ideate now keeps both states in the project's file. Values it wrote to the other
 are first read or saved (`JetBrainsWorkspace.takeOver`): only if the project's file has nothing for that component, else
 JetBrains Client's values stay. The old component is removed after that. When either file can't be read, nothing moves.
 Test: `JetBrainsWorkspaceTest.problemsAndStructureMoveToTheProjectsFile`.
+
+## Addendum 2026-12-28 08:38 IST: no state in the corner of a class file (issue 999)
+
+IntelliJ never analyses a compiled file (`DaemonCodeAnalyzerImpl.isHighlightingAvailable`), so its editor gets no
+`TrafficLightRenderer` (`ErrorStripeUpdateManager.isEditorEligible`), and the backend sends no analysis state for it.
+Ideate took the missing state for "not loaded yet" and showed "Paused…" as long as the file was open.
+
+| Opened file | JetBrains Client's corner | Ideate before | Ideate now |
+|---|---|---|---|
+| `Cursors.class` | empty | "Paused…" | empty |
+| `String.java` from the JDK's sources | "Reader Mode" and the tick | the tick | the tick |
+
+Measured in JetBrains Client 263.7307.200. A `.java` file from a library's sources was never affected. Not measured: a
+class file in a diff.
