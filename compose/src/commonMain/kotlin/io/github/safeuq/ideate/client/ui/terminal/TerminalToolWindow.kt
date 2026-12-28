@@ -276,13 +276,13 @@ internal fun TerminalTabList(
   onClose: () -> Unit,
   minimumWidth: Dp = 0.dp,
   /** [HeaderTabList.counts]. */
-  counts: List<Int> = emptyList(),
+  counts: List<Int?> = emptyList(),
 ) {
   val gray = Islands.textSecondary.toArgb().toLong() and 0xFFFFFFFFL
   val list =
     remember(titles, counts, gray) {
       val rows = titles.mapIndexed { index, title ->
-        val count = counts.getOrElse(index) { 0 }
+        val count = counts.getOrNull(index) ?: 0
         if (count <= 0) PopupRow(null, title)
         else
           PopupRow(

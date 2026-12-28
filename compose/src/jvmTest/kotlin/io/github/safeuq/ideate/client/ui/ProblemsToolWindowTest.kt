@@ -227,4 +227,32 @@ class ProblemsToolWindowTest {
       waitForIdle()
       onNodeWithText("Project Errors  1", useUnmergedTree = true).assertExists()
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1066
+   *
+   * File was 4 dp narrower than in IntelliJ: its label is HTML, with 14 dp on each side of the
+   * name. A plain one, e.g. Qodana, has 12.
+   */
+  @Test
+  fun aProblemsTabHasMoreRoomThanAPlainOne() {
+    val insets =
+      listOf(null, 0).map { count ->
+        var inset = 0f
+        showUi(
+          300,
+          100,
+          {
+            CompositionLocalProvider(LocalClientFonts provides testFonts) {
+              HeaderTab("File", true, false, {}, null, count = count)
+            }
+          },
+        ) {
+          val name = onNodeWithText("File", useUnmergedTree = true).getUnclippedBoundsInRoot()
+          inset = name.left.value
+        }
+        inset
+      }
+    assertEquals(2f, insets[1] - insets[0])
+  }
 }

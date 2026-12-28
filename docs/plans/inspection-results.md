@@ -139,3 +139,18 @@ it, lines 2 px apart, in `Component.infoForeground`. Project Errors has a second
 "No errors found by the IDE." and below it "Build Project (⌘F9) or Inspect Code…", where the two names are links and
 each has the first shortcut of the keymap, if it has one. The links run `CompileDirty` and `InspectCode` for the
 project, as the main menu does. Test: `ToolWindowActionsTest.emptyProjectErrorsOffersToBuildAndToInspect`.
+
+## Addendum 2026-12-28 23:39 IST: the width of the Problems tabs (issue 1066)
+
+File and Project Errors are 4 dp wider than other tabs. `ProblemsViewPanel.getName` makes their names HTML, with or
+without a number, and an HTML label keeps 2 dp more on each side of its text. A tab with a plain name, e.g. Qodana here
+or a terminal's tab, stays as it was.
+
+| Text starts, from the tab's left edge | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| File, Project Errors | 14 | 12 | 14 |
+| Qodana, a terminal | 12 | 12 | 12 |
+
+Not measured: the header with its tabs in one list, and compact mode. Between the two lines of an empty Project Errors
+(addendum of issue 1067) are 6 dp: the 2 px of `StatusText`, and 2 px below and above the texts of
+`SimpleColoredComponent`. Test: `ProblemsToolWindowTest.aProblemsTabHasMoreRoomThanAPlainOne`.

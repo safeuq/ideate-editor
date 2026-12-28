@@ -90,9 +90,11 @@ private fun SessionState.fileWithProblems() = editors.firstOrNull {
   it.path == selectedEditor && it.path !in diffs
 }
 
-/** The number after each of [tabs]' names (`ProblemsViewPanel.getName`), 0 for none. */
+/**
+ * The number after each of [tabs]' names (`ProblemsViewPanel.getName`); null: not one of its tabs.
+ */
 @Composable
-internal fun problemCounts(state: SessionState, tabs: List<String>): List<Int> {
+internal fun problemCounts(state: SessionState, tabs: List<String>): List<Int?> {
   val file = state.fileWithProblems()
   val options = state.problems.problemsOptions
   val inFile =
@@ -103,7 +105,7 @@ internal fun problemCounts(state: SessionState, tabs: List<String>): List<Int> {
     when (ProblemsTab.of(it)) {
       ProblemsTab.FILE -> inFile
       ProblemsTab.PROJECT_ERRORS -> state.problems.projectErrors.size
-      null -> 0
+      null -> null
     }
   }
 }
@@ -111,8 +113,8 @@ internal fun problemCounts(state: SessionState, tabs: List<String>): List<Int> {
 /**
  * `ProblemsViewPanel`'s tree without rows: its text, and it takes the focus as a full one does.
  * `StatusText.getTextComponentBound` centres the text, with a third of the free height above it;
- * [actions] is its second line, 2 px below; `SimpleColoredComponent` has 2 px more above and below its
- * text.
+ * [actions] is its second line, 2 px below; `SimpleColoredComponent` has 2 px more above and below
+ * its text.
  */
 @Composable
 private fun EmptyTree(text: String, modifier: Modifier, actions: AnnotatedString? = null) {
