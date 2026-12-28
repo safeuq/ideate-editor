@@ -45,6 +45,7 @@ import io.github.safeuq.ideate.client.ui.BalloonPointer
 import io.github.safeuq.ideate.client.ui.BalloonPopup
 import io.github.safeuq.ideate.client.ui.BalloonPosition
 import io.github.safeuq.ideate.client.ui.CaretBalloon
+import io.github.safeuq.ideate.client.ui.ClosesForNewWindow
 import io.github.safeuq.ideate.client.ui.EditorTextLook
 import io.github.safeuq.ideate.client.ui.InformationHint
 import io.github.safeuq.ideate.client.ui.LocalIcons
@@ -120,11 +121,14 @@ private fun BackendHintView(
       delay(hint.timeout.toLong())
       session.hideHint(hint)
     }
+  val hideByAnyKey = {
+    if (hint.goesWith(BeHintDisplayFlags.HideByAnyKey)) session.hideHint(hint)
+  }
+  // `LocalHintManager` hides it before any action, so before one that opens a window.
+  ClosesForNewWindow(hideByAnyKey)
   AppPopup(
     PopupPlacement(corner, lineHeight, above, window = look?.window),
-    onDismissRequest = {
-      if (hint.goesWith(BeHintDisplayFlags.HideByAnyKey)) session.hideHint(hint)
-    },
+    onDismissRequest = hideByAnyKey,
     focusable = false,
   ) {
     val fragment = hint.items.firstNotNullOfOrNull { it as? PopupFragment }

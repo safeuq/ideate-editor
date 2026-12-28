@@ -29,6 +29,7 @@ import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
 import io.github.safeuq.ideate.client.session.QuickDocumentation
+import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.ResizableWindow
@@ -63,6 +64,8 @@ class HoverDocumentationTest {
   private val asked = mutableListOf<Int?>()
   private var page by mutableStateOf<Int?>(null)
   private var lookup by mutableStateOf<Lookup?>(null)
+  private var hasReadOnlyHint by mutableStateOf(false)
+  private val owners = PopupOwners()
 
   private fun show(test: ComposeUiTest.() -> Unit) {
     val file =
@@ -83,13 +86,17 @@ class HoverDocumentationTest {
       400,
       200,
       {
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalPopupOwners provides owners,
+        ) {
           EditorView(
             file,
             scheme,
             actions,
             Modifier.size(400.dp, 200.dp).testTag("editor"),
             lookup = lookup,
+            closeReadOnlyHint = { hasReadOnlyHint = false }.takeIf { hasReadOnlyHint },
             hoverDocumentation =
               page?.let { offset ->
                 { BasicText("page at $offset", Modifier.size(80.dp, 40.dp).testTag("page")) }
@@ -170,6 +177,49 @@ class HoverDocumentationTest {
     assertEquals(listOf(0, null), asked)
     restAt("editor", 100f, 10f)
     assertEquals(listOf(0, null, 0), asked)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1029
+   *
+   * A window that opens closes it, also after a click in it, and the one the mouse still waits for.
+   * It comes back once the mouse moves.
+   */
+  @Test
+  fun aDialogClosesIt() = show {
+    fun openDialog() {
+      owners.settle(SessionState(cannotFindFile = "File.java"), emptyList())
+      mainClock.advanceTimeBy(1500)
+      owners.settle(SessionState(), emptyList())
+      mainClock.advanceTimeBy(1500)
+    }
+    restAt("editor", 100f, 10f)
+    onNodeWithTag("page").performMouseInput { click(Offset(5f, 5f)) }
+    assertEquals(listOf<Int?>(0), asked)
+    openDialog()
+    onNodeWithText("page at 0").assertDoesNotExist()
+    assertEquals(listOf(0, null), asked)
+
+    restAt("editor", 104f, 10f, milliseconds = 100)
+    openDialog()
+    assertEquals(listOf(0, null), asked)
+    restAt("editor", 100f, 10f)
+    assertEquals(listOf(0, null, 0), asked)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1029
+   *
+   * "File is read-only" goes too.
+   */
+  @Test
+  fun aDialogClosesTheReadOnlyHint() = show {
+    hasReadOnlyHint = true
+    mainClock.advanceTimeBy(100)
+    assertEquals(true, hasReadOnlyHint)
+    owners.settle(SessionState(cannotFindFile = "File.java"), emptyList())
+    mainClock.advanceTimeBy(100)
+    assertEquals(false, hasReadOnlyHint)
   }
 
   /**

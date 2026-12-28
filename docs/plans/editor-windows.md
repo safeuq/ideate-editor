@@ -231,3 +231,26 @@ every open dialog and popup, and a new one that takes the keyboard closes the po
 - Not looked at: documentation under the mouse, Parameter Info, the hints at the caret and the popup of a change marker.
 - Checked live on 2026-12-28 with a scratch backend on macOS: Go to File closes the usages popup and the value under the mouse, Settings closes
   the value too, and it comes back once the mouse moves. Rename of a parameter happens in the editor without a window, so the value stays.
+
+## Addendum 2026-12-28 19:47 IST: which small popups a new window closes, measured (issue 1029)
+
+Seen in JetBrains Client on macOS with a scratch backend:
+
+| Open in the editor | Go to File opens | Settings opens |
+|---|---|---|
+| documentation under the mouse | closes | closes |
+| hint at the caret ("Cannot find declaration to go to") | closes | closes |
+| Parameter Info | stays | stays |
+| popup of a change marker | stays | stays |
+
+The usages popup closes when the Switch list (Ctrl and the backquote key) opens.
+
+A shortcut pressed in the editor closed the documentation and the hints in Ideate already. A window opened another way, e.g. from
+a menu, left them open; now `ClosesForNewWindow` closes them too, as `EditorMouseHoverPopupManager` and `LocalHintManager` do:
+
+- The documentation and the problems under the mouse, also after a click in the popup, and the ones the mouse still waits for.
+- A hint of the backend with `HideByAnyKey`, and "File is read-only". "Not found" of Add Selection for Next Occurrence stays:
+  IntelliJ hides it only for a change of the text or scrolling.
+- Parameter Info and the change marker's popup needed no change, nor did the Switch list, which is Ideate's own.
+- The shortcut above stays: another list the backend paints closes nothing.
+- The change is tested, not looked at live.

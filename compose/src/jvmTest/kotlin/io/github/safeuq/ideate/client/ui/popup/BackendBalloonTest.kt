@@ -31,6 +31,8 @@ import com.jetbrains.rd.ide.model.HideHintsOptions
 import com.jetbrains.rd.ide.model.ThemeColorId
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
@@ -77,7 +79,7 @@ class BackendBalloonTest {
     return balloon
   }
 
-  private fun withEditor(test: ComposeUiTest.() -> Unit) {
+  private fun withEditor(test: ComposeUiTest.(ClientSession) -> Unit) {
     fakeBackend.backend { protocol ->
       protocol.expectEditorSchemes()
       // Created now, so the client's hintCollection arrives before a hint is sent.
@@ -101,7 +103,7 @@ class BackendBalloonTest {
     ) {
       onAllNodes(isRoot()).onFirst().performMouseInput { click(Offset(600f, 400f)) }
       waitForIdle()
-      test()
+      test(session)
     }
   }
 
@@ -215,5 +217,33 @@ class BackendBalloonTest {
     fakeBackend.settle()
     assertShown("int", 0)
     assertEquals(listOf(1, 2, 3, 4), hidden)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1029
+   *
+   * A window that opens closes the hint that any key closes, and no other.
+   */
+  @Test
+  fun aNewWindowClosesAHintAtTheCaret() = withEditor { session ->
+    fun search(isOpen: Boolean) {
+      fakeBackend.client {
+        val search = checkNotNull(session.searchEverywhere)
+        if (isOpen) search.open(SearchTab.FILES) else search.close()
+      }
+      waitForIdle()
+      fakeBackend.settle()
+      waitForIdle()
+    }
+    showHint(1, "stays", EnumSet.of(BeHintDisplayFlags.HideByEscape))
+    assertShown("stays", 1)
+    search(isOpen = true)
+    assertEquals(emptyList(), hidden)
+    search(isOpen = false)
+
+    showHint(2, "goes", EnumSet.of(BeHintDisplayFlags.HideByAnyKey))
+    assertShown("goes", 1)
+    search(isOpen = true)
+    assertEquals(listOf(2), hidden)
   }
 }

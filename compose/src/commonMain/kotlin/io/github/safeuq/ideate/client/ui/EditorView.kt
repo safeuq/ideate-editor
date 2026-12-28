@@ -1268,8 +1268,10 @@ fun EditorView(
   KeyboardWatch(memory)
   // HintManagerImpl.showInformationHint: it goes with any key (onKey), a change of the text or
   // caret, and scrolling.
-  if (closeReadOnlyHint != null)
+  if (closeReadOnlyHint != null) {
     HintCloser(listState, scroll, file.text to caret, closeReadOnlyHint)
+    ClosesForNewWindow(closeReadOnlyHint)
+  }
   // SelectOccurrencesActionHandler.showHint: HIDE_BY_TEXT_CHANGE and HIDE_BY_SCROLLING only.
   if (closeNotFoundHint != null) HintCloser(listState, scroll, file.text, closeNotFoundHint)
   caretBalloon?.onChange?.let {

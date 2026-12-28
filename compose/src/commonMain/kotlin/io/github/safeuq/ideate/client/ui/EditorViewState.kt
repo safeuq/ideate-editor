@@ -249,6 +249,9 @@ internal class EditorHover {
       }
     }
     DisposableEffect(Unit) { onDispose { hidePopup(actions) } }
+    // Also what the pointer still waits for (`EditorMouseHoverPopupManager`'s action and modality
+    // listeners).
+    ClosesForNewWindow { closePopup(actions) }
     LaunchedEffect(hovered?.problems?.map { it.id }, hovered?.word, overHoverPopup) {
       if (overHoverPopup || keepsHoverPopup) return@LaunchedEffect
       val resting = hovered
