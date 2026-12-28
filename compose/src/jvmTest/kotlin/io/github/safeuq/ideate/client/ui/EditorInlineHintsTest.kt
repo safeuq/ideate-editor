@@ -57,6 +57,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.editorFont
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -555,6 +556,10 @@ class EditorInlineHintsTest {
    * gives everything smaller than 48 dp the touches beside it too, so the usages opened.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/806
+   *
+   * A tap on the entry leaves a closed soft keyboard closed, one on the text opens it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1105
    */
   @Test
   fun aTapOnTheTextAboveACodeVisionEntrySetsTheCaret() {
@@ -563,6 +568,7 @@ class EditorInlineHintsTest {
     val method =
       Highlight(7, text.indexOf("void"), text.indexOf("()"), 0, TextStyle(), codeVision = entry)
     var clicks = 0
+    lateinit var keyboard: EditorTextTarget
     val carets = mutableListOf<Int>()
     val actions =
       EditorActions(
@@ -586,6 +592,11 @@ class EditorInlineHintsTest {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
           LocalViewConfiguration provides touchScreen,
+          LocalEditorTextInput provides
+            { target ->
+              keyboard = target
+              Modifier
+            },
         ) {
           EditorView(
             EditorFile("/A.java", text, listOf(method), emptyList(), editable = true),
@@ -597,6 +608,11 @@ class EditorInlineHintsTest {
       },
     ) {
       val bounds = onNodeWithText("2 usages").fetchSemanticsNode().boundsInRoot
+      val editor = onNodeWithTag("editor").fetchSemanticsNode().boundsInRoot.topLeft
+      assertFalse(keyboard.opensKeyboardAt(bounds.center - editor))
+      assertTrue(
+        keyboard.opensKeyboardAt(bounds.center - editor - Offset(0f, rowHeight * density.density)),
+      )
       // The middle of the line above, and its lower edge.
       for (above in listOf(rowHeight / 2f, 2f)) {
         carets.clear()

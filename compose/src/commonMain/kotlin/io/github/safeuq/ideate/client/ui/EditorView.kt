@@ -2028,7 +2028,10 @@ fun EditorView(
       override val file = file.path
 
       // As the tap itself, which leaves the focus there (D41).
-      override fun opensKeyboardAt(position: Offset) = position.x >= latest.metrics.gutterWidth
+      // "2 usages" is a button.
+      override fun opensKeyboardAt(position: Offset) =
+        position.x >= latest.metrics.gutterWidth &&
+          !visionBounds.contain(press.editorOrigin + position)
 
       override fun type(character: Char) {
         if (latest.file.editable) actions.type(character)
