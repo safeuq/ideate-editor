@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +76,12 @@ class EvaluateDialogTest {
   private val values = FocusedValues()
   private var paused by mutableStateOf(true)
 
-  private fun show(width: Int = 1000, height: Int = 700, test: ComposeUiTest.() -> Unit) =
+  private fun show(
+    width: Int = 1000,
+    height: Int = 700,
+    menu: @Composable () -> Unit = {},
+    test: ComposeUiTest.() -> Unit,
+  ) =
     showUi(
       width,
       height,
@@ -122,6 +128,7 @@ class EvaluateDialogTest {
                 BasicText("field of ${row.name}")
               },
           )
+          menu()
         }
       },
       check = test,
@@ -451,6 +458,38 @@ class EvaluateDialogTest {
       onNodeWithTag("evaluateDialogField").performClick()
       waitForIdle()
       assertNull(windowFocus.evaluateValue)
+    }
+  }
+
+  /**
+   * An entry of the main menu is for what had the focus before the menu opened: the tree keeps its
+   * focus while a menu is there.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aMenusEvaluateTakesTheTreesValue() {
+    val variables = DebugVariables(JsonNull).evaluatingInDialog()
+    dialog = dialog.copy(editor = "first", result = ValueTree(variables) { _, _ -> })
+    var open by mutableStateOf(false)
+    val menu: @Composable () -> Unit = {
+      if (open)
+        DropDownMenu(
+          listOf(MenuItem("From the menu") { values.evaluateOr { done += "editor" } }),
+          beside = false,
+        ) {
+          open = false
+        }
+    }
+    show(menu = menu) {
+      waitForIdle()
+      onNodeWithText("Evaluating…", substring = true).performClick()
+      waitForIdle()
+      open = true
+      waitForIdle()
+      onNodeWithText("From the menu").performClick()
+      waitForIdle()
+      assertEquals(listOf("evaluate 0"), done)
     }
   }
 }

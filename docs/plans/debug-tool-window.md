@@ -1132,3 +1132,12 @@ Seen in Ideate with a scratch backend and `list = new ArrayList<>(…)`, `count 
 - If the agent is on in the client but off on the backend, the backend's dialog says that the agent couldn't be loaded.
 
 Not checked: touch, a program of another debugger, and Mute Renderers from the Evaluate dialog (only seen in its menu).
+
+## Addendum (2026-12-28 09:24 IST): Evaluate Expression… from the main menu (issue 863)
+
+The addendum of 2026-12-25 says that from Ideate's own main menu the action uses the editor's expression. It doesn't: it
+takes the value selected in the tree that had the focus, as in IntelliJ. The tree keeps its focus while a menu is open.
+
+Seen in Ideate on macOS, with values selected in the variables: Run | Debugging Actions | Evaluate Expression… opened the
+dialog with `alpha`, Find Action with `beta`. The menu inside the window, as on Android, is covered by a test
+(`EvaluateDialogTest.aMenusEvaluateTakesTheTreesValue`). Not checked: a real mouse, the menu bar of macOS, and Android itself.
