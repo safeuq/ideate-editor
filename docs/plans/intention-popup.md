@@ -201,3 +201,48 @@ through `swingText` now, as Swing's `JLabel` does: only a text that starts with 
 backend list and tree with such labels. Bold or code inside a name is not drawn; this name has none.
 
 Seen live on the Mac: the row reads `Migrate 'broken' type to 'String'`. Not compared with JetBrains Client live.
+
+## Addendum (2026-12-29, 01:47 IST): a preview beside the list (issue 1018)
+
+What the selected row would do stands beside Alt+Enter's list, as in IntelliJ (`IntentionPreviewPopupUpdateProcessor`,
+`IntentionPreviewComponent`, `IntentionPreviewEditorsPanel`).
+
+**Protocol.** The popup's own rows can't be asked for a preview. `altEnterModel.altEnterPopup` of the editor's text
+control, with the caret's offset, gives the same rows with ids; `previewItem(id)` answers for one row. It is asked once
+per list, when the first preview is wanted, and stays open as long as the list. Our rows find their ids by name, the
+second of two equal names the second id. `previewItemFetchingFileType` has no handler and fails; the file's own
+extension gives the language.
+
+| Answer | Shown |
+|---|---|
+| `RdHtmlPreviewInfo` | the text, 345 wide with a 13 pt font, inset 6 and 10 |
+| `RdCustomDiffPreviewInfo` (whole old and new text) | the changed places, cut and marked as `IntentionPreviewDiffResult.create` does |
+| `RdIntentionPreviewDiffResult` (places cut already) | the same |
+| null | no box |
+| `RdDiffPreviewInfo`, `RdMultiFileDiffPreviewInfo`, `RdModernPreviewInfo` | no box; none of them came in five places of Java code |
+
+**Behaviour.** A row is asked for once the selection has rested on it for 100 ms (IntelliJ asks at once and gives the
+question up again; it has no network in between). The next selection cancels the question, answers are kept while the
+list is open, and the list never waits. Rows of a submenu have none. Quick Documentation's keys (F1) hide and show it;
+that is kept in Ideate's own settings (`SHOW_INTENTION_PREVIEW`), as IntelliJ's "Show preview for intention actions when
+available". The line under the list names the first of those keys.
+
+A click on the preview closes the list and runs nothing, as in JetBrains Client (tried there on a text and on code). In
+Ideate it does so when the finger or the button goes up, so a long preview can be scrolled by touch.
+
+**Place.** 5 from the list, upper edges in line: right of it, else left, else narrower on the wider side; under 300 wide
+there is none. So it never covers the list, and a phone held upright has none.
+
+**Sizes of the code.** 22 a line and 6 under each place, at most 300 high, then it scrolls; the code starts at 10, or 12
+behind the widest number (`LINE_NUMBERS_COLOR`); a 1 px line in `METHOD_SEPARATORS_COLOR` between two places; long lines
+wrap. Recent Locations draws its code with the same function (`CodeSnippet`).
+
+A changed or removed text that runs over a line's end is marked up to the right edge, an empty line too. A text preview
+is a plain text pane: 17 a line, with no more space between two paragraphs.
+
+Compared live with JetBrains Client 263.7307.200 on the Mac, on the class `Cover`: "Create test" is 345 × 63 and
+"Convert into compact source file" 300 × 123 in both, and the line under the list has the same place (8 under the last
+row, then 31 high).
+
+Not done: the previews of completion lists and of Surround With, and the same line under other lists, such as Related
+Symbol's: F1 shows nothing there in Ideate yet. Not looked at on a tablet or a phone.

@@ -218,6 +218,11 @@ class OpenEditors(
         for ((name, value) in changed) uiChoices.choose(name, value)
       }
 
+      override fun showsIntentionPreview() = uiChoices.choices()[INTENTION_PREVIEW] != "false"
+
+      override fun saveShowsIntentionPreview(show: Boolean) =
+        uiChoices.choose(INTENTION_PREVIEW, show.toString())
+
       override fun documentationOptions(): DocumentationOptions {
         val chosen = uiChoices.choices()
         return DocumentationOptions(
@@ -420,6 +425,11 @@ class OpenEditors(
 
     /** Whether objects' retained sizes can be asked for ([JetBrainsWorkspace.memoryAgent]). */
     fun memoryAgent(projectId: String): Boolean = false
+
+    /** Whether Alt+Enter's list has a preview beside it, app-wide in Ideate's own file. */
+    fun showsIntentionPreview(): Boolean = true
+
+    fun saveShowsIntentionPreview(show: Boolean) {}
 
     /** The Documentation menus' choices, app-wide in Ideate's own file. */
     fun documentationOptions(): DocumentationOptions = DocumentationOptions()

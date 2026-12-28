@@ -17,13 +17,17 @@ import kotlin.test.assertEquals
 /** The spaces of a documentation page, as measured in JetBrains Client. */
 @OptIn(ExperimentalTestApi::class)
 class DocumentationSpacingTest {
-  private fun show(html: String, check: ComposeUiTest.() -> Unit) =
+  private fun show(
+    html: String,
+    isPlain: Boolean = false,
+    check: ComposeUiTest.() -> Unit,
+  ) =
     showUi(
       400,
       400,
       content = {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          Box(Modifier.width(400.dp)) { HtmlPage(html, null) }
+          Box(Modifier.width(400.dp)) { HtmlPage(html, null, isPlain) }
         }
       },
       check = check,
@@ -64,5 +68,19 @@ class DocumentationSpacingTest {
     show("<h1>First</h1>above<h2>Heading</h2>below") {
       assertEquals(31f, middleOf("Heading") - middleOf("above"), 1f)
       assertEquals(25f, middleOf("below") - middleOf("Heading"), 1f)
+    }
+
+  /**
+   * An intention's preview is a plain text pane: 17 from line to line, also between two paragraphs,
+   * and no side of its own.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1018
+   */
+  @Test
+  fun aPlainPageHasNoSpaceAroundItsParagraphs() =
+    show("<html> <body> first <p>second</p> <p>third</p> </body> </html>", isPlain = true) {
+      assertEquals(0f, leftOf("first"), 0.5f)
+      assertEquals(17f, middleOf("second") - middleOf("first"), 0.5f)
+      assertEquals(17f, middleOf("third") - middleOf("second"), 0.5f)
     }
 }

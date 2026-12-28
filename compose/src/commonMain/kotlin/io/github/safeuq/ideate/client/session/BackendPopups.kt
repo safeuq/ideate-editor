@@ -456,7 +456,8 @@ class PopupTextField(val placeholder: String, internal val box: BeTextBox) : Pop
  * docs/lux-protocol.md section 10) rather than as Lux pixels, e.g. New ▸ File's name popup:
  * `BackendPopup(id = 1, title = "New File", items = [PopupTextField(placeholder = "Name")])`.
  */
-class BackendPopup(
+class BackendPopup
+internal constructor(
   val id: Int,
   title: String,
   val items: List<PopupItem>,
@@ -465,6 +466,8 @@ class BackendPopup(
   internal val model: BeAbstractPopup,
   /** The `BeShortcutListener`s found on the way down, by AWT keystroke text ("pressed ENTER"). */
   internal val shortcuts: Map<String, List<BeShortcutListener>>,
+  /** For Alt+Enter's list only. */
+  internal val previews: IntentionPreviews? = null,
 ) {
   var title by mutableStateOf(title)
 
@@ -569,6 +572,8 @@ internal class BackendPopups(
   private val registerActions: (List<ActionRegistrationModel>) -> Unit = {},
   /** Whether an action with this id was sent and has no answer yet. */
   private val isActionRunning: (String) -> Boolean = { false },
+  /** The previews of the list of intentions with this lifetime; null: it isn't in an editor tab. */
+  private val previewsOf: (Lifetime) -> IntentionPreviews? = { null },
   /** Runs an action on the rd thread after so many milliseconds. */
   private val later: (Long, () -> Unit) -> Unit = { _, action -> action() },
   private val publishBalloons: (List<BackendBalloon>) -> Unit = {},
@@ -1149,6 +1154,7 @@ internal class BackendPopups(
         model.settings.cancelOnClickOutside,
         model,
         emptyMap(),
+        if (isAskedByAltEnter) previewsOf(popupLifetime) else null,
       )
     place(popup)
     log("Backend list popup '${popup.title}': ${list.rows.joinToString { it.text }}")

@@ -532,14 +532,31 @@ private fun pageDensity(fontSize: DocumentationFontSize): Density {
   return Density(density.density, density.fontScale * fontSize.scale)
 }
 
-/** [html] of a debugged program in the page's look: nothing is loaded or run (D73). */
+/**
+ * [html] of a debugged program or a preview in the page's look: nothing is loaded or run (D73).
+ * [isPlain]: as a text pane without the page's style sheet, so with no space around a paragraph and
+ * none at the sides.
+ */
 @Composable
-internal fun HtmlPage(html: String, scheme: EditorScheme?) {
+internal fun HtmlPage(html: String, scheme: EditorScheme?, isPlain: Boolean = false) {
   val blocks =
-    remember(html) { documentationBlocks(html, IdeateBundle.message("documentation.picture")) }
-  val look = documentationText(scheme, openLink = {})
+    remember(html, isPlain) {
+      val page = documentationBlocks(html, IdeateBundle.message("documentation.picture"))
+      if (!isPlain) page
+      else
+        page.map {
+          if (it is DocBlock.Text && it.kind == TextKind.PARAGRAPH) it.copy(kind = TextKind.BARE)
+          else it
+        }
+    }
+  val page = documentationText(scheme, openLink = {})
+  val look =
+    if (isPlain) page.copy(styles = mapOf(TextKind.BARE to page.label.withLine(PLAIN_LINE)))
+    else page
   SelectionContainer {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { Blocks(blocks, look) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+      Blocks(blocks, look, if (isPlain) 0.dp else DocumentationLook.side)
+    }
   }
 }
 
@@ -1040,6 +1057,8 @@ private const val TEXT_LINE = 21
 
 /** Text without a `<p>` has no `line-height: 125%`; measured in JetBrains Client. */
 private const val BARE_LINE = 18
+/** A text pane without a style sheet; measured in JetBrains Client. */
+private const val PLAIN_LINE = 17
 private const val CODE_LINE = 18
 private const val CODE_SCALE = 0.96f
 private const val CODE_SIDE = 4

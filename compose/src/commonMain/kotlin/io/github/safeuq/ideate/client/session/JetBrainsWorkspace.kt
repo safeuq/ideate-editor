@@ -2640,6 +2640,9 @@ internal const val UPDATE_DOCUMENTATION = "documentation.auto.update"
 internal const val HOVER_DOCUMENTATION = "SHOW_QUICK_DOC_ON_MOUSE_OVER_ELEMENT"
 internal const val DOCUMENTATION_FONT_SIZE = "quick.doc.font.size.v3"
 
+/** `EditorSettingsExternalizable.isShowIntentionPreview`. */
+internal const val INTENTION_PREVIEW = "SHOW_INTENTION_PREVIEW"
+
 /**
  * IntelliJ's "Show Tool Window Names" (`UISettings.showToolWindowsNames`): the width of the left
  * and the right bar with the names under the icons, in dp with the bar's 1 dp line, e.g. 59; 0: no

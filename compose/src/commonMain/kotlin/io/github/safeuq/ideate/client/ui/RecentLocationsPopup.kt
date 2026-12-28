@@ -27,24 +27,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.DpSize
@@ -53,7 +48,6 @@ import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connect.lastActive
 import io.github.safeuq.ideate.client.session.ClientSession
-import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.ShownPlace
 import io.github.safeuq.ideate.client.session.SwitcherPopupState
@@ -64,7 +58,6 @@ import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
-import io.github.safeuq.ideate.client.ui.theme.editorFont
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
@@ -274,78 +267,30 @@ private fun PlaceCode(
   isSelected: Boolean,
 ) {
   val style = editorTextStyle(Color(scheme.foreground))
-  val measurer = rememberTextMeasurer()
-  val density = LocalDensity.current
   val text = place.text
-  val charWidth =
-    remember(style, density) { measurer.measure("0".repeat(100), style).size.width / 100f }
-  val rows =
-    remember(text, style, density) {
-      val lines = DocumentLines.of(text.text)
-      lines.starts.indices.map { line ->
-        val styled = styledLine(lines.text(line), lines.starts[line], text.highlights)
-        measurer.measureRow(styled, style, charWidth, text.tabSize, density)
-      }
-    }
+  val rows = rememberCodeRows(text.text, text.highlights, style, text.tabSize)
   val numbers =
-    remember(text, style, density) {
-      rows.indices.map { line ->
-        val key =
-          if (line == text.placeLine) "LINE_NUMBER_ON_CARET_ROW_COLOR" else "LINE_NUMBERS_COLOR"
-        val number = (text.firstLine + line + 1).toString()
-        measurer.measure(
-          number,
-          style.copy(
-            color = scheme.paint(key) ?: style.color,
-            fontSize = lineNumberFontSize(editorFont).sp,
-          ),
-        )
-      }
+    rememberLineNumbers(text.firstLine, rows.size, style) { line ->
+      scheme.paint(
+        if (line == text.placeLine) "LINE_NUMBER_ON_CARET_ROW_COLOR" else "LINE_NUMBERS_COLOR",
+      )
     }
-  val matches = remember(text, host.search) { host.matchedRanges(text.text) }
   val matchColor = scheme.paint("SELECTION_BACKGROUND") ?: Islands.selectionBackground
-  val lineHeight = with(density) { style.lineHeight.toDp() }
-  Box(
+  val matches =
+    remember(text, host.search, matchColor) {
+      host.matchedRanges(text.text).map { it to matchColor }
+    }
+  CodeSnippet(
+    rows,
+    numbers,
+    matches,
+    style,
     Modifier.fillMaxWidth()
       .background(
         if (isSelected) scheme.paint("RECENT_LOCATIONS_SELECTION") ?: Color.Transparent
         else Color.Transparent,
       )
-      .semantics { contentDescription = text.text }
-      .height(lineHeight * rows.size + LocationsLook.codeBottom)
-      .clip(RoundedCornerShape(0.dp))
-      .drawBehind {
-        val height = lineHeight.toPx()
-        val numbersRight = LocationsLook.codeLeft.toPx() + numbers.maxOf { it.size.width }
-        val left = numbersRight + LocationsLook.numberGap.toPx()
-        var start = 0
-        for ((line, row) in rows.withIndex()) {
-          val top = line * height
-          val number = numbers[line]
-          drawText(
-            number,
-            topLeft =
-              Offset(
-                numbersRight - number.size.width,
-                top + row.firstBaseline - number.firstBaseline,
-              ),
-          )
-          val length = row.layoutInput.text.length
-          for (match in matches) {
-            val from = maxOf(match.first - start, 0)
-            val to = minOf(match.last + 1 - start, length)
-            if (from >= to) continue
-            val matchLeft = row.getHorizontalPosition(from, true)
-            drawRect(
-              matchColor,
-              Offset(left + matchLeft, top),
-              Size(row.getHorizontalPosition(to, true) - matchLeft, height),
-            )
-          }
-          drawText(row, topLeft = Offset(left, top))
-          start += length + 1
-        }
-      },
+      .semantics { contentDescription = text.text },
   )
 }
 
@@ -356,8 +301,5 @@ private object LocationsLook {
   val minimum = DpSize(600.dp, 450.dp)
   val titleHeight = 29.dp
   val headHeight = 33.dp
-  val codeLeft = 4.dp
-  val codeBottom = 6.dp
-  val numberGap = 12.dp
   val radius = 8.dp
 }

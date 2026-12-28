@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import com.jetbrains.rd.ide.model.LxEvent
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -116,6 +117,7 @@ import io.github.safeuq.ideate.client.session.PopupToolbar
 import io.github.safeuq.ideate.client.ui.LastPress
 import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.PopupAdText
 import io.github.safeuq.ideate.client.ui.ProjectAvatar
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.GroupHeaderSeparator
@@ -127,6 +129,7 @@ import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.isPaste
+import io.github.safeuq.ideate.client.ui.keymap.isKeyOf
 import io.github.safeuq.ideate.client.ui.lux.LuxScale
 import io.github.safeuq.ideate.client.ui.lux.LuxSurface
 import io.github.safeuq.ideate.client.ui.lux.reportsFocus
@@ -250,7 +253,14 @@ fun CaretBackendPopups(
     Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, popups, session) } }
+    popups.forEach { popup ->
+      key(popup.id) {
+        Box(propagateMinConstraints = true) {
+          BackendPopupView(popup, popups, session)
+          IntentionPreviewBox(popup, scheme) { session.popupCancel(popup) }
+        }
+      }
+    }
   }
 }
 
@@ -292,6 +302,11 @@ private fun BackendPopupView(
     }
   val list = popup.items.filterIsInstance<PopupList>().singleOrNull { it.listPopup }
   LocalBackHandler.current(list != null && list.filter.isNotEmpty()) { list?.type("") }
+  val previews = popup.previews
+  if (previews != null && list != null)
+    LaunchedEffect(previews, list.rows, list.selected) {
+      list.rows.getOrNull(list.selected)?.let { session.previewIntention(popup, list, it) }
+    }
   val clipboard = LocalClipboardManager.current
   val clipboardText = { clipboard.getText()?.text }
   // The search field has the keyboard, as in IntelliJ. After a touch the popup has it, so that the
@@ -326,6 +341,10 @@ private fun BackendPopupView(
           return@onPreviewKeyEvent closes
         }
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        if (previews != null && event.isKeyOf(PREVIEW_ACTION)) {
+          session.toggleIntentionPreview(popup)
+          return@onPreviewKeyEvent true
+        }
         // A list popup's keys stay in the client, as in IntelliJ's ListPopupImpl: its selection
         // and its speed search are not sent to the backend.
         if (
@@ -363,12 +382,14 @@ private fun BackendPopupView(
       .then(
         if (fieldTakesKeys || popup.items.any { it is PopupTextField }) Modifier
         else Modifier.takesKeys(popupFocus),
-      )
+      ),
+  ) {
+    Column(
       // A list popup's rows reach IntelliJ's selection edge (`Popup.Selection.leftRightInset`, 8
       // from the popup's side) and its body has 8 above and below (`Popup.Body.topInsetNoHeader`,
       // `bottomInsetNoAd`); other popups keep their own inset. A panel the backend paints fills the
       // frame, as in JetBrains Client (`PopupBorder`'s insets are 0): its margin is in its picture.
-      .then(
+      Modifier.then(
         if (popup.onlyPanel != null) Modifier.clip(RoundedCornerShape(Look.radius))
         else if (list?.searchHint != null)
           Modifier.padding(horizontal = Look.listInset).padding(bottom = Look.listInset)
@@ -378,86 +399,99 @@ private fun BackendPopupView(
             .padding(top = if (popup.title.isEmpty()) inset else 0.dp, bottom = inset)
         },
       ),
-    // A list follows its title at once: the title has its own room below.
-    verticalArrangement =
-      Arrangement.spacedBy(
-        if (popup.title.isNotEmpty() && popup.items.singleOrNull() is PopupList) 0.dp else Look.gap,
-      ),
-  ) {
-    if (popup.title.isNotEmpty())
-      PopupTitle(swingText(popup.title), Modifier.align(Alignment.CenterHorizontally))
-    var first = true
-    popup.items.forEach { item ->
-      when (item) {
-        is PopupLabel -> BasicText(item.text, style = LocalClientFonts.current.uiWrappedText())
-        is PopupHintLabel ->
-          BasicText(htmlText(item.html), style = LocalClientFonts.current.uiWrappedText())
-        is PopupHtml -> PopupHtmlText(item, session)
-        is PopupLux -> {
-          // As in IntelliJ's popup, the panel fills it, e.g. a diagram of 480 in a popup of 750.
-          val margin = if (popup.onlyPanel != null) 0.dp else Look.inset * 2
-          Box(
-            Modifier.widthIn(min = (popup.minimumWidth.dp - margin).coerceAtLeast(0.dp)),
-            propagateMinConstraints = true,
-          ) {
-            LuxScale { LuxSurface(item, session, hasFocus = item === focusedPanel) }
+      // A list follows its title at once: the title has its own room below.
+      verticalArrangement =
+        Arrangement.spacedBy(
+          if (popup.title.isNotEmpty() && popup.items.singleOrNull() is PopupList) 0.dp
+          else Look.gap,
+        ),
+    ) {
+      if (popup.title.isNotEmpty())
+        PopupTitle(swingText(popup.title), Modifier.align(Alignment.CenterHorizontally))
+      var first = true
+      popup.items.forEach { item ->
+        when (item) {
+          is PopupLabel -> BasicText(item.text, style = LocalClientFonts.current.uiWrappedText())
+          is PopupHintLabel ->
+            BasicText(htmlText(item.html), style = LocalClientFonts.current.uiWrappedText())
+          is PopupHtml -> PopupHtmlText(item, session)
+          is PopupLux -> {
+            // As in IntelliJ's popup, the panel fills it, e.g. a diagram of 480 in a popup of 750.
+            val margin = if (popup.onlyPanel != null) 0.dp else Look.inset * 2
+            Box(
+              Modifier.widthIn(min = (popup.minimumWidth.dp - margin).coerceAtLeast(0.dp)),
+              propagateMinConstraints = true,
+            ) {
+              LuxScale { LuxSurface(item, session, hasFocus = item === focusedPanel) }
+            }
           }
-        }
-        is PopupList ->
-          PopupListView(
-            item,
-            onExpand = { row -> session.popupExpand(item, row) },
-            submenu =
-              popup.submenu?.let { (row, submenu) ->
-                row to
-                  {
-                    ClientListPopupView(
-                      submenu,
-                      onChoose = { session.popupSelect(submenu, it) },
-                      onCancel = { session.popupCloseSubmenu(popup) },
-                      onLeft = { session.popupCloseSubmenu(popup) },
-                    )
-                  }
-              },
-            onCloseSubmenu = { session.popupCloseSubmenu(popup) },
-            searchField =
-              (if (fieldTakesKeys) Modifier.focusRequester(popupFocus) else Modifier)
-                .onFocusChanged { isTypingInField = it.isFocused },
-          ) { row ->
-            session.popupSelect(item, row, onlySelects)
-          }
-        is PopupTextField -> {
-          val focus = remember { FocusRequester() }
-          TextField(
-            item.text,
-            { typed -> session.popupType(item, typed) },
-            Modifier.fillMaxWidth().focusRequester(focus),
-            placeholder = item.placeholder,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { session.popupEnter(popup) }),
-          )
-          item.problem?.let { problem ->
-            BasicText(
-              problem,
-              style =
-                LocalClientFonts.current.uiWrappedText(
-                  color = if (item.isError) Islands.textError else Islands.textSecondary,
-                ),
+          is PopupList ->
+            PopupListView(
+              item,
+              onExpand = { row -> session.popupExpand(item, row) },
+              submenu =
+                popup.submenu?.let { (row, submenu) ->
+                  row to
+                    {
+                      ClientListPopupView(
+                        submenu,
+                        onChoose = { session.popupSelect(submenu, it) },
+                        onCancel = { session.popupCloseSubmenu(popup) },
+                        onLeft = { session.popupCloseSubmenu(popup) },
+                      )
+                    }
+                },
+              onCloseSubmenu = { session.popupCloseSubmenu(popup) },
+              searchField =
+                (if (fieldTakesKeys) Modifier.focusRequester(popupFocus) else Modifier)
+                  .onFocusChanged { isTypingInField = it.isFocused },
+            ) { row ->
+              session.popupSelect(item, row, onlySelects)
+            }
+          is PopupTextField -> {
+            val focus = remember { FocusRequester() }
+            TextField(
+              item.text,
+              { typed -> session.popupType(item, typed) },
+              Modifier.fillMaxWidth().focusRequester(focus),
+              placeholder = item.placeholder,
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+              keyboardActions = KeyboardActions(onDone = { session.popupEnter(popup) }),
             )
+            item.problem?.let { problem ->
+              BasicText(
+                problem,
+                style =
+                  LocalClientFonts.current.uiWrappedText(
+                    color = if (item.isError) Islands.textError else Islands.textSecondary,
+                  ),
+              )
+            }
+            // The first field takes the keyboard, as IntelliJ focuses it (`isFocused`).
+            if (first) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            first = false
           }
-          // The first field takes the keyboard, as IntelliJ focuses it (`isFocused`).
-          if (first) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-          first = false
+          // CodePopupView draws it.
+          is PopupCode -> Unit
+          // Only a hint has them (BackendPopups.flatten).
+          is PopupFragment,
+          is PopupToolbar -> Unit
         }
-        // CodePopupView draws it.
-        is PopupCode -> Unit
-        // Only a hint has them (BackendPopups.flatten).
-        is PopupFragment,
-        is PopupToolbar -> Unit
       }
     }
+    if (previews != null)
+      ActionMenus.shortcutText(PREVIEW_ACTION)?.let { key ->
+        Box(
+          Modifier.clip(RoundedCornerShape(bottomStart = Look.radius, bottomEnd = Look.radius)),
+        ) {
+          PopupAdText(IdeateBundle.message("intention.preview.toggle", key))
+        }
+      }
   }
 }
+
+/** Quick Documentation's keys show and hide the preview (`getShortcutSet`). */
+private const val PREVIEW_ACTION = "QuickJavaDoc"
 
 /** [text] with [comment] in italics after it, e.g. "Main.java:5 (before the loop)". */
 internal fun textWithComment(text: String, comment: String?) = buildAnnotatedString {

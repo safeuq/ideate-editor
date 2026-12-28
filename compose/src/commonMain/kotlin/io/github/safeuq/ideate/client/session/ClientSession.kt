@@ -5854,6 +5854,30 @@ class ClientSession(
       }
   }
 
+  private fun intentionPreviews(listLifetime: Lifetime): IntentionPreviews? {
+    val session = selectedEditSession() ?: return null
+    val control = tabControls[shownEditor(session.documentId)] ?: return null
+    return IntentionPreviews(
+      listLifetime,
+      control.altEnterModel,
+      session.caret,
+      pathOf(session.documentId),
+      isOn = savedEditors?.showsIntentionPreview() != false,
+      saveIsOn = { savedEditors?.saveShowsIntentionPreview(it) },
+      ::log,
+      later = { millis, action ->
+        markupTimer.schedule({ onRd(action) }, millis, TimeUnit.MILLISECONDS)
+      },
+    )
+  }
+
+  /** [row] of Alt+Enter's list is the selected one: its preview comes beside the list. */
+  internal fun previewIntention(popup: BackendPopup, list: PopupList, row: PopupRow) = onRd {
+    popup.previews?.select(list.rows, row)
+  }
+
+  internal fun toggleIntentionPreview(popup: BackendPopup) = onRd { popup.previews?.toggle() }
+
   /** Ctrl+Space: basic completion at the caret of the selected file. */
   fun complete() = onRd {
     val path = completionPath() ?: return@onRd
@@ -8085,6 +8109,7 @@ class ClientSession(
           isInEditor = { activeToolWindow == null && state.value.selectedTextFile != null },
           registerActions = connection.backendActionIds::registerActions,
           isActionRunning = { id -> actionMenus?.isRunning(id) == true },
+          previewsOf = ::intentionPreviews,
           later = ::later,
           publishBalloons = { mutableBackendBalloons.value = it },
           publishHints = { mutableBackendHints.value = it },
