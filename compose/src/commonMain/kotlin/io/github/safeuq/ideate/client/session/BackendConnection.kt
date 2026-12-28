@@ -88,6 +88,12 @@ class BackendConnection(
   var lostFiles: List<UnconfirmedFile> = emptyList()
     private set
 
+  /**
+   * Hears of edits that waited for the user's answer about a file outside the project and can't go
+   * to the backend; called on the rd thread.
+   */
+  @Volatile internal var editsRefused: (UnconfirmedFile) -> Unit = {}
+
   private val unconfirmedEdits =
     java.util.concurrent.CopyOnWriteArrayList<() -> List<UnconfirmedFile>>()
   private val lostListeners = java.util.concurrent.CopyOnWriteArrayList<(Throwable) -> Unit>()

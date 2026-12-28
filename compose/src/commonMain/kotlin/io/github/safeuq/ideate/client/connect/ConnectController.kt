@@ -723,6 +723,26 @@ class ConnectController(
     keepEdits()
   }
 
+  /** The merge window for edits of an open file; they don't go back by themselves. */
+  private fun mergeRefused(file: UnconfirmedFile) {
+    val shownSession = session ?: return
+    val (kept, others) = keptEditsOf(listOf(file), attempt?.address)
+    lostEdits += others
+    if (others.isNotEmpty()) toldOfLostEdits = false
+    keptEdits = keptOnce(keptEdits + kept)
+    puttingBack += kept
+    keepEdits()
+    main.launch(putBackJobs) {
+      try {
+        kept.forEach { ask(shownSession, it, PutBack.Refused) }
+      } finally {
+        puttingBack -= kept.toSet()
+      }
+    }
+    // Tells of those that can only be read.
+    putEditsBack()
+  }
+
   private fun forget(edits: Collection<KeptEdit>) {
     keptEdits = keptEdits.filter { it !in edits }
     closedEdits -= edits.toSet()
@@ -1341,6 +1361,7 @@ class ConnectController(
     closedEdits = emptySet()
     toldOfLostEdits = false
     storeUnconfirmedEdits(candidate.connection)
+    candidate.connection.editsRefused = { file -> main.launch { mergeRefused(file) } }
   }
 
   /** The sessions of the other open projects, by host path, e.g. `/work/beta`. */

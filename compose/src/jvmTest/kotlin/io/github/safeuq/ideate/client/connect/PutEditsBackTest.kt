@@ -8,6 +8,7 @@ import io.github.safeuq.ideate.client.session.FileNow
 import io.github.safeuq.ideate.client.session.LostEdit
 import io.github.safeuq.ideate.client.session.PutBack
 import io.github.safeuq.ideate.client.session.Restored
+import io.github.safeuq.ideate.client.session.UnconfirmedFile
 import io.github.safeuq.ideate.client.session.restoredEdits
 import io.github.safeuq.ideate.client.session.sha256
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -837,6 +838,33 @@ class PutEditsBackTest {
     assertEquals(emptyList(), controller.merges)
     assertEquals(emptyList(), stored())
     assertEquals(1, asked.size)
+    controller.close()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/982
+   *
+   * Edits that waited for the user's answer about a file outside the project and can't be sent: the
+   * merge window opens and nothing goes into the file by itself, also not after it was closed.
+   */
+  @Test
+  fun refusedEditsOpenTheMergeWindow() {
+    val controller = controller()
+    controller.connect()
+    val path = "/library/Main.java"
+    file = FileNow.Text("a", "a", isWritable = true)
+    controller.session!!
+      .connection
+      .editsRefused(UnconfirmedFile(path, 0, emptyList(), "a", "a b", sha256("a"), "/work/demo"))
+    val work = controller.merge()
+    assertEquals(path, work.path)
+    assertEquals("a" to "a b", work.round!!.left.text to work.result)
+    assertEquals(IdeateBundle.message("merge.refused"), work.failure)
+    onMain { controller.closeMerge(work) }
+    onMain { controller.putEditsBack() }
+    onMain {}
+    assertEquals(emptyList(), asked.toList())
+    assertEquals(listOf(path), stored().map { it.path })
     controller.close()
   }
 }

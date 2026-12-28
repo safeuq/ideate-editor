@@ -70,6 +70,7 @@ import io.github.safeuq.ideate.client.ui.splitLineInsert
 import io.github.safeuq.ideate.client.ui.startNewLineInsert
 import io.github.safeuq.ideate.client.ui.trimmedChange
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 private const val MAX_CARETS_NOTIFY_INTERVAL_MS = 10_000
 
@@ -202,6 +203,12 @@ private const val LINES_WAIT_MS = 200L
 /** The id of a request that isn't sent yet; the backend's ids start at 1. */
 private const val HELD = 0L
 
+/** How often the first edit's question goes to the backend when that can't place it. */
+private const val MAX_QUESTION_TRIES = 3
+
+/** How many lines around the caret are searched for two equal ones ([linesInOrder]). */
+private const val EQUAL_LINES_DISTANCE = 20
+
 /**
  * Local-first editing of one open editor over IntelliJ's patch engine, the way JetBrains Client's
  * `FrontendAsyncRequestExecutorNew` does it (docs/edit-protocol-client.md). Each user action is
@@ -229,12 +236,17 @@ class EditSession(
   private val log: (String) -> Unit = {},
   /** False while the backend's file is read-only: it doesn't take a change of the text then. */
   val isWritable: () -> Boolean = { true },
-  /** Whether the backend may ask the user before the file's first edit ([askFirst]). */
+  /** Whether the backend may ask the user before the file's first edit ([askBeforeEdit]). */
   private val mayAsk: () -> Boolean = { false },
   /** An edit was refused because of [isWritable]; the text is unchanged. */
   private val refused: () -> Unit = {},
   /** The backend answered an edit with success but its text didn't change; [outOfStep] follows. */
   private val editLost: () -> Unit = {},
+  /**
+   * The edits that waited for the user's answer can't go to the backend. [unconfirmed] still has
+   * them now; they are taken back after it.
+   */
+  private val heldEditsLost: () -> Unit = {},
   /** An action would have made more than [MAX_CARETS] carets. */
   private val tooManyCarets: () -> Unit = {},
   /** Whether the file indents with tabs (`EditorSettings.isUseTabCharacter`). */
@@ -318,6 +330,10 @@ class EditSession(
     var sentAfter: Int,
     /** Sent only to learn whether the backend took the edit before it; see [replace]. */
     var checksEdit: Boolean,
+    /** Part of the [FirstEditQuestion]. */
+    val asks: Boolean = false,
+    /** Made while the [FirstEditQuestion] was open: not sent before its answer. */
+    var waits: Boolean = false,
   ) {
     /** Whether the backend already asked for it again (`RdRetryResponse`). */
     var retried = false
@@ -756,6 +772,7 @@ class EditSession(
     if (wereKnown || confirmedGuards == null) return
     // The letters on their way were repeated on the new text without its deleted lines.
     if (oldestEdit != null) rebase(null, completesHead = false, resend = false)
+    awaitsLinesOf = null
     sendHeld()
   }
 
@@ -773,21 +790,22 @@ class EditSession(
     later(LINES_WAIT_MS) {
       if (awaitsLinesOf != version) return@later
       log("No lines for the Unified diff's text $version")
+      awaitsLinesOf = null
       sendHeld()
     }
   }
 
+  /** Sends what is held, except what still waits for the lines or the user's answer. */
   private fun sendHeld() {
-    awaitsLinesOf = null
     for (request in pending) if (request.requestId == HELD) {
-      request.requestId = send(request.request)
+      request.requestId = sendOrHold(request.request, request.waits)
       request.sentAfter = applied
     }
   }
 
-  /** The request's id, or [HELD] while it waits for [sendHeld]. */
-  private fun sendOrHold(request: RdRequest): Long =
-    if (awaitsLinesOf == null) send(request) else HELD
+  /** The request's id, or [HELD] until [sendHeld]; [waits] as in [Pending]. */
+  private fun sendOrHold(request: RdRequest, waits: Boolean): Long =
+    if (awaitsLinesOf == null && !(waits && isAsking)) send(request) else HELD
 
   /** The lines can come before the text they belong to or after it. */
   private fun guardComparedText() {
@@ -950,7 +968,11 @@ class EditSession(
   fun paste(text: String, actionId: String = "EditorPaste") =
     perform(atEveryCaret = true) {
       if (text.isEmpty()) return@perform
-      if (columnMode && carets.size == 1) addCaretsToPaste(text)
+      if (columnMode && carets.size == 1) {
+        // Before the new carets, which are part of what waits.
+        askBeforeEdit()
+        addCaretsToPaste(text)
+      }
       val parts = pastedParts(text, carets.size).iterator()
       if (editsColumns)
         return@perform editHere("Paste", "Paste", null, null) { caret ->
@@ -1024,11 +1046,9 @@ class EditSession(
 
   /**
    * Cut at several carets, after the copy (`CutAction.Handler`): what [copiedRanges] gives goes,
-   * and nothing at a caret without a selection when another has one. Sent as [replace] is, but as
-   * the backend's Delete of the same text when it may ask the user first.
+   * and nothing at a caret without a selection when another has one. Sent as [replace] is.
    */
   fun cut() {
-    if (asksFirst() && !editsColumns) return whenEditorKnown(::cutAsking)
     perform(atEveryCaret = true) {
       val ranges =
         copiedRanges(text, carets).entries.associate { (caret, range) ->
@@ -1051,24 +1071,6 @@ class EditSession(
           RdApplyPatchRequest(patch)
         }
       if (edited) sendTransparentMarker(checksEdit = true)
-    }
-  }
-
-  private fun cutAsking() {
-    val cut = copiedRanges(text, carets).filterValues { !it.isEmpty() }
-    if (cut.isEmpty()) return
-    val before = text
-    val caretsBefore = carets
-    val selected = cut.map { (caret, range) ->
-      EditorCaret(caret.id, range.last + 1, range.first, range.last + 1)
-    }
-    perform(atEveryCaret = true) {
-      sendCaretChange(selected, (selected.find { it.id == primary.id } ?: selected.last()).id)
-    }
-    delete()
-    afterPendingEdits {
-      if (text != before) isAllowed = true
-      else perform(atEveryCaret = true) { sendCaretChange(caretsBefore) }
     }
   }
 
@@ -1446,7 +1448,8 @@ class EditSession(
       )
     commands.finished(commandId)
     submit(RdApplyPatchRequest(patch), patch, before)
-    report(emptyList())
+    // The question's own selection is gone again before anybody sees it.
+    if (!makesQuestion || replayed != null) report(emptyList())
   }
 
   /**
@@ -1478,6 +1481,12 @@ class EditSession(
    */
   fun undo(isUndo: Boolean = true) {
     if (!canEdit() || !identity.fileEditorKnown) return
+    // The backend has none of the held edits: its last step is an older one.
+    if (isAsking) return if (isUndo) takeBackLastHeldEdit() else Unit
+    addUndo(isUndo)
+  }
+
+  private fun addUndo(isUndo: Boolean, asks: Boolean = false) {
     val step = if (isUndo) -1 else 1
     val expectedUndo = listOf(undoSizes[0], maxOf(0, undoSizes[1] + step))
     val expectedRedo = listOf(redoSizes[0], maxOf(0, redoSizes[1] - step))
@@ -1492,7 +1501,7 @@ class EditSession(
       )
     pending.addLast(
       Pending(
-        sendOrHold(request),
+        sendOrHold(request, waits = false),
         request,
         EMPTY_PATCH,
         snapshot(),
@@ -1500,6 +1509,7 @@ class EditSession(
         null,
         applied,
         false,
+        asks,
       ),
     )
   }
@@ -1555,6 +1565,11 @@ class EditSession(
     }
     debug {
       "answer #$requestId ${patch?.let(::describe)} same=${patch != null && sameEdit(head.speculative, patch)}"
+    }
+    // The carets' way there and back are ordinary requests.
+    if (head.asks && head.request !is RdApplyPatchRequest) {
+      questionAnswered(checkNotNull(question), head.request is RdUndoRedoRequest, patch)
+      return runWhenAnswered()
     }
     val isAsGuessed = patch != null && sameEdit(head.speculative, patch)
     // With nothing later pending the answer's versions are simply taken; else the later requests
@@ -1612,6 +1627,8 @@ class EditSession(
     val head = pending.firstOrNull() ?: return
     // A stale retry (not the oldest request, or something was applied since it went) only resends.
     if (head.requestId != requestId || head.sentAfter != applied) return resend()
+    // Neither OK nor Cancel.
+    if (head.retried && head.asks && isAsking) return askAgain(checkNotNull(question))
     if (head.retried && message.endsWith(BEYOND_RECOVERING)) {
       // The key is lost with the pending edits; always logged, so a sighting shows whose version
       // was wrong (row 99).
@@ -1641,7 +1658,7 @@ class EditSession(
   fun resends(): List<Pair<Long, () -> Unit>> = pending.map { request ->
     request.requestId to
       {
-        request.requestId = sendOrHold(request.request)
+        request.requestId = sendOrHold(request.request, request.waits)
         request.sentAfter = applied
       }
   }
@@ -1659,6 +1676,7 @@ class EditSession(
 
   /** Forgets the pending edits and ignores typing until [recovered]. */
   fun dropPending() {
+    if (isAsking) loseHeldEdits(checkNotNull(question))
     rollBackPending()
     pending.clear()
     recovering = true
@@ -1719,7 +1737,11 @@ class EditSession(
     // without the backend's id. Here the text control can come first: hold the action.
     if (canEdit() && !identity.fileEditorKnown) return hold { perform(atEveryCaret, body) }
     if (!canEdit()) return
-    if (carets.size > 1 && !atEveryCaret) act(::keepPrimaryCaret)
+    if (carets.size > 1 && !atEveryCaret) {
+      // Before the carets go: Cancel gives them back.
+      askBeforeEdit()
+      act(::keepPrimaryCaret)
+    }
     act(body)
   }
 
@@ -1759,7 +1781,9 @@ class EditSession(
     val earlier = pending.toList()
     rollBackPending()
     pending.clear()
-    if (patch != null && !applyChecked(patch)) {
+    if (patch != null && !applyChecked(patch, isAnswer = completesHead)) {
+      // Kept for [dropPending]: the backend has never seen them.
+      if (isAsking) replay(earlier.filter { it.waits }, resend = false, done = null)
       outOfStep("${if (completesHead) "answer" else "backend patch"} ${describe(patch)}")
       return
     }
@@ -1769,7 +1793,7 @@ class EditSession(
       actionTaken(earlier.first().action)
     } else replay(earlier, resend, done = null)
     // The lines were known before this text, so nothing waits for them.
-    if (awaitsLinesOf == null) sendHeld()
+    sendHeld()
     if (rolledBack.isNotEmpty()) report(emptyList())
   }
 
@@ -1787,7 +1811,7 @@ class EditSession(
         first.undoState = snapshot()
         if (first.checksEdit) expectVersionNow(first)
         if (resend) {
-          first.requestId = sendOrHold(first.request)
+          first.requestId = sendOrHold(first.request, first.waits)
           first.sentAfter = applied
         }
         pending.addLast(first)
@@ -1812,7 +1836,7 @@ class EditSession(
         left.checksEdit = false
         left.undoState = snapshot()
         if (resend) {
-          left.requestId = sendOrHold(left.request)
+          left.requestId = sendOrHold(left.request, left.waits)
           left.sentAfter = applied
         }
         pending.addLast(left)
@@ -2026,96 +2050,217 @@ class EditSession(
     mayAsk: Boolean = this.mayAsk(),
     answered: (isAllowed: Boolean) -> Unit = {},
   ) {
-    if (mayAsk && !isAllowed && text.isNotEmpty())
-      return askFirst(
-        listOf(TextReplacement(offset, oldText, newText)) + later,
-        caretAfter,
-        wholeTextReplaced,
-        answered,
-      )
+    if (mayAsk) isMarkedOutside = true
+    val asks = asksFirst()
     perform {
       makeReplacement(offset, oldText, newText, caretAfter, wholeTextReplaced, later)
-      afterPendingEdits { answered(true) }
+      afterPendingEdits { answered(!asks || !asksFirst()) }
     }
   }
+
+  /** The caller of [replace] knows it, e.g. by a match's colour, where [mayAsk] doesn't. */
+  private var isMarkedOutside = false
 
   /** The user allowed the file's edits; as in IntelliJ that holds until the backend ends. */
   private var isAllowed = false
 
-  private fun asksFirst() = mayAsk() && !isAllowed
+  private fun asksFirst() = !isAllowed && (isMarkedOutside || mayAsk())
 
   /**
-   * Makes [changes], from the first in the text to the last, in a file the backend may ask about
-   * first ("Non-Project Files Protection"). A patch is taken without that question, but an editor
-   * action isn't, and its answer says what became of it. So one character goes with the backend's
-   * Delete, and once it is gone the changes come in the same undo group. [answered] hears whether
-   * they were made; the backend waits for the user first.
-   *
-   * shortcut: another edit while the user is asked, or a connection that ends then, leaves the one
-   * character deleted; needs a request of the backend that asks and says the answer.
+   * "Non-Project Files Protection", which the backend shows before the first edit of a file outside
+   * the project. It asks for an editor action (`EditorWriteActionHandler.doExecute`) but takes a
+   * patch without a question, and its answer to a key doesn't stop the keys sent after it. So an
+   * action that changes nothing goes first, and every edit waits until it is answered.
    */
-  private fun askFirst(
-    changes: List<TextReplacement>,
-    caretAfter: Int,
-    wholeTextReplaced: Boolean,
-    answered: (isAllowed: Boolean) -> Unit,
-  ): Unit = whenEditorKnown {
-    val first = changes.first()
-    // The text can have changed until the editor was known.
-    if (text.isEmpty() || !text.startsWith(first.oldText, first.offset))
-      return@whenEditorKnown answered(false)
-    val before = text
-    val caretsBefore = carets
-    // An insertion has nothing to delete, so a character next to it goes and comes back with it.
-    // Never half of an emoji: the backend would take all of it.
-    var from = if (first.oldText.isEmpty()) maxOf(0, first.offset - 1) else first.offset
-    if (from > 0 && before[from].isLowSurrogate() && before[from - 1].isHighSurrogate()) from--
-    val to = from + Character.charCount(before.codePointAt(from))
-    moveCaret(to, from)
-    delete()
-    afterPendingEdits {
-      // More can be gone: a selection in a folded region grows to all of it (`CaretImpl`).
-      val removed = before.length - text.length
-      val start = minOf(before.commonPrefixWith(text).length, from)
-      val end = start + removed
-      if (removed <= 0 || end < to || !before.endsWith(text.substring(start))) {
-        if (text == before) perform(atEveryCaret = true) { sendCaretChange(caretsBefore) }
-        return@afterPendingEdits answered(false)
-      }
-      isAllowed = true
-      var changedEnd = end
-      val touched = changes.takeWhile { change ->
-        (change.offset <= changedEnd).also { isTouched ->
-          if (isTouched) changedEnd = maxOf(changedEnd, change.offset + change.oldText.length)
-        }
-      }
-      val changedStart = minOf(start, first.offset)
-      val changed =
-        touched.asReversed().fold(before.substring(changedStart, changedEnd)) { part, change ->
-          val at = change.offset - changedStart
-          part.replaceRange(at, at + change.oldText.length, change.newText)
-        }
-      val left = before.substring(changedStart, start) + before.substring(end, changedEnd)
-      val rest =
-        listOfNotNull(TextReplacement(changedStart, left, changed).takeIf { left != changed }) +
-          changes.drop(touched.size).map { it.copy(offset = it.offset - removed) }
-      if (rest.isEmpty()) moveCaret(caretAfter)
-      else
-        perform {
-          with(rest.first()) {
-            makeReplacement(
-              offset,
-              oldText,
-              newText,
-              caretAfter,
-              wholeTextReplaced,
-              rest.drop(1),
-              RdDelGroupId(),
-            )
-          }
-        }
-      afterPendingEdits { answered(true) }
+  private class FirstEditQuestion {
+    var isOpen = true
+
+    /** Those the user had, in the text the backend has now. */
+    var carets = emptyList<EditorCaret>()
+    lateinit var primary: RdCaretId
+    lateinit var actionId: String
+
+    /** The text before the action when that changed it after all; Undo has to bring it back. */
+    var textBefore: String? = null
+    var tries = 1
+  }
+
+  /** The last one: its way back to the user's carets can still be pending when it is closed. */
+  private var question: FirstEditQuestion? = null
+
+  private val isAsking
+    get() = question?.isOpen == true
+
+  /** While the requests of the [question] are made. */
+  private var makesQuestion = false
+
+  /**
+   * Asks if the user hasn't been asked about this file. Everything made from here on is held until
+   * [questionAnswered]. Answers whether it asked.
+   *
+   * shortcut: without the file's Undo (an embedded editor) and without two lines in order nothing
+   * is asked; needs a request of the backend that only asks.
+   */
+  private fun askBeforeEdit(): Boolean {
+    if (!asksFirst() || isAsking || replayed != null || !isWritable()) return false
+    if (linesToSort() == null && !canUndoEnter()) return false
+    ask(FirstEditQuestion().also { question = it })
+    return true
+  }
+
+  private fun canUndoEnter() =
+    undoPath == UndoPath.UNDO_REDO_REQUEST &&
+      guardedBlocks()?.refuses(text.length, text.length) != true
+
+  private fun linesToSort() =
+    linesInOrder(text, caret) { start, end -> guardedBlocks()?.refuses(start, end) != true }
+
+  /**
+   * Sort Lines on two lines in order changes nothing, and its answer has the selection it made
+   * larger; after Cancel the answer is empty. Without such lines Enter at the text's end, which
+   * [questionAnswered] takes back.
+   */
+  private fun ask(question: FirstEditQuestion) {
+    val asking = currentAction
+    askStep {
+      question.carets = carets
+      question.primary = primary.id
+      val lines = linesToSort()
+      question.actionId = if (lines == null) "EditorEnter" else "EditorSortLines"
+      val (start, end) = lines ?: (text.length to text.length)
+      sendCaretChange(listOf(EditorCaret(primary.id, end, start, end)))
     }
+    askStep { sendUnchanging(question.actionId) }
+    askStep { putCaretsBack(question) }
+    currentAction = asking
+  }
+
+  private fun askStep(body: () -> Unit) = act {
+    makesQuestion = true
+    try {
+      body()
+    } finally {
+      makesQuestion = false
+    }
+  }
+
+  private fun putCaretsBack(question: FirstEditQuestion) =
+    sendCaretChange(question.carets, question.primary)
+
+  /** The backend's action [actionId], expected to leave the text and the caret as they are. */
+  private fun sendUnchanging(actionId: String) {
+    val before = snapshot()
+    val timestamps = actionTimestamps()
+    val editorBefore = editorVersion
+    // One step for each caret item.
+    editorVersion =
+      RdEditorVersion(editorBefore.caretModelVersion + 2, documentVersion.hash, caretHash())
+    val commandId = commands.next()
+    val patch =
+      RdPatch(
+        changes =
+          listOf(
+            commandStart(commandId, "#", null),
+            RdCaretStateSnapshot(true, caretState(), identity.editorId),
+            RdCaretStateSnapshot(false, caretState(), identity.editorId),
+            commandFinish(commandId, "#", null),
+          ),
+        features = emptyList(),
+        expectedItemVersions =
+          listOf(
+            commandVersion(),
+            RdPatchEditorVersion(editorBefore, identity.editorId),
+            documentItemVersion(documentVersion),
+          ),
+        updatedItemVersions = listOf(RdPatchEditorVersion(editorVersion, identity.editorId)),
+      )
+    commands.finished(commandId)
+    submit(
+      RdCallEditorActionRequest(actionId, identity.editorId, patch, timestamps),
+      patch,
+      before,
+    )
+  }
+
+  /**
+   * The answer to the question's action, or to the Undo of it. An empty one is Cancel: the held
+   * edits go and the carets are the user's. After OK they are sent, but only once the whole text is
+   * what it was before the action.
+   */
+  private fun questionAnswered(question: FirstEditQuestion, isUndo: Boolean, patch: RdPatch?) {
+    val isRun =
+      patch?.changes.orEmpty().any { it is RdDocumentChange || it is RdSelectionChangeBase }
+    if (!isUndo && !isRun) {
+      // Not the user's Cancel then.
+      if (patch == null && pending.any { it.waits && it.edits.isNotEmpty() }) editLost()
+      takeBackHeld()
+      question.isOpen = false
+      return rebase(patch, completesHead = true, resend = false)
+    }
+    val before = question.textBefore ?: confirmedText
+    rebase(patch, completesHead = true, resend = false)
+    if (!question.isOpen) return
+    when {
+      confirmedText == before -> {
+        isAllowed = true
+        question.isOpen = false
+        sendHeld()
+      }
+      !isUndo && undoPath == UndoPath.UNDO_REDO_REQUEST -> {
+        question.textBefore = before
+        val earlier = takePending()
+        replay(earlier.filter { it.asks }, resend = false, done = null)
+        addUndo(isUndo = true, asks = true)
+        askStep { putCaretsBack(question) }
+        replay(earlier.filter { it.waits }, resend = false, done = null)
+        report(emptyList())
+      }
+      else -> {
+        log("The text is not as before the question; the held edits are not sent")
+        loseHeldEdits(question)
+        report(emptyList())
+      }
+    }
+  }
+
+  /** The backend refused the question's request twice, e.g. since the text changed under it. */
+  private fun askAgain(question: FirstEditQuestion) {
+    // Undo a second time would take back an older step.
+    if (question.textBefore != null || question.tries == MAX_QUESTION_TRIES)
+      return outOfStep("the first edit's question can't be asked")
+    question.tries++
+    val earlier = takePending()
+    ask(question)
+    replay(earlier.filter { it.waits }, resend = false, done = null)
+    report(emptyList())
+  }
+
+  /** Every pending request, their local changes undone. */
+  private fun takePending(): List<Pending> {
+    rollBackPending()
+    return pending.toList().also { pending.clear() }
+  }
+
+  private fun loseHeldEdits(question: FirstEditQuestion) {
+    if (pending.any { it.waits && it.edits.isNotEmpty() }) heldEditsLost()
+    takeBackHeld()
+    question.isOpen = false
+  }
+
+  private fun takeBackHeld() = takeBackFrom(pending.indexOfFirst { it.waits })
+
+  /** Undo while the user is asked: the last held edit, with the caret moves after it. */
+  private fun takeBackLastHeldEdit() {
+    val last = pending.lastOrNull { it.waits && it.edits.isNotEmpty() } ?: return
+    takeBackFrom(pending.indexOfFirst { it.action === last.action })
+    report(emptyList())
+  }
+
+  /** Forgets the pending requests from [index] on (none for -1) with their local changes. */
+  private fun takeBackFrom(index: Int) {
+    if (index < 0) return
+    rollBack(pending.drop(index))
+    while (pending.size > index) pending.removeLast()
   }
 
   /** The find bar's Replace of a match in [shown]; nothing when the match is no longer there. */
@@ -2163,24 +2308,15 @@ class EditSession(
           .sortedBy { it.offset }
       return taken to changes
     }
-    if (asksFirst()) {
-      val (taken, changes) =
-        if (comparison == null) request.replacements to listOfNotNull(whole) else inOwnLines()
-      if (changes.isNotEmpty()) {
-        val caretAfter = replaceAll(asked, taken, caret).caret
-        return askFirst(changes, caretAfter, comparison == null) { isAllowed ->
-          if (isAllowed) {
-            tell(taken.size)
-            selectAgain()
-          }
-        }
-      }
+    val asks = asksFirst()
+    fun tellOnceAllowed(count: Int) {
+      if (asks) afterPendingEdits { if (!asksFirst()) tell(count) } else tell(count)
     }
     perform {
       if (comparison == null) {
         if (whole != null)
           with(whole) { makeReplacement(offset, oldText, newText, all.caret, true) }
-        return@perform tell(all.count)
+        return@perform tellOnceAllowed(all.count)
       }
       if (text != asked) return@perform
       val (taken, changes) = inOwnLines()
@@ -2190,7 +2326,7 @@ class EditSession(
         with(first) {
           makeReplacement(offset, oldText, newText, caretAfter, false, changes.drop(1))
         }
-      tell(taken.size)
+      tellOnceAllowed(taken.size)
     }
     selectAgain()
   }
@@ -2202,14 +2338,13 @@ class EditSession(
     caretAfter: Int,
     wholeTextReplaced: Boolean,
     later: List<TextReplacement> = emptyList(),
-    group: RdCmdGroupId? = null,
   ) {
     val edited =
       edit(
         "#",
         "#",
-        group,
-        group,
+        null,
+        null,
         splitReplacement = false,
         wholeTextReplaced = wholeTextReplaced,
         at = { CaretEdit(offset, oldText, newText, caretAfter) },
@@ -2335,9 +2470,9 @@ class EditSession(
     elsewhere: List<CaretEdit> = emptyList(),
     request: (RdPatch) -> RdRequest,
   ): Boolean {
-    val before = snapshot()
-    val stateBefore = caretState()
-    val editorBefore = editorVersion
+    var before = snapshot()
+    var stateBefore = caretState()
+    var editorBefore = editorVersion
     val oldVersion = documentVersion
     val documentChanges = mutableListOf<RdDocumentChange>()
     val textEdits = mutableListOf<TextEdit>()
@@ -2354,6 +2489,12 @@ class EditSession(
       if (textEdits.isEmpty() && !isWritable()) {
         refused()
         return false
+      }
+      if (textEdits.isEmpty() && askBeforeEdit()) {
+        // The same carets, but the question counted them.
+        before = snapshot()
+        stateBefore = caretState()
+        editorBefore = editorVersion
       }
       documentChanges += documentChanges(change, splitReplacement, wholeTextReplaced)
       val textEdit =
@@ -2583,19 +2724,31 @@ class EditSession(
       again.edits = edits
       again.checksEdit = checksEdit
       if (resendReplayed) {
-        again.requestId = sendOrHold(request)
+        again.requestId = sendOrHold(request, again.waits)
         again.sentAfter = applied
       }
       pending.addLast(again)
       debug { "replayed #${again.requestId} ${describe(patch)}" }
       return
     }
-    val requestId = sendOrHold(request)
+    val waits = isAsking && !makesQuestion
+    val requestId = sendOrHold(request, waits)
     debug {
       "send #$requestId ${request::class.simpleName} ${describe(patch)} -> text ${text.length} chars, caret $caret ($selectionStart..$selectionEnd)"
     }
     pending.addLast(
-      Pending(requestId, request, patch, before, edits, currentAction, applied, checksEdit),
+      Pending(
+        requestId,
+        request,
+        patch,
+        before,
+        edits,
+        currentAction,
+        applied,
+        checksEdit,
+        asks = makesQuestion,
+        waits = waits,
+      ),
     )
   }
 
@@ -2643,11 +2796,14 @@ class EditSession(
   }
 
   /** Undoes all pending local edits (newest first); [pending] itself is left as it is. */
-  private fun rollBackPending() {
-    val oldest = pending.firstOrNull() ?: return
+  private fun rollBackPending() = rollBack(pending)
+
+  /** Undoes the local edits of [last], the end of [pending]. */
+  private fun rollBack(last: List<Pending>) {
+    val oldest = last.firstOrNull() ?: return
     // The highlights must hear how the text moves back, newest edit first; with the next report, so
     // that the text without the pending edits is never shown.
-    for (request in pending.reversed()) for (edit in request.edits.reversed()) {
+    for (request in last.reversed()) for (edit in request.edits.reversed()) {
       rolledBack += TextEdit(edit.offset, edit.insertedLength, edit.removedLength)
     }
     restore(oldest.undoState)
@@ -2658,7 +2814,7 @@ class EditSession(
    * equal its expected ones before and its updated ones after, computed here item by item. False
    * when they don't: Ideate and the backend are out of step.
    */
-  private fun applyChecked(patch: RdPatch): Boolean {
+  private fun applyChecked(patch: RdPatch, isAnswer: Boolean = false): Boolean {
     if (!versionsMatch(patch.expectedItemVersions, "expected")) return false
     // Reported once for the whole patch, as IntelliJ's bulk update does: each report goes through
     // all highlights, and Reformat Code can change thousands of lines (issue 525).
@@ -2667,6 +2823,10 @@ class EditSession(
     // (ClientSession.restoreCaret → moveCaret), which moves our editor version one step on.
     val matches = versionsMatch(patch.updatedItemVersions, "updated")
     guardBackendText(patch, edits)
+    if (!isAnswer)
+      question?.let {
+        it.carets = it.carets.map { caret -> edits.fold(caret, EditorCaret::movedBy) }
+      }
     report(edits)
     return matches
   }
@@ -2943,6 +3103,42 @@ class EditSession(
       ControlTimestampModel(EditorComponentId(editorId)),
       identity.fileId?.let { VirtualFileArrayTimestampModel(listOf(it)) },
     )
+}
+
+/**
+ * Two neighbouring lines Sort Lines leaves as they are: equal ones near [caret], else the nearest
+ * in the order of the backend's comparison (`Arrays.parallelSort` in `SortLinesAction`). Only where
+ * [isFree]. The answer is the selection for them, from the second character of the first line to
+ * before the last one of the second: it touches both lines and grows, so its answer isn't empty.
+ */
+internal fun linesInOrder(
+  text: String,
+  caret: Int,
+  isFree: (start: Int, end: Int) -> Boolean = { _, _ -> true },
+): Pair<Int, Int>? {
+  val caretLine = (0 until caret).count { text[it] == '\n' }
+  var best: Pair<Int, Int>? = null
+  var bestRank = Int.MAX_VALUE
+  var start = 0
+  var line = 0
+  while (true) {
+    val end = text.indexOf('\n', start)
+    if (end < 0) return best
+    val nextEnd = text.indexOf('\n', end + 1).let { if (it < 0) text.length else it }
+    val distance = abs(line - caretLine)
+    if (nextEnd - end > 2) {
+      val order = text.substring(start, end).compareTo(text.substring(end + 1, nextEnd))
+      val rank =
+        if (order == 0 && distance <= EQUAL_LINES_DISTANCE) distance
+        else EQUAL_LINES_DISTANCE + 1 + distance
+      if (order <= 0 && rank < bestRank && isFree(start, nextEnd)) {
+        best = minOf(start + 1, end) to nextEnd - 1
+        bestRank = rank
+      }
+    }
+    start = end + 1
+    line++
+  }
 }
 
 /**

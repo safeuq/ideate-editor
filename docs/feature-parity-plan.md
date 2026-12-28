@@ -1408,3 +1408,29 @@ A terminal link's own style and `HYPERLINK_ATTRIBUTES` were passed as two keys t
 - The first frame now wraps at the width the window's text editor had last (`EditorPlaces.viewport`). If the width has changed since, the second frame wraps again at the real one. In a window that hasn't shown a text file yet the first frame stays empty, as before.
 - That width only draws rows. Scrolling and putting the file back to its place still wait for the real size; without that, a file came back a few characters away from where it was.
 - Checked with tests that look at single frames (`EditorFirstFrameTest`), not live.
+
+## Addendum 2026-12-28 09:05 IST: IntelliJ's question before the first edit of a file outside the project (issue 982)
+
+This replaces the first part's own ways for typing, Delete and Cut. One gate in `EditSession` (`askBeforeEdit`, `questionAnswered`) now stands before every edit: typing, Enter, Backspace, Delete, Cut, Paste, Duplicate, the find bar's Replace and Replace All, a drop, and the soft keyboard's corrections and suggestions.
+
+IntelliJ asks "Non-Project Files Protection" when an action that writes starts (`EditorWriteActionHandler`), but not for a change the client has already made. So before the first edit of such a file the client sends an action that writes nothing, and holds back everything after it until the answer.
+
+| The file | The action | What OK leaves |
+|---|---|---|
+| two neighbouring lines in order, e.g. `import a;` / `import b;` | Sort Lines on both; equal lines near the caret first | the text, Undo and Redo as they were |
+| no such lines (empty, one line, every line smaller than the one before) | Enter at the end, taken back with one Undo | the text as it was |
+
+- The user sees the edit at once, below the question. Cancel takes it back, with the carets and the selection as before. After OK the held edits go in their order.
+- Before a held edit goes, the whole text is compared with the text before the action. If it differs, one Undo is sent and the text compared again. If it still differs, nothing is sent and the merge window shows the held edits.
+- If the connection goes while the question is open, the question and the held edits are still there after the reconnect. If the backend is gone for good, they go the way of other unsent edits.
+- Undo while the question is open takes back a held edit, never an older step.
+- A file of the project costs nothing. A file outside it that IntelliJ doesn't ask about (edited recently, or its folder allowed) costs one round trip for its first edit.
+
+Seen live on the desktop, with a scratch project and scratch files outside it: OK and Cancel, an open completion list, open parameter info, two carets with a selection, "all files in this directory" and then the next file, an empty file, a file of one line, a read-only file, a connection cut twice while the question was open, a view scrolled far down, and a file changed on disk meanwhile (IntelliJ then asks its "File Cache Conflict").
+
+Limits:
+
+- A second client that has the same file open was not looked at. For the moment of the action, `RdCaretStateChange` tells every client about the selection it makes, so the other client may see that selection.
+- A change by another client between the Undo and its answer makes the comparison fail; the held edits then go to the merge window.
+- In an embedded editor without an Undo of its own and without two lines in order nothing is asked, as before.
+- Not tried: a live template, a folded region at the end of the file, and the soft keyboard on a device.

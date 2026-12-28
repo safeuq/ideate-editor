@@ -7512,6 +7512,15 @@ class ClientSession(
     }
   }
 
+  /**
+   * Files only: nothing tells a password field from the commit message box, both text controls of
+   * kind Unknown without a file.
+   */
+  private fun unconfirmedOf(session: EditSession): UnconfirmedFile? =
+    (filePathOf(session.documentId) ?: comparedPathOf(session))?.let {
+      session.unconfirmed(it, savedTexts[it], state.value.project.shownProject)
+    }
+
   /** The backend didn't take an edit; its text comes back ([recoverEditors]). */
   private fun editLost(documentId: RdDocumentId) {
     val name = pathOf(documentId).substringAfterLast('/')
@@ -7683,14 +7692,7 @@ class ClientSession(
       actionSearch.disconnected = disconnected
     }
     connection.unconfirmedEdits(lifetime) {
-      editSessions.mapNotNull { (documentId, editSession) ->
-        // Files only: nothing tells a password field from the commit message box, both text
-        // controls
-        // of kind Unknown without a file.
-        (filePathOf(documentId) ?: comparedPathOf(editSession))?.let {
-          editSession.unconfirmed(it, savedTexts[it], state.value.project.shownProject)
-        }
-      }
+      editSessions.values.mapNotNull(::unconfirmedOf)
     }
     // An rd extension: it exists from its first access, and the backend fills it after that. Made
     // here, as `FrontendRdEelInitializer` reads it on connect; a first read when a tab starts
@@ -11135,6 +11137,10 @@ class ClientSession(
         mayAsk = { filePathOf(documentId)?.let(::isOutsideProject) == true },
         refused = { editRefused(documentId) },
         editLost = { editLost(documentId) },
+        heldEditsLost = {
+          editLost(documentId)
+          editSessions[documentId]?.let(::unconfirmedOf)?.let(connection.editsRefused)
+        },
         tooManyCarets = { showNotice(IdeateBundle.message("editor.max.carets.hint", MAX_CARETS)) },
         indentsWithTabs = { indentsWithTabs(mutableState.value.statusWidgets) },
         tabSize = { tabSizes[documentId] ?: IndentGuides.TAB_SIZE },

@@ -4,7 +4,6 @@ import com.jetbrains.rd.ide.model.RdApplyPatchRequest
 import com.jetbrains.rd.ide.model.RdCallEditorActionRequest
 import com.jetbrains.rd.ide.model.RdCmdItem
 import com.jetbrains.rd.ide.model.RdDocumentChange
-import com.jetbrains.rd.ide.model.RdFailureResponse
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdPatchCmdFinish
@@ -32,7 +31,6 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -109,12 +107,13 @@ class ReplaceInFileTest {
   private val sent = CopyOnWriteArrayList<RdRequest>()
 
   /**
-   * A session with the file at [openPath] in its tab. The backend takes every edit, but not its own
-   * Delete when [refusesDelete], as after Cancel in "Non-Project Files Protection".
+   * A session with the file at [openPath] in its tab. The backend takes every edit; with
+   * [isCancelled] its answer to an action is empty, as after Cancel in "Non-Project Files
+   * Protection".
    */
   private fun open(
     openPath: String,
-    refusesDelete: Boolean = false,
+    isCancelled: Boolean = false,
     text: String = outsideText,
   ): ClientSession {
     fakeBackend.backend { protocol ->
@@ -127,7 +126,7 @@ class ReplaceInFileTest {
           val answer =
             when (val request = holder.request) {
               is RdCallEditorActionRequest ->
-                if (refusesDelete) RdFailureResponse("refused", holder.requestId)
+                if (isCancelled) RdSuccessResponse(null, holder.requestId)
                 else RdSuccessResponse(request.speculativePatch, holder.requestId)
               is RdApplyPatchRequest -> RdSuccessResponse(request.patch, holder.requestId)
               else -> RdSuccessResponse(null, holder.requestId)
@@ -163,12 +162,12 @@ class ReplaceInFileTest {
    */
   private fun replaceAt(
     replacedPath: String,
-    refusesDelete: Boolean = false,
+    isCancelled: Boolean = false,
     query: FindInFilesQuery = FindInFilesQuery("one", replacement = "three"),
     bothMatches: Boolean = true,
     length: Int = 3,
   ): Pair<FileReplacement, String> {
-    val session = open(replacedPath, refusesDelete)
+    val session = open(replacedPath, isCancelled)
     val fileId = virtualFileIdJson(composite.fileId as RdFileIdNew)
     val rows =
       listOf(0 to 0, 1 to 8).take(if (bothMatches) 2 else 1).map { (line, offset) ->
@@ -181,7 +180,7 @@ class ReplaceInFileTest {
     return done to session.shownText
   }
 
-  /** The undo groups of the commands that change text; Delete gives its own at the end. */
+  /** The undo groups of the commands that change text. */
   private fun undoGroups() =
     sent
       .mapNotNull {
@@ -205,19 +204,18 @@ class ReplaceInFileTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/980
    *
    * Replace wrote into a file outside the project without IntelliJ's question. The backend asks for
-   * an action, so one character goes with its Delete; on Cancel the text stays as it was.
+   * an action, so one that changes nothing goes first; on Cancel the text stays as it was.
    */
   @Test
   fun aFileOutsideTheProjectStaysAsItWasOnCancel() {
-    assertEquals(FileReplacement.Refused to outsideText, replaceAt(outside, refusesDelete = true))
-    assertEquals(1, undoGroups().size, "nothing is sent after the refused Delete")
+    assertEquals(FileReplacement.Refused to outsideText, replaceAt(outside, isCancelled = true))
+    assertEquals(0, undoGroups().size, "nothing is sent after Cancel")
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/980
    *
-   * On OK all the file's chosen matches are replaced, and one Undo takes them back: the Delete and
-   * the change after it have the same group.
+   * On OK all the file's chosen matches are replaced, in one change that one Undo takes back.
    */
   @Test
   fun aFileOutsideTheProjectIsReplacedOnOk() {
@@ -225,10 +223,7 @@ class ReplaceInFileTest {
     assertIs<FileReplacement.Changes>(done)
     assertEquals("three one\nthree", text)
     assertEquals(1, sent.filterIsInstance<RdCallEditorActionRequest>().size)
-    val groups = undoGroups()
-    assertEquals(2, groups.size)
-    assertNotNull(groups.first())
-    assertEquals(1, groups.distinct().size)
+    assertEquals(1, undoGroups().size)
   }
 
   /**
@@ -261,8 +256,7 @@ class ReplaceInFileTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/980
    *
-   * A match of no length, as `^` finds, deletes nothing: a Delete there would take the letter
-   * behind it.
+   * A match of no length, as `^` finds, changes nothing.
    */
   @Test
   fun aMatchOfNoLengthOutsideTheProjectDeletesNothing() {
@@ -302,10 +296,10 @@ class ReplaceInFileTest {
    */
   @Test
   fun replaceAllOutsideTheProjectChangesNothingOnCancel() {
-    val session = open(outside, refusesDelete = true)
+    val session = open(outside, isCancelled = true)
     session.replaceMatches("three", 0..2, 4..6, 8..10)
     assertEquals(outsideText, session.shownText)
-    assertEquals(1, undoGroups().size)
+    assertEquals(0, undoGroups().size)
   }
 
   /**
@@ -327,8 +321,7 @@ class ReplaceInFileTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/982
    *
-   * A replacement that only adds letters has nothing to delete: the letter next to them goes and
-   * comes back, at the text's start the one behind.
+   * A replacement that only adds letters.
    */
   @Test
   fun lettersAddedOutsideTheProjectAskAsWell() {
@@ -358,7 +351,7 @@ class ReplaceInFileTest {
    */
   @Test
   fun replaceOutsideTheProjectChangesNothingOnCancel() {
-    val session = open(outside, refusesDelete = true)
+    val session = open(outside, isCancelled = true)
     session.replaceText(TextReplacement(4, "one", "three"), 9, session.state.value.editors.single())
     fakeBackend.settle()
     assertEquals(outsideText, session.shownText)
@@ -372,7 +365,7 @@ class ReplaceInFileTest {
    */
   @Test
   fun cutOutsideTheProjectChangesNothingOnCancel() {
-    val session = open(outside, refusesDelete = true)
+    val session = open(outside, isCancelled = true)
     session.moveCaret(5)
     session.cut()
     fakeBackend.settle()
@@ -396,53 +389,43 @@ class ReplaceInFileTest {
     assertEquals(1, questions())
   }
 
-  /** What the backend's Delete took, one text for each question. */
-  private fun deletedToAsk() =
-    sent.filterIsInstance<RdCallEditorActionRequest>().map { request ->
-      checkNotNull(request.speculativePatch)
-        .changes
-        .filterIsInstance<RdDocumentChange>()
-        .single()
-        .oldText
-    }
-
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/982
    *
-   * An emoji is two characters of the text: the Delete that asks takes both.
+   * An emoji is two characters of the text.
    */
   @Test
   fun anEmojiOutsideTheProjectGoesWhole() {
     val session = open(outside, text = "😀 one")
     session.replaceMatches("x", 0..1)
     assertEquals("x one", session.shownText)
-    assertEquals(listOf("😀"), deletedToAsk())
+    assertEquals(1, questions())
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/982
    *
-   * Only the second of the emoji's two characters differs, but half an emoji can't be deleted.
+   * Only the second of the emoji's two characters differs, but the emoji goes whole.
    */
   @Test
   fun anEmojiReplacedByOneWithTheSameStartGoesWhole() {
     val session = open(outside, text = "😀 one")
     session.replaceMatches("😁", 0..1)
     assertEquals("😁 one", session.shownText)
-    assertEquals(listOf("😀"), deletedToAsk())
+    assertEquals(1, questions())
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/982
    *
-   * The emoji next to an added letter goes whole and comes back.
+   * The emoji next to an added letter stays whole.
    */
   @Test
   fun aLetterAddedBehindAnEmojiKeepsIt() {
     val session = open(outside, text = "😀 one")
     session.replaceMatches("😀y", 0..1)
     assertEquals("😀y one", session.shownText)
-    assertEquals(listOf("😀"), deletedToAsk())
+    assertEquals(1, questions())
   }
 
   /**
@@ -455,7 +438,7 @@ class ReplaceInFileTest {
     val session = open(outside)
     session.replaceMatches(" t", 7..8)
     assertEquals("one one tne", session.shownText)
-    assertEquals(listOf("\n"), deletedToAsk())
+    assertEquals(1, questions())
     assertEquals(1, undoGroups().distinct().size)
   }
 
