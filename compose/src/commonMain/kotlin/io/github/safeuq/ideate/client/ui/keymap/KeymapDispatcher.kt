@@ -56,7 +56,10 @@ object KeymapDispatcher {
     private set
 
   /** [number] tells two given up keys of the same action apart. */
-  internal data class GivenUp(val text: String, val number: Int)
+  internal data class GivenUp(val text: String, val number: Int) {
+    /** As `Notice.isShown`. */
+    var isShown = false
+  }
 
   /**
    * A key ran into [answerMs] and the backend has answered no key since: the next ones don't wait,

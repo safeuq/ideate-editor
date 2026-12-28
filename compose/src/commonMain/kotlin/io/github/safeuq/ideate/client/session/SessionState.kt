@@ -441,7 +441,10 @@ data class GutterIcon(
 
 /** [windowId] is a backend tool window id, e.g. `Run`; [show] false asks to hide it. */
 /** A short message for the status bar's notice (ClientScreen shows it for 3 seconds). */
-data class Notice(val text: String, val serial: Int)
+data class Notice(val text: String, val serial: Int) {
+  /** The state keeps its last notice: a screen made anew, or its project chosen again, skips it. */
+  internal var isShown = false
+}
 
 /**
  * Find in Files' popup: its first [query], e.g. the editor's selection, and its [replace] mode.

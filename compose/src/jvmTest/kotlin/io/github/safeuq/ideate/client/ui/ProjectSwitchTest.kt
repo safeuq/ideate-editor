@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -120,5 +121,68 @@ class ProjectSwitchTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1010
+   *
+   * A notice shows once. It showed again when the screen was made anew, as after a reconnect (the
+   * notice of a key), and when its project was chosen again (the notice of the session).
+   */
+  @Test
+  fun aNoticeShowsOnlyOnce() {
+    fakeBackend.backend { protocol ->
+      protocol.expectEditorSchemes()
+      protocol.addSolution(1, "/work/alpha").isLoaded.set(true)
+      protocol.addSolution(2, "/work/beta").isLoaded.set(true)
+    }
+    fakeBackend.settle()
+    val alpha = fakeBackend.session("/work/alpha")
+    val beta = fakeBackend.session("/work/beta")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+    fakeBackend.settle()
+    var shown by mutableStateOf(alpha)
+    var screen by mutableStateOf(1)
+    showUi(
+      1200,
+      900,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val windows = remember { ToolWindowState() }
+          key(screen) {
+            ClientScreen(shown.state.collectAsState().value, shown, windows = windows)
+          }
+        }
+      },
+      StandardTestDispatcher(),
+    ) {
+      val ofKey = "Recent Locations isn't in Ideate yet"
+      KeymapDispatcher.sayMissing("Recent Locations")
+      waitForIdle()
+      assertEquals(1, count(ofKey))
+      screen = 2
+      waitForIdle()
+      assertEquals(0, count(ofKey), "after the screen was made anew")
+
+      alpha.showNotice("Cannot open it")
+      waitForIdle()
+      assertEquals(1, count("Cannot open it"))
+      mainClock.advanceTimeBy(NOTICE_IS_GONE_MS)
+      waitForIdle()
+      assertEquals(0, count("Cannot open it"))
+      shown = beta
+      waitForIdle()
+      shown = alpha
+      waitForIdle()
+      assertEquals(0, count("Cannot open it"), "after its project was chosen again")
+
+      KeymapDispatcher.sayMissing("Recent Locations")
+      waitForIdle()
+      assertEquals(1, count(ofKey), "for the key pressed again")
+    }
+  }
+
   private fun path(number: Int) = "/work/beta/File$number.java"
 }
+
+/** Longer than a notice shows. */
+private const val NOTICE_IS_GONE_MS = 6_000L

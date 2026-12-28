@@ -212,11 +212,12 @@ internal fun frameKeys(
     }
   }
   val isActive = state.splitters.activeDock == frame.dock
-  // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet". Not one from
-  // before the dock opened.
-  val noticeBefore = remember { state.notice.takeIf { frame.dock != null } }
+  // The session's notices, e.g. "Type Hierarchy is not supported in Ideate yet".
   LaunchedEffect(state.notice) {
-    if (isActive && state.notice !== noticeBefore) state.notice?.let { frame.notice = it.text }
+    val notice = state.notice ?: return@LaunchedEffect
+    if (!isActive || notice.isShown) return@LaunchedEffect
+    notice.isShown = true
+    frame.notice = notice.text
   }
   val isFocused = LocalWindowInfo.current.isWindowFocused
   val windowFocus = LocalWindowFocus.current
@@ -348,10 +349,10 @@ internal fun frameKeys(
   }
   // "Reformat Code: no answer from the IDE Backend" after a key given up (deviation D31).
   LaunchedEffect(session) { if (frame.dock == null) KeymapDispatcher.backendAnswered() }
-  val givenUpBefore = remember { KeymapDispatcher.givenUp.takeIf { frame.dock != null } }
   LaunchedEffect(KeymapDispatcher.givenUp) {
     val givenUp = KeymapDispatcher.givenUp ?: return@LaunchedEffect
-    if (!isActive || givenUp === givenUpBefore) return@LaunchedEffect
+    if (!isActive || givenUp.isShown) return@LaunchedEffect
+    givenUp.isShown = true
     val shown = givenUp.text
     frame.notice = shown
     delay(5_000)
