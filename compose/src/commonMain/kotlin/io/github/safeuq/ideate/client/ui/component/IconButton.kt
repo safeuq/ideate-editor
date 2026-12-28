@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -21,11 +23,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
+import kotlin.math.abs
 
 /**
  * IntelliJ's `ActionButton` (platform/platform-impl/src/com/intellij/openapi/actionSystem/impl/
@@ -119,13 +124,45 @@ fun IconButton(
     Image(
       icon,
       contentDescription = contentDescription,
-      modifier = Modifier.size(iconSize).alpha(if (enabled) 1f else DISABLED_ALPHA),
-      colorFilter = tint?.let { ColorFilter.tint(it) },
+      modifier = Modifier.size(iconSize).alpha(if (enabled || tint == null) 1f else 0.4f),
+      colorFilter = tint?.let { ColorFilter.tint(it) } ?: disabledIconFilter.takeIf { !enabled },
     )
   }
 }
 
-internal const val DISABLED_ALPHA = 0.4f
+/**
+ * `IconLoader.getDisabledIcon`: the theme's `grayFilter`, which makes every colour nearly the same
+ * gray.
+ */
+internal val disabledIconFilter: ColorFilter
+  get() = if (LafManager.currentTheme.isDark) darkGrayFilter else lightGrayFilter
+
+// `grayFilter` in darcula.theme.json and intellijlaf.theme.json.
+private val darkGrayFilter = ColorFilter.colorMatrix(grayFilter(brightness = -70, contrast = -70))
+private val lightGrayFilter = ColorFilter.colorMatrix(grayFilter(brightness = 33, contrast = -35))
+
+/** `GrayFilter.filterRGB` as a matrix; [contrast] is 0 or less, as in both themes. */
+internal fun grayFilter(brightness: Int, contrast: Int): ColorMatrix {
+  val cubic = brightness * brightness * brightness / 10_000f
+  val kept = 1 + contrast / 100f
+  val scale = kept / (1 + abs(cubic))
+  val offset = scale * maxOf(cubic, 0f) * 255 + 127 * (1 - kept)
+  val row = floatArrayOf(0.30f * scale, 0.59f * scale, 0.11f * scale, 0f, offset)
+  return ColorMatrix(row + row + row + floatArrayOf(0f, 0f, 0f, 1f, 0f))
+}
+
+/** `ActionButtonLook.paintDownArrow`: a group's small arrow, 1 px right of and below the icon. */
+@Composable
+internal fun BoxScope.DownArrow(enabled: Boolean = true) {
+  LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
+    Image(
+      it,
+      contentDescription = null,
+      Modifier.align(Alignment.Center).offset(1.dp, 1.dp).size(IconButtonLook.iconSize),
+      colorFilter = disabledIconFilter.takeIf { !enabled },
+    )
+  }
+}
 
 internal object IconButtonLook {
   val size = 22.dp // ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE 22,22

@@ -32,9 +32,9 @@ import androidx.compose.ui.unit.dp
 import com.intellij.diff.util.ThreeSide
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.MergeState
-import io.github.safeuq.ideate.client.ui.component.DISABLED_ALPHA
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.IconButtonLook
+import io.github.safeuq.ideate.client.ui.component.disabledIconFilter
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -243,7 +243,7 @@ private fun IconTextButton(icon: String, text: String, enabled: Boolean, onClick
         it,
         null,
         Modifier.size(IconButtonLook.iconSize),
-        alpha = if (enabled) 1f else DISABLED_ALPHA,
+        colorFilter = disabledIconFilter.takeIf { !enabled },
       )
     }
     BasicText(

@@ -851,3 +851,18 @@ Measured in JetBrains Client 263.7307.200 with Problems at the bottom:
 This is not special to Problems. Each `ActionButton` has an `ActionButtonBorder`, 2 along the toolbar and 1 across it, in
 every `ActionToolbarImpl` that sets no other; the Git log's toolbar has the same 26. So `ToolWindowToolbar` has it for all
 tool windows, and the debugger's own size (26 × 24) is no exception any more: 22 × 22 is what is filled on hover.
+
+## Addendum 2026-12-28 23:57 IST: disabled icons are gray (issue 1071)
+
+A disabled icon kept its own colour at 40 %, so Problems' bulb stayed yellow. `IconLoader.getDisabledIcon` runs every icon
+through the theme's `grayFilter`: -70, -70 in the dark themes, 33, -35 in the light ones. `IconButton` does the same for each
+disabled button now. The most frequent colours of the bulb:
+
+| Theme | JetBrains Client | Ideate now |
+|---|---|---|
+| Islands Dark | 5A5A5A | 5A5A5A or 5B5B5B |
+| Islands Light | C7C7C7, BDBDBD | C8C8C8, BEBEBE |
+
+The one step is rounding. Icons in panels that the backend paints come gray from there. The main toolbar's run buttons
+keep their fainter icon. Not changed: the scope buttons of Find in Files, disabled rows in Search Everywhere, the pencil
+in Keymap and the terminal's key bar, which fade their icons themselves.

@@ -108,9 +108,9 @@ import io.github.safeuq.ideate.client.session.StripeNames
 import io.github.safeuq.ideate.client.session.withDocumentation
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.Border
+import io.github.safeuq.ideate.client.ui.component.DownArrow
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
-import io.github.safeuq.ideate.client.ui.component.IconButtonLook
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
@@ -1481,16 +1481,7 @@ private fun HeaderActionButton(action: HeaderAction) {
       },
       enabled = action.enabled,
     )
-    if (action.opensPopup)
-      LocalIcons.current.painter("expui/general/dropdown.svg")?.let {
-        Image(
-          it,
-          contentDescription = null,
-          Modifier.align(Alignment.Center)
-            .size(IconButtonLook.iconSize)
-            .alpha(if (action.enabled) 1f else DISABLED_ALPHA),
-        )
-      }
+    if (action.opensPopup) DownArrow(action.enabled)
   }
 }
 
@@ -1508,12 +1499,9 @@ private fun HeaderEntryButtons(entries: List<MenuEntry>) {
           IconButton(
             icon,
             entry.label,
-            onClick = if (entry.enabled) entry.onClick else ({}),
-            modifier =
-              Modifier.padding(end = 2.dp)
-                .then(
-                  if (entry.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA),
-                ),
+            onClick = entry.onClick,
+            modifier = Modifier.padding(end = 2.dp),
+            enabled = entry.enabled,
             selected = entry.checked == true,
           )
         }
@@ -1542,7 +1530,7 @@ private fun HeaderEntryButtons(entries: List<MenuEntry>) {
  * `ActionToolbarImpl` inside the content, insets 5 top and bottom and 7 at the sides
  * (`ToolBar.horizontalToolbarInsets` in the new UI, the same down a [vertical] one), 22 dp buttons
  * with 16 dp icons, each in an `ActionButtonBorder` of 2 along the toolbar and 1 across it (so 26 ×
- * 24), separators 7 dp wide with a 1 dp line (`MySeparator`). A disabled action is faded and does
+ * 24), separators 7 dp wide with a 1 dp line (`MySeparator`). A disabled action is gray and does
  * nothing; a group with an icon (Gradle's settings) opens its items below it. The text goes in the
  * description, as IntelliJ shows it in the tooltip.
  */
@@ -1584,8 +1572,9 @@ fun ToolWindowToolbar(
           IconButton(
             icon,
             entry.label,
-            onClick = if (entry.enabled) onClick else ({}),
-            modifier = if (entry.enabled) border else border.alpha(DISABLED_ALPHA),
+            onClick,
+            border,
+            enabled = entry.enabled,
             // A toggle that is on keeps the pressed fill (ActionButton's selected state).
             selected = entry.checked == true,
           )
@@ -1597,8 +1586,9 @@ fun ToolWindowToolbar(
             IconButton(
               icon,
               entry.label,
-              onClick = { if (entry.enabled) open = true },
-              modifier = if (entry.enabled) border else border.alpha(DISABLED_ALPHA),
+              onClick = { open = true },
+              border,
+              enabled = entry.enabled,
             )
             if (open) DropDownMenu(entry.entries, beside = false, onDismiss = { open = false })
           }
@@ -1778,9 +1768,6 @@ internal fun calculateToolbarPopupPosition(
   val y = if (vertical) anchorBounds.bottom - popupContentSize.height else anchorBounds.top
   return windowSize.keep(x, y, popupContentSize)
 }
-
-/** IntelliJ draws a disabled action's icon with `IconLoader.getDisabledIcon`, about this faint. */
-private const val DISABLED_ALPHA = 0.4f
 
 /** Colors and fixed sizes of the bars; the sizes that follow the UI density are in [Islands]. */
 private object Bars {
