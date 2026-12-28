@@ -42,3 +42,31 @@ measured there first.
 Tests for (a): switch off; a preview is replaced in its place; typing keeps it at once, also while the backend hasn't
 confirmed the letters; two windows each keep their own; pin, double click and Keep Tab Open; split; restore with the
 switch on and off.
+
+## Addendum (2026-12-28, 05:37 IST): (a) built and checked live
+
+Checked on the desktop against 263.7307.200, a project in two halves:
+
+| Step | Result |
+|---|---|
+| Option off, one click on Rect.txt | only selects the row |
+| Option on, one click | the file opens in italics right of the selected tab, Project keeps the focus |
+| One click on the next file | takes the place of the preview; the other half keeps its own |
+| Double click on the row or the tab, Keep Tab Open in the tab's menu, Pin Tab, one typed letter | a normal tab; a pinned one goes to the front |
+| One click on `module-info.class` under External Libraries | a preview too |
+| Restart with a preview in each half and a library file as a normal tab in both | all tabs, their order and both previews are back |
+| Restart with a library file as the preview beside a pinned tab | both are back |
+| Option off, restart | the saved preview is a normal tab (rule 10) |
+
+The restarts showed three faults, each fixed with a test:
+
+- A kept tab stayed `preview="true"` in the workspace file and came back as a preview.
+- The first text of a restored file counted as an edit and made the preview a normal tab.
+- A restored library file first comes as `document-<id>` and gets its path later. It counted as a newly opened file and
+  closed the preview (rule 4). Now a tab counts as new once it has its path. It also stood at the wrong place after
+  that; it goes to its saved one now.
+
+Not checked: touch (no device was free), whether a single frame flickers when a preview is replaced, Window | Editor Tabs >
+Keep Tab Open, and what JetBrains Client itself sends at the start. A file that never gets a path doesn't close the
+preview. Packages and the scope panes keep the single click option only. The tabs have no tooltips yet, so *Preview Tab*
+(rule 7) is missing.
