@@ -1168,3 +1168,27 @@ alone; the backend only says what can be pinned (`XValueDto.pinToTopData`, `XPin
 Seen in Ideate on macOS with a scratch backend and `new Throwable()` as the expression: a click on the icon of `cause` put it
 before `backtrace`, the project's file had the entry, and Unpin took both back. Not checked: touch, the popup in the editor
 and the Evaluate dialog by hand, a real mouse.
+
+## Addendum (2026-12-28 09:52 IST): Mark Object… (issue 863)
+
+A label on an object, so that it is known again wherever it turns up. The backend keeps the marks and tells every value of
+the same object (`XValueDto.valueMark`); the client asks nothing again.
+
+| Row | `canMarkValue` | `valueMark` | Entry in the menu | The row |
+|---|---|---|---|---|
+| `list`, an object | true | none | "Mark Object…" | `list = …` |
+| `list` after it | true | `first` | "Unmark Object" | `[first] list = …` |
+| `count`, an int | false | none | not there | `count = 2` |
+
+- It is the first entry of its group, with the shortcut of Toggle Bookmark: F3 on macOS, F11 elsewhere. As in the other
+  entries, the keys are fixed and don't follow a changed keymap.
+- "Select Object Label" suggests the value's name. An empty label marks nothing.
+- The label is bold and in the mark's colour, in the variables, the Evaluate dialog and the popup of a value in the editor,
+  not in the values shown behind the code.
+- Ideate sends no colour and the backend then takes red. A mark with another colour, set by another client, shows in that
+  one. The button that chooses the colour is missing: issue 1004.
+- Classes: `MarkObjectAction`, `XMarkObjectActionHandler`, `ValueMarkerPresentationDialogBase`, `XValueNodeImpl.updateText`.
+
+Seen in Ideate on macOS with a scratch backend: `list` marked, the result of the expression `list` had the label at once, and
+F3 on the result took both away. Not checked: touch, the Evaluate dialog and the editor's popup by hand, a mark from another
+client (only in a test), and the dialog's sizes against JetBrains Client.

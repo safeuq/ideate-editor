@@ -139,6 +139,7 @@ internal fun EvaluateDialog(
           setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer, tree) },
           java = javaActions(session, tab, tree),
           pins = Pins(state.debug.pinned, session::togglePinned),
+          mark = { session.markObject(tab.id, it, tree) },
         ) { row, at, width, onClosed ->
           RowField(row, at, tab, state, session, width, tree, onClosed)
         }

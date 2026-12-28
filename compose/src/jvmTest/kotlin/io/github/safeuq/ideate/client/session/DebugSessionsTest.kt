@@ -8,6 +8,7 @@ import io.github.safeuq.ideate.client.kernel.DebugSessionsApiDescriptor
 import io.github.safeuq.ideate.client.kernel.DebuggerEvaluatorApiDescriptor
 import io.github.safeuq.ideate.client.kernel.DebuggerJsonApi
 import io.github.safeuq.ideate.client.kernel.DebuggerNavigationApiDescriptor
+import io.github.safeuq.ideate.client.kernel.DebuggerValueMarkupApiDescriptor
 import io.github.safeuq.ideate.client.kernel.DebuggerValueModifierApiDescriptor
 import io.github.safeuq.ideate.client.kernel.ExecutionStackApiDescriptor
 import io.github.safeuq.ideate.client.kernel.JavaDebuggerActionsApiDescriptor
@@ -21,6 +22,7 @@ import io.github.safeuq.ideate.client.ui.Pins
 import io.github.safeuq.ideate.client.ui.ValueActions
 import io.github.safeuq.ideate.client.ui.asTree
 import io.github.safeuq.ideate.client.ui.viewAs
+import java.util.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -35,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -227,6 +230,11 @@ class DebugSessionsTest {
             calls += "java.$method ${args.joinToString(" ")}"
             Unit
           },
+        markup =
+          fake(DebuggerValueMarkupApiDescriptor) { method, args ->
+            calls += "markup.$method ${args.joinToString(" ")}"
+            Unit
+          },
       ),
       JsonNull,
       scope,
@@ -331,12 +339,14 @@ class DebugSessionsTest {
     /** The type for Pin to Top; null when the debugger pins nothing. */
     tag: String? = null,
     canBePinned: Boolean = true,
+    /** The mark of the values, now and later; null when they can't be marked. */
+    mark: Flow<JsonWithFlows>? = null,
   ) {
     val pin = tag?.let { """{"canBePinned":$canBePinned,"tag":"$it","pinned":null}""" }
     val dtos = values.joinToString { (id, _) ->
       """{"id":{"uid":$id},"name":null,"canBeModified":"modifiable",
         "canNavigateToSource":$source,"canNavigateToTypeSource":"typeSource",
-        "pinToTopData":"pin","descriptor":"java"}"""
+        "pinToTopData":"pin","canMarkValue":"markable","valueMark":"mark","descriptor":"java"}"""
     }
     children
       .getValue(container)
@@ -349,6 +359,8 @@ class DebugSessionsTest {
           "typeSource" to flowOf(message("$typeSource")),
           "java" to descriptors.asFlow(),
           "pin" to flowOf(message("$pin")),
+          "markable" to flowOf(message("${mark != null}")),
+          "mark" to (mark ?: flowOf(message("null"))),
         ),
       )
   }
@@ -2403,6 +2415,58 @@ class DebugSessionsTest {
     entry("size")!!.onClick()
     assertEquals(emptySet(), savedPins)
     assertEquals(listOf("elementData", "size"), members().map { it.first })
+  }
+
+  /**
+   * An object couldn't be marked. Its label shows in front of every row with that object, in the
+   * colour the backend tells, and Unmark takes it away. An int has no such entry.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aMarkedObjectShowsItsLabel() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    val marks = MutableStateFlow(message("null"))
+    addValues(20, 32 to "list", mark = marks)
+    present(20, 32, part("Value", "size = 1"))
+    addValues(20, 33 to "count")
+    present(20, 33, part("NumericValue", "1"))
+    fun entry(name: String) =
+      ValueActions(mark = { debug.markObject(tab().id, it) })
+        .entries(listOf(row(name)), pause().variables)
+        .filterIsInstance<MenuItem>()
+        .singleOrNull { it.label == "Mark Object…" || it.label == "Unmark Object" }
+    fun start(name: String) =
+      pause().variables!!.asTree(null).nodes.getValue(row(name).id).fragments.first()
+
+    assertNull(entry("count"))
+    entry("list")!!.onClick()
+    assertEquals("list", debug.state.value.objectToMark?.name)
+    debug.answerMark("")
+    assertNull(debug.state.value.objectToMark)
+    entry("list")!!.onClick()
+    calls.clear()
+    debug.answerMark("first")
+    val marker = """{"text":"first","colorId":null,"tooltipText":null}"""
+    assertEquals(listOf("""markup.markValue {"uid":32} $marker"""), calls)
+    assertEquals("list", start("list").text)
+
+    // The colour another client chose: R 0, G 128, B 255 and A 255, each an int of four bytes.
+    val color =
+      Base64.getEncoder()
+        .encodeToString(byteArrayOf(0, 0, 0, 0, -128, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0))
+    marks.value =
+      message("""{"text":"first","colorId":{"serializedValue":"$color"},"tooltipText":null}""")
+    assertEquals(TextFragment("[first] ", 1, 0xFF0080FF), start("list"))
+    assertEquals("Unmark Object", entry("list")!!.label)
+    calls.clear()
+    entry("list")!!.onClick()
+    assertEquals(listOf("""markup.unmarkValue {"uid":32}"""), calls)
+    marks.value = message("null")
+    assertEquals("list", start("list").text)
   }
 
   /**

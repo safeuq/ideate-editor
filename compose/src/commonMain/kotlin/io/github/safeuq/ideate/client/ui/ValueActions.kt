@@ -142,6 +142,8 @@ internal class ValueActions(
   /** Null for a program that Java's debugger doesn't run. */
   private val java: JavaActions? = null,
   val pins: Pins = Pins(),
+  /** Marks the row's object, or takes its mark away. */
+  private val mark: (row: Int) -> Unit = {},
   /** The field in a row for its new value, at a place of the tree, which is so wide. */
   val field:
     @Composable
@@ -165,6 +167,15 @@ internal class ValueActions(
     val pin = if (variables == null || value == null) null else pins.entry(variables, value)
     val view = listOfNotNull(pin, viewAs) + java?.ofView().orEmpty()
     return listOfNotNull(
+      // MarkObjectAction.update: a menu has it only for what can be marked.
+      item(
+          if (value?.mark == null) IdeateBundle.message("debug.mark.object")
+          else IdeateBundle.message("debug.unmark.object"),
+          shortcut("F3", "F11"),
+          value?.canBeMarked,
+          mark,
+        )
+        .takeIf { value?.canBeMarked == true },
       item(IdeateBundle.message("debug.set.value"), null, value?.canBeModified, edit).takeIf {
         value?.isWatch != true
       },
@@ -253,6 +264,11 @@ internal class ValueActions(
       value == null -> null
       value.canBeModified && event.key == Key.F2 && !event.hasModifiers() -> {
         { edit(value.id) }
+      }
+      value.canBeMarked &&
+        event.key == (if (IS_MAC) Key.F3 else Key.F11) &&
+        !event.hasModifiers() -> {
+        { mark(value.id) }
       }
       value.hasSource && event.isEditSource() -> {
         { jump(value.id, false) }

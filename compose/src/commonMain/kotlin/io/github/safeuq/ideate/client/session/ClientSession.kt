@@ -1783,6 +1783,12 @@ class ClientSession(
 
   fun muteRenderers(id: String, muted: Boolean) = onRd { debugSessions?.muteRenderers(id, muted) }
 
+  fun markObject(id: String, row: Int, tree: ValueTree? = null) = onRd {
+    debugSessions?.markObject(id, row, tree)
+  }
+
+  fun answerMark(label: String?) = onRd { debugSessions?.answerMark(label) }
+
   fun togglePinned(member: PinnedMember) = onRd { debugSessions?.togglePinned(member) }
 
   fun customizeDataViews() = onRd { debugSessions?.customizeDataViews() }

@@ -1832,6 +1832,7 @@ internal fun ScreenDialogs(
         }
       }
     }
+  state.debug.objectToMark?.let { MarkObjectDialog(it.name, session::answerMark) }
   state.debug.valueError?.let {
     ErrorDialog(it.message, session::closeDebugValueError, it.title)
   }

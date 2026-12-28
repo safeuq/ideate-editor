@@ -102,6 +102,9 @@ internal class PopupOwners {
         Single({ it.debug.valueError != null }) {
           it.copy(debug = it.debug.copy(valueError = null))
         },
+        Single({ it.debug.objectToMark != null }) {
+          it.copy(debug = it.debug.copy(objectToMark = null))
+        },
         Single({ it.breakpoints.breakpointsDialog.open }) {
           it.copy(breakpoints = it.breakpoints.copy(breakpointsDialog = BreakpointsDialogState()))
         },

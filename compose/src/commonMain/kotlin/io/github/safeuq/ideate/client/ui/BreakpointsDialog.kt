@@ -925,7 +925,7 @@ private fun ExpressionFieldRow(
 private const val FIELDS_HEIGHT = 389
 
 /** `SimpleTextAttributes.STYLE_BOLD`. */
-private const val BOLD = 1
+internal const val BOLD = 1
 
 /** `SimpleTextAttributes.STYLE_ITALIC`. */
 private const val ITALIC = 2

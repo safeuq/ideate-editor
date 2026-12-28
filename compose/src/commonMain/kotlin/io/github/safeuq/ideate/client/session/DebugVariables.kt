@@ -43,6 +43,9 @@ enum class ValueStyle {
 
 data class ValueText(val text: String, val style: ValueStyle)
 
+/** `XValueMarkerDto`: the label of a marked object, e.g. "first"; [color] is ARGB. */
+data class ValueMark(val label: String, val color: Long?)
+
 /**
  * `XFullValueEvaluatorDto`: the backend has more than the row shows, e.g. a text of 5,000
  * characters. [link] is the link after the value, e.g. "View"; without [popup] the full value isn't
@@ -121,6 +124,10 @@ data class DebugValue(
   val hasTypeSource: Boolean = false,
   /** `XValueDto.pinToTopData`; null when its debugger pins nothing. */
   val pin: PinData? = null,
+  /** `XValueDto.canMarkValue`: an object, not e.g. an int. */
+  val canBeMarked: Boolean = false,
+  /** `XValueDto.valueMark`: every row with the same object has it. */
+  val mark: ValueMark? = null,
 ) {
   val isWatch: Boolean
     get() = place == Place.WATCH

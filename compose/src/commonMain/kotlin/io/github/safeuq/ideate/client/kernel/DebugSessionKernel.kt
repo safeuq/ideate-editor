@@ -119,6 +119,8 @@ internal val DebuggerEvaluatorApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi
                 "descriptor",
                 "canNavigateToTypeSource",
                 "pinToTopData",
+                "canMarkValue",
+                "valueMark",
                 "rendererFlow",
                 "applicableRenderersFlow",
               ),
@@ -180,6 +182,8 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
                 "descriptor",
                 "canNavigateToTypeSource",
                 "pinToTopData",
+                "canMarkValue",
+                "valueMark",
                 "rendererFlow",
                 "applicableRenderersFlow",
               ),
@@ -210,6 +214,21 @@ internal val ValueApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         RemoteKind.Flow(debuggerJson, nullable = false),
         "evaluatorId" to debuggerJson,
       ),
+    ),
+  )
+
+/** IntelliJ's `XDebuggerValueMarkupApi`: Mark Object. */
+internal val DebuggerValueMarkupApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "$DEBUGGER_RPC_PACKAGE.XDebuggerValueMarkupApi",
+    mapOf(
+      signature(
+        "markValue",
+        debuggerUnit,
+        "xValueId" to debuggerJson,
+        "markerDto" to debuggerJson,
+      ),
+      signature("unmarkValue", debuggerUnit, "xValueId" to debuggerJson),
     ),
   )
 
@@ -324,4 +343,5 @@ internal class DebugApis(
   val navigation: DebuggerJsonApi,
   val javaActions: DebuggerJsonApi,
   val javaSession: DebuggerJsonApi,
+  val markup: DebuggerJsonApi,
 )

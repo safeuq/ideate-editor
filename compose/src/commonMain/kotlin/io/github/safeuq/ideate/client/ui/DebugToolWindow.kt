@@ -342,6 +342,7 @@ private fun VariablesView(
         setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer) },
         java = javaActions(session, tab),
         pins = Pins(pinned, session::togglePinned),
+        mark = { session.markObject(tab.id, it) },
       )
     }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
@@ -604,9 +605,11 @@ internal fun DebugVariables.asTree(
         id,
         row.parent,
         // The field over the value has a border around it that the value would show through.
-        (if (id == editing && !row.isWatch) row.nameAndSeparator else row.text).map {
-          TextFragment(it.text, 0, colours[it.style], secondary = it.style == ValueStyle.COMMENT)
-        },
+        // XValueNodeImpl.updateText: the mark comes before the name.
+        listOfNotNull(row.mark?.let { TextFragment("[${it.label}] ", BOLD, it.color) }) +
+          (if (id == editing && !row.isWatch) row.nameAndSeparator else row.text).map {
+            TextFragment(it.text, 0, colours[it.style], secondary = it.style == ValueStyle.COMMENT)
+          },
         listOfNotNull(if (isPinned(row, pinned)) Pins.PINNED_ICON else row.iconPath),
         row.hasChildren,
         isDirectory = false,

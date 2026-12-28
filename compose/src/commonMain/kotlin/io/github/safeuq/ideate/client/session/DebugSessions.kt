@@ -184,6 +184,9 @@ data class JavaSession(
 /** Why the program did not take a value (`Messages.showErrorDialog`). */
 data class ValueError(val message: String, val title: String)
 
+/** Mark Object… asks for the label of the value [valueId], and suggests its [name]. */
+data class ObjectToMark(val valueId: JsonObject, val name: String)
+
 /** The Debug window: no tabs, no window. */
 data class DebugState(
   val tabs: List<DebugTab> = emptyList(),
@@ -195,6 +198,8 @@ data class DebugState(
   val libraryFrames: Boolean = false,
   /** Why the program didn't take the value of Set Value: a dialog shows it. */
   val valueError: ValueError? = null,
+  /** The dialog of Mark Object… is open for it. */
+  val objectToMark: ObjectToMark? = null,
   /** The members that show first in every value of their type, the project's. */
   val pinned: Set<PinnedMember> = emptySet(),
   /**
@@ -224,6 +229,7 @@ data class DebugState(
       closing = sessions.closing,
       libraryFrames = sessions.libraryFrames,
       valueError = sessions.valueError,
+      objectToMark = sessions.objectToMark,
       pinned = sessions.pinned,
     )
 
@@ -1501,6 +1507,16 @@ internal class DebugSessions(
       change { variables -> variables.with(dto.getValue("id")) { it.copy(hasSource = true) } }
     ask("canNavigateToTypeSource") { copy(hasTypeSource = it.jsonPrimitive.boolean) }
     ask("pinToTopData") { copy(pin = (it as? JsonObject)?.let(::pinData)) }
+    ask("canMarkValue") { copy(canBeMarked = it.jsonPrimitive.boolean) }
+    follow("valueMark", message.flow(dto["valueMark"])) { marker ->
+      val fields = marker as? JsonObject
+      copy(
+        mark =
+          fields?.let {
+            ValueMark(it.getValue("text").jsonPrimitive.content, colorRef(it["colorId"])?.argb)
+          },
+      )
+    }
     ask("canBeModified") { copy(canBeModified = it.jsonPrimitive.boolean) }
     val descriptor =
       message.flow(dto["descriptor"])?.take(1)?.onEach { answer ->
@@ -1595,6 +1611,29 @@ internal class DebugSessions(
         log("Debug: a dialog of Java's debugger failed, ${failure::class.simpleName}")
       }
     }
+  }
+
+  /**
+   * `XMarkObjectActionHandler`: takes the mark away, or asks for its label. The backend tells every
+   * value of the same object.
+   */
+  fun markObject(id: String, row: Int, tree: ValueTree? = null) {
+    val value = variablesIn(id, tree)?.rows?.get(row)?.takeIf { it.canBeMarked } ?: return
+    if (value.mark != null) launch { apis.markup.call("unmarkValue", value.valueId) }
+    else state.update { it.copy(objectToMark = ObjectToMark(value.valueId, value.name)) }
+  }
+
+  /** Ends the dialog; a null or empty [label] marks nothing. */
+  fun answerMark(label: String?) {
+    val target = state.getAndUpdate { it.copy(objectToMark = null) }.objectToMark ?: return
+    if (label.isNullOrEmpty()) return
+    val marker = buildJsonObject {
+      put("text", label)
+      // The backend takes red then. shortcut: always red; the colour chooser is issue 1004.
+      put("colorId", JsonNull)
+      put("tooltipText", JsonNull)
+    }
+    launch { apis.markup.call("markValue", target.valueId, marker) }
   }
 
   /** `ViewAsGroup.setRendererForNodes`: shows a Java value with [renderer], or null for Auto. */
