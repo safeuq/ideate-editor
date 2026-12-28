@@ -31,6 +31,7 @@ import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.DebugPause
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -193,7 +194,9 @@ class FrameListTest {
       DebugFrame(JsonPrimitive(1), listOf(TextFragment("main:5, Main", 0, null, themed = black)))
     LafManager.setCurrentLookAndFeel(LafManager.defaultLightTheme)
     try {
-      setContent { FrameList(pause(1, frame), {}, Modifier.size(400.dp, 200.dp)) }
+      setContent {
+        FrameList(pause(1, frame(2, "size:8"), frame), {}, Modifier.size(400.dp, 200.dp))
+      }
       fun color() =
         onNodeWithText("main:5, Main")
           .fetchSemanticsNode()
@@ -210,5 +213,36 @@ class FrameListTest {
     } finally {
       LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
     }
+  }
+
+  /**
+   * The grey "(first)" of the selected frame stayed grey without the focus. A list of IntelliJ
+   * draws the whole selected row in the selection's colour (`ColoredListCellRenderer`).
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1053
+   */
+  @Test
+  fun theSelectedFramesTextIsInOneColour() = runComposeUiTest {
+    val grey = ColorRef(null, 0xFF808080)
+    fun frame(id: Int, name: String) =
+      DebugFrame(JsonPrimitive(id), listOf(TextFragment(name, 2, null, themed = grey)))
+    setContent {
+      FrameList(
+        pause(1, frame(1, "size:8"), frame(2, "main:17")),
+        {},
+        Modifier.size(400.dp, 200.dp),
+      )
+    }
+    fun color(name: String) =
+      onNodeWithText(name)
+        .fetchSemanticsNode()
+        .config[SemanticsProperties.Text]
+        .single()
+        .spanStyles
+        .first()
+        .item
+        .color
+    assertEquals(Islands.text, color("size:8"))
+    assertEquals(Color(0xFF808080), color("main:17"))
   }
 }

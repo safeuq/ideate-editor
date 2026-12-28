@@ -884,8 +884,8 @@ private fun FrameRow(
     Spacer(Modifier.width(4.dp))
     val label = buildAnnotatedString {
       for (fragment in text) {
-        // A selected row's text is all in the selection's colour while the list has the focus.
-        val color = fragment.themed?.takeIf { !(selected && focused) }?.color()
+        // ColoredListCellRenderer.append: a selected row's text is all in the selection's colour.
+        val color = fragment.themed?.takeIf { !selected }?.color()
         val start = length
         withStyle(
           SpanStyle(

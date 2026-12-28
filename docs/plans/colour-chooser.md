@@ -172,3 +172,9 @@ Seen with a program paused on a breakpoint, and the theme changed meanwhile:
 The backend sends such a colour as a `DualColor`: the type's id, the size 32, then a light and a dark `RgbaColor` without ids of their own. For a frame's text that is `#000000` and `#BBBBBB`. While the backend's theme is dark, both halves are `#BBBBBB`, so nobody can get the black back from it; the next pause brings it. Ideate leaves that as JetBrains Client does.
 
 `colorRef` keeps both halves now, and `ColorRef.color()` takes the one for the current theme unless there is a theme key. So Search Everywhere, Recent Files and Find in Files follow too. The debugger had kept only the first number: the text of a frame, its background and the label of a marked object keep the whole `ColorRef` now (`TextFragment.themed`). The colours of variables come from the editor's scheme and followed already.
+
+## Addendum, 2026-12-28, 22:59 IST: the selected frame's text (issue 1053)
+
+IntelliJ draws the text of a selected row in the selection's colour, with the focus and without it (`ColoredListCellRenderer.append`; `XDebuggerFramesList` sets that colour for both). In Ideate the grey "(first)" kept its own colour while the list had no focus; now the whole row has one colour.
+
+Only the frames change. Read in the sources, not seen side by side: the tree of the variables keeps its own colours without the focus (`ColoredTreeCellRenderer`), Find in Files paints its selection as focused always, and Search Everywhere has the focus while it is open.
