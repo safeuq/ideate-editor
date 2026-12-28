@@ -194,7 +194,7 @@ object DesktopResources {
       val theme = LafManager.currentTheme
       return cache.computeIfAbsent("${theme.id}:$isDark:$path") {
         (jar.svg(path, theme, isDark)
-            ?: otherJars[path.removePrefix("/")]?.svg(path, theme, isDark)
+            ?: otherJars[IconJar.plainPath(path).removePrefix("/")]?.svg(path, theme, isDark)
             ?: IconJar.extra(path, theme, isDark))
           // A project's own icon can be broken: the caller then draws something else.
           ?.let { svg ->

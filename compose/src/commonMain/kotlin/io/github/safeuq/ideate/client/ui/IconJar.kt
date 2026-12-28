@@ -257,6 +257,10 @@ class IconJar(file: File) {
         if (color == null) this else replace(Regex("""(\s$name=")[^"]*""""), "\$1$color\"")
     }
 
+    /** The file an icon in one colour is made from, e.g. `stroke/FFFFFF/a.svg` → `a.svg`. */
+    fun plainPath(path: String): String =
+      (STROKE.matchEntire(path) ?: COLORIZED.matchEntire(path))?.groupValues?.get(2) ?: path
+
     private val COLORIZED = Regex("""colorize/([0-9A-Fa-f]{6})/(.+)""")
     private val STROKE = Regex("${STROKE_PREFIX}([0-9A-Fa-f]{6})/(.+)")
     // stroke.kt's strokeColorsForReplacer, strokeColors and backgroundColors
