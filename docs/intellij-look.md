@@ -1642,3 +1642,14 @@ round corners and a border. This also replaces what [plans/gutter-icons.md](plan
   square frame. Read in the source, not compared live.
 - A selected folded part has the selection's color (`IterationState` puts the selection over the fold). Seen in both
   programs, Islands Dark.
+
+**Addendum, 29 Dec 2026, 04:01 IST.** Where a menu opens and how high it is (issues 1113 and 1110):
+
+- On the desktop a menu is a window of its own, so it opens at the pointer in a narrow window too, e.g. 412 x 900. The rule for
+  windows under 600 dp in the table of section 13 is for Android only.
+- A menu is as high as its rows and scrolls only when the screen is lower. It stopped at 560 dp before. On Android the height is
+  the window's without the bars and the soft keyboard.
+- A list that opens under a resting mouse keeps its own selection until the mouse moves, as in `ListPopupImpl.isMouseMoved`
+  (issue 1119). Context menus select the row under the mouse at once, as IntelliJ's do.
+
+Not checked: a phone and a tablet.
