@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import io.github.safeuq.ideate.client.session.DiffFolding
 import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.FoldRegion
@@ -25,6 +26,9 @@ import io.github.safeuq.ideate.client.ui.terminal.TerminalPlace
 class EditorPlaces {
   private val byPath = mutableMapOf<String, EditorPlace>()
   private val diffs = mutableMapOf<String, DiffPlace>()
+
+  /** The size of the window's text editor when it was last laid out. */
+  internal var viewport = IntSize.Zero
 
   /** The strips on the screen that scroll sideways ([EditorStrips]). */
   internal val strips = mutableListOf<TabRowScroll>()

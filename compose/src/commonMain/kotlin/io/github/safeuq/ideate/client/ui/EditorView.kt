@@ -976,6 +976,9 @@ fun EditorView(
       )
     }
   var viewport by remember { mutableStateOf(IntSize.Zero) }
+  // The first frame of a wrapped file has the width of the editor shown here last, else no rows.
+  // Only to draw them: what scrolls waits for the real size.
+  val wrapViewport = if (viewport != IntSize.Zero) viewport else places?.viewport ?: IntSize.Zero
   // The scroll bar's room is left out, shown or not: a width that depended on what wrapping
   // changes would wrap the text again and again. 0: not wrapped, or not laid out yet.
   val wrapWidth =
@@ -983,7 +986,7 @@ fun EditorView(
     else
       maxOf(
         0f,
-        viewport.width - metrics.gutterWidth - ErrorStripe.THICKNESS * density.density,
+        wrapViewport.width - metrics.gutterWidth - ErrorStripe.THICKNESS * density.density,
       )
   // SoftWrapModelImpl counts whole px: 7 at size 13, where a character is 7.8 wide.
   val wrapSignWidth =
@@ -1446,7 +1449,7 @@ fun EditorView(
       )
     }
   SideEffect {
-    if (isWrapped && wrapWidth == 0f) return@SideEffect
+    if (isWrapped && (viewport == IntSize.Zero || wrapWidth == 0f)) return@SideEffect
     val rowsBefore = place.rows
     val atStart = placeAtStart[0]
     val rows = ShownRows(file.text, caret, folds, visual, visionsAbove, mapper)
@@ -1490,7 +1493,7 @@ fun EditorView(
   // chosen in Search Everywhere): centre its line, as IntelliJ's navigation does. The backend sends
   // no scroll message for it. A reopened file with a saved scroll position puts the caret line
   // back that far below the top instead.
-  latest.areRowsKnown = !isWrapped || wrapWidth > 0f
+  latest.areRowsKnown = !isWrapped || viewport != IntSize.Zero && wrapWidth > 0f
   LaunchedEffect(file.path, file.caretToShow) {
     if (file.caretToShow == 0) return@LaunchedEffect
     // Shown before this view was built, or before another tab was selected.
@@ -3532,7 +3535,10 @@ fun EditorView(
         },
         modifier =
           Modifier.fillMaxSize()
-            .onSizeChanged { viewport = it }
+            .onSizeChanged {
+              viewport = it
+              places?.viewport = it
+            }
             .onGloballyPositioned {
               press.editorOrigin = it.positionInWindow()
               place.top = press.editorOrigin.y
@@ -4200,7 +4206,7 @@ fun EditorView(
           items(visual.rowCount) { row ->
             // The width a line is wrapped at isn't known in the first frame. Without this it would
             // show, and lay out, the whole line once: 200,000 characters of a very long one.
-            if (isWrapped && viewport == IntSize.Zero) {
+            if (isWrapped && wrapViewport == IntSize.Zero) {
               Spacer(Modifier.height(with(density) { metrics.lineHeight.toDp() }))
               return@items
             }

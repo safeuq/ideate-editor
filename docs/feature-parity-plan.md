@@ -1401,3 +1401,10 @@ For a tag's name in XML the backend sends two keys, `XML_TAG` and `XML_TAG_NAME`
 | `XML_TAG`, `XML_ATTRIBUTE_VALUE` | black | the colour of a string |
 
 A terminal link's own style and `HYPERLINK_ATTRIBUTES` were passed as two keys though the second is only a fallback; they are one chain now.
+
+### Addendum 2026-12-28 05:40 IST: a wrapped file has its text in the first frame (issue 859)
+
+- A file with soft wraps (by default Markdown and text files) had no text and no line numbers for one frame when its editor came up in place of another kind of tab, such as a terminal. The width to wrap at was known only after the first layout. A file without soft wraps had its rows in the first frame already.
+- The first frame now wraps at the width the window's text editor had last (`EditorPlaces.viewport`). If the width has changed since, the second frame wraps again at the real one. In a window that hasn't shown a text file yet the first frame stays empty, as before.
+- That width only draws rows. Scrolling and putting the file back to its place still wait for the real size; without that, a file came back a few characters away from where it was.
+- Checked with tests that look at single frames (`EditorFirstFrameTest`), not live.
