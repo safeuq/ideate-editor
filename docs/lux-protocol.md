@@ -1198,3 +1198,24 @@ backend's focus trace shows this order:
 
 So a closed dialog needs no `LostFocus` from Ideate. The lost first Escape of issue 1007 did not come back in 125
 tries, and its cause is not known; the issue lists what was tried.
+
+## Addendum (2026-12-28, 21:32 IST): keys in a painted popup (issue 1043)
+
+Some popups are one panel that the backend paints, with a text field inside the picture: Run Inspection by Name,
+Run Anything. Until now Ideate only showed the panel, so the field took no letters.
+
+| The popup | Who gets the keys |
+|---|---|
+| `isFocused = true` and the panel is focusable (`focusableOnFrontend`), e.g. Run Inspection by Name | the panel: `GainedFocus`, then each key |
+| `isFocused = false`, e.g. its result list, a toolbar's hidden buttons, a hint | what had them before |
+
+Escape and Back don't go to the panel but close the popup, press and release, as in IntelliJ's
+`StackingPopupDispatcherImpl`. A popup with `cancelKeyEnabled = false` (Run Anything) closes itself, so there the
+panel gets Escape. The setting is about the key only: a click outside closes such a popup too.
+
+The soft keyboard opens only once the panel has reported a caret (`inputLocation`), i.e. there is text to type.
+
+Tried on macOS with a real backend: letters, Down and Enter in Run Inspection by Name, Escape, and the next arrow
+key moves the editor's caret; the same in Run Anything, and a click outside closes it. With Parameter Info or Quick
+Documentation open, letters go to the editor. The soft keyboard and a painted popup without the focus have a test only. The results of an inspection have no tab in
+Ideate yet (issue 1044), so the menu item stays grey.

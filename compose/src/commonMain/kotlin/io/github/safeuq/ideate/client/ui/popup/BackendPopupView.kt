@@ -1,6 +1,5 @@
 package io.github.safeuq.ideate.client.ui.popup
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,10 +44,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -80,7 +76,6 @@ import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -101,6 +96,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
+import com.jetbrains.rd.ide.model.LxEvent
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -128,9 +124,9 @@ import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.component.swingText
 import io.github.safeuq.ideate.client.ui.isPaste
-import io.github.safeuq.ideate.client.ui.lux.LuxPainter
 import io.github.safeuq.ideate.client.ui.lux.LuxScale
-import io.github.safeuq.ideate.client.ui.lux.luxPointer
+import io.github.safeuq.ideate.client.ui.lux.LuxSurface
+import io.github.safeuq.ideate.client.ui.lux.reportsFocus
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -155,7 +151,7 @@ fun BackendPopups(
 ) {
   val top = popups.lastOrNull()
   // Back goes to the newest popup, as Escape does in IntelliJ.
-  LocalBackHandler.current(top != null) { top?.let(session::popupCancel) }
+  LocalBackHandler.current(top != null) { top?.let { session.popupCancel(it, true) } }
   val button = with(LocalDensity.current) { top?.button?.toPixels(this) }
   // Also with no popup: Compose tells what is under the pointer that it left (Exit) when a layer
   // comes in between, and the backend closes a tooltip on that (issue 672).
@@ -230,7 +226,7 @@ private fun PopupColumn(
 @Composable
 fun CaretBackendPopups(popups: List<BackendPopup>, session: ClientSession) {
   val top = popups.lastOrNull() ?: return
-  LocalBackHandler.current(true) { session.popupCancel(top) }
+  LocalBackHandler.current(true) { session.popupCancel(top, true) }
   Column(
     Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -261,7 +257,16 @@ private fun BackendPopupView(
   // keys reach nothing.
   val popupFocus = remember { FocusRequester() }
   // One the backend shows without the focus (a tooltip) leaves the keyboard where it is.
-  if (popup.model.settings.isFocused && popup.items.none { it is PopupTextField })
+  val focusedPanel = popup.focusedPanel
+  // The newest goes, also when an older one has the focus
+  // (`StackingPopupDispatcherImpl.dispatchKeyEvent`).
+  fun cancelByKey() =
+    session.popupCancel(all.lastOrNull { it.model.settings.cancelKeyEnabled } ?: popup, true)
+  if (
+    popup.model.settings.isFocused &&
+      focusedPanel == null &&
+      popup.items.none { it is PopupTextField }
+  )
     // Again when a submenu closes, so the first list's keys work.
     LaunchedEffect(popup.id, popup.submenu == null) {
       if (popup.submenu == null) runCatching { popupFocus.requestFocus() }
@@ -295,6 +300,12 @@ private fun BackendPopupView(
         else Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
       )
       .onPreviewKeyEvent { event ->
+        // The painted panel gets every key but the one that closes the popup, press and release.
+        if (focusedPanel != null) {
+          val closes = event.key == Key.Escape || event.key == Key.Back
+          if (closes && event.type == KeyEventType.KeyDown) cancelByKey()
+          return@onPreviewKeyEvent closes
+        }
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         // A list popup's keys stay in the client, as in IntelliJ's ListPopupImpl: its selection
         // and its speed search are not sent to the backend.
@@ -322,11 +333,9 @@ private fun BackendPopupView(
           // The backend moves the list's selection (New ▸ Java Class's kinds).
           Key.DirectionUp -> session.popupKey(popup, "pressed UP")
           Key.DirectionDown -> session.popupKey(popup, "pressed DOWN")
-          // The newest goes, also when an older one has the focus
-          // (`StackingPopupDispatcherImpl.dispatchKeyEvent`).
           Key.Escape,
           Key.Back -> {
-            session.popupCancel(all.lastOrNull { it.model.settings.cancelKeyEnabled } ?: popup)
+            cancelByKey()
             true
           }
           else -> false
@@ -372,7 +381,7 @@ private fun BackendPopupView(
             Modifier.widthIn(min = (popup.minimumWidth.dp - margin).coerceAtLeast(0.dp)),
             propagateMinConstraints = true,
           ) {
-            LuxScale { LuxSurface(item, session) }
+            LuxScale { LuxSurface(item, session, hasFocus = item === focusedPanel) }
           }
         }
         is PopupList ->
@@ -1058,32 +1067,17 @@ private fun MoreButton(withSeparator: Boolean, onClick: () -> Unit) {
   }
 }
 
-/** A Lux panel inside a popup, painted as the backend draws it; display only. */
+/**
+ * A panel the backend paints inside a popup. With [hasFocus] it has the popup's keyboard, as
+ * `LuxFrontendPanel` in JetBrains Client's popup; else it only shows and takes the pointer.
+ */
 @Composable
-internal fun LuxSurface(panel: PopupLux, session: ClientSession) {
+internal fun LuxSurface(panel: PopupLux, session: ClientSession, hasFocus: Boolean = false) {
   val surface = panel.surface
-  val images = session.luxImages ?: return
   if (surface.width == 0 || surface.height == 0) return
   val density = LocalDensity.current
-  val fonts = LocalClientFonts.current
-  val fontResolver = LocalFontFamilyResolver.current
-  val painter =
-    remember(surface.id) {
-      LuxPainter(images, fonts, fontResolver, density, surface.graphicsState, surface.diffBase)
-    }
-  val pixels =
-    IntSize(
-      (surface.width * density.density).roundToInt(),
-      (surface.height * density.density).roundToInt(),
-    )
-  val bitmap = remember(surface.id, pixels) { ImageBitmap(pixels.width, pixels.height) }
-  var painted by remember { mutableIntStateOf(0) }
-  LaunchedEffect(surface.version, bitmap) {
-    val canvas = GraphicsCanvas(bitmap)
-    while (true) painter.paint(canvas, density.density, surface.nextBatch() ?: break)
-    painted++
-  }
-  Canvas(
+  fun send(event: LxEvent) = session.popupEvent(panel, event)
+  Box(
     Modifier.layout { measurable, constraints ->
         // At least 1: a panel of no height isn't drawn, so it would never hear of more room.
         if (constraints.hasBoundedHeight)
@@ -1096,15 +1090,15 @@ internal fun LuxSurface(panel: PopupLux, session: ClientSession) {
         val placeable = measurable.measure(constraints.copy(minWidth = 0))
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
       }
-      .size(surface.width.dp, surface.height.dp)
       .onGloballyPositioned {
         val place = it.positionInWindow() / density.density
         session.popupMoved(panel, place.x.roundToInt(), place.y.roundToInt())
       }
-      .luxPointer(surface, 1f, { session.popupEvent(panel, it) }, focus = null),
+      .then(
+        if (hasFocus) Modifier.reportsFocus(surface.id, session.luxFocus, ::send) else Modifier,
+      ),
   ) {
-    painted // read, so a painted batch redraws
-    drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+    LuxSurface(surface, session, 1f, ::send, softKeyboard = hasFocus, pane = !hasFocus)
   }
 }
 

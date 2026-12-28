@@ -1272,6 +1272,8 @@ internal fun IProtocol.showBackendPopup(
   /** True for a chooser popup: Enter also closes it. */
   closeOnEnter: Boolean = false,
   title: String? = null,
+  /** False for a popup that closes itself on Escape (Run Anything). */
+  cancelKeyEnabled: Boolean = true,
 ): BeAbstractPopup =
   showPopup(
     id,
@@ -1282,6 +1284,7 @@ internal fun IProtocol.showBackendPopup(
     cancelOnClickOutside,
     closeOnEnter = closeOnEnter,
     title = title,
+    cancelKeyEnabled = cancelKeyEnabled,
   )
 
 /**
@@ -1360,6 +1363,7 @@ private fun IProtocol.showPopup(
   searchHint: String? = null,
   closeOnEnter: Boolean = false,
   title: String? = null,
+  cancelKeyEnabled: Boolean = true,
 ): BeAbstractPopup {
   val settings =
     BeAbstractPopupSettings(
@@ -1368,7 +1372,7 @@ private fun IProtocol.showPopup(
       false,
       false,
       closeOnEnter,
-      true,
+      cancelKeyEnabled,
       true,
       cancelOnClickOutside,
       false,

@@ -613,9 +613,8 @@ internal class ActionMenus(
         // The same popup (ShowTypeDefinitionAction, ShowSiblingsAction).
         "QuickTypeDefinition",
         "ShowSiblings",
-        // The tab with the results is missing in Problems (issue 1044).
+        // The tab with their results is missing in Problems (issue 1044).
         "InspectCode",
-        // The popup's field takes no letters (issue 1043).
         "RunInspection",
         // Not tried: it can ask a server about the project's libraries.
         "PCAnalyzeVulnerableDependencies",

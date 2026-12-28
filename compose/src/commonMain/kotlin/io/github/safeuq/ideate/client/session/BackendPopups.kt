@@ -66,6 +66,8 @@ import com.jetbrains.rd.ide.model.FontStyle
 import com.jetbrains.rd.ide.model.FullProjectAvatarIconPresentationModel
 import com.jetbrains.rd.ide.model.IconModel
 import com.jetbrains.rd.ide.model.LxEvent
+import com.jetbrains.rd.ide.model.LxKeyEvent
+import com.jetbrains.rd.ide.model.LxKeyEventType
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxSize
@@ -326,6 +328,17 @@ class PopupLux(val surface: LuxDialog, private val panel: LxPanel? = null) : Pop
     if (panel?.isBound == true) panel.events.fire(event)
   }
 
+  /** One stroke of Escape, for a popup that closes itself. */
+  internal fun escape() {
+    for (type in listOf(LxKeyEventType.Pressed, LxKeyEventType.Released)) event(
+      LxKeyEvent(type, ESCAPE_CODE, ESCAPE_CODE.toChar(), 1, 0),
+    )
+  }
+
+  /** `BeneluxViewControl.setFocusable`: whether the panel can have the keyboard. */
+  internal val canTakeFocus
+    get() = panel?.focusableOnFrontend == true
+
   /** Its place in the window, in backend pixels: where its own tooltips and popups count from. */
   internal fun moved(x: Int, y: Int) {
     surface.x = x
@@ -429,6 +442,18 @@ class BackendPopup(
   /** The panel the backend paints when the popup holds nothing else: it fills the popup's frame. */
   val onlyPanel
     get() = (items.singleOrNull() as? PopupLux)?.takeIf { title.isEmpty() }
+
+  /**
+   * The painted panel that has the keyboard while the popup has the focus, e.g. Run Inspection by
+   * Name's field; null when Ideate draws a field or a list popup's rows itself.
+   */
+  val focusedPanel
+    get() =
+      if (!model.settings.isFocused) null
+      else
+        items.filterIsInstance<PopupLux>().firstOrNull()?.takeIf {
+          it.canTakeFocus && items.none { item -> item is PopupTextField || item is PopupList }
+        }
 
   /**
    * A row's submenu open beside it (one at a time, as `WizardPopup`'s child): the row and the
@@ -712,6 +737,7 @@ internal class BackendPopups(
             shortcuts,
           )
         model.title?.text?.advise(popupLifetime) { popup.title = it }
+        popup.focusedPanel?.surface?.focusable = true
         popup.onlyPanel?.let { panel -> model.resize.advise(popupLifetime, panel::resize) }
         place(popup)
         log("Backend popup '${popup.title}'")
@@ -898,6 +924,7 @@ internal class BackendPopups(
           unknown += "BeneluxView ${control.luxId} (no LxPanel)"
         } else {
           val surface = LuxDialog(control.luxId, false, true, true, "", 0, 0)
+          surface.focusable = false // a hint or tooltip leaves the keyboard where it is
           // The popup is laid out around the panel, so it gets the size it asks for (with either
           // layout source; the client does the same).
           val item = PopupLux(surface, panel)
@@ -906,6 +933,8 @@ internal class BackendPopups(
             surface.width = size.width
             surface.height = size.height
           }
+          panel.inputLocation.advise(popupLifetime) { surface.caret = it }
+          panel.cursor.advise(popupLifetime) { surface.cursor = it }
           panel.graphics.drawOperations.advise(popupLifetime) { operations ->
             surface.paint(operations)
           }
@@ -1190,21 +1219,27 @@ internal class BackendPopups(
   /**
    * Escape, Back or a click outside: cancelled, then closed, as `PopupProvider`'s cancel callback
    * does. The popups opened after it (New ▸ File's error hint) go with it.
+   *
+   * [byKey] is Escape or Back. A popup without `cancelKeyEnabled` stays then: its painted panel
+   * gets the Escape and closes it itself (`RunAnythingPopupUI`).
    */
-  fun cancel(popup: BackendPopup) {
+  fun cancel(popup: BackendPopup, byKey: Boolean = false) {
     shown.values
       .toList()
       .dropWhile { it !== popup }
       .asReversed()
       .forEach { each ->
         log("Backend popup ${each.id} cancelled")
-        if (each.model.settings.cancelKeyEnabled) {
+        if (!byKey || each.model.settings.cancelKeyEnabled) {
           each.model.result.set(DialogResult.CANCEL)
           each.model.result.set(DialogResult.CLOSE)
-        }
+        } else if (each === popup) each.focusedPanel?.escape()
       }
   }
 }
+
+/** AWT's `VK_ESCAPE`, also the character of the key. */
+private const val ESCAPE_CODE = 27
 
 /** How long a list's changes are collected before its rows are shown again. */
 private const val ROWS_CHANGE_TOGETHER_MS = 50L

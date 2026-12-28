@@ -6283,7 +6283,9 @@ class ClientSession(
   fun popupEnter(popup: BackendPopup) = onRd { backendPopups?.enter(popup) }
 
   /** Escape, Back or a tap outside backend popup [popup]. */
-  fun popupCancel(popup: BackendPopup) = onRd { backendPopups?.cancel(popup) }
+  fun popupCancel(popup: BackendPopup, byKey: Boolean = false) = onRd {
+    backendPopups?.cancel(popup, byKey)
+  }
 
   /**
    * A right click on Project view node [nodeId]: the backend's `ProjectViewPopupMenu` for it, or

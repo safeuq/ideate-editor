@@ -13,9 +13,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
@@ -24,12 +32,19 @@ import com.jetbrains.ide.model.uiautomation.BePosition
 import com.jetbrains.ide.model.uiautomation.BeneluxView
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
+import com.jetbrains.rd.ide.model.LxEvent
+import com.jetbrains.rd.ide.model.LxKeyEvent
+import com.jetbrains.rd.ide.model.LxKeyEventType
 import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxMouseEventType
 import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
+import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindowEvent
+import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -38,6 +53,7 @@ import io.github.safeuq.ideate.client.testing.showBackendPopup
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.BackendOverlays
+import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
@@ -260,6 +276,178 @@ class PaintedPopupTest {
       assertTrue(whole.width in 725..750, "$whole")
       val narrow = size(600)
       assertTrue(narrow.width in 560..600, "$narrow")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1043
+   *
+   * Run Inspection by Name's field is in a panel the backend paints: the panel gets the focus and
+   * every key but Escape, which closes the popup (`StackingPopupDispatcherImpl.dispatchKeyEvent`).
+   */
+  @Test
+  fun aFieldPaintedInThePopupTakesTheKeys() {
+    val events = CopyOnWriteArrayList<LxEvent>()
+    val popup = paintedPopup(events, focused = true)
+    showPopups(popup) { session ->
+      assertEquals(
+        listOf(LxWindowEventType.GainedFocus),
+        events.filterIsInstance<LxWindowEvent>().map { it.type },
+      )
+      onNodeWithTag(SOFT_KEYBOARD, useUnmergedTree = true).assertDoesNotExist()
+      // The backend's field has a caret, so there is text to type.
+      fakeBackend.backend { popup.panel.inputLocation.set(LxRect(12, 8, 1, 18)) }
+      fakeBackend.settle()
+      waitForIdle()
+      onNodeWithTag(SOFT_KEYBOARD, useUnmergedTree = true).assertExists()
+      onRoot().performKeyInput {
+        pressKey(Key.S)
+        pressKey(Key.Backspace)
+        pressKey(Key.DirectionUp)
+        pressKey(Key.DirectionDown)
+        pressKey(Key.Enter)
+      }
+      waitForIdle()
+      fakeBackend.settle()
+      val keys = events.filterIsInstance<LxKeyEvent>()
+      // AWT's VK_S, VK_BACK_SPACE, VK_UP, VK_DOWN and VK_ENTER.
+      assertEquals(
+        listOf(83, 8, 38, 40, 10),
+        keys.filter { it.type == LxKeyEventType.Pressed }.map { it.keyCode },
+      )
+      assertEquals('s', keys.first { it.type == LxKeyEventType.Typed }.keyChar)
+      assertEquals(1, session.state.value.backendPopups.size)
+      onRoot().performKeyInput { pressKey(Key.Escape) }
+      waitForIdle()
+      fakeBackend.settle()
+      assertTrue(session.state.value.backendPopups.isEmpty(), "Escape closes the popup")
+      assertEquals(keys.size, events.filterIsInstance<LxKeyEvent>().size, "without the panel")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1043
+   *
+   * A painted popup without the focus, such as a toolbar's hidden buttons, gets no key, not even
+   * after a press in it.
+   */
+  @Test
+  fun aPaintedPopupWithoutTheFocusTakesNoKeys() {
+    val events = CopyOnWriteArrayList<LxEvent>()
+    val popup = paintedPopup(events, focused = false)
+    showPopups(popup) {
+      val place = popup.panel.position.valueOrNull!!
+      onRoot().performMouseInput {
+        click(Offset((place.x.toFloat() + 50) * density, (place.y.toFloat() + 10) * density))
+      }
+      onRoot().performKeyInput { pressKey(Key.S) }
+      waitForIdle()
+      fakeBackend.settle()
+      onNodeWithTag(SOFT_KEYBOARD, useUnmergedTree = true).assertDoesNotExist()
+      assertTrue(events.any { it is LxMouseEvent })
+      assertTrue(events.none { it is LxKeyEvent || it is LxWindowEvent }, "$events")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1043
+   *
+   * Run Anything closes itself: its panel gets Escape, once, and the popup waits for the backend.
+   */
+  @Test
+  fun aPopupThatClosesItselfGetsEscape() {
+    val events = CopyOnWriteArrayList<LxEvent>()
+    val popup = paintedPopup(events, focused = true, cancelKeyEnabled = false)
+    showPopups(popup) { session ->
+      onRoot().performKeyInput { pressKey(Key.Escape) }
+      waitForIdle()
+      fakeBackend.settle()
+      assertEquals(
+        listOf(LxKeyEventType.Pressed to 27, LxKeyEventType.Released to 27),
+        events.filterIsInstance<LxKeyEvent>().map { it.type to it.keyCode },
+      )
+      assertEquals(1, session.state.value.backendPopups.size)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1043
+   *
+   * A press beside it closes it all the same.
+   */
+  @Test
+  fun aPressBesideAPopupThatClosesItselfClosesIt() {
+    val popup = paintedPopup(CopyOnWriteArrayList(), focused = true, cancelKeyEnabled = false)
+    showPopups(popup) { session ->
+      onRoot().performMouseInput { click(Offset(590 * density, 290 * density)) }
+      waitForIdle()
+      fakeBackend.settle()
+      assertTrue(session.state.value.backendPopups.isEmpty())
+    }
+  }
+
+  private companion object {
+    const val SOFT_KEYBOARD = "soft keyboard"
+  }
+
+  private class PaintedPopup(val panel: LxPanel, val popup: BeAbstractPopup)
+
+  /** A popup of one painted panel, 200 x 34, whose events go to [events]. */
+  private fun paintedPopup(
+    events: MutableList<LxEvent>,
+    focused: Boolean,
+    cancelKeyEnabled: Boolean = true,
+  ): PaintedPopup {
+    lateinit var painted: PaintedPopup
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/work/alpha").projectId
+      protocol.addLuxPanel(3).position.set(LxPoint(0.0, 0.0))
+      val panel = protocol.addLuxPanel(9)
+      panel.events.advise(Lifetime.Eternal) { events += it }
+      val position = BePopupPositionDirectTransferContext(3, 20, 40, BePosition.BOTTOM)
+      painted =
+        PaintedPopup(
+          panel,
+          protocol.showBackendPopup(
+            7,
+            project,
+            BeneluxView(9),
+            position,
+            focused,
+            cancelKeyEnabled = cancelKeyEnabled,
+          ),
+        )
+    }
+    return painted
+  }
+
+  private fun showPopups(painted: PaintedPopup, check: ComposeUiTest.(ClientSession) -> Unit) {
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    fakeBackend.backend {
+      painted.panel.preferredSize.set(LxSize(200, 34))
+      painted.popup.loaded.fire(Unit)
+    }
+    fakeBackend.settle()
+    showUi(
+      600,
+      300,
+      {
+        val state by session.state.collectAsState()
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalEditorTextInput provides { Modifier.testTag(SOFT_KEYBOARD) },
+        ) {
+          Box(Modifier.fillMaxSize()) {
+            BackendOverlays(state, session, Modifier.fillMaxSize())
+          }
+        }
+      },
+    ) {
+      waitForIdle()
+      fakeBackend.settle()
+      check(session)
     }
   }
 }
