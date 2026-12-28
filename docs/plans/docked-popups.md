@@ -603,3 +603,11 @@ A popup and the editor are two windows on Android, and they don't show the same 
 ## Addendum 2026-12-29 02:38 IST: a popup of a line in a docked popup (issue 1092)
 
 The completion list in Find's preview stood above its line, by as much as the docked popup's window is below the top of the screen (about 99 dp on the Redmi), and it stayed there when that window moved. On Android `positionInWindow` in a popup counts from the popup's own window, while the list is placed in the main window. The popup's window now tells what is in it how far down it is (`LocalWindowTop`), and the editor adds that (`EditorPress.topInMainWindow`). On the desktop a popup is a layer of the main window, so the distance is 0.
+
+## Addendum 2026-12-29 03:10 IST: the keyboard still goes away for a moment when a docked popup opens (issue 1063)
+
+Seen on the Redmi (Android 15): with the keyboard open, Search Everywhere opens and stays at its place, but the keyboard is gone at once and slides in again about 0.3 s later. Before de8cd70d7 the popup also went down to the screen's edge and came back, about 1.5 s in all.
+
+Cause: Android gives the keyboard to the window with the focus, and a window that hasn't asked for a keyboard yet takes it away. `SOFT_INPUT_STATE_UNCHANGED` doesn't change that.
+
+Tried and dropped: asking for the keyboard (`WindowInsetsController.show(ime())`) in the popup's window before it gets the focus. The keyboard went away in the same way. The issue stays open.
