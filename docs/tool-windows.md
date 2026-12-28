@@ -794,3 +794,6 @@ in one colour and are drawn as before.
 
 The hover on a selected editor tab without the focus, open since 2026-12-04, is there: `headerTabColors` has
 `hoverBackground` with the inactive border, as `IslandsTabPainter.getColors`.
+
+**Addendum, 29 Dec 2026, 03:29 IST.** On the desktop the active Terminal button was empty (issue 1114): its icon is in the plugin's jar, and an icon in one
+colour was looked up in the icons jar only. `JarIcons` now looks for the plain file in the other jars.

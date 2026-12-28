@@ -1584,3 +1584,8 @@ bright as the icon, at 30 % opacity. It starts from `RunWidget.iconColor`, so Ru
 
 - The keys above the keyboard (Undo, Redo and the terminal's) exist in Ideate only and take the usual grey.
 - The scope buttons in Find in Files are never off in IntelliJ and have no icon; they are left as they were.
+
+**Addendum, 29 Dec 2026, 03:29 IST.** The table of the editor tab's menu above is out of date: its rows come from the backend now
+(issue 1094, [action-protocol.md](action-protocol.md)).
+
+A disabled menu row's icon is grey, as `ActionMenuItem` draws it (issue 1111). Not checked for the changes of this addendum: a phone and a tablet.

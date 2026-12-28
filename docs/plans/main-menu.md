@@ -638,3 +638,8 @@ View ▸ Active Editor ▸ Show Whitespaces, Show Line Numbers, Show Gutter Icon
 - **In code:** `EditorSwitch` names the four, `ClientSession.toggleInEditor` keeps the choices as it keeps Soft-Wrap's, and
   `EditorFile.switches` brings them to `EditorView`.
 - **State:** a check mark in the menu. Find Action shows a switch, as for the backend's toggles.
+
+**Addendum, 29 Dec 2026, 03:29 IST.** View ▸ Tool Windows is there (issue 1096), in the order of `ToolWindowsGroup`: first the windows
+with a digit (⌘0 Commit, ⌘1 Project, …), then the others by id. Icons are the windows' own, the keys come from the active keymap, and
+a window the backend has but can't show now is grey. Select In… is no longer in an editor tab's menu, where IntelliJ doesn't have
+it (issue 1094); Navigate ▸ Select In… stays.

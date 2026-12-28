@@ -837,3 +837,12 @@ source now, so they are no longer grey in the menus (issue 1047, [plans/quick-de
 libraries: nothing opens in either, and no account or consent is asked for. The tab comes from the module
 `intellij.packageChecker.securityTab`, which needs `intellij.platform.monolith`, and a remote-development backend leaves that
 out (its log lists it as excluded). The item stays grey, now in the main menu too (issue 1061).
+
+**Addendum, 29 Dec 2026, 03:29 IST.** Four gaps against JetBrains Client are closed.
+
+- An editor tab's menu has the backend's rows now (issue 1094). Ideate asks for the group `EditorTabPopupMenu` in the place
+  `EditorTabPopup`, with the file of the tab that was clicked, not the active one. Select In…, Open In ▸, Copy Absolute Path
+  and Copy File Name are gone from it: IntelliJ's tab menu has none of them. The two copies are in Copy Path/Reference….
+- The editor's own menu has Open in Terminal, which Ideate runs itself (issue 1095).
+- Run and Debug in the context menus show their shortcuts (issue 1093).
+- View ▸ Tool Windows lists the project's windows (issue 1096), see [plans/main-menu.md](plans/main-menu.md).
