@@ -610,8 +610,6 @@ internal class ActionMenus(
         "sql.SelectInDatabaseView",
         // Not tried: it can ask a server about the project's libraries.
         "PCAnalyzeVulnerableDependencies",
-        // It opens a backend editor Ideate shows no tab for (issue 1046).
-        "ShowUmlDiagram",
         // Its hint is a piece of the editor (issue 972).
         "EditorContextInfo",
       )

@@ -829,3 +829,6 @@ with the lines of `FoldingGroup` in `LangActions.xml`.
 
 **Addendum, 28 Dec 2026, 22:23 IST.** Quick Definition (`QuickImplementations`), Quick Type Definition and Show Siblings show their popup with the
 source now, so they are no longer grey in the menus (issue 1047, [plans/quick-definition.md](plans/quick-definition.md)).
+
+**Addendum, 28 Dec 2026, 23:05 IST.** Show Diagram opens its diagram in a tab, so it is no longer grey in the menus (issue 1046,
+[lux-protocol.md](lux-protocol.md)).

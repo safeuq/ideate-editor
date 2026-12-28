@@ -185,6 +185,8 @@ class ActionMenusTest {
         "MethodHierarchy",
         "CallHierarchy",
         "BytecodeViewer",
+        // Issue 1046.
+        "ShowUmlDiagram",
       )
     assertEquals(shown.map { it to true }, enabledItems("Menu", shown, flags = 0xa83))
     assertEquals(shown.map { it to false }, enabledItems("Menu", shown, flags = 0xa82))
@@ -210,7 +212,7 @@ class ActionMenusTest {
       assertEquals(ids.map { it to false }, enabledItems(group, ids, flags = 0xa82), group)
     }
     // The other items stay grey.
-    val unshown = listOf("ShowUmlDiagram")
+    val unshown = listOf("GotoRow", "EditorContextInfo")
     assertEquals(unshown.map { it to false }, enabledItems("Menu", unshown, flags = 0xa83))
   }
 

@@ -221,6 +221,7 @@ import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TextControlId
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.TextControlModel
+import com.jetbrains.rd.ide.model.TextFileEditorModel
 import com.jetbrains.rd.ide.model.ToolWindowComponentId
 import com.jetbrains.rd.ide.model.ToolbarKindModel
 import com.jetbrains.rd.ide.model.TooltipProviderModel
@@ -801,10 +802,20 @@ class ClientSession(
     textEditorIds[compositeId] ?: EditorIdentity.textEditorId(compositeId)
 
   /**
-   * Each diff tab's painted panels (its `BeneluxView`s) by Lux id, by the tab's path; rd thread
-   * only.
+   * The painted panels (`BeneluxView`s) of each diff tab and each [PictureFile.Painted] by Lux id,
+   * by the tab's path; rd thread only.
    */
   private val diffPanels = mutableMapOf<String, MutableMap<Int, LuxPanelHost>>()
+
+  /** The editors the backend paints whole, e.g. a diagram; a split tab has one for each window. */
+  private val paintedEditors = mutableMapOf<RdFileEditorCompositeId, PaintedEditor>()
+
+  /** [panel], what [view] shows, is null until the backend has sent it. */
+  private class PaintedEditor(
+    var path: String,
+    val view: BeneluxView,
+    var panel: LuxDialog? = null,
+  )
 
   private val editorStrips =
     EditorStrips(
@@ -4940,6 +4951,7 @@ class ClientSession(
     // gets the panel's control with the click point (`BeContextIdTimestampModel`), so the backend
     // reads the data of the component under it: the branches tree's selected branch for New Branch
     // from 'master'… and Rename…, which otherwise ran without a branch and showed no dialog.
+    // The same for a diagram's menu.
     val timestamps =
       ActionTimestampSetModel(
         listOf(ProjectTimestampModel(project)) +
@@ -4955,7 +4967,12 @@ class ClientSession(
           listOfNotNull(
             direct?.let { position ->
               (backendViews.panelContextId(position.luxId)
-                  ?: debugConsoleOf(position.luxId)?.view?.dataId?.valueOrNull)
+                  ?: debugConsoleOf(position.luxId)?.view?.dataId?.valueOrNull
+                  ?: paintedEditors.values
+                    .firstOrNull { it.view.luxId == position.luxId }
+                    ?.view
+                    ?.dataId
+                    ?.valueOrNull)
                 ?.let { contextId ->
                   BeContextIdTimestampModel(contextId, BePoint(position.x, position.y))
                 }
@@ -7712,7 +7729,8 @@ class ClientSession(
     val fileSession = editSessions.entries.firstOrNull { pathOf(it.key) == path }?.value
     val editor =
       fileSession?.actionTimestamps()?.models
-        ?: pictureEditorIds[path]
+        ?: (pictureEditorIds[path]
+            ?: compositeIds[path]?.takeIf { it in paintedEditors }?.let(::textEditorIdOf))
           ?.let { id ->
             // The backend finds no file from the `images` editor alone and answers with nothing.
             val fileId = id.compositeId.fileId
@@ -8875,8 +8893,9 @@ class ClientSession(
           }
         // An SVG's text belongs to its picture editor, e.g. `images#5`: with the guess the
         // backend refuses every editor action, e.g. Backspace.
-        val editorId =
-          textEditor?.id ?: composite.editors.firstOrNull { it.id.providerId == "images" }?.id
+        val pictureEditor = composite.editors.firstOrNull { it.id.providerId == "images" }
+        val painted = if (pictureEditor == null) paintedEditorOf(composite) else null
+        val editorId = textEditor?.id ?: pictureEditor?.id ?: painted?.first
         // Neither in the model: nothing better than the guess, so sessions held for it go on.
         if (editorId == null) editSessions.values.forEach { it.fileEditorArrived(guessed) }
         textEditor?.model?.topBottomComponentsUpdates?.advise(compositeLifetime) {
@@ -8890,6 +8909,7 @@ class ClientSession(
           if (selectedEditorId == guessed) selectedEditorId = real
           editSessions.values.forEach { it.fileEditorArrived(real) }
         }
+        painted?.let { (id, view) -> openPainted(compositeLifetime, composite, id, view) }
         selectOtherComposite(selectedEditorId?.compositeId)
         val selected = selectedEditorId?.takeIf { it.compositeId == compositeId }
         composite.visible.set(selected != null || compositeId in visibleComposites())
@@ -10749,6 +10769,7 @@ class ClientSession(
       state.copy(windowEditors = state.windowEditors.filterKeys { it in windowComposites })
     }
     publishEditorStrips()
+    paintedEditors.values.map { it.path }.distinct().forEach(::publishPainted)
     val path = after.selectedEditor
     if (path != null) showEditor(path)
     showComposites()
@@ -10961,6 +10982,99 @@ class ClientSession(
   private fun missesText(path: String): Boolean =
     tabControls.keys.count { pathOf(it.documentId) == path } <
       svgEditors.values.count { it.path == path }
+
+  /**
+   * The editor of a [composite] without text that the backend paints whole, and its panel, e.g. a
+   * diagram's (`UmlEditorProvider`). Null for any other.
+   */
+  private fun paintedEditorOf(
+    composite: FileEditorCompositeModel,
+  ): Pair<RdFileEditorId, BeneluxView>? {
+    val hasText =
+      composite.editors.any {
+        it.model is TextFileEditorModel || it.id.providerId == EditorIdentity.TEXT_EDITOR_PROVIDER
+      }
+    if (hasText) return null
+    for (editor in composite.editors) {
+      val content = (editor.model as? BeFileEditorModel)?.content ?: continue
+      if (content is BeneluxView) return editor.id to content
+      log("No tab for ${editor.id.providerId}: its content is a ${content::class.simpleName}")
+    }
+    return null
+  }
+
+  /**
+   * The tab of an editor the backend paints whole, toolbar included: JetBrains Client fills the
+   * editor area with the panel [view] names, for any such editor (docs/lux-protocol.md).
+   */
+  private fun openPainted(
+    compositeLifetime: Lifetime,
+    composite: FileEditorCompositeModel,
+    editorId: RdFileEditorId,
+    view: BeneluxView,
+  ) {
+    val compositeId = editorId.compositeId
+    val path =
+      when (val fileId = composite.fileId) {
+        is RdFileIdNew -> documentPaths[fileId.backendId]
+        is RdFileIdOld -> {
+          // A diagram has no file of the VFS, only a URL, e.g. `uml://JAVA/Circle`.
+          vfsUrl(fileId.protocol, fileId.path)?.let { tabUrls[fileId.path] = it }
+          compositeIds.recordComposite(fileId.path, compositeId, compositeLifetime, liveComposites)
+          fetchTabIcon(compositeLifetime, fileId, fileId.path)
+          fileId.path
+        }
+        else -> null
+      } ?: return log("No tab for ${editorId.providerId}: its file has no path yet")
+    if (path !in tabOrder) insertAfterSelected(path)
+    val editor = PaintedEditor(path, view)
+    paintedEditors[compositeId] = editor
+    mutableState.update { if (path in it.pictures) it else it.withPicture(path, ::tabIndex) }
+    composite.tabPresentation.advise(compositeLifetime) { presentation ->
+      val title = presentation?.title?.takeIf { it.isNotBlank() } ?: return@advise
+      mutableState.update { state ->
+        state.copy(
+          editors =
+            state.editors.map { if (it.path == editor.path) it.copy(title = title) else it },
+        )
+      }
+    }
+    compositeLifetime.onTermination {
+      paintedEditors.remove(compositeId)
+      diffPanels[editor.path]?.remove(view.luxId)
+      if (paintedEditors.values.any { it.path == editor.path }) {
+        publishPainted(editor.path)
+        return@onTermination
+      }
+      diffPanels.remove(editor.path)
+      if (selectedEditorId == editorId) selectedEditorId = null
+      dropTab { it.withoutEditor(editor.path).copy(pictures = it.pictures - editor.path) }
+    }
+    luxProtocol?.luxModel?.components?.view(compositeLifetime) { panelLifetime, luxId, component ->
+      if (luxId != view.luxId || component !is LxPanel) return@view
+      val host = LuxPanelHost(component, panelLifetime, luxId, ::log)
+      diffPanels.getOrPut(editor.path) { mutableMapOf() }[luxId] = host
+      editor.panel = host.surface
+      publishPainted(editor.path)
+    }
+    pendingBackendSelection?.let(::followBackendSelection)
+    // Its other windows of a layout brought back at connect.
+    requestWindowEditor(path)
+  }
+
+  /** Gives the painted tab [path] the panel of each window that shows it. */
+  private fun publishPainted(path: String) {
+    val byWindow =
+      windowComposites
+        .filterKeys { it.path == path }
+        .mapNotNull { (tab, id) -> paintedEditors[id]?.panel?.let { tab.window to it } }
+        .toMap()
+    val panel = paintedEditors[compositeIds[path]]?.panel ?: byWindow.values.firstOrNull() ?: return
+    mutableState.update {
+      if (path !in it.pictures) it
+      else it.copy(pictures = it.pictures + (path to PictureFile.Painted(panel, byWindow)))
+    }
+  }
 
   /**
    * The tab of a picture (`ImageFileEditorProvider`): the backend sends an editor without content
@@ -12349,6 +12463,8 @@ class ClientSession(
     windowCaretsToRestore.renameTabs(old, new)
     caretsFromTop.renameTabs(old, new)
     svgEditors.values.forEach { if (it.path == old) it.path = new }
+    paintedEditors.values.forEach { if (it.path == old) it.path = new }
+    diffPanels.rename(old, new)
     mutableState.update { it.withRenamedFile(old, new) }
   }
 

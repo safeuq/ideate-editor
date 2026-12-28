@@ -125,6 +125,7 @@ import io.github.safeuq.ideate.client.session.LayoutsMenu
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
+import io.github.safeuq.ideate.client.session.PictureFile
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProcessClose
 import io.github.safeuq.ideate.client.session.ProjectBehavior
@@ -2684,6 +2685,20 @@ private fun EditorWindowView(
           editorPlaces.ofDiff(selected.path, diff.sides.map { it.key }),
           Modifier.fillMaxWidth().weight(1f),
         )
+    } else if (picture is PictureFile.Painted) {
+      picture.inWindow(window.id)?.let {
+        key(it.id) {
+          DiffPanel(
+            it,
+            selected.path,
+            state,
+            session,
+            Modifier.weight(1f).focusRequester(editorFocus).onFocusChanged { focus ->
+              if (focus.hasFocus) session.paneFocused(FocusedPane.EDITOR)
+            },
+          )
+        }
+      }
     } else if (picture != null && scheme != null) {
       PictureView(
         picture,
@@ -3591,7 +3606,7 @@ fun Modifier.trackPointer(at: (x: Double, y: Double) -> Unit): Modifier = compos
     }
 }
 
-/** A panel the backend paints in the diff tab [path], e.g. its toolbar. */
+/** A panel the backend paints in the tab [path], e.g. a diff's toolbar or a whole diagram. */
 @Composable
 private fun DiffPanel(
   panel: LuxDialog,

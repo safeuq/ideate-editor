@@ -1219,3 +1219,35 @@ Tried on macOS with a real backend: letters, Down and Enter in Run Inspection by
 key moves the editor's caret; the same in Run Anything, and a click outside closes it. With Parameter Info or Quick
 Documentation open, letters go to the editor. The soft keyboard and a painted popup without the focus have a test only. The results of an inspection have no tab in
 Ideate yet (issue 1044), so the menu item stays grey.
+
+## Addendum (2026-12-28, 23:05 IST): an editor the backend paints whole (issue 1046)
+
+Show Diagram opens an editor that is one painted panel, toolbar included. Ideate gave it no tab. It does now, for any
+editor of this kind:
+
+| In the composite | Example | In Ideate |
+|---|---|---|
+| `fileId` | `RdFileIdOld("uml", "JAVA/Circle")`: no file of the VFS | the tab's path is `JAVA/Circle`, its URL `uml://JAVA/Circle` |
+| `editors` | one, `UmlEditorProvider`, a `BeFileEditorModel` | `selectionChanged` names this provider and index |
+| its `content` | `BeneluxView(luxId)` | the panel fills the editor area (`PictureFile.Painted`) |
+| its `content`, anything else | | no tab; one log line with the provider's name |
+
+A composite with a text editor, a diff or a picture goes its old way.
+
+- The tab's icon comes from the same request as a file's (`getFileIcon`).
+- A diagram in two parts of a split has an editor, and so a panel, for each part: one panel can't have two sizes. The
+  second is asked for with `requestComposite`, also when a saved split comes back at connect.
+- The backend places the classes in the second part's panel badly: too far right, or in boxes that are too tall. In
+  JetBrains Client they were out of view altogether. Ideate paints what it gets.
+- The path at the bottom is asked for with the diagram's editor, as for a picture: it shows the diagram's own name and
+  icon ("Circle"), as in JetBrains Client.
+- A right click on a class opens the menu the backend sends, at the click, with the same rows as in JetBrains Client. Its
+  actions get the panel's `dataId` and the point (`BeContextIdTimestampModel`), as in a tool window's panel.
+- Show Implementations and Show Parents did nothing when tried, and do nothing in JetBrains Client either: the
+  backend's Diagrams plugin fails before the action runs ("WriteIntentReadAction can not be called from ReadAction").
+  Nothing to do in Ideate.
+- After the backend restarts, a diagram that was open comes back with its toolbar but without its classes, until Show
+  Diagram opens it anew. JetBrains Client shows the same empty grid for the diagram opened from Recent Files after a
+  restart; it brought back no tabs of its own there (issue 1068).
+
+Tried on macOS with a real backend. Not tried on a phone or tablet.

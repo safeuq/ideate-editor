@@ -603,8 +603,8 @@ data class EditorFile(
 }
 
 /**
- * What the tab of a picture shows (IntelliJ's `ImageFileEditorImpl`). Its tab is an [EditorFile]
- * without text whose path is the key of [SessionState.pictures].
+ * What the tab of a picture (IntelliJ's `ImageFileEditorImpl`) or of an editor the backend paints
+ * shows. Its tab is an [EditorFile] without text whose path is the key of [SessionState.pictures].
  */
 sealed interface PictureFile {
   data object Loading : PictureFile
@@ -618,6 +618,16 @@ sealed interface PictureFile {
   data class TooLarge(val length: Long) : PictureFile
 
   data object Unreadable : PictureFile
+
+  /**
+   * An editor the backend paints whole, e.g. a diagram. In a split tab each window has an editor
+   * and a [panel] of its own, in [byWindow].
+   */
+  data class Painted(val panel: LuxDialog, val byWindow: Map<Int, LuxDialog> = emptyMap()) :
+    PictureFile {
+    /** Null while the second editor of a split tab is on its way. */
+    fun inWindow(window: Int): LuxDialog? = if (byWindow.isEmpty()) panel else byWindow[window]
+  }
 }
 
 /**
