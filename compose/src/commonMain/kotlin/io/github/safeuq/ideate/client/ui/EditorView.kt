@@ -218,6 +218,7 @@ import io.github.safeuq.ideate.client.session.with
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LinePlacement
 import io.github.safeuq.ideate.client.ui.component.LocalDock
+import io.github.safeuq.ideate.client.ui.component.LocalWindowTop
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.dockedFrame
@@ -1082,6 +1083,7 @@ fun EditorView(
     }
   val hover = remember(file.path) { EditorHover() }
   val press = remember { EditorPress() }
+  press.windowTop = LocalWindowTop.current
   val hintsByRow =
     remember(sentHints, visual, metrics, hintTexts) {
       RowHints.byRow(sentHints, visual, ::placedHint)
@@ -1627,7 +1629,7 @@ fun EditorView(
     memory.linePopups
       .minOfOrNull { it.top }
       ?.let {
-        (press.editorOrigin.y.roundToInt() + viewport.height - it).coerceIn(0, viewport.height)
+        (press.topInMainWindow + viewport.height - it).coerceIn(0, viewport.height)
       } ?: 0
   val covered = coveredNow()
   // Room for the last line to go up until the popup below it fits.
@@ -1646,7 +1648,7 @@ fun EditorView(
     leastRoom: Int? = null,
     isSteady: Boolean = false,
   ): LinePlacement {
-    val top = press.editorOrigin.y.roundToInt()
+    val top = press.topInMainWindow
     val scrolled =
       mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
     val (start, end) = mapper.visualLineToYRange(row)

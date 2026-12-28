@@ -37,6 +37,7 @@ import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
+import kotlin.math.roundToInt
 import kotlin.reflect.KProperty
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -316,6 +317,12 @@ internal class EditorPress {
 
   // The editor's top-left in the window (px), for a gutter click's point.
   var editorOrigin by mutableStateOf(Offset.Zero)
+
+  var windowTop: () -> Int = { 0 }
+
+  /** The editor's upper edge in the main window (px), also in a docked popup ([LocalWindowTop]). */
+  val topInMainWindow
+    get() = windowTop() + editorOrigin.y.roundToInt()
 
   // The last press was a middle click or Alt+left click (invokeGutterAction's middle action).
   var middlePress by mutableStateOf(false)

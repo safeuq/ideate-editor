@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
 import androidx.compose.ui.platform.PlatformInsets
 import androidx.compose.ui.platform.PlatformWindowInsets
@@ -55,6 +57,9 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -87,10 +92,13 @@ import io.github.safeuq.ideate.client.session.ValueStyle
 import io.github.safeuq.ideate.client.session.ValueText
 import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.testing.ResizableWindow
+import io.github.safeuq.ideate.client.testing.boundsOfTag
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.LocalWindowTop
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupHost
 import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
@@ -116,6 +124,7 @@ class EditorDockedLookupTest {
   private var keyboard by mutableStateOf(0)
   private var isWindowFocused by mutableStateOf(true)
   private var caretRow by mutableStateOf(LAST_ROW)
+  private var windowTop by mutableStateOf(0.dp)
   private var lookup by mutableStateOf<Lookup?>(null)
   private var usages by mutableStateOf<UsagesPopup?>(null)
   private var list by mutableStateOf<PopupList?>(null)
@@ -219,10 +228,12 @@ class EditorDockedLookupTest {
           object : PlatformWindowInsets {
             override val ime = PlatformInsets(bottom = keyboard)
           }
+        val mainDensity = LocalDensity.current
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
           LocalPlatformWindowInsets provides insets,
           LocalPopupHost provides host,
+          LocalWindowTop provides { with(mainDensity) { windowTop.roundToPx() } },
           LocalBackHandler provides { enabled, onBack -> back = onBack.takeIf { enabled } },
           LocalEditorTextInput provides
             { target ->
@@ -343,6 +354,93 @@ class EditorDockedLookupTest {
       assertTrue(top.dp >= bottom - 1.dp, "frame $frame: the list from $top, the line to $bottom")
     }
     assertTrue(seenIn > 15, "seen in $seenIn frames")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1092
+   *
+   * An editor in an Android popup, e.g. Find's preview, measures its place in that popup's window,
+   * which here seems to be 60 dp under the main one's top: the list is that much lower, and moves
+   * with it.
+   */
+  @Test
+  fun theListMovesWithThePopupAroundTheEditor() {
+    caretRow = 50
+    editor {
+      rows.requestScrollToItem(48)
+      waitForIdle()
+      lookup = lookup(items(2))
+      waitForIdle()
+      val before = boundsOfText("item0").top
+      windowTop = 60.dp
+      waitForIdle()
+      assertEquals(before + 60.dp, boundsOfText("item0").top)
+      windowTop = 30.dp
+      waitForIdle()
+      assertEquals(before + 30.dp, boundsOfText("item0").top)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1092
+   *
+   * In a docked popup, and in the same one of a wide window, the list is right below the line.
+   */
+  @Test
+  fun inAPopupTheListIsRightBelowTheLine() {
+    text = "\n\n\nword"
+    editorTop = 0.dp
+    var isOpen by mutableStateOf(false)
+    showUi(
+      1000,
+      1000,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ResizableWindow(size) {
+            AppPopup(
+              object : PopupPositionProvider {
+                override fun calculatePosition(
+                  anchorBounds: IntRect,
+                  windowSize: IntSize,
+                  layoutDirection: LayoutDirection,
+                  popupContentSize: IntSize,
+                ) = IntOffset(100, 200)
+              },
+              docks = true,
+            ) {
+              EditorView(
+                EditorFile(
+                  "/Main.java",
+                  text,
+                  emptyList(),
+                  emptyList(),
+                  editable = true,
+                  caret = 7,
+                ),
+                scheme,
+                actions,
+                Modifier.testTag("editor").size(400.dp, 500.dp),
+                lookup = lookup.takeIf { isOpen },
+                sharedListState = rows,
+              )
+            }
+          }
+        }
+      },
+    ) {
+      lookup = lookup(items(2))
+      for (window in listOf(DpSize(412.dp, 915.dp), DpSize(1000.dp, 915.dp))) {
+        size = window
+        isOpen = false
+        waitForIdle()
+        isOpen = true
+        waitForIdle()
+        val row = rows.layoutInfo.visibleItemsInfo.single { it.index == 3 }
+        val line = boundsOfTag("editor").top + with(density) { (row.offset + row.size).toDp() }
+        val top = boundsOfText("item0").top
+        assertTrue(top >= line && top < line + 10.dp, "$window: the list $top, the line to $line")
+      }
+    }
   }
 
   /**

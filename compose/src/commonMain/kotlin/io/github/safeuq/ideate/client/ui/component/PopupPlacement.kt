@@ -189,6 +189,7 @@ object WindowLayerPopupHost : PopupHost {
     val dockPlace = LocalDockPlace.current ?: dockPlace()
     val place = (position as? LinePlacement)?.let { dockPlace?.below(it) } ?: dockPlace
     var height by remember { mutableIntStateOf(0) }
+    var contentTop by remember { mutableIntStateOf(0) }
     // Not seen before its line is scrolled to its place (issue 1064). Once seen it stays.
     val isSeen = remember { booleanArrayOf(false) }
     val hasCovered = remember { booleanArrayOf(false) }
@@ -231,6 +232,7 @@ object WindowLayerPopupHost : PopupHost {
         CompositionLocalProvider(
           LocalDock provides place?.dock,
           LocalDockPlace provides dockPlace,
+          LocalWindowTop provides { place?.let { it.top(height) - contentTop } ?: 0 },
         ) {
           Box(
             if (place == null) Modifier
@@ -239,6 +241,7 @@ object WindowLayerPopupHost : PopupHost {
                 Modifier.width(place.width.toDp())
                   .heightIn(max = place.mostHeight.toDp())
                   .onSizeChanged { height = it.height }
+                  .onGloballyPositioned { contentTop = it.positionInWindow().y.roundToInt() }
                   .drawWithContent {
                     if (coversLine()) hasCovered[0] = true
                     if (!hasCovered[0] || hasWaited) isSeen[0] = true
@@ -332,9 +335,16 @@ val LocalDock = compositionLocalOf<Dock?> { null }
  */
 private val LocalDockPlace = compositionLocalOf<DockPlace?> { null }
 
+/**
+ * In a docked popup: how far its window is under the main one's top, in px. An Android popup is a
+ * window of its own, and a popup of a line in it is placed in the main window (issue 1092).
+ */
+internal val LocalWindowTop = compositionLocalOf { { 0 } }
+
 /** A popup whose line hasn't come to its place after this long is shown all the same. */
 private const val LONGEST_SCROLL_MS = 500L
 
+/** The two windows do not show the same frame: on a phone the editor was about 45 ms behind. */
 private const val FRAMES_BEHIND = 3
 
 /** The first child lowest, the next ones over it. */
@@ -443,12 +453,9 @@ private data class DockPlace(
     windowSize: IntSize,
     layoutDirection: LayoutDirection,
     popupContentSize: IntSize,
-  ) =
-    IntOffset(
-      0,
-      line?.top(popupContentSize.height, highest, dock.bottom)
-        ?: (dock.bottom - popupContentSize.height),
-    )
+  ) = IntOffset(0, top(popupContentSize.height))
+
+  fun top(height: Int): Int = line?.top(height, highest, dock.bottom) ?: (dock.bottom - height)
 }
 
 /**

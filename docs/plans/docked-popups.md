@@ -595,3 +595,11 @@ A list that needs the code to scroll stood where its line was going to be, so fo
 ## Addendum 2026-12-29 00:59 IST: typing in the preview of the docked Find in Files (issue 1070)
 
 A tap in the preview opened the soft keyboard; then there was no room for the preview, so the view with the focus went away and the keyboard closed again. While the preview has the focus it stays now, in place of the results. The search field, or closing the keyboard, brings the results back. Only docked; see the addendum to D100 in [deviations.md](../deviations.md).
+
+## Addendum 2026-12-29 02:38 IST: the list waits for the editor's window too (issue 1064)
+
+A popup and the editor are two windows on Android, and they don't show the same frame: in a recording on the Redmi the list was still over the typed line for about 45 ms after the code had its new place. So a popup that had to wait for the code waits 3 frames more (`FRAMES_BEHIND`). The 500 ms at most include them, and a popup with room below its line doesn't wait.
+
+## Addendum 2026-12-29 02:38 IST: a popup of a line in a docked popup (issue 1092)
+
+The completion list in Find's preview stood above its line, by as much as the docked popup's window is below the top of the screen (about 99 dp on the Redmi), and it stayed there when that window moved. On Android `positionInWindow` in a popup counts from the popup's own window, while the list is placed in the main window. The popup's window now tells what is in it how far down it is (`LocalWindowTop`), and the editor adds that (`EditorPress.topInMainWindow`). On the desktop a popup is a layer of the main window, so the distance is 0.
