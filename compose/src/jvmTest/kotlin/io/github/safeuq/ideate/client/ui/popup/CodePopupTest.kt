@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
@@ -14,6 +17,8 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import com.jetbrains.ide.model.uiautomation.BeComboBox
 import com.jetbrains.ide.model.uiautomation.BeContextAction
 import com.jetbrains.ide.model.uiautomation.BeContextActionBehavior
@@ -34,6 +39,8 @@ import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.TextControlLocation
+import io.github.safeuq.ideate.client.connect.StoredText
+import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
@@ -47,6 +54,8 @@ import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.showBackendPopup
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.LocalWindowBounds
+import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
@@ -100,7 +109,7 @@ class CodePopupTest {
       action("EditSource", "meta pressed DOWN", "pressed F4", "pressed ENTER")
       action("Before", "pressed LEFT")
       action("After", "pressed RIGHT")
-      popup = protocol.showBackendPopup(7, project, BeStyleControl(content), null)
+      popup = protocol.showBackendPopup(7, project, BeStyleControl(content), null, resizable = true)
     }
     fakeBackend.settle()
     val session = fakeBackend.session("/work/alpha")
@@ -247,6 +256,55 @@ class CodePopupTest {
       press(Key.Enter)
       await("the second") { combo.selectedIndex.value == 1 }
       assertEquals(emptyList(), ran)
+    }
+  }
+
+  /**
+   * A changed size was forgotten: the next popup opened at 600 x 400 again. The three kinds share
+   * one size, which each project has for itself.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1055
+   */
+  @Test
+  fun theNextPopupOpensWithTheChangedSize() {
+    val popup = session().state.value.backendPopups.single()
+    val storage =
+      object : StoredText {
+        var text: String? = null
+
+        override fun read() = text
+
+        override fun write(text: String) {
+          this.text = text
+        }
+      }
+    var project by mutableStateOf("mac:alpha")
+    var opening by mutableStateOf(0)
+    var frame: PopupFrame? = null
+    showUi(
+      800,
+      600,
+      {
+        // A new store each time, as after a restart.
+        key(opening) {
+          CompositionLocalProvider(LocalWindowBounds provides WindowBoundsStore(storage)) {
+            frame = codePopupFrame(popup, project)
+          }
+        }
+      },
+    ) {
+      fun openAgain() {
+        opening++
+        waitForIdle()
+      }
+      waitForIdle()
+      assertEquals(DpSize(600.dp, 400.dp), frame?.size)
+      frame!!.onResized(DpSize(700.dp, 500.dp))
+      openAgain()
+      assertEquals(DpSize(700.dp, 500.dp), frame?.size)
+      project = "mac:beta"
+      openAgain()
+      assertEquals(DpSize(600.dp, 400.dp), frame?.size)
     }
   }
 }

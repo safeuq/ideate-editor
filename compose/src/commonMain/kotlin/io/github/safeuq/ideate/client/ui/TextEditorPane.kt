@@ -199,7 +199,8 @@ internal fun ColumnScope.TextEditorPane(
                   },
                   isText = isCode,
                   isFocused = !isCode || popups.any { it.model.settings.isFocused },
-                  frame = popups.singleOrNull()?.let(::codePopupFrame),
+                  frame =
+                    popups.singleOrNull()?.let { codePopupFrame(it, state.project.projectId) },
                   onDismiss = {
                     // Not `state`: the editor would run again at every change.
                     session.state.value.backendPopups

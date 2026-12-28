@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -52,6 +53,7 @@ import io.github.safeuq.ideate.client.session.PopupCode
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.ui.EditorView
 import io.github.safeuq.ideate.client.ui.LocalIcons
+import io.github.safeuq.ideate.client.ui.LocalWindowBounds
 import io.github.safeuq.ideate.client.ui.component.ComboBox
 import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
@@ -64,22 +66,32 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import io.github.safeuq.ideate.client.ui.typingActions
+import kotlin.math.roundToInt
 
 internal fun isCodePopup(popup: BackendPopup) = codeOf(popup) != null
 
 private fun codeOf(popup: BackendPopup) = popup.items.firstNotNullOfOrNull { it as? PopupCode }
 
-/** `ImplementationPopupManager` makes the popup `setResizable` and `setMovable`. */
-// shortcut: it always opens with its first size; keep the size (JAVADOC_LOCATION_AND_SIZE) when
-// Quick Documentation, which shares it, can be resized too.
-internal fun codePopupFrame(popup: BackendPopup): PopupFrame? {
+/**
+ * `ImplementationPopupManager` makes the popup `setResizable` and `setMovable`. Its three kinds
+ * share one size, kept per [project].
+ */
+@Composable
+internal fun codePopupFrame(popup: BackendPopup, project: String?): PopupFrame? {
   if (!isCodePopup(popup) || !popup.model.settings.isResizable) return null
+  val places = LocalWindowBounds.current
+  val stored = remember(popup.id, project) { project?.let { places?.dialog(it, DIMENSION_KEY) } }
   return PopupFrame(
     pinned = false,
     titleHeight = CodeLook.boxHeaderHeight,
     minimum = CodeLook.minimum,
-    size = CodeLook.size,
+    size = stored?.let { DpSize(it.width.dp, it.height.dp) } ?: CodeLook.size,
     movable = popup.model.settings.isMovable,
+    onResized = { size ->
+      // Only the size counts: the popup opens at the caret.
+      val bounds = WindowBounds(0, 0, size.width.value.roundToInt(), size.height.value.roundToInt())
+      if (project != null) places?.saveDialog(project, DIMENSION_KEY, bounds)
+    },
   )
 }
 
@@ -275,6 +287,9 @@ private fun CodeView(
     )
   }
 }
+
+/** `DocumentationManager.JAVADOC_LOCATION_AND_SIZE`. */
+private const val DIMENSION_KEY = "javadoc.popup"
 
 private object CodeLook {
   val size = DpSize(600.dp, 400.dp)

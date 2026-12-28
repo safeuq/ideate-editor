@@ -72,3 +72,9 @@ In the running app on the desktop, Islands Dark: the three actions, the list, Le
 resizing; from the Project view, Escape closes the popup and the tree keeps the focus. Pictures of a phone's width and of the light theme come from a test.
 
 Not checked: a phone or tablet, and the light theme in the running app.
+
+## Addendum, 2026-12-28, 22:54 IST: the changed size stays (issue 1055)
+
+This replaces the "Left out" line above. IntelliJ keeps one size for Quick Definition, Quick Type Definition and Show Siblings together, per project, under `javadoc.popup` (`ImplementationPopupManager.createPopup`). It does not keep the place: the popup opens at the caret. Quick Documentation has a key of its own, `javadoc.popup.new`.
+
+Ideate keeps the size after each drag in `WindowBoundsStore`, where the sizes of the dialogs are, per project and zoom, for example `"dialogs": {"<project>:javadoc.popup": {"width": 700, "height": 500, ...}}`. IntelliJ also keeps one per set of screens and falls back to the last size; Ideate has only the last size, as for its dialogs, and cuts it to the screen. On a phone or tablet the popup can't be resized, so nothing is kept there.
