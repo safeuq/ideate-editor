@@ -72,7 +72,7 @@ class SaveCaretLineLiveTest {
         session.type('x')
         session.type(' ')
         Thread.sleep(1_000)
-        session.runEditorAction("SaveAll")
+        session.runEditorAction(listOf("SaveAll"))
         poll(20_000) { File(path).readText() != "// note\nclass Note {}\n" }
         assertEquals("// notex \nclass Note {}\n", File(path).readText())
       }

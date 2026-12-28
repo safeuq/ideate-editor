@@ -1434,3 +1434,51 @@ Limits:
 - A change by another client between the Undo and its answer makes the comparison fail; the held edits then go to the merge window.
 - In an embedded editor without an Undo of its own and without two lines in order nothing is asked, as before.
 - Not tried: a live template, a folded region at the end of the file, and the soft keyboard on a device.
+
+## Addendum (2026-12-28, 10:29 IST): Tab, Enter and Escape in a live template (issue 1006)
+
+What was wrong: with `fori` expanded and `i` selected, Tab ran `EditorTab` and replaced every copy
+of the field with spaces (`for (int   = 0;   < ;   ++)`); Enter put a line break into every copy.
+
+IntelliJ's order for one key: `KeymapImpl.getActionIds` sorts by registration, and
+`PriorityEditorLangActions.xml` is registered first; then the promoters move actions
+(`TabActionsPromoter` puts `BraceOrQuoteOut`, `NextParameter` and `EditorTab` last).
+`KeymapDispatcher.promote` now does both. The promoter alone is not enough: Tab then ran
+`EditorIndentSelection`, since the field is selected.
+
+| Key | Asked in this order |
+|---|---|
+| Tab | list item (only with a list open), expand the abbreviation, next field, indent the selection, inline completion, `EditorTab` |
+| Shift+Tab | previous field, `EditorUnindentSelection` |
+| Enter | list item, next field (only in a template), `EditorEnter` |
+| Escape | list, selection, then the template ends (the backend's `EscapeHandler`; it was right before) |
+
+- Enter doesn't end a template, it goes to the next field: `NextTemplateVariable` has Enter as a
+  second shortcut. After the last field the caret goes to the template's end.
+- The fields arrive as `LiveTemplateHighlighterModel` marks and go when the template ends. Enter reads
+  them (`RawKind.TEMPLATE`), so outside a template it stays local and asks nothing. The check is in
+  `ClientSession.key`, which the soft keyboard's Enter uses too.
+- `ExpandLiveTemplateByTab` is in the backend's `BLACK_LISTED_ACTION_IDS`, so it isn't among the
+  registered ids; asked by its id, the backend runs it. `NextParameter` and `BraceOrQuoteOut` are in
+  that list too and are still not asked.
+- Checked live on the Mac: each row above, letters typed right after Enter, a plain Tab at a line's
+  start, Tab and Shift+Tab with three lines selected.
+- All actions of a key are asked at once (`ActionMenus.runFirstEnabled`), and the first enabled one
+  in the order above runs. JetBrains Client does the same with one `rearrange` request per key
+  (`FrontendActionUpdateInterceptor`); Ideate sends one `update` per action without waiting in
+  between, since that also answers for the ids of `BLACK_LISTED_ACTION_IDS`. The list and the
+  selection are judged without asking. The wait of a plain Tab on the Mac, three Tabs each, without
+  the first one after the start:
+
+  | | Round trips | Backend on the same machine | 100 ms added per round trip |
+  |---|---|---|---|
+  | Before this issue | 3 | 22 to 29 ms | 335 to 338 ms |
+  | Now | 1 | 8 to 9 ms | 109 to 113 ms |
+
+- Letters typed while a Tab waits come after it, in order (`12⇥34⇥56` with 100 ms added). With 4 s
+  added the Tab is given up at the limit (D31; 3 s here, 1 s on Android), the letters behind it are
+  kept, and the late answer runs nothing.
+- Not checked: the soft keyboard on a device.
+
+The question before a file outside the project is edited (issue 982) was also checked live: a
+read-only file, column selection mode, a live template and letters typed quickly.

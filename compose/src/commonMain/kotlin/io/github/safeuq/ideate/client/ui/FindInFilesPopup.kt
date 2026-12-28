@@ -1274,7 +1274,7 @@ private class FindModeKeys(private val switchMode: (replace: Boolean) -> Unit) :
     return true
   }
 
-  override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+  override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) = Unit
 }
 
 /**

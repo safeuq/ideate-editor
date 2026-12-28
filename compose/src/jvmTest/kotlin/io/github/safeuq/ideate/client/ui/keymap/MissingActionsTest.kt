@@ -19,7 +19,7 @@ class MissingActionsTest {
 
     override fun perform(actionId: String) = actionId in known
 
-    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+    override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) {
       answered(isEnabled)
     }
   }

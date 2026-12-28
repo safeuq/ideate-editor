@@ -24,8 +24,8 @@ class ShortcutAnswerTest {
     val session = ClientSession(link, initialFile = null)
     try {
       val answers = mutableListOf<Boolean>()
-      session.runWindowAction("SaveAll", answers::add)
-      session.runEditorAction("GotoDeclaration", answers::add)
+      session.runWindowAction(listOf("SaveAll"), answers::add)
+      session.runEditorAction(listOf("GotoDeclaration"), answers::add)
       assertEquals(listOf(false, false), answers)
     } finally {
       session.stop()
@@ -43,7 +43,7 @@ class ShortcutAnswerTest {
   fun anEditorWithoutBackendActionsAnswersAtOnce() {
     val answers = mutableListOf<Boolean>()
     EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {})
-      .runAction("GotoDeclaration", answers::add)
+      .runAction(listOf("GotoDeclaration"), answers::add)
     assertEquals(listOf(false), answers)
   }
 }

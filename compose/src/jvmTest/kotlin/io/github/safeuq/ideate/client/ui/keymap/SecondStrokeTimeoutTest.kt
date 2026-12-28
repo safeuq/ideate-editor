@@ -17,7 +17,7 @@ class SecondStrokeTimeoutTest {
 
     override fun perform(actionId: String) = false
 
-    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+    override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) {
       answered(false)
     }
   }

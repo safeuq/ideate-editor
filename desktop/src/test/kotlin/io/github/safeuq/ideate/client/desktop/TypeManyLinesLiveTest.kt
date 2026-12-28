@@ -82,7 +82,7 @@ class TypeManyLinesLiveTest {
         fun clientText() = session.state.value.editors.first { it.path == path }.text
         poll(50_000) { clientText().count { it == '\n' } >= before.count { it == '\n' } + 40 }
         Thread.sleep(5_000)
-        session.runEditorAction("SaveAll")
+        session.runEditorAction(listOf("SaveAll"))
         poll(20_000) { File(path).readText() != before }
         Thread.sleep(2_000)
         val saved = File(path).readText()

@@ -265,7 +265,7 @@ internal fun ColumnScope.TextEditorPane(
             },
             selected.daemon,
             onToggleProblems,
-            session::runEditorAction,
+            { session.runEditorAction(listOf(it)) },
             // Over the editor's top right corner, left of the scrollbar's marks strip.
             Modifier.padding(end = ErrorStripe.THICKNESS.dp),
           )

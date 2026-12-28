@@ -398,11 +398,38 @@ internal class ActionMenus(
     repeat(minOf(UPDATES_AT_ONCE, actionIds.size)) { next() }
   }
 
+  /** [runFirstEnabled] with one action. */
+  fun runAction(
+    actionId: String,
+    place: String,
+    timestamps: ActionTimestampSetModel,
+    inputEvent: InputEventModel? = null,
+    done: () -> Unit = {},
+    disabled: () -> Unit = {},
+    enabled: () -> Boolean = { true },
+    again: ((beforeRequest: Long?) -> ActionTimestampSetModel)? = null,
+  ) =
+    runFirstEnabled(
+      listOf(actionId),
+      place,
+      timestamps,
+      inputEvent,
+      done,
+      disabled,
+      enabled,
+      again,
+    )
+
   /**
-   * Runs [actionId] in [place] and the context [timestamps] without a menu, as a shortcut does: the
-   * backend's `update` gives the presentation for that context, and the action runs only when it is
-   * enabled there (e.g. `GotoDeclaration` with the caret on a reference), after [enabled];
-   * [disabled] is called otherwise. [done] is called when the backend has answered the run.
+   * Runs the first enabled one of [actionIds] in [place] and the context [timestamps] without a
+   * menu, as a shortcut does: the backend's `update` gives the presentation for that context (e.g.
+   * `GotoDeclaration` is enabled with the caret on a reference), and the action runs after
+   * [enabled]; [disabled] is called when none is. [done] is called when the backend has answered
+   * the run.
+   *
+   * All are asked at once, so a key with five actions takes one round trip, as in JetBrains Client
+   * (`FrontendActionUpdateInterceptor.runUpdateSessionForInputEvent`, one `rearrange`). An action
+   * waits only for the answers of those before it.
    *
    * With [again], a failed `update` is asked for again, in the context [again] gives, up to
    * [UPDATE_TRIES] times in all. Right after typing the backend can't place a request's caret any
@@ -413,8 +440,8 @@ internal class ActionMenus(
    * A refused run is sent again too, for at most [REPEAT_MS], without a new `update`: that would
    * let letters typed meanwhile go first (issue 526). [again] gets the refused request's id then.
    */
-  fun runAction(
-    actionId: String,
+  fun runFirstEnabled(
+    actionIds: List<String>,
     place: String,
     timestamps: ActionTimestampSetModel,
     inputEvent: InputEventModel? = null,
@@ -424,53 +451,78 @@ internal class ActionMenus(
     again: ((beforeRequest: Long?) -> ActionTimestampSetModel)? = null,
     triesLeft: Int = UPDATE_TRIES - 1,
   ) {
-    val request =
-      AsyncActionUpdateRequest(actionId, timestamps, place, PopupKindModel(false, false), null)
-    model.update.start(lifetime, request).result.advise(lifetime) { result ->
-      val presentation =
-        runCatching { result.unwrap() }
-          .onFailure { failure -> log("$actionId not updated: ${failure.message}") }
-          .getOrElse {
-            if (again == null || triesLeft == 0) return@advise disabled()
-            return@advise runAction(
-              actionId,
-              place,
-              again(null),
-              inputEvent,
-              done,
-              disabled,
-              enabled,
-              again,
-              triesLeft - 1,
-            )
-          }
-          // A failed update is not an enabled action: the key goes on (row 137).
-          ?: return@advise disabled()
-      if (presentation.isEnabled) {
-        if (!enabled()) return@advise log("$actionId not run: its answer came too late")
-        val since = System.nanoTime()
-        fun run(timestamps: ActionTimestampSetModel, triesLeft: Int) {
-          val repeat =
-            again
-              ?.takeIf { triesLeft > 0 }
-              ?.let { again ->
-                { beforeRequest: Long? ->
-                  val then = again(beforeRequest)
-                  val sendAgain = {
-                    if (System.nanoTime() - since < REPEAT_MS * 1_000_000) run(then, triesLeft - 1)
-                    else done()
-                  }
-                  sendAgain
-                }
-              }
-          send(actionId, presentation, place, timestamps, done, inputEvent, repeat)
+    val answers = mutableMapOf<String, Result<PresentationModel?>>()
+    var isSettled = false
+    fun settle() {
+      if (isSettled) return
+      for (actionId in actionIds) {
+        val answer = answers[actionId] ?: return
+        if (answer.isFailure && again != null && triesLeft > 0) {
+          isSettled = true
+          return runFirstEnabled(
+            actionIds,
+            place,
+            again(null),
+            inputEvent,
+            done,
+            disabled,
+            enabled,
+            again,
+            triesLeft - 1,
+          )
         }
-        run(timestamps, triesLeft)
-      } else {
-        log("$actionId is disabled here")
-        disabled()
+        // A failed update is not an enabled action: the key goes on (row 137).
+        val presentation = answer.getOrNull()?.takeIf { it.isEnabled } ?: continue
+        isSettled = true
+        if (!enabled()) return log("$actionId not run: its answer came too late")
+        return run(actionId, presentation, place, timestamps, inputEvent, done, again, triesLeft)
+      }
+      isSettled = true
+      log("${actionIds.joinToString()} disabled here")
+      disabled()
+    }
+    for (actionId in actionIds) {
+      val request =
+        AsyncActionUpdateRequest(actionId, timestamps, place, PopupKindModel(false, false), null)
+      model.update.start(lifetime, request).result.advise(lifetime) { result ->
+        answers[actionId] =
+          runCatching { result.unwrap() }
+            .onFailure { failure -> log("$actionId not updated: ${failure.message}") }
+        settle()
       }
     }
+    if (actionIds.isEmpty()) settle()
+  }
+
+  /** Sends the run of [actionId], and again when it is refused ([runFirstEnabled]). */
+  private fun run(
+    actionId: String,
+    presentation: PresentationModel,
+    place: String,
+    timestamps: ActionTimestampSetModel,
+    inputEvent: InputEventModel?,
+    done: () -> Unit,
+    again: ((beforeRequest: Long?) -> ActionTimestampSetModel)?,
+    triesLeft: Int,
+  ) {
+    val since = System.nanoTime()
+    fun run(timestamps: ActionTimestampSetModel, triesLeft: Int) {
+      val repeat =
+        again
+          ?.takeIf { triesLeft > 0 }
+          ?.let { again ->
+            { beforeRequest: Long? ->
+              val then = again(beforeRequest)
+              val sendAgain = {
+                if (System.nanoTime() - since < REPEAT_MS * 1_000_000) run(then, triesLeft - 1)
+                else done()
+              }
+              sendAgain
+            }
+          }
+      send(actionId, presentation, place, timestamps, done, inputEvent, repeat)
+    }
+    run(timestamps, triesLeft)
   }
 
   private fun send(
@@ -514,7 +566,7 @@ internal class ActionMenus(
     /** At most this many `update` requests out at once, from [updateAll]. */
     const val UPDATES_AT_ONCE = 8
 
-    /** How often [runAction] asks for one action's `update` at most. */
+    /** How often [runAction] asks for an action's `update` at most. */
     const val UPDATE_TRIES = 5
 
     /**

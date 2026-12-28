@@ -77,8 +77,11 @@ internal class SharedByFrames(session: () -> ClientSession) {
 
       override fun perform(actionId: String) = rootKeys[activeDock()]?.perform(actionId) == true
 
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
-        rootKeys[activeDock()]?.runOnBackend(actionId, answered)
+      override fun runOnBackend(
+        actionIds: List<String>,
+        answered: (enabled: Boolean) -> Boolean,
+      ) {
+        rootKeys[activeDock()]?.runOnBackend(actionIds, answered)
       }
     }
 
@@ -298,8 +301,10 @@ internal fun frameKeys(
           IdeScale.perform(actionId)
       }
 
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) =
-        session.runWindowAction(actionId, answered)
+      override fun runOnBackend(
+        actionIds: List<String>,
+        answered: (enabled: Boolean) -> Boolean,
+      ) = session.runWindowAction(actionIds, answered)
     }
   SideEffect {
     shared.frames[frame.dock] = frame

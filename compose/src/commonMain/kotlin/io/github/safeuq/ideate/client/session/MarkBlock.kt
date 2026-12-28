@@ -105,6 +105,8 @@ internal enum class RawKind(val has: (ClientSession.RawHighlight) -> Boolean) {
   FOLD({ it.fold != null }),
   CODE_VISION({ it.codeVision != null }),
   DIFF({ it.diffMark != null }),
+  /** A field of the live template being filled in; gone when the template ends. */
+  TEMPLATE({ it.modelName == "LiveTemplateHighlighterModel" }),
 }
 
 private fun ClientSession.RawHighlight.hasKeyOf(keys: Set<String>) = keyChains.any { chain ->

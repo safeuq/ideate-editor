@@ -431,11 +431,11 @@ class EditorActions(
   /** Ask the backend for the editor's context menu (the caret is already at the click). */
   val openMenu: () -> Unit = {},
   /**
-   * Run a backend action at the caret by id, as its shortcut does, e.g. `GotoDeclaration`; the
-   * second argument gets whether the backend says the action is enabled there, and gives whether to
-   * run it still.
+   * Run the first enabled one of these backend actions at the caret, as a shortcut does, e.g.
+   * `GotoDeclaration`; the second argument gets whether the backend says one is enabled there, and
+   * gives whether to run it still.
    */
-  val runAction: (String, (enabled: Boolean) -> Boolean) -> Unit = { _, answered ->
+  val runAction: (List<String>, (enabled: Boolean) -> Boolean) -> Unit = { _, answered ->
     answered(false)
   },
   /**
@@ -2820,8 +2820,8 @@ fun EditorView(
       override fun perform(actionId: String) = performEditorAction(actionId)
 
       // The console has no backend editor to run actions in.
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
-        if (readOnly) answered(false) else actions.runAction(actionId, answered)
+      override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) {
+        if (readOnly) answered(false) else actions.runAction(actionIds, answered)
       }
     }
 
@@ -3369,7 +3369,7 @@ fun EditorView(
         keymapShortcut("ShowIntentionActions"),
         iconPath = "expui/codeInsight/intentionBulb.svg",
       ) {
-        actions.runAction("ShowIntentionActions") { true }
+        actions.runAction(listOf("ShowIntentionActions")) { true }
       },
       SubMenu(
         IdeateBundle.message("editor.menu.copy.paste.special"),
@@ -4840,12 +4840,12 @@ fun EditorView(
               onFix = { actionId ->
                 hover.closePopup(actions)
                 select(first.start)
-                actions.runAction(actionId) { true }
+                actions.runAction(listOf(actionId)) { true }
               },
               onMoreActions = {
                 hover.closePopup(actions)
                 select(first.start)
-                actions.runAction("ShowIntentionActions") { true }
+                actions.runAction(listOf("ShowIntentionActions")) { true }
               },
               Modifier.hoverPopup(hover),
               page?.let { { it(true) } },
@@ -5143,7 +5143,7 @@ fun EditorView(
                   .size(16.dp)
                   // The keys stay with the editor.
                   .focusProperties { canFocus = false }
-                  .clickable { actions.runAction("ShowIntentionActions") { true } },
+                  .clickable { actions.runAction(listOf("ShowIntentionActions")) { true } },
             )
           }
         }

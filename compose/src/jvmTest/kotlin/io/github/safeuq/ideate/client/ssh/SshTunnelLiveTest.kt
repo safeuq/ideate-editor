@@ -58,7 +58,7 @@ class SshTunnelLiveTest {
         poll("connected") { !session.state.value.connectionState.disconnected }
         assertNull(session.state.value.connectionState.connectionLost)
         assertEquals("// away $before", text())
-        session.runEditorAction("SaveAll")
+        session.runEditorAction(listOf("SaveAll"))
         poll("saved") { file.readText() != before }
         assertEquals("// away $before", file.readText())
       } finally {

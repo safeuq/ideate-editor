@@ -50,7 +50,7 @@ class ShortcutAfterTypingLiveTest {
           Thread.sleep(delay)
           val start = System.nanoTime()
           val answer = CompletableFuture<Boolean>()
-          session.runEditorAction("ReformatCode") { answer.complete(it) }
+          session.runEditorAction(listOf("ReformatCode")) { answer.complete(it) }
           val ran = answer.get(20, TimeUnit.SECONDS)
           session.type('b')
           val waited = (System.nanoTime() - start) / 1_000_000

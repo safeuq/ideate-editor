@@ -88,7 +88,8 @@ object IdeScale {
 
     override fun perform(actionId: String) = IdeScale.perform(actionId)
 
-    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+    override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) =
+      Unit
   }
 }
 

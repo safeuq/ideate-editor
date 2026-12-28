@@ -23,7 +23,8 @@ internal fun ScreenWithSwitcher(host: SwitcherHost) {
 
       override fun perform(actionId: String) = host.perform(actionId)
 
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+      override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) =
+        Unit
     }
   LaunchedEffect(host.model == null) { if (host.model == null) focus.requestFocus() }
   Box(Modifier.fillMaxSize()) {

@@ -137,6 +137,7 @@ import com.jetbrains.rd.ide.model.InlayProperties
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.LineMarkerHighlighterModel
 import com.jetbrains.rd.ide.model.LineMarkerPosition
+import com.jetbrains.rd.ide.model.LiveTemplateHighlighterModel
 import com.jetbrains.rd.ide.model.LuxLayoutSource
 import com.jetbrains.rd.ide.model.LxDialog
 import com.jetbrains.rd.ide.model.LxDialogInfo
@@ -1005,6 +1006,31 @@ private fun IProtocol.markupOf(documentId: RdDocumentId): RdMarkupModel {
     "The client set no markup on $documentId's control yet: settle first"
   }
 }
+
+/** A field of a live template, as `LiveTemplateProtocolHighlighterModelCreator` sends it. */
+internal fun IProtocol.addTemplateField(
+  documentId: RdDocumentId,
+  documentText: String,
+  id: Long,
+  range: IntRange,
+) =
+  addHighlighter(
+    documentId,
+    LiveTemplateHighlighterModel(
+      layer = 0,
+      isExactRange = true,
+      documentVersion = RdDocumentVersion(0, VersionHashes.reset(documentText)),
+      isGreedyToLeft = true,
+      isGreedyToRight = true,
+      isThinErrorStripeMark = false,
+      textToHighlight = null,
+      textAttributesKey = null,
+      id = id,
+      properties = HighlighterProperties("", "", false, false, false, false),
+      start = range.first,
+      end = range.last + 1,
+    ),
+  )
 
 /** An inline hint, e.g. `e1:`, at [offset] of the document [openDocument] made `withMarkup`. */
 internal fun IProtocol.addHint(

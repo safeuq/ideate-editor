@@ -83,7 +83,7 @@ class ShortcutAfterTypingTest {
   }
 
   private fun press(session: ClientSession, wanted: Boolean = true) {
-    session.runEditorAction("ReformatCode") {
+    session.runEditorAction(listOf("ReformatCode")) {
       answers += it
       wanted
     }

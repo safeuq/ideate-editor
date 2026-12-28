@@ -24,8 +24,8 @@ class KeymapDispatcherTest {
       return true
     }
 
-    override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
-      performed += "backend:$actionId"
+    override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) {
+      performed += "backend:${actionIds.first()}"
       answered(backendEnabled)
     }
   }
@@ -160,7 +160,10 @@ class KeymapDispatcherTest {
 
         override val editableText = false
 
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+        override fun runOnBackend(
+          actionIds: List<String>,
+          answered: (enabled: Boolean) -> Boolean,
+        ) {
           Thread {
             Thread.sleep(150)
             answered(true)
@@ -204,7 +207,10 @@ class KeymapDispatcherTest {
 
         override val editableText = false
 
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+        override fun runOnBackend(
+          actionIds: List<String>,
+          answered: (enabled: Boolean) -> Boolean,
+        ) {
           open += answered
         }
       }
@@ -252,13 +258,94 @@ class KeymapDispatcherTest {
   }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/300
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1006
    *
-   * Row 151: an action answered twice (disabled, then dropped after it threw) asks the next
-   * candidate once, not twice.
+   * Tab asks for the live template's actions before it indents, as IntelliJ registers them
+   * (PriorityEditorLangActions.xml) and its TabActionsPromoter orders them; in keymap order it
+   * replaced the template's selected field with spaces.
    */
   @Test
-  fun aSecondAnswerForOneActionIsIgnored() {
+  fun tabIsAskedAfterTheTemplatesActions() {
+    assertEquals(
+      listOf(
+        "EditorChooseLookupItemReplace",
+        "ExpandLiveTemplateByTab",
+        "NextTemplateVariable",
+        "EditorIndentSelection",
+        "BraceOrQuoteOut",
+        "NextParameter",
+        "EditorTab",
+        "EmacsStyleIndent",
+      ),
+      KeymapDispatcher.promote(
+        listOf(
+          "EditorChooseLookupItemReplace",
+          "NextParameter",
+          "EditorTab",
+          "EmacsStyleIndent",
+          "ExpandLiveTemplateByTab",
+          "EditorIndentSelection",
+          "NextTemplateVariable",
+          "BraceOrQuoteOut",
+        ),
+      ),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1006
+   *
+   * Shift+Tab goes to the template's previous field before it takes indentation away.
+   */
+  @Test
+  fun shiftTabAsksForThePreviousFieldFirst() {
+    assertEquals(
+      listOf("PreviousTemplateVariable", "EditorUnindentSelection"),
+      KeymapDispatcher.promote(listOf("EditorUnindentSelection", "PreviousTemplateVariable")),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1006
+   *
+   * Tab expands an abbreviation, e.g. `fori`, though the backend doesn't name that action to its
+   * clients. It is asked for in one go with `EditorTab`, before it.
+   */
+  @Test
+  fun tabExpandsAnAbbreviation() {
+    KeymapShortcuts.backend = mapOf("EditorTab" to emptyList())
+    val asked = mutableListOf<String>()
+    val editor =
+      object : KeyContext {
+        override fun perform(actionId: String) = false
+
+        override val editableText = true
+
+        override fun runOnBackend(
+          actionIds: List<String>,
+          answered: (enabled: Boolean) -> Boolean,
+        ) {
+          asked += actionIds
+          answered("ExpandLiveTemplateByTab" in actionIds)
+        }
+      }
+    try {
+      KeymapManager.loadState(null)
+      assertTrue(KeymapDispatcher.dispatch(stroke("TAB"), editor, now = 0))
+      assertEquals(listOf("ExpandLiveTemplateByTab", "EditorTab"), asked)
+    } finally {
+      KeymapShortcuts.backend = emptyMap()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/300
+   *
+   * Row 151: a key answered twice (disabled, then dropped after it threw) asks for its actions
+   * once, not twice.
+   */
+  @Test
+  fun aSecondAnswerIsIgnored() {
     val ids = listOf("CompareTwoFiles", "Diff.ShowDiff", "Compare.SameVersion")
     KeymapShortcuts.backend = ids.associateWith { emptyList() }
     val asked = mutableListOf<String>()
@@ -268,8 +355,11 @@ class KeymapDispatcherTest {
 
         override val editableText = false
 
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
-          asked += actionId
+        override fun runOnBackend(
+          actionIds: List<String>,
+          answered: (enabled: Boolean) -> Boolean,
+        ) {
+          asked += actionIds
           answered(false)
           answered(false)
         }

@@ -33,7 +33,8 @@ class WindowMouseShortcutTest {
 
       override fun perform(actionId: String) = ran.add(actionId)
 
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+      override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) =
+        Unit
     }
 
   @AfterTest

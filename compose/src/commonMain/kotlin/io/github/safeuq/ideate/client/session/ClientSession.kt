@@ -3229,7 +3229,13 @@ class ClientSession(
     when (key) {
       EditorKey.ENTER -> {
         completion?.cancel()
-        session.enter()
+        // `NextTemplateVariable` has Enter too and is registered before `EditorEnter`.
+        if (hasTemplate(session))
+          runEditorAction(listOf("NextTemplateVariable")) { enabled ->
+            if (!enabled) session.enter()
+            true
+          }
+        else session.enter()
       }
       EditorKey.BACKSPACE -> backspaceIn(session)
       EditorKey.DELETE -> {
@@ -3237,6 +3243,15 @@ class ClientSession(
         session.delete()
       }
     }
+  }
+
+  /** `TemplateManagerImpl.getTemplateState(editor) != null`, seen by the fields' marks. */
+  private fun hasTemplate(session: EditSession): Boolean {
+    val marks = documentHighlights[session.documentId] ?: return false
+    return marks
+      .ofEditor(shownEditor(session.documentId), session.text)
+      .ofKind(RawKind.TEMPLATE)
+      .isNotEmpty()
   }
 
   /**
@@ -5095,11 +5110,11 @@ class ClientSession(
   }
 
   /**
-   * A shortcut no view took (the window root's keymap dispatcher): runs [actionId] on the backend
-   * in the project's context, without the editor's, so an editor action is disabled there as in
-   * IntelliJ with the focus elsewhere. [disabled] when it is off.
+   * A shortcut no view took (the window root's keymap dispatcher): runs the first enabled one of
+   * [actionIds] on the backend in the project's context, without the editor's, so an editor action
+   * is disabled there as in IntelliJ with the focus elsewhere. [answered] gets whether one is on.
    */
-  fun runWindowAction(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+  fun runWindowAction(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) {
     val disabled = { answered(false).let {} }
     // Nothing to ask without a project: the key goes on at once, not after the dispatcher's wait.
     if (projectId == null) return disabled()
@@ -5115,8 +5130,8 @@ class ClientSession(
           mutableState.value.tree.selectedRows,
           changesView?.selectionJson(),
         ) ?: ActionTimestampSetModel(listOf(ProjectTimestampModel(project)))
-      menus.runAction(
-        actionId,
+      menus.runFirstEnabled(
+        actionIds,
         KEYBOARD_PLACE,
         context,
         disabled = disabled,
@@ -5127,27 +5142,36 @@ class ClientSession(
   }
 
   /**
-   * A shortcut in the editor, e.g. ⌘B: runs [actionId] on the backend at the selected editor's
-   * caret; [answered] tells whether it is on there. Where it navigates arrives as a caret move
-   * (same file) or as a backend editor selection ([followBackendSelection]). When [answered] gives
-   * false, nobody waits for the action any more and it doesn't run.
+   * A shortcut in the editor, e.g. ⌘B: runs the first enabled one of [actionIds] on the backend at
+   * the selected editor's caret; [answered] tells whether one is on there. Where it navigates
+   * arrives as a caret move (same file) or as a backend editor selection
+   * ([followBackendSelection]). When [answered] gives false, nobody waits for the action any more
+   * and it doesn't run.
    */
-  fun runEditorAction(actionId: String, answered: (enabled: Boolean) -> Boolean = { true }) {
+  fun runEditorAction(
+    actionIds: List<String>,
+    answered: (enabled: Boolean) -> Boolean = { true },
+  ) {
     val disabled = { answered(false).let {} }
     onRdOr(disabled) {
       completion?.cancel()
       val session =
         selectedEditSession()
-          ?: return@onRdOr disabled().also { log("No editor; $actionId not run") }
+          ?: return@onRdOr disabled().also { log("No editor; $actionIds not run") }
       val indent = indentOf(mutableState.value.statusWidgets)
-      if (actionId == "EditorTab" && indent != null && session.tabInColumns(indent)) {
+      if ("EditorTab" in actionIds && indent != null && session.tabInColumns(indent)) {
         answered(true)
         return@onRdOr
       }
+      // Known here, so the backend isn't asked: the list was closed above.
+      val candidates = actionIds.filterNot {
+        it in CHOOSE_LOOKUP_ITEM ||
+          it == "EditorIndentSelection" && session.carets.none { caret -> caret.hasSelection }
+      }
       val menus = actionMenus ?: return@onRdOr disabled()
-      log("$actionId at offset ${session.caret}")
-      menus.runAction(
-        actionId,
+      log("${candidates.joinToString()} at offset ${session.caret}")
+      menus.runFirstEnabled(
+        candidates,
         KEYBOARD_PLACE,
         session.actionTimestamps(),
         disabled = disabled,
@@ -12079,7 +12103,7 @@ class ClientSession(
     val gutterIconPaths: List<String>,
     val info: HighlightInfo?,
     val thinErrorStripeMark: Boolean,
-    /** The rd model's class, e.g. `SyntaxHighlighterModel`; only for CLIENT_HIGHLIGHT_DUMP. */
+    /** The rd model's class, e.g. `SyntaxHighlighterModel`; for [RawKind.TEMPLATE] and the dump. */
     val modelName: String,
     /**
      * A `CustomStyleHighlighterModel`'s own styles, e.g. the colours of ANSI console output. Like
@@ -12476,6 +12500,9 @@ class ClientSession(
 
     /** Text attributes key of the backend's sticky line scopes (`StickyLinesModelImpl`). */
     const val STICKY_LINE_MARKER = "STICKY_LINE_MARKER"
+
+    private val CHOOSE_LOOKUP_ITEM =
+      setOf("EditorChooseLookupItem", "EditorChooseLookupItemReplace")
 
     /** [toRaw] with its gutter icon's [GutterIcon.markupKey], `"$source:id"` as `highlights`. */
     fun HighlighterElement.toRaw(source: String): RawHighlight =

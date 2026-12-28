@@ -26,11 +26,11 @@ interface KeyContext {
   val editableText: Boolean
 
   /**
-   * Runs [actionId] on the backend in this view's place and context if it is on there; [answered]
-   * gets whether it is, on any thread, before it runs. When [answered] gives false the action must
-   * not run: the key was given up meanwhile.
+   * Runs the first one of [actionIds] that is on in this view's place and context, on the backend;
+   * [answered] gets whether one is, on any thread, before it runs. When [answered] gives false the
+   * action must not run: the key was given up meanwhile.
    */
-  fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean)
+  fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean)
 }
 
 /**
@@ -306,8 +306,6 @@ object KeymapDispatcher {
    * the status bar says so and nothing runs, also when the answer comes later. The next keys are
    * given up at once until the backend has answered one (deviation D31).
    *
-   * shortcut: the backend is asked one id at a time, the next only after the previous was disabled,
-   * each a round trip; ask for all at once (`rearrange`, as the client does) if slow links show it.
    * A wait over [SLOW_ANSWER_MS] is logged with the key, the action ids and the time.
    */
   private fun run(what: String, ids: List<String>, context: KeyContext): Boolean {
@@ -315,7 +313,8 @@ object KeymapDispatcher {
     // runningAction (lines 92-95) skips the reset while a gesture's own action runs.
     if (!runningAction) gestureDispatchers.values.forEach { it.resetState() }
     if (ids.any(context::perform)) return true
-    val backendIds = promote(ids.filter(KeymapShortcuts::isBackendAction))
+    val backendIds =
+      promote(ids.filter { KeymapShortcuts.isBackendAction(it) || it == EXPAND_BY_TAB })
     fun sayWhatIsMissing() =
       ids.firstNotNullOfOrNull(MISSING_ACTIONS::get)?.let {
         sayMissing(it)
@@ -325,27 +324,14 @@ object KeymapDispatcher {
       return false
     }
     val answer = java.util.concurrent.CompletableFuture<Boolean>()
-    val asked = java.util.concurrent.atomic.AtomicReference(backendIds.first())
-    fun runFrom(index: Int) {
-      if (index == backendIds.size) answer.complete(false)
-      else {
-        asked.set(backendIds[index])
-        // Only the first answer counts: a failed action can answer again when it is dropped
-        // (row 151), which must not ask the next action twice.
-        val answered = java.util.concurrent.atomic.AtomicBoolean()
-        context.runOnBackend(backendIds[index]) { enabled ->
-          backendAnswered()
-          if (!answered.compareAndSet(false, true) || answer.isDone) return@runOnBackend false
-          // Also false when the wait ended just now.
-          if (enabled) return@runOnBackend answer.complete(true)
-          runFrom(index + 1)
-          false
-        }
-      }
-    }
     val start = System.nanoTime()
     val wasSilent = backendSilent
-    runFrom(0)
+    // Only the first answer counts: a failed action can answer again when it is dropped (row 151).
+    // Also false when the wait ended just now.
+    context.runOnBackend(backendIds) { enabled ->
+      backendAnswered()
+      answer.complete(enabled) && enabled
+    }
     val ran = runCatching {
       answer.get(if (wasSilent) 0 else answerMs, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
@@ -353,7 +339,9 @@ object KeymapDispatcher {
     .getOrElse { if (answer.complete(false)) null else answer.get() }
     if (ran == null) {
       backendSilent = true
-      val action = KeymapShortcuts.backendTexts[asked.get()] ?: asked.get()
+      // Tab's own name, not one of the template actions before it.
+      val named = backendIds.lastOrNull { it in TAB_ORDER } ?: backendIds.first()
+      val action = KeymapShortcuts.backendTexts[named] ?: named
       giveUp(IdeateBundle.message("keymap.no.answer.from.backend", action))
     }
     // E.g. ⌘E: the backend's RecentFilesFallback is disabled for this client.
@@ -375,7 +363,8 @@ object KeymapDispatcher {
    * IntelliJ's `VcsActionPromoter` pairs: when a key has both, the first is asked before the second
    * (`reorderActionPair`), e.g. ⌘D on the Commit list: Compare.SameVersion (the diff with the
    * repository version) before CompareTwoFiles, which keymap order puts first. ponytail: only these
-   * pairs; the other promoters (diff, editor, terminal) are not copied.
+   * pairs, [PRIORITY_ACTIONS] and [TAB_ORDER]; the other promoters (diff, editor, terminal) are not
+   * copied.
    */
   private val PROMOTED_PAIRS =
     listOf(
@@ -385,13 +374,44 @@ object KeymapDispatcher {
       "Compare.SameVersion" to "CompareTwoFiles",
     )
 
+  /**
+   * The backend doesn't name this one to its clients (`BLACK_LISTED_ACTION_IDS`), since JetBrains
+   * Client expands an abbreviation itself; asked for it, the backend expands it.
+   */
+  private const val EXPAND_BY_TAB = "ExpandLiveTemplateByTab"
+
+  /**
+   * IntelliJ registers these before all others (`PriorityEditorLangActions.xml`, in this order),
+   * and of a key's actions the first registered is asked first (`KeymapImpl.getActionIds`). So Tab
+   * goes to a live template's next field before it indents the selected one.
+   */
+  private val PRIORITY_ACTIONS =
+    listOf(
+      "EditorChooseLookupItem",
+      "EditorChooseLookupItemReplace",
+      EXPAND_BY_TAB,
+      "NextTemplateVariable",
+      "PreviousTemplateVariable",
+      "NextParameter",
+      "PrevParameter",
+      "EditorIndentSelection",
+    )
+
+  /** IntelliJ's `TabActionsPromoter`: these come last, the lower number first. */
+  private val TAB_ORDER =
+    mapOf("BraceOrQuoteOut" to 1, "EditorTab" to 2, "NextParameter" to 2, "EmacsStyleIndent" to 2)
+
   internal fun promote(ids: List<String>): List<String> =
     PROMOTED_PAIRS.fold(ids) { order, (high, low) ->
-      val highIndex = order.indexOf(high)
-      val lowIndex = order.indexOf(low)
-      if (highIndex < 0 || lowIndex < 0 || highIndex < lowIndex) order
-      else order.toMutableList().apply { add(lowIndex, removeAt(highIndex)) }
-    }
+        val highIndex = order.indexOf(high)
+        val lowIndex = order.indexOf(low)
+        if (highIndex < 0 || lowIndex < 0 || highIndex < lowIndex) order
+        else order.toMutableList().apply { add(lowIndex, removeAt(highIndex)) }
+      }
+      .sortedBy { id ->
+        PRIORITY_ACTIONS.indexOf(id).let { if (it < 0) PRIORITY_ACTIONS.size else it }
+      }
+      .sortedBy { TAB_ORDER[it] ?: 0 }
 
   /** Where a slow wait is written; System.out, which the app's log file takes. */
   internal var log: (String) -> Unit = { message ->
@@ -431,6 +451,7 @@ object KeymapDispatcher {
   internal fun reset() {
     firstStroke = null
     waitingText = null
+    givenUp = null
   }
 
   /**

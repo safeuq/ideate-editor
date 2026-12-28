@@ -66,7 +66,10 @@ class DoubleShiftTest {
 
         override fun perform(actionId: String) = true
 
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) {
+        override fun runOnBackend(
+          actionIds: List<String>,
+          answered: (enabled: Boolean) -> Boolean,
+        ) {
           answered(true)
         }
       }

@@ -49,7 +49,7 @@ class BigPatchLiveTest {
       val file = state.editors.first { it.path == state.selectedEditor }
       println("[525] ${before.lines().size} lines, ${file.highlights.size} highlights")
       val formatted = before.replace("  =  ", " = ")
-      session.runEditorAction("ReformatCode")
+      session.runEditorAction(listOf("ReformatCode"))
       println("[525] Reformat Code shown after ${poll { text() == formatted }} ms")
       session.undo()
       println("[525] Undo shown after ${poll { text() == before }} ms")

@@ -58,7 +58,8 @@ class EditorMouseShortcutTest {
 
       override fun perform(actionId: String) = ranByWindow.add(actionId)
 
-      override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+      override fun runOnBackend(actionIds: List<String>, answered: (enabled: Boolean) -> Boolean) =
+        Unit
     }
   private var caretAction: ((String, Int?, Boolean, EditorFile) -> Unit)? = null
 
@@ -171,7 +172,10 @@ class EditorMouseShortcutTest {
         override fun perform(actionId: String) =
           (actionId == "QuickEvaluateExpression").also { if (it) performed += actionId }
 
-        override fun runOnBackend(actionId: String, answered: (enabled: Boolean) -> Boolean) = Unit
+        override fun runOnBackend(
+          actionIds: List<String>,
+          answered: (enabled: Boolean) -> Boolean,
+        ) = Unit
       }
     try {
       showEditor("QuickEvaluateExpression" to "alt button1") {
