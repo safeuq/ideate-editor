@@ -256,3 +256,26 @@ The table of outcomes above still holds, but what it sends to the message now op
 The first one was there since issue 722: earlier tries had the file's tab selected.
 
 Seen again in the running app over a join link (2026-12-24, 20:51 IST), with the three changes: the new file had its text on disk 0.31 s after it was made; a deleted, a read-only and an unchanged file in tabs that weren't selected were saved and their copies dropped; for the folder, Apply Changes wrote nothing and said that the name is a folder or a link now. The wand joined `int second = 22;` and `long second = 2;` to `long second = 22;`.
+
+## Addendum (2026-12-28, 20:16 IST): text the backend confirmed but hasn't saved to disk (issue 1033)
+
+An edit the backend confirmed is in the backend's document, and not on disk until the backend saves.
+What happened to such text, each time with the red error mark of the new text on screen, which shows
+that it had reached the backend:
+
+| What ended | Client | The text on disk afterwards |
+|---|---|---|
+| The backend, by `SIGTERM` | Ideate, 2 runs | no |
+| The backend, by `SIGTERM` | JetBrains Client, 1 run | no |
+| The backend, by `kill -9` | Ideate, 1 run | no |
+| The backend, by `remote-dev-server.sh stop`, the command behind Ideate's Stop | Ideate, 1 run | yes |
+| Ideate, by `kill -9`; the backend goes on | Ideate, 1 run | yes, seen after 5 s |
+
+- **A client that goes away:** the backend saves all documents when the client's connection has
+  ended (`RdServerConnectionManager.prepareWireBeforeAttach`). Leaving the app also asks for a save
+  (`RdSaveAllRequest`), on the desktop and on Android.
+- **A backend that is stopped from outside** saves nothing on `SIGTERM`, with either client.
+- **Decision:** no change; Ideate does what IntelliJ does. Stop in Ideate saves first.
+- **From the source only:** the save before a run or a build, and the save when idle
+  (`autoSaveIfInactive`, off by default, 15 s).
+- **Not tried:** a network that breaks while both sides go on.

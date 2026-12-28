@@ -274,6 +274,7 @@ import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
+import io.github.safeuq.ideate.client.kernel.FindInFilesScope
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
 import io.github.safeuq.ideate.client.kernel.RemoteTopicsLog
 import io.github.safeuq.ideate.client.kernel.SearchKernel
@@ -3790,8 +3791,9 @@ class ClientSession(
 
   /**
    * Opens the Find in Files popup (⇧⌘F, docs/feature-parity-plan.md section 4) with the selected
-   * editor's selection, if any, as its query; [replace] opens it as Replace in Files (⇧⌘R). A
-   * pinned popup that is open gets the new query (`FindUIHelper.setModel`).
+   * editor's selection, if any, as its query, else with the last search ([lastFindInFiles]);
+   * [replace] opens it as Replace in Files (⇧⌘R). A pinned popup that is open gets the new query
+   * (`FindUIHelper.setModel`).
    */
   fun openFindInFiles(replace: Boolean = false) = onRd {
     if (findKernel == null) return@onRd log("No project yet; Find in Files not opened")
@@ -4361,6 +4363,52 @@ class ClientSession(
   /** Keeps the folder a search was in, for the next Find in Files. */
   fun keepFindDirectory(directory: String) {
     savedEditors?.addRecentDirectory(projectId?.value ?: return, directory)
+  }
+
+  /** `FindManagerBase.myFindInProjectModel`; null before this run's first Find in Files closed. */
+  private var keptFindInFiles: FindInFilesQuery? = null
+
+  /**
+   * What the project's next Find in Files starts with (`FindInProjectManager.findInProject`): all
+   * the last one had. The first of a run has the last texts (`FindPopupPanel.initByModel`) and
+   * options, and the whole project (`ide.remember.last.search.scope` is off).
+   */
+  fun lastFindInFiles(): FindInFilesQuery {
+    keptFindInFiles?.let {
+      return it
+    }
+    val options = SearchSettings.findOptions
+    val project = projectId?.value
+    return FindInFilesQuery(
+      project?.let { savedEditors?.readLastSearch(it) }.orEmpty(),
+      options.matchCase,
+      options.words,
+      options.regex,
+      fileMask = SearchSettings.recentFileMasks?.lastOrNull().orEmpty().takeIf { options.masked },
+      replacement = project?.let { savedEditors?.readLastReplacement(it) }.orEmpty(),
+    )
+  }
+
+  /**
+   * `FindPopupPanel.saveSettings`: Find in Files closes with [query] and [newTab]. Only Replace in
+   * Files, [replaces], changes the replacement for the next one.
+   */
+  fun keepFindInFiles(query: FindInFilesQuery, replaces: Boolean, newTab: Boolean) {
+    keptFindInFiles =
+      if (replaces) query else query.copy(replacement = lastFindInFiles().replacement)
+    SearchSettings.findOptions(
+      SearchSettings.FindOptions(
+        query.matchCase,
+        query.wholeWords,
+        query.regex,
+        masked = query.fileMask != null,
+        newTab,
+      ),
+    )
+    (query.scope as? FindInFilesScope.Directory)?.let { keepFindDirectory(it.path) }
+    val project = projectId?.value ?: return
+    savedEditors?.addRecentSearch(project, query.query)
+    if (replaces) savedEditors?.addRecentReplacement(project, query.replacement.orEmpty())
   }
 
   /** The file masks for the project's languages ([fileMasks]), on a background thread. */

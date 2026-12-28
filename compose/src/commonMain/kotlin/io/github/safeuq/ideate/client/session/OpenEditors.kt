@@ -267,6 +267,16 @@ class OpenEditors(
       override fun addRecentDirectory(projectId: String, directory: String) =
         workspace.addRecentDirectory(projectId, directory)
 
+      override fun readLastSearch(projectId: String) = workspace.readLastSearch(projectId)
+
+      override fun addRecentSearch(projectId: String, text: String) =
+        workspace.addRecentSearch(projectId, text)
+
+      override fun readLastReplacement(projectId: String) = workspace.readLastReplacement(projectId)
+
+      override fun addRecentReplacement(projectId: String, text: String) =
+        workspace.addRecentReplacement(projectId, text)
+
       override fun readWatches(projectId: String) = workspace.readWatches(projectId)
 
       override fun saveWatches(
@@ -442,6 +452,15 @@ class OpenEditors(
     fun readRecentDirectories(projectId: String): List<String> = emptyList()
 
     fun addRecentDirectory(projectId: String, directory: String) {}
+
+    /** Find in Files' last text and replacement ([JetBrainsWorkspace.readLastSearch]). */
+    fun readLastSearch(projectId: String): String? = null
+
+    fun addRecentSearch(projectId: String, text: String) {}
+
+    fun readLastReplacement(projectId: String): String? = null
+
+    fun addRecentReplacement(projectId: String, text: String) {}
 
     /** The Debug window's watches ([JetBrainsWorkspace.readWatches]). */
     fun readWatches(projectId: String): Map<String, List<DebugWatch>> = emptyMap()

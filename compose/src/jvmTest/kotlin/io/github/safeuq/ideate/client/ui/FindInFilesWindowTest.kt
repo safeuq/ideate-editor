@@ -96,7 +96,7 @@ class FindInFilesWindowTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/609
    *
    * The popup had no pin. It is kept for the app, and opened again while pinned the window comes to
-   * the front with the new query.
+   * the front with the selection as the new query, else with what is in its field (D134).
    */
   @Test
   fun thePinnedWindowGetsTheNextQuery() {
@@ -135,9 +135,11 @@ class FindInFilesWindowTest {
 
       opened = FindInFilesOpen("", false, asked = 1)
       waitForIdle()
-      onNodeWithText("first").assertDoesNotExist()
-      onNodeWithText("Type search query to find in files").assertExists()
+      onNodeWithText("first").assertExists()
       assertEquals(1, requireNotNull(host.frame).dialog?.toFront)
+      opened = FindInFilesOpen("second", false, asked = 2)
+      waitForIdle()
+      onNodeWithText("second").assertExists()
     }
   }
 

@@ -154,6 +154,8 @@ internal fun FindInFilesPopup(
   scheme: EditorScheme?,
   top: Dp,
   screenHeight: Dp,
+  /** The selected editor's find bar, while it is open. */
+  findBar: () -> FindBarState? = { null },
   onChosen: () -> Unit,
 ) {
   val replace = opened.replace
@@ -163,11 +165,21 @@ internal fun FindInFilesPopup(
   val density = LocalDensity.current
   val focus = remember { FocusRequester() }
   val textFocus = remember { TextFocus() }
-  // Opened again while pinned: the new selection, or an empty field.
-  var query by remember(opened.asked) { mutableStateOf(opened.query) }
-  var options by remember { mutableStateOf(TextOptions()) }
-  var context by remember { mutableStateOf(lastFindFilter.context) }
-  var masked by remember { mutableStateOf(lastFindFilter.masked) }
+  val last = remember { session.lastFindInFiles() }
+  var query by remember { mutableStateOf(last.query) }
+  var replacement by remember { mutableStateOf(last.replacement.orEmpty()) }
+  var options by remember {
+    mutableStateOf(TextOptions(last.matchCase, last.wholeWords, last.regex))
+  }
+  // `FindInProjectUtil.initStringToFindFromDataContext`, also when opened again while pinned: the
+  // selection, else the find bar's text, else what is there.
+  remember(opened.asked) {
+    val bar = findBar().takeIf { opened.query.isEmpty() }
+    query = bar?.options?.query ?: searchTextFrom(opened.query, options.regex) ?: query
+    if (bar != null && replace) replacement = bar.replacement
+  }
+  var context by remember { mutableStateOf(last.context) }
+  var masked by remember { mutableStateOf(last.fileMask != null) }
   // FindSettings.recentFileMasks, else the language masks, which the backend knows.
   var languageMasks by remember { mutableStateOf(emptyList<String>()) }
   val recentMasks = remember { SearchSettings.recentFileMasks?.reversed() }
@@ -179,7 +191,7 @@ internal fun FindInFilesPopup(
     onDispose { job?.cancel() }
   }
   val directories = remember { session.findDirectories() }
-  var scope by remember { mutableStateOf<FindInFilesScope>(FindInFilesScope.Project) }
+  var scope by remember { mutableStateOf(last.scope) }
   var modules by remember { mutableStateOf(emptyList<String>()) }
   DisposableEffect(Unit) {
     val job = session.projectModules { modules = it }
@@ -190,7 +202,16 @@ internal fun FindInFilesPopup(
   DisposableEffect(Unit) {
     val job =
       session.findScopes(scopeModel) { info ->
+        // The last search's scope has another id in each popup (`FindModel.customScopeName`).
+        val named = (scope as? FindInFilesScope.Custom)?.takeIf { scopes == null }?.name
         scopes = info.scopes
+        // shortcut: one that asks for a class or a list first isn't asked for again; the project
+        // is searched then. Ask when someone misses it.
+        if (named != null)
+          scope =
+            info.scopes
+              .firstOrNull { it.name == named && !it.asksFirst }
+              ?.let { FindInFilesScope.Custom(it.id, it.name) } ?: FindInFilesScope.Project
         // The one just made in the Scopes dialog.
         val made = info.scopes.firstOrNull { it.id == info.selectedId }
         if (made != null && scope is FindInFilesScope.Custom)
@@ -200,14 +221,16 @@ internal fun FindInFilesPopup(
   }
   // `FrontendScopeChooser.awaitScopeSelection`: the backend still asks what the scope is.
   var asked by remember { mutableStateOf<String?>(null) }
-  val scopeAsks = asked != null && asked == (scope as? FindInFilesScope.Custom)?.id
+  val scopeAsks =
+    (scope as? FindInFilesScope.Custom)?.let { scopes == null || asked == it.id } ?: false
   // The backend searches all files, libraries too, for a scope it doesn't know.
   val noScope =
     (scope as? FindInFilesScope.Custom)?.let { custom -> scopes?.none { it.id == custom.id } }
       ?: false
-  var newTab by remember { mutableStateOf(lastFindFilter.newTab) }
-  SideEffect { lastFindFilter = FindFilter(context, masked, newTab) }
-  // FindUIHelper.updateFindSettings, whatever closes the popup. It reads the states themselves: the
+  var newTab by remember { mutableStateOf(SearchSettings.findOptions.newTab) }
+  var preserveCase by remember { mutableStateOf(last.preserveCase) }
+  val replaces by rememberUpdatedState(replace)
+  // FindPopupPanel.saveSettings, whatever closes the popup. It reads the states themselves: the
   // last key can come in the frame that closes it.
   DisposableEffect(Unit) {
     onDispose {
@@ -215,14 +238,26 @@ internal fun FindInFilesPopup(
       // Without the language masks the list would stay at this one mask.
       if (masked && !used.isNullOrBlank() && (recentMasks ?: languageMasks).isNotEmpty())
         SearchSettings.addRecentFileMask(used, languageMasks)
-      (scope as? FindInFilesScope.Directory)?.let { session.keepFindDirectory(it.path) }
+      session.keepFindInFiles(
+        FindInFilesQuery(
+          query,
+          options.matchCase,
+          options.words,
+          options.regex,
+          context,
+          used.orEmpty().takeIf { masked },
+          scope,
+          replacement,
+          preserveCase,
+        ),
+        replaces,
+        newTab,
+      )
     }
   }
   // FindPopupPanel.getValidationInfo: nothing is searched while one of these is wrong.
   val maskProblem = if (masked) fileMaskProblem(mask) else null
   var noDirectory by remember { mutableStateOf(false) }
-  var replacement by remember { mutableStateOf("") }
-  var preserveCase by remember { mutableStateOf(false) }
   /** What the last Replace couldn't do, under the list. */
   var notReplaced by remember { mutableStateOf<String?>(null) }
   var replaceError by remember { mutableStateOf<String?>(null) }
@@ -1114,19 +1149,6 @@ private fun ChoiceField(
     }
   }
 }
-
-/**
- * Whether there is a mask, the filter and the new tab choice of the last Find in Files, for the
- * next one (`FindSettings`).
- */
-// shortcut: for this run only, as the find bar's options; save it with them.
-private data class FindFilter(
-  val context: SearchContext,
-  val masked: Boolean,
-  val newTab: Boolean,
-)
-
-private var lastFindFilter = FindFilter(SearchContext.ANYWHERE, false, false)
 
 /** What is wrong with the file mask [mask] (`FindPopupPanel.getValidationInfo`), else null. */
 internal fun fileMaskProblem(mask: String): String? =

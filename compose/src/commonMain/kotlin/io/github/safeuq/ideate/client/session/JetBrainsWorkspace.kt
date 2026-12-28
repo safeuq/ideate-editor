@@ -767,7 +767,20 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
    * shortcut: a folder JetBrains Client wrote with a path macro (`$PROJECT_DIR$`, `$USER_HOME$`) is
    * left out, since those are folders on this device; read them when the client's are known.
    */
-  fun readRecentDirectories(projectId: String): List<String> {
+  fun readRecentDirectories(projectId: String): List<String> =
+    readFindRecents(projectId, DIRECTORIES, DIRECTORY).filterNot {
+      it.isBlank() || it.startsWith('$')
+    }
+
+  /** The text of [projectId]'s last search (`getMostRecentFindString`); null: none was saved. */
+  fun readLastSearch(projectId: String): String? =
+    readFindRecents(projectId, SEARCHES, SEARCH).firstOrNull()
+
+  /** The last replacement (`getMostRecentReplaceString`); null: none was saved. */
+  fun readLastReplacement(projectId: String): String? =
+    readFindRecents(projectId, REPLACEMENTS, REPLACEMENT).firstOrNull()
+
+  private fun readFindRecents(projectId: String, list: String, entry: String): List<String> {
     val root = rootFor(projectId)
     val workspaceFile =
       workspaceFile(root, workspaceId(root, projectId, create = false) ?: return emptyList())
@@ -775,24 +788,34 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     return parse(workspaceFile)
       .documentElement
       .component(FIND_RECENTS)
-      ?.children(DIRECTORIES)
+      ?.children(list)
       ?.firstOrNull()
-      ?.children(DIRECTORY)
+      ?.children(entry)
       .orEmpty()
       .map { it.textContent }
-      .filterNot { it.isBlank() || it.startsWith('$') }
       .reversed()
   }
 
+  fun addRecentDirectory(projectId: String, directory: String) {
+    if (directory.isNotBlank()) addFindRecent(projectId, DIRECTORIES, DIRECTORY, directory)
+  }
+
+  /** An empty text too, as IntelliJ: the next popup is empty then. */
+  fun addRecentSearch(projectId: String, text: String) =
+    addFindRecent(projectId, SEARCHES, SEARCH, text)
+
+  fun addRecentReplacement(projectId: String, text: String) =
+    addFindRecent(projectId, REPLACEMENTS, REPLACEMENT, text)
+
   /**
-   * Puts [directory] last in the project's `FindInProjectRecents`, as
+   * Puts [text] last in [list] of the project's `FindInProjectRecents`, as
    * `FindInProjectSettingsBase.addRecentStringToList` does: an equal older one removed, at most
-   * [MAX_RECENT_DIRECTORIES] kept. The recent search texts there stay. A path with a character XML
-   * can't hold isn't kept.
+   * [MAX_FIND_RECENTS] kept. The other lists there stay. A text with a character XML can't hold
+   * isn't kept.
    */
   @Synchronized
-  fun addRecentDirectory(projectId: String, directory: String) {
-    if (directory.isBlank() || NOT_IN_XML.containsMatchIn(directory)) return
+  private fun addFindRecent(projectId: String, list: String, entry: String, text: String) {
+    if (NOT_IN_XML.containsMatchIn(text)) return
     val root = rootFor(projectId)
     val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
@@ -801,13 +824,12 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         ?: document.documentElement.append(document.createElement("component")).apply {
           setAttribute("name", FIND_RECENTS)
         }
-    val list =
-      component.children(DIRECTORIES).firstOrNull()
-        ?: component.append(document.createElement(DIRECTORIES))
-    if (list.children(DIRECTORY).lastOrNull()?.textContent == directory) return
-    list.children(DIRECTORY).filter { it.textContent == directory }.forEach(list::removeChild)
-    list.children(DIRECTORY).dropLast(MAX_RECENT_DIRECTORIES - 1).forEach(list::removeChild)
-    list.append(document.createElement(DIRECTORY)).append(document.createTextNode(directory))
+    val recents =
+      component.children(list).firstOrNull() ?: component.append(document.createElement(list))
+    if (recents.children(entry).lastOrNull()?.textContent == text) return
+    recents.children(entry).filter { it.textContent == text }.forEach(recents::removeChild)
+    recents.children(entry).dropLast(MAX_FIND_RECENTS - 1).forEach(recents::removeChild)
+    recents.append(document.createElement(entry)).append(document.createTextNode(text))
     write(workspaceFile, document)
   }
 
@@ -2344,9 +2366,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val FIND_RECENTS = "FindInProjectRecents"
     const val DIRECTORIES = "dirStrings"
     const val DIRECTORY = "dir"
+    const val SEARCHES = "findStrings"
+    const val SEARCH = "find"
+    const val REPLACEMENTS = "replaceStrings"
+    const val REPLACEMENT = "replace"
 
     /** `FindInProjectSettingsBase.MAX_RECENT_SIZE`. */
-    const val MAX_RECENT_DIRECTORIES = 300
+    const val MAX_FIND_RECENTS = 300
     const val EXPRESSIONS = "expressions"
     const val EXPRESSION = "expression"
     const val DEBUGGER_MANAGER = "XDebuggerManager"

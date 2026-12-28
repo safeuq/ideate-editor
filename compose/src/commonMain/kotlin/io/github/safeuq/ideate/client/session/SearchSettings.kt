@@ -15,6 +15,8 @@ import kotlinx.serialization.json.Json
  *   client's `find.xml`), e.g. `["*.css", …, "*.java", "*.kt"]`. Null until the first one is kept;
  *   `LangFindSettingsImpl.noStateLoaded` fills it with the language masks then.
  * - [pinFindInPath]: Find in Files' popup stays open (`UISettings.pinFindInPath`).
+ * - [findOptions]: how a project's first Find in Files starts (`FindSettings`, the client's
+ *   `find.xml`).
  *
  * Saved as `search-everywhere.json` after each change.
  */
@@ -27,6 +29,23 @@ object SearchSettings {
     val disabledProviders: List<String> = emptyList(),
     val recentFileMasks: List<String>? = null,
     val pinFindInPath: Boolean = false,
+    val findOptions: FindOptions = FindOptions(),
+  )
+
+  /**
+   * What `FindUIHelper.updateFindSettings` keeps for the whole app and
+   * `FindSettingsBase.initModelBySetings` gives a project's first search. The filter isn't among
+   * them: IntelliJ always saves Anywhere.
+   */
+  @Serializable
+  data class FindOptions(
+    val matchCase: Boolean = false,
+    val words: Boolean = false,
+    val regex: Boolean = false,
+    /** There is a file mask; its text is the last of [recentFileMasks]. */
+    val masked: Boolean = false,
+    /** Open results in new tab (`FindSettings.isShowResultsInSeparateView`). */
+    val newTab: Boolean = false,
   )
 
   private var state by mutableStateOf(State())
@@ -47,6 +66,16 @@ object SearchSettings {
   @Synchronized
   fun togglePinFindInPath() {
     state = state.copy(pinFindInPath = !state.pinFindInPath)
+    storage?.write(getState())
+  }
+
+  val findOptions: FindOptions
+    @Synchronized get() = state.findOptions
+
+  @Synchronized
+  fun findOptions(options: FindOptions) {
+    if (options == state.findOptions) return
+    state = state.copy(findOptions = options)
     storage?.write(getState())
   }
 

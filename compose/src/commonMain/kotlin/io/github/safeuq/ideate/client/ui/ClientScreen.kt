@@ -1946,6 +1946,11 @@ private fun ScreenPopups(
       state.scheme,
       top = Islands.toolbarHeight + Islands.islandGap,
       screenHeight = screenHeight,
+      findBar = {
+        state.selectedEditor
+          ?.let { shared.editorWindows.of(state.splitters.currentId).places.of(it).find }
+          ?.takeIf { it.open }
+      },
       onChosen = onNavigated,
     )
   }

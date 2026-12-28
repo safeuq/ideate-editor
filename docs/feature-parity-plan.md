@@ -1482,3 +1482,28 @@ IntelliJ's order for one key: `KeymapImpl.getActionIds` sorts by registration, a
 
 The question before a file outside the project is edited (issue 982) was also checked live: a
 read-only file, column selection mode, a live template and letters typed quickly.
+
+## Addendum (2026-12-28, 20:16 IST): Find in Files opens with the last search (issue 1031)
+
+The popup opened empty each time. What it starts with now, as `FindInProjectManager.findInProject`,
+`FindPopupPanel.saveSettings` and `FindSettings` do it:
+
+| | Opened again | After a restart | Where it is kept |
+|---|---|---|---|
+| Text | the last one, selected; an emptied field stays empty | the same | the project's workspace file, `FindInProjectRecents`, `findStrings` |
+| Replacement | the last one of Replace in Files | the same | the same component, `replaceStrings` |
+| Match case, Words, Regex, the file mask's tick, "Open results in new tab" | as left | the same | Ideate's search settings, for all projects |
+| Filter (Anywhere, In comments…), Preserve case | as left | Anywhere, off | the running app |
+| In Project, Module, Directory, Scope | as left | In Project (`ide.remember.last.search.scope` is off) | the running app |
+
+- **What comes first:** the editor's selection, then the text of the editor's open find bar, then
+  the last search. With Regex on, a selection's special characters are escaped: `a.b` gives
+  `a\.b`. Replace in Files takes the find bar's replacement too.
+- **A pinned popup** that is opened again without a selection keeps the text in its field (D134).
+- **A scope from the Scope list** has another id each time, so it is found by its name. If it is
+  gone, the whole project is searched. One that asks for a class first ("Class Hierarchy") isn't
+  asked for again; the whole project is searched.
+- **Compared live with JetBrains Client 263.7307.200:** the text and Match case when opened again and
+  after a restart, the emptied field, the pinned popup. The rest is from the source.
+- **JetBrains Client writes these when it is left normally.** One that is killed starts with an empty
+  field; Ideate writes them when the popup closes.
