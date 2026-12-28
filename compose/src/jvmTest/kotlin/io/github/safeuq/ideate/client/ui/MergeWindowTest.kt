@@ -41,6 +41,7 @@ import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.DARK
+import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
 import io.github.safeuq.ideate.client.ui.theme.ISLANDS_LIGHT
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LIGHT
@@ -453,6 +454,25 @@ class MergeWindowTest {
         val fill = Islands.color("Panel.background")
         val edges = listOf(pixels[0, 0], pixels[299, 0], pixels[0, 33], pixels[150, 33])
         if (isFlat) assertEquals(List(4) { fill }, edges) else assertTrue(pixels[0, 0] != fill)
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1034
+   *
+   * The left text's gutter had the dialog's background, not the editor's (white here).
+   */
+  @Test
+  fun everyGutterHasTheEditorsBackground() {
+    for (theme in listOf(DARK, LIGHT, ISLANDS_DARK, ISLANDS_LIGHT)) {
+      LafManager.setCurrentLookAndFeel(theme)
+      showWindow {
+        // Below the two lines of text, between the texts.
+        val pixels = onNode(isDialog()).captureToImage().toPixelMap()
+        val left = (246..314 step 4).map { pixels[it, 500] }
+        val right = (688..752 step 4).map { pixels[it, 500] }
+        assertEquals(setOf(Color.White), (left + right).toSet(), theme.id)
       }
     }
   }

@@ -288,3 +288,16 @@ Looked at in a window about 413 dp wide, by touch (issue 690):
 - **Syntax colours (issue 721)** are made here by `syntaxColours`, as the backend colours no text of a merge: Java and Kotlin, by the file's name. Result's follow what is typed. Other languages stay plain.
 
 Seen on the Mac, dark and light: a done change with and without lines, its divider, and the colours while typing in Result. Not seen: Android, and a Kotlin file. To open the window without cutting a connection, write a kept edit (`kept.json` and its two texts, `KeptEdits`) into the test app's data folder before it starts.
+
+## Addendum 2026-12-28 20:20 IST: the gutters have the editor's colour (issue 1034)
+
+Measured in JetBrains Client with a git merge, below the last line, from the left text to the right one:
+
+| Theme | The three texts and their gutters | The dialog round them |
+|---|---|---|
+| Dark | `1E1F22` | `2B2D30` |
+| Islands Dark | `191A1C` | `191A1C` |
+
+Ideate's left gutter was `2B2D30` in Dark. `DiffGutter` painted no background, so the panel's showed. Now it paints the editor's (`EditorGutterColor.getEditorGutterBackgroundColor`). The diff with two sides had the same fault, seen by comparing pictures from before and after: only its left gutter changed, `2B2D30` to the editor's colour in Dark and `F7F8FA` to white in Light.
+
+Not checked: the light themes in JetBrains Client, and a phone or tablet. A colour scheme with its own `EDITOR_GUTTER_BACKGROUND` isn't followed: the gutter takes the editor's background.

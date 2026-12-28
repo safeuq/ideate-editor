@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -239,6 +240,8 @@ internal fun DiffGutter(
       Modifier.width(with(density) { gutter.width.toDp() })
         .fillMaxHeight()
         .clipToBounds()
+        // EditorGutterColor.getEditorGutterBackgroundColor: behind it is the panel's.
+        .background(Color(scheme.background))
         .pointerHoverIcon(
           if (separators.isAnyHovered() || hoveredIcon?.first?.let(GutterIcons::showsHand) == true)
             PointerIcon.Hand
