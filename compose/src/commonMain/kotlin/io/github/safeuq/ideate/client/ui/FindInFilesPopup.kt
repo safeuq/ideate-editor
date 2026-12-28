@@ -239,6 +239,9 @@ internal fun FindInFilesPopup(
       // Without the language masks the list would stay at this one mask.
       if (masked && !used.isNullOrBlank() && (recentMasks ?: languageMasks).isNotEmpty())
         SearchSettings.addRecentFileMask(used, languageMasks)
+      // FindManagerImpl.changeGlobalSettings
+      recentSearches.add(query)
+      if (replaces) recentReplacements.add(replacement)
       session.keepFindInFiles(
         FindInFilesQuery(
           query,
@@ -680,6 +683,7 @@ internal fun FindInFilesPopup(
                 .padding(horizontal = fieldInset, vertical = 2.dp),
               placeholder = "",
               undecorated = true,
+              history = recentSearches,
               onSubmit = { submit() },
               selectAllAtStart = true,
               newLines = true,

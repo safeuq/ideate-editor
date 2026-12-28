@@ -80,6 +80,7 @@ fun SearchTextField(
   val icons = LocalIcons.current
   val currentValue by rememberUpdatedState(value)
   var historyShown by remember { mutableStateOf(false) }
+  var hadFocus by remember { mutableStateOf(false) }
   var historyButton by remember { mutableStateOf<IntRect?>(null) }
   var fieldHeight by remember { mutableStateOf(0) }
   val field = remember { FocusRequester() }
@@ -88,7 +89,9 @@ fun SearchTextField(
       value,
       onValueChange,
       modifier.focusRequester(field).onFocusChanged {
-        if (!it.isFocused) history?.add(currentValue)
+        // Compose also reports the start without the focus.
+        if (hadFocus && !it.isFocused) history?.add(currentValue)
+        hadFocus = it.isFocused
       },
       keyboardOptions =
         if (onSubmit == null) KeyboardOptions.Default

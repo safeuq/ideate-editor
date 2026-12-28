@@ -142,7 +142,7 @@ internal class ReplaceActions(
 )
 
 /** `FindSettings`' recent searches and replacements, for this run. */
-private val recentSearches = SearchHistory(size = 30)
+internal val recentSearches = SearchHistory(size = 30)
 internal val recentReplacements = SearchHistory(size = 30)
 
 /** The last query of this run, for a bar opened with no selection (IntelliJ's find history). */

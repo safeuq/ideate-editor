@@ -24,6 +24,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -32,10 +33,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -84,6 +87,7 @@ class FindInFilesDockedTest {
   private var size by mutableStateOf(PHONE)
   private var keyboard by mutableStateOf(336)
   private var opened by mutableStateOf(FindInFilesOpen("match", false))
+  private var isOpen by mutableStateOf(true)
   private var matches = 3
   private var fileId = """{"serializedValue":"a"}"""
   private var hasPreview = false
@@ -146,7 +150,8 @@ class FindInFilesDockedTest {
                     .uncutByDock(),
                 )
               }
-              FindInFilesPopup(opened, session, scheme, TOP, size.height - keyboard.dp) {}
+              if (isOpen)
+                FindInFilesPopup(opened, session, scheme, TOP, size.height - keyboard.dp) {}
             }
           }
         }
@@ -229,6 +234,43 @@ class FindInFilesDockedTest {
     assertEquals(KEYBOARD_TOP, whole.endInclusive)
     assertTrue(boundsOfText("Find in Files").top - whole.start < 16.dp, "$whole")
     assertTrue(boundsOfText("match2").top - boundsOfText("Find in Files").bottom < 24.dp)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1122
+   *
+   * The search field had no list of earlier searches. It has one, under the docked field or over it
+   * but never on it, and a search joins it whatever closes the popup
+   * (`FindPopupPanel.saveSettings`).
+   */
+  @Test
+  fun dockedTheEarlierSearchesLeaveTheFieldFree() {
+    recentSearches.items.clear()
+    keyboard = 0
+    find {
+      waitForMatches()
+      field().performTextReplacement("matc")
+      waitForIdle()
+      isOpen = false
+      waitForIdle()
+      assertEquals(listOf("matc"), recentSearches.items.toList())
+      isOpen = true
+      waitForMatches()
+      val button = onNodeWithContentDescription("Recent searches", useUnmergedTree = true)
+      button.performClick()
+      waitForIdle()
+      assertTrue(field().getBoundsInRoot().bottom <= boundsOfText("matc").top)
+      onNodeWithText("matc").performClick()
+      waitForIdle()
+      for (number in 1..9) recentSearches.add("earlier $number")
+      button.performClick()
+      waitForIdle()
+      assertTrue(boundsOfText("earlier 1").bottom <= field().getBoundsInRoot().top)
+      onNodeWithText("earlier 1").performClick()
+      waitForIdle()
+      field().assertTextContains("earlier 1")
+    }
+    recentSearches.items.clear()
   }
 
   /**
