@@ -1589,3 +1589,8 @@ bright as the icon, at 30 % opacity. It starts from `RunWidget.iconColor`, so Ru
 (issue 1094, [action-protocol.md](action-protocol.md)).
 
 A disabled menu row's icon is grey, as `ActionMenuItem` draws it (issue 1111). Not checked for the changes of this addendum: a phone and a tablet.
+
+**Addendum, 29 Dec 2026, 03:43 IST.** The gear at the right end of the main toolbar (issue 1097), as `SettingsEntryPointAction`: Run
+Anything… | Project Structure… (when the backend has it), Settings… | Theme… (grey while the theme follows the system's), Keymap….
+Left out, because Ideate can't run them: Plugins…, View Mode…, Backup and Sync…, Customize Main Toolbar…. When the header has no
+room, the gear goes first, before a name gets shorter. Not checked: a phone and a tablet.
