@@ -370,7 +370,14 @@ internal fun editorActions(session: ClientSession, path: String, window: Int) =
     moveCarets = session::moveCarets,
     caretAction = session::caretAction,
     cutAtCarets = session::cut,
-    dropText = session::dropText,
+    dropText = { drop ->
+      session.selectWindow(window)
+      session.dropText(drop)
+    },
+    dropFrom = { drop ->
+      session.selectWindow(window)
+      session.dropText(drop)
+    },
     selectRanges = session::selectRanges,
     placeCarets = session::placeCarets,
     toggleColumnMode = session::toggleColumnMode,

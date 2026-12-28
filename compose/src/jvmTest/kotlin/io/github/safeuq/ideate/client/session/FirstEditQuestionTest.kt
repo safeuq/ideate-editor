@@ -9,6 +9,7 @@ import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdCaretState
 import com.jetbrains.rd.ide.model.RdCaretStateChange
 import com.jetbrains.rd.ide.model.RdCaretStateSnapshot
+import com.jetbrains.rd.ide.model.RdCmdItem
 import com.jetbrains.rd.ide.model.RdDocumentChange
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdDocumentVersion
@@ -16,6 +17,7 @@ import com.jetbrains.rd.ide.model.RdEditorVersion
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdOld
 import com.jetbrains.rd.ide.model.RdPatch
+import com.jetbrains.rd.ide.model.RdPatchCmdStart
 import com.jetbrains.rd.ide.model.RdPatchDocumentVersion
 import com.jetbrains.rd.ide.model.RdPatchEditorVersion
 import com.jetbrains.rd.ide.model.RdProjectId
@@ -29,6 +31,7 @@ import com.jetbrains.rd.ide.model.TextControlLocation
 import io.github.safeuq.ideate.client.ui.ReplaceAll
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -603,5 +606,167 @@ class FirstEditQuestionTest {
     assertNull(linesInOrder("a\nb", 0))
     assertNull(linesInOrder("bb\naa\n", 0))
     assertNull(linesInOrder("aa\nbb", 0) { _, _ -> false })
+  }
+
+  private fun fileNow(path: String) =
+    EditorFile(path, session.text, emptyList(), emptyList(), editable = true)
+      .copy(selectionStart = session.selectionStart, selectionEnd = session.selectionEnd)
+
+  /** Drops the selected "bar" of the first file behind "one " of the second; [run] goes on. */
+  private fun dropBetween(
+    copies: Boolean = false,
+    asks: Boolean = false,
+    run: (from: FirstEditQuestionTest, into: FirstEditQuestionTest) -> Unit,
+  ) {
+    val from = FirstEditQuestionTest()
+    val into = FirstEditQuestionTest()
+    from.mayAsk = false
+    into.mayAsk = asks
+    from.open("foo bar baz", 4 to 7)
+    into.open("one two\nx\ny", 8 to 11)
+    val drop = TextDropBetween(from.fileNow("/From.java"), into.fileNow("/Into.java"), 4, copies)
+    into.session.dropIn(drop) { from.session }
+    run(from, into)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/849
+   *
+   * The text is deleted at its old place only once the backend has it at the new one, where it is
+   * selected with the caret at its start. Both commands have one group, so one Undo takes both.
+   */
+  @Test
+  fun `text dropped in another file goes in before it goes out`() = dropBetween { from, into ->
+    assertEquals("one bartwo\nx\ny", into.session.text)
+    assertEquals("foo bar baz", from.session.text)
+    assertEquals(0, from.changesSent(), "deleted without an answer")
+    into.answer()
+    assertEquals(0, from.changesSent(), "deleted before the check of the insertion")
+    into.answerAll()
+    from.answerAll()
+    assertEquals("one bartwo\nx\ny" to "foo  baz", into.text to from.text)
+    assertEquals(listOf(4 to 7), into.selections())
+    assertEquals(4, into.session.caret)
+    // `CommandMerger.shouldFlush`: one of another group between them, or of none, makes two Undos.
+    val groups =
+      listOf(into, from)
+        .flatMap { it.sent }
+        .mapNotNull { it.second.guess() }
+        .flatMap { it.changes }
+        .filterIsInstance<RdCmdItem>()
+        .mapNotNull { it.descriptor as? RdPatchCmdStart }
+        .filter { !it.isTransparent }
+        .map { it.groupId }
+    assertEquals(3, groups.size, "the text, its selection and the deletion")
+    assertNotNull(groups.distinct().single())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/849 */
+  @Test
+  fun `a copy in another file leaves the text and its selection`() =
+    dropBetween(copies = true) { from, into ->
+      into.answerAll()
+      assertEquals("one bartwo\nx\ny", into.text)
+      assertEquals(emptyList(), from.sent)
+      assertEquals(listOf(4 to 7), from.selections())
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/849
+   *
+   * The dragged text is never lost: whichever half is refused, one file still has it.
+   */
+  @Test
+  fun `a refused half of a drop loses nothing`() {
+    dropBetween { from, into ->
+      into.session.failure(into.sent.first().first)
+      into.seen++
+      into.answerAll()
+      assertEquals("one two\nx\ny", into.text)
+      assertEquals(emptyList(), from.sent, "the insertion was refused")
+    }
+    // Answered with success, but the document didn't take it: the check after it is asked again.
+    dropBetween { from, into ->
+      into.session.response(1, into.sent[0].second.guess())
+      repeat(2) { into.session.retry(into.sent.last().first, "not matched expected versions") }
+      assertEquals(emptyList(), from.sent, "the document didn't take the insertion")
+      into.session.dropPending()
+      into.session.recovered(null)
+      assertEquals(emptyList(), from.sent)
+    }
+    dropBetween { from, into ->
+      into.answerAll()
+      from.session.failure(from.sent.first().first)
+      assertEquals("foo bar baz", from.session.text)
+      assertEquals("one bartwo\nx\ny", into.text)
+    }
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/849 */
+  @Test
+  fun `the user's Cancel for the target keeps the text at its place`() {
+    for (isOk in listOf(false, true)) dropBetween(asks = true) { from, into ->
+      into.answerAll(isOk)
+      assertEquals(if (isOk) "one bartwo\nx\ny" else "one two\nx\ny", into.text)
+      if (isOk) from.answerAll()
+      assertEquals(if (isOk) "foo  baz" else "foo bar baz", from.session.text)
+    }
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/849 */
+  @Test
+  fun `a file that cannot be written takes no drop`() {
+    val from = FirstEditQuestionTest()
+    val into = FirstEditQuestionTest()
+    from.open("foo bar baz", 4 to 7)
+    into.open("one two")
+    into.isWritable = false
+    into.mayAsk = false
+    val drop = TextDropBetween(from.fileNow("/From.java"), into.fileNow("/Into.java"), 4, false)
+    into.session.dropIn(drop) { from.session }
+    assertEquals("one two", into.session.text)
+    assertEquals(1, into.refusals)
+    assertEquals(emptyList(), from.sent)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/849 */
+  @Test
+  fun `text of a read-only file is copied`() {
+    val from = FirstEditQuestionTest()
+    val into = FirstEditQuestionTest()
+    from.open("foo bar baz", 4 to 7)
+    from.isWritable = false
+    into.open("one two")
+    into.mayAsk = false
+    val drop = TextDropBetween(from.fileNow("/From.java"), into.fileNow("/Into.java"), 4, false)
+    into.session.dropIn(drop) { from.session }
+    into.answerAll()
+    assertEquals("one bartwo", into.text)
+    assertEquals(emptyList(), from.sent)
+    assertEquals(0, from.refusals)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/849
+   *
+   * What was typed before the answer came: the dragged text goes from where it is now, and a text
+   * that is no longer the dragged one stays.
+   */
+  @Test
+  fun `only the dragged text is deleted`() {
+    dropBetween { from, into ->
+      from.session.moveCaret(0)
+      from.session.type('>')
+      into.answerAll()
+      from.answerAll()
+      assertEquals(">foo  baz", from.text)
+    }
+    dropBetween { from, into ->
+      from.session.moveCaret(5)
+      from.session.type('e')
+      into.answerAll()
+      from.answerAll()
+      assertEquals("foo bear baz", from.text)
+    }
   }
 }

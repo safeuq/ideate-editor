@@ -2,9 +2,14 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -23,6 +28,7 @@ import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.EditorShown
 import io.github.safeuq.ideate.client.session.TextDrop
+import io.github.safeuq.ideate.client.session.TextDropBetween
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -30,6 +36,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.editorShown
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class WatchDragTest {
@@ -190,6 +197,134 @@ class WatchDragTest {
       }
       assertEquals(emptyList(), drops)
       assertEquals(false, carets.isEmpty(), "the mouse selected nothing")
+    }
+  }
+
+  /**
+   * Selected text is dragged to the editor beside: another file, or the same one in both halves of
+   * a split.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/849
+   */
+  @Test
+  fun selectedTextIsDraggedToTheEditorBeside() {
+    val left =
+      EditorFile(
+          "/work/Left.txt",
+          "one two\nthree\nfour",
+          emptyList(),
+          emptyList(),
+          editable = true,
+        )
+        .copy(selectionStart = 0, selectionEnd = 7, caret = 7)
+    var right by
+      mutableStateOf(
+        EditorFile("/work/Right.txt", "five\nsix", emptyList(), emptyList(), editable = true),
+      )
+    val drops = mutableListOf<Pair<String, Any>>()
+    @Composable
+    fun Editor(name: String, file: EditorFile) =
+      EditorView(
+        file,
+        scheme,
+        EditorActions(
+          type = {},
+          key = {},
+          moveCaret = { caret, anchor, _ -> carets += caret to anchor },
+          undo = {},
+          redo = {},
+          dropText = { drops += name to it },
+          dropFrom = { drops += name to it },
+        ),
+        Modifier.size(300.dp, 200.dp),
+        inlineValues = rememberInlineValueLinks(file.path, emptyMap()) { _, _, _, _ -> },
+      )
+    showUi(
+      600,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.size(600.dp, 200.dp).testTag("area")) {
+            WatchDragArea {
+              Row {
+                Editor("left", left)
+                Editor("right", right)
+              }
+            }
+          }
+        }
+      },
+    ) {
+      val inText = Offset(100f, 10f)
+      val beside = Offset(590f, 150f)
+      drag(inText, beside) {
+        val place = onNodeWithTag("drop caret").fetchSemanticsNode().positionInRoot
+        assertTrue(place.x > 300, "the caret is at $place")
+      }
+      onNodeWithTag("drop caret").assertDoesNotExist()
+      val end = right.text.length
+      assertEquals("right" to TextDropBetween(left, right, end, copies = false), drops.single())
+      assertEquals(emptyList(), carets)
+
+      drops.clear()
+      right = left
+      waitForIdle()
+      drag(inText, beside)
+      val moved = TextDrop(left.text, 0, 7, left.text.length, copies = false)
+      assertEquals("right" to moved, drops.single())
+      // In the dragged text itself, in the other half.
+      drops.clear()
+      drag(inText, Offset(400f, 10f)) { onNodeWithTag("drop caret").assertDoesNotExist() }
+      assertEquals(emptyList(), drops)
+    }
+  }
+
+  /**
+   * Another file opened in the same place: a press below its text is counted in its own lines, not
+   * in those of the longer file before it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/849
+   */
+  @Test
+  fun aPressBelowTheTextAfterAnotherFileWasOpened() {
+    fun file(name: String, text: String) =
+      EditorFile("/work/$name", text, emptyList(), emptyList(), editable = true)
+    var shown by mutableStateOf(file("Long.txt", "line\n".repeat(20)))
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          Box(Modifier.size(300.dp, 200.dp).testTag("area")) {
+            WatchDragArea {
+              EditorView(
+                shown,
+                scheme,
+                EditorActions(
+                  type = {},
+                  key = {},
+                  moveCaret = { caret, anchor, _ -> carets += caret to anchor },
+                  undo = {},
+                  redo = {},
+                  dropText = {},
+                ),
+                Modifier.size(300.dp, 200.dp),
+                inlineValues = rememberInlineValueLinks(shown.path, emptyMap()) { _, _, _, _ -> },
+              )
+            }
+          }
+        }
+      },
+    ) {
+      shown = file("Short.txt", "one\ntwo").copy(selectionStart = 0, selectionEnd = 3, caret = 3)
+      waitForIdle()
+      onNodeWithTag("area").performMouseInput {
+        moveTo(Offset(150f, 170f))
+        press()
+        release()
+      }
+      waitForIdle()
+      assertEquals("one\ntwo".length, carets.last().first)
     }
   }
 

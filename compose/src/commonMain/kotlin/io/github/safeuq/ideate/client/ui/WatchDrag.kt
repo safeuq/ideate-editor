@@ -73,6 +73,9 @@ class WatchDrag {
   /** The editor ([InlineValueLinks]) the text would drop in, and the pointer in it, in px. */
   internal var overEditor by mutableStateOf<Pair<InlineValueLinks, Offset>?>(null)
 
+  /** The editors on screen that take part in drags of text. */
+  internal val editors = mutableSetOf<InlineValueLinks>()
+
   /** `XWatchesViewImpl.update`: not on the value itself. */
   internal val reached: Target?
     get() = target?.takeIf {

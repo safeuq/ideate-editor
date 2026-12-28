@@ -20,6 +20,8 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
@@ -56,6 +58,10 @@ class InlineValueLinks(
 
   /** Null where the selected text can't be dragged; here for the same reason as [quick]. */
   internal var watchDrag: WatchDrag? = null
+
+  /** This editor as the start and the end of such a drag, and the system's window it is in. */
+  internal var selection: SelectionDrag? = null
+  internal var window: WindowInfo? = null
 
   /** By line of the file. */
   var values by mutableStateOf(values)
@@ -209,6 +215,7 @@ internal fun rememberInlineValueLinks(
     }
   links.values = values
   links.watchDrag = LocalWatchDrag.current
+  links.window = LocalWindowInfo.current
   links.fieldLine = fieldLine
   links.quick.ask = askQuick
   links.quick.frame = frame

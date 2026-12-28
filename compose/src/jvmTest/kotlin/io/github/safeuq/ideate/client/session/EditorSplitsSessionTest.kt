@@ -6,12 +6,15 @@ import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
+import com.jetbrains.rd.ide.model.RdApplyPatchRequest
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFailureResponse
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RdRequestHolder
 import com.jetbrains.rd.ide.model.RdResponses
+import com.jetbrains.rd.ide.model.RdSuccessResponse
 import com.jetbrains.rd.ide.model.RdTypeKeyRequest
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
 import com.jetbrains.rd.ide.model.TopBottomComponentUpdate
@@ -594,6 +597,47 @@ class EditorSplitsSessionTest {
     }
     fakeBackend.settle()
     return other
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/849
+   *
+   * Text dragged from one file's editor to another's: the deletion goes to the first file, and only
+   * when the backend has taken the insertion.
+   */
+  @Test
+  fun textDroppedInAnotherFileIsMoved() {
+    openFile()
+    val other = openOther()
+    val requests = CopyOnWriteArrayList<RdRequestHolder>()
+    fakeBackend.backend { protocol ->
+      protocol.documentsOperationModel.requestResponseModel.requestsWithTime.advise(
+        protocol.lifetime,
+      ) {
+        requests += it.requests
+      }
+    }
+    fun file(at: String) = session.state.value.editors.first { it.path == at }
+    val from = file(path).copy(selectionStart = 0, selectionEnd = 3)
+    val dragged = text.take(3)
+    session.dropText(TextDropBetween(from, file(other), 6, copies = false))
+    fakeBackend.settle()
+    assertEquals("class ${dragged}Other {}", file(other).text)
+    assertEquals(text, file(path).text, "deleted before the answer")
+
+    val asked = requests.toList()
+    fakeBackend.backend { protocol ->
+      protocol.documentsOperationModel.requestResponseModel.responsesWithTime.fire(
+        RdResponses(
+          asked.map {
+            RdSuccessResponse((it.request as? RdApplyPatchRequest)?.patch, it.requestId)
+          },
+          0,
+        ),
+      )
+    }
+    fakeBackend.settle()
+    assertEquals(text.drop(3), file(path).text)
   }
 
   /**

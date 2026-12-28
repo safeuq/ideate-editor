@@ -3434,6 +3434,12 @@ class ClientSession(
     selectedEditSession()?.drop(drop)
   }
 
+  /** The same from another file: the text is deleted there once the backend has it here. */
+  fun dropText(drop: TextDropBetween) = onRd {
+    completion?.cancel()
+    sessionOf(drop.into.path)?.dropIn(drop) { sessionOf(drop.from.path) }
+  }
+
   /** The find bar's Replace ([EditSession.replace]); the completion hides first. */
   fun replaceText(change: TextChange, caretAfter: Int, shown: EditorFile) = onRd {
     completion?.cancel()

@@ -842,3 +842,51 @@ deviates. One small difference stays: in a split window the line between two cel
 
 Seen on macOS in Islands Light with one cell: both colours, and the tab back in the window after a release
 with ⌘ held. A split window only by tests.
+
+## Addendum (2026-12-28, 20:51 IST): selected text dragged to another editor (issue 849)
+
+What IntelliJ does, read in the sources, not compared live (`EditorTransferHandler`, `EditorImpl.handleDrop`,
+`EditorImpl.runMouseDraggedCommand`):
+
+| | IntelliJ | Ideate |
+|---|---|---|
+| Move or copy | moves; copies with ⌘ or ⌥ on macOS, Ctrl elsewhere | the same |
+| Afterwards | the target has the focus, the dropped text is selected there, caret at its start | the same |
+| Read-only source | always copies | the same |
+| Read-only target | takes nothing | a side of a diff or a preview takes nothing; a file that is read-only on disk gets the usual question, and the source keeps its text until the answer |
+| Commands | "Paste", then "Move Selection", both in the group `DND_COMMAND_GROUP` | the same, in one group |
+| Order | deletes whatever became of the insertion | deletes after the insertion is confirmed (D135) |
+
+The two halves of a drop between files:
+
+1. `EditSession.dropIn` sends the insertion, then the marker that asks the backend for the document's version.
+2. Both are answered and the text is still in: `EditSession.dropOut` sends the deletion to the other file.
+   It looks for the dragged text where typing has moved it to. Example: `bar` is dragged and the user types an `e` in it
+   before the answer: `bear` stays.
+
+The two halves of one split file have one text, so there it is one change as within an editor (D82).
+
+An ordinary paste in Ideate already goes to the backend as its action `EditorPaste`, and could be waited for in the same
+way. It takes the text from the backend's clipboard, though, so a drop would replace what the user copied. Not built.
+
+Only editors in the same window of the system take such a drop, and only the mouse drags.
+
+Undo is one step over both files. The backend joins commands only while each one names the same group
+(`CommandMerger.shouldFlush`), so the selection that Ideate sends between the two halves names it too; without that it
+was one step for each file. IntelliJ on its own asks before it takes back a change in several files
+(`UndoableGroup.shouldAskConfirmation`); a backend for remote development doesn't, so no question comes in Ideate.
+
+Seen live on the Mac on 2026-12-28 with IntelliJ 263, One.java and Two.java side by side:
+
+| Done | Result |
+|---|---|
+| Moved, then ⌘Z in Two.java | both files as before, no question |
+| ⌘⇧Z in Two.java, then ⌘Z in One.java | both halves again, then both files as before |
+| Moved, Two.java's tab closed, ⌘Z in One.java | both files as before, also Two.java when it is opened again |
+| Moved, ` // more` typed in Two.java, ⌘Z in One.java | only One.java has its text back, Two.java keeps text and comment; ⌘Z twice in Two.java takes back the comment, then the insertion |
+| Moved to Two.java and straight back | two steps: one ⌘Z takes back only the second drag |
+| Copied with ⌘, then ⌘Z | One.java never changed, the copy is gone after one ⌘Z |
+| Moved within One.java, then ⌘Z | one step, as before |
+
+Not seen live: a refused insertion or deletion (tests only), and Undo after a refused deletion. The backend has got the
+same commands then as for a copy.

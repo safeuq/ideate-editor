@@ -48,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.DontMemoize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -196,6 +197,7 @@ import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.SoftWraps
 import io.github.safeuq.ideate.client.session.TextAnnotations
 import io.github.safeuq.ideate.client.session.TextDrop
+import io.github.safeuq.ideate.client.session.TextDropBetween
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.TextPlace
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
@@ -566,6 +568,8 @@ class EditorActions(
   val cutAtCarets: () -> Unit = {},
   /** Selected text dragged to another place (ClientSession.dropText); null: only to the watches. */
   val dropText: ((TextDrop) -> Unit)? = null,
+  /** Text dragged here from another file's editor; null where it can't be dropped. */
+  val dropFrom: ((TextDropBetween) -> Unit)? = null,
   /**
    * A caret for each range, with it selected (ClientSession.selectRanges); null as [moveCarets].
    */
@@ -4292,20 +4296,7 @@ fun EditorView(
                     }
                     return@awaitEachGesture
                   }
-                  if (
-                    startsTextDrag(modifiers) &&
-                      dragsSelection(
-                        inlineValues,
-                        down,
-                        press.editorOrigin,
-                        SelectionDrag(
-                          { latest.file },
-                          { position -> position.takeIf(::isOverText)?.let(::offsetAt) },
-                          { focus.focusRequester.requestFocus() },
-                          latest.actions.dropText.takeIf { !latest.readOnly },
-                        ),
-                      )
-                  )
+                  if (startsTextDrag(modifiers) && dragsSelection(inlineValues, down))
                     return@awaitEachGesture
                   memory.dragAnchor =
                     if (modifiers.isOnlyShift) selectionAnchor() else offsetAt(down.position)
@@ -5304,10 +5295,21 @@ fun EditorView(
             )
           }
         }
+        inlineValues.TakesDrops(
+          SelectionDrag(
+            { latest.file },
+            { press.editorOrigin },
+            // Compose doesn't see what the local functions use, and would keep the last file's.
+            @DontMemoize { position -> position.takeIf(::isOverText)?.let(::offsetAt) },
+            { focus.focusRequester.requestFocus() },
+            latest.actions.dropText.takeIf { !latest.readOnly },
+            latest.actions.dropFrom.takeIf { !latest.readOnly },
+          ),
+        )
         inlineValues.DropCaret(
           metrics.caretHeight,
           Color(scheme.color("CARET_COLOR") ?: scheme.foreground),
-          ::caretCornerAt,
+          @DontMemoize { caretCornerAt(it) },
         )
         inlineValues.runToCursor.Button(metrics.gutterWidth, scheme) { row ->
           listState.layoutInfo.visibleItemsInfo

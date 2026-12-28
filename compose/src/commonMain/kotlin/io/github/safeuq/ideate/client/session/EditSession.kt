@@ -203,6 +203,9 @@ private const val LINES_WAIT_MS = 200L
 /** The id of a request that isn't sent yet; the backend's ids start at 1. */
 private const val HELD = 0L
 
+/** `EditorImpl.DND_COMMAND_GROUP`: one Undo takes back both halves of a drop. */
+private val DROP_GROUP = RdStringGroupId("DndCommand")
+
 /** How often the first edit's question goes to the backend when that can't place it. */
 private const val MAX_QUESTION_TRIES = 3
 
@@ -734,6 +737,9 @@ class EditSession(
   fun afterPendingEdits(action: () -> Unit) {
     if (pending.isEmpty()) action() else whenAnswered += action
   }
+
+  /** How often the backend's state didn't come ([recovered]): the text may not be the backend's. */
+  private var missedStates = 0
 
   /** The first change of the text the backend hasn't confirmed. */
   private val oldestEdit
@@ -1415,7 +1421,11 @@ class EditSession(
     if (after != carets) sendCaretChange(after, kept)
   }
 
-  private fun sendCaretChange(after: List<EditorCaret>, newPrimary: RdCaretId = primary.id) {
+  private fun sendCaretChange(
+    after: List<EditorCaret>,
+    newPrimary: RdCaretId = primary.id,
+    group: RdCmdGroupId? = null,
+  ) {
     val before = snapshot()
     val oldState = caretState()
     val editorBefore = editorVersion
@@ -1429,13 +1439,13 @@ class EditSession(
       RdPatch(
         changes =
           listOf(
-            commandStart(commandId, "#", null),
+            commandStart(commandId, "#", group),
             // `PatchEngineEditorSynchronizer.sendCaretState`: after a change of the text that left
             // the caret alone, the backend's old state still names the text's version before it.
             if (editorBefore.documentHash == documentVersion.hash)
               RdCaretStateChange(oldState, newState, identity.editorId)
             else RdCaretStateSnapshot(true, newState, identity.editorId),
-            commandFinish(commandId, "#", null),
+            commandFinish(commandId, "#", group),
           ),
         features = emptyList(),
         expectedItemVersions =
@@ -1690,6 +1700,7 @@ class EditSession(
    * have a request on the way when the answer comes: the state goes under it, as in [rebase].
    */
   fun recovered(state: RdPatch?) {
+    if (state == null) missedStates++
     val earlier = if (state == null) emptyList() else pending.toList()
     if (state != null) {
       rollBackPending()
@@ -2386,6 +2397,69 @@ class EditSession(
     sendTransparentMarker(checksEdit = true)
     sendCaretChange(listOf(EditorCaret(primary.id, start, start, start + length)))
   }
+
+  /**
+   * The first half of a drop from another file (`EditorImpl.handleDrop`): the text goes in and is
+   * selected, the caret at its start. Its deletion in [source] follows once the backend has it
+   * here, not after a refusal or without an answer (D135). A read-only source keeps it, as in
+   * `EditorImpl.runMouseDraggedCommand`; null once its editor is closed.
+   */
+  internal fun dropIn(drop: TextDropBetween, source: () -> EditSession?) {
+    val moves = !drop.copies && source()?.isWritable() == true
+    val missedBefore = missedStates
+    var isTaken = { false }
+    var waits = false
+    perform {
+      isTaken = { false }
+      if (drop.into.text != text || guardedBlocks()?.refuses(drop.to, drop.to) == true)
+        return@perform
+      val before = text
+      val edited =
+        edit(
+          "Paste",
+          "Paste",
+          DROP_GROUP,
+          DROP_GROUP,
+          at = { CaretEdit(drop.to, "", drop.dragged, drop.to) },
+        ) { patch ->
+          RdApplyPatchRequest(patch)
+        }
+      if (!edited) return@perform
+      val made = text
+      sendTransparentMarker(checksEdit = true)
+      val end = drop.to + drop.dragged.length
+      // `CommandMerger.shouldFlush`: a command of another group would end the Undo step here.
+      sendCaretChange(listOf(EditorCaret(primary.id, drop.to, drop.to, end)), group = DROP_GROUP)
+      // The user may have typed on meanwhile: only what this edit put in counts.
+      isTaken = {
+        missedStates == missedBefore && mergedEdits(text, before, made) == Restored.Already
+      }
+      if (!waits) afterPendingEdits { if (moves && isTaken()) source()?.dropOut(drop) }
+      waits = true
+    }
+  }
+
+  /**
+   * The second half (`EditorTransferHandler.removeDraggedOutFragment`): the dragged text goes from
+   * its old place, unless something else is there by now.
+   */
+  internal fun dropOut(drop: TextDropBetween) =
+    perform(atEveryCaret = true) {
+      val start = movedPlace(drop.from.text, text, drop.from.selectionStart)
+      if (!text.startsWith(drop.dragged, start)) return@perform
+      val edited =
+        edit(
+          "Move Selection",
+          "Move Selection",
+          DROP_GROUP,
+          DROP_GROUP,
+          at = { null },
+          elsewhere = listOf(CaretEdit(start, drop.dragged, "")),
+        ) { patch ->
+          RdApplyPatchRequest(patch)
+        }
+      if (edited) sendTransparentMarker(checksEdit = true)
+    }
 
   /**
    * Puts the edits back that made [result] of [base], as [restoredEdits] says: one command, so one

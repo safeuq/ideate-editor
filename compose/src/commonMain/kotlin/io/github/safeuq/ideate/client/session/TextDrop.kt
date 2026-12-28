@@ -23,3 +23,22 @@ data class TextDrop(
   val changes: Boolean
     get() = to < start || to > end || to == end && copies
 }
+
+/**
+ * The selected text of [from] on its way to [to] in the file [into], both as they were shown then;
+ * with [copies] it stays in [from] too.
+ */
+data class TextDropBetween(
+  val from: EditorFile,
+  val into: EditorFile,
+  val to: Int,
+  val copies: Boolean,
+) {
+  init {
+    require(from.selectionStart < from.selectionEnd) { "No selected text" }
+    require(to in 0..into.text.length) { "No place $to in the text" }
+  }
+
+  val dragged: String
+    get() = from.text.substring(from.selectionStart, from.selectionEnd)
+}
