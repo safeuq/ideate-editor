@@ -734,3 +734,19 @@ popups) take the focus and have closed on Back already. With the soft keyboard u
 ## Addendum (2026-12-28, 14:40 IST): the More link's shortcut (issue 957)
 
 "More (⇧⌘F8)" had the Mac's shortcut in its text on every system. As in IntelliJ's `BreakpointEditor` constructor, the text is "More" plus the first keyboard shortcut of `ViewBreakpoints` in the keymap in use, for example "More (Ctrl+Shift+F8)", and only "More" if it has none.
+
+## Addendum (2026-12-28, 21:48 IST): the square for a colour (issue 1049)
+
+A line with a colour in it, for example `new Color(255, 0, 0)` in Java, has a square of that colour in the gutter. The backend
+sends it as a `ColorIconModel`; IntelliJ paints it as `ColorIcon(16, 13)`. Measured in JetBrains Client, dark theme:
+
+| What | JetBrains Client | Ideate |
+|---|---|---|
+| size | 13 × 13 in a box of 16 | 13 × 13 in the box of 14 that all gutter icons have |
+| from the left | 29; the other icons begin at 28 | 1 to the right of the other icons |
+| from the top of a line 22 high | 4 | 4 |
+| colour | `#FF0000`, no border, square corners; the colour is the same in every theme | the same |
+
+`bgcolor="#ff0000"` in an HTML file gets no square there either. In JetBrains Client a click opens the colour chooser. Ideate's
+square takes no click until it has a chooser (issue 1004). With several icons in one line the next one stands 2 closer than in
+JetBrains Client, because of the smaller box.

@@ -73,8 +73,10 @@ class IconJar(file: File) {
           jar.getInputStream(entry).use { it.readBytes().decodeToString() }
         }
       } ?: files.firstNotNullOfOrNull(SENT_ICONS::get) ?: return null
-    // A project's own icon keeps its colours: IntelliJ loads it without the theme's patcher.
-    return if (path.startsWith(PROJECT_ICON_PREFIX)) body else palette.patch(path, body)
+    // A project's own icon keeps its colours: IntelliJ loads it without the theme's patcher. So
+    // does a colour's square.
+    val keepsColours = path.startsWith(PROJECT_ICON_PREFIX) || path.startsWith(COLOUR_PREFIX)
+    return if (keepsColours) body else palette.patch(path, body)
   }
 
   companion object {
@@ -143,6 +145,24 @@ class IconJar(file: File) {
     }
 
     private const val LARGEST_ICON_SIDE = 1024
+
+    private const val COLOUR_PREFIX = "colour/"
+
+    /**
+     * The path of a square in [argb], e.g. `colour/ffff0000.svg`. As IntelliJ's `ColorIcon(16, 13)`
+     * stands in the gutter: 13 wide, 1 to the right of the other icons, which are 14 wide, and
+     * level with their top.
+     */
+    fun colourSquare(argb: Long): String {
+      val path = "$COLOUR_PREFIX%08x.svg".format(argb)
+      val opacity = (argb ushr 24) / 255f
+      val square =
+        """<svg width="14" height="14" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg">""" +
+          """<rect x="1" y="0" width="13" height="13" fill="#%06x" fill-opacity="$opacity"/></svg>"""
+            .format(argb and 0xFFFFFF)
+      remember(path, mapOf(path to square.toByteArray()))
+      return path
+    }
 
     /** The painter of [rememberImage]'s [path]; null for any other path or a broken picture. */
     fun image(path: String): Painter? =

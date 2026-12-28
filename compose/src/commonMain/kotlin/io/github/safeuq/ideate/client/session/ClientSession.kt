@@ -85,6 +85,7 @@ import com.jetbrains.rd.ide.model.CodeVisionExtraActionClickedArguments
 import com.jetbrains.rd.ide.model.CodeVisionHighlighterModel
 import com.jetbrains.rd.ide.model.CodeVisionProviderClickedArguments
 import com.jetbrains.rd.ide.model.CodeVisionSettingsModel
+import com.jetbrains.rd.ide.model.ColorIconModel
 import com.jetbrains.rd.ide.model.ColorizedIconModel
 import com.jetbrains.rd.ide.model.ComponentRect
 import com.jetbrains.rd.ide.model.CompositionIconModel
@@ -12848,7 +12849,8 @@ class ClientSession(
               model.start,
               gutterIcon,
               model.id,
-              hasLeftAction = it.leftAction != null,
+              // shortcut: a colour's square takes no click until there is a chooser (issue 1004)
+              hasLeftAction = it.leftAction != null && it.icon !is ColorIconModel,
               hasRightAction = it.rightAction != null,
               hasPopupGroup = it.popupGroup != null,
               kindWeight = GutterIcons.kindWeight(it.kind.name),
@@ -12960,6 +12962,9 @@ class ClientSession(
         is CropIconModel -> iconPaths(icon.base)
         is RotatedIconModel -> iconPaths(icon.staticNode)
         is CustomImageIconModel -> iconPaths(icon.model)
+        // The colour of a line's code, in the gutter.
+        is ColorIconModel ->
+          listOfNotNull(icon.color.toArgb(dark = false)?.let(IconJar::colourSquare))
         else -> {
           if (unhandledIconTypes.add(icon::class.simpleName.orEmpty()))
             println("Icon type not handled yet: $icon")

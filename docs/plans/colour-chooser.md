@@ -117,3 +117,41 @@ wide, so it fits a phone held upright; it is about 280 high without recent colou
 
 Before building: measure popup and dialog in JetBrains Client (the table above) and look which way the client's own
 Mark Object takes there.
+
+## Addendum (2026-12-28, 21:48 IST): decided, and the popup measured
+
+Step 0 is done (issue 1048), and the square in the gutter is drawn (issue 1049). Decided by the coordinator:
+
+1. The popup's body is used in the dialog too (D136).
+2. No pipette for now (D137, or in one entry with D136).
+3. On a small screen the chooser is a dialog, docked at the bottom above the keyboard like the other dialogs.
+
+The user decides on the look, from pictures (desktop and phone width, light and dark), before anything lands.
+
+Measured in JetBrains Client: a click on the square at `new Color(255, 0, 0)`, with opacity, dark theme. The whole body is 300 × 280.
+
+| Part | x, y, width × height | Notes |
+|---|---|---|
+| `SaturationBrightnessComponent` | 0, 0, 300 × 147 | wants 150; the layout takes 3 off |
+| `ColorAdjustPanel` | 0, 147, 300 × 72 | wants 80; margins 4, 14, 0, 14 |
+| pipette | 19, 162, 45 × 45 | |
+| colour circle | 73, 162, 45 × 45 | border 6, so 33 across |
+| hue slider | 123, 162, 162 × 22 | border 0, 16, 8, 16 |
+| opacity slider | 123, 184, 162 × 22 | border 8, 16, 0, 16 |
+| labels R, G, B, A% | 15, 67, 119, 171 from the left; 219; 52 × 17 | centred, 13 px |
+| their fields | below, at 236; 52 × 34 | border 3, text centred |
+| label and field of Hex | 223 from the left; 62 wide | has the focus at the start, all its text selected |
+| below the fields | 10 | |
+
+- With opacity Hex has eight digits (`FF0000FF`), and the field is too narrow for them: only `000FF` is to be seen.
+- The popup came up at the mouse pointer, not at the square.
+- Not looked at in the light theme. The colours of both themes are in the open sources:
+
+| Colour | Light | Dark |
+|---|---|---|
+| background | `#FCFCFC` | `#404040` (measured) |
+| labels | `#BABABA` | `#BABABA` |
+| slider's knob, its border | `#FFFFFF`, `#646464` | `#FFFFFF`, `#404040` |
+| circle's border | black, 10 % | white, 10 % |
+
+Not checked: the `DIALOG` request in JetBrains Client, and the client's own Mark Object there.

@@ -1,10 +1,12 @@
 package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.ColorIconModel
 import com.jetbrains.rd.ide.model.RdDocumentId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.RgbColor
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addCodeVision
 import io.github.safeuq.ideate.client.testing.addGutterFill
@@ -16,9 +18,14 @@ import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.removeHighlighters
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.ui.IconJar
+import io.github.safeuq.ideate.client.ui.theme.ISLANDS_DARK
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The marks below the caret while text is typed: they move at once, not with the backend's echo.
@@ -102,6 +109,33 @@ class TypingAboveMarksTest {
 
     val entered = type('\n')
     assertEquals(entered.text.indexOf("int b;"), entered.gutterIcons.single().offset)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1049
+   *
+   * The colour of a line's code is a square in the gutter, in just that colour in every theme. It
+   * takes no click, as there is nothing to choose a colour with.
+   */
+  @Test
+  fun `the colour in a line is a square in the gutter`() {
+    open()
+    // A colour the dark theme changes in its own icons.
+    val colour = ColorIconModel(RgbColor(0x6C, 0x70, 0x7E))
+    val icon = backendSends {
+      it.addGutterIcon(documentId, text, 5, 0, icon = "", model = colour)
+    }
+      .gutterIcons
+      .single()
+
+    val clientLib = checkNotNull(System.getProperty("jetbrainsClientLib"))
+    val iconJar = IconJar(File(clientLib, "intellij.platform.icons.jar"))
+    val square = iconJar.svg(icon.iconPaths.single(), ISLANDS_DARK)!!
+    assertTrue(
+      """x="1" y="0" width="13" height="13" fill="#6c707e" fill-opacity="1.0"""" in square,
+      square,
+    )
+    assertFalse(icon.hasLeftAction)
   }
 
   /**

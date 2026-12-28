@@ -870,7 +870,8 @@ internal fun IProtocol.addDiffMark(
 /**
  * The backend puts the icon [icon] with a left click action in the gutter at [start] of [text], the
  * text of [documentId], which [openDocument] made with `withMarkup`; settle first, as for
- * [addDiffMark]. With [update] it sends the icon [id] once more, e.g. with a new [start].
+ * [addDiffMark]. With [update] it sends the icon [id] once more, e.g. with a new [start]. [model]
+ * is for an icon that isn't a file.
  */
 internal fun IProtocol.addGutterIcon(
   documentId: RdDocumentId,
@@ -879,12 +880,13 @@ internal fun IProtocol.addGutterIcon(
   start: Int,
   icon: String,
   update: Boolean = false,
+  model: IconModel = ImageIconModel(ImageIconModelId(1, icon, "", ""), 16, 16, 0, null),
 ) {
   addHighlighter(
     documentId,
     GutterMarkHighlighterModel(
       GutterMarkRendererModel(
-        ImageIconModel(ImageIconModelId(1, icon, "", ""), 16, 16, 0, null),
+        model,
         emptyList(),
         RdPopupMenuItemKind.Gutter,
         false,
