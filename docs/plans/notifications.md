@@ -313,3 +313,36 @@ with its entry off; tags taken out; an old settings file; the check box and Appl
 - Location (D63): a combo box, plus the balloons' places for four corners in `balloonTops`, and what a phone does with it.
 - Sound per group: IntelliJ's `soundSignals`; the sound files, a player each for desktop and Android, one check box.
 - Read aloud: macOS only; one check box, and a call to macOS's speech.
+
+## Addendum 2026-12-29 02:14 IST: the answers, and whether macOS still shows it (issue 791)
+
+Decided by intellij-head (2026-12-29): the plan is accepted as D140. The title is the backend's message and the text stays
+empty, without the project's name. The 5 seconds are left out unless Ideate already sees a build's start and end. No check
+box on Android, nor where it doesn't work.
+
+But the macOS call the plan is built on may show nothing for Ideate, so nothing is built yet.
+
+| | `NSUserNotificationCenter` | `UNUserNotificationCenter` |
+|---|---|---|
+| State | In Apple's headers deprecated since macOS 11, "should be replaced with UserNotifications.frameworks API". The class still exists on macOS 27.2. | Current |
+| Used by | IntelliJ 2026.3 (`MacOsNotifications`), whose app has a Developer ID signature | - |
+| App signed only ad hoc, as `dmgAppImage` does it | Reports from other projects: nothing appears, no question and no error | Reports differ. One project on macOS 27 got the question and the notification, once the identifier of the signature was the one in `Info.plist`. Another found no source that settles it |
+
+Ideate's signature has the right identifier: `codesign -dv` on the last built app gives `io.github.safeuq.ideate`, as in
+`Info.plist`. These are other projects' reports, not measurements of ours; only a live check with the packaged app tells.
+
+What `UNUserNotificationCenter` needs:
+
+1. Its framework loaded (`UserNotifications.framework`), and an app bundle: `currentNotificationCenter` throws without one,
+   and that ends the process. So never from Gradle or a test; the check for `jpackage.app-path` comes first.
+2. `requestAuthorizationWithOptions:completionHandler:` once. macOS then asks the user. The answer comes to an Objective-C
+   block, which has to be built by hand with `java.lang.foreign` (a struct with a pointer to an upcall).
+3. For each one a `UNMutableNotificationContent` with the title, a `UNNotificationRequest` with an identifier, and
+   `addNotificationRequest:withCompletionHandler:`. `removeAllDeliveredNotifications` exists here too.
+4. A place for a refusal: it must be seen in the settings page, or the check box does nothing and doesn't say so.
+5. Perhaps a Developer ID certificate. Without one macOS may also ask again after an update, as an ad hoc signature changes
+   with each build.
+
+Next step: a small app of its own, signed ad hoc like Ideate, that tries both calls once while the user watches. It takes
+the choice of the call and the need for a certificate out of the guessing. The rest of the plan (the hook, the setting, the
+check box and their tests) is the same for both calls.
