@@ -195,3 +195,26 @@ How it works in Ideate:
 Only gutter hints are measured against the window. Hints at the caret go by the same rule in `HintManagerImpl`, but in Ideate they still go by the screen; that isn't measured.
 
 Found on the way (issue 1015, there since 4 December): when any document closed, the marks of all documents were forgotten, because every document's own markup has the source name `document`. The hint's report is a document too, so the marks answered only until the first hint closed. `GutterMarkups.removeMarkup` now drops the entries of the one markup.
+
+## Addendum (2026-12-28, 19:22 IST): a click goes on when the gutter changes (issue 1030)
+
+`CoverageHintTest.theHintGoesWithAKeyAndAnotherHint` failed now and then in full runs: the arrow key didn't close the hint. Marks are shown 32 ms after their message, so the first one can arrive in the middle of the test's click. The app had the fault, not the test:
+
+| The test | Before | Now |
+|---|---|---|
+| as it is, 40 times | 3 failures | none |
+| the mark sent between press and release | fails at the same check | passes |
+
+The editor's handlers for clicks, drags and the pointer were `pointerInput(file.path, metrics)`. Compose starts such a handler anew when a key changes, and the new one hasn't seen the press. `metrics` changes with the first coverage mark, with each line added or removed, with more icons side by side in the gutter, and with annotations.
+
+| Between press and release | Before | Now |
+|---|---|---|
+| the first coverage mark arrives, click | no caret, no focus | the caret moves, the editor has the focus |
+| lines are added, click | the same | the same |
+| the first coverage mark arrives, drag | the selection stays as it was | the selection goes on |
+| the first coverage mark arrives, a finger's tap | nothing | the caret moves |
+| a long press | opens the menu | the same: `ContextMenuArea` never starts anew |
+
+The handlers now read `EditorLatest.metrics` and `EditorLatest.actions`, which each composition sets. They start anew only for another file, text style, density or tab size. The actions are there too, because a diff's side makes new ones with each change and the handlers got them only when they started anew.
+
+A pinned line's click had the same fault: its handler started anew with each scroll and each edit. It now runs as long as the line's place.

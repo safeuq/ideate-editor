@@ -420,6 +420,14 @@ internal class EditorLatest {
     return most
   }
 
+  var metrics by LatestState<EditorMetrics>()
+
+  /** By identity: they are functions. */
+  var actions by LatestState<EditorActions>(referentialEqualityPolicy())
+  var readOnly by LatestState<Boolean>()
+
+  /** Where the error stripe starts, in px. */
+  var stripeTop by LatestState<Float>()
   var lines by LatestState<DocumentLines>()
   var unifiedLineNumbers by LatestState<UnifiedLineNumbers?>()
   var visual by LatestState<VisualLines>()
