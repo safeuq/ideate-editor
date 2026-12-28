@@ -236,6 +236,7 @@ import com.jetbrains.rd.ide.model.clipboardModel
 import com.jetbrains.rd.ide.model.codeStructureTreeModel
 import com.jetbrains.rd.ide.model.codeVisionModel
 import com.jetbrains.rd.ide.model.codeVisionSettingsModel
+import com.jetbrains.rd.ide.model.colorChooserModel
 import com.jetbrains.rd.ide.model.debuggerConsoleInfoModel
 import com.jetbrains.rd.ide.model.diffViewer.DiffBeFileEditorModel
 import com.jetbrains.rd.ide.model.diffViewer.diffViewersModel
@@ -8211,6 +8212,12 @@ class ClientSession(
       )
 
     fileOffers = FileOffers(lifetime, protocol.fileTransmissionModel, ::onRd, ::log)
+
+    // Every colour question is answered as Cancel does until there is a chooser (issue 1004). The
+    // backend's event thread waits for `closed`, also after the connection has ended (issue 1048).
+    protocol.colorChooserModel.colorChooserSessions.view(lifetime) { _, _, chooser ->
+      chooser.closed.fire(null)
+    }
 
     vfs = protocol.vfsModel
     permissions = protocol.userPermissionModel
