@@ -34,6 +34,8 @@ data class TextFragment(
   val searchMatch: Boolean = false,
   /** Underlined, and a click on it goes to the tree's `onLink`. */
   val link: Boolean = false,
+  /** The backend's colour, which follows the theme; goes before [foreground]. */
+  @Transient val themed: ColorRef? = null,
 )
 
 /** One row of the Project view, as `RdProjectViewItem` describes it. */

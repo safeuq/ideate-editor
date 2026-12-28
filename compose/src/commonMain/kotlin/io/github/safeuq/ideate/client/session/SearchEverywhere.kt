@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.framework.RdId
+import com.jetbrains.rd.ide.model.DualColor
 import com.jetbrains.rd.ide.model.RgbaColor
 import io.github.safeuq.ideate.client.IdeateBundle
 import java.nio.ByteBuffer
@@ -601,10 +603,10 @@ data class TextChunk(
 )
 
 /**
- * A `ColorId`: a theme key ([key], e.g. `Component.infoForeground`) with its fallback, or a fixed
- * colour; [argb] e.g. `0xFFCF8E6D`.
+ * A `ColorId`: a theme key ([key], e.g. `Component.infoForeground`) with its fallback, or a colour
+ * without one; [argb] e.g. `0xFFCF8E6D`, and [dark] for a dark theme (`JBColor`).
  */
-data class ColorRef(val key: String?, val argb: Long)
+data class ColorRef(val key: String?, val argb: Long, val dark: Long = argb)
 
 /**
  * The popup's state and its calls to [kernel]: one search per query, the rows in IntelliJ's order,
@@ -1415,7 +1417,8 @@ private fun textChunk(fields: JsonObject): TextChunk {
  * A `ColorId` JSON, `{"serializedValue": "<base 64>"}`. The blob (IntelliJ's binary form) holds
  * either a theme key as UTF-16LE with its fallback colours, or the colour alone, each colour as
  * four little-endian ints R, G, B, A. Examples: `Component.infoForeground` then 120, 120, 120, 255;
- * or 207, 142, 109, 255 (the keyword orange). The first such colour is the one used.
+ * or 207, 142, 109, 255 (the keyword orange). A `JBColor` is two of them, light and dark: 0, 0, 0,
+ * 255 and 187, 187, 187, 255.
  */
 internal fun colorRef(json: JsonElement?): ColorRef? {
   val blob =
@@ -1428,32 +1431,31 @@ internal fun colorRef(json: JsonElement?): ColorRef? {
       value or ((bytes[at + index].toLong() and 0xFF) shl (8 * index))
     }
   // After its type's id and size, else the size counts as a red of 16 before a blue of 255.
-  val header = rgbaHeader()
-  val typed =
-    (0..bytes.size - 28).firstOrNull { at -> header.indices.all { bytes[at + it] == header[it] } }
+  fun after(header: ByteArray): Int? =
+    (0..bytes.size - header.size)
+      .firstOrNull { at -> header.indices.all { bytes[at + it] == header[it] } }
+      ?.plus(header.size)
+  val pair = after(colourHeader(DualColor.id, 32))
   val colour =
-    typed?.plus(header.size)
+    pair
+      ?: after(colourHeader(RgbaColor.id, 16))
       ?: (0..bytes.size - 16).firstOrNull { at ->
         (0 until 4).all { int(at + it * 4) in 0..255 } && int(at + 12) == 255L
       }
       ?: return null
-  val argb =
-    (int(colour + 12) shl 24) or (int(colour) shl 16) or (int(colour + 4) shl 8) or int(colour + 8)
+  fun argb(at: Int) =
+    (int(at + 12) shl 24) or (int(at) shl 16) or (int(at + 4) shl 8) or int(at + 8)
   val key =
     Regex("(?:[\\x20-\\x7E]\\x00){4,}")
       .find(String(bytes, Charsets.ISO_8859_1).substring(0, colour))
       ?.value
       ?.filterIndexed { index, _ -> index % 2 == 0 }
-  return ColorRef(key, argb)
+  return ColorRef(key, argb(colour), argb(if (pair == null) colour else pair + 16))
 }
 
-/** What rd writes before an `RgbaColor`'s four ints: its type's id and their size, 16. */
-private fun rgbaHeader(): ByteArray =
-  ByteBuffer.allocate(12)
-    .order(ByteOrder.LITTLE_ENDIAN)
-    .putLong(RgbaColor.id.hash)
-    .putInt(16)
-    .array()
+/** What rd writes before a colour's ints: its type's id and their size, e.g. 16 for `RgbaColor`. */
+private fun colourHeader(type: RdId, size: Int): ByteArray =
+  ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putLong(type.hash).putInt(size).array()
 
 /**
  * `SeComposedWeight.compareTo`: key by key in key order (`order`, then `id`), a missing component

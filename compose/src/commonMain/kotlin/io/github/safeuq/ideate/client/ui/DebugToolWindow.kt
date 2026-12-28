@@ -627,7 +627,9 @@ internal fun DebugVariables.asTree(
         row.parent,
         // The field over the value has a border around it that the value would show through.
         // XValueNodeImpl.updateText: the mark comes before the name.
-        listOfNotNull(row.mark?.let { TextFragment("[${it.label}] ", BOLD, it.color) }) +
+        listOfNotNull(
+          row.mark?.let { TextFragment("[${it.label}] ", BOLD, null, themed = it.color) },
+        ) +
           (if (id == editing && !row.isWatch) row.nameAndSeparator else row.text).map {
             TextFragment(it.text, 0, colours[it.style], secondary = it.style == ValueStyle.COMMENT)
           },
@@ -858,7 +860,7 @@ private fun FrameRow(
   Row(
     Modifier.fillMaxWidth()
       .height(FRAME_ROW_HEIGHT)
-      .background(frame.background?.takeIf { !goes }?.let { Color(it) } ?: Color.Transparent)
+      .background(frame.background?.takeIf { !goes }?.color() ?: Color.Transparent)
       .frameHover { currentOnHover(it) }
       .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
       .padding(horizontal = FRAME_SELECTION_INSET)
@@ -883,7 +885,7 @@ private fun FrameRow(
     val label = buildAnnotatedString {
       for (fragment in text) {
         // A selected row's text is all in the selection's colour while the list has the focus.
-        val color = fragment.foreground?.takeIf { !(selected && focused) }?.let { Color(it) }
+        val color = fragment.themed?.takeIf { !(selected && focused) }?.color()
         val start = length
         withStyle(
           SpanStyle(

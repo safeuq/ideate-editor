@@ -43,8 +43,8 @@ enum class ValueStyle {
 
 data class ValueText(val text: String, val style: ValueStyle)
 
-/** `XValueMarkerDto`: the label of a marked object, e.g. "first"; [color] is ARGB. */
-data class ValueMark(val label: String, val color: Long?)
+/** `XValueMarkerDto`: the label of a marked object, e.g. "first". */
+data class ValueMark(val label: String, val color: ColorRef?)
 
 /**
  * `XFullValueEvaluatorDto`: the backend has more than the row shows, e.g. a text of 5,000

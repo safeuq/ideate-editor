@@ -107,6 +107,7 @@ import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.stringWidth
@@ -731,9 +732,10 @@ private fun RowScope.SeTextSearchItemPresentationRenderer(row: TextRow, selected
   )
 }
 
-/** A `ColorId`'s colour: its theme key in the current theme, else its own colour. */
+/** A `ColorId`'s colour: its theme key in the current theme, else its own colour for that theme. */
 internal fun ColorRef.color(): Color =
-  key?.let { runCatching { Islands.color(it) }.getOrNull() } ?: Color(argb)
+  key?.let { runCatching { Islands.color(it) }.getOrNull() }
+    ?: Color(if (LafManager.currentTheme.isDark) dark else argb)
 
 /** A result row's widths in px: the folder (with its gap), the location's text, its icon. */
 private class RowWidths(val folder: Int, val location: Int, val locationIcon: Boolean)

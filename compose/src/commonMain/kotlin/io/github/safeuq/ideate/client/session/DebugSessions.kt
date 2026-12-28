@@ -86,7 +86,7 @@ data class DebugFrame(
   /** The separator's text, e.g. "Async stack trace". */
   val caption: String? = null,
   /** The file's scope colour, e.g. a library's. */
-  val background: Long? = null,
+  val background: ColorRef? = null,
   /** Equal for the same method at the next pause (`XStackFrame.getEqualityObject`). */
   val sameAs: JsonElement? = null,
   /** Whether Reset Frame can go back from it; null until the backend is asked (`UNSURE`). */
@@ -1532,7 +1532,7 @@ internal class DebugSessions(
       copy(
         mark =
           fields?.let {
-            ValueMark(it.getValue("text").jsonPrimitive.content, colorRef(it["colorId"])?.argb)
+            ValueMark(it.getValue("text").jsonPrimitive.content, colorRef(it["colorId"]))
           },
       )
     }
@@ -2281,7 +2281,7 @@ private fun frameOf(frame: JsonObject): DebugFrame {
       position = positionOf(frame["sourcePosition"]),
       separatorAbove = caption?.get("hasSeparatorAbove")?.jsonPrimitive?.boolean == true,
       caption = caption?.get("caption")?.jsonPrimitive?.contentOrNull,
-      background = colorRef(frame["backgroundColor"])?.argb,
+      background = colorRef(frame["backgroundColor"]),
       sameAs = frame["equalityObject"]?.takeIf { it !is JsonNull },
       canDrop =
         when (frame["canDrop"]?.jsonPrimitive?.content) {
@@ -2301,7 +2301,8 @@ private fun DebugFrame.presentedAs(presentation: JsonObject) =
         TextFragment(
           fragment.jsonObject.getValue("text").jsonPrimitive.content,
           attributes?.get("style")?.jsonPrimitive?.int ?: 0,
-          colorRef(attributes?.get("fgColor"))?.argb,
+          foreground = null,
+          themed = colorRef(attributes?.get("fgColor")),
         )
       },
     iconPath = iconPath(presentation["iconId"]),

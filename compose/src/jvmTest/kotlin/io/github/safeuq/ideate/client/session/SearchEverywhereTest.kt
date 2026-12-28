@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.DualColor
 import com.jetbrains.rd.ide.model.RgbaColor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -1511,5 +1512,20 @@ class SearchEverywhereTest {
     val blob = Base64.getEncoder().encodeToString(bytes.array())
     val colour = colorRef(buildJsonObject { put("serializedValue", blob) })
     assertEquals(ColorRef(null, 0xFF0080FF), colour)
+  }
+
+  /**
+   * A colour with a light and a dark half was read as its light one: black, also in a dark theme.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1053
+   */
+  @Test
+  fun aColourOfTwoHalvesKeepsBoth() {
+    val bytes = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+    bytes.putLong(DualColor.id.hash).putInt(32)
+    for (part in listOf(0, 0, 0, 255, 187, 187, 187, 255)) bytes.putInt(part)
+    val blob = Base64.getEncoder().encodeToString(bytes.array())
+    val colour = colorRef(buildJsonObject { put("serializedValue", blob) })
+    assertEquals(ColorRef(null, 0xFF000000, dark = 0xFFBBBBBB), colour)
   }
 }

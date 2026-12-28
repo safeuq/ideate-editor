@@ -159,3 +159,16 @@ Not checked: the `DIALOG` request in JetBrains Client, and the client's own Mark
 ## Addendum, 2026-12-28, 22:40 IST: the colours the backend sends as data (issue 1054)
 
 Such a colour is a serialized `RgbaColor`: the type's id (8 bytes), the size 16, then red, green, blue and alpha, 4 bytes each, little-endian. The reader (`colorRef`) looked only for four numbers up to 255 with the last one 255. With a blue of 255 it began one number too early, at the size: `#0080FF` was read as `#100080`. It starts after the type's id and size now, and searches as before when they aren't there. It serves Recent Files, Find in Files, Search Everywhere, and the debugger's frames and marks.
+
+## Addendum, 2026-12-28, 22:40 IST: colours that follow the theme (issue 1053)
+
+Seen with a program paused on a breakpoint, and the theme changed meanwhile:
+
+| Theme when the frames came, then | JetBrains Client | Ideate before |
+|---|---|---|
+| light, then dark | light text | black text on the dark list |
+| dark, then light | pale text, except in the selected row | pale text |
+
+The backend sends such a colour as a `DualColor`: the type's id, the size 32, then a light and a dark `RgbaColor` without ids of their own. For a frame's text that is `#000000` and `#BBBBBB`. While the backend's theme is dark, both halves are `#BBBBBB`, so nobody can get the black back from it; the next pause brings it. Ideate leaves that as JetBrains Client does.
+
+`colorRef` keeps both halves now, and `ColorRef.color()` takes the one for the current theme unless there is a theme key. So Search Everywhere, Recent Files and Find in Files follow too. The debugger had kept only the first number: the text of a frame, its background and the label of a marked object keep the whole `ColorRef` now (`TextFragment.themed`). The colours of variables come from the editor's scheme and followed already.

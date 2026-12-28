@@ -297,8 +297,8 @@ class DebugSessionsTest {
       "equalityObject":{"type":"$RPC.XStackFrameStringEqualityObject","value":"Main.main"},
       "captionInfo":{"hasSeparatorAbove":false,"caption":null},"backgroundColor":null}"""
 
-  private fun presentation(text: String) =
-    """{"fragments":[{"text":"$text","textAttributes":{"bgColor":null,"fgColor":null,"waveColor":null,"style":0}}],
+  private fun presentation(text: String, color: String = "null") =
+    """{"fragments":[{"text":"$text","textAttributes":{"bgColor":null,"fgColor":$color,"waveColor":null,"style":0}}],
       "iconId":null,"tooltipText":null}"""
 
   private fun suspended(context: Int) =
@@ -536,16 +536,20 @@ class DebugSessionsTest {
     assertTrue(pause().framesLoading)
     newFrames(true)
     assertFalse(pause().framesLoading)
+    val grey =
+      Base64.getEncoder()
+        .encodeToString(byteArrayOf(120, 0, 0, 0, 120, 0, 0, 0, 120, 0, 0, 0, -1, 0, 0, 0))
     frames.trySend(
       message(
         """{"type":"$RPC.XStackFramesEvent.NewPresentation","stackFrameId":{"uid":20},
-          "presentation":${presentation("main:5, Main")}}""",
+          "presentation":${presentation("main:5, Main", """{"serializedValue":"$grey"}""")}}""",
       ),
     )
     assertEquals(
       listOf("main:5, Main", "caller"),
       pause().frames.map { frame -> frame.text.joinToString("") { it.text } },
     )
+    assertEquals(ColorRef(null, 0xFF787878), pause().frames.first().text.single().themed)
     event(9, "SessionResumed", state())
     assertNull(tab().pause)
   }
@@ -2461,7 +2465,10 @@ class DebugSessionsTest {
         .encodeToString(byteArrayOf(0, 0, 0, 0, -128, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0))
     marks.value =
       message("""{"text":"first","colorId":{"serializedValue":"$color"},"tooltipText":null}""")
-    assertEquals(TextFragment("[first] ", 1, 0xFF0080FF), start("list"))
+    assertEquals(
+      TextFragment("[first] ", 1, null, themed = ColorRef(null, 0xFF0080FF)),
+      start("list"),
+    )
     assertEquals("Unmark Object", entry("list")!!.label)
     calls.clear()
     entry("list")!!.onClick()

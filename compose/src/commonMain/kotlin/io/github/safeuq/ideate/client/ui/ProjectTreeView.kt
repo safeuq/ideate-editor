@@ -861,7 +861,8 @@ private fun TreeRow(
                 withStyle(
                   SpanStyle(
                     color =
-                      fragment.foreground?.let { androidx.compose.ui.graphics.Color(it) }
+                      fragment.themed?.color()
+                        ?: fragment.foreground?.let { androidx.compose.ui.graphics.Color(it) }
                         ?: if (fragment.secondary) secondaryColor else nameColor,
                     // Inter has no Bold file; IntelliJ draws "bold" UI text with Inter SemiBold.
                     fontWeight =

@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -25,10 +26,12 @@ import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.ColorRef
 import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.DebugPause
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -174,6 +177,38 @@ class FrameListTest {
       assertNull(searches.single().text)
       press(Key.DirectionDown)
       assertEquals("run:11, Other", selected())
+    }
+  }
+
+  /**
+   * After a change of the theme the frames kept the text colour of the old one: black on a dark
+   * list.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1053
+   */
+  @Test
+  fun theFramesTextFollowsTheTheme() = runComposeUiTest {
+    val black = ColorRef(null, 0xFF000000, dark = 0xFFBBBBBB)
+    val frame =
+      DebugFrame(JsonPrimitive(1), listOf(TextFragment("main:5, Main", 0, null, themed = black)))
+    LafManager.setCurrentLookAndFeel(LafManager.defaultLightTheme)
+    try {
+      setContent { FrameList(pause(1, frame), {}, Modifier.size(400.dp, 200.dp)) }
+      fun color() =
+        onNodeWithText("main:5, Main")
+          .fetchSemanticsNode()
+          .config[SemanticsProperties.Text]
+          .single()
+          .spanStyles
+          .first()
+          .item
+          .color
+      assertEquals(Color(0xFF000000), color())
+      LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
+      waitForIdle()
+      assertEquals(Color(0xFFBBBBBB), color())
+    } finally {
+      LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
     }
   }
 }
