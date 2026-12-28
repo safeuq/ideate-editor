@@ -78,6 +78,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -156,9 +157,9 @@ fun ProjectTreeView(
   /** The open menu's items; null while they load. */
   menuEntries: () -> List<MenuEntry>? = { null },
   /**
-   * Opening the menu gives the tree the focus, so the keys are its own after Escape. IntelliJ does
-   * this in Project and Structure only: in the debugger's variables, Commit, Problems and
-   * Breakpoints the focus stays where it was (measured, issue 1039).
+   * A right click gives the tree the focus, on a row and below the rows, so the keys are its own
+   * after Escape. IntelliJ does this in Project and Structure only: in the debugger's variables,
+   * Commit, Problems and Breakpoints the focus stays where it was (measured, issues 1039 and 1126).
    */
   menuTakesFocus: Boolean = false,
   /** The name colour for a [TreeNode.fileStatus], or null for the default text colour. */
@@ -405,9 +406,19 @@ fun ProjectTreeView(
       contentPadding = PaddingValues(top = topInset, bottom = topInset),
       modifier =
         Modifier.onSizeChanged { viewportWidth = it.width.toFloat() }
-          // BasicTreeUI.mousePressed: any press on the tree gives it the focus, also below the
+          // BasicTreeUI.mousePressed: a left press on the tree gives it the focus, also below the
           // rows.
           .pointerInput(Unit) { detectTapGestures { focusRequester.requestFocus() } }
+          .pointerInput(menuTakesFocus) {
+            if (!menuTakesFocus) return@pointerInput
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed)
+                  focusRequester.requestFocus()
+              }
+            }
+          }
           .then(
             if (onSelectRows == null) Modifier
             else Modifier.pointerInput(press) { press.watch(this) },

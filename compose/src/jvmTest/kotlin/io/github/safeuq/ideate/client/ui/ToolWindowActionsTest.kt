@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.DpSize
@@ -55,10 +56,12 @@ import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.addLuxPanel
+import io.github.safeuq.ideate.client.testing.addProjectPane
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.addToolWindow
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.projectRow
 import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
@@ -149,6 +152,32 @@ class ToolWindowActionsTest {
     assertEquals(setOf("Project", "Structure"), open())
     assertEquals("Project", session.activeToolWindow)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1126
+   *
+   * A right click in Project gives it the focus, but the last window stayed the one before it, and
+   * F12 went there.
+   */
+  @Test
+  fun aRightClickMakesTheWindowTheLastOneUsed() =
+    screen(
+      scene = { solution ->
+        addProjectPane(solution, mapOf(1 to projectRow(null, "demo", true)))
+      },
+    ) {
+      press(Key.Seven, listOf(Key.MetaLeft))
+      assertEquals("Structure", session.activeToolWindow)
+      val row = onAllNodesWithText("demo").fetchSemanticsNodes().first { it.boundsInRoot.top > 40f }
+      onRoot().performMouseInput { rightClick(row.boundsInRoot.center) }
+      waitForIdle()
+      assertEquals("Project", session.activeToolWindow)
+      press(Key.Escape, listOf(Key.ShiftLeft))
+      assertEquals(setOf("Structure"), open())
+      press(Key.F12)
+      assertEquals(setOf("Project", "Structure"), open())
+      assertEquals("Project", session.activeToolWindow)
+    }
 
   /** The window's own key: it opened a hidden window without giving it the focus. */
   @Test

@@ -1413,7 +1413,11 @@ fun ClientScreen(
             drag.windowBounds[window.id] = it.boundsInRoot().toDp(screenDensity)
           }
           .onFocusChanged {
-            if (it.hasFocus) focus.activeWindow = window.id else focus.left(window.id)
+            if (it.hasFocus) {
+              focus.activeWindow = window.id
+              // ToolWindowManagerImpl.updateToolWindow: the focus makes it the last one used.
+              manager.touched(window)
+            } else focus.left(window.id)
           }
           .pointerInput(window.id) {
             // A touch anywhere in the pane makes it the most recently used; never consumed.

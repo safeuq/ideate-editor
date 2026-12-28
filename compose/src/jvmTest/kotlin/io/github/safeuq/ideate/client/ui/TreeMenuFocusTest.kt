@@ -3,11 +3,13 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.rightClick
@@ -70,6 +73,11 @@ class TreeMenuFocusTest {
     waitForIdle()
   }
 
+  private fun ComposeUiTest.rightClickBelowTheRows() {
+    onRoot().performMouseInput { rightClick(Offset(100f, 250f)) }
+    waitForIdle()
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/1039
    *
@@ -115,8 +123,17 @@ class TreeMenuFocusTest {
    *
    * The same in Structure.
    */
+  @Test fun structureTakesTheFocus() = structureTakesTheFocusBy { rightClick("Main") }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1126
+   *
+   * Below the rows only a left click gave the tree the focus.
+   */
   @Test
-  fun structureTakesTheFocus() {
+  fun structureTakesTheFocusBelowItsRows() = structureTakesTheFocusBy { rightClickBelowTheRows() }
+
+  private fun structureTakesTheFocusBy(click: ComposeUiTest.() -> Unit) {
     val session = fakeBackend.session("/home/demo")
     val nodes =
       listOf(
@@ -130,10 +147,16 @@ class TreeMenuFocusTest {
       )
     besideAnEditor(
       {
-        StructureView(state, session, StructureViews.LOGICAL, onNavigated = {}, Modifier)
+        StructureView(
+          state,
+          session,
+          StructureViews.LOGICAL,
+          onNavigated = {},
+          Modifier.fillMaxSize(),
+        )
       },
     ) {
-      rightClick("Main")
+      click()
       onNode(isFocused() and hasAnyDescendant(hasText("Main"))).assertExists()
     }
   }
@@ -149,10 +172,19 @@ class TreeMenuFocusTest {
       TreeNode(0, null, listOf(TextFragment("total", 0, null)), emptyList(), false, false, null, 0)
     besideAnEditor(
       {
-        ProjectTreeView(ProjectTree(mapOf(0 to row)), {}, {}, {}, onMenu = {})
+        ProjectTreeView(
+          ProjectTree(mapOf(0 to row)),
+          {},
+          {},
+          {},
+          Modifier.fillMaxSize(),
+          onMenu = {},
+        )
       },
     ) {
       rightClick("total")
+      onNodeWithTag("editor").assertIsFocused()
+      rightClickBelowTheRows()
       onNodeWithTag("editor").assertIsFocused()
     }
   }
