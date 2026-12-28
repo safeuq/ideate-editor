@@ -120,8 +120,7 @@ class ProjectTreeHeaderTest {
     assertEquals(setOf(a, b), session.state.value.editors.map { it.path }.toSet())
     fun selected(): Int? {
       // The request goes out after `FOLLOW_DELAY_MS`.
-      Thread.sleep(250)
-      fakeBackend.settle()
+      fakeBackend.settleAfter(session, ClientSession.FOLLOW_DELAY_MS)
       return session.state.value.tree.selected
     }
     session.selectEditor(a)
@@ -234,8 +233,7 @@ class ProjectTreeHeaderTest {
     fun chosen(vararg rows: Int): String? {
       rows.forEach(session::select)
       // It opens after `FOLLOW_DELAY_MS`.
-      Thread.sleep(250)
-      fakeBackend.settle()
+      fakeBackend.settleAfter(session, ClientSession.FOLLOW_DELAY_MS)
       return session.state.value.selectedEditor
     }
     session.selectEditor(checkNotNull(paths[2]))
@@ -336,8 +334,7 @@ class ProjectTreeHeaderTest {
     val session = fakeBackend.session("/home/demo")
     fun groups(): List<SubMenu> {
       // Asked for after `TOOLBAR_REFRESH_MILLIS`.
-      Thread.sleep(700)
-      fakeBackend.settle()
+      fakeBackend.settleAfter(session, ClientSession.TOOLBAR_REFRESH_MILLIS)
       return session.state.value.projectViews.projectViewGroups.map { it as SubMenu }
     }
     val before = groups()

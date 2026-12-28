@@ -181,6 +181,21 @@ internal class FakeBackend : AutoCloseable {
     }
   }
 
+  /**
+   * As [settle], with what [session] does [delayMillis] or less after the last input. Its timer has
+   * one thread and keeps the order, so what was put off runs before the marker, also when the
+   * machine is busy and both run late.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/995
+   */
+  fun settleAfter(session: ClientSession, delayMillis: Long) {
+    settle()
+    session.markupTimer
+      .schedule({}, delayMillis, TimeUnit.MILLISECONDS)
+      .get(delayMillis + TimeUnit.SECONDS.toMillis(SETTLE_SECONDS), TimeUnit.MILLISECONDS)
+    settle()
+  }
+
   private fun drain(side: String, scheduler: IScheduler, deadline: Long) {
     val reached = CountDownLatch(1)
     scheduler.queue { reached.countDown() }

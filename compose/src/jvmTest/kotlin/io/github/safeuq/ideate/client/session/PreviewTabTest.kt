@@ -120,8 +120,7 @@ class PreviewTabTest {
   private fun click(row: Int, arrives: Boolean = true) {
     answerOpen(row)
     session.select(row)
-    Thread.sleep(250)
-    fakeBackend.settle()
+    fakeBackend.settleAfter(session, ClientSession.FOLLOW_DELAY_MS)
     if (arrives) arrive(row)
   }
 
@@ -194,8 +193,7 @@ class PreviewTabTest {
     answerOpen(2)
     session.select(2)
     session.openNode(2, path(2))
-    Thread.sleep(250)
-    fakeBackend.settle()
+    fakeBackend.settleAfter(session, ClientSession.FOLLOW_DELAY_MS)
     arrive(2)
     assertEquals(listOf("A"), tabs())
     click(3)

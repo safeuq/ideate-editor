@@ -508,7 +508,8 @@ class ClientSession(
   /** Documents whose markup changed since the last publish; see [publishMarkupLater]. */
   private val markupChanged = mutableSetOf<RdDocumentId>()
   // Discards what comes after [stop]: the backend goes on sending until the connection ends.
-  private val markupTimer =
+  // Internal for tests, which wait for it: FakeBackend.settleAfter.
+  internal val markupTimer =
     ScheduledThreadPoolExecutor(
       1,
       { runnable -> Thread(runnable, "markup-publish").apply { isDaemon = true } },
