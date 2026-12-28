@@ -155,3 +155,7 @@ Measured in JetBrains Client: a click on the square at `new Color(255, 0, 0)`, w
 | circle's border | black, 10 % | white, 10 % |
 
 Not checked: the `DIALOG` request in JetBrains Client, and the client's own Mark Object there.
+
+## Addendum, 2026-12-28, 22:40 IST: the colours the backend sends as data (issue 1054)
+
+Such a colour is a serialized `RgbaColor`: the type's id (8 bytes), the size 16, then red, green, blue and alpha, 4 bytes each, little-endian. The reader (`colorRef`) looked only for four numbers up to 255 with the last one 255. With a blue of 255 it began one number too early, at the size: `#0080FF` was read as `#100080`. It starts after the type's id and size now, and searches as before when they aren't there. It serves Recent Files, Find in Files, Search Everywhere, and the debugger's frames and marks.

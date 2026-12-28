@@ -1,6 +1,9 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.RgbaColor
 import io.github.safeuq.ideate.client.IdeateBundle
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -1424,10 +1427,16 @@ internal fun colorRef(json: JsonElement?): ColorRef? {
     (0 until 4).fold(0L) { value, index ->
       value or ((bytes[at + index].toLong() and 0xFF) shl (8 * index))
     }
+  // After its type's id and size, else the size counts as a red of 16 before a blue of 255.
+  val header = rgbaHeader()
+  val typed =
+    (0..bytes.size - 28).firstOrNull { at -> header.indices.all { bytes[at + it] == header[it] } }
   val colour =
-    (0..bytes.size - 16).firstOrNull { at ->
-      (0 until 4).all { int(at + it * 4) in 0..255 } && int(at + 12) == 255L
-    } ?: return null
+    typed?.plus(header.size)
+      ?: (0..bytes.size - 16).firstOrNull { at ->
+        (0 until 4).all { int(at + it * 4) in 0..255 } && int(at + 12) == 255L
+      }
+      ?: return null
   val argb =
     (int(colour + 12) shl 24) or (int(colour) shl 16) or (int(colour + 4) shl 8) or int(colour + 8)
   val key =
@@ -1437,6 +1446,14 @@ internal fun colorRef(json: JsonElement?): ColorRef? {
       ?.filterIndexed { index, _ -> index % 2 == 0 }
   return ColorRef(key, argb)
 }
+
+/** What rd writes before an `RgbaColor`'s four ints: its type's id and their size, 16. */
+private fun rgbaHeader(): ByteArray =
+  ByteBuffer.allocate(12)
+    .order(ByteOrder.LITTLE_ENDIAN)
+    .putLong(RgbaColor.id.hash)
+    .putInt(16)
+    .array()
 
 /**
  * `SeComposedWeight.compareTo`: key by key in key order (`order`, then `id`), a missing component

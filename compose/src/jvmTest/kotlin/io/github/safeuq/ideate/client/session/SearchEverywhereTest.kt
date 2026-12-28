@@ -1,12 +1,18 @@
 package io.github.safeuq.ideate.client.session
 
+import com.jetbrains.rd.ide.model.RgbaColor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 class SearchEverywhereTest {
   /** The client-side settings are the app's: each test starts without any. */
@@ -1489,5 +1495,21 @@ class SearchEverywhereTest {
     search.open(tab)
     providerIds(null)
     return search to sink
+  }
+
+  /**
+   * The size before the colour, 16, was taken for its red when the blue was 255: #0080FF was read
+   * as #100080.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1054
+   */
+  @Test
+  fun aColourWithAFullBlueIsReadFromItsStart() {
+    val bytes = ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN)
+    bytes.putLong(RgbaColor.id.hash).putInt(16)
+    for (part in listOf(0, 128, 255, 255)) bytes.putInt(part)
+    val blob = Base64.getEncoder().encodeToString(bytes.array())
+    val colour = colorRef(buildJsonObject { put("serializedValue", blob) })
+    assertEquals(ColorRef(null, 0xFF0080FF), colour)
   }
 }
