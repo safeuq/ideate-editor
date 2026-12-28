@@ -3,8 +3,10 @@ package io.github.safeuq.ideate.client.session
 import io.github.safeuq.ideate.client.session.MainMenuClientItems.Kind
 import io.github.safeuq.ideate.client.session.MainMenuClientItems.Row
 import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
+import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
 import java.io.File
 import kotlin.test.Test
@@ -176,6 +178,90 @@ class MainMenuClientItemsTest {
     for (menu in filled) {
       assertTrue(menu.enabled)
       assertEquals(listOf("1", "2", "3", "4", "5"), labels(menu.entries))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1045
+   *
+   * Folding in the editor's context menu has the rows the backend leaves out, in the order and with
+   * the lines of `FoldingGroup`, and a chosen one runs.
+   */
+  @Test
+  fun `Folding in the context menu has the rows of the client`() {
+    val sent =
+      SubMenu(
+        "Folding",
+        listOf(
+          SubMenu("Expand to Level", emptyList(), enabled = false),
+          SubMenu("Expand All to Level", emptyList(), enabled = false),
+          MenuSeparator,
+          MenuItem("Expand Doc Comments"),
+          MenuItem("Collapse Doc Comments"),
+          MenuSeparator,
+          MenuItem("Fold Selection / Remove Region"),
+          MenuItem("Fold Code Block"),
+        ),
+        id = MainMenuClientItems.FOLDING_GROUP,
+      )
+    val ran = mutableListOf<String>()
+    val folding = MainMenuClientItems.withFoldingRows(sent) { ran += it }
+    assertEquals(
+      listOf("Expand", "Expand Recursively", "Expand All", "-") +
+        listOf("Collapse", "Collapse Recursively", "Collapse All", "-") +
+        listOf("Expand to Level", "Expand All to Level", "-") +
+        listOf("Expand Doc Comments", "Collapse Doc Comments", "-", "Toggle Folding", "-") +
+        listOf("Fold Selection / Remove Region", "Fold Code Block"),
+      labels(folding.entries),
+    )
+    fun choose(entries: List<MenuEntry>, label: String) {
+      val item = entries.filterIsInstance<MenuItem>().single { it.label == label }
+      assertTrue(item.enabled, label)
+      item.onClick()
+    }
+    val allLevels = folding.entries.filterIsInstance<SubMenu>().last()
+    assertTrue(allLevels.enabled)
+    choose(folding.entries, "Expand All")
+    choose(folding.entries, "Toggle Folding")
+    choose(allLevels.entries, "2")
+    assertEquals(
+      listOf("ExpandAllRegions", "ExpandCollapseToggleAction", "ExpandAllToLevel2"),
+      ran,
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1045
+   *
+   * Code | Folding has the same lines, and no more of them when the rows go in a second time.
+   */
+  @Test
+  fun `Folding in the main menu has the lines of the client`() {
+    val sent =
+      SubMenu(
+        "Folding",
+        listOf(SubMenu("Expand to Level", emptyList()), MenuItem("Expand Doc Comments")),
+        id = MainMenuClientItems.FOLDING_GROUP,
+      )
+    FakeBackend().use { fakeBackend ->
+      val session = fakeBackend.session("/work/alpha")
+      val once = session.withClientRows(listOf(SubMenu("Code", listOf(sent))))
+      fun folding(menus: List<SubMenu>) =
+        labels(
+          menus
+            .single { it.label == "Code" }
+            .entries
+            .filterIsInstance<SubMenu>()
+            .single { it.label == "Folding" }
+            .entries,
+        )
+      val shown = folding(once)
+      for (label in listOf("Collapse", "Expand to Level", "Toggle Folding")) assertEquals(
+        "-",
+        shown[shown.indexOf(label) - 1],
+        label,
+      )
+      assertEquals(shown, folding(session.withClientRows(once)))
     }
   }
 

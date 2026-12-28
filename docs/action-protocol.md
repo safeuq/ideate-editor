@@ -813,3 +813,16 @@ so the backend doesn't send them (issue 1045).
 away at the same time. Ideate looked the window up by its button, found none and left it on screen, empty. It now finds
 the open window itself. The focus goes to the editor also when the window was only about to get it: the press on the
 tab's cross asks for the focus while the window already goes.
+
+## Addendum (2026-12-28, 21:52 IST): the client's rows in Folding
+
+Issue 1045. In the editor's context menu the backend sends `FoldingGroup` without the actions that run in the client
+(`ActionRemoteBehaviorSpecification.Frontend`): Expand, Collapse, their Recursively and All forms, Toggle Folding, and the
+levels 1 to 5 of Expand to Level and Expand All to Level. JetBrains Client (263.7307.200) shows them all, in the order and
+with the lines of `FoldingGroup` in `LangActions.xml`.
+
+- `MainMenuClientItems.withFoldingRows` puts the same rows into the context menu's Folding that the main menu's gets
+  (`ROWS`, menu Code). They act on the editor that was clicked.
+- `MainMenuClientItems.withFoldingLines` adds the lines that are missing, in both menus.
+- Toggle Folding (`ExpandCollapseToggleAction`) is new: `Folding.toggleAt` turns the only region that starts on the caret's
+  line, else the innermost one around the caret.

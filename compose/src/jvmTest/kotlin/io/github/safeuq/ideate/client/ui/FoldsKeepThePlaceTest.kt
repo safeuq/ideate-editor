@@ -12,9 +12,12 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -90,6 +93,7 @@ class FoldsKeepThePlaceTest {
             actions,
             Modifier.requiredSize(600.dp).testTag("editor"),
             places = places,
+            backendMenu = { listOf(SubMenu("Folding", emptyList(), id = "FoldingGroup")) },
           )
         }
       },
@@ -162,6 +166,37 @@ class FoldsKeepThePlaceTest {
       waitForIdle()
       press(Key.Equals, command, option)
       assertEquals(mapOf(2L to true, 3L to true), foldsSet)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1045
+   *
+   * Folding in the context menu has the client's rows, and they fold this editor.
+   */
+  @Test
+  fun theContextMenuFolds() {
+    file =
+      file.copy(
+        foldRegions =
+          listOf(
+            FoldRegion(id = 2, start = 751, end = 800, placeholder = "...", expanded = true),
+            FoldRegion(id = 3, start = 756, end = 770, placeholder = "...", expanded = false),
+          ),
+      )
+    showEditor {
+      fun choose(label: String) {
+        onNodeWithTag("editor").performMouseInput { rightClick() }
+        waitForIdle()
+        onNodeWithText("Folding").performClick()
+        waitForIdle()
+        onNodeWithText(label).performClick()
+        waitForIdle()
+      }
+      choose("Collapse All")
+      assertEquals(mapOf(2L to false), foldsSet)
+      choose("Expand All")
+      assertEquals(mapOf(3L to true), foldsSet)
     }
   }
 

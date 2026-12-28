@@ -374,6 +374,18 @@ object Folding {
       .associate { it.key to it.value }
 
   /**
+   * Toggle Folding at a [caret]: the only region that starts on its line, else the innermost around
+   * it, as `ExpandCollapseToggleAction`.
+   */
+  fun toggleAt(regions: List<FoldRegion>, caret: Int, lineOf: (Int) -> Int): Map<Long, Boolean> {
+    val region =
+      onlyRegionOfLine(regions, lineOf(caret), lineOf)
+        ?: regionsAround(regions, caret).firstOrNull()
+        ?: return emptyMap()
+    return toggle(regions, region, !region.expanded)
+  }
+
+  /**
    * Expand or Collapse Recursively (⌥⌘=, ⌥⌘-) at a [caret]: the caret's region and every one inside
    * it, as `BaseFoldingHandler.getFoldRegionsForCaret`.
    */

@@ -3709,7 +3709,13 @@ class ClientSession(
             }
         }
         .map { menu ->
-          if (menu.label != MainMenuClientItems.WINDOW) menu
+          if (menu.label != MainMenuClientItems.WINDOW)
+            menu.copy(
+              entries =
+                menu.entries.map {
+                  if (it is SubMenu) MainMenuClientItems.withFoldingLines(it) else it
+                },
+            )
           else {
             val layouts =
               LayoutsMenu.menu(enabled = state.project.shownProject != null) { actionId ->

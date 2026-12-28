@@ -191,6 +191,7 @@ import io.github.safeuq.ideate.client.session.LineNumeration
 import io.github.safeuq.ideate.client.session.LinePlace
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupKey
+import io.github.safeuq.ideate.client.session.MainMenuClientItems
 import io.github.safeuq.ideate.client.session.MarkKind
 import io.github.safeuq.ideate.client.session.ParameterInfoState
 import io.github.safeuq.ideate.client.session.ProblemsView
@@ -2757,6 +2758,7 @@ fun EditorView(
         word(forward = false, extend = true, otherHumps = true)
       "CollapseRegion" -> fold(Folding.collapseAt(folds, line, lines::lineOf))
       "ExpandRegion" -> fold(Folding.expandAt(folds, line, lines::lineOf))
+      "ExpandCollapseToggleAction" -> fold(Folding.toggleAt(folds, caret, lines::lineOf))
       "CollapseAllRegions" -> fold(Folding.all(folds, expanded = false))
       "ExpandAllRegions" -> fold(Folding.all(folds, expanded = true))
       "CollapseRegionRecursively" ->
@@ -3553,6 +3555,13 @@ fun EditorView(
     else entries.take(above + 1) + columnModeItem() + entries.drop(above + 1)
   }
 
+  /** The backend leaves out the frontend actions of Folding too, e.g. Expand All. */
+  fun withFolding(entries: List<MenuEntry>): List<MenuEntry> = entries.map {
+    if (it is SubMenu && it.id == MainMenuClientItems.FOLDING_GROUP)
+      MainMenuClientItems.withFoldingRows(it) { actionId -> performEditorAction(actionId) }
+    else it
+  }
+
   latest.localClipboard = ::withLocalClipboard
   // Not `::performEditorAction`: such references are equal whatever they captured, so the state
   // would keep the first one, with the first text.
@@ -3661,7 +3670,7 @@ fun EditorView(
       ContextMenuArea(
         entries = {
           if (backendMenu == null) menu()
-          else backendMenu()?.let(::withLocalClipboard)?.let(::withColumnMode)
+          else backendMenu()?.let(::withLocalClipboard)?.let(::withColumnMode)?.let(::withFolding)
         },
         modifier =
           Modifier.fillMaxSize()

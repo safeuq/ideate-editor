@@ -248,6 +248,22 @@ class FoldingTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1045
+   *
+   * Toggle Folding turns the region that starts on the caret's line, else the innermost around it.
+   */
+  @Test
+  fun toggleTurnsTheCaretsRegion() {
+    val open = tree(expanded = true)
+    val closed = tree(expanded = false)
+    assertEquals(mapOf(2L to false), Folding.toggleAt(open, 12, ::lineOfTen))
+    assertEquals(mapOf(2L to true), Folding.toggleAt(closed, 12, ::lineOfTen))
+    // Line 4 starts no region: 2 is the innermost around it.
+    assertEquals(mapOf(2L to false), Folding.toggleAt(open, 45, ::lineOfTen))
+    assertEquals(emptyMap(), Folding.toggleAt(open, 105, ::lineOfTen))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/678
    *
    * Expand to Level counts from the caret's region, Expand All to Level from the outermost ones;

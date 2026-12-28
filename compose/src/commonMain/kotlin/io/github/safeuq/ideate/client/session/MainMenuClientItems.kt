@@ -683,6 +683,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Collapse Doc Comments",
         "ExpandCollapseToggleAction",
+        On.EDITOR,
       ),
       Row(
         "Run",
@@ -1187,6 +1188,44 @@ internal object MainMenuClientItems {
     ) +
       levels(IdeateBundle.message("group.ExpandToLevel.text"), "ExpandToLevel") +
       levels(IdeateBundle.message("group.ExpandAllToLevel.text"), "ExpandAllToLevel")
+
+  const val FOLDING_GROUP = "FoldingGroup"
+
+  /** The rows of Folding that come after a line, as in `FoldingGroup` (LangActions.xml). */
+  private val FOLDING_GROUPS =
+    setOf("CollapseRegion", "ExpandCollapseToggleAction").let { ids ->
+      ROWS.filter { it.actionId in ids }.map { it.label } +
+        IdeateBundle.message("group.ExpandToLevel.text")
+    }
+
+  /**
+   * [menu], the Folding submenu of the editor's context menu, with the rows the main menu's has;
+   * [run] runs a chosen one by its id.
+   */
+  fun withFoldingRows(menu: SubMenu, run: (actionId: String) -> Unit): SubMenu {
+    val parents = setOf(menu.label) + menu.entries.filterIsInstance<SubMenu>().map { it.label }
+    val rows = ROWS.filter { it.menu == "Code" && it.parent in parents }
+    val code =
+      merge(listOf(SubMenu("Code", listOf(menu))), rows) { row ->
+          val actionId = checkNotNull(row.actionId) { row.label }
+          MenuItem(row.label, ActionMenus.shortcutText(actionId)) { run(actionId) }
+        }
+        .single()
+    return withFoldingLines(code.entries.single() as SubMenu)
+  }
+
+  /** [menu] with the lines of `FoldingGroup` where Folding misses them. */
+  fun withFoldingLines(menu: SubMenu): SubMenu =
+    if (menu.id != FOLDING_GROUP) menu
+    else
+      menu.copy(
+        entries =
+          menu.entries.flatMapIndexed { index, entry ->
+            val isAfterLine = index == 0 || menu.entries[index - 1] == MenuSeparator
+            if (labelOf(entry) in FOLDING_GROUPS && !isAfterLine) listOf(MenuSeparator, entry)
+            else listOf(entry)
+          },
+      )
 
   /** `1` to `5` in a submenu of Folding (`ExpandToLevel1Action` and the like). */
   private fun levels(parent: String, actionId: String) =
