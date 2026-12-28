@@ -2822,13 +2822,18 @@ private fun EditorTabs(
     val (left, width) = placed[path] ?: return true
     return left >= scroll.value && left + width <= scroll.value + viewport
   }
-  // The selected tab scrolls into view, as JBTabsImpl does on selection.
+  val rowPadding = with(LocalDensity.current) { TAB_ROW_PADDING.roundToPx() }
+  // The selected tab scrolls into view whole; of one wider than the row, the start
+  // (`ScrollableSingleRowLayout.doScrollToSelectedTab`).
   LaunchedEffect(window.selected, placed[window.selected], viewport) {
     val (left, width) = placed[window.selected] ?: return@LaunchedEffect
     if (tabDrag.dragged != null) return@LaunchedEffect
     when {
-      left < scroll.value -> scroll.animateScrollTo(left)
-      left + width > scroll.value + viewport -> scroll.animateScrollTo(left + width - viewport)
+      left < scroll.value -> scroll.animateScrollTo(left - rowPadding)
+      left + width > scroll.value + viewport ->
+        scroll.animateScrollTo(
+          if (width < viewport) left + width + rowPadding - viewport else left - rowPadding,
+        )
     }
   }
   // Without Islands, JBEditorTabPainter with EditorTabTheme: the strip in EditorTabs.background,
@@ -2848,7 +2853,7 @@ private fun EditorTabs(
         .onGloballyPositioned { tabRow.bounds = it.boundsInRoot() }
         .onSizeChanged { viewport = it.width }
         .horizontalScroll(scroll)
-        .padding(start = 4.dp, end = 4.dp),
+        .padding(horizontal = TAB_ROW_PADDING),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       // A tab dragged out of the row stays composed, without a width: it has the pointer.
@@ -2885,11 +2890,13 @@ private fun EditorTabs(
               val byFinger = DraggedTab(tab, editor.title, iconPath, byTouch = true)
               val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
               val tooltipHover = remember { TooltipHover() }
-              // Measured on this wrapper: the row is its parent.
+              // Measured on this wrapper: the row is its parent, and its padding doesn't count
+              // there.
               Box(
                 Modifier.onPlaced { coordinates ->
                     placed[editor.path] =
-                      coordinates.positionInParent().x.toInt() to coordinates.size.width
+                      rowPadding + coordinates.positionInParent().x.toInt() to
+                        coordinates.size.width
                   }
                   .then(if (islands) Modifier.align(Alignment.Top) else Modifier)
                   .draggedInRow(tabDrag, tab)
@@ -3159,6 +3166,9 @@ internal fun editorTabShowsClose(
   hovered: Boolean,
   isPinned: Boolean = false,
 ): Boolean = selected || hovered || isPinned
+
+/** Before the first tab and after the last one; it scrolls with them. */
+private val TAB_ROW_PADDING = 4.dp
 
 /**
  * IntelliJ's tab close button: `closeSmall`, `closeSmallHovered` under the pointer. On a pinned tab

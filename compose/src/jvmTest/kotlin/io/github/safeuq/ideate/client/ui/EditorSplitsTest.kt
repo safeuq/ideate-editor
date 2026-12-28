@@ -1670,4 +1670,55 @@ class EditorSplitsTest {
     settle()
     assertEquals(SettingsTree.EDITOR_TABS, session.state.value.settings?.configurableId)
   }
+
+  /** The left and right edge of [name]'s tab, also where the row cuts it off. */
+  private fun ComposeUiTest.tabEdges(name: String): Pair<Float, Float> {
+    val node = onAllNodesWithText(name).onFirst().fetchSemanticsNode()
+    return node.positionInRoot.x to node.positionInRoot.x + node.size.width
+  }
+
+  /** The button has 4 dp before it. */
+  private fun ComposeUiTest.tabRowsEnd() =
+    onAllNodesWithContentDescription("Show Hidden Tabs").onFirst().getBoundsInRoot().left.value - 4
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/994
+   *
+   * The row scrolls until the whole selected tab shows, with the end of its frame, and back to its
+   * start for the first tab.
+   */
+  @Test
+  fun theRowScrollsToTheWholeSelectedTab() {
+    two = "/home/demo/${"Long".repeat(8)}.java"
+    screen {
+      val start = tabEdges("One.java").first
+      // Project keeps its 400 dp.
+      resize(DpSize(800.dp, 700.dp))
+      val end = tabEdges(two.substringAfterLast('/')).second
+      assertTrue(end <= tabRowsEnd(), "the tab ends at $end, the row at ${tabRowsEnd()}")
+      session.selectEditor(one)
+      settle()
+      assertEquals(start, tabEdges("One.java").first)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/994
+   *
+   * Of a tab wider than the row, the start shows.
+   */
+  @Test
+  fun aTabWiderThanTheRowShowsItsStart() {
+    two = "/home/demo/${"Long".repeat(30)}.java"
+    screen {
+      session.selectEditor(one)
+      settle()
+      val rowsStart = tabEdges("One.java").first
+      session.selectEditor(two)
+      settle()
+      val (start, end) = tabEdges(two.substringAfterLast('/'))
+      assertTrue(end > tabRowsEnd())
+      assertEquals(rowsStart, start)
+    }
+  }
 }

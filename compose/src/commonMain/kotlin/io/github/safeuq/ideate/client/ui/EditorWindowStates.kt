@@ -20,7 +20,7 @@ internal class EditorWindowState {
   /** The list of Show Hidden Tabs is open. */
   var hiddenTabsOpen by mutableStateOf(false)
 
-  /** Each tab's left edge and width in the scrolling row, in px. */
+  /** Each tab's left edge and width in the scrolling row with its padding, in px. */
   val tabs = mutableStateMapOf<String, Pair<Int, Int>>()
 
   /** The whole window with its tab row, in px from the root ([EditorTabDrag]). */

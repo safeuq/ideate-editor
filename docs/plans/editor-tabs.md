@@ -121,3 +121,20 @@ None in compact mode (4 and 2) follows from the same insets and was not measured
 **Not checked** in the running app: a pinned tab with the button on the left (its pin was scrolled out of view), compact mode, the terminal tab's menu entry, the Window menu, a tab limit that closes tabs, a tab dragged out into a window with sorting on, touch, Windows and Linux.
 
 Open: the selected tab is cut off by about 4 dp when the row scrolls to it (issue 994).
+
+## Addendum (2026-12-28, 07:23 IST): scrolling to the selected tab (issue 994)
+
+The row scrolls until the whole selected tab shows, with the row's 4 dp padding beside it. Of a tab wider than the row the start shows (`ScrollableSingleRowLayout.doScrollToSelectedTab`). The cut came from the tab's place in the row: `positionInParent()` leaves out the parent's own padding, so every place was 4 dp too small. The fault is older than the Editor Tabs page. Dragging a tab reads the same places.
+
+**Checked in the running app** (desktop, own backend, a split editor), also what was still open from issue 853:
+
+| Case | Seen |
+|---|---|
+| Scrolled row, button right and left | the selected tab with its whole frame |
+| Pinned tab, button left | the pin is at the left, where the button would be |
+| Compact mode, button left | button at 4, file icon at 20, 2 free after the name, as measured; the selected tab is whole after scrolling |
+| Tab limit set to 2 with five tabs in each half | three closed in each half at once; pinned and selected tabs stayed |
+| One more file opened at the limit | the tab lowest in Recent Files closed |
+| A tab dragged in the scrolled row | follows the mouse exactly and stays where it was dropped |
+
+**Not checked**: a tab wider than the row (test only), touch, Android, Windows and Linux; and from issue 853 the terminal tab's menu entry, the Window menu, a tab dragged out into a window with sorting on.
