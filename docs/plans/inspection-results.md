@@ -199,3 +199,25 @@ By touch, with the focus in a file:
 | Terminal | open | open, Terminal has the focus | not checked |
 
 Problems' toolbar is there with an empty File tab, and View Options opens by a tap. Still not checked: a phone.
+
+## Addendum 2026-12-29 01:47 IST: an empty Problems window has the focus (issue 1090)
+
+JetBrains Client, three fresh starts: Down, ⌘6 and three more Downs at once, the first opening of Problems. The caret moved for
+the first Down only, so no key after ⌘6 reached the editor. IntelliJ gives the focus to the window's container while it has no
+content (`getShowingComponentToRequestFocus`), and holds no keys back (`IdeEventQueue.flushDelayedKeyEvents` does nothing).
+
+Ideate does the same: when a window that is to take the focus has nothing on screen after three frames, `EmptyWindowFocus` in
+`ClientScreen` takes it, and the list gets it when the tabs arrive. Keys pressed in between do nothing. This holds for every tool
+window, by its button, its key or the problem counter. Checked in the desktop app, each at its first opening: Git by ⌘9
+and Problems by the counter; the caret stayed where it was, and the content had the focus once it came. Not checked: a phone or
+tablet, where an open soft keyboard may close for a moment before Terminal's text is there.
+
+## Addendum 2026-12-29 02:25 IST: the focus waits while the soft keyboard is open (issues 1090, 1088)
+
+A phone showed the fault the last addendum named: at the first opening of Terminal with the soft keyboard open, the keyboard slid
+away after 0.2 to 0.5 s and was back at 1.3 s, because `EmptyWindowFocus` takes no text. While the soft keyboard is open the
+focus now stays in the editor until the content is there, as before issue 1090; without it the empty window still takes the focus.
+A test holds each case. Not checked on a phone yet with this change.
+
+On the same phone, for issue 1088: a tap on a line number sets a breakpoint, a tap on its icon removes it, and the soft keyboard
+stays as it was, closed or open. A tap in the text opens it. The run icon in the gutter was not tried.

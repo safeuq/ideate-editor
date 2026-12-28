@@ -1317,3 +1317,17 @@ Leaving a project ends the connection on a thread of its own, after its terminal
 By the code, the next open on This device or over SSH would then ask "Take over?" although no other device is connected. That question wasn't seen in a run.
 
 Now `ConnectController.quit` ends the connection that was left last at once (`BackendConnection.closeNow`), without waiting for the shells, and waits for that a second at most. A program that ignores the hang-up can go on running on the backend's machine then, as it could before.
+
+## Addendum 2026-12-29 01:47 IST: High Contrast's insets, measured (issue 252)
+
+JetBrains Client 263.7307.200, High Contrast, from the component tree:
+
+| What | Measured |
+|---|---|
+| `Island.ToolWindow.insets` 1,0,0,0 | the header of Project starts 1 below the island's top edge; left, right and bottom 0 |
+| `Island.Editor.insets` 0,0,0,0 | the editor fills its island |
+| Dividers between the islands | 0 wide |
+| The #C4C4C4 line | 1 device pixel, drawn over the content |
+
+Ideate gives that line a device pixel of its own between the panels (`Islands.panelLineWidth`), so its content differs by at most
+one device pixel at an edge. Left as it is. Ideate's side is read from the code, not measured.

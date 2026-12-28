@@ -15,6 +15,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -86,6 +87,7 @@ class ToolWindowActionsTest {
   private val windows = ToolWindowState()
   private lateinit var session: ClientSession
   private var size by mutableStateOf(DpSize.Zero)
+  private var softKeyboardIsOpen = false
 
   @AfterTest
   fun reset() {
@@ -112,7 +114,10 @@ class ToolWindowActionsTest {
       width,
       height,
       {
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalSoftKeyboardOpen provides { softKeyboardIsOpen },
+        ) {
           ResizableWindow(size) {
             ClientScreen(session.state.collectAsState().value, session, windows = windows)
           }
@@ -123,7 +128,8 @@ class ToolWindowActionsTest {
   }
 
   private fun ComposeUiTest.press(key: Key, modifiers: List<Key> = emptyList()) {
-    onRoot().performKeyInput { withKeysDown(modifiers) { pressKey(key) } }
+    // A hint over the screen is a root of its own.
+    onAllNodes(isRoot()).onFirst().performKeyInput { withKeysDown(modifiers) { pressKey(key) } }
     waitForIdle()
   }
 
@@ -327,6 +333,32 @@ class ToolWindowActionsTest {
       mainClock.autoAdvance = false
       press(Key.Nine, listOf(Key.MetaLeft))
       mainClock.advanceTimeBy(200)
+      // The empty window itself has it until then (issue 1090).
+      assertEquals("Version Control", session.activeToolWindow)
+      onAllNodesWithTag("EmptyWindowFocus").assertCountEquals(1)
+      fakeBackend.backend { protocol -> protocol.addGitTabs("Log") }
+      repeat(3) {
+        fakeBackend.settle()
+        mainClock.advanceTimeBy(100)
+        waitForIdle()
+      }
+      onAllNodesWithTag("EmptyWindowFocus").assertCountEquals(0)
+      assertEquals("Version Control", session.activeToolWindow)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1090
+   *
+   * An empty window takes no text: Android closed the open soft keyboard until the content came.
+   */
+  @Test
+  fun anOpenSoftKeyboardStaysWithTheEditorUntilTheContentComes() =
+    screen(scene = { solution -> git = addToolWindow(solution, "Version Control") }) {
+      softKeyboardIsOpen = true
+      mainClock.autoAdvance = false
+      press(Key.Nine, listOf(Key.MetaLeft))
+      mainClock.advanceTimeBy(200)
+      onAllNodesWithTag("EmptyWindowFocus").assertCountEquals(0)
       assertNull(session.activeToolWindow)
       fakeBackend.backend { protocol -> protocol.addGitTabs("Log") }
       repeat(3) {
@@ -506,6 +538,43 @@ class ToolWindowActionsTest {
     assertEquals(0, problems()?.selectedTab)
     assertEquals("Problems View", session.activeToolWindow)
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1090
+   *
+   * The first time Problems opens, its tabs come later. Until then keys went to the editor.
+   */
+  @Test
+  fun problemsHasTheFocusBeforeItsTabsCome() =
+    screen(
+      scene = { solution ->
+        expectEditorSchemes()
+        git = addToolWindow(solution, "Problems View", BePosition.BOTTOM)
+        openDocument(solution.projectId, "/home/demo/A.java", "class A {\n}\n")
+      },
+    ) {
+      fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+      settle()
+      onRoot().performMouseInput { click(Offset(900f, 300f)) }
+      settle()
+      press(Key.DirectionUp)
+      press(Key.DirectionUp)
+      fun caret() = session.state.value.editors.single().caret
+      val before = caret()
+      onAllNodesWithContentDescription("Inspections").onFirst().performMouseInput { click() }
+      settle()
+      assertEquals("Problems View", session.activeToolWindow)
+      press(Key.DirectionDown)
+      settle()
+      assertEquals(before, caret())
+      fakeBackend.backend { protocol -> protocol.addGitTabs("File ", "Project Errors ") }
+      settle()
+      onAllNodesWithTag("EmptyWindowFocus").assertCountEquals(0)
+      assertEquals("Problems View", session.activeToolWindow)
+      press(Key.DirectionDown)
+      settle()
+      assertEquals(before, caret())
+    }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/1056

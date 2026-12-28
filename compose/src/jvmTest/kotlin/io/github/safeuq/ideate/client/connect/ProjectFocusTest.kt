@@ -450,16 +450,16 @@ class ProjectFocusTest {
       restoreLayout()
       fakeBackend.backend { hierarchy.state.set(BeToolWindowState.ActiveAndFocused) }
       restoreLayout()
-      // Active is the screen's answer: the window is open.
+      // The screen's answer: the window is open, and has the focus although it is empty.
       val states = mutableListOf<BeToolWindowState>()
       fakeBackend.backend { hierarchy.state.advise(Lifetime.Eternal) { states += it } }
       settle()
-      assertEquals(listOf(BeToolWindowState.Active), states.toList())
+      assertEquals(listOf(BeToolWindowState.ActiveAndFocused), states.toList())
       show("alpha")
       restoreLayout()
       show("beta")
       restoreLayout()
-      assertEquals(listOf(BeToolWindowState.Active), states.toList())
+      assertFalse(BeToolWindowState.Hidden in states.toList(), "states: $states")
     }
   }
 

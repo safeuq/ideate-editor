@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -94,6 +95,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -736,8 +738,16 @@ fun ClientScreen(
       // A window that just opened is composed only when the panes are laid out, after this started,
       // and Git's content, which the backend paints, comes later still.
       withTimeoutOrNull(FOCUS_WAIT_MS) {
-        while (focus.windows[id]?.requestFocus() != true) withFrameNanos {}
+        var frames = 0
+        while (focus.windows[id]?.requestFocus() != true) {
+          withFrameNanos {}
+          // The soft keyboard closes with a focus that takes no text: it waits for the content.
+          if (++frames == EMPTY_AFTER_FRAMES && !softKeyboard.isOpen) focus.emptyWindow = id
+        }
+        focus.emptyWindow = null
       }
+      // It never came on screen.
+      if (focus.activeWindow != id) focus.emptyWindow = null
       focus.windowFields.focusNext()
     }
     LaunchedEffect(focus.windowRequest) {
@@ -1104,7 +1114,9 @@ fun ClientScreen(
     val fileProblems =
       problemsView?.tabs.orEmpty().indexOfFirst { ProblemsTab.of(it) == ProblemsTab.FILE }
     LaunchedEffect(wantsFileProblems, fileProblems, problemsTab) {
-      if (!wantsFileProblems || fileProblems < 0) return@LaunchedEffect
+      if (!wantsFileProblems) return@LaunchedEffect
+      // Its tabs come from the backend: until then the empty window has the focus.
+      if (fileProblems < 0) return@LaunchedEffect focusByClick(ToolWindow.PROBLEMS.id)
       if (problemsTab != ProblemsTab.FILE)
         return@LaunchedEffect session.selectBackendTab(ToolWindow.PROBLEMS.id, fileProblems)
       // Only now: the focus would go with the tab from before.
@@ -1345,6 +1357,7 @@ fun ClientScreen(
           onHide = { barClick(window) }.takeIf { hasButtons },
         ) {
           val scroll = scrollOf(window)
+          if (focus.emptyWindow == window.id) EmptyWindowFocus()
           // The focus goes to the content, the tree or the shell, not to the header's buttons.
           Box(
             Modifier.fillMaxSize()
@@ -3627,6 +3640,7 @@ private class ScreenFocus(private val isInDock: () -> Boolean) : ToolWindowsFocu
   /** The window [id] has the focus no more. */
   fun left(id: String) {
     if (focused == id) focused = null
+    if (emptyWindow == id) emptyWindow = null
   }
 
   /** The window that is to take the focus, by id. */
@@ -3635,6 +3649,23 @@ private class ScreenFocus(private val isInDock: () -> Boolean) : ToolWindowsFocu
   /** Each window on screen's focus, by id; a window that comes on screen takes it once composed. */
   val windows = mutableStateMapOf<String, FocusRequester>()
   val windowFields = WindowFields()
+
+  /** The window that was to take the focus and has nothing yet that could, by id. */
+  var emptyWindow by mutableStateOf<String?>(null)
+}
+
+/** Usual content takes the focus within two frames of the window's opening. */
+private const val EMPTY_AFTER_FRAMES = 3
+
+/**
+ * Has the focus of a tool window without content, so that keys don't go to the editor any more
+ * (`getShowingComponentToRequestFocus`: the window's container itself).
+ */
+@Composable
+private fun EmptyWindowFocus() {
+  val requester = remember { FocusRequester() }
+  Box(Modifier.testTag("EmptyWindowFocus").focusRequester(requester).focusable())
+  LaunchedEffect(Unit) { requester.requestFocus() }
 }
 
 /**
