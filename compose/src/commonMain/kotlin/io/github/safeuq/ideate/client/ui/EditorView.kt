@@ -1081,7 +1081,7 @@ fun EditorView(
     }
   // The symbol under the pointer while ⌘ (Ctrl) is held, drawn as IntelliJ's CTRL_CLICKABLE.
   var link by remember(file.path, file.text) { mutableStateOf<IntRange?>(null) }
-  hover.Effects(actions, breakpointsByLine)
+  hover.Effects(actions, breakpointsByLine, inlineValues.quick)
   val linkStyle =
     remember(scheme) {
       scheme.style(listOf(listOf("CTRL_CLICKABLE"))).let {

@@ -542,6 +542,99 @@ class InlineValuesTest {
   }
 
   /**
+   * Over a variable with a value the documentation showed for 0.2 s before the value. While a
+   * program is paused it comes only where there is no value, and not after the tip or the pause.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1032
+   */
+  @Test
+  fun documentationWaitsForTheValue() {
+    val documented = mutableListOf<Int>()
+    val answers = mutableListOf<(QuickValue?) -> Unit>()
+    var paused by mutableStateOf(true)
+    val file =
+      EditorFile("/A.java", "total;\n".repeat(20), emptyList(), emptyList(), editable = true)
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            EditorActions(
+              {},
+              {},
+              { _, _, _ -> },
+              {},
+              {},
+              hoverDocumentation = { offset -> offset?.let(documented::add) },
+            ),
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+            inlineValues =
+              rememberInlineValueLinks(
+                file.path,
+                emptyMap(),
+                askQuick = if (paused) ({ _, _, onAnswer -> answers += onAnswer }) else null,
+                frame = 1.takeIf { paused },
+              ) { _, _, _, _ ->
+              },
+          )
+        }
+      },
+    ) {
+      mainClock.autoAdvance = false
+      val editor = onNodeWithTag("editor")
+      fun moveTo(x: Float, y: Float) {
+        editor.performMouseInput { moveTo(Offset(x, y)) }
+        mainClock.advanceTimeBy(VALUE_TIP_DELAY_MS + 300)
+      }
+      // The gutter's width is the font's: the first place over the text.
+      val left =
+        (0 until 400).first { x ->
+          moveTo(x.toFloat(), 10f)
+          answers.isNotEmpty()
+        }
+      moveTo(left + 3f, 50f)
+      assertEquals(emptyList(), documented, "before the answer")
+
+      val row =
+        DebugValue(
+          0,
+          null,
+          DebugValue.Place.RESULT,
+          "total",
+          listOf(ValueText("7", ValueStyle.PLAIN)),
+          container = JsonNull,
+        )
+      val tree = ValueTree(DebugVariables.ofValue(JsonNull, row)) { _, _ -> }
+      answers.last()(QuickValue(14..18, tree, flowOf(row)))
+      mainClock.advanceTimeBy(1000)
+      onNodeWithTag("quickValue").assertExists()
+      moveTo(300f, 10f)
+      mainClock.advanceTimeBy(1000)
+      onNodeWithTag("quickValue").assertDoesNotExist()
+      assertEquals(emptyList(), documented, "with a value")
+
+      moveTo(left + 3f, 90f)
+      assertEquals(emptyList(), documented, "before the next answer")
+      runOnUiThread { answers.last()(null) }
+      mainClock.advanceTimeBy(100)
+      assertEquals(1, documented.size, "no value there")
+
+      // The program runs on before the answer: nothing opens under the resting mouse.
+      moveTo(left + 3f, 130f)
+      paused = false
+      mainClock.advanceTimeBy(2000)
+      assertEquals(1, documented.size, "after the pause")
+
+      // Without a paused program it doesn't wait.
+      moveTo(left + 4f, 50f)
+      assertEquals(2, documented.size, "not paused")
+    }
+  }
+
+  /**
    * A text opens as text, and "Show as object" leads to its tree.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/584

@@ -82,6 +82,7 @@ class QuickValueTips(
   ) {
     var opened by mutableStateOf(false)
     var visible by mutableStateOf(false)
+    var answered by mutableStateOf(false)
   }
 
   private class Pointed(val offset: Int, val position: PopupPositionProvider)
@@ -89,6 +90,9 @@ class QuickValueTips(
   private var tip by mutableStateOf<Tip?>(null)
   private var pointed by mutableStateOf<Pointed?>(null)
   private var overTip by mutableStateOf(false)
+
+  /** The place under the mouse once it is known to have no value. */
+  private var withoutValue by mutableStateOf<Pointed?>(null)
   private var linkAsked = -1
 
   private var mouse: Offset? = null
@@ -110,6 +114,17 @@ class QuickValueTips(
   /** Instead of the problem or documentation there; not while it only waits for its answer. */
   val coversHover: Boolean
     get() = tip?.let { it.requested || it.visible } == true
+
+  /**
+   * While a program is paused the problem or documentation under the mouse waits until there is no
+   * value (`ExecutionPointHighlighter.disableMouseHoverPopups`, `ValueLookupManager.doShowHint`).
+   */
+  val holdsHover: Boolean
+    get() = coversHover || (ask != null && (pointed == null || withoutValue !== pointed))
+
+  /** The tip has its answer: what it covers doesn't come back when it closes. */
+  val answered: Boolean
+    get() = tip?.answered == true
 
   /** The mouse at [offset] of the text, null when it isn't over text. */
   fun hover(event: PointerEvent, offset: Int?, position: () -> PopupPositionProvider) {
@@ -177,7 +192,8 @@ class QuickValueTips(
       if (tip?.requested == true || overTip || evaluated?.contains(at.offset) == true)
         return@LaunchedEffect
       ask?.invoke(at.offset, false) { value ->
-        if (value != null && pointed === at) show(Tip(value, at.position, requested = false))
+        if (pointed !== at) return@invoke
+        if (value == null) withoutValue = at else show(Tip(value, at.position, requested = false))
       }
     }
     val left = pointed?.offset?.let { evaluated?.contains(it) } != true && !overTip
@@ -199,12 +215,17 @@ class QuickValueTips(
     val row = variables.rows.getValue(DebugVariables.ROOT)
     val failed = !row.waiting && row.container == null
     if (shown.requested && !row.waiting && row.hasChildren) shown.opened = true
+    SideEffect { if (!row.waiting && (!failed || shown.requested)) shown.answered = true }
     if (shown.opened) {
       popup(shown.value, position) { show(null) }
       return
     }
     if (failed && !shown.requested) {
-      LaunchedEffect(shown) { show(null) }
+      LaunchedEffect(shown) {
+        // XValueHint.errorOccurred.
+        withoutValue = pointed?.takeIf { it.offset in shown.value.range }
+        show(null)
+      }
       return
     }
     HintCloser(listState, scroll, text, ::closeTip)

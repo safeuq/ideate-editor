@@ -39,6 +39,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import kotlin.reflect.KProperty
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /*
  * The states of EditorView, in groups. Not single variables in the function: the Android compiler
@@ -190,7 +191,11 @@ internal class EditorHover {
 
   /** The tooltips and popups after their waiting times. */
   @Composable
-  fun Effects(actions: EditorActions, breakpointsByLine: Map<Int, LineBreakpoint>) {
+  fun Effects(
+    actions: EditorActions,
+    breakpointsByLine: Map<Int, LineBreakpoint>,
+    values: QuickValueTips,
+  ) {
     val ghostLineHasBreakpoint = breakpointGhost?.let { breakpointsByLine[it.line] } != null
     LaunchedEffect(breakpointGhost, ghostLineHasBreakpoint) {
       val ghost = breakpointGhost ?: return@LaunchedEffect
@@ -252,6 +257,9 @@ internal class EditorHover {
     // Also what the pointer still waits for (`EditorMouseHoverPopupManager`'s action and modality
     // listeners).
     ClosesForNewWindow { closePopup(actions) }
+    // A pause or its end closes it (EditorMouseHoverPopupManager.MyPopupDisableListener).
+    LaunchedEffect(values.ask == null) { closePopup(actions) }
+    LaunchedEffect(values.answered) { if (values.answered) closePopup(actions) }
     LaunchedEffect(hovered?.problems?.map { it.id }, hovered?.word, overHoverPopup) {
       if (overHoverPopup || keepsHoverPopup) return@LaunchedEffect
       val resting = hovered
@@ -266,7 +274,11 @@ internal class EditorHover {
       // Another word of the same problem changes the popup (SIMILAR), anything else closes it.
       val stays = resting.problems.isNotEmpty() && resting.hasSameProblems(shown)
       if (!stays) hidePopup(actions)
+      val isPaused = values.ask != null
       delay(TOOLTIP_DELAY_MS)
+      snapshotFlow { values.holdsHover }.first { !it }
+      // The program paused or ran on meanwhile: only a move opens it again.
+      if (isPaused != (values.ask != null)) return@LaunchedEffect
       hoverShown = if (stays) HoverContext(resting.problems, resting.word, shown!!.at) else resting
       if (resting.word != null || shown?.word != null)
         actions.hoverDocumentation(resting.word?.first)
