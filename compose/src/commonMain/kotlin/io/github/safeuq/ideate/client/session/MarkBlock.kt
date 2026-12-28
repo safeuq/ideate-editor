@@ -118,6 +118,7 @@ internal enum class MarkKind(val has: (Highlight) -> Boolean) {
   PROBLEM({ it.info != null }),
   /** IntelliJ keeps these in a tree of their own (`ErrorStripeMarkersModel`). */
   STRIPE({ it.errorStripeColor != null }),
+  GUTTER_FILL({ it.gutterFill != null }),
 }
 
 /** The marks one editor shows, out of one or more markups. */

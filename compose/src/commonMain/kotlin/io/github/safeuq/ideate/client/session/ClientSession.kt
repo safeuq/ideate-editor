@@ -115,6 +115,7 @@ import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorManagerEventModel
 import com.jetbrains.rd.ide.model.FileEditorTimestampModel
+import com.jetbrains.rd.ide.model.FillingLineMarkerRendererModel
 import com.jetbrains.rd.ide.model.FleetRpcModel
 import com.jetbrains.rd.ide.model.FoldRegionStateChangeEvent
 import com.jetbrains.rd.ide.model.FoldingHighlighterModel
@@ -138,6 +139,8 @@ import com.jetbrains.rd.ide.model.KernelAwareTextControlId
 import com.jetbrains.rd.ide.model.KeyboardShortcutModel
 import com.jetbrains.rd.ide.model.LensPoint
 import com.jetbrains.rd.ide.model.LineAnnotationStateModel
+import com.jetbrains.rd.ide.model.LineMarkerHighlighterModel
+import com.jetbrains.rd.ide.model.LineMarkerPosition
 import com.jetbrains.rd.ide.model.LxKeyEvent
 import com.jetbrains.rd.ide.model.LxKeyEventType
 import com.jetbrains.rd.ide.model.LxMouseEvent
@@ -12100,6 +12103,8 @@ class ClientSession(
     val hint: InlineHint? = null,
     /** See [Highlight.codeVision]. */
     val codeVision: CodeVisionEntry? = null,
+    /** The colour's key chain and the width of a [Highlight.gutterFill]. */
+    val gutterFill: Pair<List<String>, Int>? = null,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -12124,6 +12129,11 @@ class ClientSession(
         link = link,
         hint = hint,
         codeVision = codeVision,
+        gutterFill =
+          gutterFill?.let { (keys, maxWidth) ->
+            val fill = scheme.style(listOf(keys))
+            (fill.background ?: fill.foreground)?.let { GutterFill(it, maxWidth) }
+          },
       )
     }
 
@@ -12564,6 +12574,14 @@ class ClientSession(
         hint = sentHint?.hint,
         codeVision =
           (model as? CodeVisionHighlighterModel)?.let { CodeVisionEntry.of(it, ::iconPaths) },
+        gutterFill =
+          (model as? LineMarkerHighlighterModel)
+            ?.takeIf { it.position == LineMarkerPosition.LEFT }
+            ?.let { it.renderer as? FillingLineMarkerRendererModel }
+            ?.let { fill ->
+              EditorScheme.keyChain(fill.rendererTextAttributesKey) to
+                (fill.maxWidth ?: Int.MAX_VALUE)
+            },
       )
     }
 

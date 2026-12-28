@@ -7,6 +7,7 @@ import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addCodeVision
+import io.github.safeuq.ideate.client.testing.addGutterFill
 import io.github.safeuq.ideate.client.testing.addGutterIcon
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
@@ -101,6 +102,25 @@ class TypingAboveMarksTest {
 
     val entered = type('\n')
     assertEquals(entered.text.indexOf("int b;"), entered.gutterIcons.single().offset)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/881
+   *
+   * A line's coverage comes as a bar in the gutter in its key's background colour. The text and the
+   * scroll bar get nothing of it.
+   */
+  @Test
+  fun `a coverage mark is a bar in the gutter`() {
+    open()
+    val mark = backendSends {
+      it.addGutterFill(documentId, text, 1, 0, "LINE_FULL_COVERAGE")
+    }
+      .highlights
+      .single()
+    assertEquals(GutterFill(0xFF1E1F22, 8), mark.gutterFill)
+    assertEquals(TextStyle(), mark.style)
+    assertEquals(null, mark.errorStripeColor)
   }
 
   private fun EditorFile.visions() = highlights.mapNotNull { highlight ->

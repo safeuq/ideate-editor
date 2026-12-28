@@ -23,6 +23,7 @@ import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.ErrorStripeTrack
 import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.GutterFill
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.IndentGuide
@@ -62,6 +63,7 @@ internal class EditorLineMarks(
   val visionsAbove: Map<Int, List<Highlight>>,
   val visionsAfter: Map<Int, List<Highlight>>,
   val rowGaps: Map<Int, Int>,
+  val gutterFills: Map<Int, GutterFill>,
 )
 
 /** The popup under the caret's line: the backend's Alt+Enter list or Quick Documentation. */

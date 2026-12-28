@@ -321,6 +321,8 @@ data class Highlight(
   val hint: InlineHint? = null,
   /** An entry shown above the line of [start], or after it ([CodeVisionLayout]). */
   val codeVision: CodeVisionEntry? = null,
+  /** A bar in the gutter at the line of [start]; the text gets nothing of it. */
+  val gutterFill: GutterFill? = null,
 ) {
   companion object {
     /** By layer, then start. Without `compareBy`, which makes an object for each number. */
@@ -331,6 +333,9 @@ data class Highlight(
       }
   }
 }
+
+/** `FillingLineMarkerRenderer`, e.g. a line's coverage: a bar at most [maxWidth] dp wide. */
+@Serializable data class GutterFill(val color: Long, val maxWidth: Int)
 
 /**
  * IntelliJ's `HighlightInfo` as the backend sends it with a highlighter (`HighlightInfoModel`).

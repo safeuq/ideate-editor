@@ -115,6 +115,7 @@ import com.jetbrains.rd.ide.model.FileEditorCompositeModel
 import com.jetbrains.rd.ide.model.FileEditorIdAndModel
 import com.jetbrains.rd.ide.model.FileEditorPolicyKind
 import com.jetbrains.rd.ide.model.FileEditorProviderModel
+import com.jetbrains.rd.ide.model.FillingLineMarkerRendererModel
 import com.jetbrains.rd.ide.model.FontStyle
 import com.jetbrains.rd.ide.model.FrontendDocumentIdDocumentExtension
 import com.jetbrains.rd.ide.model.GatewayClientBranding
@@ -134,6 +135,8 @@ import com.jetbrains.rd.ide.model.ImageIconModelId
 import com.jetbrains.rd.ide.model.InlayPlacement
 import com.jetbrains.rd.ide.model.InlayProperties
 import com.jetbrains.rd.ide.model.KernelAwareTextControlId
+import com.jetbrains.rd.ide.model.LineMarkerHighlighterModel
+import com.jetbrains.rd.ide.model.LineMarkerPosition
 import com.jetbrains.rd.ide.model.LuxLayoutSource
 import com.jetbrains.rd.ide.model.LxDialog
 import com.jetbrains.rd.ide.model.LxDialogInfo
@@ -902,6 +905,44 @@ internal fun IProtocol.addGutterIcon(
       start,
     ),
     update,
+  )
+}
+
+/**
+ * The backend marks the line of [start] with a bar in the gutter, as a line's coverage, in [key]'s
+ * colour, which falls back to TEXT's; see [addGutterIcon].
+ */
+internal fun IProtocol.addGutterFill(
+  documentId: RdDocumentId,
+  text: String,
+  id: Long,
+  start: Int,
+  key: String,
+) {
+  addHighlighter(
+    documentId,
+    LineMarkerHighlighterModel(
+      FillingLineMarkerRendererModel(
+        IdeaTextAttributesKey(IdeaTextAttributesKey(null, "TEXT"), key),
+        null,
+        8,
+        "",
+      ),
+      LineMarkerPosition.LEFT,
+      true,
+      5999,
+      true,
+      RdDocumentVersion(0, VersionHashes.reset(text)),
+      false,
+      false,
+      false,
+      null,
+      null,
+      id,
+      HighlighterProperties("", "", false, false, false, false),
+      start,
+      start,
+    ),
   )
 }
 

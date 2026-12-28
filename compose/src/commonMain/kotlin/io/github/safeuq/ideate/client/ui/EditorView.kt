@@ -166,6 +166,7 @@ import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Folding
 import io.github.safeuq.ideate.client.session.GutterArea
+import io.github.safeuq.ideate.client.session.GutterFill
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.Highlight
@@ -290,6 +291,12 @@ internal class EditorMetrics(
       )
       .map { iconAreaLeft + it * density }
 }
+
+/**
+ * `getLeftFreePaintersAreaWidth`: the room for [Highlight.gutterFill] left of the icons, 8 dp and a
+ * gap of 2; only while the editor shows one.
+ */
+internal const val GUTTER_FILL_AREA = 10
 
 /** Gutter icons are drawn 14 dp; IntelliJ's GAP_BETWEEN_ICONS is 3. */
 internal const val GUTTER_ICON_SIZE = 14
@@ -812,10 +819,12 @@ fun EditorView(
         .let { it ?: 0 }
         .let { if (kind == EditorKind.DIFF_SIDE) latest.mostIcons(file.path, it) else it }
     }
+  val gutterFills = rememberGutterFills(file.highlights, folds, kind)
   val metrics =
     remember(
       textStyle,
       font,
+      gutterFills.isEmpty(),
       lines.count,
       density,
       kind,
@@ -876,7 +885,9 @@ fun EditorView(
               lineNumbersRight + Islands.gutterGap.toPx() + numberWidth(it.maxRight)
             }
         val iconAreaLeft =
-          (additionalLineNumbersRight ?: lineNumbersRight) + Islands.gutterGap.toPx()
+          (additionalLineNumbersRight ?: lineNumbersRight) +
+            Islands.gutterGap.toPx() +
+            (if (gutterFills.isEmpty()) 0f else GUTTER_FILL_AREA.dp.toPx())
         // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons;
         // 0 when "Show gutter icons" is off, which hides every icon (:1262, :1288); and the
         // gutter's total width (gutterRight, same file).
@@ -1580,6 +1591,8 @@ fun EditorView(
       Same(visionsAbove),
       Same(visionsAfter),
       Same(rowGaps),
+      Same(gutterFills),
+      Same(visual),
     ) {
       EditorLineMarks(
         highlightsByLine,
@@ -1595,6 +1608,7 @@ fun EditorView(
         visionsAbove,
         visionsAfter,
         rowGaps,
+        gutterFills.associate { visual.visualRowOf(it.start) to it.gutterFill!! },
       )
     }
   // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
@@ -4408,6 +4422,7 @@ fun EditorView(
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
               gutterIcons = marks.gutterIconsByLine[row].orEmpty(),
               changeMarkers = marks.changeRangesByLine[row].orEmpty(),
+              gutterFill = marks.gutterFills[row],
               annotations =
                 if (startsLine) marks.annotationsByLine[line].orEmpty() else emptyList(),
               annotationStyle = annotationStyle,
@@ -4605,6 +4620,7 @@ fun EditorView(
                     selectedGuideLevel = -1,
                     gutterIcons = marks.gutterIconsByLine[line].orEmpty(),
                     changeMarkers = marks.changeRangesByLine[line].orEmpty(),
+                    gutterFill = marks.gutterFills[line],
                     hints = marks.hintsByRow[line] ?: RowHints.NONE,
                     row = line,
                     scheme = scheme,
@@ -5562,6 +5578,7 @@ private fun EditorLine(
   gutterIcons: List<GutterIcon>,
   /** The change markers painted on this line ([ChangeMarkers.paintedLines]). */
   changeMarkers: List<ChangeLines> = emptyList(),
+  gutterFill: GutterFill? = null,
   /** The change marker under the mouse pointer, drawn wider. */
   hoveredChange: Long? = null,
   scheme: EditorScheme,
@@ -6089,6 +6106,13 @@ private fun EditorLine(
     // (paintLineNumbers: `yShifted` for the number, the unshifted `y` for a between-lines icon).
     val iconSize = GUTTER_ICON_SIZE.dp.toPx()
     translate(top = gutterShift()) {
+      gutterFill?.let {
+        drawRect(
+          Color(it.color),
+          Offset(metrics.iconAreaLeft - GUTTER_FILL_AREA.dp.toPx(), 0f),
+          Size(minOf(it.maxWidth, GUTTER_FILL_AREA).dp.toPx(), size.height),
+        )
+      }
       // Gutter: line number right-aligned on the editor's baseline, brighter on the caret line.
       val numberColor =
         scheme
@@ -6329,6 +6353,25 @@ internal fun onExecutionLine(highlights: List<Highlight>): List<Highlight> = hig
 
 // The loops over all highlights are functions of their own: EditorView is longer than Android's
 // compiler takes, so a loop in it runs many times slower (issue 710).
+
+/**
+ * The highlights with a [Highlight.gutterFill] that shows: not one inside a collapsed region, but
+ * one at its edge (`EditorGutterComponentImpl.isLineMarkerVisible`).
+ */
+@Composable
+private fun rememberGutterFills(
+  highlights: List<Highlight>,
+  folds: List<FoldRegion>,
+  kind: EditorKind,
+): List<Highlight> =
+  remember(Same(highlights), folds, kind) {
+    // shortcut: none in a diff, whose two gutters are as wide as each other; when one is missed.
+    if (kind != EditorKind.MAIN_EDITOR) return@remember emptyList()
+    val collapsed = folds.filter { !it.expanded }
+    highlights.ofKind(MarkKind.GUTTER_FILL).filter { mark ->
+      collapsed.none { it.start < mark.start && mark.start < it.end }
+    }
+  }
 
 /** The hints among [highlights], their lists opened and closed as in [switchedLists]. */
 private fun hintsIn(highlights: List<Highlight>, switchedLists: Map<Long, Set<Int>>) =

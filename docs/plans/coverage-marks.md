@@ -1,0 +1,107 @@
+# Coverage marks in the editor's gutter (issue 881)
+
+Written 2026-12-28 05:21 IST. After Run with Coverage the lines of a covered file get a green, yellow or red bar in IntelliJ's gutter. Ideate shows none. The rules below are from the sources in intellij-community; what the backend sends was read on the desktop from a run of a small Java class. Not measured in JetBrains Client yet.
+
+## What the backend sends
+
+One `LineMarkerHighlighterModel` for each line that has code, in the document's markup. Example, `size(3)` was called once:
+
+| Line | Text | Key |
+|---|---|---|
+| 3 | `public class Cover {` | `LINE_NONE_COVERAGE` |
+| 5 | `if (sides > 3 \|\| sides < 0) {` | `LINE_PARTIAL_COVERAGE` |
+| 6 | `return 4;` | `LINE_NONE_COVERAGE` |
+| 8 | `return sides;` | `LINE_FULL_COVERAGE` |
+| 12, 13 | a method that nothing calls | `LINE_NONE_COVERAGE` |
+| 17, 18 | the body and the end of `main` | `LINE_FULL_COVERAGE` |
+
+| Field | Value |
+|---|---|
+| `renderer` | `FillingLineMarkerRendererModel`: `rendererTextAttributesKey` (the key above), `icon` null, `maxWidth` 8 |
+| `position` | `LEFT` |
+| `isActive` | true: a click does something |
+| `start`, `end` | equal, at the line's first letter; the mark belongs to the line |
+| `textAttributesKey` | null |
+| `layer` | 5999 |
+| `properties.isVisibleIfFolded` | false |
+
+- Every mark came twice, with two ids and the same place and key. Painting both gives the same picture.
+- They come again after a new connection to the same backend, without another run.
+- All open files get them, also files that weren't run (all `LINE_NONE_COVERAGE`).
+- Ideate reads them today as highlights without a key, which paint nothing.
+
+## What IntelliJ paints
+
+`FillingLineMarkerRenderer.paint`: a rectangle over the line's whole height, in the key's background colour, or its foreground colour when it has none; as wide as the area, at most `maxWidth`; then the icon, if there is one.
+
+| Key | Light scheme | Dark scheme |
+|---|---|---|
+| `LINE_FULL_COVERAGE` | `ccffcc` | `485848` |
+| `LINE_PARTIAL_COVERAGE` | `ffffcc` | `80805a` |
+| `LINE_NONE_COVERAGE` | `ffcccc` | `715353` |
+
+These are the foreground colours of `DefaultColorSchemesManager.xml`. A theme's scheme can have its own.
+
+Where: the left free painters' area (`EditorGutterComponentImpl`).
+
+| Column, left to right | Width |
+|---|---|
+| annotations, line numbers, gap | as today |
+| **left free painters' area** | **8 + 2 = 10**, and 0 while the editor has no visible mark at `LEFT` (`calcLineMarkerAreaWidth`, `getLeftFreePaintersAreaWidth`) |
+| icons, gap, folding, change markers | as today, 10 further to the right |
+
+So the text moves 10 to the right when the first mark comes, and back when the last one goes.
+
+A mark in the middle of a collapsed fold isn't painted and doesn't count for the area (`isLineMarkerVisible`).
+
+## Part 1: the marks
+
+After the docked popups are on main. About 80 lines and two tests.
+
+| File | Change |
+|---|---|
+| `session/ClientSession.kt`, `HighlighterElement.toRaw` | for a `LineMarkerHighlighterModel` with a `FillingLineMarkerRendererModel` at `LEFT`: the key chain is that of `rendererTextAttributesKey`, and a new field `gutterFillWidth` has its `maxWidth`. Other renderers and positions stay as they are |
+| `session/ClientSession.kt`, `RawHighlight` and `Highlight` | the field `gutterFillWidth: Int?` |
+| `MarkKind` (issue 928) | a kind for these marks, so that typing asks `highlights.ofKind(…)` and doesn't go through the whole list |
+| `ui/EditorView.kt`, where `iconAreaLeft` is computed | 10 dp more while a mark is visible; the area's left edge goes into `EditorMetrics` |
+| `ui/EditorView.kt`, the line's drawing | the rectangle at the area's left edge, before the icons, in `style.background ?: style.foreground` |
+
+The mark must paint nothing in the text, though its style now has a foreground colour. Its range is empty, so no letter has it; a test holds that.
+
+Tests: a file with three marks has three bars of the right colour and its text 10 dp further right; without marks nothing moves.
+
+No method may get more than 255 registers in the APK (run-suites.sh checks it): the new column is computed in a function of its own.
+
+## Part 2: a click on a mark (issue 990)
+
+IntelliJ shows a hint with a small toolbar (previous and next mark, the tests that cover the line, the bytecode, the colours, hide) and a line on how often the line was run (`CoverageLineMarkerRenderer`). The click goes to the backend through `LineMarkerActionModel.click` (`LINE_MARKER_ACTIONS_KEY`), an extension Ideate has registered and doesn't use. What the backend answers isn't known yet.
+
+## Not checked yet
+
+- JetBrains Client: the bar's place, the 10 dp, and the colours in Islands Light and Islands Dark.
+- Whether marks for a covered file also come with a thin stripe on the scrollbar, as in IntelliJ (`CoverageEditorAnnotatorImpl`). In this run no mark had `isThinErrorStripeMark`.
+- A mark with an icon (`AllIcons.Gutter.Unique`, a line that only one test covers): needs a run with tests and tracking.
+
+## Addendum (2026-12-28, 08:22 IST): measured in JetBrains Client, and part 1 built
+
+This answers the first two points under "Not checked yet". Measured in JetBrains Client in Islands Dark at 22 dp a line:
+
+| What | Measured |
+|---|---|
+| a bar | 8 dp wide, the whole line high; bars of neighbouring lines touch |
+| its place | 4 dp right of the line numbers, left of the icons and the fold arrows |
+| the gutter | 77 dp, without marks 67 |
+| the colours | full #375239, partial #5E4D33, none #5E3838: the theme's own scheme, not the values of the table above |
+| the scroll bar | no marks |
+| a collapsed method (line 16, its lines 17 and 18 hidden) | one green bar on line 16 |
+
+The last row follows from `isLineMarkerVisible`: a mark strictly inside a collapsed region is hidden, one exactly at the region's start or end shows on the region's row. `isVisibleIfFolded` isn't asked there.
+
+What differs from the plan:
+
+- The colour doesn't go into the highlight's style, so the text can't get it: `Highlight.gutterFill` has the colour (background, else foreground of the key) and the width. The session reads it from the scheme's key, so it fits every theme.
+- `MarkKind.GUTTER_FILL` finds the marks, `rememberGutterFills` leaves out the hidden ones, and `EditorLineMarks.gutterFills` has them by row.
+- The bar's place needs no field in `EditorMetrics`: it is `iconAreaLeft` less `GUTTER_FILL_AREA` (10 dp).
+- Only a file's own editor shows them, not a diff.
+
+Not measured: Islands Light.
