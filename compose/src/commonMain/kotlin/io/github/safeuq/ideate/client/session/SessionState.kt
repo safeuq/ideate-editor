@@ -74,6 +74,11 @@ data class TreeNode(
   val separator: Boolean = false,
   /** A link after the name, e.g. a long value's "View"; it stays in sight. */
   val trailingLink: String? = null,
+  /**
+   * What the icon turns into while a mouse stays over the row, e.g. a value's pin; a mouse click on
+   * the icon then does something. Null for a plain icon.
+   */
+  val hoverIconPath: String? = null,
 )
 
 private val DISPLAY_ORDER = compareBy<TreeNode>({ it.sortKey }, { it.id })

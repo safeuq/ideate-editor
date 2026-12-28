@@ -17,6 +17,7 @@ import io.github.safeuq.ideate.client.kernel.ProcessHandlerApiDescriptor
 import io.github.safeuq.ideate.client.kernel.ValueApiDescriptor
 import io.github.safeuq.ideate.client.ui.JavaActions
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.Pins
 import io.github.safeuq.ideate.client.ui.ValueActions
 import io.github.safeuq.ideate.client.ui.asTree
 import io.github.safeuq.ideate.client.ui.viewAs
@@ -67,6 +68,7 @@ class DebugSessionsTest {
   private val calls = mutableListOf<String>()
   private val log = mutableListOf<String>()
   private var shown = 0
+  private var savedPins: Set<PinnedMember>? = null
   private var savedInline = emptyList<Pair<String, WatchPlace?>>()
 
   /** The path of the file the program stops in. */
@@ -236,6 +238,7 @@ class DebugSessionsTest {
       },
       pathOf = { stoppedIn },
       memoryAgent = true,
+      savePinned = { savedPins = it },
     )
 
   private fun state(paused: Boolean = false, stopped: Boolean = false) =
@@ -325,10 +328,15 @@ class DebugSessionsTest {
     modifiable: Boolean = false,
     source: Boolean = false,
     typeSource: Boolean = false,
+    /** The type for Pin to Top; null when the debugger pins nothing. */
+    tag: String? = null,
+    canBePinned: Boolean = true,
   ) {
+    val pin = tag?.let { """{"canBePinned":$canBePinned,"tag":"$it","pinned":null}""" }
     val dtos = values.joinToString { (id, _) ->
       """{"id":{"uid":$id},"name":null,"canBeModified":"modifiable",
-        "canNavigateToSource":$source,"canNavigateToTypeSource":"typeSource","descriptor":"java"}"""
+        "canNavigateToSource":$source,"canNavigateToTypeSource":"typeSource",
+        "pinToTopData":"pin","descriptor":"java"}"""
     }
     children
       .getValue(container)
@@ -340,6 +348,7 @@ class DebugSessionsTest {
           "modifiable" to flowOf(message("$modifiable")),
           "typeSource" to flowOf(message("$typeSource")),
           "java" to descriptors.asFlow(),
+          "pin" to flowOf(message("$pin")),
         ),
       )
   }
@@ -2341,6 +2350,59 @@ class DebugSessionsTest {
     calls.clear()
     choose("Mute Renderers")
     assertEquals(listOf("""java.muteRenderers {"uid":9} false"""), calls)
+  }
+
+  /**
+   * A value couldn't be pinned. A pinned member is the first one in every value of that type, with
+   * a pin for its icon, and stays so until Unpin. What has no parent with a type can't be pinned.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aPinnedMemberShowsFirst() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "list", 33 to "args", tag = "ArrayList")
+    present(20, 32, part("Value", "size = 1"), hasChildren = true)
+    present(20, 33, part("Value", "String[1]"), hasChildren = true)
+    debug.toggleValue(tab().id, row("list").id)
+    addValues(32, 34 to "elementData", 35 to "size", tag = "int")
+    present(32, 34, part("Value", "Object[1]"))
+    present(32, 35, part("NumericValue", "1"))
+    debug.toggleValue(tab().id, row("args").id)
+    addValues(33, 36 to "0", tag = "String", canBePinned = false)
+    present(33, 36, part("Value", "a"))
+
+    fun entry(name: String) =
+      ValueActions(pins = Pins(debug.state.value.pinned, debug::togglePinned))
+        .entries(listOf(row(name)), pause().variables)
+        .filterIsInstance<MenuItem>()
+        .singleOrNull { it.label == "Pin to Top" || it.label == "Unpin" }
+    fun members() =
+      pause()
+        .variables!!
+        .asTree(null, debug.state.value.pinned)
+        .visibleRows()
+        .map { (row, _) -> row }
+        .filter { it.parentId == row("list").id }
+        .map { it.fragments.first().text to it.iconPaths }
+
+    assertNull(entry("0"))
+    assertEquals(false, entry("list")!!.enabled)
+    assertEquals(listOf("elementData", "size"), members().map { it.first })
+    entry("size")!!.onClick()
+    val pin = setOf(PinnedMember("ArrayList", "size"))
+    assertEquals(pin, savedPins)
+    assertEquals(
+      listOf("size" to listOf(Pins.PINNED_ICON), "elementData" to emptyList()),
+      members(),
+    )
+    assertEquals("Unpin", entry("size")!!.label)
+    entry("size")!!.onClick()
+    assertEquals(emptySet(), savedPins)
+    assertEquals(listOf("elementData", "size"), members().map { it.first })
   }
 
   /**

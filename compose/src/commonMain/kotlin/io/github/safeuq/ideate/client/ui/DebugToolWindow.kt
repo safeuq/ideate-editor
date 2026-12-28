@@ -93,6 +93,7 @@ import io.github.safeuq.ideate.client.session.DebugView
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.JavaRenderer
+import io.github.safeuq.ideate.client.session.PinnedMember
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.ProjectTree
@@ -315,14 +316,16 @@ private fun VariablesView(
   clicks.interval = LocalViewConfiguration.current.doubleTapTimeoutMillis
   LaunchedEffect(shown?.selected, shown?.alsoSelected) { clicks.quiet() }
   val density = LocalDensity.current
-  val tree = remember(shown, scheme, theme) { shown?.asTree(scheme) ?: ProjectTree() }
+  val pinned = state.debug.pinned
+  val tree =
+    remember(shown, scheme, theme, pinned) { shown?.asTree(scheme, pinned) ?: ProjectTree() }
   val selected = tree.selectedRows.mapNotNull { shown?.rows?.get(it) }
   val watchDrag = LocalWatchDrag.current
   val currentTab by rememberUpdatedState(tab.id)
   DisposableEffect(watchDrag) { onDispose { watchDrag.target = null } }
   val paused = tab.pause != null
   val actions =
-    remember(session, tab.id, paused, tab.java) {
+    remember(session, tab.id, paused, tab.java, pinned) {
       ValueActions(
         edit = { session.editDebugValue(tab.id, it) },
         copy = { rows ->
@@ -338,6 +341,7 @@ private fun VariablesView(
         createRenderer = { session.createRenderer(tab.id, it) },
         setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer) },
         java = javaActions(session, tab),
+        pins = Pins(pinned, session::togglePinned),
       )
     }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.
@@ -434,8 +438,9 @@ private fun VariablesView(
             }
             .takeIf { pausable.isNotEmpty() },
           MenuSeparator,
-        ) + actions.entries(values)
+        ) + actions.entries(values, shown)
       },
+      onIcon = { node -> shown?.let { actions.pins.toggle(it, node.id) } },
       onSelectRows = { session.selectDebugValues(tab.id, it) },
       onTrailingLink = { node, place ->
         val row = shown?.rows?.get(node.id)
@@ -563,7 +568,10 @@ internal class WatchClicks(private val scope: CoroutineScope, private val edit: 
 }
 
 /** The rows as the tree draws them, in the theme's and the editor scheme's colours. */
-internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
+internal fun DebugVariables.asTree(
+  scheme: EditorScheme?,
+  pinned: Set<PinnedMember> = emptySet(),
+): ProjectTree {
   // Whole keys, so that IslandsTest finds them.
   fun theme(key: String) = Islands.color(key).toArgb().toLong()
   fun editor(key: String) = scheme?.style(listOf(listOf(key)))?.foreground
@@ -587,7 +595,7 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
     }
   val order =
     rows.values
-      .sortedWith(compareBy({ it.place }, { it.order }, { it.id }))
+      .sortedWith(compareBy({ it.place }, { it.order }, { !isPinned(it, pinned) }, { it.id }))
       .withIndex()
       .associate { (index, row) -> row.id to index }
   return ProjectTree(
@@ -599,7 +607,7 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
         (if (id == editing && !row.isWatch) row.nameAndSeparator else row.text).map {
           TextFragment(it.text, 0, colours[it.style], secondary = it.style == ValueStyle.COMMENT)
         },
-        listOfNotNull(row.iconPath),
+        listOfNotNull(if (isPinned(row, pinned)) Pins.PINNED_ICON else row.iconPath),
         row.hasChildren,
         isDirectory = false,
         path = null,
@@ -609,6 +617,12 @@ internal fun DebugVariables.asTree(scheme: EditorScheme?): ProjectTree {
           row.watch?.place?.let { " ${it.path.substringAfterLast('/')}:${it.line + 1}" }
             ?: if (row.canEvaluateOnce) IdeateBundle.message("debug.watch.evaluate.once")
             else row.fullValue?.link,
+        hoverIconPath =
+          when {
+            pinnedMember(row) == null -> null
+            isPinned(row, pinned) -> Pins.PINNED_ICON
+            else -> Pins.UNPINNED_ICON
+          },
       )
     },
     expanded,

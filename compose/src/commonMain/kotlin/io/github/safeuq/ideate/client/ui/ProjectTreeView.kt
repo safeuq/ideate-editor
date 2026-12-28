@@ -5,8 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -69,10 +72,14 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -108,6 +115,7 @@ import io.github.safeuq.ideate.client.ui.theme.ThemeKeys
 import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.small
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** The Project tool window: header plus the tree, laid out with IntelliJ's New UI tree metrics. */
 @Composable
@@ -202,6 +210,8 @@ fun ProjectTreeView(
   onRowPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)? = null,
   /** A click on a row's [TreeNode.trailingLink], and the link's place in the window. */
   onTrailingLink: (TreeNode, Rect) -> Unit = { _, _ -> },
+  /** A mouse click on the icon of a row with a [TreeNode.hoverIconPath]. */
+  onIcon: (TreeNode) -> Unit = {},
   /** A row came on screen, e.g. to ask for its icon then, as IntelliJ's renderers do. */
   onRowShown: ((TreeNode) -> Unit)? = null,
   /** Around a row, e.g. to drag it. */
@@ -461,6 +471,7 @@ fun ProjectTreeView(
             evenIcons = evenIcons,
             onPlaced = onRowPlaced?.takeIf { node.id == placedRow },
             onTrailingLink = { place -> onTrailingLink(node, place) },
+            onIcon = { onIcon(node) },
             modifier =
               rowModifier(node)
                 .then(
@@ -599,6 +610,7 @@ private fun TreeRow(
   /** [ProjectTreeView]'s `onRowPlaced`, for its `placedRow`. */
   onPlaced: ((row: LayoutCoordinates, rendererX: Dp) -> Unit)?,
   onTrailingLink: (Rect) -> Unit,
+  onIcon: () -> Unit,
   modifier: Modifier,
 ) {
   val fonts = LocalClientFonts.current
@@ -630,6 +642,7 @@ private fun TreeRow(
   val currentDoubleClick by rememberUpdatedState(onDoubleClick)
   val currentLink by rememberUpdatedState(onLink)
   val currentChevron by rememberUpdatedState(onChevron)
+  val currentIcon by rememberUpdatedState(onIcon)
   val currentScrolling by rememberUpdatedState(scrolling)
   // In px. The link follows the name, but stays at the right edge when the name goes on past it
   // (XDebuggerTreeRenderer.setupLinkDimensions).
@@ -766,13 +779,35 @@ private fun TreeRow(
             )
           }
         }
+        val hoverIcon = node.hoverIconPath
+        var iconTurned by remember { mutableStateOf(false) }
+        LaunchedEffect(hovered, hoverIcon) {
+          if (hovered && hoverIcon != null) delay(HOVER_ICON_DELAY_MS)
+          iconTurned = hovered && hoverIcon != null
+        }
         node.iconPaths.forEachIndexed { index, path ->
-          val icon = icons.painter(path) ?: return@forEachIndexed
+          val icon =
+            icons.painter(hoverIcon?.takeIf { iconTurned } ?: path) ?: return@forEachIndexed
           Image(
             icon,
             contentDescription = null,
             modifier =
-              Modifier.offset(x = iconX + 16.dp * index).size(16.dp).align(Alignment.CenterStart),
+              Modifier.offset(x = iconX + 16.dp * index)
+                .size(16.dp)
+                .align(Alignment.CenterStart)
+                .then(
+                  if (hoverIcon == null) Modifier
+                  else
+                    Modifier.pointerHoverIcon(PointerIcon.Hand).pointerInput(node.id) {
+                      awaitEachGesture {
+                        // Only watched: the row takes the click too and selects itself.
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pressed =
+                          down.type == PointerType.Mouse && currentEvent.buttons.isPrimaryPressed
+                        if (pressed && waitForUpOrCancellation() != null) currentIcon()
+                      }
+                    },
+                ),
           )
         }
         val secondaryColor = Islands.textSecondary
@@ -867,6 +902,9 @@ private fun TreeRow(
     }
   }
 }
+
+/** `XDebuggerPinToTopManager.DEFAULT_ICON_DELAY`. */
+private const val HOVER_ICON_DELAY_MS = 300L
 
 /**
  * A node's scope color as JetBrains Client picks it (`ProjectScopeUtils.getScopeColor`): the color

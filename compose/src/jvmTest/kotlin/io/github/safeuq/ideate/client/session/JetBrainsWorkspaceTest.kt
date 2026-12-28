@@ -1983,6 +1983,43 @@ class JetBrainsWorkspaceTest {
   }
 
   /**
+   * The debugger's pinned members weren't read from the project's file, or kept there. The watches
+   * beside them stay.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun pinnedMembersAreKeptBesideTheWatches() {
+    val root = rootWithSample()
+    val file = File(root, "workspace/3M6vsZ6tIYOZU24M22V6piMwnxX.xml")
+    val workspace = JetBrainsWorkspace(emptyList(), root)
+    assertEquals(emptySet(), workspace.readPinnedMembers(projectId))
+    file.writeText(
+      file
+        .readText()
+        .replace(
+          "</project>",
+          """<component name="XDebuggerManager"><pin-to-top-manager><pinned-members>
+            <PinnedItemInfo parentTag="java.util.ArrayList" memberName="size" />
+            </pinned-members></pin-to-top-manager></component></project>""",
+        ),
+    )
+    val size = PinnedMember("java.util.ArrayList", "size")
+    assertEquals(setOf(size), workspace.readPinnedMembers(projectId))
+
+    val watches = listOf(DebugWatch(RecentExpression("total", "JAVA")))
+    workspace.saveWatches(projectId, "Main", watches)
+    fun watch() = workspace.readWatches(projectId).getValue("Main").single().expression.text
+    val name = PinnedMember("a.Map<K>", "name")
+    workspace.savePinnedMembers(projectId, setOf(size, name))
+    assertEquals(setOf(size, name), workspace.readPinnedMembers(projectId))
+    assertEquals("total", watch())
+    workspace.savePinnedMembers(projectId, emptySet())
+    assertTrue("pin-to-top-manager" !in file.readText())
+    assertEquals("total", watch())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/508
    *
    * Watches are kept in IntelliJ's `XDebuggerManager`, whose breakpoints, inline watches and other

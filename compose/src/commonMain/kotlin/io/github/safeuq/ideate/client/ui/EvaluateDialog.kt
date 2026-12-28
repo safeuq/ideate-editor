@@ -138,6 +138,7 @@ internal fun EvaluateDialog(
           createRenderer = { session.createRenderer(tab.id, it, tree) },
           setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer, tree) },
           java = javaActions(session, tab, tree),
+          pins = Pins(state.debug.pinned, session::togglePinned),
         ) { row, at, width, onClosed ->
           RowField(row, at, tab, state, session, width, tree, onClosed)
         }
@@ -381,7 +382,8 @@ private fun ResultTree(
   actions: ValueActions,
 ) {
   val variables by tree.variables.collectAsState()
-  val shown = remember(variables, scheme) { variables.asTree(scheme) }
+  val pinned = actions.pins.members
+  val shown = remember(variables, scheme, pinned) { variables.asTree(scheme, pinned) }
   val selected = shown.selectedRows.mapNotNull(variables.rows::get)
   val scope = rememberCoroutineScope()
   var origin by remember { mutableStateOf(Offset.Zero) }
@@ -412,7 +414,8 @@ private fun ResultTree(
           action != null
         },
       onMenu = { menuRow = it.id },
-      menuEntries = { actions.entries(variables.valuesFor(menuRow, shown)) },
+      menuEntries = { actions.entries(variables.valuesFor(menuRow, shown), variables) },
+      onIcon = { actions.pins.toggle(variables, it.id) },
       onSelectRows = tree::selectRows,
       onTrailingLink = { node, place ->
         variables.rows[node.id]?.fullValue?.let { value ->

@@ -149,6 +149,7 @@ internal fun ValuePopup(
         },
         isInlineWatch,
         inlineWatch,
+        Pins(state.debug.pinned, session::togglePinned),
       ) { row, at, width, onClosed ->
         RowField(row, at, tab, state, session, width, tree, onClosed)
       }
@@ -166,6 +167,7 @@ internal class ValueChanges(
   private val isInlineWatch: Boolean = false,
   /** Gets the tree's selected row, if any; null for a popup without the link. */
   private val inlineWatch: ((row: DebugValue?) -> Unit)? = {},
+  val pins: Pins = Pins(),
   /** The field in a row, at a place of the tree, which is so wide. */
   val field:
     @Composable
@@ -371,7 +373,8 @@ private fun ValueTreeView(
 ) {
   LaunchedEffect(tree) { tree.load() }
   val variables by tree.variables.collectAsState()
-  val shown = remember(variables, scheme) { variables.asTree(scheme) }
+  val pinned = changes.pins.members
+  val shown = remember(variables, scheme, pinned) { variables.asTree(scheme, pinned) }
   val scroll = remember { SidewaysScroll() }
   val focus = remember { FocusRequester() }
   LaunchedEffect(Unit) { focus.requestFocus() }
@@ -440,6 +443,7 @@ private fun ValueTreeView(
         },
         scroll,
         placedRow = editing ?: shown.selected,
+        onIcon = { changes.pins.toggle(variables, it.id) },
         onRowPlaced =
           editing?.let {
             { row, rendererX ->

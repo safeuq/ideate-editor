@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -41,6 +42,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
@@ -193,6 +195,8 @@ data class DebugState(
   val libraryFrames: Boolean = false,
   /** Why the program didn't take the value of Set Value: a dialog shows it. */
   val valueError: ValueError? = null,
+  /** The members that show first in every value of their type, the project's. */
+  val pinned: Set<PinnedMember> = emptySet(),
   /**
    * The debug sessions' consoles (`DebuggerConsoleInfoModel`) by [DebugTab.consoleId]: a panel the
    * backend paints, with the text as a [PanelConsole], as Run's.
@@ -220,6 +224,7 @@ data class DebugState(
       closing = sessions.closing,
       libraryFrames = sessions.libraryFrames,
       valueError = sessions.valueError,
+      pinned = sessions.pinned,
     )
 
   val selectedTab: DebugTab?
@@ -271,8 +276,10 @@ internal class DebugSessions(
   /** The path of a position's file; null when the backend has none. */
   private val pathOf: suspend (DebugPosition) -> String? = { null },
   private val memoryAgent: Boolean = false,
+  pinned: Set<PinnedMember> = emptySet(),
+  private val savePinned: (Set<PinnedMember>) -> Unit = {},
 ) {
-  val state = MutableStateFlow(DebugState(libraryFrames = libraryFrames))
+  val state = MutableStateFlow(DebugState(libraryFrames = libraryFrames, pinned = pinned))
 
   private val watches = MutableStateFlow(watches)
   private val inlineWatches = MutableStateFlow(inlineWatches)
@@ -1493,6 +1500,7 @@ internal class DebugSessions(
     if (dto["canNavigateToSource"]?.jsonPrimitive?.boolean == true)
       change { variables -> variables.with(dto.getValue("id")) { it.copy(hasSource = true) } }
     ask("canNavigateToTypeSource") { copy(hasTypeSource = it.jsonPrimitive.boolean) }
+    ask("pinToTopData") { copy(pin = (it as? JsonObject)?.let(::pinData)) }
     ask("canBeModified") { copy(canBeModified = it.jsonPrimitive.boolean) }
     val descriptor =
       message.flow(dto["descriptor"])?.take(1)?.onEach { answer ->
@@ -1518,6 +1526,17 @@ internal class DebugSessions(
           },
       )
     }
+  }
+
+  private fun pinData(dto: JsonObject): PinData {
+    fun text(key: String) = dto[key]?.jsonPrimitive?.contentOrNull
+    return PinData(
+      dto.getValue("canBePinned").jsonPrimitive.boolean,
+      text("tag"),
+      dto["pinned"]?.jsonPrimitive?.booleanOrNull,
+      text("customMemberName"),
+      text("customParentTag"),
+    )
   }
 
   private fun javaRenderer(dto: JsonElement) =
@@ -1733,6 +1752,17 @@ internal class DebugSessions(
         index == 0,
       )
     }
+  }
+
+  /** `XDebuggerPinToTopAction`: pins [member], or takes its pin away. */
+  fun togglePinned(member: PinnedMember) {
+    val pinned =
+      state
+        .updateAndGet {
+          it.copy(pinned = if (member in it.pinned) it.pinned - member else it.pinned + member)
+        }
+        .pinned
+    savePinned(pinned)
   }
 
   /** The thread box's filter: every frame list is asked for again. */

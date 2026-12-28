@@ -28,11 +28,43 @@ import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugValue
+import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.EVALUATE_EXPRESSION
 import io.github.safeuq.ideate.client.session.FocusedValues
 import io.github.safeuq.ideate.client.session.JavaRenderer
 import io.github.safeuq.ideate.client.session.JavaSession
+import io.github.safeuq.ideate.client.session.PinnedMember
 import io.github.safeuq.ideate.client.session.ValueTree
+
+/** The pinned members of the project's values, and what pins one or takes the pin away. */
+internal class Pins(
+  val members: Set<PinnedMember> = emptySet(),
+  private val toggle: (PinnedMember) -> Unit = {},
+) {
+  /** A click on [row]'s icon. */
+  fun toggle(variables: DebugVariables, row: Int) {
+    variables.rows[row]?.let(variables::pinnedMember)?.let(toggle)
+  }
+
+  /** `XDebuggerPinToTopAction`; null where nothing can be pinned, e.g. for an array's element. */
+  fun entry(variables: DebugVariables, value: DebugValue): MenuItem? {
+    if (value.pin?.canBePinned != true) return null
+    val isPinned = variables.isPinned(value, members)
+    return MenuItem(
+      if (isPinned) IdeateBundle.message("debug.unpin")
+      else IdeateBundle.message("debug.pin.to.top"),
+      enabled = variables.pinnedMember(value) != null,
+      iconPath = if (isPinned) UNPINNED_ICON else PINNED_ICON,
+    ) {
+      toggle(variables, value.id)
+    }
+  }
+
+  companion object {
+    const val PINNED_ICON = "expui/debugger/pinToTop/pinnedItem.svg"
+    const val UNPINNED_ICON = "expui/debugger/pinToTop/unpinnedItem.svg"
+  }
+}
 
 /** What Java's debugger adds to the menu of a value; [session] says what is there. */
 internal class JavaActions(
@@ -109,6 +141,7 @@ internal class ValueActions(
   private val setRenderer: (rows: List<Int>, JavaRenderer?) -> Unit = { _, _ -> },
   /** Null for a program that Java's debugger doesn't run. */
   private val java: JavaActions? = null,
+  val pins: Pins = Pins(),
   /** The field in a row for its new value, at a place of the tree, which is so wide. */
   val field:
     @Composable
@@ -121,15 +154,16 @@ internal class ValueActions(
     it.raw != null || values.size > 1 && it.watch != null
   }
 
-  /** The menu of the rows with [values]. */
-  fun entries(values: List<DebugValue>): List<MenuEntry> {
+  /** The menu of the rows with [values], some of [variables]'. */
+  fun entries(values: List<DebugValue>, variables: DebugVariables? = null): List<MenuEntry> {
     val value = values.firstOrNull()
     val viewAs = viewAs(values, createRenderer, setRenderer)
     fun item(text: String, shortcut: String?, enabled: Boolean?, action: (row: Int) -> Unit) =
       MenuItem(text, shortcut = shortcut, enabled = enabled == true) {
         value?.let { action(it.id) }
       }
-    val view = listOfNotNull(viewAs) + java?.ofView().orEmpty()
+    val pin = if (variables == null || value == null) null else pins.entry(variables, value)
+    val view = listOfNotNull(pin, viewAs) + java?.ofView().orEmpty()
     return listOfNotNull(
       item(IdeateBundle.message("debug.set.value"), null, value?.canBeModified, edit).takeIf {
         value?.isWatch != true

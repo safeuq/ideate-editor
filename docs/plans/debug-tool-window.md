@@ -1141,3 +1141,30 @@ takes the value selected in the tree that had the focus, as in IntelliJ. The tre
 Seen in Ideate on macOS, with values selected in the variables: Run | Debugging Actions | Evaluate Expression… opened the
 dialog with `alpha`, Find Action with `beta`. The menu inside the window, as on Android, is covered by a test
 (`EvaluateDialogTest.aMenusEvaluateTakesTheTreesValue`). Not checked: a real mouse, the menu bar of macOS, and Android itself.
+
+## Addendum (2026-12-28 09:36 IST): Pin to Top (issue 863)
+
+A pinned member is the first one in every value of its type, e.g. `size` in each `java.util.ArrayList`. The client does it
+alone; the backend only says what can be pinned (`XValueDto.pinToTopData`, `XPinToTopData`).
+
+| Row | `canBePinned` | Its type (`tag`) | Entry in the menu |
+|---|---|---|---|
+| `list`, a variable of the frame | true | `java.util.ArrayList` | off: a frame has no type |
+| `size` under it | true | `int` | "Pin to Top", then "Unpin" |
+| `0`, an array's element | false | | not there |
+
+- What is kept is the parent's type and the row's name: `<PinnedItemInfo parentTag="java.util.ArrayList" memberName="size" />`
+  in `<pin-to-top-manager><pinned-members>` of the project's `XDebuggerManager`, beside the watches. The form follows from
+  `PinToTopManagerState`; it was not compared with a file that JetBrains Client wrote.
+- `customMemberName` and `customParentTag` take the place of the name and the type; `pinned`, when it is there, wins over
+  the kept list.
+- A pinned row has `pinnedItem.svg` for its icon. Over another row that can be pinned the mouse turns the icon into
+  `unpinnedItem.svg` after 300 ms, and a click on the icon pins or unpins; the row is selected too.
+  A finger's tap there only selects the row (D123).
+- The same holds in the Evaluate dialog's result and in the popup of a value in the editor.
+- The entry stands before View as. IntelliJ's place depends on the order its plugins load in; it was not compared.
+- Classes: `XDebuggerPinToTopAction`, `XDebuggerPinToTopManager`, `PinToTopUtil`.
+
+Seen in Ideate on macOS with a scratch backend and `new Throwable()` as the expression: a click on the icon of `cause` put it
+before `backtrace`, the project's file had the entry, and Unpin took both back. Not checked: touch, the popup in the editor
+and the Evaluate dialog by hand, a real mouse.

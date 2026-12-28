@@ -53,6 +53,25 @@ data class FullValue(val id: JsonElement, val link: String, val popup: Boolean)
 /** The answer to a [FullValue], or the backend's words for why there is none. */
 data class FullText(val text: String, val failed: Boolean = false)
 
+/**
+ * `PinnedItemInfo`: the member [name] of every value of type [parentTag] shows first, e.g. `size`
+ * of `java.util.ArrayList`.
+ */
+data class PinnedMember(val parentTag: String, val name: String)
+
+/** `XPinToTopData`: whether a value can be pinned, and what it is called for that. */
+data class PinData(
+  val canBePinned: Boolean,
+  /** The value's type, for the members in it. */
+  val tag: String?,
+  /** Not null: the debugger itself says whether the value is pinned. */
+  val pinned: Boolean?,
+  /** In place of the row's name. */
+  val memberName: String?,
+  /** In place of the parent's [tag]. */
+  val parentTag: String?,
+)
+
 /** A row of the variables tree: a value, a group of values, or a message. */
 data class DebugValue(
   val id: Int,
@@ -100,6 +119,8 @@ data class DebugValue(
   val hasSource: Boolean = false,
   /** `XValueDto.canNavigateToTypeSource`: Jump To Type Source opens its class. */
   val hasTypeSource: Boolean = false,
+  /** `XValueDto.pinToTopData`; null when its debugger pins nothing. */
+  val pin: PinData? = null,
 ) {
   val isWatch: Boolean
     get() = place == Place.WATCH
@@ -206,6 +227,17 @@ data class DebugVariables(
   /** Whether the top rows are all there with their values. */
   val settled: Boolean
     get() = rows.isNotEmpty() && rows.values.none { it.parent == null && it.waiting }
+
+  /** `getPinInfo`: what pinning [row] pins; null when it can't be pinned, e.g. in a group. */
+  fun pinnedMember(row: DebugValue): PinnedMember? {
+    val pin = row.pin?.takeIf { it.canBePinned } ?: return null
+    val tag = pin.parentTag ?: rows[row.parent]?.pin?.tag ?: return null
+    return PinnedMember(tag, pin.memberName ?: row.name)
+  }
+
+  /** `XValueNodeImpl.isPinned`, with the project's [pinned] members. */
+  fun isPinned(row: DebugValue, pinned: Set<PinnedMember>): Boolean =
+    row.pin?.pinned ?: (pinnedMember(row)?.let(pinned::contains) == true)
 
   /** The editor shows row [id]'s value at [position]. */
   fun shownAt(id: Int, position: DebugPosition): DebugVariables {

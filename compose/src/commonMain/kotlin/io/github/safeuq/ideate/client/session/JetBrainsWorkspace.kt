@@ -912,7 +912,52 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     }
   }
 
-  private fun changeWatchesManager(projectId: String, change: (Element) -> Unit) {
+  /**
+   * The members that show first in every value of their type (`PinToTopManagerState`):
+   * `<pin-to-top-manager><pinned-members><PinnedItemInfo parentTag="java.util.ArrayList"
+   * memberName="size" /></pinned-members></pin-to-top-manager>`.
+   */
+  fun readPinnedMembers(projectId: String): Set<PinnedMember> {
+    val root = rootFor(projectId)
+    val workspaceFile =
+      workspaceFile(root, workspaceId(root, projectId, create = false) ?: return emptySet())
+    if (!workspaceFile.isFile) return emptySet()
+    return parse(workspaceFile)
+      .documentElement
+      .component(DEBUGGER_MANAGER)
+      ?.children(PIN_TO_TOP)
+      ?.firstOrNull()
+      ?.children(PINNED_MEMBERS)
+      ?.firstOrNull()
+      ?.children(PINNED_MEMBER)
+      .orEmpty()
+      .map { PinnedMember(it.getAttribute("parentTag"), it.getAttribute("memberName")) }
+      .toSet()
+  }
+
+  /** Saves the pinned [members]; the watches and the breakpoints beside them stay. */
+  @Synchronized
+  fun savePinnedMembers(projectId: String, members: Set<PinnedMember>) {
+    changeDebuggerManager(projectId, PIN_TO_TOP) { manager ->
+      manager.children(PINNED_MEMBERS).forEach(manager::removeChild)
+      val kept = members.filterNot { NOT_IN_XML.containsMatchIn(it.parentTag + it.name) }
+      if (kept.isEmpty()) manager.parentNode.removeChild(manager)
+      else {
+        val list = manager.append(manager.ownerDocument.createElement(PINNED_MEMBERS))
+        kept.forEach { member ->
+          val saved = list.append(list.ownerDocument.createElement(PINNED_MEMBER))
+          saved.setAttribute("parentTag", member.parentTag)
+          saved.setAttribute("memberName", member.name)
+        }
+      }
+    }
+  }
+
+  private fun changeWatchesManager(projectId: String, change: (Element) -> Unit) =
+    changeDebuggerManager(projectId, WATCHES, change)
+
+  /** Changes the part [tag] of the project's `XDebuggerManager`, a new one if there is none. */
+  private fun changeDebuggerManager(projectId: String, tag: String, change: (Element) -> Unit) {
     val root = rootFor(projectId)
     val workspaceFile = workspaceFile(root, workspaceId(root, projectId, create = true) ?: return)
     val document = if (workspaceFile.isFile) parse(workspaceFile) else newDocument()
@@ -922,8 +967,7 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
           setAttribute("name", DEBUGGER_MANAGER)
         }
     change(
-      component.children(WATCHES).firstOrNull()
-        ?: component.append(document.createElement(WATCHES)),
+      component.children(tag).firstOrNull() ?: component.append(document.createElement(tag)),
     )
     write(workspaceFile, document)
   }
@@ -2300,6 +2344,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
     const val CONFIGURATION = "configuration"
     const val WATCH = "watch"
     const val INLINE_WATCH = "inline-watch"
+    const val PIN_TO_TOP = "pin-to-top-manager"
+    const val PINNED_MEMBERS = "pinned-members"
+    const val PINNED_MEMBER = "PinnedItemInfo"
 
     /** The advanced setting `debugger.max.recent.expressions`' default. */
     const val MAX_RECENT_EXPRESSIONS = 50

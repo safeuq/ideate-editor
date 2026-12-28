@@ -1151,6 +1151,8 @@ class ClientSession(
           { savedEditors?.saveInlineWatches(projectId, it) },
           ::pathOf,
           savedEditors?.memoryAgent(projectId) == true,
+          savedEditors?.readPinnedMembers(projectId).orEmpty(),
+          { savedEditors?.savePinnedMembers(projectId, it) },
         )
       debugSessions = sessions
       connection.debugSessions[projectId] = sessions
@@ -1780,6 +1782,8 @@ class ClientSession(
   }
 
   fun muteRenderers(id: String, muted: Boolean) = onRd { debugSessions?.muteRenderers(id, muted) }
+
+  fun togglePinned(member: PinnedMember) = onRd { debugSessions?.togglePinned(member) }
 
   fun customizeDataViews() = onRd { debugSessions?.customizeDataViews() }
 
