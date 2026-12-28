@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui.popup
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -71,6 +72,7 @@ import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.ClientScreen
+import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.EnumSet
 import java.util.concurrent.CopyOnWriteArrayList
@@ -89,6 +91,8 @@ class CoverageHintTest {
   private val asked = CopyOnWriteArrayList<AsyncActionUpdateRequest>()
   private val text = "class A {\n  int a;\n}\n"
   private val report = "Partially Covered\nCovered 2/4 branches"
+  /** Those enabled now, as Android's dispatcher keeps them: the last one gets Back. */
+  private val backHandlers = mutableListOf<() -> Unit>()
   private lateinit var session: ClientSession
   private lateinit var project: RdProjectId
   private lateinit var document: RdDocumentId
@@ -150,7 +154,16 @@ class CoverageHintTest {
       width,
       height,
       {
-        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalBackHandler provides
+            { enabled, onBack ->
+              DisposableEffect(enabled, onBack) {
+                if (enabled) backHandlers += onBack
+                onDispose { backHandlers -= onBack }
+              }
+            },
+        ) {
           ClientScreen(session.state.collectAsState().value, session)
         }
       },
@@ -303,6 +316,29 @@ class CoverageHintTest {
       fakeBackend.settle()
       assertEquals(0, count(report))
       assertEquals(listOf(1, 2), hidden)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1075
+   *
+   * Android sends Back as a key and then calls the handler. The key leaves the hint open, so that
+   * the handler closes it and Back stops there.
+   */
+  @Test
+  fun backClosesTheHintAndNothingElse() =
+    withCoverage(393, 700) {
+      settle()
+      root().performMouseInput { click(Offset(300f, 400f)) }
+      showReport(1)
+      root().performKeyInput { pressKey(Key.Back) }
+      fakeBackend.settle()
+      waitForIdle()
+      assertEquals(emptyList(), hidden)
+      runOnIdle { backHandlers.last()() }
+      fakeBackend.settle()
+      waitForIdle()
+      assertEquals(listOf(1), hidden)
+      assertEquals(emptyList(), backHandlers)
     }
 
   /**

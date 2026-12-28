@@ -2885,8 +2885,13 @@ fun EditorView(
    * What Escape and Android's Back close first: the hints over the editor, which leave it the
    * focus. ParameterInfoController closes its hint on Escape after the lookup's own Escape.
    */
+  val hoverPopupOpen =
+    hover.hoverShown?.problems?.isNotEmpty() == true || hoverDocumentation != null
   val closeHint: (() -> Unit)? =
     when {
+      hoverPopupOpen -> {
+        { hover.closePopup(actions) }
+      }
       hover.changePopup != null -> {
         { hover.changePopup = null }
       }
@@ -2907,15 +2912,17 @@ fun EditorView(
 
   fun onKey(event: KeyEvent): Boolean {
     val key = event.key
+    // Android sends the key first, then calls the handler above: a hint the key closed would leave
+    // the handler nothing, and Back would go on to the window.
+    if (key == Key.Back) return false
     // Typing on in a read-only file shows it again.
     if (key !in MODIFIER_KEYS) {
       closeReadOnlyHint?.invoke()
       caretBalloon?.onKey?.invoke()
       hover.hintTooltip = null
       inlineValues.quick.closeTip()
-      val isOpen = hover.hoverShown?.problems?.isNotEmpty() == true || hoverDocumentation != null
       hover.closePopup(actions)
-      if (key == Key.Escape && isOpen) return true
+      if (key == Key.Escape && hoverPopupOpen) return true
     }
     // LookupActionHandler.doExecute: a list that isn't shown closes, and the key does what it does
     // without one.
