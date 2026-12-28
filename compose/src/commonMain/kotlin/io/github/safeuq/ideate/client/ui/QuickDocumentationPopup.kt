@@ -102,9 +102,7 @@ import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.Slider
 import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.component.popupContainer
-import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
-import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
-import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
+import io.github.safeuq.ideate.client.ui.keymap.isKeyOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.editorFont
@@ -481,15 +479,10 @@ private fun onKey(
   onSameKey: () -> Unit,
   scrollBy: ((ScrollState, line: Float) -> Float) -> Unit,
 ): Boolean {
-  val stroke = keyStrokeOf(event)
-  fun isKeyOf(actionId: String) =
-    KeymapShortcuts.shortcutsOf(actionId).any {
-      it.secondKeyStroke == null && KeyStrokeText.same(it.firstKeyStroke, stroke)
-    }
   when {
-    isKeyOf(QUICK_DOCUMENTATION_ACTION) -> onSameKey()
-    isKeyOf(BACK_ACTION) -> change { it.back() }
-    isKeyOf(FORWARD_ACTION) -> change { it.forward() }
+    event.isKeyOf(QUICK_DOCUMENTATION_ACTION) -> onSameKey()
+    event.isKeyOf(BACK_ACTION) -> change { it.back() }
+    event.isKeyOf(FORWARD_ACTION) -> change { it.forward() }
     event.key == Key.DirectionUp -> scrollBy { _, line -> -line }
     event.key == Key.DirectionDown -> scrollBy { _, line -> line }
     event.key == Key.PageUp -> scrollBy { scroll, _ -> -scroll.viewportSize.toFloat() }

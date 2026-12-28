@@ -1326,3 +1326,28 @@ What that leaves for Ideate:
 Not checked: whether the backend sends the whole element after one of these options is changed on its side, e.g. on the Stepping
 page of the settings. That would have been a change of a setting. It also wouldn't help before the first such change. Nor was a pause
 at a breakpoint checked.
+
+## Addendum (2026-12-28, 20:29 IST): a value's menu compared with JetBrains Client (issue 863)
+
+The keys come from the active keymap now, in the menu and in the tree:
+
+| Entry | Its keys | `$default` | `NetBeans 6.5` |
+|---|---|---|---|
+| New Watch… | `XDebugger.NewWatch`, and `NewElement` as in `XWatchesViewImpl` | Insert, Alt+Insert | Ctrl+Shift+F7 and its New… |
+| Remove Watch | `$Delete` | Delete | Delete |
+| Set Value…, Edit… of a watch | `XDebugger.SetValue` | F2 | F2 |
+
+The value popups keep their fixed F2, as `XDebuggerTreePopup` has it.
+
+Compared with a running JetBrains Client 2026.3 and a remote backend, for an `int`, an array, a list, an object, a string and an
+expression the debugger shows by itself (`point.x`). It has these entries that Ideate doesn't:
+
+| Entry | Why not |
+|---|---|
+| New Class Level Watch…, Filter…, Adjust Range… | Shown in JetBrains Client, but without effect in a remote session, 2026.3 |
+| Show types | See the addenda for issue 1012 |
+| Show PSI Structure… | Was grey for every value; a tool for plugin developers |
+| "Explore Elements" after a list's value | Not built, issue 1036 |
+
+Not tried: these entries for a value inside a class instance, and a newer IntelliJ. The menu of a watch added by hand wasn't
+compared.

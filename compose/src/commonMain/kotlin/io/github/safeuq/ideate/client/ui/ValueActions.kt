@@ -11,13 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,6 +29,7 @@ import io.github.safeuq.ideate.client.session.JavaRenderer
 import io.github.safeuq.ideate.client.session.JavaSession
 import io.github.safeuq.ideate.client.session.PinnedMember
 import io.github.safeuq.ideate.client.session.ValueTree
+import io.github.safeuq.ideate.client.ui.keymap.isKeyOf
 
 /** The pinned members of the project's values, and what pins one or takes the pin away. */
 internal class Pins(
@@ -191,17 +186,21 @@ internal class ValueActions(
       item(
           if (value?.mark == null) IdeateBundle.message("debug.mark.object")
           else IdeateBundle.message("debug.unmark.object"),
-          shortcut("F3", "F11"),
+          ActionMenus.shortcutText(MARK_OBJECT_KEYS),
           value?.canBeMarked,
           mark,
         )
         .takeIf { value?.canBeMarked == true },
-      item(IdeateBundle.message("debug.set.value"), null, value?.canBeModified, edit).takeIf {
-        value?.isWatch != true
-      },
+      item(
+          IdeateBundle.message("debug.set.value"),
+          ActionMenus.shortcutText(SET_VALUE),
+          value?.canBeModified,
+          edit,
+        )
+        .takeIf { value?.isWatch != true },
       item(
         IdeateBundle.message("debug.copy.value"),
-        shortcut("⌘C", "Ctrl+C"),
+        ActionMenus.shortcutText(COPY_KEYS),
         canCopy(values),
       ) {
         copy(values.map { it.id })
@@ -227,14 +226,14 @@ internal class ValueActions(
       MenuSeparator,
       item(
         IdeateBundle.message("debug.jump.to.source"),
-        shortcut("⌘↓", "F4"),
+        ActionMenus.shortcutText(JUMP_TO_SOURCE_KEYS),
         value?.hasSource,
       ) {
         jump(it, false)
       },
       item(
         IdeateBundle.message("debug.jump.to.type.source"),
-        shortcut("⇧F4", "Shift+F4"),
+        ActionMenus.shortcutText(JUMP_TO_TYPE_SOURCE),
         value?.hasTypeSource,
       ) {
         jump(it, true)
@@ -285,21 +284,19 @@ internal class ValueActions(
     val value = values.firstOrNull()
     return when {
       value == null -> null
-      value.canBeModified && event.key == Key.F2 && !event.hasModifiers() -> {
+      value.canBeModified && event.isKeyOf(SET_VALUE) -> {
         { edit(value.id) }
       }
-      value.canBeMarked &&
-        event.key == (if (IS_MAC) Key.F3 else Key.F11) &&
-        !event.hasModifiers() -> {
+      value.canBeMarked && event.isKeyOf(MARK_OBJECT_KEYS) -> {
         { mark(value.id) }
       }
-      value.hasSource && event.isEditSource() -> {
+      value.hasSource && event.isKeyOf(JUMP_TO_SOURCE_KEYS) -> {
         { jump(value.id, false) }
       }
-      value.hasTypeSource && event.isTypeSource() -> {
+      value.hasTypeSource && event.isKeyOf(JUMP_TO_TYPE_SOURCE) -> {
         { jump(value.id, true) }
       }
-      event.isMenuKey(Key.C) -> {
+      event.isKeyOf(COPY_KEYS) -> {
         { copy(values.map { it.id }) }
       }
       else -> null
@@ -307,10 +304,11 @@ internal class ValueActions(
   }
 }
 
-/** `EditSource`'s keys: F4, and on a Mac also ⌘↓. */
-private fun KeyEvent.isEditSource() =
-  key == Key.F4 && !hasModifiers() ||
-    IS_MAC && key == Key.DirectionDown && isMetaPressed && !isShiftPressed && !isAltPressed
+/** The actions of the values in the keymap; Edit… of a watch has the keys of Set Value. */
+internal const val SET_VALUE = "XDebugger.SetValue"
+private const val JUMP_TO_TYPE_SOURCE = "XDebugger.JumpToTypeSource"
 
-private fun KeyEvent.isTypeSource() =
-  key == Key.F4 && isShiftPressed && !isMetaPressed && !isCtrlPressed && !isAltPressed
+/** The actions whose keys Copy Value, Mark Object and Jump to Source have (`use-shortcut-of`). */
+private const val COPY_KEYS = "\$Copy"
+private const val MARK_OBJECT_KEYS = "ToggleBookmark"
+private const val JUMP_TO_SOURCE_KEYS = "EditSource"

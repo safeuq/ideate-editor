@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DebugFrame
 import io.github.safeuq.ideate.client.session.DebugPause
@@ -93,6 +94,7 @@ import io.github.safeuq.ideate.client.session.DebugView
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.JavaRenderer
+import io.github.safeuq.ideate.client.session.NEW_ELEMENT
 import io.github.safeuq.ideate.client.session.PinnedMember
 import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -109,6 +111,7 @@ import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.trimCenter
+import io.github.safeuq.ideate.client.ui.keymap.isKeyOf
 import io.github.safeuq.ideate.client.ui.lux.LuxPaneView
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -378,26 +381,26 @@ private fun VariablesView(
           val action: (() -> Unit)? =
             actions.ofKey(event, selected)
               ?: when {
-                event.key == Key.Insert && !event.hasModifiers() -> {
+                event.isNewWatch() -> {
                   { session.newWatch(tab.id) }
                 }
-                shown != null && event.isMenuKey(Key.V) -> {
+                shown != null && event.isKeyOf("\$Paste") -> {
                   { clipboard.getText()?.let { session.pasteWatch(tab.id, it.text) } }
                 }
-                selected.isNotEmpty() && event.isMenuKey(Key.D) -> {
+                selected.isNotEmpty() && event.isKeyOf("EditorDuplicate") -> {
                   { session.duplicateWatches(tab.id, selected.map { it.id }) }
                 }
-                watches.isNotEmpty() && event.isDelete() -> {
+                watches.isNotEmpty() && event.isKeyOf(REMOVE_WATCH_KEYS) -> {
                   { session.removeWatches(tab.id, watches) }
                 }
                 row == null -> null
-                event.isMoveLine(Key.DirectionUp) -> {
+                event.isKeyOf("MoveLineUp") -> {
                   { session.moveWatch(tab.id, row, -1) }
                 }
-                event.isMoveLine(Key.DirectionDown) -> {
+                event.isKeyOf("MoveLineDown") -> {
                   { session.moveWatch(tab.id, row, 1) }
                 }
-                event.key == Key.F2 && !event.hasModifiers() -> {
+                event.isKeyOf(SET_VALUE) -> {
                   { session.editWatch(tab.id, row) }
                 }
                 else -> null
@@ -416,17 +419,27 @@ private fun VariablesView(
         val paused = pausable.all { it.watch?.paused == true }
         listOfNotNull(
           // XDebugger.Watches.Tree.Popup.
-          MenuItem(IdeateBundle.message("debug.watch.new"), enabled = shown != null) {
+          MenuItem(
+            IdeateBundle.message("debug.watch.new"),
+            shortcut = ActionMenus.shortcutText(NEW_WATCH),
+            enabled = shown != null,
+          ) {
             session.newWatch(tab.id)
           },
-          MenuItem(IdeateBundle.message("debug.watch.remove")) {
+          MenuItem(
+              IdeateBundle.message("debug.watch.remove"),
+              shortcut = ActionMenus.shortcutText(REMOVE_WATCH_KEYS),
+            ) {
               session.removeWatches(tab.id, chosen)
             }
             .takeIf { chosen.isNotEmpty() },
           MenuItem(IdeateBundle.message("debug.watch.remove.all"), enabled = watches) {
             session.removeAllWatches(tab.id)
           },
-          MenuItem(IdeateBundle.message("debug.watch.edit")) {
+          MenuItem(
+              IdeateBundle.message("debug.watch.edit"),
+              shortcut = ActionMenus.shortcutText(SET_VALUE),
+            ) {
               session.editWatch(tab.id, chosen.single())
             }
             .takeIf { chosen.size == 1 },
@@ -1069,17 +1082,13 @@ internal fun debugToolbar(
   )
 }
 
-/** [key] with ⌘ on a Mac, with Ctrl elsewhere. */
-internal fun KeyEvent.isMenuKey(key: Key) =
-  this.key == key &&
-    isMetaPressed == IS_MAC &&
-    isCtrlPressed != IS_MAC &&
-    !isShiftPressed &&
-    !isAltPressed
+private const val NEW_WATCH = "XDebugger.NewWatch"
 
-/** `MoveLineUp` and `MoveLineDown`'s keys, with the arrow [key]. */
-private fun KeyEvent.isMoveLine(key: Key) =
-  this.key == key && isAltPressed && isShiftPressed && !isMetaPressed && !isCtrlPressed
+/** `XWatchesViewImpl`: in the tree of variables New… adds a watch too. */
+internal fun KeyEvent.isNewWatch() = isKeyOf(NEW_WATCH) || isKeyOf(NEW_ELEMENT)
+
+/** The action whose keys Remove Watch has (`use-shortcut-of`). */
+private const val REMOVE_WATCH_KEYS = "\$Delete"
 
 /**
  * `ViewAsGroup` with the renderers that all Java values of [selected] have. It can't be opened

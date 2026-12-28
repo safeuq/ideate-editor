@@ -23,6 +23,14 @@ fun keyStrokeOf(event: KeyEvent): KeyStrokeModel? =
     event.isMetaPressed,
   )
 
+/** Whether this key is one of [actionId]'s in the active keymap; one with a second stroke isn't. */
+internal fun KeyEvent.isKeyOf(actionId: String): Boolean {
+  val stroke = keyStrokeOf(this)
+  return KeymapShortcuts.shortcutsOf(actionId).any {
+    it.secondKeyStroke == null && KeyStrokeText.same(it.firstKeyStroke, stroke)
+  }
+}
+
 fun keyStrokeOf(
   key: Key,
   shift: Boolean,
