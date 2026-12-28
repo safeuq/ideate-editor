@@ -57,7 +57,12 @@ class BackendBalloonTest {
 
   @AfterTest fun closeBackend() = fakeBackend.close()
 
-  private fun show(id: Int, html: String, atCaret: Boolean): BeBalloon {
+  private fun show(
+    id: Int,
+    html: String,
+    atCaret: Boolean,
+    hideOnKeyOutside: Boolean = true,
+  ): BeBalloon {
     lateinit var balloon: BeBalloon
     fakeBackend.backend { protocol ->
       val control =
@@ -68,7 +73,7 @@ class BackendBalloonTest {
       val viewer = BeHtmlViewer(false, "")
       viewer.text.set(html)
       viewer.linkClicked.advise(Lifetime.Eternal) { links += it.url.orEmpty() }
-      balloon = protocol.showBackendBalloon(id, viewer, position)
+      balloon = protocol.showBackendBalloon(id, viewer, position, hideOnKeyOutside)
       // The backend takes the balloon back once the client closed it.
       balloon.hideWithResult.advise(Lifetime.Eternal) {
         hidden += id
@@ -161,6 +166,26 @@ class BackendBalloonTest {
     fakeBackend.settle()
     assertEquals(listOf("act"), links)
     assertEquals(emptyList(), hidden)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1082
+   *
+   * "Nothing found" stands beside the Find button. The next key closes it, a modifier alone
+   * doesn't, and a balloon that keys don't close stays.
+   */
+  @Test
+  fun aKeyClosesABalloonElsewhereUnlessItSaysNo() = withEditor {
+    fun press(key: Key) = onAllNodes(isRoot()).onFirst().performKeyInput { pressKey(key) }
+    show(1, "Nothing found", atCaret = false)
+    show(2, "Stays", atCaret = false, hideOnKeyOutside = false)
+    press(Key.AltLeft)
+    assertShown("Nothing found", 1)
+    press(Key.DirectionRight)
+    fakeBackend.settle()
+    assertShown("Nothing found", 0)
+    assertShown("Stays", 1)
+    assertEquals(listOf(1), hidden)
   }
 
   private fun showHint(id: Int, html: String, flags: EnumSet<BeHintDisplayFlags>) {

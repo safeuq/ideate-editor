@@ -1276,3 +1276,14 @@ finger went down. All other panels get a finger's own events, as before.
   backend paints too. Measured on the diagram's: at the end of its way the thumb is 2 or 3 units from the track's end.
 
 Not tried with a finger on a phone or tablet; the tests send the touches.
+
+## Addendum (2026-12-29, 00:31 IST): a key closes a balloon anywhere (issue 1082)
+
+"Nothing found" of Find Usages stands beside the Find button, not at a caret, and stayed open while typing. In
+JetBrains Client the next key closed it and still did its own work: the right arrow also moved the caret. `BalloonImpl`
+listens to every key of the application, so the window's own key handler (`editorFrame`) closes the balloons now.
+
+- Only balloons with `hideOnKeyOutside`. Many turn it off, e.g. `NotificationPopup`, `ProcessBalloon` and Got It.
+- Shift, Ctrl, Alt and Meta alone close nothing.
+- Android's Back closes none either: the same key would go on and leave the screen.
+- Ideate's own balloons (notifications, the breakpoint editor) aren't `BeBalloon`s and stay as they were.

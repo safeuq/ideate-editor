@@ -1299,6 +1299,7 @@ internal fun IProtocol.showBackendBalloon(
   id: Int,
   html: BeHtmlViewer,
   position: BePopupPositionContext,
+  hideOnKeyOutside: Boolean = true,
 ): BeBalloon {
   val color = RgbaColor(255, 204, 204, 255)
   val settings =
@@ -1317,7 +1318,7 @@ internal fun IProtocol.showBackendBalloon(
       hideOnAction = true,
       hideOnCloseClick = true,
       hideOnClickOutside = true,
-      hideOnKeyOutside = true,
+      hideOnKeyOutside = hideOnKeyOutside,
       hideOnFrameResize = true,
       hideOnLinkClick = false,
       dialogMode = false,

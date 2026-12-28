@@ -249,10 +249,9 @@ internal fun BackendBalloons(session: ClientSession, dock: Int?, modifier: Modif
 /**
  * [balloon] with its pointer's tip at [tip], or [lineHeight] px lower when it goes under it
  * (`BalloonImpl` with the backend's settings). It goes with a press outside it and after its time,
- * which stops while the pointer is in it; the editor closes it at a key.
+ * which stops while the pointer is in it; `editorFrame` closes it at a key.
  *
- * shortcut: no close button and no key outside an editor; add them when a backend balloon needs
- * them.
+ * shortcut: no close button; add it when a backend balloon needs it.
  */
 @Composable
 internal fun BackendBalloonView(

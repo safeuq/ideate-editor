@@ -35,6 +35,7 @@ import io.github.safeuq.ideate.client.session.searchTabOf
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.terminal.MODIFIER_KEYS
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import kotlinx.coroutines.delay
 
@@ -409,9 +410,11 @@ internal fun Modifier.editorFrame(
 // before onPreviewKeyEvent: the keyboard app keeps `4` of a typed `$` (and commits "$") but
 // passes its Shift on, so two `$` looked like a double Shift. This sees every key first.
 onPreInterceptKeyBeforeSoftKeyboard { event ->
+  hideBalloonsByKey(event, session)
   keys.onGesture(event, true)
 }
   .onPreviewKeyEvent { event ->
+    hideBalloonsByKey(event, session)
     val isEscape = event.key == Key.Escape && event.type == KeyEventType.KeyDown
     (isEscape && (onEscape() || cancelUnfocusedPopup(session, shared.popups))) ||
       keys.window.preview(event)
@@ -446,6 +449,19 @@ onPreInterceptKeyBeforeSoftKeyboard { event ->
       }
     }
   }
+
+/**
+ * `BalloonImpl.myAwtActivityListener`: a key anywhere outside closes a balloon with
+ * `hideOnKeyOutside`, e.g. "Nothing found" beside the Find button, and still does its own work. Not
+ * Android's Back, which would also leave the screen.
+ */
+private fun hideBalloonsByKey(event: KeyEvent, session: ClientSession) {
+  if (event.type != KeyEventType.KeyDown) return
+  if (event.key in MODIFIER_KEYS || event.key == Key.Back) return
+  session.backendBalloons.value
+    .filter { it.settings.hideOnKeyOutside }
+    .forEach(session::hideBalloon)
+}
 
 /**
  * Escape closes the newest popup also when it was opened without the focus, e.g. Quick Definition
