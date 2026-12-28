@@ -1010,6 +1010,33 @@ class EditorSplitsSessionTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/833
+   *
+   * A terminal alone in a window of its own goes back to the Terminal window: its own window closes
+   * and the terminal goes on running, in the cell that was active.
+   */
+  @Test
+  fun aTerminalOutOfItsOwnWindowClosesThatOne() {
+    openFile()
+    val main = session.state.value.splitters.currentId
+    repeat(2) { session.openTerminal() }
+    fakeBackend.settle()
+    val (stays, id) = session.state.value.terminals.map { it.id }
+    session.moveTerminalToEditor(id)
+    fakeBackend.settle()
+    session.dropTabOutside(main, terminalEditorPath(id), somewhere, copy = false)
+    fakeBackend.settle()
+    assertEquals(1, session.state.value.splitters.docked.size)
+
+    session.moveTerminalToToolWindow(id)
+    fakeBackend.settle()
+    val after = session.state.value
+    assertEquals(0, after.splitters.docked.size)
+    assertEquals(listOf(listOf(path)), after.splitters.orderedWindows.map { it.paths })
+    assertEquals(listOf(stays, id), after.terminalWindowTabs.map { it.id })
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/738
    *
    * While the focus is in a dock, a restart still brings back the main window's tab and caret, and

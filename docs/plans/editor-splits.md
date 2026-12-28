@@ -802,3 +802,26 @@ Tried on macOS with the left half scrolled to line 15 and its caret at 1:1:
 
 Keep Tab Open is there now, in the tab's menu for a preview tab and in Window | Editor Tabs. See
 [preview-tab.md](preview-tab.md).
+
+## Addendum (2026-12-28, 07:30 IST): a terminal's tab over the Terminal tool window (issue 833)
+
+The Terminal window takes a terminal back from the editor now (`TerminalDockContainer`). This replaces the
+last sentence on a release outside every part in the addendum on dragging a tab.
+
+| Let go over the Terminal window | What happens |
+|---|---|
+| a terminal's tab, one cell | the window is filled with `DragAndDrop.areaBackground`; the tab goes behind the others and is selected |
+| a terminal's tab, a split window | the cell under the pointer is filled and takes it; between two cells it is the nearer one |
+| a terminal's tab from an editor window of its own | the same; if it was the last tab there, that window closes |
+| a file's tab | nothing is filled; as for every release outside (a window of its own on desktop, back on Android) |
+| Escape during the drag | the tab is back |
+
+The shell goes on. Tried on macOS with a loop that prints a numbered line each second: moved to the editor
+and dragged back, no line was missing.
+
+`EditorTabDrag.terminalCells` holds the cells' places while the Terminal window shows; `terminalDrop` is the
+one under the pointer. With the window hidden there is no place to drop.
+
+Not compared with JetBrains Client yet: what exactly the colour covers, and ⌘ (here it moves the tab, it
+doesn't copy it). A terminal's tab can't be dragged from the Terminal window into the editor; Open as Editor
+Tab does that.

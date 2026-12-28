@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -56,7 +57,9 @@ import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorsSplitters
 import io.github.safeuq.ideate.client.session.TabDrop
+import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -100,6 +103,13 @@ internal class EditorTabDrag(
   var drop by mutableStateOf<TabDrop?>(null)
     private set
 
+  /** The Terminal window's cells on screen, by their place: they take a terminal. */
+  val terminalCells = mutableMapOf<TerminalCell, Rect>()
+
+  /** The cell a terminal would land in, where there is no [drop]. */
+  var terminalDrop by mutableStateOf<TerminalCell?>(null)
+    private set
+
   /** The tab has left its row. */
   var isOut by mutableStateOf(false)
     private set
@@ -130,6 +140,9 @@ internal class EditorTabDrag(
 
   /** Let go over a [drop], or outside every window (null). With `copy` the tab stays too. */
   var onDrop: (EditorTab, TabDrop?, copy: Boolean) -> Unit = { _, _, _ -> }
+
+  /** Let go over a [terminalDrop]: the terminal of this id. */
+  var onTerminalDrop: (String, TerminalCell) -> Unit = { _, _ -> }
   var splitters = EditorsSplitters()
   /** The editor windows on screen: a phone with the keyboard open shows only one. */
   var shown: List<Int> = emptyList()
@@ -177,8 +190,10 @@ internal class EditorTabDrag(
     pointer = position
     if (!isOut) isOut = leavesRow(tab)
     drop = if (isOut) dropAt(position) else TabDrop(tab.window, index = placeInRow(tab))
-    val others = if (isOut && drop == null) all().filter { it !== this } else emptyList()
-    val next = others.firstOrNull { it.dropAt(it.fromScreen(toScreen(position))) != null }
+    terminalDrop = if (isOut && drop == null) terminalCellAt(position, tab) else null
+    val isElsewhere = isOut && drop == null && terminalDrop == null
+    val others = if (isElsewhere) all().filter { it !== this } else emptyList()
+    val next = others.firstOrNull { it.takes(tab, it.fromScreen(toScreen(position))) }
     if (over !== next) over?.leave()
     over = next
     next?.show(this)
@@ -189,6 +204,7 @@ internal class EditorTabDrag(
     pointer = fromScreen(from.toScreen(from.pointer))
     width = from.width
     drop = dropAt(pointer)
+    terminalDrop = if (drop == null) from.dragged?.let { terminalCellAt(pointer, it.tab) } else null
     isOut = true
     dragged = from.dragged
   }
@@ -197,6 +213,7 @@ internal class EditorTabDrag(
     host = null
     dragged = null
     drop = null
+    terminalDrop = null
     isOut = false
   }
 
@@ -204,10 +221,12 @@ internal class EditorTabDrag(
   fun finish(modifiers: PointerKeyboardModifiers) {
     val tab = dragged?.tab ?: return
     val target = over?.drop ?: drop
+    val cell = over?.terminalDrop ?: terminalDrop
     // UIUtil.isControlKeyDown: ⌘ on a Mac.
     val copy = isOut && if (IS_MAC) modifiers.isMetaPressed else modifiers.isCtrlPressed
     cancel()
-    onDrop(tab, target, copy)
+    if (cell != null) onTerminalDrop(checkNotNull(terminalIdOf(tab.path)), cell)
+    else onDrop(tab, target, copy)
   }
 
   /** Escape, a second finger, or the tab is gone: nothing changes. */
@@ -252,6 +271,37 @@ internal class EditorTabDrag(
   /** The editor window at [position] of this window of the system. */
   fun windowAt(position: Offset): Int? = shown.firstOrNull {
     windows.of(it).bounds.contains(position)
+  }
+
+  private fun takes(tab: EditorTab, position: Offset) =
+    dropAt(position) != null || terminalCellAt(position, tab) != null
+
+  /**
+   * `TerminalDockContainer`: the whole Terminal window takes a terminal, never a file. Between two
+   * cells it is the nearer one.
+   */
+  private fun terminalCellAt(position: Offset, tab: EditorTab): TerminalCell? {
+    val places = terminalCells.values
+    if (terminalIdOf(tab.path) == null || places.isEmpty()) return null
+    val window = places.reduce { all, place ->
+      Rect(
+        minOf(all.left, place.left),
+        minOf(all.top, place.top),
+        maxOf(all.right, place.right),
+        maxOf(all.bottom, place.bottom),
+      )
+    }
+    if (!window.contains(position)) return null
+    return terminalCells
+      .minBy { (_, place) ->
+        val nearest =
+          Offset(
+            position.x.coerceIn(place.left, place.right),
+            position.y.coerceIn(place.top, place.bottom),
+          )
+        (position - nearest).getDistanceSquared()
+      }
+      .key
   }
 
   /** `DockableEditorTabbedContainer.processDropOver`. */
@@ -312,7 +362,7 @@ internal class EditorTabDrag(
       if (others(it.window).isEmpty()) bounds
       else bounds.copy(top = bounds.top + rowHeight).half(it.side)
     }
-    return listOfNotNull(emptied, area)
+    return listOfNotNull(emptied, area, terminalDrop?.let(terminalCells::get))
   }
 }
 
@@ -449,6 +499,11 @@ internal fun rememberTabDrag(
       session.dropTabOutside(tab.window, tab.path, place, copy)
     }
   }
+  drag.onTerminalDrop = { id, cell ->
+    // `TerminalDockContainer.add`: the tab goes to the split under the pointer. It may be gone.
+    if (cell in session.terminalSplits.cells) session.terminalSplits.activate(cell)
+    session.moveTerminalToToolWindow(id)
+  }
   DisposableEffect(drag) {
     shared.tabDrags[dock] = drag
     onDispose {
@@ -470,6 +525,13 @@ internal fun Modifier.placesTabDrag(drag: EditorTabDrag): Modifier {
     drag.toScreen = { root.localToScreen(it) / scale }
     drag.fromScreen = { root.screenToLocal(it * scale) }
   }
+}
+
+/** On [cell] of the Terminal window: a dragged terminal can be dropped there while it shows. */
+@Composable
+internal fun Modifier.takesTerminal(drag: EditorTabDrag, cell: TerminalCell): Modifier {
+  DisposableEffect(drag, cell) { onDispose { drag.terminalCells -= cell } }
+  return onGloballyPositioned { drag.terminalCells[cell] = it.boundsInRoot() }
 }
 
 /** Over the editor windows while a tab is dragged: the area it would take, and its picture. */

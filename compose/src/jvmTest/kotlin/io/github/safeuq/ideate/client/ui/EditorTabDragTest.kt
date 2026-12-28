@@ -19,7 +19,9 @@ import io.github.safeuq.ideate.client.session.DropSide
 import io.github.safeuq.ideate.client.session.EditorTab
 import io.github.safeuq.ideate.client.session.EditorsSplitters
 import io.github.safeuq.ideate.client.session.TabDrop
+import io.github.safeuq.ideate.client.session.terminal.terminalEditorPath
 import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.ui.terminal.TerminalCell
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -247,6 +249,70 @@ class EditorTabDragTest {
       drag.finish(PointerKeyboardModifiers())
     }
     assertEquals(emptyList(), drops)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/833
+   *
+   * The Terminal window's cells take a dragged terminal, and only that. A file over them, and any
+   * tab outside every place, is dropped outside as before; Escape drops nothing.
+   */
+  @Test
+  fun aCellOfTheTerminalWindowTakesATerminalOnly() {
+    val terminal = terminalEditorPath("shell")
+    val (other, part) = otherWindow()
+    val opened = drag.splitters.open(terminal, part)
+    for (each in listOf(drag, other)) each.splitters = opened
+    place(part, 0f)
+    val (left, below) = List(2) { TerminalCell() }
+    drag.terminalCells[left] = Rect(0f, 400f, 495f, 600f)
+    drag.terminalCells[below] = Rect(505f, 400f, 1000f, 600f)
+    val terminals = mutableListOf<Pair<String, TerminalCell>>()
+    for (each in listOf(drag, other)) each.onTerminalDrop = { id, cell -> terminals += id to cell }
+
+    start("One")
+    drag.move(at(200, 500))
+    assertEquals(null, drag.terminalDrop)
+    assertEquals(emptyList(), drag.areas())
+    drag.finish(PointerKeyboardModifiers())
+    assertEquals(listOf(Triple(EditorTab(0, "One"), null, false)), drops.toList<Any>())
+    drops.clear()
+
+    // From the other window of the system: at 2000, 100 on the screen.
+    fun startTerminal() {
+      val place = states.of(part).tabs.getValue(terminal).first + 50
+      other.start(
+        DraggedTab(EditorTab(part, terminal), "shell", "", false),
+        at(place, 20),
+        Density(1f),
+      )
+    }
+    startTerminal()
+    other.move(at(-1300, 400))
+    assertEquals(below, drag.terminalDrop)
+    assertEquals(listOf(Rect(505f, 400f, 1000f, 600f)), drag.areas())
+    // Between the two cells: the nearer one.
+    other.move(at(-1498, 400))
+    assertEquals(below, drag.terminalDrop)
+    other.move(at(-1503, 400))
+    assertEquals(left, drag.terminalDrop)
+    other.move(at(-1800, 400))
+    assertEquals(left, drag.terminalDrop)
+    drag.cancel()
+    other.finish(PointerKeyboardModifiers())
+    assertEquals(null, drag.terminalDrop)
+    assertEquals(emptyList(), terminals)
+
+    startTerminal()
+    other.move(at(-1300, 400))
+    other.finish(PointerKeyboardModifiers())
+    assertEquals(listOf("shell" to below), terminals)
+    assertEquals(null, drag.terminalDrop)
+    startTerminal()
+    other.move(at(-1300, 900))
+    other.finish(PointerKeyboardModifiers())
+    assertEquals(1, terminals.size)
+    assertEquals(listOf(Triple(EditorTab(part, terminal), null, false)), drops.toList<Any>())
   }
 
   @Test

@@ -1322,7 +1322,7 @@ fun ClientScreen(
           terminalCellGap(),
           windowModifier,
         ) { cell, cellModifier ->
-          Panel(cell, cellModifier)
+          Panel(cell, cellModifier.takesTerminal(tabDrag, cell))
         }
         // Else a project whose Terminal is closed gets a shell from the other project's open one.
         if (hasOwnLayout)

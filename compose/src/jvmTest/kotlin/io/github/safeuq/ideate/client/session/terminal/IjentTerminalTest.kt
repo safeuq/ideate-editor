@@ -141,6 +141,30 @@ class IjentTerminalTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/833
+   *
+   * A terminal that goes from the editor back to the Terminal window keeps its shell and all its
+   * text: what was printed before, in the editor and after.
+   */
+  @Test
+  fun aTabMovedBackKeepsItsShellAndItsText() {
+    val id = sessions.openIjent(channel, lifetime, options)
+    fun texts() = tabs.get().single().screen.lines.map { it.text }.filter { it.isNotBlank() }
+    ijent.output("one\r\n")
+    awaitTrue { texts() == listOf("one") }
+    sessions.moveToEditor(id)
+    ijent.output("two\r\n")
+    awaitTrue { texts() == listOf("one", "two") }
+    sessions.moveToToolWindow(id)
+    ijent.output("three\r\n")
+    awaitTrue { texts() == listOf("one", "two", "three") }
+    assertEquals(false, tabs.get().single().inEditor)
+    sessions.tab(id)!!.sendText("ls\r")
+    assertEquals("ls\r", ijent.stdin.poll(10, TimeUnit.SECONDS))
+    assertEquals(1, ijent.starts.size)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
    * The view sends its size once, while a restored or waiting tab hasn't started yet; that size is
