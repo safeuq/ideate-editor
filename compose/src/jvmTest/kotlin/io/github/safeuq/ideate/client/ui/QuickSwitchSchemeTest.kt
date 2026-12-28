@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeysDown
 import androidx.compose.ui.unit.dp
@@ -87,6 +89,23 @@ class QuickSwitchSchemeTest {
     press(Key.Escape)
     assertEquals(ISLANDS_DARK, LafManager.currentTheme)
     onAllNodesWithText("Islands Light").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1119
+   *
+   * The list opens under a resting mouse: Theme stays selected until the mouse moves.
+   */
+  @Test
+  fun aRestingMouseSelectsNothing() {
+    for (moves in listOf(false, true)) screen {
+      onNodeWithText("Keymap").performMouseInput {
+        moveTo(center)
+        if (moves) moveBy(Offset(3f, 0f))
+      }
+      press(Key.Enter)
+      onNodeWithText(if (moves) "Configure Keymap…" else "Islands Light").assertExists()
+    }
   }
 
   @Test

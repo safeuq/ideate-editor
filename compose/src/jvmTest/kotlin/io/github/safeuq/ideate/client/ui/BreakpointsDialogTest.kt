@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -377,7 +378,11 @@ class BreakpointsDialogTest {
       assertEquals(tops.sorted(), tops)
       assertEquals(Islands.text, colourOf("third"))
       assertEquals(Islands.textSecondary, colourOf("second (mine)"))
-      onAllNodesWithText("second (mine)")[1].performMouseInput { moveTo(center) }
+      // The first place only tells where the mouse is (issue 1119).
+      onAllNodesWithText("second (mine)")[1].performMouseInput {
+        moveTo(center)
+        moveBy(Offset(3f, 0f))
+      }
       waitForIdle()
       assertEquals(Islands.text, colourOf("second (mine)"))
       onAllNodesWithText("second (mine)")[1].performClick()

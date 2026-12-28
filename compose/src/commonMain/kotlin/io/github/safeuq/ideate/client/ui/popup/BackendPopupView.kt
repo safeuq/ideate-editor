@@ -768,11 +768,12 @@ internal fun listKey(
 }
 
 /**
- * `ListPopupImpl.isMouseMoved`: Compose repeats the last mouse event after a layout. Its place in
- * the window is the old one then, its place in the content isn't.
+ * `ListPopupImpl.isMouseMoved`: the first event only tells where the mouse is, so a list that opens
+ * under a resting mouse keeps its own selection (issue 1119). Compose repeats the last mouse event
+ * after a layout. Its place in the window is the old one then, its place in the content isn't.
  */
 internal class MouseMoves(
-  /** Runs when the mouse moved, with its place in the window; null: it left. */
+  /** Runs with the mouse's place in the window, the first and each new one; null: it left. */
   private val onMoved: (Offset?) -> Unit = {},
 ) {
   private var last: IntOffset? = null
@@ -790,9 +791,10 @@ internal class MouseMoves(
           while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val inWindow = place?.localToWindow(event.changes.first().position) ?: continue
-            moved = inWindow.round() != last
+            val isNew = inWindow.round() != last
+            moved = isNew && last != null
             last = inWindow.round()
-            if (moved) onMoved(inWindow.takeIf { event.type != PointerEventType.Exit })
+            if (isNew) onMoved(inWindow.takeIf { event.type != PointerEventType.Exit })
           }
         }
       }
