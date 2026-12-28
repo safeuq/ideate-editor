@@ -157,3 +157,15 @@ Every brief for a tool window with a side-by-side split includes:
 | 1 | The user picks A, B or C (4.3) | user, through fable |
 | 2 | A: `StackedSplit.kt`, the `LuxPaneView` branch, test, live check, Before/After | ui (owner of row 64) |
 | 3 | The phase 5 and 6 briefs carry section 5 | whoever writes them |
+
+## Addendum (2026-12-29, 03:36 IST): how narrow the backend's left pane gets
+
+Tried in the desktop client with the Git log in a wide window, by dragging the backend's divider to the left:
+
+| Branches list | Left pane stops at |
+|---|---|
+| open (72 dp wide) | about 459 dp |
+| folded to the "Branches" strip | reached 412 dp; narrower was not tried |
+
+So `x = w` from section 4 works at 412 dp only with the branches list folded. With it open, options A and B need
+another answer. 393 dp was not tried, nor was a divider position sent by the client instead of a drag.
