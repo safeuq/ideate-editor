@@ -348,7 +348,6 @@ platform's `pngDecoder` (set at startup: Skia on the desktop, `BitmapFactory` on
 - `CLIENT_GALLERY=<out.png>` also writes `<out>-lux.png`: a Rename dialog from hand-made operations with the
   recorded texts, text boxes, keys and button geometry (`desktop/…/LuxGallerySample.kt`).
 
-
 ## 8. Ideate shows backend dialogs (2026-11-17)
 
 `session/LuxDialogs.kt` and `ui/lux/LuxDialogView.kt`, on the painter from section 7.
@@ -1287,3 +1286,6 @@ listens to every key of the application, so the window's own key handler (`edito
 - Shift, Ctrl, Alt and Meta alone close nothing.
 - Android's Back closes none either: the same key would go on and leave the screen.
 - Ideate's own balloons (notifications, the breakpoint editor) aren't `BeBalloon`s and stay as they were.
+
+**Addendum, 29 Dec 2026, 01:06 IST.** When the theme changes while a diagram is open, its class names keep the old
+theme's colour until it is closed and opened again. JetBrains Client does the same (issue 1077), so it stays.

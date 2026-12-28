@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -137,6 +138,14 @@ object Islands {
       "EditorTabs.hoverBackground" to { color("DefaultTabs.hoverBackground") },
       // DefaultTabs.hoverBackground(): black at 10 % (light) or 35 % (dark)
       "DefaultTabs.hoverBackground" to { lightOrDark(0x1A000000, 0x59000000) },
+      // JBUI.CurrentTheme.EditorTabs.hoverBackground(selected = false, active = false)
+      "EditorTabs.hoverInactiveBackground" to { color("DefaultTabs.hoverBackground") },
+      // JBUI.CurrentTheme.EditorTabs.inactiveColoredFileBackground()
+      "EditorTabs.inactiveColoredFileBackground" to
+        {
+          color("DefaultTabs.inactiveColoredTabBackground")
+        },
+      "DefaultTabs.inactiveColoredTabBackground" to { lightOrDark(0x11000000, 0x993C3F41) },
       "EditorTabs.background" to { color("DefaultTabs.background") },
       "DefaultTabs.background" to { lightOrDark(0xFFECECEC, 0xFF3C3F41) },
       "EditorTabs.underlineColor" to { color("DefaultTabs.underlineColor") },
@@ -648,8 +657,8 @@ object Islands {
   /**
    * Selected editor tab text when the focus is elsewhere (`IslandsTabPainter.getColors`,
    * underlinedTabInactiveForeground): `EditorTabs.underlinedTabInactiveForeground`, else
-   * `JBColor(0x000000, 0xFFFFFF)` (black for a light theme, white for a dark one). Ideate has no
-   * file-status colours on tabs; the client's "file has its own colour" case does not apply.
+   * `JBColor(0x000000, 0xFFFFFF)` (black for a light theme, white for a dark one). A file's own
+   * colour, by its status, comes before it.
    */
   val editorTabSelectedInactiveForeground
     get() = color("EditorTabs.underlinedTabInactiveForeground")
@@ -840,6 +849,51 @@ object Islands {
         colorOrTransparent("EditorTabs.regularBackground") to
           colorOrTransparent("EditorTabs.regularBorderColor")
     }
+
+  /** [headerTabColors] for an editor tab whose file has a [fileColor] (`COLOR_TAB_ALPHA`). */
+  fun editorTabColors(
+    selected: Boolean,
+    active: Boolean,
+    hovered: Boolean,
+    fileColor: Color?,
+  ): Pair<Color, Color> {
+    val (fill, border) = headerTabColors(selected, active, hovered)
+    return when {
+      fileColor == null -> fill
+      selected -> color("EditorTabs.background")
+      else -> fill.compositeOver(fileColor.copy(alpha = 0.4f))
+    } to border
+  }
+
+  /** The colour inside a selected tab's frame, [editorTabColoredInset] from the shape's edge. */
+  fun editorTabColoredInside(active: Boolean, fileColor: Color): Color =
+    if (active) fileColor else fileColor.copy(alpha = 0.4f)
+
+  val editorTabColoredInset
+    get() = byDensity(3.dp, 2.dp)
+
+  /** `innerArc`, a diameter: the shape's less the inset and 2. */
+  val editorTabColoredRadius
+    get() = ((tabRadius * 2 - editorTabColoredInset - 2.dp) / 2).coerceAtLeast(0.dp)
+
+  /**
+   * An editor tab's fill without Islands: `JBDefaultTabPainter.getCustomBackground` with
+   * `EditorTabTheme`. The colour of a hovered selected tab is left out, no theme sets it.
+   */
+  fun editorTabUnderlineFill(
+    selected: Boolean,
+    active: Boolean,
+    hovered: Boolean,
+    fileColor: Color?,
+  ): Color {
+    if (selected) return fileColor ?: tabSelectedBackground
+    val fill =
+      fileColor?.let { color("EditorTabs.inactiveColoredFileBackground").compositeOver(it) }
+        ?: Color.Transparent
+    if (!hovered) return fill
+    return color(if (active) "EditorTabs.hoverBackground" else "EditorTabs.hoverInactiveBackground")
+      .compositeOver(fill)
+  }
 
   /**
    * Without Islands, `JBDefaultTabPainter` with `ToolWindowTabTheme`: a tab that isn't selected is

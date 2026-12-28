@@ -2600,7 +2600,8 @@ private fun EditorWindowView(
               if (options.showsTooltip && it.title == null)
                 fileTooltipText(path, path == window.preview)
               else null,
-              it.nameColorKey?.let { key -> state.scheme?.color(key) }?.let(::Color),
+              it.tabColors.nameKey?.let { key -> state.scheme?.color(key) }?.let(::Color),
+              scopeColor(it.tabColors.backgroundName, it.tabColors.background),
             )
           }
         }
@@ -2770,6 +2771,8 @@ private data class ShownTab(
   val tooltip: AnnotatedString?,
   /** `EditorsSplitters.applyTabColor`: by the file's status in the version control. */
   val nameColor: Color?,
+  /** `TabInfo.tabColor`: of the scope the file is in. */
+  val fileColor: Color?,
 )
 
 /**
@@ -3151,49 +3154,13 @@ private fun EditorTabs(
                         if (islands) Modifier.height(Islands.editorTabShapeHeight).clip(pill)
                         else Modifier.height(Islands.tabRowHeight),
                       )
-                      .then(
-                        when {
-                          // The selected editor tab follows the editor's focus:
-                          // IslandsTabPainterAdapter.paintBackground (platform-impl …/islands/
-                          // IslandsTabPainter.kt:49-62) passes `active = tabs.isActiveTabs(info)`,
-                          // which
-                          // EditorTabbedContainer (line 747) answers with whether the focus is in
-                          // that
-                          // editor window; IslandsTabPainter.getColors (lines 253-261) then picks
-                          // underlinedTabBackground / underlinedBorderColor, else
-                          // inactiveUnderlinedTabBackground / inactiveUnderlinedTabBorderColor. The
-                          // border is RectanglePainter2D.DRAW's 1-unit stroke (line 195). With
-                          // Islands
-                          // themes every tab gets its pill, not only the selected one.
-                          islands ->
-                            Islands.headerTabColors(
-                                selected = selected,
-                                active = focused,
-                                hovered = hovered,
-                              )
-                              .let { (fill, border) ->
-                                Modifier.background(fill).border(1.dp, border, pill)
-                              }
-                          !selected -> Modifier
-                          else ->
-                            Modifier.background(Islands.tabSelectedBackground).drawBehind {
-                              val height = Islands.editorTabUnderlineHeight.toPx()
-                              val radius = Islands.editorTabUnderlineRadius.toPx()
-                              drawRoundRect(
-                                Islands.editorTabUnderline(focused),
-                                // The edge at the editor: `JBEditorTabPainter.underlineRectangle`.
-                                // It covers the line between the tabs and the editor.
-                                topLeft =
-                                  Offset(
-                                    0f,
-                                    if (areBelow) -1.dp.toPx()
-                                    else size.height + 1.dp.toPx() - height,
-                                  ),
-                                size = Size(size.width, height),
-                                cornerRadius = CornerRadius(radius, radius),
-                              )
-                            }
-                        },
+                      .editorTabShape(
+                        selected,
+                        focused,
+                        hovered,
+                        editor.fileColor,
+                        islands,
+                        areBelow,
                       ),
                   )
                 }
@@ -3234,6 +3201,7 @@ private fun EditorTabs(
                       editor.title,
                       iconPath = editor.iconPath,
                       labelColor = editor.nameColor,
+                      rowColor = editor.fileColor,
                     ) {
                       session.selectEditor(editor.path, window.id)
                     },
@@ -3272,6 +3240,57 @@ private fun EditorTabs(
         }
       }
   }
+}
+
+/**
+ * An editor tab's fill and frame, or its fill and underline without Islands.
+ *
+ * The selected tab follows the editor's focus: `IslandsTabPainterAdapter.paintBackground` passes
+ * `active = tabs.isActiveTabs(info)`, which `EditorTabbedContainer` answers with whether the focus
+ * is in that editor window. With Islands themes every tab gets its shape, not only the selected
+ * one.
+ */
+private fun Modifier.editorTabShape(
+  selected: Boolean,
+  focused: Boolean,
+  hovered: Boolean,
+  fileColor: Color?,
+  islands: Boolean,
+  areBelow: Boolean,
+): Modifier {
+  if (!islands) {
+    val filled = background(Islands.editorTabUnderlineFill(selected, focused, hovered, fileColor))
+    if (!selected) return filled
+    return filled.drawBehind {
+      val height = Islands.editorTabUnderlineHeight.toPx()
+      val radius = Islands.editorTabUnderlineRadius.toPx()
+      drawRoundRect(
+        Islands.editorTabUnderline(focused),
+        // The edge at the editor: `JBEditorTabPainter.underlineRectangle`. It covers the line
+        // between the tabs and the editor.
+        topLeft = Offset(0f, if (areBelow) -1.dp.toPx() else size.height + 1.dp.toPx() - height),
+        size = Size(size.width, height),
+        cornerRadius = CornerRadius(radius, radius),
+      )
+    }
+  }
+  val (fill, border) = Islands.editorTabColors(selected, focused, hovered, fileColor)
+  return background(fill)
+    .then(
+      if (!selected || fileColor == null) Modifier
+      else
+        Modifier.drawBehind {
+          val inset = Islands.editorTabColoredInset.toPx()
+          val radius = Islands.editorTabColoredRadius.toPx()
+          drawRoundRect(
+            Islands.editorTabColoredInside(focused, fileColor),
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - inset * 2, size.height - inset * 2),
+            cornerRadius = CornerRadius(radius, radius),
+          )
+        },
+    )
+    .border(1.dp, border, RoundedCornerShape(Islands.tabRadius))
 }
 
 /** The line between two rows; the one between them and the editor is `EditorWindowView`'s. */

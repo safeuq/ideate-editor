@@ -328,6 +328,7 @@ fun Menu(
                 rowHeight,
                 text,
                 labelColor = entry.labelColor,
+                rowColor = entry.rowColor,
                 selected = selected == key,
                 onHover = {},
                 onHoverRest = null,
@@ -349,6 +350,7 @@ fun Menu(
               rowHeight,
               text,
               labelColor = entry.labelColor,
+              rowColor = entry.rowColor,
               selected = selected == key,
               onHover = { selected = key },
               onHoverRest = null,
@@ -447,6 +449,7 @@ private fun MenuRow(
   rowHeight: Dp,
   text: TextStyle,
   labelColor: Color? = null,
+  rowColor: Color? = null,
   selected: Boolean = false,
   onHover: (() -> Unit)? = null,
   onHoverRest: (() -> Unit)? = null,
@@ -470,6 +473,7 @@ private fun MenuRow(
   Box(
     Modifier.fillMaxWidth()
       .height(rowHeight.withLargerText())
+      .then(if (rowColor == null) Modifier else Modifier.background(rowColor))
       .padding(horizontal = Menus.selectionInset, vertical = 1.dp)
       .hoverable(interaction, enabled)
       .then(

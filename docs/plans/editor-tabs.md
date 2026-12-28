@@ -341,3 +341,32 @@ drew every name in the default colour.
   tabs shows it undimmed.
 - A key that the scheme has no colour for (`FILESTATUS_NOT_CHANGED`) leaves the default colour.
 - **Not built:** the tab's background by scope (`TabsColorInfo.scope`, File Colors), issue 1086.
+
+Looked at in the running app, Islands Dark: a file changed by typing turns blue in its tab and in the Project tree
+without a click, and back with undo; a new file is red, an added one green; a committed one is plain again after Reload
+All from Disk.
+
+## Addendum (2026-12-29, 00:56 IST): the tab's background by scope (issue 1086)
+
+File Colors gives the files of a scope a background: out of the box yellow for files outside the project and green for
+tests. The Project tree had it in Ideate, the tabs not.
+
+- **Where it comes from:** `TabsColorInfo.scope` of the same map, a `RdProjectScope` with the scope's name, a colour's
+  name (`Yellow`) and a colour. The name is looked up in the theme first (`FileColor.Yellow`), as for the tree's rows.
+- **How it is drawn** (`IslandsTabPainter`, `JBDefaultTabPainter.getCustomBackground`), measured in JetBrains Client with
+  a file of the JDK (yellow):
+
+| Theme, tab | Background |
+|---|---|
+| Islands Dark, selected, with the focus | the usual frame and fill, inside it 3 dp from the edge the scope's colour, `291F1C` |
+| Islands Light, selected, no focus | the same, the colour at 0.4: `FFFDF7` for `FFF9EB` |
+| Islands Light, not selected | the whole shape at 0.4: `FFFDF7` |
+| Islands Light, not selected, under the pointer | the hover colour over it: `EDEBE6` |
+| Dark, selected | the whole tab above the underline: `3D3223` |
+| Dark, not selected | the same darkened by the theme's `inactiveColoredFileBackground`: `2D2822` |
+
+- In compact mode the inner fill is 2 dp from the edge (from the sources, only looked at there).
+- The list of hidden tabs shows the colour behind the whole row.
+- Looked at in the running app with two files of the JDK, in Islands Dark, Islands Light and Dark: the colours and edges
+  are those of the table. Not looked at live: a test source (green), compact mode, the list of hidden tabs, a phone or
+  tablet.

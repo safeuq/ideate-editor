@@ -706,7 +706,10 @@ private fun TreeRow(
         onPlaced?.let { Modifier.onGloballyPositioned { row -> it(row, rendererX) } } ?: Modifier,
       )
       // The scope's file colour fills the whole row, under the selection.
-      .then(rowBackground(node)?.let { Modifier.background(it) } ?: Modifier)
+      .then(
+        scopeColor(node.backgroundName, node.background)?.let { Modifier.background(it) }
+          ?: Modifier,
+      )
       .hoverable(interaction)
       .pointerInput(node.id) {
         // On release, not on touch-down: a scroll that starts on a row takes the press over
@@ -951,13 +954,13 @@ private fun TreeRow(
 private const val HOVER_ICON_DELAY_MS = 300L
 
 /**
- * A node's scope color as JetBrains Client picks it (`ProjectScopeUtils.getScopeColor`): the color
- * name through `FileColorManager.getColor`, i.e. `FileColor.Orange` in the current theme (Islands
- * Dark #45322B, Islands Light its own), else the color the backend sent.
+ * A scope's color, for a node or an editor tab, as JetBrains Client picks it
+ * (`ProjectScopeUtils.getScopeColor`): the color name through `FileColorManager.getColor`, i.e.
+ * `FileColor.Orange` in the current theme (Islands Dark #45322B, Islands Light its own), else the
+ * color the backend sent.
  */
-private fun rowBackground(node: TreeNode): Color? =
-  node.backgroundName?.let { name -> ThemeKeys.color("FileColor.$name") }
-    ?: node.background?.let { Color(it) }
+internal fun scopeColor(name: String?, sent: Long?): Color? =
+  name?.let { ThemeKeys.color("FileColor.$it") } ?: sent?.let { Color(it) }
 
 /**
  * A row's background: the selection colour, the hover colour, or none.

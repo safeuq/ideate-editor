@@ -753,8 +753,8 @@ class ClientSession(
     )
   /** The backend's analysis state per document (`RdMarkupModel.daemon`). */
   private val daemonStates = mutableMapOf<RdDocumentId, DaemonStatus>()
-  /** The colour key of each open file's name; see [followTabColors]. */
-  private val nameColorKeys = mutableMapOf<RdDocumentId, String>()
+  /** The colours of each open file's tab; see [followTabColors]. */
+  private val tabColors = mutableMapOf<RdDocumentId, TabColors>()
   /** Console documents (Run, Build Output): text from patches only, no edit session. */
   private val consoles = ConsoleDocuments { reason -> log("Console out of step: $reason") }
   /** What follows each console's links, by the console's kernel editor id. */
@@ -12227,7 +12227,7 @@ class ClientSession(
             },
           editable = session != null && (sideOf(sideKey) == null || sideKey in editableSides),
           daemon = daemonStates[documentId] ?: DaemonStatus(),
-          nameColorKey = nameColorKeys[documentId],
+          tabColors = tabColors[documentId] ?: TabColors(),
           canUndo = session?.canUndo == true,
           canRedo = session?.canRedo == true,
           annotations = resolveAnnotations(documentId, text, scheme),
@@ -12473,25 +12473,34 @@ class ClientSession(
   }
 
   /**
-   * The colour of each open file's name in its tab, from the version control
-   * (`ThinClientEditorTabColorProvider`): the backend sends it again when the file's status
-   * changes.
+   * The colours of each open file's tab (`ThinClientEditorTabColorProvider`): the name's from the
+   * version control, the background's from the file's scope (Settings | Appearance | File Colors).
+   * The backend sends them again when they change.
    */
   private fun followTabColors(model: EditorTabsModel, solutionLifetime: Lifetime) {
     model.activeTabsColorInfo.view(solutionLifetime) { colorLifetime, documentId, info ->
-      info.foregroundColor.advise(colorLifetime) { setNameColor(documentId, it?.externalName) }
-      colorLifetime.onTermination { setNameColor(documentId, null) }
+      info.foregroundColor.advise(colorLifetime) {
+        setTabColors(
+          documentId,
+          TabColors(
+            it?.externalName,
+            info.scope?.color?.let { color -> color.toLong() and 0xFFFFFFFFL },
+            info.scope?.colorName,
+          ),
+        )
+      }
+      colorLifetime.onTermination { setTabColors(documentId, TabColors()) }
     }
   }
 
-  private fun setNameColor(documentId: RdDocumentId, key: String?) {
-    if (key == null) nameColorKeys.remove(documentId) else nameColorKeys[documentId] = key
+  private fun setTabColors(documentId: RdDocumentId, colors: TabColors) {
+    if (colors == TabColors()) tabColors.remove(documentId) else tabColors[documentId] = colors
     val path = filePathOf(documentId) ?: return
     mutableState.update { state ->
-      if (state.editors.none { it.path == path && it.nameColorKey != key }) state
+      if (state.editors.none { it.path == path && it.tabColors != colors }) state
       else
         state.copy(
-          editors = state.editors.map { if (it.path == path) it.copy(nameColorKey = key) else it },
+          editors = state.editors.map { if (it.path == path) it.copy(tabColors = colors) else it },
         )
     }
   }

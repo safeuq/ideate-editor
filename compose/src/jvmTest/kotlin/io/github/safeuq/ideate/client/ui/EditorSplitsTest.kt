@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
@@ -58,6 +59,7 @@ import androidx.compose.ui.test.withKeysDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.jetbrains.codeWithMe.model.RdProjectScope
 import com.jetbrains.codeWithMe.model.TabsColorInfo
 import com.jetbrains.codeWithMe.model.editorTabsModel
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeColorEntry
@@ -129,6 +131,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import java.awt.image.BufferedImage
 import java.nio.file.Files
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -2016,6 +2019,76 @@ class EditorSplitsTest {
         .action!!
         .invoke(layouts)
       assertEquals(Color(0xFF70AEFF), layouts.single().layoutInput.style.color)
+    }
+  }
+
+  /** The scope of the file [id], as the backend sends it for File Colors; null: in no scope. */
+  private fun putInScope(id: Int, colourName: String?) {
+    fakeBackend.backend { protocol ->
+      val project = protocol.solutionModel.solutions.values.single()
+      project.editorTabsModel.activeTabsColorInfo[RdDocumentIdWithFileId(RdFileIdNew(id, id, 0))] =
+        TabsColorInfo(colourName?.let { RdProjectScope("Scope", it, null) })
+    }
+    fakeBackend.settle()
+  }
+
+  /** The tab's colour inside its frame, above the icon and the text. */
+  private fun ComposeUiTest.tabFill(name: String): Color {
+    val tab = onAllNodesWithText(name).onFirst().fetchSemanticsNode().boundsInRoot
+    val picture = onRoot().captureToImage().toAwtImage()
+    return Color(picture.getRGB(tab.center.x.toInt(), tab.center.y.toInt() - 9))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1086
+   *
+   * The tabs had no background of the file's scope (File Colors). It fills an unselected tab
+   * weaker, a selected one inside its frame, there weaker without the focus.
+   */
+  @Test
+  fun aTabHasTheColourOfItsScope() = screen {
+    val yellow = Color(0xFF291F1C)
+    val weak = yellow.copy(alpha = 0.4f).compositeOver(Islands.color("EditorTabs.background"))
+    fun assertFill(expected: Color, name: String) {
+      val actual = tabFill(name)
+      val difference =
+        maxOf(
+          abs(expected.red - actual.red),
+          abs(expected.green - actual.green),
+          abs(expected.blue - actual.blue),
+        )
+      assertTrue(difference < 1.5f / 255, "$name: $actual instead of $expected")
+    }
+    clickEditor(0.5f)
+    val plain = tabFill("One.java")
+    val plainSelected = tabFill("Two.java")
+    putInScope(6, "Yellow")
+    settle()
+    assertFill(weak, "One.java")
+    assertFill(plainSelected, "Two.java")
+    putInScope(7, "Yellow")
+    settle()
+    assertFill(yellow, "Two.java")
+    putInScope(6, null)
+    settle()
+    assertFill(plain, "One.java")
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/1086: the same without Islands. */
+  @Test
+  fun aTabHasTheColourOfItsScopeWithoutIslands() {
+    LafManager.setCurrentLookAndFeel(DARK)
+    try {
+      screen {
+        putInScope(6, "Yellow")
+        putInScope(7, "Yellow")
+        clickEditor(0.5f)
+        assertEquals(Color(0xFF3D3223), tabFill("Two.java"))
+        // Measured in JetBrains Client.
+        assertEquals(Color(0xFF2D2822), tabFill("One.java"))
+      }
+    } finally {
+      LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
     }
   }
 

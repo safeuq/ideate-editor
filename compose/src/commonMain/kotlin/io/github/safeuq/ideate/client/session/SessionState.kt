@@ -574,8 +574,7 @@ data class EditorFile(
   val canUndo: Boolean = false,
   /** Redo has something: right after an undo, until the next edit. */
   val canRedo: Boolean = false,
-  /** The scheme's colour for the tab's name, by the file's status, e.g. `FILESTATUS_MODIFIED`. */
-  @Transient val nameColorKey: String? = null,
+  @Transient val tabColors: TabColors = TabColors(),
   /** The tab's text when it isn't the file name, e.g. a diff tab's "Diff". */
   val title: String? = null,
   /** Text annotations (Git blame) of the open annotation providers, per line. */
@@ -603,6 +602,15 @@ data class EditorFile(
   val name: String
     get() = title ?: if (path.startsWith(UNNAMED)) "" else path.substringAfterLast('/')
 }
+
+/** A file's colours in its editor tab (`TabsColorInfo`). */
+data class TabColors(
+  /** The scheme's colour for the name, by the file's status, e.g. `FILESTATUS_MODIFIED`. */
+  val nameKey: String? = null,
+  /** The colour of the file's scope, as [TreeNode.background] and [TreeNode.backgroundName]. */
+  val background: Long? = null,
+  val backgroundName: String? = null,
+)
 
 /**
  * What the tab of a picture (IntelliJ's `ImageFileEditorImpl`) or of an editor the backend paints

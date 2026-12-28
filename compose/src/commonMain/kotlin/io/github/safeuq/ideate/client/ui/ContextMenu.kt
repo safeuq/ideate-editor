@@ -67,6 +67,8 @@ data class MenuItem(
   val labelIconPath: String? = null,
   /** The label's own colour, e.g. a changed file's in the list of hidden tabs. */
   val labelColor: Color? = null,
+  /** The whole row's own colour, under the selection. */
+  val rowColor: Color? = null,
   /**
    * Runs instead of [onClick] in a [Menu], for a popup that opens at the mouse: gets the place of
    * the press on the screen, or null when a key chose the row.
