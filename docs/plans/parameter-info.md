@@ -88,3 +88,29 @@ Read from the source, not measured: in the scratch JetBrains Client "Select Next
 the window without the focus, and at 1000 high a hint of one line fits under the last line anyway.
 
 Test: `PopupPlacementTest.aHintAboveTheLineStaysInsideItsWindow`.
+
+## Addendum (2026-12-28, 14:40 IST): beside the completion list (issue 953)
+
+Parameter Info called with the completion list open closed the list, because `ClientSession.runEditorAction` closes it before every action. In IntelliJ `BaseCodeInsightAction.update` turns most actions off while a list is open, but not this one (`ShowParameterInfoAction.isValidForLookup`), and its handler leaves the list open. `runEditorAction` does the same now for `ParameterInfo` only.
+
+The hint's place while the list is open is `BesideList`, after `ParameterInfoController.chooseBestHintPosition`:
+
+| The list is | The hint goes | If that has no room |
+|---|---|---|
+| under the caret's line | over the call's line, with 70 to spare in the window | 10 under the list; if that is off the screen, over the line |
+| over the caret's line | under the call's line, with 50 to spare in the window | 10 over the list |
+
+Before, with no room over the line it went under it, on top of the list's first rows.
+
+On a small screen the list fills everything under the line, so the hint always goes over the line there, moved down to the window's top edge if it is too high.
+
+Read from IntelliJ's source, not measured in JetBrains Client.
+
+Checked live on the Mac at 1400 × 900, Ctrl+Space and then ⌘P in `System.out.println()`:
+
+| Line | List (y in dp) | Hint |
+|---|---|---|
+| in the middle | 679 to 972 | 447 to 657, right over the line |
+| near the top | 261 to 554 | 564 to 774, 10 under the list |
+
+The list over the caret's line and a small screen have not been looked at live. The hint closes when several letters are typed quickly, with and without the list: issue 1026.

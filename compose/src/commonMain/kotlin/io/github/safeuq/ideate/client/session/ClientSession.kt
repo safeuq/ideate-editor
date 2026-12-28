@@ -5278,7 +5278,8 @@ class ClientSession(
   ) {
     val disabled = { answered(false).let {} }
     onRdOr(disabled) {
-      completion?.cancel()
+      // `ShowParameterInfoAction.isValidForLookup`: the parameters show beside the list.
+      if (PARAMETER_INFO !in actionIds) completion?.cancel()
       val session =
         selectedEditSession()
           ?: return@onRdOr disabled().also { log("No editor; $actionIds not run") }
@@ -5287,7 +5288,7 @@ class ClientSession(
         answered(true)
         return@onRdOr
       }
-      // Known here, so the backend isn't asked: the list was closed above.
+      // Known here, so the backend isn't asked: none of them runs with the list open.
       val candidates = actionIds.filterNot {
         it in CHOOSE_LOOKUP_ITEM ||
           it == "EditorIndentSelection" && session.carets.none { caret -> caret.hasSelection }
@@ -12610,6 +12611,8 @@ class ClientSession(
     /** The Breakpoints dialog, which is the client's own too (`ViewBreakpointsAction`). */
     const val CONFIGURE_EDITOR_TABS = "ConfigureEditorTabs"
     const val VIEW_BREAKPOINTS = "ViewBreakpoints"
+    /** Parameter Info (⌘P). */
+    const val PARAMETER_INFO = "ParameterInfo"
     /** Go to Line:Column (⌘L). */
     const val GOTO_LINE = "GotoLine"
     /** File Structure (⌘F12), and its row in the Navigate menu. */

@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import io.github.safeuq.ideate.client.ui.BesideList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -95,5 +96,32 @@ class PopupPlacementTest {
     assertEquals(380 + 22, top(lineTop = 0, height = 100), "under the line")
     assertEquals(780 - 330, top(lineTop = 60, height = 330), "more room below")
     assertEquals(300, top(lineTop = 200, height = 300), "more room above")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/953
+   *
+   * Parameter Info beside the completion list, in a window from 300 to 780: over the line with 70
+   * to spare, else 10 under the list, or over the line if that isn't on the screen. With the list
+   * over the line it goes under it, or 10 over the list.
+   */
+  @Test
+  fun parameterInfoLeavesTheCompletionListFree() {
+    fun place(lineTop: Int, list: IntRect?, isListAbove: Boolean = false, screen: Int = 1200) =
+      BesideList(IntOffset(50, lineTop), 22, -80..400, list, isListAbove, 50, 70, 10)
+        .calculatePosition(
+          IntRect(0, 380, 900, 780),
+          IntSize(2000, screen),
+          LayoutDirection.Ltr,
+          IntSize(134, 30),
+        )
+    val under = IntRect(40, 422, 440, 622)
+    assertEquals(IntOffset(50, 380 + 20 - 30), place(20, under), "over the line")
+    assertEquals(IntOffset(40, 632), place(19, under), "under the list")
+    assertEquals(IntOffset(50, 369), place(19, under, screen = 661), "no room under the list")
+    assertEquals(IntOffset(50, 369), place(19, null), "a small screen")
+    val over = IntRect(40, 450, 440, 650)
+    assertEquals(IntOffset(50, 672), place(270, over, isListAbove = true), "under the line")
+    assertEquals(IntOffset(40, 410), place(300, over, isListAbove = true), "over the list")
   }
 }

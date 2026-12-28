@@ -16,6 +16,7 @@ import com.jetbrains.rd.ide.model.RdRetryTimestamp
 import com.jetbrains.rd.ide.model.RdSuccessResponse
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.documentsOperationModel
+import com.jetbrains.rd.ide.model.fleetRpcModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addComposite
@@ -214,5 +215,32 @@ class ShortcutAfterTypingTest {
     fakeBackend.settle()
     retry(requests.last().requestId)
     assertEquals(1, runs.size)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/953
+   *
+   * Parameter Info leaves the completion list open, as `ShowParameterInfoAction.isValidForLookup`;
+   * another action closes it.
+   */
+  @Test
+  fun parameterInfoLeavesTheCompletionListOpen() {
+    val commands = CopyOnWriteArrayList<String>()
+    fakeBackend.backend { protocol ->
+      protocol.fleetRpcModel.outgoing.advise(protocol.lifetime) { commands += it.message }
+    }
+    val session = session(failures = 0)
+    // Completion waits for the caret's answer.
+    requests.toList().forEach { respond { _ -> RdSuccessResponse(null, it.requestId) } }
+    fun sent(command: String) = commands.count { command in it }
+    session.complete()
+    fakeBackend.settle()
+    assertEquals(1, sent("OpenSession"))
+    session.runEditorAction(listOf("ParameterInfo"))
+    fakeBackend.settle()
+    assertEquals(1, runs.size)
+    assertEquals(0, sent("RpcLookupElementEvent.Cancel"))
+    press(session)
+    assertEquals(1, sent("RpcLookupElementEvent.Cancel"))
   }
 }

@@ -213,9 +213,11 @@ class EditorLookupTest {
       onNodeWithText("documentation").assertExists()
       isWindowFocused = true
       isDocumentationOpen = false
-      // In the first line it is over the list's row.
-      parameterInfo = null
+      // Issue 953: no room over the first line, so the hint is under the list, not over its rows.
       waitForIdle()
+      val row = onNodeWithText("toString", substring = true).getBoundsInRoot()
+      val hint = onNodeWithText("int a").getBoundsInRoot()
+      assertTrue(hint.top >= row.bottom, "the hint at $hint, the list's row at $row")
       onNodeWithText("toString", substring = true).performMouseInput { click() }
       waitForIdle()
       assertEquals(listOf("choose 1"), keys)

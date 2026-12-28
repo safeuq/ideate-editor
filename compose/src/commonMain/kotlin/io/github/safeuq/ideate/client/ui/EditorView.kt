@@ -4782,7 +4782,7 @@ fun EditorView(
           }
         // Parameter Info sits above the line of the call's argument range, at its first column,
         // like
-        // IntelliJ's hint; under the line when there is no room above.
+        // IntelliJ's hint; under the line, or the completion list, when there is no room above.
         parameterInfo?.let { current ->
           val parameterRow = visual.visualRowOf(current.from)
           val item =
@@ -4794,11 +4794,11 @@ fun EditorView(
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
-            PopupPlacement(
+            parameterInfoPlace(
               IntOffset(x, item.offset),
               item.size,
-              above = true,
-              window = windowAround(press),
+              windowAround(press),
+              memory.lookupPlace.takeIf { lookup?.isShown == true },
             ),
             focusable = false,
           ) {
