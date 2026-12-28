@@ -19,10 +19,12 @@ import io.github.safeuq.ideate.client.session.AddedLogpointBox
 import io.github.safeuq.ideate.client.session.BreakpointHoverType
 import io.github.safeuq.ideate.client.session.ChangeLines
 import io.github.safeuq.ideate.client.session.DocumentLines
+import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.IndentGuide
 import io.github.safeuq.ideate.client.session.InlineHint
 import io.github.safeuq.ideate.client.session.LineAnnotation
 import io.github.safeuq.ideate.client.session.LineBreakpoint
@@ -39,6 +41,27 @@ import kotlinx.coroutines.delay
  * (D8) needs a register for each, and with more than 255 it can put two values into one register;
  * Android then refuses the class when a file opens (issue 706).
  */
+
+/**
+ * What is drawn on each line or row, as one value for the editor's layout. Without `equals`: two
+ * are the same only as objects, as comparing the maps would go through a large file with each
+ * letter. A lambda given to a row takes the map it needs, not this.
+ */
+internal class EditorLineMarks(
+  val highlightsByLine: HighlightsByLine,
+  val breakpointsByLine: Map<Int, LineBreakpoint>,
+  val annotationsByLine: Map<Int, List<LineAnnotation?>>,
+  val gutterIconsByLine: Map<Int, List<GutterIcon>>,
+  val changeRangesByLine: Map<Int, List<ChangeLines>>,
+  val guidesByLine: Map<Int, List<IndentGuide>>,
+  val hintsByRow: Map<Int, RowHints>,
+  val caretsByRow: Map<Int, List<EditorCaret>>,
+  val foldAnchors: Map<Int, FoldRegion>,
+  val logpointGaps: Map<Int, Int>,
+  val visionsAbove: Map<Int, List<Highlight>>,
+  val visionsAfter: Map<Int, List<Highlight>>,
+  val rowGaps: Map<Int, Int>,
+)
 
 /** The popup under the caret's line: the backend's Alt+Enter list or Quick Documentation. */
 @Immutable

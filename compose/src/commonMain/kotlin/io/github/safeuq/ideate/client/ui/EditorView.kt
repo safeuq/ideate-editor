@@ -1212,7 +1212,7 @@ fun EditorView(
   // IndentGuideRenderer: a guide is drawn on the lines after its start line and before its end
   // line.
   val guidesByLine =
-    remember(file.indentGuides, lines, editorShown.indentGuides) {
+    remember(file.indentGuides, lines.count, editorShown.indentGuides) {
       // "Show indent guides" off (EditorSettingsExternalizable.java:116): no guides at all.
       indentGuidesShown(editorShown.indentGuides, HashMap<Int, MutableList<IndentGuide>>()) {
         val result = HashMap<Int, MutableList<IndentGuide>>()
@@ -1563,6 +1563,39 @@ fun EditorView(
   val caretsByRow =
     remember(carets, visual, memory.keptColumns.sides) {
       carets.groupBy { memory.keptColumns.rowOf(it, visual) }
+    }
+  // One value for the layout: each value that it captures needs two registers (issue 706).
+  val marks =
+    remember(
+      Same(highlightsByLine),
+      Same(breakpointsByLine),
+      Same(annotationsByLine),
+      Same(gutterIconsByLine),
+      Same(changeRangesByLine),
+      Same(guidesByLine),
+      Same(hintsByRow),
+      Same(caretsByRow),
+      Same(foldAnchors),
+      Same(logpointGaps),
+      Same(visionsAbove),
+      Same(visionsAfter),
+      Same(rowGaps),
+    ) {
+      EditorLineMarks(
+        highlightsByLine,
+        breakpointsByLine,
+        annotationsByLine,
+        gutterIconsByLine,
+        changeRangesByLine,
+        guidesByLine,
+        hintsByRow,
+        caretsByRow,
+        foldAnchors,
+        logpointGaps,
+        visionsAbove,
+        visionsAfter,
+        rowGaps,
+      )
     }
   // The caret's column in the drawn row: past a placeholder on a folded row it differs from the
   // offset in the line.
@@ -3069,7 +3102,7 @@ fun EditorView(
     return Offset(
       metrics.gutterWidth - scroll.x +
         caretX(row, latest.visual.columnOf(row, place.offset), place.hintsPassed),
-      item.offset + (rowGaps[row] ?: 0) + metrics.caretTop,
+      item.offset + (latest.rowGaps[row] ?: 0) + metrics.caretTop,
     )
   }
 
@@ -3651,13 +3684,13 @@ fun EditorView(
         // By line, for the wrapped lines in the view: one long line can have 20,000 highlights, too
         // many for each of its rows to go through.
         val highlightsOfRows =
-          remember(highlightsByLine, visual) { HashMap<Int, List<List<Highlight>>>() }
+          remember(marks.highlightsByLine, visual) { HashMap<Int, List<List<Highlight>>>() }
         fun rowHighlights(row: Int): List<Highlight> {
           val visualRow = visual.row(row)
           val line = visualRow.firstLine
           fun ofLines() =
-            if (visualRow.lastLine == line) highlightsByLine[line]
-            else highlightsByLine.of(line..visualRow.lastLine)
+            if (visualRow.lastLine == line) marks.highlightsByLine[line]
+            else marks.highlightsByLine.of(line..visualRow.lastLine)
           if (visualRow.wrap == null && !visualRow.endsWithWrap) return ofLines()
           val rows = visual.rowOfLine(line)..visual.lastRowOfLine(line)
           return highlightsOfRows
@@ -3677,7 +3710,7 @@ fun EditorView(
                   for (item in listState.layoutInfo.visibleItemsInfo) {
                     if (item.index >= visual.rowCount) continue
                     val visualRow = visual.row(item.index)
-                    val breakpoint = breakpointsByLine[visualRow.firstLine]
+                    val breakpoint = marks.breakpointsByLine[visualRow.firstLine]
                     val isExecuted =
                       executionPoint != null &&
                         executionPoint.line in visualRow.firstLine..visualRow.lastLine
@@ -4251,7 +4284,9 @@ fun EditorView(
                   }
                   .ifEmpty { emptyList() }
               }
-            val lineGuides = guidesByLine[line].orEmpty()
+            val lineGuides = marks.guidesByLine[line].orEmpty()
+            // For EditorLine's lambda: with all marks in it, each caret move would draw every row.
+            val visionsAfterRows = marks.visionsAfter
             val separated = foldSeparators?.let {
               visualRow.pieces.firstNotNullOfOrNull { it.region }
             }
@@ -4278,8 +4313,8 @@ fun EditorView(
             // wrapped line, or behind the last.
             val startsLine = visualRow.wrap == null
             // A logpoint's block inlay sits in its line's item, above the line (issue 460).
-            val logpointGap = logpointGaps[row] ?: 0
-            val logpoint = breakpointsByLine[line]?.takeIf { logpointGap > 0 }
+            val logpointGap = marks.logpointGaps[row] ?: 0
+            val logpoint = marks.breakpointsByLine[line]?.takeIf { logpointGap > 0 }
             if (logpoint != null) {
               val lineText = lines.text(line)
               val indent = lineText.length - lineText.trimStart().length
@@ -4359,7 +4394,7 @@ fun EditorView(
                 }
               }
             }
-            visionsAbove[row]?.let { entries ->
+            marks.visionsAbove[row]?.let { entries ->
               val indent = lines.text(line).indexOfFirst { it != ' ' && it != '\t' }
               visionRow(row, entries, columnsOf(row).x(maxOf(0, indent)), true)
             }
@@ -4370,9 +4405,10 @@ fun EditorView(
               highlights = rowHighlights(row),
               guides = lineGuides,
               selectedGuideLevel = caretGuide?.takeIf { it in lineGuides }?.indentLevel ?: -1,
-              gutterIcons = gutterIconsByLine[row].orEmpty(),
-              changeMarkers = changeRangesByLine[row].orEmpty(),
-              annotations = if (startsLine) annotationsByLine[line].orEmpty() else emptyList(),
+              gutterIcons = marks.gutterIconsByLine[row].orEmpty(),
+              changeMarkers = marks.changeRangesByLine[row].orEmpty(),
+              annotations =
+                if (startsLine) marks.annotationsByLine[line].orEmpty() else emptyList(),
               annotationStyle = annotationStyle,
               row = row,
               hoveredChange = hover.hoveredChange,
@@ -4416,12 +4452,12 @@ fun EditorView(
                     usagesKeys == null &&
                     focus.caretOn
                 )
-                  caretsByRow[row]?.map { visualRow.columnOf(it.offset) + it.past }.orEmpty()
+                  marks.caretsByRow[row]?.map { visualRow.columnOf(it.offset) + it.past }.orEmpty()
                 else emptyList(),
               hintsPassed =
-                if (row !in hintsByRow) emptyMap()
+                if (row !in marks.hintsByRow) emptyMap()
                 else
-                  caretsByRow[row]
+                  marks.caretsByRow[row]
                     .orEmpty()
                     .mapNotNull { caret ->
                       memory.keptColumns.hintsPassed(caret)?.let {
@@ -4434,13 +4470,13 @@ fun EditorView(
               selections = selections,
               scroll = scroll,
               rowPart = visualRow.takeIf { it.isFolded || it.wrap != null || it.endsWithWrap },
-              foldAnchor = foldAnchors[line]?.takeIf { visual.visualRowOf(it.start) == row },
+              foldAnchor = marks.foldAnchors[line]?.takeIf { visual.visualRowOf(it.start) == row },
               foldAnchorShown =
                 foldIconsShown(press.overGutter, editorShown.foldingOutlineOnlyOnHover),
-              hints = hintsByRow[row] ?: RowHints.NONE,
+              hints = marks.hintsByRow[row] ?: RowHints.NONE,
               hintLink =
                 hover.hintLink?.takeIf { link ->
-                  hintsByRow[row]?.hints.orEmpty().any { it.id == link.id }
+                  marks.hintsByRow[row]?.hints.orEmpty().any { it.id == link.id }
                 },
               linkColor = Color(linkStyle.foreground ?: scheme.foreground),
               inlineValues =
@@ -4448,9 +4484,11 @@ fun EditorView(
                 else inlineValues.values[visualRow.lastLine].orEmpty(),
               hoveredInlineValue = inlineValues.hovered?.takeIf { it.first == row }?.second,
               onInlineValuesPlaced = { inlineValues.placed[row] = it },
-              visionWidth = { if (row in visionsAfter) visionBounds.widthsBehind[row] else null },
+              visionWidth = {
+                if (row in visionsAfterRows) visionBounds.widthsBehind[row] else null
+              },
               isExecutionLine = executionPoint?.line == visualRow.lastLine,
-              breakpoint = breakpointsByLine[line].takeIf { startsLine },
+              breakpoint = marks.breakpointsByLine[line].takeIf { startsLine },
               breakpointGhost =
                 hover.breakpointGhost?.takeIf { startsLine && it.line == line }?.type,
               wrapSignWidth = wrapSignWidth,
@@ -4461,9 +4499,9 @@ fun EditorView(
                 } ?: 0f
               },
             )
-            visionsAfter[row]?.let { entries ->
+            marks.visionsAfter[row]?.let { entries ->
               val end = visual.columnOf(row, visualRow.end)
-              val hints = hintsByRow[row] ?: RowHints.NONE
+              val hints = marks.hintsByRow[row] ?: RowHints.NONE
               val left = wrapIndent(row) + columnsOf(row).x(end) + hints.textShift(end)
               visionRow(
                 row,
@@ -4541,7 +4579,7 @@ fun EditorView(
                     .height(metrics.lineHeight.toDp())
                     .background(stickyBackground)
                     .drawBehind {
-                      drawRowBackgrounds(0f, size.height, highlightsByLine[pinnedLine])
+                      drawRowBackgrounds(0f, size.height, marks.highlightsByLine[pinnedLine])
                     }
                     .pointerInput(pinned) {
                       // StickyLineComponent: a click puts the caret at the scope's name and scrolls
@@ -4565,12 +4603,12 @@ fun EditorView(
                     line = pinnedLine,
                     lines = lines,
                     font = font,
-                    highlights = highlightsByLine[pinnedLine],
-                    guides = guidesByLine[pinnedLine].orEmpty(),
+                    highlights = marks.highlightsByLine[pinnedLine],
+                    guides = marks.guidesByLine[pinnedLine].orEmpty(),
                     selectedGuideLevel = -1,
-                    gutterIcons = gutterIconsByLine[line].orEmpty(),
-                    changeMarkers = changeRangesByLine[line].orEmpty(),
-                    hints = hintsByRow[line] ?: RowHints.NONE,
+                    gutterIcons = marks.gutterIconsByLine[line].orEmpty(),
+                    changeMarkers = marks.changeRangesByLine[line].orEmpty(),
+                    hints = marks.hintsByRow[line] ?: RowHints.NONE,
                     row = line,
                     scheme = scheme,
                     metrics = metrics,
@@ -5085,7 +5123,7 @@ fun EditorView(
           val textLeft = columnsOf(visual.visualRowOf(lines.starts[caretLine])).x(indent)
           val roomLeft = shift == 0f && textLeft - scroll.x > icon + 2 * border
           // A logpoint's box (a block inlay) sits in the item above the line's text.
-          val inlay = (rowGaps[caretRow] ?: 0).toFloat()
+          val inlay = (marks.rowGaps[caretRow] ?: 0).toFloat()
           val y = bulbTop(item.offset + inlay, metrics.lineHeight, roomLeft, icon, border, inlay)
           // Not a popup: on a phone that stayed over the tool window that covers the editor.
           LocalIcons.current.painter(path)?.let { painter ->
@@ -5113,7 +5151,7 @@ fun EditorView(
             .firstOrNull { it.index == row }
             ?.let {
               val size = with(density) { RunToCursorButton.SIZE.dp.toPx() }
-              it.offset + (rowGaps[row] ?: 0) + (metrics.lineHeight - size) / 2
+              it.offset + (marks.rowGaps[row] ?: 0) + (metrics.lineHeight - size) / 2
             }
         }
         // The usages popup opens under the caret line, at the caret, or where a click asked for it
