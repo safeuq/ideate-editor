@@ -136,3 +136,22 @@ first one. After a switch, a file chosen in Recent Files was asked for in the fi
 first project's places, Select In and Go to File from the Switcher worked there too, and so did the choice of the current
 editor window. It now asks for the session on screen each time (`ProjectSwitchTest`: Recent Files and Select In; the
 others go the same way and have no test of their own). Not checked in a running app.
+
+## Addendum 2026-12-28 08:21 IST: the shown file wasn't first after a start (issue 997)
+
+At a start Ideate sends two requests: `FetchMetadata` for the file it shows and `FetchFiles` for
+the whole list. The backend answers both on one flow per list (`RecentFileEventsModel`), and
+`FetchFiles` in two events. So the answer about one file can come between them:
+
+| Event | The list, with file 2 shown |
+|---|---|
+| `AllItemsRemoved` | empty |
+| `ItemsAdded [2]` | 2 |
+| `ItemsAdded [1, 2, 3]` | before: 1, 2, 3; now: 2, 1, 3 |
+
+`RecentFiles.onEvent` put the shown file first only while the list was empty. It now does so for
+every list of more than one file, except in Recently Edited. The tab limit goes by this order, so
+the file shown at the start was closed too early.
+
+Seen once live, with the wrong order. A start with the events written down had them in the usual
+order and was right, so this order of events comes from IntelliJ's sources and is tested, not seen.

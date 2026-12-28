@@ -70,9 +70,12 @@ internal class RecentFiles(
         "ItemsAdded" -> {
           val added = batch.mapNotNull(::file)
           // A whole list, as [fetch] asks for: its order is the backend's history, which may not
-          // have the shown file on top after a reconnect.
-          val isShownFirst = old.isEmpty() && kind != RecentFileKind.RECENTLY_EDITED
-          addOnTop(old, if (isShownFirst) added.sortedBy { it.id != lists.selectedId } else added)
+          // have the shown file on top after a reconnect. The answer to [add] can come before it.
+          val isWhole = old.isEmpty() || added.size > 1
+          val files = addOnTop(old, added)
+          if (isWhole && kind != RecentFileKind.RECENTLY_EDITED)
+            files.sortedBy { it.id != lists.selectedId }
+          else files
         }
         "ItemsUpdated" -> {
           val files = batch.mapNotNull(::file).associateBy { it.id }

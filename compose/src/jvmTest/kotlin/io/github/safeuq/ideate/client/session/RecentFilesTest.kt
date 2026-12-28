@@ -89,6 +89,8 @@ class RecentFilesTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/676
    *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/997
+   *
    * After a reconnect the backend's list comes last, in an order of its own.
    */
   @Test
@@ -97,6 +99,14 @@ class RecentFilesTest {
     event("AllItemsRemoved")
     event("ItemsAdded", 1, 2, 3)
     assertEquals(listOf(2, 1, 3), ids(OPENED))
+    // What the backend says about the shown file alone can come in between, and the history can
+    // lack that file.
+    for (history in listOf(intArrayOf(1, 2, 3), intArrayOf(1, 3))) {
+      event("AllItemsRemoved")
+      event("ItemsAdded", 2)
+      event("ItemsAdded", *history)
+      assertEquals(listOf(2, 1, 3), ids(OPENED))
+    }
   }
 
   /**
