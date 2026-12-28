@@ -766,3 +766,17 @@ Test: `KeyboardOverTabsTest`.
 runs, and its text isn't logged. Text that is already in `content` isn't sent again. Compare with Clipboard is no longer greyed.
 
 Tested with a made-up clipboard only (`ClipboardActionsTest`); the actions were not run live, so as not to read the user's clipboard.
+
+### Addendum (2026-12-29, 02:39 IST): Undo right after a Save that strips spaces (issue 1074)
+
+Not changed: JetBrains Client 263.7307.200 does the same with the same backend and project.
+
+The case: a line with only spaces, then `xy` typed at the end of the line above it, Save (the spaces are stripped), Undo.
+
+| | Ideate | JetBrains Client |
+|---|---|---|
+| First Undo after the Save | only takes back the stripping, `xy` stays | the same |
+| Second Undo without a Save between | removes `xy` | the same |
+| Undo + Save, three or four times | `xy` stays every time | the same |
+
+So no text is lost, and Undo goes on as soon as it is pressed twice without a Save between. It looks stuck only with a Save after every single Undo. Whether the editor has the focus makes no difference in Ideate; JetBrains Client was measured with its window in the background.
