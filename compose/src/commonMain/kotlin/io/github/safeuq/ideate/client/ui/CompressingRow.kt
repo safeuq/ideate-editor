@@ -39,6 +39,11 @@ internal val emptySlot = Modifier.layoutId(EMPTY_SLOT)
 
 private const val EMPTY_SLOT = "emptySlot"
 
+/** A child of a [CompressingRow] that is there only while every child has its whole width. */
+internal val goesFirst = Modifier.layoutId(GOES_FIRST)
+
+private const val GOES_FIRST = "goesFirst"
+
 /** How many px a child of a [CompressingRow] loses with its text cut, and with none of it left. */
 private class Compressible(val saved: Int, val text: Int) : ParentDataModifier {
   override fun Density.modifyParentData(parentData: Any?) = this@Compressible
@@ -109,8 +114,10 @@ internal const val TOOLTIP_DELAY_MILLIS = 1200L
  */
 @Composable
 internal fun CompressingRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-  Layout(content, modifier) { measurables, constraints ->
+  Layout(content, modifier) { children, constraints ->
     val height = constraints.maxHeight
+    val hasRoom = children.sumOf { it.maxIntrinsicWidth(height) } <= constraints.maxWidth
+    val measurables = if (hasRoom) children else children.filterNot { it.layoutId == GOES_FIRST }
     val preferred = measurables.map { it.maxIntrinsicWidth(height) }
     // Not below 0: the parent data is still the old one while a child is changing.
     fun less(lost: (Compressible) -> Int) = measurables.mapIndexed { index, child ->

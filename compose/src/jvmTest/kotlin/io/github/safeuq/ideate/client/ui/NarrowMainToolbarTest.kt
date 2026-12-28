@@ -10,7 +10,9 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,7 +20,9 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.width
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
 import io.github.safeuq.ideate.client.session.RunSelector
@@ -121,6 +125,45 @@ class NarrowMainToolbarTest {
     assertEquals(widthOfName(250, listOf(run)), widthOfName(250, listOf(run, slot)))
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1097
+   *
+   * The gear takes no room from the others: it goes before a name gets shorter.
+   */
+  @Test
+  fun theGearGoesBeforeANameGetsShorter() {
+    var narrowest = Int.MAX_VALUE
+    for (width in 800 downTo 330 step 10) {
+      var hasGear = false
+      val places =
+        listOf(true, false).map { withGear ->
+          lateinit var bounds: List<DpRect>
+          toolbar(width, LONG_NAME, withGear = withGear) {
+            val gear = onAllNodesWithContentDescription("IDE and Project Settings")
+            // One without room is composed but has no place.
+            if (withGear && gear.onFirst().getUnclippedBoundsInRoot().width.isSpecified) {
+              hasGear = true
+              assertEquals(Islands.toolbarButton, gear.onFirst().getUnclippedBoundsInRoot().width)
+              assertTrue(gear.onFirst().getUnclippedBoundsInRoot().right <= width.dp)
+            }
+            bounds =
+              listOf(
+                onNodeWithText(LONG_NAME, useUnmergedTree = true).getUnclippedBoundsInRoot(),
+                onNodeWithText("Current File", useUnmergedTree = true).getUnclippedBoundsInRoot(),
+                onNodeWithContentDescription("Search Everywhere").getUnclippedBoundsInRoot(),
+              )
+          }
+          bounds
+        }
+      assertEquals(places[1].map { it.width }, places[0].map { it.width }, "at $width")
+      if (hasGear) {
+        assertEquals(narrowest, if (narrowest == Int.MAX_VALUE) narrowest else width + 10)
+        narrowest = width
+      } else assertEquals(places[1], places[0], "at $width")
+    }
+    assertTrue(narrowest in 340..700, "the gear is there down to $narrowest")
+  }
+
   private fun toolbar(
     width: Int,
     name: String,
@@ -129,6 +172,7 @@ class NarrowMainToolbarTest {
         RunToolbarButton(it, it, null, "expui/run/run.svg", true)
       },
     file: FilenameWidgetLook? = null,
+    withGear: Boolean = false,
     check: ComposeUiTest.() -> Unit,
   ) =
     showUi(
@@ -144,6 +188,7 @@ class NarrowMainToolbarTest {
             runSelector = RunSelector("Current File"),
             runButtons = buttons,
             onSearch = {},
+            settings = if (withGear) ({ emptyList() }) else null,
             file = file,
           )
         }

@@ -9,7 +9,9 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeysDown
@@ -126,4 +128,31 @@ class QuickSwitchSchemeTest {
       press(Key.Enter)
       onNodeWithText("Configure Keymap…").assertExists()
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1097
+   *
+   * The gear's rows, in `SettingsEntryPointGroup`'s order; Theme and Keymap open their list.
+   */
+  @Test
+  fun theGearOpensSettingsThemeAndKeymap() = screen {
+    press(Key.Escape)
+    fun rows() =
+      listOf("Run Anything…", "Settings…", "Theme…", "Keymap…").map {
+        onNodeWithText(it).getBoundsInRoot().top
+      }
+    onNodeWithContentDescription("IDE and Project Settings").performClick()
+    waitForIdle()
+    assertEquals(rows().sorted(), rows())
+    onNodeWithText("⌘,", useUnmergedTree = true).assertExists()
+    onNodeWithText("Theme…").performClick()
+    waitForIdle()
+    onNodeWithText("Islands Light").assertExists()
+    press(Key.Escape)
+    onNodeWithContentDescription("IDE and Project Settings").performClick()
+    waitForIdle()
+    onNodeWithText("Keymap…").performClick()
+    waitForIdle()
+    onNodeWithText("Configure Keymap…").assertExists()
+  }
 }

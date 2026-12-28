@@ -86,9 +86,16 @@ class QuickSwitchScheme(private val openKeymapSettings: () -> Unit) {
     private set
 
   fun perform(actionId: String): Boolean {
-    if (actionId !in setOf("QuickChangeScheme", "SwitchIdeScaleAction")) return false
+    val list =
+      when (actionId) {
+        "QuickChangeScheme" -> ::schemes
+        "SwitchIdeScaleAction" -> ::zooms
+        THEME -> ::themes
+        KEYMAP -> ::keymaps
+        else -> return false
+      }
     close()
-    step = if (actionId == "QuickChangeScheme") schemes() else zooms()
+    step = list()
     return true
   }
 
@@ -187,12 +194,16 @@ class QuickSwitchScheme(private val openKeymapSettings: () -> Unit) {
     )
   }
 
-  private companion object {
+  internal companion object {
+    /** `QuickChangeLookAndFeel` and `QuickChangeKeymapAction`: their list alone. */
+    const val THEME = "ChangeLaf"
+    const val KEYMAP = "ChangeKeymap"
+
     /** `AllIcons.Actions.Forward`. */
-    const val CURRENT_ICON = "expui/general/right.svg"
+    private const val CURRENT_ICON = "expui/general/right.svg"
 
     /** `ActionStepBuilder`: 1 to 9, then 0; the rest keep the column empty. */
-    fun numberOf(index: Int): String = if (index < 10) "${(index + 1) % 10}" else ""
+    private fun numberOf(index: Int): String = if (index < 10) "${(index + 1) % 10}" else ""
   }
 }
 

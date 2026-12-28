@@ -1553,6 +1553,7 @@ fun ClientScreen(
           if (state.searchAvailable) {
             { session.searchEverywhere?.open(SearchTab.ALL) }
           } else null,
+        settings = { settingsEntryPointMenu(state.mainMenu, session::chooseAction) },
         onProjectIconCenter = { gradientCenter = it },
         islandsStart =
           if (layout == ScreenLayout.PORTRAIT) Islands.islandGap else Islands.stripeThickness,

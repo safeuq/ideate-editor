@@ -132,8 +132,8 @@ private const val INACTIVE_STOP = "InactiveStopActionPlaceholder"
 
 /**
  * IntelliJ's main toolbar, reduced: the project widget on the left; the run widget (selector, Run,
- * Debug, Stop, More), then Search Everywhere, on the right. The project name and the run widget are
- * live.
+ * Debug, Stop, More), then Search Everywhere and the gear, on the right. The project name and the
+ * run widget are live.
  */
 @Composable
 fun MainToolbar(
@@ -154,6 +154,8 @@ fun MainToolbar(
   connectionDetails: @Composable () -> Unit = {},
   /** Opens Search Everywhere: the magnifier at the right end, as in IntelliJ's new UI. */
   onSearch: (() -> Unit)? = null,
+  /** The rows of the gear after the magnifier; null: no gear. */
+  settings: (() -> List<MenuEntry>)? = null,
   /** The project widget's icon centre in the window, in px: where the project gradient peaks. */
   onProjectIconCenter: (Float) -> Unit = {},
   /**
@@ -395,6 +397,7 @@ fun MainToolbar(
           iconSize = Islands.toolbarIcon,
         )
       }
+      settings?.let { SettingsEntryPoint(it, goesFirst, control) }
       // A divider, then the way back to the editor; the run controls move left to make room.
       back?.let { target ->
         Box(
