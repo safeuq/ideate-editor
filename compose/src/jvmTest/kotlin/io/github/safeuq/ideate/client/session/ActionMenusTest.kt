@@ -439,4 +439,45 @@ class ActionMenusTest {
       KeymapManager.loadState(null)
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1093
+   *
+   * Run and Debug come as groups that can be chosen like an item, and showed no shortcut.
+   */
+  @Test
+  fun aGroupChosenLikeAnItemShowsItsShortcut() {
+    val tree =
+      MenuTree("ProjectViewPopup", ActionTimestampSetModel(emptyList()), { null }, {}) { _, _ -> }
+    val run =
+      GroupModel(
+        false,
+        PresentationModel(0xcb3, "R_un 'First.main()'", null, null, emptyList(), false),
+        emptyList(),
+        OwnerAccessRequirementsModel(),
+        ActionBehaviourSpecificationModel.BackendOnly,
+        false,
+        false,
+        false,
+        "RunClass",
+      )
+    tree.add(
+      AsyncActionGroupExpandResponse(
+        emptyList(),
+        listOf(GroupIdAndChildrenModel("Menu", listOf(run))),
+        emptyList(),
+      ),
+    )
+    try {
+      KeymapManager.loadState("""<active_keymap name="${'$'}default" />""")
+      val item = tree.entries("Menu").single() as MenuItem
+      assertEquals("Run 'First.main()'", item.label)
+      assertEquals(ActionMenus.shortcutText("RunClass"), item.shortcut)
+      // Ctrl+Shift+F10.
+      assertEquals(0x79, item.keyStroke?.keyCode)
+      assertEquals(0xC0, item.keyStroke?.modifiers)
+    } finally {
+      KeymapManager.loadState(null)
+    }
+  }
 }

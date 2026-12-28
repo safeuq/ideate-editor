@@ -651,7 +651,7 @@ internal class ActionMenus(
     }
 
     /** The first keyboard shortcut of the active keymap ([KeymapManager.activeKeymap]). */
-    fun shortcutOf(action: ActionBaseModel): String? = shortcutText(action.actionId)
+    fun shortcutOf(action: ActionModelWithId): String? = shortcutText(action.actionId)
 
     /** [actionId]'s first keyboard shortcut as a menu shows it, e.g. `⌘C` or `Ctrl+C`. */
     fun shortcutText(actionId: String): String? {
@@ -665,7 +665,7 @@ internal class ActionMenus(
      * The key stroke of [shortcutOf]'s shortcut, for a menu bar accelerator: null when that
      * shortcut has a second stroke, or is Enter (`MacNativeActionMenuItem.isEnterKeyStroke`).
      */
-    fun keyStrokeOf(action: ActionBaseModel): KeyStrokeModel? {
+    fun keyStrokeOf(action: ActionModelWithId): KeyStrokeModel? {
       val shortcut = firstShortcut(action.actionId) ?: return null
       if (shortcut.secondKeyStroke != null) return null
       return shortcut.firstKeyStroke.takeIf { it.keyCode != ENTER }
@@ -797,6 +797,8 @@ internal class MenuTree(
             listOf(
               MenuItem(
                 label = ActionMenus.label(presentation),
+                shortcut = ActionMenus.shortcutOf(child),
+                keyStroke = ActionMenus.keyStrokeOf(child),
                 enabled = presentation.isEnabled,
                 iconPath = presentation.icon?.icon?.let(iconPath),
                 id = child.actionId,
