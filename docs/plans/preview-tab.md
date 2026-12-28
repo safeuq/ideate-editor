@@ -133,3 +133,20 @@ The table above says the option is sent to the backend. It is, but with the proj
 Read inside a running backend after joining, with the option on in Ideate: `false` with the project's id, `true` without one.
 `UISettings` belongs to the application, so its changes travel without a project. Nothing is wrong on screen, as Ideate decides
 by itself which tab is a preview. Not fixed yet: `#1011`. Not checked: a change made after the project has opened.
+
+## Addendum (2026-12-28, 12:15 IST): the backend takes the option now (issue 1011)
+
+`UISettings` goes without a project id now. Read inside a running backend: `true` after joining with the option on, `false`
+after switching it off while connected, `true` after switching it on again.
+
+Nothing on screen changes by it. Tried in the desktop app after each change of the option:
+
+| | Option on | Option off |
+|---|---|---|
+| One click in Project | a preview, in the place of the one before | only selects the row |
+| Typing in the preview | keeps the tab | |
+| Double click in Project | a normal tab | a normal tab |
+| Go to Declaration to a file that isn't open | a normal tab, and the preview closes (rule 4) | a normal tab |
+| The debugger stops in a file that isn't open | a preview, in the place of the one before | a normal tab |
+
+No tab came twice, and no other tab closed. Not checked: touch, and two clients on one backend.

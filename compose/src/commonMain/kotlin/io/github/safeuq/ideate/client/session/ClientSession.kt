@@ -2486,7 +2486,7 @@ class ClientSession(
     val options = savedEditors?.editorTabsOptions(id.value) ?: EditorTabsOptions()
     val on = options.opensPreviews
     mutableState.update { it.copy(splitters = it.splitters.copy(options = options)) }
-    val settings = SyncedSettings(model, id, "UISettings")
+    val settings = SyncedSettings(model, projectId = null, "UISettings")
     previewTabSetting = settings
     // Off is IntelliJ's default.
     if (on) settings.send(PREVIEW_TAB, "true")

@@ -6,14 +6,17 @@ import com.jetbrains.rd.ide.model.SettingsModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 
 /**
- * One settings component of a project that IntelliJ keeps equal on both sides (`RemoteSettingInfo`,
+ * One settings component that IntelliJ keeps equal on both sides (`RemoteSettingInfo`,
  * `InitialFromBackend`), such as `ProjectViewState`: the backend sends its values once the client
  * says the project is ready, afterwards each side sends its changes. The backend's IntelliJ writes
- * them into the project's workspace.xml; Ideate keeps no copy.
+ * a project's into its workspace.xml; Ideate keeps no copy.
+ *
+ * [projectId] is null for a component of the application, such as `UISettings`: the backend ignores
+ * its changes when they name a project (issue 1011).
  */
 internal class SyncedSettings(
   private val model: SettingsModel,
-  private val projectId: RdProjectId,
+  private val projectId: RdProjectId?,
   private val component: String,
 ) {
   /**

@@ -58,6 +58,7 @@ class PreviewTabTest {
   private val known = mutableMapOf<String, Int>()
   private val composites = mutableMapOf<Int, RdFileEditorCompositeId>()
   private val sent = CopyOnWriteArrayList<String?>()
+  private val sentForProjects = CopyOnWriteArrayList<RdProjectId?>()
   private val lateName = RdTask<RdFileSnapshot?>()
   private lateinit var project: RdProjectId
   private lateinit var session: ClientSession
@@ -99,8 +100,10 @@ class PreviewTabTest {
       solution.isLoaded.set(true)
       project = solution.projectId
       protocol.settingsModel.settingsChanges.advise(protocol.lifetime) { change ->
-        if (change.key == "UISettings.OPEN_IN_PREVIEW_TAB_IF_POSSIBLE")
+        if (change.key == "UISettings.OPEN_IN_PREVIEW_TAB_IF_POSSIBLE") {
           sent += change.value?.let(::cborText)
+          sentForProjects += change.projectId
+        }
       }
       val files =
         "ABCD".mapIndexed { index, name -> index + 2 to projectRow(1, "$name.java", false) }
@@ -493,5 +496,19 @@ class PreviewTabTest {
     assertEquals(false, slot.editorTabsOptions(project.value).opensPreviews)
     assertEquals(listOf("true", null), sent.toList())
     assertEquals(xml, file.readText())
+  }
+
+  /**
+   * An option of the application names no project; the backend ignores it otherwise.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1011
+   */
+  @Test
+  fun theBackendGetsTheOptionWithoutAProject() {
+    start(on = true)
+    session.setPreviewTab(false)
+    fakeBackend.settle()
+    assertEquals(listOf("true", null), sent.toList())
+    assertEquals(listOf<RdProjectId?>(null, null), sentForProjects.toList())
   }
 }
