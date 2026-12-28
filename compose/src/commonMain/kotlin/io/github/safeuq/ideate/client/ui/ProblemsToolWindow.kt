@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,6 +30,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -321,12 +324,18 @@ fun ProblemsToolWindow(
 private fun PreviewBeside(
   preview: EditorFile?,
   scheme: EditorScheme?,
+  /** The file is still being read: its half stays empty, so that the tree doesn't jump. */
+  isComing: Boolean = false,
   tree: @Composable () -> Unit,
 ) {
-  if (preview == null || scheme == null) return tree()
+  if (preview == null && !isComing || scheme == null) return tree()
   Row(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f).fillMaxHeight()) { tree() }
     Box(Modifier.width(1.dp).fillMaxHeight().background(Islands.separator))
+    if (preview == null) {
+      Spacer(Modifier.weight(1f))
+      return@Row
+    }
     EditorView(
       preview.copy(
         path = "problems-preview:${preview.path}",
@@ -340,7 +349,7 @@ private fun PreviewBeside(
       ),
       scheme,
       EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {}),
-      Modifier.weight(1f).fillMaxHeight(),
+      Modifier.weight(1f).fillMaxHeight().testTag("problemsPreview"),
       kind = EditorKind.PREVIEW,
     )
   }
@@ -429,15 +438,13 @@ internal fun problemsToolbar(
   return listOfNotNull(
     viewOptions,
     quickFixes,
-    // Not in Project Errors, which has no preview yet (issue 1078).
     MenuItem(
-        IdeateBundle.message("problems.toolbar.show.preview"),
-        enabled = canPreview,
-        checked = options.showPreview,
-        iconPath = "expui/general/previewVertically.svg",
-        onClick = { setOptions(options.copy(showPreview = !options.showPreview)) },
-      )
-      .takeIf { highlighting },
+      IdeateBundle.message("problems.toolbar.show.preview"),
+      enabled = canPreview,
+      checked = options.showPreview,
+      iconPath = "expui/general/previewVertically.svg",
+      onClick = { setOptions(options.copy(showPreview = !options.showPreview)) },
+    ),
     expandAll?.let {
       MenuItem(
         IdeateBundle.message("tree.expand.all"),
@@ -544,7 +551,8 @@ private fun ToolbarBeside(
 /**
  * The Project Errors tab (`FrontendProblemsViewProjectErrorsRoot`): the backend's project problems,
  * grouped under a row per file; problems without a file come first. A double tap on a problem opens
- * its file at the problem's line and column; on a file row it opens the file.
+ * its file at the problem's line and column; on a file row it opens the file. Open Editor Preview
+ * shows the selected row's file, a file row's from its start (`FileNode.descriptor`).
  */
 @Composable
 private fun ProjectErrorsPanel(
@@ -568,10 +576,23 @@ private fun ProjectErrorsPanel(
       ProjectTree(
         rows.associate { it.node.id to it.node },
         rows.filter { it.problem == null && it.filePath !in collapsed }.map { it.node.id }.toSet(),
-        rows.firstOrNull { it.problem != null && it.problem.id == selected }?.node?.id,
+        rows.firstOrNull { it.key == selected }?.node?.id,
       )
     }
   val byId = remember(rows) { rows.associateBy { it.node.id } }
+  val selectedRow = tree.selected?.let(byId::get)
+  val previewed = selectedRow?.filePath
+  val open = previewed?.let { path -> state.editors.firstOrNull { it.path == path } }
+  var unavailable by remember(previewed) { mutableStateOf(false) }
+  // The file is read again with every new list, as a build follows a change.
+  val read by
+    produceState<EditorFile?>(null, previewed, open == null, options.showPreview, problems) {
+      if (previewed == null || open != null || !options.showPreview) return@produceState
+      value = session.filePreview(previewed)
+      unavailable = value == null
+    }
+  val file = open ?: read?.takeIf { it.path == previewed }
+  val canPreview = previewed != null && !unavailable
   // Project errors are not highlighting problems: Show Quick-Fixes stays disabled, as
   // FrontendShowProblemsViewQuickFixesAction's update for them.
   val toolbar =
@@ -580,6 +601,7 @@ private fun ProjectErrorsPanel(
       state.problems.severities,
       session::setProblemsOptions,
       quickFixesEntry(null, emptyList()) { _, _ -> },
+      canPreview = canPreview,
       hasRows = rows.isNotEmpty(),
       expandAll = { collapsed = emptySet() },
       collapseAll = { collapsed = rows.mapNotNull { row -> row.filePath }.toSet() },
@@ -596,28 +618,40 @@ private fun ProjectErrorsPanel(
       )
       return@ToolbarBeside
     }
-    ProjectTreeView(
-      tree = tree,
-      onToggle = { node ->
-        byId[node.id]?.filePath?.let { path ->
-          collapsed = if (path in collapsed) collapsed - path else collapsed + path
-        }
-      },
-      onSelect = { node -> byId[node.id]?.problem?.let { selected = it.id } },
-      onOpen = { node ->
-        val row = byId[node.id] ?: return@ProjectTreeView
-        row.problem?.let { selected = it.id }
-        row.filePath?.let { path ->
-          val problem = row.problem
-          if (problem == null) session.open(path)
-          else session.open(path, problem.line, problem.column)
-          onNavigated()
-        }
-      },
-      modifier = Modifier.fillMaxSize(),
-      scroll = scroll,
-      speedSearch = remember { TreeSpeedSearch() },
-    )
+    val place = selectedRow?.problem
+    val caret =
+      remember(file?.text, place) {
+        if (file == null || place == null) 0
+        else ProblemsView.offsetAt(file.text, place.line, place.column)
+      }
+    PreviewBeside(
+      file?.takeIf { options.showPreview }?.copy(caret = caret),
+      state.scheme,
+      isComing = options.showPreview && canPreview,
+    ) {
+      ProjectTreeView(
+        tree = tree,
+        onToggle = { node ->
+          byId[node.id]?.filePath?.let { path ->
+            collapsed = if (path in collapsed) collapsed - path else collapsed + path
+          }
+        },
+        onSelect = { node -> selected = byId[node.id]?.key },
+        onOpen = { node ->
+          val row = byId[node.id] ?: return@ProjectTreeView
+          selected = row.key
+          row.filePath?.let { path ->
+            val problem = row.problem
+            if (problem == null) session.open(path)
+            else session.open(path, problem.line, problem.column)
+            onNavigated()
+          }
+        },
+        modifier = Modifier.fillMaxSize(),
+        scroll = scroll,
+        speedSearch = remember { TreeSpeedSearch() },
+      )
+    }
   }
 }
 
@@ -626,7 +660,11 @@ internal class ProjectErrorRow(
   val node: TreeNode,
   val filePath: String?,
   val problem: ProjectProblem?,
-)
+) {
+  /** Keeps the row selected in the next list, where the rows' numbers can differ. */
+  val key: String?
+    get() = problem?.id ?: filePath
+}
 
 /** Problems without a file first, then each file with its problems by line and column. */
 internal fun projectErrorRows(

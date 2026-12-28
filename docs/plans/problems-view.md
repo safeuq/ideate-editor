@@ -884,3 +884,16 @@ neither the button nor the preview (issue 1078). A group in a toolbar that comes
 ## Addendum (2026-12-29, 00:13 IST): the counter popup's levels (issue 267)
 
 The values read in JetBrains Client are in issue 1072, which builds what is missing.
+
+## Addendum 2026-12-29 00:12 IST: Open Editor Preview in Project Errors (issue 1078)
+
+The button is there as in IntelliJ (`ProblemsViewPanel.MyShowPreviewOption`): it can be pressed when the selected row has
+a file that can be read. The option is the same one as in File, as both tabs read `ProblemsViewState.showPreview`.
+
+- A problem shows its file with the caret at its line and column, a file row its file from the start
+  (`ProblemNode.descriptor`, `FileNode.descriptor`). File rows can be selected now.
+- The text is the open tab's, else it is read from the backend without opening a tab, again with each new list.
+- While a file is being read its half stays empty, so that the tree doesn't change its width twice.
+
+Different from IntelliJ: going from a problem to its file's row moves the preview to the start, where IntelliJ leaves it
+(`DescriptorPreview` only goes to a descriptor with a place). The preview can't be typed in, as in File.

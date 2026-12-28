@@ -18,6 +18,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -29,6 +30,7 @@ import io.github.safeuq.ideate.client.connection.JoinLink
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.DiffTab
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HighlightInfo
 import io.github.safeuq.ideate.client.session.ProblemsOptions
@@ -313,4 +315,57 @@ class ProblemsToolWindowTest {
       onNodeWithContentDescription("Expand All").assertIsNotEnabled()
       onNodeWithContentDescription("Collapse All").assertIsNotEnabled()
     }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1078
+   *
+   * Project Errors had no Open Editor Preview. It shows the file of the selected error or file row;
+   * without a file, or with one that can't be read, the button is gray and the list stays alone.
+   */
+  @Test
+  fun projectErrorsShowThePreviewOfTheSelectedRow() {
+    fun state(showPreview: Boolean) =
+      SessionState(
+        editors = listOf(EditorFile("/p/A.java", "a\nb\nc\n", emptyList(), emptyList())),
+        scheme =
+          EditorScheme(
+            "Test",
+            listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+            listOf(emptyMap()),
+            emptyMap(),
+          ),
+        problems =
+          ProblemsState(
+            problemsOptions = ProblemsOptions(showPreview = showPreview),
+            projectErrors =
+              listOf(
+                ProjectProblem("1", "No file", null, null, null, 0, 0),
+                ProjectProblem("2", "In A", null, null, "/p/A.java", 1, 0),
+                ProjectProblem("3", "In B", null, null, "/p/B.java", 1, 0),
+              ),
+          ),
+      )
+    fun ComposeUiTest.button() = onNodeWithContentDescription("Open Editor Preview")
+    fun ComposeUiTest.preview() = onNodeWithTag("problemsPreview")
+    toolbar(state(showPreview = true), ProblemsTab.PROJECT_ERRORS) {
+      button().assertIsNotEnabled()
+      preview().assertDoesNotExist()
+      for (row in listOf("In A", "A.java")) {
+        onNodeWithText(row, substring = true).performClick()
+        button().assertIsEnabled()
+        preview().assertExists()
+      }
+      for (row in listOf("No file", "In B")) {
+        onNodeWithText(row, substring = true).performClick()
+        waitForIdle()
+        button().assertIsNotEnabled()
+        preview().assertDoesNotExist()
+      }
+    }
+    toolbar(state(showPreview = false), ProblemsTab.PROJECT_ERRORS) {
+      onNodeWithText("In A", substring = true).performClick()
+      button().assertIsEnabled()
+      preview().assertDoesNotExist()
+    }
+  }
 }
