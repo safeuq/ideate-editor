@@ -168,7 +168,8 @@ fun SearchTextField(
               MenuItem(item.replace('\n', ' '), onClick = { onValueChange(item) })
             }
           },
-          keepsIconColumn = true,
+          // The width in JetBrains Client, for short texts (issue 1059).
+          minWidth = 120.dp,
           close = { historyShown = false },
         )
       }

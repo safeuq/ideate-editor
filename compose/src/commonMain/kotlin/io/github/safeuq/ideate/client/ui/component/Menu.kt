@@ -102,6 +102,7 @@ fun Menu(
    * (`PopupListElementRenderer`), whose place without icons isn't measured.
    */
   keepsIconColumn: Boolean = false,
+  minWidth: Dp = if (keepsIconColumn) Menus.minWidth else 0.dp,
   close: () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
@@ -266,7 +267,7 @@ fun Menu(
       .focusRequester(focus)
       .focusable()
       .width(IntrinsicSize.Max)
-      .widthIn(min = if (keepsIconColumn) Menus.minWidth else 0.dp, max = Menus.maxWidth)
+      .widthIn(min = minWidth, max = Menus.maxWidth)
       .heightIn(max = Menus.maxHeight)
       .popupContainer(Menus.radius)
       .padding(horizontal = Menus.horizontalInset, vertical = Menus.verticalInset)
