@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -163,10 +162,9 @@ fun StatusBar(
             // InfoAndProgressPanelImpl's wrapper: JBUI.Borders.empty(0, 40, 0, 4).
             modifier = Modifier.padding(start = 40.dp, end = 4.dp),
           )
-        else {
+        else if (info.isNotEmpty()) {
           val place = Modifier.padding(horizontal = Look.gap).widthIn(max = Look.infoMaxWidth)
-          if (info.isNotEmpty()) Info(info, infoIsError, place)
-          else if (!isOnlyFile) LastLogLine(session, place)
+          Info(info, infoIsError, place)
         }
         for (widget in state.shownStatusWidgets) if (!isOnlyFile || isOfFile(widget))
           Widget(widget, session)
@@ -358,13 +356,6 @@ private fun CrumbList(index: Int, bar: CrumbBar, items: List<Crumb>, session: Cl
       },
     )
   }
-}
-
-/** A function of its own: only this text is composed again for a log line. */
-@Composable
-private fun LastLogLine(session: ClientSession, modifier: Modifier) {
-  val lines by session.logLines.collectAsState()
-  lines.lastOrNull()?.let { Info(it, false, modifier) }
 }
 
 /** The status text IntelliJ shows in the middle when no task runs, e.g. a notice. */

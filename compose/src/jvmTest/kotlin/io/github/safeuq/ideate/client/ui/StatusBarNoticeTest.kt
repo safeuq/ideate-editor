@@ -54,12 +54,14 @@ class StatusBarNoticeTest {
 
   /**
    * The log was a part of the session's state, so each line composed the whole screen again, about
-   * twice per typed letter. The wide bar still shows the last line, a phone's bar doesn't.
+   * twice per typed letter. Later the wide bar still showed the last line.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/710
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1058
    */
   @Test
-  fun aLogLineChangesOnlyTheStatusBar() {
+  fun aLogLineChangesNothingOnTheScreen() {
     fakeBackend.backend { protocol -> protocol.addSolution(1, "/home/demo") }
     fakeBackend.settle()
     val session = fakeBackend.session("/home/demo")
@@ -75,17 +77,14 @@ class StatusBarNoticeTest {
         }
       },
     ) {
-      session.log("first")
-      waitForIdle()
-      onNodeWithText("first", substring = true).assertExists()
-      repeat(200) { session.log("line $it") }
-      waitForIdle()
-      onNodeWithText("line 199", substring = true).assertExists()
+      for (narrow in listOf(false, true)) {
+        isNarrow = narrow
+        repeat(201) { session.log("line $it") }
+        waitForIdle()
+        onNodeWithText("line", substring = true).assertDoesNotExist()
+      }
       assertEquals(200, session.logLines.value.size)
       assertSame(state, session.state.value)
-      isNarrow = true
-      waitForIdle()
-      onNodeWithText("line 199", substring = true).assertDoesNotExist()
     }
   }
 }

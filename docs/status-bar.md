@@ -177,3 +177,9 @@ A selected diff leaves only the project in the bar, as in JetBrains Client: `pro
 `project › src › Main › main` of the tab selected before (`SessionState.shownBreadcrumbs`). The backend has no path for a
 diff, and an empty answer keeps the old crumbs. The File tab of Problems counts a diff as no file
 (`HighlightingPanel.findSelectedFile`) and says "Open file in editor to see problems".
+
+## Addendum 2026-12-28 22:44 IST: no log line in the status bar (issue 1058)
+
+The wide status bar no longer shows Ideate's newest log line, e.g. "22:10:16.187 User focus: Problems View": the place is
+empty until there is a notice, a failure or a task, as in JetBrains Client. The lines still go to the log file.
+Test: `StatusBarNoticeTest.aLogLineChangesNothingOnTheScreen`.
