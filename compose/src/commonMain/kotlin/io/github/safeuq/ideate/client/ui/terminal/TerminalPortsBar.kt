@@ -74,6 +74,7 @@ internal fun TerminalPortsBar(
                   forward(remotePort, ::browse)
                 },
               ),
+              keepsIconColumn = true,
             )
           else
             Row(
@@ -88,6 +89,7 @@ internal fun TerminalPortsBar(
                   MenuItem(IdeateBundle.message("terminal.ports.stop")) { stop(remotePort) },
                   MenuItem(IdeateBundle.message("terminal.ports.open")) { browse(localPort) },
                 ),
+                keepsIconColumn = true,
               )
             }
         }

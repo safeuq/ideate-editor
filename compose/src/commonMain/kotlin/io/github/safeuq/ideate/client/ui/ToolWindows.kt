@@ -939,6 +939,7 @@ internal fun DropDownMenu(
   entries: List<MenuEntry>,
   beside: Boolean,
   mirrored: Boolean = false,
+  keepsIconColumn: Boolean = false,
   onDismiss: () -> Unit,
 ) {
   // Submenus beside their parent, except on a phone (ContextMenu's rule: under 600 dp).
@@ -947,7 +948,7 @@ internal fun DropDownMenu(
     with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp() } <
       PHONE_SMALLEST_SIDE
   AppPopup(DropDownPosition(beside, mirrored), onDismissRequest = onDismiss) {
-    Menu({ entries }, cascade = !phone, close = onDismiss)
+    Menu({ entries }, cascade = !phone, keepsIconColumn = keepsIconColumn, close = onDismiss)
   }
 }
 
@@ -1338,7 +1339,12 @@ fun ToolWindowPanel(
                 }
             }
             if (viewsShown && views != null)
-              DropDownMenu(views, beside = false, onDismiss = { viewsShown = false })
+              DropDownMenu(
+                views,
+                beside = false,
+                keepsIconColumn = true,
+                onDismiss = { viewsShown = false },
+              )
           }
         if (titleButtons.isNotEmpty()) {
           Spacer(Modifier.width(4.dp))
@@ -1889,9 +1895,9 @@ fun moveToMenu(current: Place, onMove: (Place) -> Unit): SubMenu =
 /**
  * IntelliJ's Resize group (`ResizeActionGroup`): Stretch to Left and Right for a window on a side,
  * Top and Bottom for one at the bottom (`ResizeToolWindowAction.update`), then Maximize Tool
- * Window, which reads Restore Tool Window Size and is checked while the window is maximized.
- * [onStretch] gets true when the window grows: on the left, Stretch to Right; on the right, Stretch
- * to Left; at the bottom, Stretch to Top.
+ * Window, which reads Restore Tool Window Size while the window is maximized. It has no check mark:
+ * `MaximizeToolWindowAction` isn't `Toggleable`. [onStretch] gets true when the window grows: on
+ * the left, Stretch to Right; on the right, Stretch to Left; at the bottom, Stretch to Top.
  */
 fun resizeMenu(
   side: Side,
@@ -1936,7 +1942,6 @@ fun resizeMenu(
         if (maximized) IdeateBundle.message("toolwindow.resize.restore")
         else IdeateBundle.message("toolwindow.resize.maximize"),
         shortcut = shortcutOf(ToolWindowAction.MAXIMIZE),
-        checked = maximized,
         onClick = onMaximize,
       ),
     ),

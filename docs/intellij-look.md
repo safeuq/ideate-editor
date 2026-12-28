@@ -1523,3 +1523,47 @@ Measured on a file of 292 lines, in pixels at scale 2, counted from the left of 
 
 The icon between two lines ends at 56 in JetBrains Client and at 53 in Ideate now, so there it is at
 most one point further right than in JetBrains Client, measured from the digits.
+
+## Addendum (2026-12-28, 22:05 IST): a menu without icons has no icon column (issue 1051)
+
+Measured in JetBrains Client 263.7307.200 in the dark theme, in dp from the menu's left edge:
+
+| Menu | Rows | Labels start at |
+|---|---|---|
+| the editor's context menu | icons in some rows | 36 |
+| its Git | icons in some rows | 36 |
+| its Folding, its Copy / Paste Special | no icons | 18 |
+| Options of the Project window | icons in two rows | 36 |
+| its View Mode, its Sort By | toggles only, one or two of them on | 36 |
+| its Resize | no icons | 18 |
+| the terminal's list of shells (a popup list) | an icon in one row | 36 |
+
+The rule is `IdeaPopupMenuUI.hideEmptyIcon`: a menu has the column of 18 dp when at least one of its rows has an icon,
+also an empty one, and a toggle that is off has an empty one. Each submenu decides for itself. Ideate's `Menu` does the same.
+
+- **Main menu:** it always has the column (`IdeaPopupMenuUI.isUnderPopup` is false for it). This was read in the
+  source; on macOS the client uses the system's menu bar.
+- **Popup lists:** these are drawn by `PopupListElementRenderer`, not as menus. Three of Ideate's lists use `Menu`:
+  a search field's history, the terminal's ports and the views in a tool window's title. How the client draws those
+  three without icons isn't measured, so they keep the column.
+- **A submenu that opens in place** (phones): its row to go back has an arrow, so it has the column.
+
+Resize had a check mark beside Restore Tool Window Size while the window was maximized. The client has none:
+`MaximizeToolWindowAction` isn't `Toggleable`, only its text changes. Without the mark Resize has no column either.
+
+The frame has a border of 1 dp at the sides too (`PopupMenu.borderInsets` 6,1,6,1), which Ideate left out. With it the
+places are the client's: icons from 15 to 31, labels at 36, the lines of a separator 11 from the edges, the shortcuts'
+right end 14 from the edge. A menu is 2 dp wider for it, and 18 dp narrower without the column.
+
+In the row that gives a menu its width, 42 dp are between the label and the shortcut; Ideate had 24. With 42 the menus are as
+wide as the client's: the editor's context menu 271 dp, Folding 285 dp.
+
+Different and left as it was: a row in a menu of the client is 26 dp high, in its popup lists 24 dp; Ideate's rows are 24 dp
+in both.
+
+A context menu has no least width (the client's View Mode is 157 dp wide). The 180 dp come from the main menu button
+(`menuPopupMinWidth`); Ideate had them in every menu. Now only the main menu and the lists that weren't measured have them.
+
+A menu gets 360 dp wide at most, on a narrow phone as wide as the screen. The editor's menu (271 dp) and Folding in place
+(303 dp, with the column) fit. In a row that doesn't fit, the gap shrinks from 42 to 24 dp before the label is cut; the
+shortcut is never cut.

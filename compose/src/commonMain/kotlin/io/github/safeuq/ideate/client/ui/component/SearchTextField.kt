@@ -168,6 +168,7 @@ fun SearchTextField(
               MenuItem(item.replace('\n', ' '), onClick = { onValueChange(item) })
             }
           },
+          keepsIconColumn = true,
           close = { historyShown = false },
         )
       }

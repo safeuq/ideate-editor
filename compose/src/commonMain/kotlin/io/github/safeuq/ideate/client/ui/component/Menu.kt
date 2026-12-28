@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -46,6 +47,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
@@ -94,6 +96,11 @@ fun Menu(
   rowHeight: Dp = Menus.rowHeight,
   cascade: Boolean = false,
   back: (() -> Unit)? = null,
+  /**
+   * True: the icon column stays without icons too, as in IntelliJ's main menu; also for its lists
+   * (`PopupListElementRenderer`), whose place without icons isn't measured.
+   */
+  keepsIconColumn: Boolean = false,
   close: () -> Unit,
 ) {
   val fonts = LocalClientFonts.current
@@ -258,10 +265,10 @@ fun Menu(
       .focusRequester(focus)
       .focusable()
       .width(IntrinsicSize.Max)
-      .widthIn(min = Menus.minWidth, max = Menus.maxWidth)
+      .widthIn(min = if (keepsIconColumn) Menus.minWidth else 0.dp, max = Menus.maxWidth)
       .heightIn(max = Menus.maxHeight)
       .popupContainer(Menus.radius)
-      .padding(vertical = Menus.verticalInset)
+      .padding(horizontal = Menus.horizontalInset, vertical = Menus.verticalInset)
       .then(if (cascade) Modifier.onGloballyPositioned { rootCoordinates = it } else Modifier)
       .then(
         if (cascade)
@@ -279,12 +286,15 @@ fun Menu(
       )
       .verticalScroll(rememberScrollState()),
   ) {
+    // The row to go back has an icon.
+    val iconColumn = keepsIconColumn || path.isNotEmpty() || shown.orEmpty().any(::hasIcon)
     path.lastOrNull()?.let { submenu ->
       MenuRow(
         label = submenu.label,
         shortcut = null,
         enabled = true,
         iconPath = "expui/general/chevronLeft.svg",
+        iconColumn = iconColumn,
         trailingChevron = false,
         rowHeight = rowHeight,
         text = text,
@@ -312,6 +322,7 @@ fun Menu(
                 // A toggle that is on shows IntelliJ's check mark in the icon column
                 // (ActionMenuItem with Toggleable); one that is off keeps the column empty.
                 entry.iconPath ?: CHECKED_ICON.takeIf { entry.checked == true },
+                iconColumn,
                 false,
                 rowHeight,
                 text,
@@ -331,6 +342,7 @@ fun Menu(
               // A toggle that is on shows IntelliJ's check mark in the icon column (ActionMenuItem
               // with Toggleable); one that is off keeps the column empty.
               entry.iconPath ?: CHECKED_ICON.takeIf { entry.checked == true },
+              iconColumn,
               false,
               rowHeight,
               text,
@@ -352,6 +364,7 @@ fun Menu(
                 null,
                 entry.enabled,
                 entry.iconPath ?: CHECKED_ICON.takeIf { entry.checked },
+                iconColumn,
                 true,
                 rowHeight,
                 text,
@@ -387,6 +400,7 @@ fun Menu(
                       { entry.entries },
                       rowHeight,
                       cascade = true,
+                      keepsIconColumn = keepsIconColumn,
                       back = {
                         childBounds = null
                         tracker.reset()
@@ -404,6 +418,7 @@ fun Menu(
               null,
               entry.enabled,
               entry.iconPath ?: CHECKED_ICON.takeIf { entry.checked },
+              iconColumn,
               true,
               rowHeight,
               text,
@@ -424,6 +439,7 @@ private fun MenuRow(
   shortcut: String?,
   enabled: Boolean,
   iconPath: String?,
+  iconColumn: Boolean,
   trailingChevron: Boolean,
   rowHeight: Dp,
   text: TextStyle,
@@ -474,9 +490,11 @@ private fun MenuRow(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       // IntelliJ keeps an icon column (Menu.maxGutterIconWidth 18) so labels line up.
-      Box(Modifier.width(Menus.iconColumn), contentAlignment = Alignment.CenterStart) {
-        iconPath?.let(icons::painter)?.let { Image(it, null, Modifier.size(16.dp)) }
-      }
+      if (iconColumn)
+        Box(Modifier.width(Menus.iconColumn), contentAlignment = Alignment.Center) {
+          iconPath?.let(icons::painter)?.let { Image(it, null, Modifier.size(16.dp)) }
+        }
+      Spacer(Modifier.width(Menus.iconTextGap))
       labelIconPath?.let(icons::painter)?.let {
         Image(it, null, Modifier.padding(end = Menus.labelIconGap).size(16.dp))
       }
@@ -486,12 +504,15 @@ private fun MenuRow(
         style = text.copy(color = if (enabled) Islands.text else Menus.disabled),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f).stringWidth(shown.text, text),
+        modifier =
+          Modifier.weight(1f)
+            .then(if (shortcut != null) Modifier.wantsShortcutGap() else Modifier)
+            .stringWidth(shown.text, text),
       )
       shortcut?.let {
         BasicText(
           it,
-          modifier = Modifier.padding(start = Menus.shortcutGap).stringWidth(it, text),
+          modifier = Modifier.padding(start = Menus.leastShortcutGap).stringWidth(it, text),
           style = text.copy(color = if (enabled) Menus.shortcut else Menus.disabled),
           maxLines = 1,
         )
@@ -511,6 +532,26 @@ private fun MenuRow(
     }
   }
 }
+
+/**
+ * The label asks for [Menus.shortcutGap] when the menu's width is worked out. In a menu that can't
+ * get so wide, the gap shrinks to [Menus.leastShortcutGap] before the label is cut.
+ */
+private fun Modifier.wantsShortcutGap() = layout { measurable, constraints ->
+  val placeable = measurable.measure(constraints)
+  val more =
+    if (constraints.hasBoundedWidth) 0 else (Menus.shortcutGap - Menus.leastShortcutGap).roundToPx()
+  layout(placeable.width + more, placeable.height) { placeable.placeRelative(0, 0) }
+}
+
+/** `IdeaPopupMenuUI.hideEmptyIcon`: a toggle that is off counts, its icon is an empty one. */
+private fun hasIcon(entry: MenuEntry) =
+  when (entry) {
+    is MenuItem -> entry.iconPath != null || entry.checked != null
+    is SubMenu -> entry.iconPath != null || entry.checked
+    MenuSeparator,
+    is MenuHeading -> false
+  }
 
 private fun selectable(entry: MenuEntry) =
   (entry is MenuItem && entry.enabled) || (entry is SubMenu && entry.enabled)
@@ -615,14 +656,17 @@ internal object Menus {
 
   val radius = 8.dp // PopupMenu.borderCornerRadius
   val verticalInset = 6.dp // PopupMenu.borderInsets 6,1,6,1
+  val horizontalInset = 1.dp
   val selectionInset = 7.dp // PopupMenu.Selection.outerInsets 1,7
   val selectionRadius = 4.dp // PopupMenu.Selection.arc 8
   val itemInset = 6.dp // PopupMenu.Selection.innerInsets 0,6
   val textInset = 13.dp
-  val iconColumn = 22.dp // 18 + a gap
+  val iconColumn = 18.dp // Menu.maxGutterIconWidth
+  val iconTextGap = 4.dp
   val separatorInset = 10.dp
-  val shortcutGap = 24.dp
-  val minWidth = 180.dp
+  val shortcutGap = 42.dp // measured, docs/intellij-look.md (issue 1051)
+  val leastShortcutGap = 24.dp
+  val minWidth = 180.dp // menuPopupMinWidth; the client's context menus have none (issue 1051)
   val maxWidth = 360.dp
   val maxHeight = 560.dp
 }

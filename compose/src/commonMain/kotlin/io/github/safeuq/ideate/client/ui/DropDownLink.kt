@@ -18,7 +18,12 @@ import io.github.safeuq.ideate.client.ui.component.Link
 
 /** IntelliJ's `DropDownLink`: a link with an arrow after it, which opens the menu [entries]. */
 @Composable
-internal fun DropDownLink(text: String, entries: List<MenuEntry>, isEnabled: Boolean = true) {
+internal fun DropDownLink(
+  text: String,
+  entries: List<MenuEntry>,
+  isEnabled: Boolean = true,
+  keepsIconColumn: Boolean = false,
+) {
   var isOpen by remember { mutableStateOf(false) }
   Box {
     Row(
@@ -40,6 +45,7 @@ internal fun DropDownLink(text: String, entries: List<MenuEntry>, isEnabled: Boo
         )
       }
     }
-    if (isOpen) DropDownMenu(entries, beside = false) { isOpen = false }
+    if (isOpen)
+      DropDownMenu(entries, beside = false, keepsIconColumn = keepsIconColumn) { isOpen = false }
   }
 }
