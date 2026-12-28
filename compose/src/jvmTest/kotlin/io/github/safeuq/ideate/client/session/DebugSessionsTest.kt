@@ -2470,6 +2470,51 @@ class DebugSessionsTest {
   }
 
   /**
+   * The menu of a value had no View Text. A String's can be edited, and Set sends it as a Java
+   * literal; of what is no String the text only shows, also of several rows.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aValuesTextShowsInADialog() {
+    descriptors = listOf(message("""{"kind":"JavaValue","isString":true}"""))
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "greeting", modifiable = true)
+    present(20, 32, part("StringValue", "say \\\"hi\\\""))
+    descriptors = emptyList()
+    addValues(20, 33 to "count", modifiable = true)
+    present(20, 33, part("NumericValue", "1"))
+    fun entry(vararg names: String) =
+      ValueActions(viewText = { debug.viewText(tab().id, it) })
+        .entries(names.map(::row), pause().variables)
+        .filterIsInstance<MenuItem>()
+        .single { it.label == "View Text" || it.label == "View/Edit Text" }
+    fun viewed() = debug.state.value.viewedText
+
+    assertEquals("View Text", entry("count").label)
+    entry("count").onClick()
+    assertEquals("1" to null, viewed()?.let { it.text to it.set })
+    entry("greeting", "count").onClick()
+    assertEquals("greeting = \"say \"hi\"\"\ncount = 1", viewed()?.text)
+
+    assertEquals("View/Edit Text", entry("greeting").label)
+    entry("greeting").onClick()
+    assertEquals("say \"hi\"", viewed()?.text)
+    calls.clear()
+    debug.answerViewedText(null)
+    assertNull(viewed())
+    assertEquals(emptyList(), calls)
+    entry("greeting").onClick()
+    debug.answerViewedText("a\n\"b\"")
+    assertNull(viewed())
+    val literal = expressionJson("\"a\\n\\\"b\\\"\"")
+    assertEquals(listOf("""modifier.setValue {"uid":32} $literal"""), calls)
+  }
+
+  /**
    * After Mute Renderers and Customize Data Views the values kept their old texts: the backend says
    * that its settings changed, and the values have to be asked for again.
    *

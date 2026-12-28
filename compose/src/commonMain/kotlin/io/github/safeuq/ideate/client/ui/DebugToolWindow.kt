@@ -342,6 +342,7 @@ private fun VariablesView(
         setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer) },
         java = javaActions(session, tab),
         pins = Pins(pinned, session::togglePinned),
+        viewText = { session.viewDebugText(tab.id, it) },
         mark = { session.markObject(tab.id, it) },
       )
     }

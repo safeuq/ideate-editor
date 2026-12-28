@@ -110,6 +110,8 @@ data class DebugValue(
   val canBeModified: Boolean = false,
   /** `XDescriptor.kind`: the debugger it comes from, e.g. "JavaValue", also for Kotlin. */
   val kind: String? = null,
+  /** `JavaValueDescriptor.isString`. */
+  val isString: Boolean = false,
   /** `JavaValueDescriptorState.lastRenderer`: the one that made [text]; only of a Java value. */
   val renderer: JavaRenderer? = null,
   /** `JavaValueDescriptorState.applicableRenderers`: those that fit the value. */

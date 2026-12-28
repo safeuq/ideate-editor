@@ -142,6 +142,7 @@ internal class ValueActions(
   /** Null for a program that Java's debugger doesn't run. */
   private val java: JavaActions? = null,
   val pins: Pins = Pins(),
+  private val viewText: (rows: List<Int>) -> Unit = {},
   /** Marks the row's object, or takes its mark away. */
   private val mark: (row: Int) -> Unit = {},
   /** The field in a row for its new value, at a place of the tree, which is so wide. */
@@ -165,7 +166,18 @@ internal class ValueActions(
         value?.let { action(it.id) }
       }
     val pin = if (variables == null || value == null) null else pins.entry(variables, value)
-    val view = listOfNotNull(pin, viewAs) + java?.ofView().orEmpty()
+    // ViewTextActionBase.update
+    val viewText =
+      item(
+        if (values.size == 1 && value?.isString == true && value.canBeModified)
+          IdeateBundle.message("debug.view.edit.text")
+        else IdeateBundle.message("debug.view.text"),
+        null,
+        canCopy(values),
+      ) {
+        viewText(values.map { it.id })
+      }
+    val view = listOfNotNull(pin, viewText, viewAs) + java?.ofView().orEmpty()
     return listOfNotNull(
       // MarkObjectAction.update: a menu has it only for what can be marked.
       item(

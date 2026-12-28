@@ -1793,6 +1793,12 @@ class ClientSession(
     debugSessions?.markObject(id, row, tree)
   }
 
+  fun viewDebugText(id: String, rows: List<Int>, tree: ValueTree? = null) = onRd {
+    debugSessions?.viewText(id, rows, tree)
+  }
+
+  fun answerViewedText(text: String?) = onRd { debugSessions?.answerViewedText(text) }
+
   fun answerMark(label: String?) = onRd { debugSessions?.answerMark(label) }
 
   fun togglePinned(member: PinnedMember) = onRd { debugSessions?.togglePinned(member) }

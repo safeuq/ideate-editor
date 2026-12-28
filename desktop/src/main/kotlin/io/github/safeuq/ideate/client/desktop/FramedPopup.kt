@@ -37,7 +37,9 @@ internal class FramedPopup(
   private val frame: () -> PopupFrame,
 ) {
   /** Where a dialog was when it closed last, on the screens there are now. */
-  val place: Rectangle? = frame().dialog?.bounds?.let { fitToScreen(it, screens()) }
+  // Saved from a window that kept its own minimum.
+  val place: Rectangle? =
+    frame().dialog?.bounds?.let { fitToScreen(it, screens(), minimum = Dimension()) }
 
   /** The size after the first drag of an edge. */
   private var draggedSize by mutableStateOf(place?.size)

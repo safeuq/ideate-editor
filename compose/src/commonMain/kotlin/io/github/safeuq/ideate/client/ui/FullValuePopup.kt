@@ -32,6 +32,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -188,15 +189,21 @@ internal fun fullTextShown(full: FullText?) =
     else -> full.text
   }
 
+/** [gutter] is the strip before the text; one of [TEXT_FIELD_GUTTER] has no line. */
 @Composable
-internal fun FullTextView(full: FullText?, scheme: EditorScheme?) =
+internal fun FullTextView(
+  full: FullText?,
+  scheme: EditorScheme?,
+  gutter: Dp = FULL_TEXT_GUTTER,
+) =
   FullTextView(
     fullTextShown(full),
     when {
       full?.failed == true -> Islands.color("Debugger.Variables.errorMessageForeground")
       else -> scheme?.let { Color(it.foreground) } ?: Islands.text
     },
-    scheme?.color("INDENT_GUIDE")?.let(::Color),
+    scheme?.color("INDENT_GUIDE")?.takeIf { gutter == FULL_TEXT_GUTTER }?.let(::Color),
+    gutter = gutter,
   )
 
 /** [text] as an editor without line numbers draws it, wrapped, to select and copy from. */
@@ -206,6 +213,7 @@ private fun FullTextView(
   color: Color,
   gutterLine: Color?,
   colours: List<AnnotatedString.Range<SpanStyle>> = emptyList(),
+  gutter: Dp = FULL_TEXT_GUTTER,
 ) {
   // One text of a million characters would be laid out at once; only the pieces in sight are.
   val pieces =
@@ -230,7 +238,7 @@ private fun FullTextView(
             )
           }
         }
-        .padding(start = FULL_TEXT_GUTTER),
+        .padding(start = gutter),
     ) {
       items(pieces) { BasicText(it, style = style) }
     }
@@ -274,6 +282,9 @@ private val LEAST_SIZE = DpSize(200.dp, 100.dp)
 
 /** The strip an editor without line numbers keeps at the left, its line 3 before the text. */
 internal val FULL_TEXT_GUTTER = 24.dp
+
+/** An `EditorTextField` of several lines has no line, markers or folding there; not measured. */
+internal val TEXT_FIELD_GUTTER = 3.dp
 
 /** As `ScreenUtil.fitToScreenVertical`: left of [point] and [gap] below it, else above it. */
 internal class BesidePoint(private val point: Offset, private val gap: Int) :

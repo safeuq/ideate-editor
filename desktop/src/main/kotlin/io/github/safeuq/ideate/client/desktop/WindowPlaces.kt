@@ -20,6 +20,7 @@ import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.ui.PaneWeights
+import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import java.awt.Point
 import java.awt.Rectangle
@@ -59,11 +60,20 @@ internal fun screens(): List<Screen> {
 /**
  * `FrameBoundsConverter.convertFromDeviceSpaceAndFitToScreen`: [saved] on the screen its middle is
  * on, no larger than that screen; null when there is no such screen any more, e.g. an external one
- * that was unplugged.
+ * that was unplugged. [minimum] is a project window's; a dialog has its own.
  */
-internal fun fitToScreen(saved: WindowBounds, screens: List<Screen>): Rectangle? {
+internal fun fitToScreen(
+  saved: WindowBounds,
+  screens: List<Screen>,
+  minimum: Dimension = Dimension(MIN_WIDTH, MIN_HEIGHT),
+): Rectangle? {
   val bounds =
-    Rectangle(saved.x, saved.y, maxOf(saved.width, MIN_WIDTH), maxOf(saved.height, MIN_HEIGHT))
+    Rectangle(
+      saved.x,
+      saved.y,
+      maxOf(saved.width, minimum.width),
+      maxOf(saved.height, minimum.height),
+    )
   val screen = screens.of(bounds) ?: return null
   val left = screen.free.x - TOLERANCE
   val top = screen.free.y - TOLERANCE

@@ -184,6 +184,9 @@ data class JavaSession(
 /** Why the program did not take a value (`Messages.showErrorDialog`). */
 data class ValueError(val message: String, val title: String)
 
+/** View Text shows [text]; [set] gives the value another one, null when it can't be changed. */
+class ViewedText(val text: String, val set: ((String) -> Unit)?)
+
 /** Mark Object… asks for the label of the value [valueId], and suggests its [name]. */
 data class ObjectToMark(val valueId: JsonObject, val name: String)
 
@@ -198,6 +201,13 @@ data class DebugState(
   val libraryFrames: Boolean = false,
   /** Why the program didn't take the value of Set Value: a dialog shows it. */
   val valueError: ValueError? = null,
+  /**
+   * The dialog of View Text.
+   *
+   * shortcut: another one takes its place, IntelliJ has a window for each; make this a list when
+   * somebody compares two texts.
+   */
+  val viewedText: ViewedText? = null,
   /** The dialog of Mark Object… is open for it. */
   val objectToMark: ObjectToMark? = null,
   /** The members that show first in every value of their type, the project's. */
@@ -230,6 +240,7 @@ data class DebugState(
       libraryFrames = sessions.libraryFrames,
       valueError = sessions.valueError,
       objectToMark = sessions.objectToMark,
+      viewedText = sessions.viewedText,
       pinned = sessions.pinned,
     )
 
@@ -1533,6 +1544,7 @@ internal class DebugSessions(
       val fields = it.jsonObject
       copy(
         kind = fields.getValue("kind").jsonPrimitive.content,
+        isString = fields["isString"]?.jsonPrimitive?.boolean == true,
         javaObject =
           (fields["objectReferenceInfo"] as? JsonObject)?.let { info ->
             JavaObject(
@@ -1711,10 +1723,37 @@ internal class DebugSessions(
   suspend fun textToCopy(id: String, rows: List<Int>, tree: ValueTree? = null): String? {
     val all = variablesIn(id, tree)?.rows ?: return null
     val values = rows.mapNotNull(all::get)
-    val text =
-      if (values.size > 1) textOf(values, all) else values.singleOrNull()?.let { textOf(it) }
+    val text = textOf(rows, all)
     if (text != null) copiedWatches = text to values.mapNotNull { it.watch?.expression }
     return text
+  }
+
+  /** `ViewTextActionBase`: a dialog with the text that Copy Value copies; only a String changes. */
+  fun viewText(id: String, rows: List<Int>, tree: ValueTree? = null) {
+    val all = variablesIn(id, tree)?.rows ?: return
+    val change = changeIn(id, tree) ?: return
+    val value = rows.singleOrNull()?.let(all::get)?.takeIf { it.isString && it.canBeModified }
+    launch {
+      val text = textOf(rows, all) ?: return@launch
+      val set = value?.let { before ->
+        { changed: String ->
+          val expression = expressionJson(javaStringLiteral(changed))
+          setValue(before, expression, IdeateBundle.message("title.error"), change)
+        }
+      }
+      state.update { it.copy(viewedText = ViewedText(text, set)) }
+    }
+  }
+
+  /** Ends the dialog of View Text; a null [text] changes nothing. */
+  fun answerViewedText(text: String?) {
+    val viewed = state.getAndUpdate { it.copy(viewedText = null) }.viewedText
+    if (text != null) viewed?.set?.invoke(text)
+  }
+
+  private suspend fun textOf(rows: List<Int>, all: Map<Int, DebugValue>): String? {
+    val values = rows.mapNotNull(all::get)
+    return if (values.size > 1) textOf(values, all) else values.singleOrNull()?.let { textOf(it) }
   }
 
   /** `ValueCollector.finish`: a line for each row as it shows, those inside another indented. */

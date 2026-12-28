@@ -1192,3 +1192,26 @@ the same object (`XValueDto.valueMark`); the client asks nothing again.
 Seen in Ideate on macOS with a scratch backend: `list` marked, the result of the expression `list` had the label at once, and
 F3 on the result took both away. Not checked: touch, the Evaluate dialog and the editor's popup by hand, a mark from another
 client (only in a test), and the dialog's sizes against JetBrains Client.
+
+## Addendum (2026-12-28 10:04 IST): View Text (issue 863)
+
+The text of a value in a window of its own, which doesn't block. It is the text that Copy Value copies.
+
+| Selected | Entry in the menu | Window |
+|---|---|---|
+| `greeting`, a String that can be set | "View/Edit Text" | the text to edit; Set and Close |
+| `count`, an int | "View Text" | `2`, only to read; Close |
+| both | "View Text" | `greeting = "say "hi""` and `count = 2`, a line each; Close |
+
+- Whether it is a String comes from the backend (`JavaValueDescriptor.isString`). The entry is off when Copy Value is.
+- Set works after the first change. It sends the text as a Java literal: `a`, a line break and `"b"` go as `"a\n\"b\""`.
+  An error shows in the dialog that Set Value uses.
+- The entry stands between Pin to Top and View as, and the text area is 300 x 200, both as in the sources.
+- The window keeps its place and size for each project. A saved window narrower than 350 came back 350 wide, the least width
+  of a project window; dialogs now keep their own size.
+- One window at a time: a second View Text takes the place of the first, where IntelliJ opens another window.
+- Classes: `ViewTextAction`, `ViewTextActionBase`, `TextViewer`.
+
+Seen in Ideate on macOS with a scratch backend: both windows, and Set gave `greeting` a new text with quotes and a line break.
+Not checked: touch, several rows and the Evaluate dialog by hand, an error from Set, a very long text, and the look against
+JetBrains Client, e.g. the 3 before the text.

@@ -175,6 +175,20 @@ class DialogWindowTest {
     }
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   *
+   * View Text, 326 wide, was 350 wide the second time: the least width of a project window.
+   */
+  @Test
+  fun aNarrowDialogKeepsItsSize() {
+    val screen = screens().first().free
+    shows(WindowBounds(screen.x + 60, screen.y + 70, 210, 160)) { frame ->
+      val dialog = window(frame)
+      assertTrue(waitUntil { dialog.width == 210 && dialog.height == 160 }, "${dialog.bounds}")
+    }
+  }
+
   /** Bug: https://github.com/safeuq/ideate-editor/issues/588 */
   @Test
   fun aPlaceOnAScreenThatIsGoneIsNotUsed() =
