@@ -137,6 +137,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The editor area's windows on screen (docs/plans/editor-splits.md), macOS keymap. */
@@ -769,6 +770,84 @@ class EditorSplitsTest {
       assertTrue('x' in textOf(if (name == "One") one else two), "$name, open $isOpen")
       assertEquals(!isOpen, keyboardHides > 0, "$name told to close, open $isOpen")
     }
+  }
+
+  private fun ComposeUiTest.tapProjectButton() {
+    val button =
+      onAllNodesWithContentDescription("Project").fetchSemanticsNodes().minBy {
+        it.boundsInRoot.left
+      }
+    onAllNodes(isRoot()).onFirst().performTouchInput { click(button.boundsInRoot.center) }
+    settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1056
+   *
+   * A window opened by its button in the strip takes the focus. A text field in it would open the
+   * soft keyboard with that: one that was closed is told to close, an open one isn't.
+   */
+  @Test
+  fun aWindowsButtonDoesNotOpenTheKeyboard() {
+    for (isOpen in listOf(false, true)) screen {
+      tapProjectButton()
+      clickEditor(0.8f)
+      floatingKeyboard = isOpen
+      keyboardHides = 0
+      tapProjectButton()
+      assertEquals("Project", session.activeToolWindow, "open $isOpen")
+      assertEquals(!isOpen, keyboardHides > 0, "told to close, open $isOpen")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1056
+   *
+   * The button again, or Escape, gives the focus back to the text. The soft keyboard is then as it
+   * was before the window, not as it is in the window, where it closes without a text field or
+   * opens at a tap into one.
+   */
+  @Test
+  fun theKeyboardIsAsBeforeTheWindow() {
+    for (wasOpen in listOf(false, true)) for (escape in listOf(false, true)) screen {
+      val case = "open $wasOpen, Escape $escape"
+      tapProjectButton()
+      clickEditor(0.8f)
+      floatingKeyboard = wasOpen
+      tapProjectButton()
+      assertEquals("Project", session.activeToolWindow, case)
+      floatingKeyboard = !wasOpen
+      keyboardHides = 0
+      if (escape) press(Key.Escape) else tapProjectButton()
+      settle()
+      assertNull(session.activeToolWindow, case)
+      assertEquals(!wasOpen, keyboardHides > 0, "told to close, $case")
+      // Each round starts with the window open; Escape leaves it open.
+      if (!escape) tapProjectButton()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1056
+   *
+   * A tap into the text ends it: the next window that closes finds the soft keyboard as it is then.
+   */
+  @Test
+  fun aTapIntoTheTextForgetsTheKeyboardBeforeTheWindow() = screen {
+    tapProjectButton()
+    clickEditor(0.8f)
+    floatingKeyboard = true
+    tapProjectButton()
+    clickEditor(0.8f)
+    floatingKeyboard = false
+    press(Key.One, listOf(Key.MetaLeft))
+    settle()
+    assertEquals("Project", session.activeToolWindow)
+    keyboardHides = 0
+    press(Key.Escape)
+    settle()
+    assertNull(session.activeToolWindow)
+    assertTrue(keyboardHides > 0, "it was closed")
   }
 
   /**

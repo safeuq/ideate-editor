@@ -157,3 +157,19 @@ Not measured: the header with its tabs in one list, and compact mode. Between th
 
 **Addendum, 28 Dec 2026, 23:40 IST.** Vulnerable Dependencies isn't one of the tabs that can come to Problems: a remote-development backend doesn't
 have it, so JetBrains Client doesn't show it either (issue 1061, [action-protocol.md](../action-protocol.md)).
+
+## Addendum 2026-12-29 00:49 IST: the strip button and the problem counter give the focus (issue 1056)
+
+Measured in JetBrains Client: a click on the Problems button in the strip, or on the counter at the top right of the editor,
+opens the window and gives it the focus. Down then moves the selection in the list, the caret stays where it was. Ideate does
+the same now, for every window that a click on its button opens. With Problems open on another tab, the counter selects File and
+gives the focus too (`ProblemsView.toggleCurrentFileProblems`, read, not measured).
+
+The soft keyboard doesn't open by such a click, also where the window starts with a text field (Commit, a search field,
+Terminal): it opens at a tap into the field. Closing the window by its button, or Escape, gives the focus back to the editor, and
+the keyboard is then as it was before the click: `keyboardBeforeWindow` in `ClientScreen`, on top of `focusEditor` (issue 1065). A
+tap into the editor forgets it. A window that the backend opens itself (Run, Debug, inspection results) keeps its own rule.
+
+Checked in the desktop app: after Terminal's button the next letters go into the terminal; after the counter, Down moves in the
+list. The first time Problems opens in a session, its tabs come from the backend: keys pressed before they are there still go to
+the editor. Not checked on a phone yet.

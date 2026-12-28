@@ -454,6 +454,59 @@ class ToolWindowActionsTest {
     assertTrue("Problems View" !in open())
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1056
+   *
+   * The counter opened Problems and the focus stayed in the editor: Down moved the caret, not the
+   * selection in the list. Also with the window open on another tab.
+   */
+  @Test
+  fun theProblemCounterGivesProblemsTheFocus() = inspectionResults {
+    fun clickCounter() {
+      onAllNodesWithContentDescription("Inspections").onFirst().performMouseInput { click() }
+      settle()
+    }
+    press(Key.Escape, listOf(Key.ShiftLeft))
+    settle()
+    assertNull(session.activeToolWindow)
+    clickCounter()
+    assertEquals("Problems View", session.activeToolWindow)
+    selectTab(RESULTS)
+    // Into the editor.
+    onRoot().performMouseInput { click(Offset(900f, 300f)) }
+    settle()
+    assertNull(session.activeToolWindow)
+    clickCounter()
+    assertEquals(0, problems()?.selectedTab)
+    assertEquals("Problems View", session.activeToolWindow)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1056
+   *
+   * A click on a window's button in the strip opened it and the focus stayed where it was.
+   */
+  @Test
+  fun aWindowOpenedByItsButtonTakesTheFocus() = screen {
+    fun clickButton() {
+      val button =
+        onAllNodesWithContentDescription("Project").fetchSemanticsNodes().minBy {
+          it.boundsInRoot.left
+        }
+      onRoot().performMouseInput { click(button.boundsInRoot.center) }
+      settle()
+    }
+    clickButton()
+    assertEquals(setOf("Structure"), open())
+    assertNull(session.activeToolWindow)
+    clickButton()
+    assertEquals(setOf("Project", "Structure"), open())
+    assertEquals("Project", session.activeToolWindow)
+    clickButton()
+    assertEquals(setOf("Structure"), open())
+    assertNull(session.activeToolWindow)
+  }
+
   @Test
   fun hideAllAndTheSameKeyAgain() = screen {
     press(Key.One, listOf(Key.MetaLeft))

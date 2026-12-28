@@ -521,9 +521,13 @@ fun ClientScreen(
 
     val softKeyboard = rememberSoftKeyboard()
     val focusScope = rememberCoroutineScope()
+    // Whether the soft keyboard was open when a click on a window's button took the focus from the
+    // editor: without the focus the keyboard closes by itself. Null: it wasn't such a click.
+    var keyboardBeforeWindow by remember { mutableStateOf<Boolean?>(null) }
     // The soft keyboard stays as it is: the focus opens it, also one the user had closed.
     fun focusEditor() {
-      val keyboardWasOpen = softKeyboard.isOpen
+      val keyboardWasOpen = keyboardBeforeWindow ?: softKeyboard.isOpen
+      keyboardBeforeWindow = null
       // At once, as the caller may change what has the focus right after it.
       focusScope.launch(start = CoroutineStart.UNDISPATCHED) {
         softKeyboard.giveFocus(keyboardWasOpen, { currentEditor.hasFocus }) {
@@ -697,6 +701,21 @@ fun ClientScreen(
       }
     }
 
+    // The next window that takes the focus leaves a closed soft keyboard closed.
+    var keepsKeyboardClosed by remember { mutableStateOf(false) }
+    fun focusByClick(id: String) {
+      if (frame.inEditor) keyboardBeforeWindow = softKeyboard.isOpen
+      keepsKeyboardClosed = !softKeyboard.isOpen
+      focus.windowRequest = id
+    }
+
+    // A click on the window's own button: one that opens takes the focus too, as IntelliJ's button
+    // does (activateToolWindow).
+    fun buttonClick(clicked: ToolWindow) {
+      barClick(clicked)
+      if (windows.isOpen(clicked)) focusByClick(clicked.id)
+    }
+
     // Told to the backend as JetBrains Client does (toolWindowModel.active): the window's id and,
     // for Project, its view's name; the other windows' tab names are not sent (null, as the trace's
     // Commit line).
@@ -717,8 +736,12 @@ fun ClientScreen(
     }
     LaunchedEffect(focus.windowRequest) {
       val id = focus.windowRequest ?: return@LaunchedEffect
+      val staysClosed = keepsKeyboardClosed
+      keepsKeyboardClosed = false
       bringToFront()
       focusWindow(id)
+      // A text field in the window opened it with the focus.
+      if (staysClosed) softKeyboard.giveFocus(false, { focus.activeWindow == id }) {}
       focus.windowRequest = null
     }
     FocusRequestedEditor(frame, currentEditor)
@@ -1074,9 +1097,12 @@ fun ClientScreen(
     var wantsFileProblems by remember { mutableStateOf(false) }
     val fileProblems =
       problemsView?.tabs.orEmpty().indexOfFirst { ProblemsTab.of(it) == ProblemsTab.FILE }
-    LaunchedEffect(wantsFileProblems, fileProblems) {
+    LaunchedEffect(wantsFileProblems, fileProblems, problemsTab) {
       if (!wantsFileProblems || fileProblems < 0) return@LaunchedEffect
-      session.selectBackendTab(ToolWindow.PROBLEMS.id, fileProblems)
+      if (problemsTab != ProblemsTab.FILE)
+        return@LaunchedEffect session.selectBackendTab(ToolWindow.PROBLEMS.id, fileProblems)
+      // Only now: the focus would go with the tab from before.
+      focusByClick(ToolWindow.PROBLEMS.id)
       wantsFileProblems = false
     }
 
@@ -1438,7 +1464,10 @@ fun ClientScreen(
         breadcrumbsFooter = layout == ScreenLayout.PORTRAIT,
         stripsScroll = phoneWidth || layout == ScreenLayout.COMPACT,
         onToggleProblems = shared.showProblems,
-        modifier.onFocusChanged { frame.inEditor = it.hasFocus },
+        modifier.onFocusChanged {
+          frame.inEditor = it.hasFocus
+          if (it.hasFocus) keyboardBeforeWindow = null
+        },
         terminalFocus,
         selectIn,
       )
@@ -1620,7 +1649,7 @@ fun ClientScreen(
             ToolWindowBar(
               buttons,
               shown,
-              ::barClick,
+              ::buttonClick,
               vertical = false,
               windowInfo.isWindowFocused,
               underEditor.fillMaxWidth(),
@@ -1635,7 +1664,7 @@ fun ClientScreen(
             ToolWindowBar(
               buttons,
               shown,
-              ::barClick,
+              ::buttonClick,
               vertical = true,
               windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
@@ -1682,7 +1711,7 @@ fun ClientScreen(
             ToolWindowBar(
               buttons,
               shown,
-              ::barClick,
+              ::buttonClick,
               vertical = true,
               windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
@@ -1703,7 +1732,7 @@ fun ClientScreen(
             ToolWindowBar(
               buttons,
               shown,
-              ::barClick,
+              ::buttonClick,
               vertical = true,
               windowInfo.isWindowFocused,
               Modifier.fillMaxHeight(),
