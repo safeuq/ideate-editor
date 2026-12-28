@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -118,6 +119,9 @@ val LocalWindowBounds = staticCompositionLocalOf<WindowBoundsStore?> { null }
  * the window. Null: it is open when it takes room.
  */
 val LocalSoftKeyboardOpen = staticCompositionLocalOf<(() -> Boolean)?> { null }
+
+/** Whether an Android device has a hardware keyboard attached. The desktop doesn't ask. */
+val LocalHardwareKeyboard = compositionLocalOf { false }
 
 /** False where the editor starts at its island's top, without tabs above it. */
 val LocalTabsAreAbove = staticCompositionLocalOf { true }

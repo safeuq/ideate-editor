@@ -30,6 +30,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import io.github.safeuq.ideate.client.connect.AndroidWindowPlace
@@ -46,6 +47,7 @@ import io.github.safeuq.ideate.client.ui.LocalBackOfPopup
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalDownloadChooser
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
+import io.github.safeuq.ideate.client.ui.LocalHardwareKeyboard
 import io.github.safeuq.ideate.client.ui.LocalIcons
 import io.github.safeuq.ideate.client.ui.LocalKeyboardIsNotOutside
 import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
@@ -291,6 +293,7 @@ internal fun IdeateWindow(
         },
       LocalEditorTextInput provides ::editorTextInput,
       LocalSoftKeyboardOpen provides remember(view) { { view.isSoftKeyboardOpen() } },
+      LocalHardwareKeyboard provides LocalConfiguration.current.hasHardwareKeyboard(),
       LocalKeyboardIsNotOutside provides { KeyboardIsNotOutside() },
       LocalPopupKeepsKeyboard provides { PopupKeepsKeyboard() },
       LocalPopupMovesAtOnce provides { PopupMovesAtOnce() },

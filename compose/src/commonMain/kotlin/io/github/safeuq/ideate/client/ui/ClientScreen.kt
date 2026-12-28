@@ -321,11 +321,13 @@ fun ClientScreen(
   EditorDocks(state, session, shared)
   // A desktop opens no soft keyboard, so its editor may take the focus before any press.
   val isDesktop = LocalPopupHost.current.framesPopups
-  // And it takes it as soon as a file is shown (`EditorsSplitters.openFilesAsync`).
+  // And it takes it as soon as a file is shown (`EditorsSplitters.openFilesAsync`), on Android
+  // only with a hardware keyboard.
+  val hasKeyboard = isDesktop || LocalHardwareKeyboard.current
   val frame = remember {
     EditorFrame().apply {
       fingerPress = !isDesktop
-      editorHadLast = isDesktop
+      editorHadLast = hasKeyboard
     }
   }
   val keys =

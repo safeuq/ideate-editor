@@ -2,7 +2,11 @@ package io.github.safeuq.ideate.client.connect
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.isRoot
@@ -32,6 +36,10 @@ import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showLuxDialog
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.EditorTextTarget
+import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
+import io.github.safeuq.ideate.client.ui.LocalHardwareKeyboard
+import io.github.safeuq.ideate.client.ui.LocalSoftKeyboardOpen
 import io.github.safeuq.ideate.client.ui.PhoneScreenTest
 import io.github.safeuq.ideate.client.ui.Place
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
@@ -42,7 +50,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -257,6 +267,51 @@ class ProjectFocusTest {
       onAllNodes(isRoot()).onLast().performKeyInput { pressKey(Key.X) }
       settleAll()
       assertEquals("text", shown.state.value.text())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/984
+   *
+   * With a hardware keyboard on Android the letters went nowhere until a tap in the editor. The
+   * soft keyboard stays closed.
+   */
+  @Test
+  fun withAHardwareKeyboardTheEditorHasTheFocusAfterTheConnect() {
+    connect()
+    var softKeyboardIsOpen = false
+    var opened = 0
+    val softKeyboard =
+      object : SoftwareKeyboardController {
+        override fun show() {
+          softKeyboardIsOpen = true
+          opened++
+        }
+
+        override fun hide() {
+          softKeyboardIsOpen = false
+        }
+      }
+    // As Android does: a view that takes text opens it with the focus.
+    val opensKeyboard: (EditorTextTarget) -> Modifier = {
+      Modifier.onFocusChanged { if (it.hasFocus) softKeyboard.show() }
+    }
+    val screen: @Composable () -> Unit = {
+      CompositionLocalProvider(
+        LocalHardwareKeyboard provides true,
+        LocalSoftwareKeyboardController provides softKeyboard,
+        LocalSoftKeyboardOpen provides { softKeyboardIsOpen },
+        LocalEditorTextInput provides opensKeyboard,
+      ) {
+        EditorApp(controller, shown, testFonts)
+      }
+    }
+    for (width in listOf(411, 1200)) showUi(width, 900, screen, StandardTestDispatcher()) {
+      settleAll()
+      assertTypes("$width wide")
+      assertTrue(opened > 0, "the focus opens it, $width wide")
+      assertFalse(softKeyboardIsOpen, "$width wide")
+      opened = 0
     }
   }
 

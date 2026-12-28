@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.android
 
+import android.content.res.Configuration
 import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent as AndroidKeyEvent
@@ -59,6 +60,11 @@ fun editorTextInput(target: EditorTextTarget): Modifier =
 /** Also true for a floating keyboard that takes no room from the window. */
 internal fun View.isSoftKeyboardOpen() =
   rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+
+/** A keyboard with letters is attached and not folded away. */
+internal fun Configuration.hasHardwareKeyboard() =
+  keyboard == Configuration.KEYBOARD_QWERTY &&
+    hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES
 
 /**
  * In a popup: it stays open when a press outside it is in another app's window, such as the soft
