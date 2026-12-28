@@ -70,3 +70,21 @@ Not checked: touch (no device was free), whether a single frame flickers when a 
 Keep Tab Open, and what JetBrains Client itself sends at the start. A file that never gets a path doesn't close the
 preview. Packages and the scope panes keep the single click option only. The tabs have no tooltips yet, so *Preview Tab*
 (rule 7) is missing.
+
+## Addendum (2026-12-28, 06:01 IST): the tooltip, Keep Tab Open, and what else opens a preview
+
+The tooltip of a preview says *Preview Tab* and the path now (rule 7), see [editor-tabs.md](editor-tabs.md). Keep Tab Open
+run through Find Action makes the preview a normal tab.
+
+Measured in JetBrains Client with the option on, for part (b) of issue 835:
+
+| How the file is opened | Tab |
+|---|---|
+| One click in Project, the window has the focus | preview |
+| One click in Project, the window is in the background | normal |
+| The debugger stops in a file that isn't open | preview (`ExecutionPositionNavigator`) |
+| Go to Declaration | normal |
+
+The client sends its value of the option to the backend at the start, and changes go both ways
+(`ProjectViewPaneRemoteSettingsProvider`, `InitialFromFrontend`). Problems and Bookmarks have the same rule as Project in
+the sources; not tried in the client.

@@ -634,7 +634,7 @@ private data class ProblemsSelection(
 internal fun fileLocation(path: String, home: String = CLIENT_HOME) =
   locationRelativeToUserHome(path.substringBeforeLast('/', ""), home)
 
-private val CLIENT_HOME = System.getProperty("user.home").orEmpty().ifBlank { Termux.HOME }
+internal val CLIENT_HOME = System.getProperty("user.home").orEmpty().ifBlank { Termux.HOME }
 
 /**
  * `FileNode` then its `ProblemNode`s. Example rows: `Main.java /work/demo/src 2 problems`, then

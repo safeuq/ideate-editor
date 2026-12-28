@@ -120,7 +120,7 @@ class EditorSplitsTest {
   private lateinit var session: ClientSession
   private val windows = ToolWindowState()
   private val one = "/home/demo/One.java"
-  private val two = "/home/demo/Two.java"
+  private var two = "/home/demo/Two.java"
 
   @AfterTest
   fun reset() {
@@ -1586,5 +1586,42 @@ class EditorSplitsTest {
     settle()
     assertEquals(setOf(one), splitters().currentWindow.pinned)
     assertEquals(true, editorTabsRow("Unpin Tab")?.checked)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/991
+   *
+   * Two files of one name show their folder, also when they are open in different windows, and only
+   * as long as both are open.
+   */
+  @Test
+  fun tabsOfFilesWithTheSameNameShowTheirFolder() {
+    two = "/home/demo/other/One.java"
+    screen {
+      fun tabs(name: String) = onAllNodesWithText(name).fetchSemanticsNodes().size
+      assertEquals(1, tabs("other/One.java"))
+      run(SplitActions.MOVE_RIGHT)
+      assertEquals("*One | (*One)", shown())
+      assertEquals(1, tabs("other/One.java"))
+      session.closeEditor(one, splitters().orderedWindows.first().id)
+      settle()
+      assertEquals(0, tabs("other/One.java"))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/992
+   *
+   * The mouse over a tab shows the file's path.
+   */
+  @Test
+  fun aTabsTooltipIsItsPath() = screen {
+    onNodeWithText("Two.java").performMouseInput { moveTo(center) }
+    mainClock.advanceTimeBy(600)
+    assertEquals(1, onAllNodesWithText(two).fetchSemanticsNodes().size)
+    onNodeWithText("One.java").performMouseInput { moveTo(center) }
+    mainClock.advanceTimeBy(600)
+    assertEquals(0, onAllNodesWithText(two).fetchSemanticsNodes().size)
+    assertEquals(1, onAllNodesWithText(one).fetchSemanticsNodes().size)
   }
 }

@@ -92,8 +92,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -101,6 +104,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.connect.locationRelativeToUserHome
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -135,16 +139,22 @@ import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.previewOf
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
+import io.github.safeuq.ideate.client.session.uniqueTabNames
+import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
+import io.github.safeuq.ideate.client.ui.component.SWING_TOOLTIP_DELAY_MILLIS
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.SplitTreeView
 import io.github.safeuq.ideate.client.ui.component.ThreePanes
+import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.TooltipHover
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.allowedPaneSize
 import io.github.safeuq.ideate.client.ui.component.blankUnderDock
 import io.github.safeuq.ideate.client.ui.component.paneGap
+import io.github.safeuq.ideate.client.ui.component.tooltipHover
 import io.github.safeuq.ideate.client.ui.component.uncutByDock
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
@@ -2481,9 +2491,18 @@ private fun EditorWindowView(
   ) {
     // Compose keeps a focus in each window of the system, IntelliJ has one for all.
     val isActive = focused && isCurrent
+    val uniqueNames = state.uniqueTabNames()
     val tabs =
       window.paths.mapNotNull { path ->
-        state.editorIn(window.id, path)?.let { ShownTab(path, it.name, fileIconPath(state, path)) }
+        state.editorIn(window.id, path)?.let {
+          ShownTab(
+            path,
+            it.name,
+            uniqueNames[path] ?: it.name,
+            fileIconPath(state, path),
+            if (it.title == null) fileTooltipText(path, path == window.preview) else null,
+          )
+        }
       }
     EditorTabs(
       window,
@@ -2615,8 +2634,30 @@ private fun EditorWindowView(
 internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boolean =
   hasTabs && !stickyShown
 
-/** What a tab shows of its file. */
-private data class ShownTab(val path: String, val name: String, val iconPath: String)
+/** What a tab shows of its file: [title] is [name], with its folder if another tab has it too. */
+private data class ShownTab(
+  val path: String,
+  val name: String,
+  val title: String,
+  val iconPath: String,
+  val tooltip: AnnotatedString?,
+)
+
+/**
+ * `FileEditorManagerImpl.getFileTooltipText`: the file's path with `~` for the home folder, after
+ * an italic "Preview Tab" for a preview. None for a tab that isn't a file (terminal, diff).
+ */
+internal fun fileTooltipText(path: String, isPreview: Boolean): AnnotatedString? {
+  if ('/' !in path) return null
+  return buildAnnotatedString {
+    if (isPreview)
+      withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+        append(IdeateBundle.message("editor.tabs.preview.tooltip"))
+        append(' ')
+      }
+    append(locationRelativeToUserHome(path, CLIENT_HOME))
+  }
+}
 
 /**
  * Editor tabs: file icon, name and a close button; the selected one is a rounded "pill" like
@@ -2812,9 +2853,10 @@ private fun EditorTabs(
               // EditorTabbedContainer.paintDimmed: an unselected tab that isn't hovered is dimmed.
               val dimmed = !selected && !hovered
               val tab = EditorTab(window.id, editor.path)
-              val byMouse = DraggedTab(tab, editor.name, iconPath, byTouch = false)
-              val byFinger = DraggedTab(tab, editor.name, iconPath, byTouch = true)
+              val byMouse = DraggedTab(tab, editor.title, iconPath, byTouch = false)
+              val byFinger = DraggedTab(tab, editor.title, iconPath, byTouch = true)
               val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+              val tooltipHover = remember { TooltipHover() }
               // Measured on this wrapper: the row is its parent.
               Box(
                 Modifier.onPlaced { coordinates ->
@@ -2841,11 +2883,19 @@ private fun EditorTabs(
                 }
                 ContextMenuArea(
                   entries = { tabMenu(editor.path, editor.name) },
-                  Modifier.onGloballyPositioned { coordinates[0] = it },
+                  Modifier.onGloballyPositioned { coordinates[0] = it }.tooltipHover(tooltipHover),
                   afterLongPress = { down, closeMenu ->
                     followTab(tabDrag, byFinger, down, { coordinates[0] }, closeMenu)
                   },
                 ) {
+                  editor.tooltip?.let {
+                    HelpTooltip(
+                      tooltipHover,
+                      it,
+                      TooltipAlignment.CURSOR,
+                      SWING_TOOLTIP_DELAY_MILLIS,
+                    )
+                  }
                   Box(
                     Modifier.then(
                         if (islands) Modifier.height(Islands.editorTabShapeHeight).clip(pill)
@@ -2928,7 +2978,7 @@ private fun EditorTabs(
                       }
                       Spacer(Modifier.width(5.dp))
                       BasicText(
-                        editor.name,
+                        editor.title,
                         style =
                           fonts
                             .label(
@@ -2992,7 +3042,7 @@ private fun EditorTabs(
             hidden.flatMapIndexed { index, editor ->
               listOfNotNull(
                 MenuSeparator.takeIf { index == firstOnRight && index > 0 },
-                MenuItem(editor.name, iconPath = editor.iconPath) {
+                MenuItem(editor.title, iconPath = editor.iconPath) {
                   session.selectEditor(editor.path, window.id)
                 },
               )
