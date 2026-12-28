@@ -782,3 +782,34 @@ well. Measured in JetBrains Client on "Choose Target".
 
 The line "Press F1 to toggle preview" under the list comes as `BeAbstractPopup.settings.adText`. Ideate has no intention
 preview, so F1 would do nothing there, and the line isn't shown.
+
+## Addendum (2026-12-28, 21:09 IST): the greyed menu items tried again (issues 870, 1042)
+
+The list above greys `AnalyzeMenu` and `FoldingGroup` as whole groups. That is over: no group is greyed any more, only
+the items below. Tried on macOS with backend 263.7307.200.
+
+| Item | Result | Now |
+|---|---|---|
+| Fold Code Block, Expand/Collapse Doc Comments | works | follows the backend |
+| Fold Selection / Remove Region | the region is made but stays open, and the selection stays; JetBrains Client does the same | follows the backend |
+| Show Bytecode | works | follows the backend |
+| Code Cleanup, Silent Code Cleanup | dialog, then a notification; tried on a file with nothing to clean up | follows the backend |
+| Configure Current File Analysis | the popup is complete; nothing was chosen | follows the backend |
+| Infer Nullity | both dialogs are complete; cancelled at the question about adding the annotations library | follows the backend |
+| Dependencies, Backward, Module and Cyclic Dependencies | work | follow the backend |
+| Data Flow from Here | works; Data Flow to Here, the same window, wasn't clicked | follow the backend |
+| Locate Duplicates | works, see below | follows the backend |
+| Inspect Code | the tab with the results is missing in Problems (issue 1044) | grey, in the main menu too |
+| Run Inspection by Name | the popup's field takes no letters (issue 1043) | grey, in the main menu too |
+| Show Diagram | the diagram's editor gets no tab (issue 1046) | grey |
+| Quick Definition, Quick Type Definition, Show Siblings | the popup shows no code (issue 1047) | grey |
+| Vulnerable Dependencies | not tried: it can ask a server about the project's libraries | grey in context menus |
+| Compare with Clipboard and the database items | not tried: the clipboard, no database | grey |
+
+Expand, Collapse and the Expand to Level items are missing or grey in the editor's Folding menu: they run in the client,
+so the backend doesn't send them (issue 1045).
+
+**A tool window whose last tab closes.** For Duplicates the backend sends the hide request and takes the window's button
+away at the same time. Ideate looked the window up by its button, found none and left it on screen, empty. It now finds
+the open window itself. The focus goes to the editor also when the window was only about to get it: the press on the
+tab's cross asks for the focus while the window already goes.

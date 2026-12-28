@@ -521,7 +521,10 @@ fun ClientScreen(
     // does (moveFocusAfter → activateEditorComponent).
     fun closeWindow(window: ToolWindow) {
       val side = current(window).place.side
-      if (focus.activeWindow == window.id) frame.editorRequests++
+      // Or is about to get it: a press on the cross of its last tab asks for it.
+      val getsFocus = focus.windowRequest == window.id
+      if (getsFocus) focus.windowRequest = null
+      if (getsFocus || focus.activeWindow == window.id) frame.editorRequests++
       windows.close(window)
       if (
         layout == ScreenLayout.PORTRAIT &&
@@ -953,11 +956,18 @@ fun ClientScreen(
     LaunchedEffect(session, state.toolWindowsState.showRequest, buttons) {
       val request = state.toolWindowsState.showRequest ?: return@LaunchedEffect
       if (request.serial == session.handledShowRequest) return@LaunchedEffect
-      val window = buttons.all.firstOrNull { it.id == request.windowId } ?: return@LaunchedEffect
+      val button = buttons.all.firstOrNull { it.id == request.windowId }
+      // Hidden with its last tab, a window (Duplicates) loses its button at the same time.
+      val withoutButton =
+        windows.open.values.firstOrNull {
+          button == null && !request.show && it.id == request.windowId
+        }
+      val window = button ?: withoutButton ?: return@LaunchedEffect
       session.handledShowRequest = request.serial
       if (request.show && window !in shown) barClick(window)
       if (request.focus) focus.windowRequest = window.id
       if (!request.show && windows.isOpen(window)) closeWindow(window)
+      if (button == null) windows.forget(window.id)
     }
 
     // RunContentManagerImpl: the Debug window goes away with its last tab; Documentation too.

@@ -786,4 +786,55 @@ class PhoneScreenTest {
       }
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1042
+   *
+   * The backend hides a window whose last tab closed (Duplicates) and takes its button away at the
+   * same time. The window stayed on screen, empty.
+   */
+  @Test
+  fun aWindowThatLosesItsButtonIsHidden() {
+    val duplicates = BackendToolWindow("Duplicates", "Duplicates", null, "BOTTOM")
+    val session = session(listOf("Main.java"))
+    var window by mutableStateOf(duplicates)
+    var request by mutableStateOf(ShowRequest("Duplicates", 1))
+    showUi(
+      1200,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          ClientScreen(
+            state.copy(
+              toolWindowsState =
+                state.toolWindowsState.copy(toolWindows = listOf(window), showRequest = request),
+            ),
+            session,
+          )
+        }
+      },
+    ) {
+      waitUntil(timeoutMillis = 5_000) {
+        onAllNodesWithText("Duplicates").fetchSemanticsNodes().isNotEmpty()
+      }
+      // The cross of its last tab: the press asks for the focus while the window already goes.
+      mainClock.autoAdvance = false
+      onAllNodesWithText("Duplicates").onFirst().performMouseInput { click() }
+      window = duplicates.copy(available = false)
+      request = ShowRequest("Duplicates", 2, show = false)
+      mainClock.autoAdvance = true
+      waitUntil(timeoutMillis = 5_000) {
+        onAllNodesWithText("Duplicates").fetchSemanticsNodes().isEmpty()
+      }
+      waitForIdle()
+      assertTrue(
+        onRoot().fetchSemanticsNode().all().any {
+          // The screen itself takes the focus where nothing else has it.
+          it.config.getOrNull(SemanticsProperties.Focused) == true && it.boundsInRoot.left > 0
+        },
+        "the editor has the focus",
+      )
+    }
+  }
 }

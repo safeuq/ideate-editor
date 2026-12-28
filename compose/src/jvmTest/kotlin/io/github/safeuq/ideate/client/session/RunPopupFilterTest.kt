@@ -77,7 +77,7 @@ class RunPopupFilterTest {
         emptyList(),
       ),
     )
-    return tree.entries("Group", inUnshownGroup = false).filterIsInstance<MenuItem>().map {
+    return tree.entries("Group").filterIsInstance<MenuItem>().map {
       it.id!!
     }
   }
@@ -152,6 +152,6 @@ class RunPopupFilterTest {
         emptyList(),
       ),
     )
-    return tree.entries("G", inUnshownGroup = false).filterIsInstance<MenuItem>()
+    return tree.entries("G").filterIsInstance<MenuItem>()
   }
 }

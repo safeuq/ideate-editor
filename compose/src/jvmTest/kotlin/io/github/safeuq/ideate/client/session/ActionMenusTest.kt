@@ -82,7 +82,7 @@ class ActionMenusTest {
         emptyList(),
       ),
     )
-    return tree.entries("Group", inUnshownGroup = false).filterIsInstance<MenuItem>()
+    return tree.entries("Group").filterIsInstance<MenuItem>()
   }
 
   /**
@@ -127,7 +127,7 @@ class ActionMenusTest {
         emptyList(),
       ),
     )
-    val menus = tree.entries("Menu", inUnshownGroup = false).filterIsInstance<SubMenu>()
+    val menus = tree.entries("Menu").filterIsInstance<SubMenu>()
     assertEquals(
       listOf("Bookmarks" to false, "Diagrams" to true, "NotAnswered" to false),
       menus.map { it.label to it.enabled },
@@ -161,7 +161,7 @@ class ActionMenusTest {
         emptyList(),
       ),
     )
-    val item = tree.entries("Menu", inUnshownGroup = false).filterIsInstance<MenuItem>().single()
+    val item = tree.entries("Menu").filterIsInstance<MenuItem>().single()
     assertEquals(true, item.enabled)
   }
 
@@ -184,20 +184,34 @@ class ActionMenusTest {
         "TypeHierarchy",
         "MethodHierarchy",
         "CallHierarchy",
+        "BytecodeViewer",
       )
     assertEquals(shown.map { it to true }, enabledItems("Menu", shown, flags = 0xa83))
     assertEquals(shown.map { it to false }, enabledItems("Menu", shown, flags = 0xa82))
-    val run = listOf("RunClass")
-    for (group in listOf("RunContextPopupGroup", "RunContextGroupMore")) {
-      assertEquals(listOf("RunClass" to true), enabledItems(group, run, flags = 0xa83), group)
-      assertEquals(listOf("RunClass" to false), enabledItems(group, run, flags = 0xa82), group)
+    val inGroups =
+      mapOf(
+        "RunContextPopupGroup" to listOf("RunClass"),
+        "RunContextGroupMore" to listOf("RunClass"),
+        "FoldingGroup" to
+          listOf("CollapseBlock", "CollapseSelection", "ExpandDocComments", "CollapseDocComments"),
+        "AnalyzeMenu" to
+          listOf(
+            "ShowPackageDeps",
+            "ShowBackwardPackageDeps",
+            "ShowModulesDependencies",
+            "ShowPackageCycles",
+            "SliceForward",
+            "SliceBackward",
+            "DupLocate",
+          ),
+      )
+    for ((group, ids) in inGroups) {
+      assertEquals(ids.map { it to true }, enabledItems(group, ids, flags = 0xa83), group)
+      assertEquals(ids.map { it to false }, enabledItems(group, ids, flags = 0xa82), group)
     }
-    // The other groups and items stay grey.
-    assertEquals(listOf("Any" to false), enabledItems("FoldingGroup", listOf("Any"), flags = 0xa83))
-    assertEquals(
-      listOf("ShowSiblings" to false),
-      enabledItems("Menu", listOf("ShowSiblings"), flags = 0xa83),
-    )
+    // The other items stay grey.
+    val unshown = listOf("ShowSiblings", "ShowUmlDiagram", "InspectCode", "RunInspection")
+    assertEquals(unshown.map { it to false }, enabledItems("Menu", unshown, flags = 0xa83))
   }
 
   /** The items [ids] of the submenu [groupId], each with whether it is on. */
@@ -244,7 +258,7 @@ class ActionMenusTest {
         emptyList(),
       ),
     )
-    val menu = tree.entries("Root", inUnshownGroup = false).filterIsInstance<SubMenu>().single()
+    val menu = tree.entries("Root").filterIsInstance<SubMenu>().single()
     return menu.entries.filterIsInstance<MenuItem>().map { it.id to it.enabled }
   }
 
@@ -308,11 +322,7 @@ class ActionMenusTest {
           emptyList(),
         ),
       )
-      return tree
-        .entries("Menu", inUnshownGroup = false)
-        .filterIsInstance<MenuItem>()
-        .single()
-        .enabled
+      return tree.entries("Menu").filterIsInstance<MenuItem>().single().enabled
     }
     assertFalse(isEnabled())
     DownloadFolders.unfinished = File("unused")

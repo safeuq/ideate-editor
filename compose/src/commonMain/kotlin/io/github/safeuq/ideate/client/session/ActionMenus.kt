@@ -153,7 +153,7 @@ internal class ActionMenus(
     val requested = mutableSetOf<String>()
     var pending = 0
     var askedForRest = false
-    fun entries() = tidy(menu.entries(groupId.removePrefix(COMPOSITE), inUnshownGroup = false))
+    fun entries() = tidy(menu.entries(groupId.removePrefix(COMPOSITE)))
     fun finishIfDone() {
       if (pending != 0) return
       val rest = menu.unanswered(groupId.removePrefix(COMPOSITE)).distinct()
@@ -595,15 +595,6 @@ internal class ActionMenus(
     /** Download File to Local Machine; greyed where Ideate can't save a file. */
     const val DOWNLOAD_FILE = "DownloadBackendFileToClient"
 
-    /** Groups whose items open what Ideate doesn't show yet, as tried for issue 870. */
-    val UNSHOWN_GROUPS =
-      setOf(
-        // Inspect Code's result doesn't show. Dependencies and Data Flow from Here do work.
-        "AnalyzeMenu",
-        // The folds of the editor don't change.
-        "FoldingGroup",
-      )
-
     /**
      * Actions whose result Ideate doesn't show yet (dialogs and most tool windows it does). Each
      * was tried for issue 870, unless its comment says otherwise.
@@ -617,14 +608,18 @@ internal class ActionMenus(
         "Jdbc.OpenEditor.DDL",
         "GotoRow",
         "sql.SelectInDatabaseView",
-        // The popup has only a label, no source.
+        // The popup has only a label, no source (issue 1047).
         "QuickImplementations",
-        // Not tried again since 2026-11-26, when nothing was seen.
+        // The same popup (ShowTypeDefinitionAction, ShowSiblingsAction).
         "QuickTypeDefinition",
-        // The popup of QuickImplementations (ShowSiblingsAction).
         "ShowSiblings",
-        "BytecodeViewer",
-        // It opens a backend editor Ideate shows no tab for.
+        // The tab with the results is missing in Problems (issue 1044).
+        "InspectCode",
+        // The popup's field takes no letters (issue 1043).
+        "RunInspection",
+        // Not tried: it can ask a server about the project's libraries.
+        "PCAnalyzeVulnerableDependencies",
+        // It opens a backend editor Ideate shows no tab for (issue 1046).
         "ShowUmlDiagram",
         // Its hint is a piece of the editor (issue 972).
         "EditorContextInfo",
@@ -639,6 +634,8 @@ internal class ActionMenus(
       setOf(
         "QuickImplementations",
         "QuickTypeDefinition",
+        // Not tried, so left as it was.
+        "PCAnalyzeVulnerableDependencies",
       )
 
     /**
@@ -760,13 +757,13 @@ internal class MenuTree(
     }
   }
 
-  fun entries(groupId: String, inUnshownGroup: Boolean): List<MenuEntry> =
+  fun entries(groupId: String): List<MenuEntry> =
     children[groupId]
       .orEmpty()
       .filter { child ->
         child !is ActionBaseModel || isShown(searchTagOf(presentationOf(child)))
       }
-      .flatMap { child -> entry(child, inUnshownGroup) }
+      .flatMap { child -> entry(child) }
       .let { sent ->
         val own = clientItems[groupId] ?: return sent
         if (own.last) sent + own.item else listOf(own.item) + sent
@@ -801,7 +798,7 @@ internal class MenuTree(
       .firstOrNull { it.name == SEARCH_TAG }
       ?.value
 
-  private fun entry(child: ActionRegistrationModel, inUnshownGroup: Boolean): List<MenuEntry> =
+  private fun entry(child: ActionRegistrationModel): List<MenuEntry> =
     when (child) {
       is SeparatorModel ->
         listOf(child.text?.takeIf { it.isNotBlank() }?.let(::MenuHeading) ?: MenuSeparator)
@@ -809,7 +806,6 @@ internal class MenuTree(
       is ActionStubModel -> emptyList()
       is GroupModel -> {
         val presentation = presentationOf(child)
-        val unshown = inUnshownGroup || child.actionId in ActionMenus.UNSHOWN_GROUPS
         when {
           !presentation.isVisible -> emptyList()
           // A group that can be performed is chosen like an item, e.g. a run configuration's row
@@ -818,18 +814,17 @@ internal class MenuTree(
             listOf(
               MenuItem(
                 label = ActionMenus.label(presentation),
-                enabled = presentation.isEnabled && !unshown,
+                enabled = presentation.isEnabled,
                 iconPath = presentation.icon?.icon?.let(iconPath),
                 id = child.actionId,
                 onClick = { onItem(child.actionId, presentation) },
               ),
             )
           // A group that isn't a submenu shows its items in place.
-          !presentation.isPopup && !isOpenInSubmenu(child.actionId) ->
-            entries(child.actionId, unshown)
+          !presentation.isPopup && !isOpenInSubmenu(child.actionId) -> entries(child.actionId)
           else -> {
             val items =
-              ActionMenus.tidy(entries(child.actionId, unshown)).let { shown ->
+              ActionMenus.tidy(entries(child.actionId)).let { shown ->
                 if (child.actionId == REVEAL_GROUP && shown.size > REVEAL_GROUP_INLINE)
                   shown.map(::inOpenIn)
                 else shown
@@ -856,8 +851,7 @@ internal class MenuTree(
           val text = ActionMenus.label(presentation)
           // Items whose result Ideate doesn't show yet stay greyed out.
           val unshown =
-            inUnshownGroup ||
-              (child.actionId in ActionMenus.UNSHOWN_ACTIONS && child.actionId !in shownActions) ||
+            (child.actionId in ActionMenus.UNSHOWN_ACTIONS && child.actionId !in shownActions) ||
               (child.actionId == ActionMenus.DOWNLOAD_FILE && DownloadFolders.unfinished == null)
           listOf(
             MenuItem(
