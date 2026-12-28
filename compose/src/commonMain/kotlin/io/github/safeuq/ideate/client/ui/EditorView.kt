@@ -4888,7 +4888,7 @@ fun EditorView(
         // None over the caret's popup (EditorMouseHoverPopupManager.isAnotherPopupFocused).
         // The documentation of the symbol is below them, or alone (EditorHoverInfo).
         val shownHover =
-          hover.hoverShown?.takeIf { caretPopup == null && inlineValues.quick.evaluated == null }
+          hover.hoverShown?.takeIf { caretPopup == null && !inlineValues.quick.coversHover }
         shownHover?.let { context ->
           val highlights = context.problems
           val page = hoverDocumentation?.takeIf { context.word != null }
@@ -4910,7 +4910,11 @@ fun EditorView(
           // It can go without the pointer: its page moved to the tool window, or another popup
           // came.
           DisposableEffect(context) {
-            onDispose { if (hover.hoverShown === context) hover.closePopup(actions) }
+            // After a value that failed it comes back (XValueHint.errorOccurred).
+            onDispose {
+              if (hover.hoverShown === context && !inlineValues.quick.coversHover)
+                hover.closePopup(actions)
+            }
           }
           val texts = highlights.map { highlight ->
             val info = highlight.info ?: return@map AnnotatedString("")

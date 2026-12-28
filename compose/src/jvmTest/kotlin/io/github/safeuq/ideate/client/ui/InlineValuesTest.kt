@@ -426,6 +426,122 @@ class InlineValuesTest {
   }
 
   /**
+   * Over a variable without a value here, e.g. of a method that isn't running, the backend was
+   * asked again every 0.7 s while the mouse rested, and the documentation never came. Only a real
+   * move asks, or other text under the mouse.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1021
+   */
+  @Test
+  fun anErrorUnderARestingMouseIsAskedOnce() {
+    val asked = mutableListOf<Int>()
+    val documented = mutableListOf<Int?>()
+    var page by mutableStateOf<Int?>(null)
+    var frame by mutableStateOf(1)
+    var answers = true
+    val file =
+      EditorFile("/A.java", "total;\n".repeat(60), emptyList(), emptyList(), editable = true)
+    lateinit var tree: ValueTree
+    fun failed(offset: Int): QuickValue {
+      val row =
+        DebugValue(
+          0,
+          null,
+          DebugValue.Place.RESULT,
+          "total",
+          listOf(ValueText("not here", ValueStyle.ERROR)),
+          waiting = !answers,
+        )
+      tree = ValueTree(DebugVariables.ofValue(JsonNull, row)) { _, _ -> }
+      val start = offset - offset % 7
+      return QuickValue(start..start + 4, tree, flowOf(row))
+    }
+    showUi(
+      400,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            EditorActions(
+              {},
+              {},
+              { _, _, _ -> },
+              {},
+              {},
+              hoverDocumentation = {
+                documented += it
+                page = it
+              },
+            ),
+            Modifier.size(400.dp, 200.dp).testTag("editor"),
+            hoverDocumentation = page?.let { offset -> { BasicText("page at $offset") } },
+            inlineValues =
+              rememberInlineValueLinks(
+                file.path,
+                emptyMap(),
+                askQuick = { offset, _, onAnswer ->
+                  asked += offset
+                  onAnswer(failed(offset))
+                },
+                frame = frame,
+              ) { _, _, _, _ ->
+              },
+          )
+        }
+      },
+    ) {
+      mainClock.autoAdvance = false
+      val editor = onNodeWithTag("editor")
+      fun moveTo(x: Float, y: Float) {
+        editor.performMouseInput { moveTo(Offset(x, y)) }
+        mainClock.advanceTimeBy(VALUE_TIP_DELAY_MS + 300)
+      }
+      // The gutter's width is the font's: the first place over the text.
+      val left =
+        (0 until 400).first { x ->
+          moveTo(x.toFloat(), 10f)
+          asked.isNotEmpty()
+        }
+      moveTo(left + 3f, 10f)
+      asked.clear()
+      documented.clear()
+
+      moveTo(left + 3f, 50f)
+      // Compose sends moves for a resting mouse when what is under it changes.
+      repeat(4) { moveTo(left + 3f, 50f) }
+      assertEquals(1, asked.size, "$asked")
+      assertEquals(1, documented.filterNotNull().size, "$documented")
+      onNodeWithText("page at ${documented.last()}").assertExists()
+
+      // The next pause: a real move over the same variable gets the new value.
+      frame = 2
+      mainClock.advanceTimeBy(100)
+      moveTo(left + 4f, 50f)
+      assertEquals(2, asked.size, "$asked")
+
+      // Other text under the resting mouse is another place.
+      editor.performMouseInput { scroll(3f) }
+      mainClock.advanceTimeBy(1000)
+      moveTo(left + 4f, 50f)
+      assertEquals(3, asked.size, "$asked")
+      assertTrue(asked[2] > asked[1], "$asked")
+
+      // "Evaluating…" of a slow answer covers the page, which comes back after the error.
+      answers = false
+      moveTo(left + 5f, 50f)
+      mainClock.advanceTimeBy(500)
+      onNodeWithTag("quickValue").assertExists()
+      onNodeWithText("page at ${documented.last()}").assertDoesNotExist()
+      tree.change { it.evaluationFailed(null, "not here") }
+      mainClock.advanceTimeBy(500)
+      onNodeWithTag("quickValue").assertDoesNotExist()
+      onNodeWithText("page at ${documented.last()}").assertExists()
+    }
+  }
+
+  /**
    * A text opens as text, and "Show as object" leads to its tree.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/584

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,7 @@ class QuickValueTips(
     val requested: Boolean,
   ) {
     var opened by mutableStateOf(false)
+    var visible by mutableStateOf(false)
   }
 
   private class Pointed(val offset: Int, val position: PopupPositionProvider)
@@ -105,8 +107,13 @@ class QuickValueTips(
   val evaluated: IntRange?
     get() = tip?.value?.range
 
+  /** Instead of the problem or documentation there; not while it only waits for its answer. */
+  val coversHover: Boolean
+    get() = tip?.let { it.requested || it.visible } == true
+
   /** The mouse at [offset] of the text, null when it isn't over text. */
   fun hover(event: PointerEvent, offset: Int?, position: () -> PopupPositionProvider) {
+    val before = mouse
     mouse = event.changes.first().position
     if (mouse == closedAt) return
     closedAt = null
@@ -116,7 +123,10 @@ class QuickValueTips(
     val moved =
       event.type == PointerEventType.Move && event.changes.first().type == PointerType.Mouse
     val over = offset?.takeIf { moved && !otherKey && !button && ask != null }
-    pointed = over?.takeIf { !keys.isAltPressed }?.let { Pointed(it, position()) }
+    val pointedAt = over?.takeIf { !keys.isAltPressed }
+    // A mouse at rest doesn't ask again, e.g. after a tip that closed for an error.
+    if (mouse != before || pointed?.offset != pointedAt)
+      pointed = pointedAt?.let { Pointed(it, position()) }
     val linked = over?.takeIf { keys.isAltPressed }
     if (linked == null) dropLink()
     else if (linked != linkAsked && link?.contains(linked) != true) {
@@ -204,6 +214,7 @@ class QuickValueTips(
       late = true
     }
     if (row.waiting && !late) return
+    SideEffect { shown.visible = true }
     AppPopup(position, focusable = false) {
       TipView(variables, scheme, { overTip = it }) { shown.opened = true }
     }
