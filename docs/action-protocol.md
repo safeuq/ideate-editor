@@ -769,3 +769,16 @@ hint of a line's coverage has the flags of a visible, enabled action (0x883) and
 
 Context Info: Ideate draws a `BeEditorFragment` in a hint now, but the entry stays grey. JetBrains Client shows nothing
 for it either, tried with the caret in a method whose first line is scrolled off the top; the reason isn't known.
+
+## Addendum (2026-12-28, 13:38 IST): Related Symbol's rows and title (issue 976)
+
+A row's icon can be a `RowIconModel`: several pictures side by side, e.g. a class and the open lock of a public class.
+Ideate drew only the first one; it now draws all, 16 each. The grey file name comes with the row's own colours (see the
+addendum of issue 973).
+
+A popup's title is bold and in the middle, 39 high with one line of text: 12 above it and 10 below (`TitlePanel`,
+`JBUI.CurrentTheme.Popup.headerInsets`). Ideate had that for its own lists and now uses it for the backend's popups as
+well. Measured in JetBrains Client on "Choose Target".
+
+The line "Press F1 to toggle preview" under the list comes as `BeAbstractPopup.settings.adText`. Ideate has no intention
+preview, so F1 would do nothing there, and the line isn't shown.
