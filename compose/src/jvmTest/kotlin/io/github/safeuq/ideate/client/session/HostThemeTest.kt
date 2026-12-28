@@ -5,11 +5,13 @@ import com.jetbrains.codeWithMe.model.RemoteControlSession
 import com.jetbrains.codeWithMe.model.RemoteControlThemeInfo
 import com.jetbrains.codeWithMe.model.RemoteControlUiTheme
 import com.jetbrains.codeWithMe.model.codeWithMeUnattendedHostControlModel
+import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,11 +24,12 @@ class HostThemeTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/656
    *
-   * Ideate sends its theme without an editor scheme. The backend would make it its current one and
-   * save its name over the scheme the user chose there.
+   * The backend paints its panels with the editor scheme of Ideate's theme, with the parent's
+   * colours in it. It gets each scheme once, though it sends its schemes again; a new theme goes
+   * out with its scheme, and the scheme by itself too.
    */
   @Test
-  fun theThemeGoesOutWithoutAnEditorScheme() {
+  fun theBackendGetsTheThemesEditorScheme() {
     val themes = mutableListOf<RemoteControlThemeInfo>()
     val schemes = mutableListOf<RemoteControlEditorColorScheme>()
     fakeBackend.backend { protocol ->
@@ -40,9 +43,22 @@ class HostThemeTest {
     fakeBackend.settle()
     fakeBackend.session("/work/alpha")
     fakeBackend.settle()
-    fakeBackend.backend { it.sendEditorSchemes() }
-    fakeBackend.settle()
-    assertEquals(listOf(null), themes.map { (it as RemoteControlUiTheme).editorColorScheme })
-    assertEquals(emptyList(), schemes)
+    repeat(2) {
+      fakeBackend.backend { it.sendEditorSchemes() }
+      fakeBackend.settle()
+    }
+    assertEquals(listOf("Islands Dark" to true), schemes.map { it.baseName to it.isDark })
+    val text = schemes.single().textAttributesPairs.single { it.key == "TEXT" }
+    assertEquals(RgbColor(0x1E, 0x1F, 0x22), text.textAttributes.backgroundColor)
+
+    val theme = LafManager.currentTheme
+    try {
+      LafManager.setCurrentLookAndFeel(LafManager.themes.first { it.editorSchemeId == "Darcula" })
+      fakeBackend.settle()
+      assertEquals(listOf("Islands Dark", "Darcula"), schemes.map { it.baseName })
+      assertEquals(schemes.last(), (themes.last() as RemoteControlUiTheme).editorColorScheme)
+    } finally {
+      LafManager.setCurrentLookAndFeel(theme)
+    }
   }
 }

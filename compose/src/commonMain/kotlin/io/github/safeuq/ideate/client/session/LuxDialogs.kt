@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.jetbrains.codeWithMe.model.RemoteControlEditorColorScheme
 import com.jetbrains.codeWithMe.model.RemoteControlKeymap
 import com.jetbrains.codeWithMe.model.RemoteControlSession
 import com.jetbrains.codeWithMe.model.RemoteControlUiTheme
@@ -216,6 +217,8 @@ internal class LuxDialogs(
   private val openUrl: (String) -> Unit,
   /** The window of a painted popup that had the focus closed, and no other takes it. */
   private val onFocusReturned: () -> Unit,
+  /** The theme's editor scheme for the backend; null until the backend has sent its schemes. */
+  private val editorScheme: (UiTheme) -> RemoteControlEditorColorScheme? = { null },
   private val publish: (List<LuxDialog>) -> Unit,
 ) {
   /** The image cache the painters share; `LuxModel.cleanImagesFromCache` empties parts of it. */
@@ -225,15 +228,40 @@ internal class LuxDialogs(
 
   /**
    * `RemoteControlSession.setHostTheme` with a `RemoteControlUiTheme`: the theme's id, name and raw
-   * theme.json, which the backend's `UnattendedHostRemoteControlHandler` loads and switches to. No
-   * editor scheme: the backend makes it its current one and saves its name over the scheme the user
-   * chose there (issue 656). No UI font.
+   * theme.json, which the backend's `UnattendedHostRemoteControlHandler` loads and switches to, and
+   * its editor scheme. No UI font. The scheme also goes out by itself, as JetBrains Client's
+   * `UnattendedHostSession` does (`updateHostTheme`, `updateHostEditorColorScheme`): the backend
+   * paints the editors and the edges in its panels with it (issue 656).
    */
   private fun sendHostTheme(session: RemoteControlSession, theme: UiTheme) {
     log("Host theme: ${theme.id}")
+    val scheme = editorScheme(theme)
     session.setHostTheme.fire(
-      RemoteControlUiTheme(theme.id, theme.themeJson(), null, theme.name, null, null),
+      RemoteControlUiTheme(theme.id, theme.themeJson(), scheme, theme.name, null, null),
     )
+    if (scheme != null) sendEditorScheme(session, scheme)
+  }
+
+  private var sentScheme: RemoteControlEditorColorScheme? = null
+
+  private fun sendEditorScheme(
+    session: RemoteControlSession,
+    scheme: RemoteControlEditorColorScheme,
+  ) {
+    log("Host editor scheme: ${scheme.baseName}")
+    sentScheme = scheme
+    session.setHostEditorColorScheme.fire(scheme)
+  }
+
+  /**
+   * The backend's schemes came or changed: the first ones come after the theme went out. Deviation
+   * D112 (docs/deviations.md): JetBrains Client has its schemes before it connects. Only a changed
+   * scheme goes out, since the backend answers with a scheme of its own ("_@client_Islands Light").
+   */
+  fun editorSchemesChanged() {
+    val session = protocol.codeWithMeUnattendedHostControlModel.session.value ?: return
+    val scheme = editorScheme(LafManager.currentTheme) ?: return
+    if (scheme != sentScheme) sendEditorScheme(session, scheme)
   }
 
   /**

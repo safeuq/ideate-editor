@@ -1089,3 +1089,66 @@ and the marks described above; only where the content comes from is new.
   Android's saved screen and the hand-over to a new session. The tab stays while the same session comes back after a cut.
 - The editor's Compare with Clipboard (issue 870) needs only its menu entry and a call of `showTextDiff`.
 - Not measured in JetBrains Client: it would read the clipboard of the person at the computer.
+
+## Addendum 2026-12-26 21:21 IST: issue 656, the editor scheme goes to the backend, and what that can cost
+
+Ideate sends its theme's editor scheme as JetBrains Client does (deviation D112 for the order at connect). While a client is connected the backend's current scheme is a copy named "_@client_Light". At the end of the session `UnattendedHostRemoteControlHandler` puts the user's own scheme back. If the backend saves its settings in between and ends without putting it back, the user's choice is lost.
+
+Measured on a scratch backend with its own settings: own scheme Darcula, Ideate in Islands Light, Save All before each case. "File" is `colors.scheme.xml`.
+
+| Case | File afterwards |
+|---|---|
+| Close and Keep Running | Darcula after 1 s |
+| Close and Stop | Darcula |
+| `remote-dev-server.sh stop` while connected, also with a dialog of the backend open | Darcula |
+| connection cut for 20 s | _@client_Light, the same session goes on |
+| Ideate killed (kill -9) | _@client_Light, watched for 2 minutes |
+| Ideate killed, then the same Ideate connects again | Darcula after 1 s |
+| Ideate gone, then `remote-dev-server.sh stop` | Darcula |
+| **Ideate gone while a dialog of the backend was open, then `remote-dev-server.sh stop`** | **_@client_Light (Rollback Changes; the same with Conflicts on a backend whose own scheme was Light)** |
+| **SIGTERM to the backend's JVM** | **_@client_Light** |
+| **kill -9 of the backend's JVM** | **_@client_Light** |
+
+After the last two the next start logged "_@client_Light color scheme is missing". After the kill -9 the stop that followed saved "Light", and Darcula was gone for good. The next start after the dialog case wasn't tried. Why the stop doesn't put the scheme back with a dialog open wasn't looked for.
+
+What saved the name while connected: Save All (up to 3 s), Build Project (1 s). What didn't: 37 minutes idle, closing a second project, OK in Settings. Run with a build before it wasn't measured. JetBrains Client itself wasn't run for these cases.
+
+Two clients, the first in Islands Light, the second in Islands Dark with a link of its own, Save All in the first:
+
+| Case | File while the second is connected | After the second's Close and Keep Running, a stop and the next start |
+|---|---|---|
+| the first killed, then the second joins | _@client_Islands Dark | Darcula, no warning |
+| the first still connected: the backend ends its session and lets the second in | _@client_Islands Dark | Darcula, no warning |
+
+The second needs a fresh link: a link's token works for one client only ([second-join.md](second-join.md)).
+
+Looked at on the desktop, each with a backend of the opposite brightness:
+
+| | light, 1000 | light, 413 | dark, 1000 | dark, 413 |
+|---|---|---|---|---|
+| editor, strip over it | right | right | right | not looked at |
+| commit message box | right | right | right | right |
+| diff and its toolbar | right | not looked at | right | right |
+| Code Style preview | right | not looked at | right | not looked at |
+| merge window | only with a light backend | not looked at | right | right |
+
+Changing the theme while connected: the editor, an open two-sided diff, its toolbar and the commit box follow at once. An open three-sided diff, which the backend paints, kept its old colours until it was closed and opened again. By reading only: `EditorFactoryImpl.refreshAllEditors` goes through the editors of one client session.
+
+## Addendum 2026-12-28 14:35 IST: issue 656, schemes the user made or changed
+
+The loss cases once more, now with two scheme files of the user's own on the backend: a copy ("My Colours.icls") and a changed built-in
+scheme ("_@user_Darcula.icls"). Save All before each case.
+
+| Backend's own scheme, Ideate's theme | Case | Name in `colors.scheme.xml` afterwards | Both `.icls` files |
+|---|---|---|---|
+| My Colours, no client | start and stop | My Colours | unchanged |
+| My Colours, Islands Light | kill -9 of the backend's JVM, next start, stop | _@client_Light, then Light | unchanged |
+| My Colours, Darcula | SIGTERM to the backend's JVM | _@client_Darcula | unchanged |
+| My Colours, Darcula | Close and Keep Running, then stop | My Colours | unchanged |
+| _@user_Darcula, Darcula | Ideate killed with Rollback Changes open, stop 5 s later, next start | _@user_Darcula | unchanged |
+
+So only the choice of the scheme can get lost, never a scheme itself: it can be chosen again in Settings. The client's copies
+("_@client_…") were never written to a file.
+
+The last row went well this time, on 26 December it didn't. What makes the difference wasn't looked for, so it still counts as a case
+in which the choice can get lost.

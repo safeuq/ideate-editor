@@ -7915,6 +7915,7 @@ class ClientSession(
           ::onRd,
           openUrl = { url -> mutableState.update { it.copy(urlsToOpen = it.urlsToOpen + url) } },
           onFocusReturned = ::returnFocusToFrame,
+          editorScheme = { theme -> EditorScheme.toModel(theme.editorSchemeId, schemes) },
         ) { dialogs ->
           mutableState.update { it.copy(luxDialogs = dialogs) }
         }
@@ -7970,6 +7971,7 @@ class ClientSession(
     registry.colorsScheme.advise(lifetime) { scheme ->
       schemes[scheme.name] = scheme
       applyEditorScheme(LafManager.currentTheme)
+      luxDialogs?.editorSchemesChanged()
     }
     // A session that joins later has missed the severities too.
     publishSeverities(connection.severities)
