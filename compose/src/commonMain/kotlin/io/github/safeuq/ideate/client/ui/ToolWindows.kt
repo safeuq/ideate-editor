@@ -1689,7 +1689,9 @@ fun ToolWindowToolbar(
         if (vertical) strip?.place(0, position) else strip?.place(position, 0)
       }
     }
-    if (popupShown)
+    if (popupShown) {
+      // Without the focus the popup gets no Back of its own.
+      LocalBackHandler.current(true) { popupShown = false }
       AppPopup(
         ExpandPopupPosition(vertical, rightSide),
         onDismissRequest = { popupShown = false },
@@ -1711,6 +1713,7 @@ fun ToolWindowToolbar(
           )
         }
       }
+    }
   }
 }
 
