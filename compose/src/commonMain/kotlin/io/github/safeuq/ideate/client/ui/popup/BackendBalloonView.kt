@@ -121,12 +121,7 @@ private fun BackendHintView(
       session.hideHint(hint)
     }
   AppPopup(
-    PopupPlacement(
-      corner,
-      lineHeight,
-      above,
-      window = look?.window.takeIf { hint.gutterLine != null },
-    ),
+    PopupPlacement(corner, lineHeight, above, window = look?.window),
     onDismissRequest = {
       if (hint.goesWith(BeHintDisplayFlags.HideByAnyKey)) session.hideHint(hint)
     },

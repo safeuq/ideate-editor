@@ -75,3 +75,16 @@ Done as planned, with these findings and changes:
 - Not checked: a JetBrains Client reference shot. The look comes from `ParameterInfoComponent`'s source (paddings 2/10, separator line, colours).
 
 Tests: `ParameterInfoTest` covers each item kind, the bold range, an index past the parameters, the no-parameters text and the context-to-state mapping.
+
+## Addendum (2026-12-28, 14:20 IST): hints at the caret stay in the window (issue 1017)
+
+`HintManagerImpl.getHintPosition` and `ParameterInfoController.chooseBestHintPosition` compare a hint with the
+window (the layered pane's height, and 0 at the top), not with the screen. Parameter Info, the hints at the
+caret and the balloons at the caret now do the same through `PopupPlacement.window`, as the coverage hint does
+since issue 990. A hint that wants to be above the line goes under it when the window has no room above, and
+the other way round. If it fits on neither side it stays in the window, on the side with more room.
+
+Read from the source, not measured: in the scratch JetBrains Client "Select Next Occurrence" showed no hint in
+the window without the focus, and at 1000 high a hint of one line fits under the last line anyway.
+
+Test: `PopupPlacementTest.aHintAboveTheLineStaysInsideItsWindow`.

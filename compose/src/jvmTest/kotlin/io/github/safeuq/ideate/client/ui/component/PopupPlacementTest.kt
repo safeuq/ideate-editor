@@ -73,4 +73,27 @@ class PopupPlacementTest {
     assertEquals(300, top(lineTop = 200, height = 300), "more room above")
     assertEquals(780 - 330, top(lineTop = 60, height = 330), "more room below")
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1017
+   *
+   * A hint that goes above the caret's line first, in the same window from 300 to 780: under the
+   * line with no room above in the window, though the screen has room there.
+   */
+  @Test
+  fun aHintAboveTheLineStaysInsideItsWindow() {
+    fun top(lineTop: Int, height: Int) =
+      PopupPlacement(IntOffset(0, lineTop), flipBy = 22, above = true, window = -80..400)
+        .calculatePosition(
+          IntRect(0, 380, 900, 780),
+          IntSize(2000, 1200),
+          LayoutDirection.Ltr,
+          IntSize(134, height),
+        )
+        .y
+    assertEquals(380 + 100 - 78, top(lineTop = 100, height = 78), "room above")
+    assertEquals(380 + 22, top(lineTop = 0, height = 100), "under the line")
+    assertEquals(780 - 330, top(lineTop = 60, height = 330), "more room below")
+    assertEquals(300, top(lineTop = 200, height = 300), "more room above")
+  }
 }

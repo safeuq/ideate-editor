@@ -599,9 +599,9 @@ class PopupPlacement(
   /** The button that opens it, px in the window, if one does (as [DropDownPosition.button]). */
   val button: IntRect? = null,
   /**
-   * The window's top and bottom, px from the parent's top: a popup under the line stays between
-   * them, on the side with more room if it fits on neither (docs/deviations.md D127). Null: only
-   * the screen counts, or on Android the window.
+   * The window's top and bottom, px from the parent's top: a hint at a line stays between them, on
+   * the side with more room if it fits on neither (docs/deviations.md D127). Null: only the screen
+   * counts, or on Android the window.
    */
   private val window: IntRange? = null,
 ) : PopupPositionProvider {
@@ -616,15 +616,21 @@ class PopupPlacement(
   ): IntOffset {
     val x = anchorBounds.left + offset.x
     var y = anchorBounds.top + offset.y
-    if (above) {
-      y -= popupContentSize.height
-      if (y < 0) y += popupContentSize.height + flipBy
-    } else if (window != null) {
+    if (window != null) {
       val top = anchorBounds.top + window.first
       val lowest = anchorBounds.top + window.last - popupContentSize.height
-      val yAbove = y - flipBy - popupContentSize.height
-      if (y > lowest) y = if (yAbove >= top || yAbove - top > lowest - y) yAbove else lowest
-      y = y.coerceAtLeast(top)
+      val yAbove = (if (above) y else y - flipBy) - popupContentSize.height
+      val yUnder = if (above) y + flipBy else y
+      // What is left on each side; less than 0: it doesn't fit there.
+      val roomAbove = yAbove - top
+      val roomUnder = lowest - yUnder
+      val goesAbove =
+        if (above) roomAbove >= 0 || roomAbove > roomUnder
+        else roomUnder < 0 && (roomAbove >= 0 || roomAbove > roomUnder)
+      y = (if (goesAbove) yAbove else minOf(yUnder, lowest)).coerceAtLeast(top)
+    } else if (above) {
+      y -= popupContentSize.height
+      if (y < 0) y += popupContentSize.height + flipBy
     } else if (y + popupContentSize.height > windowSize.height) {
       val yAbove = y - flipBy - popupContentSize.height
       if (yAbove >= 0) y = yAbove

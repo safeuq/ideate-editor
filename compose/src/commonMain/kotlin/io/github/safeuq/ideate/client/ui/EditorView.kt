@@ -4792,7 +4792,12 @@ fun EditorView(
               .roundToInt()
               .coerceAtLeast(0)
           AppPopup(
-            PopupPlacement(IntOffset(x, item.offset), item.size, above = true),
+            PopupPlacement(
+              IntOffset(x, item.offset),
+              item.size,
+              above = true,
+              window = windowAround(press),
+            ),
             focusable = false,
           ) {
             ParameterInfoPopup(current)
@@ -4808,7 +4813,10 @@ fun EditorView(
               .roundToInt()
               .coerceAtLeast(0)
           val y = if (above) item.offset else item.offset + item.size
-          AppPopup(PopupPlacement(IntOffset(x, y), item.size, above), focusable = false) {
+          AppPopup(
+            PopupPlacement(IntOffset(x, y), item.size, above, window = windowAround(press)),
+            focusable = false,
+          ) {
             InformationHint(AnnotatedString(text))
           }
         }
@@ -4817,9 +4825,7 @@ fun EditorView(
         // a third in from the left, halfway down.
         @Composable
         fun BalloonAtCaret(balloon: CaretBalloon) {
-          val editorTop = press.editorOrigin.y.roundToInt()
-          val window = -editorTop..LocalWindowInfo.current.containerSize.height - editorTop
-          val look = EditorTextLook(scheme, textStyle, metrics.lineHeight, window)
+          val look = EditorTextLook(scheme, textStyle, metrics.lineHeight, windowAround(press))
           val gutterLine = balloon.gutterLine
           val shownRow =
             if (gutterLine == null) caretRow
@@ -5509,6 +5515,15 @@ class EditorTextLook(
   val lineHeight: Float,
   val window: IntRange,
 )
+
+/**
+ * The window's top and bottom, px from the editor's top (`HintManagerImpl.getExternalComponent`).
+ */
+@Composable
+private fun windowAround(press: EditorPress): IntRange {
+  val editorTop = press.editorOrigin.y.roundToInt()
+  return -editorTop..LocalWindowInfo.current.containerSize.height - editorTop
+}
 
 /** The listeners of `LocalHintManager`: tells [onChange] what changed since [balloon] came. */
 @Composable
