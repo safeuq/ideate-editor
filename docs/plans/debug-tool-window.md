@@ -1275,3 +1275,24 @@ in a method that calls itself, `depth` stays 2 in grey while the deeper call has
 the first View/Edit Text stays; Close shuts only its own window.
 Not checked by hand: a phone's size and touch, a value set while it is inspected, Escape, Forward, several threads, a language
 other than Java.
+
+## Addendum (2026-12-28, 12:00 IST): Show types is left out, D125 withdrawn
+
+"Show types" in a value's menu switches the type in front of a value on and off: `list = {ArrayList@1135} size = 2` or
+`list = size = 2`. It was tried with the choice in Ideate's own settings (planned as D125), and is left out.
+
+| Sent to the backend | Effect |
+|---|---|
+| `DebuggerSettings.SHOW_TYPES` = `false` with the project's id | none, also after a step |
+| the same without a project's id, at the start and as a later change | none |
+| the whole `DebuggerSettings` element | not tried, see below |
+
+- `DebuggerSettings` keeps its state as one XML element, not option by option (`StateStorageBackedByController`), so a single
+  option has no key of its own.
+- `DebuggerSettings.loadState` first sets every option to its default. An element with only `SHOW_TYPES` would also reset the
+  stepping filters, the choice for reloading changed classes and the rest in the backend, without a word.
+- Changing one option safely needs the backend's complete settings first. Whether it ever sends them is open: `#1012`.
+- After such a change Ideate has to ask for the values itself: `triggerUpdate` rebuilds the backend's side, but no
+  `SettingsChanged` comes back (`settingsChangedFromFrontend`).
+
+The number D125 isn't used again.

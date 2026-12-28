@@ -204,3 +204,8 @@ The row of D8 above still has "An × close button on Windows, Linux and Android 
 2026-11-30: no close button in a dialog's title bar on any system, and no product icon
 ([plans/dialog-look.md](plans/dialog-look.md), addendum of that day). A dialog is closed by its button, Escape or Android's Back.
 Example: Inspect… has a Close button at the bottom, where IntelliJ's has only the window's own button (issue 863).
+
+## Addendum (2026-12-28, 12:00 IST): D125 is withdrawn
+
+D125 was meant for "Show types" in the debugger, kept in Ideate's own settings. It wasn't built
+([plans/debug-tool-window.md](plans/debug-tool-window.md), addendum of that day). The number isn't used again.

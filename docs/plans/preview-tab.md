@@ -126,3 +126,10 @@ The rest of (b) needs no change:
 Checked live at 08:33 in the desktop app: with `Second.java` closed, the breakpoint opened it with its name in
 italics and the line marked. A step into `println` selected `PrintStream.java`, which was open already, in its normal
 tab. Not checked: touch, and how the change of files looks while stepping fast.
+
+## Addendum (2026-12-28, 12:00 IST): the backend doesn't take the option
+
+The table above says the option is sent to the backend. It is, but with the project's id, and the backend ignores it that way.
+Read inside a running backend after joining, with the option on in Ideate: `false` with the project's id, `true` without one.
+`UISettings` belongs to the application, so its changes travel without a project. Nothing is wrong on screen, as Ideate decides
+by itself which tab is a preview. Not fixed yet: `#1011`. Not checked: a change made after the project has opened.
