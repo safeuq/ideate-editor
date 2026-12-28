@@ -1098,3 +1098,11 @@ Commits: a02df556, 188cc778 and 2db2a853.
 ## Addendum (2026-12-16, 10:17 IST): `SoftKeyboardTest.tapAfterEscape` skips on keyboards that stay shown on Escape (issue 446)
 
 On the S24+ (Gboard), an injected Escape leaves the soft keyboard shown, so the test failed for a reason that isn't ours. It now waits 5 s for the keyboard to hide after Escape and, if it doesn't, skips with `assumeTrue`: "needs a soft keyboard that hides on Escape (AOSP); <keyboard id> stays shown". On the emulator (AOSP keyboard) it still runs in full. `tapAfterBack` is unchanged.
+
+## Addendum 2026-12-29 02:20 IST: 187's open tab
+
+The addendum of 2026-12-14 left out 187's "a diff control on an open file leaves the tab alone", because its test passed without the guard. The guard is still needed, and now has a test that fails without it.
+
+| Issue | Test | Fix undone for the check | Failure seen |
+|---|---|---|---|
+| 187 | `session/FileTabTest.aDiffOfAnOpenFileLeavesItsTabAlone` | `untabbedControlAdded` doesn't ask whether the document has an editor tab | the open file has no tab: `[]` instead of its text |
