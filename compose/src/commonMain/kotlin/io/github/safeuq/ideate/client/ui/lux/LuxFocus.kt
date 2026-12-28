@@ -26,21 +26,24 @@ import com.jetbrains.rd.ide.model.LxWindowRef
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.ui.isFocusEditorKey
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.launch
 
 /**
  * Tells the backend which of a session's painted panels has the focus, as JetBrains Client's
  * `LuxEventSynchronizer.processFocusEvent`: a tree in it closes its search field when the focus
  * leaves (`SpeedSearchBase`) and its selected row turns grey. From one painted panel or window to
- * another nothing is sent: the backend moves the focus itself on the press. Used on the UI thread
- * only.
+ * another nothing is sent: the backend moves the focus itself on the press. Used on the UI thread;
+ * only [isInPanel] and [frameFocused] also on the protocol's.
  */
 class LuxFocus(private val state: () -> SessionState) {
   internal class Panel(private val send: (LxEvent) -> Unit) {
     fun tell(type: LxWindowEventType, opposite: LxWindowRef?) = send(LxWindowEvent(type, opposite))
   }
 
-  private var current: Panel? = null
+  @Volatile private var current: Panel? = null
+  internal val isInPanel
+    get() = current != null
 
   internal fun enter(panel: Panel) {
     if (current == null) panel.tell(LxWindowEventType.GainedFocus, LxIdeFrameRef())
@@ -63,7 +66,10 @@ class LuxFocus(private val state: () -> SessionState) {
     )
   }
 
-  /** The user went to another app or project, or came back: there is no opposite window then. */
+  /**
+   * The user went to another app or project, or came back, or a painted popup closed: there is no
+   * opposite window then.
+   */
   internal fun frameFocused(focused: Boolean) {
     current?.tell(
       if (focused) LxWindowEventType.GainedFocus else LxWindowEventType.LostFocus,

@@ -1160,3 +1160,27 @@ nothing (a test only).
 
 Checked on macOS with a real backend. Not checked: JetBrains Client side by side, and a terminal the backend paints.
 On Android the Back key takes its own way, unchanged.
+
+## Addendum (2026-12-28, 08:20 IST): the focus after a painted popup (issue 993)
+
+A focusable popup with no dialog open gets `GainedFocus` when it shows. When it closes, the frame has to say
+that it has the focus again (`windowGainedFocus`), else the backend gives the keys to nothing until the next
+click. Example: Git's log, the Branch filter's popup, Escape, Down.
+
+| | The selected commit |
+|---|---|
+| before | stays |
+| now | the next one |
+
+`LuxDialogs.close` tells it with `onFocusReturned` once no focusable window is left, and
+`ClientSession.returnFocusToFrame` sends `GainedFocus` for the frame and for the painted panel.
+
+| How the popup closed | What is sent |
+|---|---|
+| Escape or a choice, the panel still has the focus | both events |
+| a click into the editor or another window: the panel has no focus any more | nothing |
+| the user is in another app | nothing; coming back sends the focus as always |
+
+Tried on macOS with a real backend, in a build that counts its window as focused: with the change "start" is
+selected, without it "Page" stays. Not checked yet: whether a painted dialog leaves the same gap when it
+closes.

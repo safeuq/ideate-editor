@@ -4,6 +4,8 @@ import com.jetbrains.codeWithMe.model.RdEditorAreaFocusLocation
 import com.jetbrains.codeWithMe.model.RdFocusLocation
 import com.jetbrains.codeWithMe.model.RdToolWindowFocusLocation
 import com.jetbrains.codeWithMe.model.userFocusModel
+import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindow
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import com.jetbrains.rd.ide.model.RdContentTabName
@@ -12,6 +14,8 @@ import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
 import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.showLuxPopup
+import io.github.safeuq.ideate.client.ui.lux.LuxFocus
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -116,5 +120,66 @@ class UserFocusTest {
     }
     fakeBackend.settle()
     assertEquals(listOf(LxWindowEventType.GainedFocus), events.toList())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/993
+   *
+   * A painted popup had the focus, e.g. the one of Git's Branch filter. After it closes the frame
+   * and the panel behind it get the focus again, else the backend gives the keys to nothing.
+   */
+  @Test
+  fun aPanelGetsTheFocusBackFromAPaintedPopup() {
+    val heard = afterAPaintedPopup {}
+    assertEquals(listOf("frame GainedFocus", "panel GainedFocus"), heard)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/993
+   *
+   * The click that closes the popup goes into the editor: the panel must not get the focus.
+   */
+  @Test
+  fun aClickElsewhereKeepsTheFocusFromThePanel() {
+    assertEquals(emptyList(), afterAPaintedPopup { luxFocus.leave(it) })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/993
+   *
+   * The user went to another app, which closes the popup: Ideate has no focus to give back.
+   */
+  @Test
+  fun aPopupThatClosesBehindAnotherAppReturnsNothing() {
+    val heard = afterAPaintedPopup { setFrameFocused(false) }
+    assertEquals(listOf("frame LostFocus", "panel LostFocus"), heard)
+  }
+
+  /** What the frame and a painted panel hear from [before] on, until the popup has closed. */
+  private fun afterAPaintedPopup(before: ClientSession.(LuxFocus.Panel) -> Unit): List<String> {
+    val heard = CopyOnWriteArrayList<String>()
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/work/alpha").ideFrameSynchronizerModel.transferEvent.advise(
+        Lifetime.Eternal,
+      ) {
+        heard += "frame ${(it as LxWindowEvent).type}"
+      }
+    }
+    val session = fakeBackend.session("/work/alpha").also { fakeBackend.settle() }
+    session.setFrameFocused(true)
+    val panel = LuxFocus.Panel { heard += "panel ${(it as LxWindowEvent).type}" }
+    session.luxFocus.enter(panel)
+    lateinit var popup: LxWindow
+    fakeBackend.backend { popup = it.showLuxPopup(2, LxSize(200, 100)) }
+    fakeBackend.settle()
+    assertEquals(1, session.state.value.luxDialogs.size)
+    heard.clear()
+    session.before(panel)
+    fakeBackend.settle()
+    fakeBackend.backend { popup.visible.set(false) }
+    fakeBackend.settle()
+    assertEquals(0, session.state.value.luxDialogs.size)
+    // The panel is told here directly, the frame over the protocol: no order to compare.
+    return heard.sorted()
   }
 }

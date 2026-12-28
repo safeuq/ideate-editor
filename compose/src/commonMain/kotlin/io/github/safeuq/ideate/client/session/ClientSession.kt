@@ -2668,6 +2668,18 @@ class ClientSession(
     if (focused) luxFocus.frameFocused(true)
   }
 
+  /**
+   * A painted popup's window closed. In JetBrains Client the frame gains the focus then
+   * (`windowGainedFocus`); without that the backend gives the keys to nothing until a click, e.g.
+   * in Git's log after its Branch filter's popup.
+   */
+  private fun returnFocusToFrame() {
+    // Without a painted panel in focus the click that closed the popup went elsewhere.
+    if (!frameFocused || !luxFocus.isInPanel) return
+    sendFrameFocus(true)
+    luxFocus.frameFocused(true)
+  }
+
   private fun sendFrameFocus(focused: Boolean) {
     val type = if (focused) LxWindowEventType.GainedFocus else LxWindowEventType.LostFocus
     solution?.ideFrameSynchronizerModel?.transferEvent?.fire(LxWindowEvent(type, null))
@@ -7691,6 +7703,7 @@ class ClientSession(
           ::log,
           ::onRd,
           openUrl = { url -> mutableState.update { it.copy(urlsToOpen = it.urlsToOpen + url) } },
+          onFocusReturned = ::returnFocusToFrame,
         ) { dialogs ->
           mutableState.update { it.copy(luxDialogs = dialogs) }
         }

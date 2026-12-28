@@ -214,6 +214,8 @@ internal class LuxDialogs(
   private val onRd: (() -> Unit) -> Unit,
   /** A URL the backend wants opened on this device (`RemoteControlSession.openUrl`). */
   private val openUrl: (String) -> Unit,
+  /** The window of a painted popup that had the focus closed, and no other takes it. */
+  private val onFocusReturned: () -> Unit,
   private val publish: (List<LuxDialog>) -> Unit,
 ) {
   /** The image cache the painters share; `LuxModel.cleanImagesFromCache` empties parts of it. */
@@ -374,20 +376,29 @@ internal class LuxDialogs(
           // leaves the focus with its dialog, as an OS does for a combo's list: the combo keeps it.
           // A focusable popup with no dialog open has a window of its own, which gets the focus as
           // an AWT window does on show (JetBrains Client reports it).
-          if (!dialog.popup || (dialog.focusableWindowState && dialogs.values.none { !it.popup })) {
+          if (!dialog.popup || takesFocus(dialog)) {
             send(id, LxWindowEvent(LxWindowEventType.Activated, null))
             send(id, LxWindowEvent(LxWindowEventType.GainedFocus, null))
           }
-        } else if (!visible && dialogs.remove(id) != null) publish(dialogs.values.toList())
+        } else if (!visible) close(id)
       }
       componentLifetime.onTermination {
         components.remove(id)
-        if (dialogs.remove(id) != null) {
-          log("Backend dialog '${dialog.title}' closed")
-          publish(dialogs.values.toList())
-        }
+        if (close(id)) log("Backend dialog '${dialog.title}' closed")
       }
     }
+  }
+
+  private fun takesFocus(popup: LuxDialog) =
+    popup.focusableWindowState && dialogs.values.none { !it.popup }
+
+  /** False when window [id] wasn't open any more. */
+  private fun close(id: Int): Boolean {
+    val closed = dialogs.remove(id) ?: return false
+    publish(dialogs.values.toList())
+    val hadFocus = closed.popup && takesFocus(closed)
+    if (hadFocus && dialogs.values.none { it.focusableWindowState }) onFocusReturned()
+    return true
   }
 
   private fun isShown(window: LxWindow): Boolean {
