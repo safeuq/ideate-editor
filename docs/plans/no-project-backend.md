@@ -123,3 +123,18 @@ Correction to the addendum of 26 December: Termux's `intellij-backend` was not m
 - "Take over?" says which project the other client has open, or that none is.
 
 Checked with a stand-in for Termux (`NewProjectInTermuxTest`), and both scripts' help texts on a Mac. Not checked in real Termux.
+
+## Addendum (2026-12-29, 03:12 IST): every opened project keeps its row on the phone (issue 1106)
+
+A project made with New Project, or opened with Open inside the session, was gone from the phone's This device list once its backend was
+stopped. Only the project the backend was started with had a row for later. Now each project gets one when it opens, and only one:
+
+| Opened in Termux's backend | Rows once it is stopped |
+|---|---|
+| `~/work/old` from the page | `old` |
+| then New Project `~/work/made` in the session | `made`, `old` |
+
+The desktop's page needs nothing: its rows come from IntelliJ's own recent projects. A project on another computer stays on the Link or SSH page.
+
+Also corrected: held sideways, an 800 dp wide phone still cut off the title ("Recent Termux Proj…"). The three buttons stand under it on every
+page less than 640 dp wide, not only on an upright one.

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.connection.ClientCertificate
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.OpenProject
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.showUi
@@ -184,17 +185,17 @@ class NewProjectInTermuxTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/360
    *
-   * The desktop's three buttons, 6 apart, in an upright phone's width, where neither they nor the
-   * title are cut off; only Open without them.
+   * The desktop's three buttons, 6 apart. Neither they nor the title are cut off on a phone,
+   * upright or sideways, where the connections take a part of the width; only Open without them.
    */
   @Test
   fun theButtonsFitAPhone() {
     val asked = mutableListOf<String>()
     val actions = testConnectActions(runWithoutProject = { asked += it })
     val state = idleConnectState.copy(page = ConnectPage.PHONE, termux = TermuxAccess.READY)
-    fun page(startsWithoutProject: Boolean, check: ComposeUiTest.() -> Unit) =
+    fun page(startsWithoutProject: Boolean, width: Int, check: ComposeUiTest.() -> Unit) =
       showUi(
-        360,
+        width,
         600,
         {
           CompositionLocalProvider(LocalClientFonts provides testFonts) {
@@ -202,7 +203,7 @@ class NewProjectInTermuxTest {
               PhonePage(
                 state.copy(startsWithoutProject = startsWithoutProject),
                 actions,
-                ConnectStyles(testFonts, true),
+                ConnectStyles(testFonts, twoLineRows = width == 360),
                 onOpen = { asked += "open" },
               )
             }
@@ -211,7 +212,9 @@ class NewProjectInTermuxTest {
         check,
       )
     val names = listOf("New Project", "Open", "Clone Repository")
-    page(startsWithoutProject = true) {
+    // Upright; sideways beside the connections, 800 dp and 900 dp wide in all; the tablet's width.
+    for (width in listOf(360, 575, 675, 1100)) page(startsWithoutProject = true, width) {
+      asked.clear()
       names.forEach { onNodeWithText(it).performClick() }
       assertEquals(listOf("NewProject", "open", "Vcs.VcsClone"), asked)
       val buttons = names.map { onNodeWithText(it).getUnclippedBoundsInRoot() }
@@ -223,11 +226,11 @@ class NewProjectInTermuxTest {
         ) {
           it(layouts)
         }
-        assertFalse(layouts.single().isLineEllipsized(0), "$text is cut off")
+        assertFalse(layouts.single().isLineEllipsized(0), "$text is cut off at $width")
       }
       assertEquals(1, buttons.map { it.bottom - it.top }.distinct().size, "no text is wrapped")
     }
-    page(startsWithoutProject = false) {
+    page(startsWithoutProject = false, 360) {
       onNodeWithText("Open").assertExists()
       onAllNodesWithText("New Project").assertCountEquals(0)
       onAllNodesWithText("Clone Repository").assertCountEquals(0)
@@ -376,6 +379,36 @@ class NewProjectInTermuxTest {
       listOf("IntelliJ IDEA Home"),
       termuxProjectItems(running, "", testConnectActions()).map { it.name },
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1106
+   *
+   * A project made with New Project, or opened inside the session, has a row once its backend is
+   * stopped, and only one. It was gone from the list.
+   */
+  @Test
+  fun aProjectOpenedInTheSessionKeepsItsRow() {
+    val old = "${Termux.HOME}/work/old"
+    val made = "${Termux.HOME}/work/made"
+    fun open(vararg paths: String) = paths.map { OpenProject(it.substringAfterLast('/'), it) }
+    withPage(Script()) {
+      fun rows() = on { screenState().history.map { it.kind to it.project } }
+      on { actions.runWithoutProject("NewProject") }
+      waitUntil { ran.isNotEmpty() }
+      assertEquals(emptyList(), rows())
+      on { projectsOpen(open(made), made, loaded = true) }
+      on { projectsOpen(open(made, old), made, loaded = true) }
+      on { projectsOpen(open(made, old), old, loaded = true) }
+      assertEquals(listOf(old, made).map { ConnectionKind.TERMUX to it }, rows())
+      on { leave() }
+      on { actions.stopTermux() }
+      waitUntil { state().discovered.isEmpty() }
+      assertEquals(
+        listOf("old" to false, "made" to false),
+        termuxProjectItems(state(), "", controller.actions).map { it.name to it.running },
+      )
+    }
   }
 
   private companion object {

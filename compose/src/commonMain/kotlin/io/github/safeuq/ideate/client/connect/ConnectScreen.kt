@@ -477,26 +477,31 @@ internal fun PhonePage(
   var termuxDismissed by remember(state.termux) { mutableStateOf(false) }
   val termuxReady = state.termux == TermuxAccess.READY
   val runWithoutProject = actions.runWithoutProject.takeIf { state.startsWithoutProject }
-  // Three buttons beside it leave an upright phone's title no room.
-  val areButtonsBelow = termuxReady && runWithoutProject != null && styles.twoLineRows
-  Header(
-    if (state.termux != null) IdeateBundle.message("connect.termux.recent.projects")
-    else IdeateBundle.message("connect.backends.on", THIS_DEVICE),
-    styles,
-    divider = !areButtonsBelow,
-  ) {
-    RowIconButton(
-      "expui/general/refresh.svg",
-      IdeateBundle.message("connect.refresh"),
-      actions.refresh,
-    )
-    if (termuxReady && !areButtonsBelow) WelcomeButtons(onOpen, runWithoutProject)
-  }
-  if (areButtonsBelow) {
-    Box(Modifier.padding(start = Gateway.contentInset, bottom = 12.dp)) {
-      WelcomeButtons(onOpen, runWithoutProject)
+  BoxWithConstraints {
+    // Three buttons beside it leave a phone's title no room, held sideways too.
+    val areButtonsBelow =
+      termuxReady && runWithoutProject != null && maxWidth < THREE_BUTTONS_BESIDE_TITLE
+    Column {
+      Header(
+        if (state.termux != null) IdeateBundle.message("connect.termux.recent.projects")
+        else IdeateBundle.message("connect.backends.on", THIS_DEVICE),
+        styles,
+        divider = !areButtonsBelow,
+      ) {
+        RowIconButton(
+          "expui/general/refresh.svg",
+          IdeateBundle.message("connect.refresh"),
+          actions.refresh,
+        )
+        if (termuxReady && !areButtonsBelow) WelcomeButtons(onOpen, runWithoutProject)
+      }
+      if (areButtonsBelow) {
+        Box(Modifier.padding(start = Gateway.contentInset, bottom = 12.dp)) {
+          WelcomeButtons(onOpen, runWithoutProject)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Gateway.divider))
+      }
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Gateway.divider))
   }
   val projects = termuxProjectItems(state, search, actions)
   val selection = remember { RecentProjectSelection() }
@@ -553,6 +558,9 @@ internal fun PhonePage(
   }
   RecentProjectFilteringTree(projects, selection, buttonsAlwaysVisible = true)
 }
+
+/** "Recent Termux Projects" and the three buttons need about 600 dp. */
+private val THREE_BUTTONS_BESIDE_TITLE = 640.dp
 
 /**
  * `ProjectsTabFactory`'s toolbar: WelcomeScreen.QuickStart.ProjectsState, 6 between the borders.

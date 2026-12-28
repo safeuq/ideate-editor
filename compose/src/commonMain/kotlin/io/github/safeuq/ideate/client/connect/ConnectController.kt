@@ -1190,16 +1190,21 @@ class ConnectController(
   }
 
   /**
-   * The backend of a link has [open] projects and [shown] is on screen: each gets a history entry
-   * `<project> · <host>:<port>`, the shown one first. An entry's own project is shown once it is
-   * listed; if it isn't by the time the shown one is [loaded], the backend is asked to open it.
+   * The backend of a link or of Termux has [open] projects and [shown] is on screen: each gets a
+   * history entry, `<project> · <host>:<port>` or `This device · <project>`, the shown one first.
+   * An entry's own project is shown once it is listed; if it isn't by the time the shown one is
+   * [loaded], the backend is asked to open it.
    */
   internal fun projectsOpen(open: List<OpenProject>, shown: String?, loaded: Boolean) {
     val current = attempt ?: return
-    if (!accepted || current.kind != ConnectionKind.LINK || open.isEmpty()) return
+    // The SSH page lists the host's projects itself.
+    if (!accepted || current.kind == ConnectionKind.SSH || open.isEmpty()) return
     val address = "${current.link.host}:${current.link.port}"
+    fun nameOf(project: OpenProject) =
+      if (current.kind == ConnectionKind.TERMUX) termuxName(project.hostPath)
+      else "${project.name} · $address"
     fun save(project: OpenProject) {
-      val entry = entryOf(current, "${project.name} · $address", project.hostPath) ?: return
+      val entry = entryOf(current, nameOf(project), project.hostPath) ?: return
       val before = saved.firstOrNull { it.key == entry.key }
       history.save(entry.copy(openFile = entry.openFile ?: before?.openFile))
       saved = history.entries()
@@ -1207,7 +1212,11 @@ class ConnectController(
     open
       .filter { project ->
         project.hostPath != shown &&
-          saved.none { it.project == project.hostPath && it.name.endsWith(" · $address") }
+          saved.none {
+            it.project == project.hostPath &&
+              it.kind == current.kind &&
+              (it.kind == ConnectionKind.TERMUX || it.name.endsWith(" · $address"))
+          }
       }
       .forEach(::save)
     wantedProject?.let { wanted ->
@@ -1586,10 +1595,9 @@ class ConnectController(
     // The SSH page lists the host's projects itself; a forwarded link is no use after a restart.
     if (current.kind == ConnectionKind.SSH) return
     if (current.kind == ConnectionKind.TERMUX) {
-      // A backend without a project has no row of its own to come back to once it is stopped.
+      // Started without a project: they get their entries once they are open ([projectsOpen]).
       val project = current.project ?: return
-      val name = "$THIS_DEVICE · ${project.substringAfterLast('/')}"
-      entryOf(current, name, project)?.let(history::save)
+      entryOf(current, termuxName(project), project)?.let(history::save)
     } else {
       // The projects get their entries when the backend lists them ([projectsOpen]).
       val entry = entryOf(current, "${current.link.host}:${current.link.port}", null) ?: return
@@ -1597,6 +1605,8 @@ class ConnectController(
     }
     saved = history.entries()
   }
+
+  private fun termuxName(project: String) = "$THIS_DEVICE · ${project.substringAfterLast('/')}"
 
   /** A history entry for [project] on [current], connected now; null before it was accepted. */
   private fun entryOf(current: Attempt, name: String, project: String?): SavedConnection? =
@@ -2106,7 +2116,7 @@ class ConnectController(
               val backends =
                 openProjects(status).map { project ->
                   DiscoveredBackend(
-                    "$THIS_DEVICE · ${project.substringAfterLast('/')}",
+                    termuxName(project),
                     port,
                     project,
                     joinLink,
