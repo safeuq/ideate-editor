@@ -825,3 +825,20 @@ one under the pointer. With the window hidden there is no place to drop.
 Not compared with JetBrains Client yet: what exactly the colour covers, and ⌘ (here it moves the tab, it
 doesn't copy it). A terminal's tab can't be dragged from the Terminal window into the editor; Open as Editor
 Tab does that.
+
+## Addendum (2026-12-28, 08:20 IST): the colours over the Terminal tool window (issue 833)
+
+This corrects the addendum of 07:30. A terminal's editor tab is taken by `ToolWindowEditorTabDockContainer`
+(the registry key `toolwindow.open.tab.in.editor` is on), not by `TerminalDockContainer`, and the colours
+are the tool window's own:
+
+| During the drag of a terminal's tab | Colour | Example |
+|---|---|---|
+| it has left its tab row, the pointer is not over the Terminal window | `ToolWindow.DragAndDrop.hintBackground` over the whole window with its header | #1c222e over #191a1c in Islands Dark, as measured in JetBrains Client |
+| the pointer is over the Terminal window | the first colour goes; the cell that would take the tab gets `ToolWindow.DragAndDrop.areaBackground` | one cell: the whole window |
+
+⌘ moves the tab in IntelliJ too (`moveContentToToolWindow` closes the editor tab), as here. So nothing here
+deviates. One small difference stays: in a split window the line between two cells has no colour here.
+
+Seen on macOS in Islands Light with one cell: both colours, and the tab back in the window after a release
+with ⌘ held. A split window only by tests.

@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -110,6 +111,22 @@ internal class EditorTabDrag(
   var terminalDrop by mutableStateOf<TerminalCell?>(null)
     private set
 
+  /**
+   * A terminal is dragged in one of Ideate's windows: the Terminal window shows that it takes it.
+   */
+  private var hintsAtTerminal by mutableStateOf(false)
+
+  /**
+   * `ToolWindowEditorTabDockContainer`: the whole Terminal window has a faint colour during the
+   * drag. With the pointer over it only the [cell] that would take the tab has one, a stronger one.
+   */
+  internal fun terminalColor(cell: TerminalCell): String? =
+    when {
+      terminalDrop == cell -> "ToolWindow.DragAndDrop.areaBackground"
+      terminalDrop == null && hintsAtTerminal -> "ToolWindow.DragAndDrop.hintBackground"
+      else -> null
+    }
+
   /** The tab has left its row. */
   var isOut by mutableStateOf(false)
     private set
@@ -188,7 +205,10 @@ internal class EditorTabDrag(
   fun move(position: Offset) {
     val tab = dragged?.tab ?: return
     pointer = position
-    if (!isOut) isOut = leavesRow(tab)
+    if (!isOut) {
+      isOut = leavesRow(tab)
+      if (isOut && terminalIdOf(tab.path) != null) hintAtTerminal(true)
+    }
     drop = if (isOut) dropAt(position) else TabDrop(tab.window, index = placeInRow(tab))
     terminalDrop = if (isOut && drop == null) terminalCellAt(position, tab) else null
     val isElsewhere = isOut && drop == null && terminalDrop == null
@@ -208,6 +228,8 @@ internal class EditorTabDrag(
     isOut = true
     dragged = from.dragged
   }
+
+  private fun hintAtTerminal(shown: Boolean) = (all() + this).forEach { it.hintsAtTerminal = shown }
 
   private fun leave() {
     host = null
@@ -236,6 +258,7 @@ internal class EditorTabDrag(
     }
     over?.leave()
     over = null
+    hintAtTerminal(false)
     leave()
   }
 
@@ -277,8 +300,8 @@ internal class EditorTabDrag(
     dropAt(position) != null || terminalCellAt(position, tab) != null
 
   /**
-   * `TerminalDockContainer`: the whole Terminal window takes a terminal, never a file. Between two
-   * cells it is the nearer one.
+   * `ToolWindowEditorTabDockContainer`: the whole Terminal window takes a terminal, never a file.
+   * Between two cells it is the nearer one.
    */
   private fun terminalCellAt(position: Offset, tab: EditorTab): TerminalCell? {
     val places = terminalCells.values
@@ -362,7 +385,7 @@ internal class EditorTabDrag(
       if (others(it.window).isEmpty()) bounds
       else bounds.copy(top = bounds.top + rowHeight).half(it.side)
     }
-    return listOfNotNull(emptied, area, terminalDrop?.let(terminalCells::get))
+    return listOfNotNull(emptied, area)
   }
 }
 
@@ -531,7 +554,12 @@ internal fun Modifier.placesTabDrag(drag: EditorTabDrag): Modifier {
 @Composable
 internal fun Modifier.takesTerminal(drag: EditorTabDrag, cell: TerminalCell): Modifier {
   DisposableEffect(drag, cell) { onDispose { drag.terminalCells -= cell } }
+  val color = drag.terminalColor(cell)?.let { Islands.color(it) }
   return onGloballyPositioned { drag.terminalCells[cell] = it.boundsInRoot() }
+    .drawWithContent {
+      drawContent()
+      if (color != null) drawRect(color)
+    }
 }
 
 /** Over the editor windows while a tab is dragged: the area it would take, and its picture. */

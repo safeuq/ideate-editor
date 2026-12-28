@@ -255,6 +255,7 @@ object Islands {
       "Button.Split.default.separatorColor" to { lightOrDark(0xFF88ADF7, 0xFF83ACFC) },
       "ScrollBar.Transparent.hoverThumbColor" to { lightOrDark(0x47737373, 0x59A6A6A6) },
       "ToolWindow.DragAndDrop.areaBackground" to { lightOrDark(0xFFA0BDF8, 0xFF366ACF) },
+      "ToolWindow.DragAndDrop.hintBackground" to { lightOrDark(0xFFD0DDFC, 0xFF7095DE) },
       "ToolWindow.Stripe.DragAndDrop.separatorColor" to { lightOrDark(0xFF407BF2, 0xFF548AF7) },
     )
 

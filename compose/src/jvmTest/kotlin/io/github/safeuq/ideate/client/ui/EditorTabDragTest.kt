@@ -255,7 +255,9 @@ class EditorTabDragTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/833
    *
    * The Terminal window's cells take a dragged terminal, and only that. A file over them, and any
-   * tab outside every place, is dropped outside as before; Escape drops nothing.
+   * tab outside every place, is dropped outside as before; Escape drops nothing. All cells have a
+   * faint colour while a terminal is dragged, also in another window of the system; under the
+   * pointer only the cell that takes it has one, a stronger one.
    */
   @Test
   fun aCellOfTheTerminalWindowTakesATerminalOnly() {
@@ -270,10 +272,15 @@ class EditorTabDragTest {
     val terminals = mutableListOf<Pair<String, TerminalCell>>()
     for (each in listOf(drag, other)) each.onTerminalDrop = { id, cell -> terminals += id to cell }
 
+    fun colors() = listOf(left, below).map(drag::terminalColor)
+    val hint = "ToolWindow.DragAndDrop.hintBackground"
+    val area = "ToolWindow.DragAndDrop.areaBackground"
+
     start("One")
     drag.move(at(200, 500))
     assertEquals(null, drag.terminalDrop)
     assertEquals(emptyList(), drag.areas())
+    assertEquals(listOf(null, null), colors())
     drag.finish(PointerKeyboardModifiers())
     assertEquals(listOf(Triple(EditorTab(0, "One"), null, false)), drops.toList<Any>())
     drops.clear()
@@ -288,9 +295,12 @@ class EditorTabDragTest {
       )
     }
     startTerminal()
+    assertEquals(listOf(null, null), colors(), "still in its row")
+    other.move(at(-1300, 900))
+    assertEquals(listOf<String?>(hint, hint), colors())
     other.move(at(-1300, 400))
     assertEquals(below, drag.terminalDrop)
-    assertEquals(listOf(Rect(505f, 400f, 1000f, 600f)), drag.areas())
+    assertEquals(listOf(null, area), colors())
     // Between the two cells: the nearer one.
     other.move(at(-1498, 400))
     assertEquals(below, drag.terminalDrop)
@@ -301,12 +311,14 @@ class EditorTabDragTest {
     drag.cancel()
     other.finish(PointerKeyboardModifiers())
     assertEquals(null, drag.terminalDrop)
+    assertEquals(listOf(null, null), colors())
     assertEquals(emptyList(), terminals)
 
     startTerminal()
     other.move(at(-1300, 400))
     other.finish(PointerKeyboardModifiers())
     assertEquals(listOf("shell" to below), terminals)
+    assertEquals(listOf(null, null), colors())
     assertEquals(null, drag.terminalDrop)
     startTerminal()
     other.move(at(-1300, 900))
