@@ -67,6 +67,7 @@ internal val DebugSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
         "ignoreBreakpoints" to boolean,
       ),
       signature("stepInto", debuggerUnit, "sessionId" to debuggerJson),
+      signature("forceStepInto", debuggerUnit, "sessionId" to debuggerJson),
       signature(
         "runToPosition",
         debuggerUnit,

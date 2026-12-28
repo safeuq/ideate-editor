@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
 
 class MainMenuClientItemsTest {
   private fun labels(entries: List<MenuEntry>) = entries.map {
@@ -157,6 +158,30 @@ class MainMenuClientItemsTest {
     assertFalse("ExpandAllRegions" in on(terminal))
     assertFalse(MainMenuClientItems.isOn("Find", terminal))
     assertTrue(MainMenuClientItems.isOn("ReformatCode", terminal))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1098
+   *
+   * Line Breakpoint has a check mark while a caret's line in the shown file has a breakpoint.
+   */
+  @Test
+  fun `Line Breakpoint is checked on a line with a breakpoint`() {
+    fun isChecked(caret: Int, path: String = "/A.java"): Boolean? {
+      val file = EditorFile("/A.java", "a\nb\nc", emptyList(), emptyList(), caret = caret)
+      val breakpoint =
+        LineBreakpoint(JsonPrimitive("b"), path, 1, enabled = true, temporary = false)
+      val state =
+        SessionState(
+          editors = listOf(file),
+          selectedEditor = file.path,
+          breakpoints = BreakpointsState(breakpoints = mapOf("b" to breakpoint)),
+        )
+      val row = MainMenuClientItems.ROWS.single { it.actionId == "ToggleLineBreakpoint" }
+      return row.on?.isChecked?.invoke(state)
+    }
+    assertEquals(listOf<Boolean?>(false, true, true, false), listOf(1, 2, 3, 4).map(::isChecked))
+    assertEquals(false, isChecked(2, "/B.java"))
   }
 
   /**

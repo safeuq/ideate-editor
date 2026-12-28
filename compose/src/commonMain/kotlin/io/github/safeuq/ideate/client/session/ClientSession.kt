@@ -2039,6 +2039,8 @@ class ClientSession(
     when (actionId) {
       "Resume" -> debugResume(tab.id)
       "StepInto" -> debugStepInto(tab.id)
+      "ForceStepInto" -> if (tab.canForceStepInto) debugSessions?.forceStepInto(tab.id)
+      "ShowExecutionPoint" -> debugSessions?.showExecutionPoint(tab.id)
       "StepOver" -> if (tab.canStepOver) debugStepOver(tab.id)
       "ForceStepOver" -> debugSessions?.stepOver(tab.id, ignoreBreakpoints = true)
       "StepOut" -> if (tab.canStepOut) debugStepOut(tab.id)
@@ -2343,6 +2345,7 @@ class ClientSession(
       ) { current, percent, layouts ->
         listOf(
           MainMenuClientItems.ROWS.map { it.on?.test?.invoke(current) },
+          MainMenuClientItems.ROWS.map { it.on?.isChecked?.invoke(current) },
           MainMenuClientItems.changingLabels(current),
           percent,
           layouts,

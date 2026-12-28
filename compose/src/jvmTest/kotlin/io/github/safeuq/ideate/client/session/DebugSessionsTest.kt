@@ -250,9 +250,14 @@ class DebugSessionsTest {
       savePinned = { savedPins = it },
     )
 
-  private fun state(paused: Boolean = false, stopped: Boolean = false) =
+  private fun state(
+    paused: Boolean = false,
+    stopped: Boolean = false,
+    forceStepInto: Boolean = true,
+  ) =
     """{"isPaused":$paused,"isStopped":$stopped,"isPauseActionSupported":true,
-      "isStepOverActionAllowed":true,"isStepOutActionAllowed":true,"isRunToCursorActionAllowed":true}"""
+      "isStepOverActionAllowed":true,"isStepOutActionAllowed":true,"isRunToCursorActionAllowed":true,
+      "isForceStepIntoActionAllowed":$forceStepInto}"""
 
   private fun session(id: Int, name: String = "Main", state: String = state()): String {
     sessionEvents[id] = Channel(Channel.UNLIMITED)
@@ -516,6 +521,48 @@ class DebugSessionsTest {
     assertEquals("session.stepOver false", calls.last())
     debug.stepOver(tab().id, ignoreBreakpoints = true)
     assertEquals("session.stepOver true", calls.last())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1100
+   *
+   * Force Step Into has a call of its own; the backend says whether the program allows it.
+   */
+  @Test
+  fun forceStepIntoIsAskedOfTheBackend() {
+    follow()
+    start(9)
+    debug.forceStepInto(tab().id)
+    assertEquals("""session.forceStepInto {"uid":9}""", calls.last())
+    assertTrue(tab().canForceStepInto)
+    event(9, "SessionPaused", state(paused = true, forceStepInto = false))
+    assertFalse(tab().canForceStepInto)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1099
+   *
+   * Show Execution Point goes back to the top frame after a look at a caller, and shows its line
+   * again when it is the current one already.
+   */
+  @Test
+  fun showExecutionPointSelectsTheTopFrame() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    val before = pause().chosen
+    debug.showExecutionPoint(tab().id)
+    assertEquals(before + 1, pause().chosen, "without frames")
+    debug.watch(true)
+    newFrames(true, frame(20, "top", 4), frame(21, "caller", 7))
+    debug.selectFrame(tab().id, pause().frames[1].id)
+    debug.showExecutionPoint(tab().id)
+    assertEquals(4, pause().position?.line)
+    assertTrue(pause().isTopFrame)
+    assertEquals("session.setCurrentStackFrame true", calls.last())
+    val chosen = pause().chosen
+    debug.showExecutionPoint(tab().id)
+    assertEquals(chosen + 1, pause().chosen)
   }
 
   /**

@@ -55,6 +55,20 @@ internal object MainMenuClientItems {
     FILE({ it.selectedEditor != null }),
     /** A text editor is selected. */
     EDITOR({ it.selectedTextFile != null }),
+    /**
+     * `ToggleLineBreakpointAction`: checked with a breakpoint on a caret's line.
+     *
+     * shortcut: also on where the line can't take a breakpoint (nothing happens then), as in
+     * IntelliJ until it knows the line. Upgrade when the state knows the lines' breakpoint types.
+     */
+    LINE_BREAKPOINT(
+      { it.selectedTextFile != null },
+      isChecked = { state ->
+        state.shownTextFile?.let {
+          Breakpoints.isAtCaret(it, state.breakpoints.breakpoints.values)
+        } == true
+      },
+    ),
     /** The find bar is open: off here, `EditorView` turns the row on (`SearchSession.KEY`). */
     FIND_BAR({ false }),
     NEXT_CHANGE({ state -> state.shownTextFile?.let(ChangeMarkers::hasNext) == true }),
@@ -62,6 +76,7 @@ internal object MainMenuClientItems {
     /** The selected debug session is paused, as [ClientSession.debugAction] asks. */
     PAUSED({ it.pausedTab != null }),
     STEP_OVER({ it.pausedTab?.canStepOver == true }),
+    FORCE_STEP_INTO({ it.pausedTab?.canForceStepInto == true }),
     STEP_OUT({ it.pausedTab?.canStepOut == true }),
     RUN_TO_CURSOR({ it.pausedTab?.canRunToCursor == true }),
     /** `SplitAction.update`: enabled and visible at once. */
@@ -728,7 +743,15 @@ internal object MainMenuClientItems {
         "StepInto",
         On.PAUSED,
       ),
-      Row("Run", "Debugging Actions", "Force Step Into", Kind.ITEM, "Step Into", "ForceStepInto"),
+      Row(
+        "Run",
+        "Debugging Actions",
+        "Force Step Into",
+        Kind.ITEM,
+        "Step Into",
+        "ForceStepInto",
+        On.FORCE_STEP_INTO,
+      ),
       Row(
         "Run",
         "Debugging Actions",
@@ -797,6 +820,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Evaluate Expression…",
         "ShowExecutionPoint",
+        On.PAUSED,
       ),
       Row(
         "Run",
@@ -806,7 +830,15 @@ internal object MainMenuClientItems {
         "Show Execution Point",
         "DumpThreads",
       ),
-      Row("Run", "Toggle Breakpoint", "Line Breakpoint", Kind.ITEM, "", "ToggleLineBreakpoint"),
+      Row(
+        "Run",
+        "Toggle Breakpoint",
+        "Line Breakpoint",
+        Kind.ITEM,
+        "",
+        "ToggleLineBreakpoint",
+        On.LINE_BREAKPOINT,
+      ),
       Row(
         "Run",
         "Toggle Breakpoint",

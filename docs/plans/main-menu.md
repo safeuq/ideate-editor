@@ -602,3 +602,16 @@ Dependencies is left.
 
 **Addendum, 28 Dec 2026, 23:40 IST.** The main menu has no exception for hidden actions any more. Its last one, Analyze Vulnerable Dependencies,
 opens nothing over a remote backend (issue 1061, [action-protocol.md](../action-protocol.md)), so it is grey here too.
+
+## Addendum (2026-12-29, 02:44 IST): three more rows of Run (issues 1098, 1099, 1100)
+
+| Row | Enabled when | What it does |
+|---|---|---|
+| Line Breakpoint (`ToggleLineBreakpointAction`) | a text editor is selected | sets a breakpoint on each line with a caret, or removes the one there. It has a check mark while a caret's line has one |
+| Show Execution Point (`ShowExecutionPointAction`) | the debugger is paused | chooses the thread's top frame and shows its line, also after a caller was chosen or the editor was scrolled |
+| Force Step Into (`ForceStepIntoAction`) | paused, and the session says it can | asks the backend for `forceStepInto`, which also goes into methods that the stepping filters skip |
+
+- **Keys:** from the active keymap, e.g. Ctrl+F8, Alt+F10 and Alt+Shift+F7 in `$default`. F7 stays Step Into.
+- **The check mark follows the state** as the enabled rows do (`ClientSession.followClientRows`).
+- **A difference:** on a line that can't take a breakpoint, a blank one for example, IntelliJ greys Line Breakpoint once it
+  knows the line. In Ideate the row stays live and nothing happens, as with Temporary Line Breakpoint.

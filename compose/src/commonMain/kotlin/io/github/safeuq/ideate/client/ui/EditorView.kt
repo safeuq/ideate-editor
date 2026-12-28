@@ -2506,15 +2506,16 @@ fun EditorView(
       )
       return true
     }
-    // ToggleTemporaryLineBreakpointAction: once per line with a caret.
-    if (kind == EditorKind.MAIN_EDITOR && actionId == "ToggleTemporaryLineBreakpoint") {
+    // ToggleLineBreakpointAction and the temporary one: once per line with a caret.
+    val isTemporary = actionId == "ToggleTemporaryLineBreakpoint"
+    if (kind == EditorKind.MAIN_EDITOR && (isTemporary || actionId == "ToggleLineBreakpoint")) {
       latest.file.carets
         .map { lines.lineOf(it.offset) }
         .distinct()
         .forEach { line ->
           val existing = Breakpoints.onLineAt(line, latest.breakpointList)
           actions.breakpointClick(
-            Breakpoints.click(GutterArea.LINE_NUMBERS, line, existing, alt = true),
+            Breakpoints.click(GutterArea.LINE_NUMBERS, line, existing, alt = isTemporary),
             latest.file,
           )
         }

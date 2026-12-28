@@ -140,6 +140,7 @@ data class DebugTab(
   val canStepOver: Boolean = true,
   val canStepOut: Boolean = true,
   val canRunToCursor: Boolean = true,
+  val canForceStepInto: Boolean = true,
   /** The run configuration's icon. */
   val iconPath: String? = null,
   /** Null for a session that can't be run again. */
@@ -1965,6 +1966,17 @@ internal class DebugSessions(
     }
   }
 
+  /**
+   * `ShowExecutionPointAction`: the thread's top frame becomes the current one, and its line shows
+   * again. Without frames (the Debug window hasn't asked for them) the current one is the top one.
+   */
+  fun showExecutionPoint(id: String) {
+    val pause = pauseOf(id) ?: return
+    val top = pause.frames.firstOrNull()
+    if (top != null) selectFrame(id, top.id)
+    else change(id, pause) { it.copy(chosen = it.chosen + 1) }
+  }
+
   /** `XDebuggerPinToTopAction`: pins [member], or takes its pin away. */
   fun togglePinned(member: PinnedMember) {
     val pinned =
@@ -2013,6 +2025,9 @@ internal class DebugSessions(
     }
 
   fun stepInto(id: String) = onSession(id) { apis.session.call("stepInto", it.sessionId) }
+
+  /** `ForceStepIntoAction`: also into methods that the stepping filters pass over. */
+  fun forceStepInto(id: String) = onSession(id) { apis.session.call("forceStepInto", it.sessionId) }
 
   fun stepOut(id: String) = onSession(id) { apis.session.call("stepOut", it.sessionId) }
 
@@ -2157,6 +2172,7 @@ private fun DebugTab.with(sessionState: JsonObject): DebugTab {
     canStepOver = flag("isStepOverActionAllowed"),
     canStepOut = flag("isStepOutActionAllowed"),
     canRunToCursor = flag("isRunToCursorActionAllowed"),
+    canForceStepInto = flag("isForceStepIntoActionAllowed"),
     canPause = flag("isPauseActionSupported"),
     stopping = stopping && !stopped,
   )

@@ -301,6 +301,16 @@ object Breakpoints {
       it.line == line && it.placement != "INTER_LINE"
     }
 
+  /** Whether a line with one of [file]'s carets has a breakpoint, of all the project's. */
+  fun isAtCaret(file: EditorFile, breakpoints: Collection<LineBreakpoint>): Boolean {
+    // Asked at every change of the state: lines are counted only in a file with breakpoints.
+    val inFile = breakpoints.filter { it.path == file.path }
+    return inFile.isNotEmpty() &&
+      file.carets.any { caret ->
+        onLineAt(file.text.take(caret.offset).count { it == '\n' }, inFile) != null
+      }
+  }
+
   /**
    * The inter-line breakpoint above [line], Edit Logpoint's target
    * (XDebuggerEditLogpointActionHandler: `findSelectedBreakpoint(…, INTER_LINE)`).
