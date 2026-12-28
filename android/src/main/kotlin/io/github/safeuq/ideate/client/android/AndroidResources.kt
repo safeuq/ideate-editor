@@ -14,11 +14,13 @@ import com.caverock.androidsvg.RenderOptions
 import com.caverock.androidsvg.SVG
 import io.github.safeuq.ideate.client.ui.IconJar
 import io.github.safeuq.ideate.client.ui.IconProvider
+import io.github.safeuq.ideate.client.ui.svgScale
 import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
+import kotlin.math.min
 
 /**
  * Fonts and icons packaged as assets by the `clientAssets` Gradle task, from JetBrains Client's
@@ -75,12 +77,14 @@ object AndroidResources {
     private fun painter(path: String, isDark: Boolean): Painter? {
       val theme = LafManager.currentTheme
       return cache.computeIfAbsent("${theme.id}:$isDark:$path") {
-        (jar.svg(path, theme, isDark) ?: IconJar.extra(path, theme, isDark))?.let(::render)
-          ?: IconJar.image(path)
+        (jar.svg(path, theme, isDark) ?: IconJar.extra(path, theme, isDark))
+          // A project's own icon can be broken: the caller then draws something else.
+          ?.let { svg -> runCatching { render(svg) }.getOrNull() } ?: IconJar.image(path)
       }
     }
 
-    private fun render(text: String): Painter {
+    private fun render(text: String): Painter? {
+      if ("<!ENTITY" in text) return null // as in AndroidPictureDecoder.decodeSvg
       val svg = SVG.getFromString(text)
       // Width and height in the SVG are in logical px (16 for most icons); -1 when missing.
       val width = svg.documentWidth.takeIf { it > 0 } ?: 16f
@@ -90,10 +94,12 @@ object AndroidResources {
       if (svg.documentViewBox == null) svg.setDocumentViewBox(0f, 0f, width, height)
       svg.setDocumentWidth("100%")
       svg.setDocumentHeight("100%")
+      // The size is only a number in the file, and Android can't draw a bitmap of over 100 MB.
+      val scale = min(density, svgScale(width, height))
       val bitmap =
         Bitmap.createBitmap(
-          ceil(width * density).toInt(),
-          ceil(height * density).toInt(),
+          ceil(width * scale).toInt(),
+          ceil(height * scale).toInt(),
           Bitmap.Config.ARGB_8888,
         )
       svg.renderToCanvas(
