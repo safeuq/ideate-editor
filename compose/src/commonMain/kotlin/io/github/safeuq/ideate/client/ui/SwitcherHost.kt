@@ -94,7 +94,9 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
     launchedWith = held
     val isPinned = isRecentFiles || held == 0
     val windows =
-      switcherWindows(actions.windows(), ::digitOf) { if (isPinned) shortcutText(it) else null }
+      switcherWindows(actions.windows(), { toolWindowDigit(it.id) }) {
+        if (isPinned) shortcutText(it) else null
+      }
     model = SwitcherModel(isRecentFiles, isPinned, windows, actions.lists(), onlyEdited)
     actions.opened()
   }
@@ -215,16 +217,6 @@ internal class SwitcherHost(private val actions: SwitcherActions) {
 
   private fun isLaunchHeld() = launchedWith != 0 && held == launchedWith
 
-  /** `ActivateToolWindowAction.getMnemonicForToolWindow`: ⌘1 or Alt+1 is `1`. */
-  private fun digitOf(window: ToolWindow): Char? =
-    KeymapShortcuts.shortcutsOf(activateToolWindowActionId(window.id)).firstNotNullOfOrNull {
-      val stroke = it.firstKeyStroke
-      stroke.keyCode.toChar().takeIf { digit ->
-        digit in '0'..'9' &&
-          (stroke.modifiers == KeyStrokeText.ALT || stroke.modifiers == KeyStrokeText.META)
-      }
-    }
-
   private fun shortcutText(window: ToolWindow): String? =
     shortcutText(activateToolWindowActionId(window.id))
 
@@ -310,3 +302,13 @@ internal class ScreenSwitcher(private val session: () -> ClientSession) :
     search.query(text)
   }
 }
+
+/** `ActivateToolWindowAction.getMnemonicForToolWindow`: ⌘1 or Alt+1 is `1`. */
+internal fun toolWindowDigit(windowId: String): Char? =
+  KeymapShortcuts.shortcutsOf(activateToolWindowActionId(windowId)).firstNotNullOfOrNull {
+    val stroke = it.firstKeyStroke
+    stroke.keyCode.toChar().takeIf { digit ->
+      digit in '0'..'9' &&
+        (stroke.modifiers == KeyStrokeText.ALT || stroke.modifiers == KeyStrokeText.META)
+    }
+  }

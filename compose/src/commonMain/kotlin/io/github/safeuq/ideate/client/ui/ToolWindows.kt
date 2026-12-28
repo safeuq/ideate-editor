@@ -320,6 +320,32 @@ fun toolWindowButtons(
 }
 
 /**
+ * View | Tool Windows, IntelliJ's `ToolWindowsGroup`: [available] and, in grey, those of the
+ * backend's [windows] that aren't yet, e.g. Commit without version control. First the ones with a
+ * digit (⌘1, Alt+1) in its order, then the others by their id.
+ */
+internal fun toolWindowsMenu(
+  available: List<ToolWindow>,
+  windows: List<BackendToolWindow>,
+  activate: (actionId: String) -> Unit,
+): List<MenuItem> {
+  fun item(id: String, title: String, icon: String?, enabled: Boolean): Pair<String, MenuItem> {
+    val actionId = activateToolWindowActionId(id)
+    return id to
+      MenuItem(title, ActionMenus.shortcutText(actionId), enabled, icon) { activate(actionId) }
+  }
+  return (available.map { item(it.id, it.title, it.icon, enabled = true) } +
+      windows
+        .filter { window -> !window.available && available.none { it.id == window.id } }
+        .map { item(it.id, it.title, it.iconPath, enabled = false) })
+    .sortedWith(
+      compareBy<Pair<String, MenuItem>, Char?>(nullsLast()) { toolWindowDigit(it.first) }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.first },
+    )
+    .map { it.second }
+}
+
+/**
  * The layout after [window] was shown: its button stays on the bar from now on
  * (ToolWindowManagerImpl.showToolWindowImpl sets `isShowStripeButton = true`), so a window opened
  * from ⋯ keeps its button, e.g. Bookmarks at LEFT_TOP after Project. Its place is listed if it

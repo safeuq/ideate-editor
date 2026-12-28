@@ -2,6 +2,8 @@ package io.github.safeuq.ideate.client.ui
 
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.SavedLayout
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -381,5 +383,45 @@ class ToolWindowButtonsTest {
         hiddenButtons = setOf("Structure"),
       )
     assertEquals(Place.LEFT_TOP, toolWindowButtons(backend, hidden).morePlace())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1096
+   *
+   * The windows with a digit first, then by id; one that isn't available yet is grey.
+   */
+  @Test
+  fun viewToolWindowsListsThemAll() {
+    KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
+    try {
+      val windows =
+        listOf(
+          BackendToolWindow("Problems View", "Problems", null, "BOTTOM"),
+          BackendToolWindow("Database", "Database", null, "RIGHT"),
+          BackendToolWindow("Commit", "Commit", null, "LEFT", available = false),
+          BackendToolWindow("Structure", "Structure", null, "LEFT", split = true),
+        )
+      val chosen = mutableListOf<String>()
+      val rows = toolWindowsMenu(toolWindowButtons(windows).all, windows) { chosen += it }
+      assertEquals(
+        listOf(
+          "Commit ⌘0 (off)",
+          "Project ⌘1",
+          "Problems ⌘6",
+          "Structure ⌘7",
+          "Database",
+          "Notifications",
+          "Terminal ⌥F12",
+        ),
+        rows.map {
+          listOfNotNull(it.label, it.shortcut, "(off)".takeUnless { _ -> it.enabled })
+            .joinToString(" ")
+        },
+      )
+      rows[2].onClick()
+      assertEquals(listOf("ActivateProblemsViewToolWindow"), chosen)
+    } finally {
+      KeymapManager.loadState(null)
+    }
   }
 }

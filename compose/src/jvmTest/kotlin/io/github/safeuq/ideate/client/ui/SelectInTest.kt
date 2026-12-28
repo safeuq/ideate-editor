@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -113,7 +114,8 @@ class SelectInTest {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
           val state = session.state.collectAsState().value
           val menus =
-            if (showMainMenu) session.withClientRows(listOf(SubMenu("Navigate", emptyList())))
+            if (showMainMenu)
+              session.withClientRows(listOf("Navigate", "View").map { SubMenu(it, emptyList()) })
             else state.mainMenu
           ClientScreen(state.copy(mainMenu = menus), session, windows = windows)
         }
@@ -204,6 +206,25 @@ class SelectInTest {
       waitForIdle()
       assertEquals("Project", session.activeToolWindow)
       assertTrue(checkNotNull(askedPath).endsWith("/home/demo/B.java"), askedPath)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1096
+   *
+   * View | Tool Windows was grey. A row opens its window, which takes the focus.
+   */
+  @Test
+  fun viewToolWindowsOpensAWindow() =
+    screen("/home/demo/B.java", showMainMenu = true) {
+      press(Key.Escape)
+      onNodeWithContentDescription("Main Menu").performClick()
+      for (row in listOf("View", "Tool Windows", "Notifications")) {
+        waitForIdle()
+        onAllNodesWithText(row, useUnmergedTree = true).onLast().performClick()
+      }
+      fakeBackend.settle()
+      waitForIdle()
+      assertEquals("Notifications", session.activeToolWindow)
     }
 
   /** `SelectInContextImpl.createContext` has no file: no list. */

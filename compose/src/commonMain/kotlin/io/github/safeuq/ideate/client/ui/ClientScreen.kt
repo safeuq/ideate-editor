@@ -128,6 +128,7 @@ import io.github.safeuq.ideate.client.session.InspectedValue
 import io.github.safeuq.ideate.client.session.LayoutsMenu
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
+import io.github.safeuq.ideate.client.session.MainMenuClientItems
 import io.github.safeuq.ideate.client.session.NAVIGATION_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.PictureFile
 import io.github.safeuq.ideate.client.session.PopupRow
@@ -280,7 +281,11 @@ fun ClientScreen(
   // and
   // that would compose the whole screen a second time.
   val backendMenu = state.mainMenu
-  val mainMenu = { editorOnScreen.menu?.invoke(backendMenu) ?: backendMenu }
+  val toolWindowKeys = shared.toolWindowKeys
+  val mainMenu = {
+    val menus = editorOnScreen.menu?.invoke(backendMenu) ?: backendMenu
+    MainMenuClientItems.withToolWindows(menus, toolWindowKeys.menu())
+  }
   val mainMenuBar = LocalMainMenuBar.current
   // The three-line button where there is no system menu bar. CLIENT_MAIN_MENU_BUTTON=1 shows it on
   // a Mac too, the only way to see it there.
@@ -291,7 +296,6 @@ fun ClientScreen(
     mainMenuOpen = open
   }
   if (mainMenuBar != null) SystemMainMenu(mainMenuBar, mainMenu, session)
-  val toolWindowKeys = shared.toolWindowKeys
   val switcher = shared.switcher
   val quickSwitch = shared.quickSwitch
   val layoutActions = shared.layoutActions
@@ -970,6 +974,13 @@ fun ClientScreen(
       true
     }
 
+    toolWindowKeys.menu = {
+      toolWindowsMenu(
+        buttons.all,
+        state.toolWindowsState.toolWindows,
+        session::chooseAction,
+      )
+    }
     switcher.stripeWindows = { buttons.byPlace.values.flatten() }
     switcher.openWindow = { window ->
       if (window in shown) manager.touched(window) else barClick(window)

@@ -5336,6 +5336,9 @@ class ClientSession(
   /** The dialog for [SessionState.assignShortcut] has closed. */
   fun assignShortcutClosed() = mutableState.update { it.copy(assignShortcut = null) }
 
+  /** Runs [actionId] on the screen, as a row of Find Action does. */
+  fun chooseAction(actionId: String) = mutableState.update { it.copy(chosenAction = actionId) }
+
   /** The screen has taken [SessionState.chosenAction]. */
   fun foundActionTaken() = mutableState.update { it.copy(chosenAction = null) }
 

@@ -125,6 +125,7 @@ internal object MainMenuClientItems {
       ?.test
       ?.invoke(state) ?: true
 
+  private const val TOOL_WINDOWS = "Tool Windows"
   const val WINDOW = "Window"
 
   const val SWITCH_IDE_SCALE = "SwitchIdeScaleAction"
@@ -410,7 +411,7 @@ internal object MainMenuClientItems {
         "Next Line Bookmark",
         "ShowBookmarks",
       ),
-      Row("View", "", "Tool Windows", Kind.MENU, ""),
+      Row("View", "", TOOL_WINDOWS, Kind.MENU, ""),
       Row(
         "View",
         "",
@@ -1277,6 +1278,23 @@ internal object MainMenuClientItems {
       val after = if (level == 1) "" else "${level - 1}"
       Row("Code", parent, "$level", Kind.ITEM, after, "$actionId$level", On.EDITOR)
     }
+
+  /** [menus] with [rows] in View | Tool Windows, which only the screen knows. */
+  fun withToolWindows(menus: List<MenuEntry>, rows: List<MenuEntry>): List<MenuEntry> =
+    if (rows.isEmpty()) menus
+    else
+      menus.map { menu ->
+        if (menu !is SubMenu || menu.label != "View") menu
+        else
+          menu.copy(
+            entries =
+              menu.entries.map {
+                if (it is SubMenu && it.label == TOOL_WINDOWS)
+                  it.copy(entries = rows, enabled = true)
+                else it
+              },
+          )
+      }
 
   /**
    * [menus] with each of [rows] put in place, disabled unless [liveItem] has an item for it (which

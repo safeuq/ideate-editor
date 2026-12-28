@@ -117,6 +117,9 @@ internal class ToolWindowKeys {
   /** Runs one; false when [actionId] is not one of the bar's windows. */
   var activate: (actionId: String) -> Boolean = { false }
 
+  /** The rows of View | Tool Windows. */
+  var menu: () -> List<MenuEntry> = { emptyList() }
+
   /** Gives the editor the focus a tool window has; false when none has it. */
   var focusEditor: () -> Boolean = { false }
 }
