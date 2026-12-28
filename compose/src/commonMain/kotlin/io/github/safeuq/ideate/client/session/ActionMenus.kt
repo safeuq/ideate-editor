@@ -563,6 +563,19 @@ internal class ActionMenus(
   }
 
   internal companion object {
+    /** The backend gets the clipboard first (`FrontendCopyPasteUtil.PASTE_ACTIONS_IDS`). */
+    val PASTE_ACTIONS =
+      setOf(
+        "\$Paste",
+        "EditorPaste",
+        "EditorPasteSimple",
+        "PasteMultiple",
+        "CompareClipboardWithSelection",
+        "ChangesView.ApplyPatchFromClipboard",
+        "Unscramble",
+        "XDebugger.CompareValueWithClipboard",
+      )
+
     /** At most this many `update` requests out at once, from [updateAll]. */
     const val UPDATES_AT_ONCE = 8
 
@@ -598,8 +611,6 @@ internal class ActionMenus(
      */
     val UNSHOWN_ACTIONS =
       setOf(
-        // Not tried: it reads the clipboard.
-        "CompareClipboardWithSelection",
         // Not tried: a data or DDL editor, the grid's Row dialog and the Database tool window.
         "Jdbc.OpenEditor.Data",
         "Jdbc.OpenEditor.DDL",

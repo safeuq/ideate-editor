@@ -174,6 +174,7 @@ import com.jetbrains.rd.ide.model.ProjectViewTimestampModel
 import com.jetbrains.rd.ide.model.QuickDocElementInfo
 import com.jetbrains.rd.ide.model.QuickDocSession
 import com.jetbrains.rd.ide.model.RdActiveToolWindow
+import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
 import com.jetbrains.rd.ide.model.RdContentTabName
 import com.jetbrains.rd.ide.model.RdDndActionType
@@ -3546,6 +3547,11 @@ class ClientSession(
 
   private fun paste(text: String, actionId: String) = onRd {
     completion?.cancel()
+    selectedEditSession()?.paste(sendClipboard(text), actionId)
+  }
+
+  /** [text], the system clipboard, for the backend; what it got (`syncClipboard`). */
+  private fun sendClipboard(text: String): String {
     val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
     clipboard?.let { model ->
       if (model.content.value?.text != normalized) {
@@ -3553,8 +3559,11 @@ class ClientSession(
         model.content.set(ClipboardContent(normalized, emptyList(), false))
       }
     }
-    selectedEditSession()?.paste(normalized, actionId)
+    return normalized
   }
+
+  /** The system clipboard's text, read only when one of [PASTE_ACTIONS] runs; set by the window. */
+  @Volatile var systemClipboard: () -> String? = { null }
 
   private fun backspaceIn(session: EditSession) {
     if (completion?.backspace(session) != true) session.backspace()
@@ -8143,7 +8152,11 @@ class ClientSession(
       ActionMenus(
         lifetime,
         protocol.asyncActionsModel,
-        ::sendRequest,
+        { request ->
+          if (request is RdCallActionRequest && request.actionId in ActionMenus.PASTE_ACTIONS)
+            systemClipboard()?.let(::sendClipboard)
+          sendRequest(request)
+        },
         ::onRd,
         { icon -> iconPaths(icon).firstOrNull() },
         connection.backendActionIds::registerActions,

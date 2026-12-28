@@ -757,3 +757,12 @@ gets a new connection. The sides of a diff and the terminals have a view each, s
 IntelliJ handles the click first too, and gives the new editor the letter.
 
 Test: `KeyboardOverTabsTest`.
+
+### Addendum (2026-12-29, 00:59 IST): the clipboard before other actions (issue 1060)
+
+`ClientSession` sends the system clipboard before it runs one of `ActionMenus.PASTE_ACTIONS`, the same eight ids as
+`FrontendCopyPasteUtil.PASTE_ACTIONS_IDS`: besides the pastes `CompareClipboardWithSelection`, `ChangesView.ApplyPatchFromClipboard`,
+`Unscramble` (Analyze Stack Trace or Thread Dump) and `XDebugger.CompareValueWithClipboard`. The clipboard is read only when one of them
+runs, and its text isn't logged. Text that is already in `content` isn't sent again. Compare with Clipboard is no longer greyed.
+
+Tested with a made-up clipboard only (`ClipboardActionsTest`); the actions were not run live, so as not to read the user's clipboard.

@@ -315,6 +315,10 @@ fun ClientScreen(
   }
   // What the backend copies (ClipboardModel) goes to the system clipboard, as in JetBrains Client.
   val systemClipboard = LocalClipboardManager.current
+  DisposableEffect(session, systemClipboard) {
+    session.systemClipboard = { systemClipboard.getText()?.text }
+    onDispose { session.systemClipboard = { null } }
+  }
   LaunchedEffect(state.backendClipboard) {
     state.backendClipboard?.let { systemClipboard.setText(AnnotatedString(it.text)) }
   }
