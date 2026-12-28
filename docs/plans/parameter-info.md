@@ -122,3 +122,14 @@ Ideate closed the hint itself when the caret was outside the range the backend h
 `FrontendParameterInfoMediator` has no such check. `BackendParameterInfoController.updateComponent` runs after each letter and each caret move and ends its context when the caret has left the call; the hint goes away with it. Ideate does the same now: its own check, the delay and `ParameterInfoState.to` are gone. Escape still closes it in Ideate.
 
 Checked live on the Mac: ten letters typed quickly into `System.out.println()` leave the hint open, also five letters over a connection with 300 ms added each way, and Home closes it both times. In `Math.max(1, 2)` the four overloads show with the second parameter in bold. No row is highlighted, because the backend sends no matching signature (`matchedSignature` = null, issue 362).
+
+## Addendum (2026-12-29, 01:00 IST): no hint in a file opened for the first time in a session (issue 1073)
+
+The hint is kept with its file's path, and a tab shows only the hint of its own file. That path was taken once, when the editor's `TextControlModel` arrived. For a file opened for the first time in a session, the control comes before the file's name, so the path was the temporary name:
+
+| File | Path of the hint | Path of the tab | Seen |
+|---|---|---|---|
+| had a tab at connect | `/home/demo/Main.java` | `/home/demo/Main.java` | yes |
+| opened first in this session | `document-7` | `/home/demo/Main.java` | no |
+
+`ParameterInfo.attach` takes a function now and asks for the path with each hint. The log also says who closed a hint: "closed by the backend" or "closed here".

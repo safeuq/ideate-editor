@@ -8400,7 +8400,7 @@ class ClientSession(
         if (!untabbedControlAdded(controlLifetime, documentId, document, controlId, control)) return
     }
     if (controlId.kind == TextControlLocation.EditorTab) {
-      parameterInfo.attach(controlLifetime, pathOf(documentId), control)
+      parameterInfo.attach(controlLifetime, { pathOf(documentId) }, control)
       tabControls[editor] = control
       svgTextArrived(pathOf(documentId))
       controlLifetime.onTermination { tabControls.remove(editor, control) }

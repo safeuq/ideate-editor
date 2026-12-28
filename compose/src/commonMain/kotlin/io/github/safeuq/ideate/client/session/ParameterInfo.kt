@@ -28,13 +28,15 @@ class ParameterInfo(
   /** Signature item classes Ideate doesn't know, each logged once. */
   private val unknownKinds = mutableSetOf<String>()
 
-  fun attach(controlLifetime: Lifetime, path: String, control: TextControlModel) {
+  /** [path] is asked for with each hint: a file's control can come before its name (issue 1073). */
+  fun attach(controlLifetime: Lifetime, path: () -> String, control: TextControlModel) {
     control.parameterInfoModel.parameterInfo.viewNotNull(controlLifetime) { lifetime, contexts ->
       shown = contexts
-      show(path, contexts.initialContext)
-      contexts.context.advise(lifetime) { show(path, it) }
+      show(path(), contexts.initialContext)
+      contexts.context.advise(lifetime) { show(path(), it) }
       lifetime.onTermination {
         if (shown === contexts) {
+          log("Parameter info: closed by the backend")
           shown = null
           publish(null)
         }
@@ -48,6 +50,7 @@ class ParameterInfo(
    */
   fun close() {
     val contexts = shown ?: return
+    log("Parameter info: closed here")
     shown = null
     publish(null)
     contexts.hintContextuallyDisposed.fire(Unit)
