@@ -1538,6 +1538,13 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       ?.firstOrNull { it.getAttribute("name") == SHOW_LIBRARY_FRAMES }
       ?.getAttribute("value") == "true"
 
+  /**
+   * `DebuggerSettings.ENABLE_MEMORY_AGENT` in `options/debugger.xml`. A missing option is off, the
+   * default of a release build; only IntelliJ's preview builds have it on.
+   */
+  fun memoryAgent(projectId: String): Boolean =
+    optionIsTrue(projectId, "debugger.xml", "DebuggerSettings", "ENABLE_MEMORY_AGENT")
+
   /** `FindSettings.isScrollToResultsDuringTyping` in `options/find.xml`; on by default. */
   fun scrollToResults(projectId: String): Boolean =
     optionValue(projectId, "find.xml", "FindSettings", SCROLL_TO_RESULTS) != "false"

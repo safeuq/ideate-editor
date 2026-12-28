@@ -15,7 +15,9 @@ import io.github.safeuq.ideate.client.kernel.JavaDebuggerSessionApiDescriptor
 import io.github.safeuq.ideate.client.kernel.JsonWithFlows
 import io.github.safeuq.ideate.client.kernel.ProcessHandlerApiDescriptor
 import io.github.safeuq.ideate.client.kernel.ValueApiDescriptor
+import io.github.safeuq.ideate.client.ui.JavaActions
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.ValueActions
 import io.github.safeuq.ideate.client.ui.asTree
 import io.github.safeuq.ideate.client.ui.viewAs
 import kotlin.test.AfterTest
@@ -50,6 +52,15 @@ private const val RPC = "com.intellij.platform.debugger.impl.rpc"
 
 /** `Main.java`'s `VirtualFileId`, with backendId 307. */
 private const val FILE = "RErg1wOBqwcQAAAAMwEAADMBAADP6KigogEAAAAAAAAAAAAAAAAAAA=="
+
+private val ADDED =
+  listOf(
+    "Show Instances",
+    "Show ArrayList Objects…",
+    "Calculate Retained Size…",
+    "Mute Renderers",
+    "Customize Data Views…",
+  )
 
 /** The messages are those a 263.7307.200 backend sent for our own `Main`, shortened. */
 class DebugSessionsTest {
@@ -224,6 +235,7 @@ class DebugSessionsTest {
         savedInline = it.map { watch -> watch.expression.text to watch.place }
       },
       pathOf = { stoppedIn },
+      memoryAgent = true,
     )
 
   private fun state(paused: Boolean = false, stopped: Boolean = false) =
@@ -233,7 +245,7 @@ class DebugSessionsTest {
   private fun session(id: Int, name: String = "Main", state: String = state()): String {
     sessionEvents[id] = Channel(Channel.UNLIMITED)
     return """{"id":{"uid":$id},"runContentDescriptorId":{"uid":${id + 100}},
-      "initialSessionState":$state,"sessionName":"$name","isLibraryFrameFilterSupported":true,"sessionEvents":"session$id",
+      "initialSessionState":$state,"sessionName":"$name","isLibraryFrameFilterSupported":true,"sessionEvents":"session$id","processDescriptor":"process",
       "sessionDataDto":{"id":{"uid":10},"configurationName":"Application","initialBreakpointsMuted":false,"breakpointsMutedFlow":"muted"},
       "consoleViewData":{"remoteData":{"consoleId":$id}},
       "processHandlerDto":{"processHandlerId":{"uid":17},"killableProcessInfo":{"canKillProcess":true}}}"""
@@ -241,12 +253,16 @@ class DebugSessionsTest {
 
   private fun flowOf(id: Int) = "session$id" to sessionEvents.getValue(id).receiveAsFlow()
 
+  /** `XDebugSessionDto.processDescriptor` of the programs that start next. */
+  private var process: JsonWithFlows? = null
+
   private fun start(id: Int, name: String = "Main") {
     val session = session(id, name)
     managerEvents.trySend(
       message(
         """{"type":"$RPC.XDebuggerManagerSessionEvent.ProcessStarted","sessionDto":$session}""",
         flowOf(id),
+        "process" to listOfNotNull(process).asFlow(),
       ),
     )
   }
@@ -2239,6 +2255,125 @@ class DebugSessionsTest {
     assertEquals("Create Renderer", item.label)
     item.onClick()
     assertEquals("""java.showCreateRendererDialog {"uid":32}""", calls.last())
+  }
+
+  /**
+   * A value's menu lacked four entries of Java's debugger, which the backend answers with dialogs
+   * of its own. Which are there depends on what the backend says about the program and the value.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aJavaValuesMenuHasTheActionsOfJavasDebugger() {
+    val states = Channel<JsonWithFlows>(Channel.UNLIMITED)
+    val mutes = Channel<JsonWithFlows>(Channel.UNLIMITED)
+    process =
+      message(
+        """{"kind":"JavaSession","initialState":{"isAttached":true,"isEvaluationPossible":false},
+          "stateFlow":"states","areRenderersMutedInitial":false,"areRenderersMutedFlow":"mutes"}""",
+        "states" to states.receiveAsFlow(),
+        "mutes" to mutes.receiveAsFlow(),
+      )
+    descriptors =
+      listOf(
+        message(
+          """{"kind":"JavaValue","objectReferenceInfo":
+            {"typeName":"java.util.ArrayList","canGetInstanceInfo":true}}""",
+        ),
+      )
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "list")
+    present(20, 32, part("Value", "size = 1"), hasChildren = true)
+    fun added(row: DebugValue = row("list"), customize: Boolean = true, agent: Boolean = true) =
+      ValueActions(
+          java =
+            tab().java?.let { java ->
+              JavaActions(
+                java.copy(memoryAgent = agent),
+                { debug.showInstances(tab().id, it, tree = null) },
+                { debug.calculateRetainedSize(tab().id, it, tree = null) },
+                { debug.muteRenderers(tab().id, it) },
+                if (customize) debug::customizeDataViews else null,
+              )
+            },
+        )
+        .entries(listOf(row))
+        .filterIsInstance<MenuItem>()
+        .filter { it.label in ADDED }
+    fun choose(label: String) = added().single { it.label == label }.onClick()
+
+    assertEquals(
+      listOf("Show ArrayList Objects…", "Mute Renderers", "Customize Data Views…"),
+      added().map { it.label },
+    )
+    states.trySend(message("""{"isAttached":true,"isEvaluationPossible":true}"""))
+    assertEquals(ADDED - "Show Instances", added().map { it.label })
+    assertTrue(added().all { it.enabled })
+    assertEquals(3, added(customize = false).size)
+    assertFalse(added(agent = false).any { it.label == "Calculate Retained Size…" })
+    val number = added(row("list").copy(javaObject = null)).take(2)
+    assertEquals(
+      listOf("Show Instances" to false, "Calculate Retained Size…" to false),
+      number.map { it.label to it.enabled },
+    )
+
+    calls.clear()
+    choose("Show ArrayList Objects…")
+    choose("Calculate Retained Size…")
+    choose("Customize Data Views…")
+    choose("Mute Renderers")
+    assertEquals(
+      listOf(
+        """java.showInstancesDialog {"uid":32}""",
+        """java.showCalculateRetainedSizeDialog {"uid":32} list""",
+        "java.showCustomizeDataViewsDialog null",
+        """java.muteRenderers {"uid":9} true""",
+      ),
+      calls,
+    )
+    fun muted() = added().single { it.label == "Mute Renderers" }.checked
+    assertEquals(false, muted())
+    mutes.trySend(message("true"))
+    assertEquals(true, muted())
+    calls.clear()
+    choose("Mute Renderers")
+    assertEquals(listOf("""java.muteRenderers {"uid":9} false"""), calls)
+  }
+
+  /**
+   * After Mute Renderers and Customize Data Views the values kept their old texts: the backend says
+   * that its settings changed, and the values have to be asked for again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun changedSettingsShowTheValuesAnew() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "list")
+    present(20, 32, part("Value", "size = 1"))
+    event(9, "SettingsChanged", state(paused = true))
+    addValues(20, 33 to "list")
+    present(20, 33, part("Value", "ArrayList@12"))
+    assertEquals(listOf("list = ArrayList@12"), variables())
+  }
+
+  /**
+   * A program of another debugger has none of them.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anotherDebuggersProgramHasNoJavaActions() {
+    process = message("""{"kind":"PySession"}""")
+    follow()
+    start(9)
+    assertNull(tab().java)
   }
 
   private fun menuOf(vararg values: DebugValue) =

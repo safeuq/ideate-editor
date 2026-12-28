@@ -322,7 +322,7 @@ private fun VariablesView(
   DisposableEffect(watchDrag) { onDispose { watchDrag.target = null } }
   val paused = tab.pause != null
   val actions =
-    remember(session, tab.id, paused) {
+    remember(session, tab.id, paused, tab.java) {
       ValueActions(
         edit = { session.editDebugValue(tab.id, it) },
         copy = { rows ->
@@ -337,6 +337,7 @@ private fun VariablesView(
         jump = { row, type -> session.jumpToDebugSource(tab.id, row, type) },
         createRenderer = { session.createRenderer(tab.id, it) },
         setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer) },
+        java = javaActions(session, tab),
       )
     }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.

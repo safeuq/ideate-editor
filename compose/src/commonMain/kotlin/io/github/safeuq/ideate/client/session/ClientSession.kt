@@ -1150,6 +1150,7 @@ class ClientSession(
           savedEditors?.readInlineWatches(projectId).orEmpty(),
           { savedEditors?.saveInlineWatches(projectId, it) },
           ::pathOf,
+          savedEditors?.memoryAgent(projectId) == true,
         )
       debugSessions = sessions
       connection.debugSessions[projectId] = sessions
@@ -1769,6 +1770,18 @@ class ClientSession(
   fun createRenderer(id: String, row: Int, tree: ValueTree? = null) = onRd {
     debugSessions?.createRenderer(id, row, tree)
   }
+
+  fun showInstances(id: String, row: Int, tree: ValueTree? = null) = onRd {
+    debugSessions?.showInstances(id, row, tree)
+  }
+
+  fun calculateRetainedSize(id: String, row: Int, tree: ValueTree? = null) = onRd {
+    debugSessions?.calculateRetainedSize(id, row, tree)
+  }
+
+  fun muteRenderers(id: String, muted: Boolean) = onRd { debugSessions?.muteRenderers(id, muted) }
+
+  fun customizeDataViews() = onRd { debugSessions?.customizeDataViews() }
 
   fun setDebugText(id: String, tree: ValueTree, text: String) = onRd {
     debugSessions?.setText(id, tree, text)

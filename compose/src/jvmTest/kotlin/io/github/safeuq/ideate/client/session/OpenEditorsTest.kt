@@ -222,4 +222,26 @@ class OpenEditorsTest {
       )
     assertEquals(false, slot.showValuesInline("p1"))
   }
+
+  /**
+   * Calculate Retained Size is there only with the memory agent switched on.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun theMemoryAgentIsOffUntilItIsSwitchedOn() {
+    val root = Files.createTempDirectory("ideate").toFile()
+    val slot =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), root), MemoryText()).slot("link")
+    assertEquals(false, slot.memoryAgent("p1"))
+    root
+      .resolve("options")
+      .apply { mkdirs() }
+      .resolve("debugger.xml")
+      .writeText(
+        """<application><component name="DebuggerSettings">
+        <option name="ENABLE_MEMORY_AGENT" value="true" /></component></application>""",
+      )
+    assertEquals(true, slot.memoryAgent("p1"))
+  }
 }

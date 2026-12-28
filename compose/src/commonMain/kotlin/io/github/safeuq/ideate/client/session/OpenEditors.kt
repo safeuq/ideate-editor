@@ -197,6 +197,8 @@ class OpenEditors(
 
       override fun showValuesInline(projectId: String) = workspace.showValuesInline(projectId)
 
+      override fun memoryAgent(projectId: String) = workspace.memoryAgent(projectId)
+
       override fun saveShowLibraryFrames(show: Boolean) =
         uiChoices.choose(SHOW_LIBRARY_FRAMES, show.toString())
 
@@ -394,6 +396,9 @@ class OpenEditors(
 
     /** Whether the editor shows the variables ([JetBrainsWorkspace.showValuesInline]). */
     fun showValuesInline(projectId: String): Boolean = true
+
+    /** Whether objects' retained sizes can be asked for ([JetBrainsWorkspace.memoryAgent]). */
+    fun memoryAgent(projectId: String): Boolean = false
 
     /** The Documentation menus' choices, app-wide in Ideate's own file. */
     fun documentationOptions(): DocumentationOptions = DocumentationOptions()

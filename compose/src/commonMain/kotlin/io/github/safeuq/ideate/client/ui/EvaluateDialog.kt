@@ -137,6 +137,7 @@ internal fun EvaluateDialog(
           jump = { row, type -> session.jumpToDebugSource(tab.id, row, type, tree) },
           createRenderer = { session.createRenderer(tab.id, it, tree) },
           setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer, tree) },
+          java = javaActions(session, tab, tree),
         ) { row, at, width, onClosed ->
           RowField(row, at, tab, state, session, width, tree, onClosed)
         }

@@ -1103,3 +1103,32 @@ tab; it follows the table now (`DebugState.replacedBy`).
 Checked in Ideate on macOS, 2026-12-28 03:39 IST, against a 263.7307.200 backend: "Pin Tab" in the tab's menu puts a pin in
 place of the ✕; Rerun in the pinned, ended tab opens a second tab beside it; Debug of another program then takes the second
 tab's place, and the pinned one stays; a click on the pin brings the ✕ back. Not checked: touch, and the tab menu on Android.
+
+## Addendum (2026-12-28 08:56 IST): four entries of Java's debugger in a value's menu (issue 863)
+
+The backend does the work and opens its own dialogs; Ideate only asks. The rules come from the open sources:
+
+| Entry | Place | When | Call |
+|---|---|---|---|
+| Show {type} Objects…, e.g. "Show ArrayList Objects…" | after Add to Watches | on when the value is an object and the program can list objects; without an object it is "Show Instances", off | `showInstancesDialog` |
+| Calculate Retained Size… | after it | there when the program can evaluate and the memory agent is on; on for an object | `showCalculateRetainedSizeDialog` |
+| Mute Renderers | after View as | every Java program; a mark while muted | `muteRenderers` |
+| Customize Data Views… | last | every Java program; not in the Evaluate dialog's result | `showCustomizeDataViewsDialog` |
+
+- Classes: `ShowInstancesByClassAction`, `CalculateRetainedSizeAction`, `MuteRenderersAction`,
+  `CustomizeContextViewAction`; the program's state is `JavaDebuggerSessionDto`.
+- The mark of Mute Renderers follows the backend, not the click.
+- The memory agent is `ENABLE_MEMORY_AGENT` in the client's `options/debugger.xml`, off when it is missing, as in every
+  release build. So Calculate Retained Size… is not there until the agent is switched on.
+- Muting or changing the data views ends in `SettingsChanged` for the session. The values are asked for again then, as
+  after a new value.
+- Order and texts are from the sources and were not compared with JetBrains Client.
+
+Seen in Ideate with a scratch backend and `list = new ArrayList<>(…)`, `count = 2`:
+
+- Show ArrayList Objects… lists 51 instances; Calculate Retained Size… says 48 B, shallow 24 B. For `count` both are off.
+- Mute Renderers: `size = 2` becomes `size = … size()` at once and comes back when it is switched off.
+- Customize Data Views…, "Show hex value for primitives", OK: `count = 2 (0×2)` at once.
+- If the agent is on in the client but off on the backend, the backend's dialog says that the agent couldn't be loaded.
+
+Not checked: touch, a program of another debugger, and Mute Renderers from the Evaluate dialog (only seen in its menu).

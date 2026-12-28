@@ -92,6 +92,8 @@ data class DebugValue(
   val renderer: JavaRenderer? = null,
   /** `JavaValueDescriptorState.applicableRenderers`: those that fit the value. */
   val renderers: List<JavaRenderer> = emptyList(),
+  /** `JavaValueDescriptor.objectReferenceInfo`; null for what is no Java object, e.g. an int. */
+  val javaObject: JavaObject? = null,
   /** Goes up when the children have to be asked for again. */
   val renewed: Int = 0,
   /** `XValueDto.canNavigateToSource`: Jump To Source opens where it is declared. */
@@ -958,6 +960,9 @@ internal constructor(
     more()
   }
 }
+
+/** `JavaValueObjectReferenceInfo`: [typeName] is e.g. "java.lang.String". */
+data class JavaObject(val typeName: String, val canGetInstances: Boolean)
 
 /** `NodeRendererDto`: a way to show a Java value, e.g. "toString()"; [id] is a `NodeRendererId`. */
 data class JavaRenderer(val id: JsonElement, val name: String)

@@ -25,10 +25,71 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
+import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugValue
 import io.github.safeuq.ideate.client.session.EVALUATE_EXPRESSION
 import io.github.safeuq.ideate.client.session.FocusedValues
 import io.github.safeuq.ideate.client.session.JavaRenderer
+import io.github.safeuq.ideate.client.session.JavaSession
+import io.github.safeuq.ideate.client.session.ValueTree
+
+/** What Java's debugger adds to the menu of a value; [session] says what is there. */
+internal class JavaActions(
+  private val session: JavaSession,
+  private val showInstances: (row: Int) -> Unit,
+  private val calculateRetainedSize: (row: Int) -> Unit,
+  private val muteRenderers: (Boolean) -> Unit,
+  /**
+   * Null in the Evaluate dialog, whose menu (`XDebugger.Evaluation.Dialog.Tree.Popup`) lacks it.
+   */
+  private val customizeDataViews: (() -> Unit)?,
+) {
+  /** After Add to Watches: `ShowInstancesByClassAction`, `CalculateRetainedSizeAction`. */
+  fun ofObject(value: DebugValue?): List<MenuEntry> {
+    val javaObject = value?.javaObject
+    return listOfNotNull(
+      MenuItem(
+        if (javaObject == null) IdeateBundle.message("debug.show.instances")
+        else
+          IdeateBundle.message("debug.show.objects", javaObject.typeName.substringAfterLast('.')),
+        enabled = javaObject?.canGetInstances == true,
+      ) {
+        value?.let { showInstances(it.id) }
+      },
+      MenuItem(
+          IdeateBundle.message("debug.calculate.retained.size"),
+          enabled = javaObject != null,
+        ) {
+          value?.let { calculateRetainedSize(it.id) }
+        }
+        .takeIf { session.canEvaluate && session.memoryAgent },
+    )
+  }
+
+  /** After View as: `MuteRenderersAction`, `CustomizeContextViewAction`. */
+  fun ofView(): List<MenuEntry> =
+    listOfNotNull(
+      MenuItem(IdeateBundle.message("debug.mute.renderers"), checked = session.renderersMuted) {
+        muteRenderers(!session.renderersMuted)
+      },
+      customizeDataViews?.let {
+        MenuItem(IdeateBundle.message("debug.customize.data.views"), onClick = it)
+      },
+    )
+}
+
+/** The [JavaActions] of [tab]'s variables, or of [tree], the Evaluate dialog's result. */
+internal fun javaActions(session: ClientSession, tab: DebugTab, tree: ValueTree? = null) =
+  tab.java?.let { java ->
+    JavaActions(
+      java,
+      showInstances = { session.showInstances(tab.id, it, tree) },
+      calculateRetainedSize = { session.calculateRetainedSize(tab.id, it, tree) },
+      muteRenderers = { session.muteRenderers(tab.id, it) },
+      customizeDataViews = session::customizeDataViews.takeIf { tree == null },
+    )
+  }
 
 /**
  * `XDebugger.ValueGroup`: what the menu and the keys do with the selected values of the variables
@@ -46,6 +107,8 @@ internal class ValueActions(
   private val jump: (row: Int, type: Boolean) -> Unit = { _, _ -> },
   private val createRenderer: (row: Int) -> Unit = {},
   private val setRenderer: (rows: List<Int>, JavaRenderer?) -> Unit = { _, _ -> },
+  /** Null for a program that Java's debugger doesn't run. */
+  private val java: JavaActions? = null,
   /** The field in a row for its new value, at a place of the tree, which is so wide. */
   val field:
     @Composable
@@ -66,6 +129,7 @@ internal class ValueActions(
       MenuItem(text, shortcut = shortcut, enabled = enabled == true) {
         value?.let { action(it.id) }
       }
+    val view = listOfNotNull(viewAs) + java?.ofView().orEmpty()
     return listOfNotNull(
       item(IdeateBundle.message("debug.set.value"), null, value?.canBeModified, edit).takeIf {
         value?.isWatch != true
@@ -91,6 +155,7 @@ internal class ValueActions(
       item(IdeateBundle.message("debug.watch.add"), null, value?.canBeWatched) {
         watch(values.map { it.id })
       },
+      *java?.ofObject(value).orEmpty().toTypedArray(),
       MenuSeparator,
       item(
         IdeateBundle.message("debug.jump.to.source"),
@@ -106,9 +171,8 @@ internal class ValueActions(
       ) {
         jump(it, true)
       },
-      MenuSeparator.takeIf { viewAs != null },
-      viewAs,
-    )
+      MenuSeparator.takeIf { view.isNotEmpty() },
+    ) + view
   }
 
   /**

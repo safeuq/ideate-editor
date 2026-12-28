@@ -160,6 +160,8 @@ data class DebugTab(
    * program does, e.g. "The application is running".
    */
   val withoutFrame: DebugVariables = DebugVariables.withoutFrame,
+  /** Null for a program that Java's debugger doesn't run. */
+  val java: JavaSession? = null,
   /** The opened rows of the variables, by [DebugFrame.sameAs]. */
   val memories: Map<JsonElement, VariablesMemory> = emptyMap(),
   /** Whose watches it shows: the run configuration's type, e.g. `Application`. */
@@ -168,6 +170,14 @@ data class DebugTab(
   val variables: DebugVariables?
     get() = if (pause == null) withoutFrame else pause.variables
 }
+
+/** `SharedJavaDebuggerSession`, as the backend last said. */
+data class JavaSession(
+  val canEvaluate: Boolean = false,
+  val renderersMuted: Boolean = false,
+  /** `DebuggerSettings.ENABLE_MEMORY_AGENT`, which Calculate Retained Size needs. */
+  val memoryAgent: Boolean = false,
+)
 
 /** Why the program did not take a value (`Messages.showErrorDialog`). */
 data class ValueError(val message: String, val title: String)
@@ -260,6 +270,7 @@ internal class DebugSessions(
   private val saveInlineWatches: (List<DebugWatch>) -> Unit = {},
   /** The path of a position's file; null when the backend has none. */
   private val pathOf: suspend (DebugPosition) -> String? = { null },
+  private val memoryAgent: Boolean = false,
 ) {
   val state = MutableStateFlow(DebugState(libraryFrames = libraryFrames))
 
@@ -371,6 +382,7 @@ internal class DebugSessions(
         }
         follow(info.flow(environment?.get("isStarting"))) { copy(starting = it) }
         follow(message.flow(data["breakpointsMutedFlow"])) { copy(muted = it) }
+        launch { message.flow(session["processDescriptor"])?.firstOrNull()?.let { java(id, it) } }
         launch {
           info.flow(fields["pausedInfo"])?.collect { paused ->
             // False while stepping: IntelliJ then leaves the window as it is.
@@ -416,6 +428,35 @@ internal class DebugSessions(
           ))
     }
     following.start()
+  }
+
+  /** Follows a `JavaDebuggerSessionDto`; another debugger's descriptor has another kind. */
+  private suspend fun java(id: String, message: JsonWithFlows) = coroutineScope {
+    val fields = message.json.jsonObject
+    if (fields["kind"]?.jsonPrimitive?.content != "JavaSession") return@coroutineScope
+    fun change(change: JavaSession.() -> JavaSession) = state.update {
+      it.changing(id) { tab ->
+        tab.copy(java = (tab.java ?: JavaSession(memoryAgent = memoryAgent)).change())
+      }
+    }
+    fun canEvaluate(now: JsonElement) =
+      now.jsonObject.getValue("isEvaluationPossible").jsonPrimitive.boolean
+    change {
+      copy(
+        canEvaluate = canEvaluate(fields.getValue("initialState")),
+        renderersMuted = fields.getValue("areRenderersMutedInitial").jsonPrimitive.boolean,
+      )
+    }
+    launch {
+      message.flow(fields["stateFlow"])?.collect { now ->
+        change { copy(canEvaluate = canEvaluate(now.json)) }
+      }
+    }
+    launch {
+      message.flow(fields["areRenderersMutedFlow"])?.collect { now ->
+        change { copy(renderersMuted = now.json.jsonPrimitive.boolean) }
+      }
+    }
   }
 
   private fun add(session: JsonObject, complete: (DebugTab) -> DebugTab) {
@@ -469,6 +510,8 @@ internal class DebugSessions(
             }
           }
         }
+        // `XDebugViewSessionListener.settingsChanged`: e.g. other renderers, so other texts.
+        if (type == "SettingsChanged") launch { rebuilds.emit(Unit) }
         // The program ended while the question was open: the tab closes, as asked.
         if (type == "SessionStopped" && before.closing == id) remove(id)
       }
@@ -1463,7 +1506,17 @@ internal class DebugSessions(
         }
       }
     follow("descriptor", descriptor) {
-      copy(kind = it.jsonObject.getValue("kind").jsonPrimitive.content)
+      val fields = it.jsonObject
+      copy(
+        kind = fields.getValue("kind").jsonPrimitive.content,
+        javaObject =
+          (fields["objectReferenceInfo"] as? JsonObject)?.let { info ->
+            JavaObject(
+              info.getValue("typeName").jsonPrimitive.content,
+              info.getValue("canGetInstanceInfo").jsonPrimitive.boolean,
+            )
+          },
+      )
     }
   }
 
@@ -1492,12 +1545,35 @@ internal class DebugSessions(
   /** `CreateRendererAction`: the backend opens its Java Type Renderers dialog. */
   fun createRenderer(id: String, row: Int, tree: ValueTree?) {
     val value = variablesIn(id, tree)?.rows?.get(row) ?: return
+    askJava { javaActions.call("showCreateRendererDialog", value.valueId) }
+  }
+
+  /** `ShowInstancesByClassAction`: the backend lists the objects of the value's class. */
+  fun showInstances(id: String, row: Int, tree: ValueTree?) {
+    val value = variablesIn(id, tree)?.rows?.get(row) ?: return
+    askJava { javaActions.call("showInstancesDialog", value.valueId) }
+  }
+
+  /** `CalculateRetainedSizeAction`: the backend works it out in a dialog of its own. */
+  fun calculateRetainedSize(id: String, row: Int, tree: ValueTree?) {
+    val value = variablesIn(id, tree)?.rows?.get(row) ?: return
+    askJava { javaActions.call("showCalculateRetainedSizeDialog", value.valueId, value.name) }
+  }
+
+  /** `CustomizeContextViewAction`: the backend opens its settings for Java's data views. */
+  fun customizeDataViews() = askJava { javaActions.call("showCustomizeDataViewsDialog", projectId) }
+
+  /** `MuteRenderersAction`; the mark in the menu changes once the backend says so. */
+  fun muteRenderers(id: String, muted: Boolean) =
+    onSession(id) { apis.javaSession.call("muteRenderers", it.sessionId, muted) }
+
+  private fun askJava(call: suspend DebugApis.() -> Unit) {
     launch {
       try {
-        apis.javaActions.call("showCreateRendererDialog", value.valueId)
+        apis.call()
       } catch (failure: Exception) {
         currentCoroutineContext().ensureActive()
-        log("Debug: Create Renderer failed, ${failure::class.simpleName}")
+        log("Debug: a dialog of Java's debugger failed, ${failure::class.simpleName}")
       }
     }
   }

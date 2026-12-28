@@ -21,6 +21,9 @@ private val sessionStreams =
         "currentStateMessageFlow",
         "breakpointsMutedFlow",
         "isStarting",
+        "processDescriptor",
+        "stateFlow",
+        "areRenderersMutedFlow",
       ),
       signalKeys = setOf("restartRequest"),
     ),
@@ -246,10 +249,20 @@ internal val DebuggerNavigationApiDescriptor: RemoteApiDescriptor<DebuggerJsonAp
 internal val JavaDebuggerActionsApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
     "com.intellij.java.debugger.impl.shared.rpc.JavaDebuggerLuxActionsApi",
-    mapOf(signature("showCreateRendererDialog", debuggerUnit, "xValueId" to debuggerJson)),
+    mapOf(
+      signature("showCreateRendererDialog", debuggerUnit, "xValueId" to debuggerJson),
+      signature("showInstancesDialog", debuggerUnit, "xValueId" to debuggerJson),
+      signature(
+        "showCalculateRetainedSizeDialog",
+        debuggerUnit,
+        "xValueId" to debuggerJson,
+        "nodeName" to RemoteKind.Data(String.serializer()),
+      ),
+      signature("showCustomizeDataViewsDialog", debuggerUnit, "projectId" to debuggerJson),
+    ),
   )
 
-/** IntelliJ's `JavaDebuggerSessionApi`: only what the "View as" menu needs. */
+/** IntelliJ's `JavaDebuggerSessionApi`: only what the menu of a value needs. */
 internal val JavaDebuggerSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(
     "com.intellij.java.debugger.impl.shared.rpc.JavaDebuggerSessionApi",
@@ -259,6 +272,12 @@ internal val JavaDebuggerSessionApiDescriptor: RemoteApiDescriptor<DebuggerJsonA
         debuggerUnit,
         "rendererId" to RemoteKind.Data(JsonElement.serializer().nullable),
         "xValueIds" to debuggerJson,
+      ),
+      signature(
+        "muteRenderers",
+        debuggerUnit,
+        "sessionId" to debuggerJson,
+        "state" to boolean,
       ),
     ),
   )
