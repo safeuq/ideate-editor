@@ -1629,3 +1629,16 @@ regular expression in a string, and the character after an escape's backslashes,
 string around them. Their entries say "inherited", and the client paints nothing for them there. By IntelliJ's own lookup
 they have the color of brackets and of an escape, as in Ideate. In Light, where the scheme has no such entry, the client
 paints the whole escape.
+
+## Addendum (2026-12-29, 04:15 IST): the folded part of a line (issue 1121)
+
+A folded part, e.g. `{...}`, is a plain rectangle in the background of `FOLDED_TEXT_ATTRIBUTES`, as high as its line
+(measured in JetBrains Client, Islands Dark and Light: 22 of 22 high, square corners, one color). Ideate drew it 2 lower, with
+round corners and a border. This also replaces what [plans/gutter-icons.md](plans/gutter-icons.md) says about the border.
+
+- `FOLDED_TEXT_BORDER_COLOR` is only for a folded part that hides a mark which shows while folded and has a background
+  (`EditorPainter.paintFoldingBackground`). Ideate draws no such marks on a folded part, so it doesn't use the color.
+- The effect of `FOLDED_TEXT_ATTRIBUTES` is painted as on any text. High contrast has a boxed one and no background: a
+  square frame. Read in the source, not compared live.
+- A selected folded part has the selection's color (`IterationState` puts the selection over the fold). Seen in both
+  programs, Islands Dark.

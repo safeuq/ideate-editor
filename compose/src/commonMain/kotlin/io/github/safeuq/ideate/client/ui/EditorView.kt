@@ -6138,6 +6138,19 @@ private fun EditorLine(
         }
         // Identifier under caret, occurrences, …: under the selection.
         drawBackgrounds(Int.MIN_VALUE until SELECTION_LAYER)
+        // Placeholders, under the selection (IterationState). shortcut: no FOLDED_TEXT_BORDER_COLOR
+        // frame, which a fold only has around marks that show while folded
+        // (EditorPainter.paintFoldingBackground), when such marks are sent and drawn.
+        foldedStyle.background?.let { background ->
+          rowPart?.placeholderColumns()?.forEach { columns ->
+            val left = x(columns.first)
+            drawRect(
+              Color(background),
+              Offset(left, 0f),
+              Size(endX(columns.last + 1) - left, size.height),
+            )
+          }
+        }
         // Selection: to the end of the text on the last line, to the right edge on lines it
         // continues
         // past.
@@ -6187,30 +6200,21 @@ private fun EditorLine(
           )
         }
 
-        // Placeholders (EditorPainter): FOLDED_TEXT_ATTRIBUTES' background, and in the new UI a
-        // rounded box in its effect colour, else FOLDED_TEXT_BORDER_COLOR.
-        rowPart?.placeholderColumns()?.forEach { columns ->
-          val left = x(columns.first)
-          val width = endX(columns.last + 1) - left
-          val radius = CornerRadius(3.dp.toPx())
-          foldedStyle.background?.let {
-            drawRoundRect(
-              Color(it),
-              Offset(left, 1.dp.toPx()),
-              Size(width, size.height - 2.dp.toPx()),
-              radius,
+        // EditorPainter: a placeholder's effect is painted as any text's.
+        val foldedEffect = foldedStyle.effect
+        val foldedEffectColor = foldedStyle.effectColor
+        if (foldedEffect != null && foldedEffectColor != null)
+          rowPart?.placeholderColumns()?.forEach { columns ->
+            drawTextEffect(
+              foldedEffect,
+              Color(foldedEffectColor),
+              x(columns.first),
+              endX(columns.last + 1),
+              metrics.baseline,
+              metrics.lineHeight,
+              font,
             )
           }
-          (foldedStyle.effectColor ?: scheme.color("FOLDED_TEXT_BORDER_COLOR"))?.let {
-            drawRoundRect(
-              Color(it),
-              Offset(left, 1.dp.toPx()),
-              Size(width, size.height - 2.dp.toPx()),
-              radius,
-              style = Stroke(1.dp.toPx()),
-            )
-          }
-        }
         drawRowText()
         for (highlight in highlights) drawEffect(highlight, ::column, ::x, ::endX, metrics, font)
         var hintX = 0f

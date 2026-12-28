@@ -100,8 +100,8 @@ class EditorScheme(
     EditorScheme(
       name,
       listOf(mapOf("FOLDED_TEXT_ATTRIBUTES" to TextStyle())) + attributes,
-      colors.map { it - "FOLDED_TEXT_BORDER_COLOR" },
-      colorFallbacks - "FOLDED_TEXT_BORDER_COLOR",
+      colors,
+      colorFallbacks,
     )
 
   /**
