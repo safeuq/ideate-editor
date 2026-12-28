@@ -75,6 +75,29 @@ enum class ProblemsTab {
   }
 }
 
+/** `HighlightingPanel.findSelectedFile`: a diff has no document, so it counts as no file. */
+private fun SessionState.fileWithProblems() = editors.firstOrNull {
+  it.path == selectedEditor && it.path !in diffs
+}
+
+/** The number after each of [tabs]' names (`ProblemsViewPanel.getName`), 0 for none. */
+@Composable
+internal fun problemCounts(state: SessionState, tabs: List<String>): List<Int> {
+  val file = state.fileWithProblems()
+  val options = state.problems.problemsOptions
+  val inFile =
+    remember(file?.text, file?.highlights, options) {
+      if (file == null) 0 else ProblemsView.problemCount(file.text, file.highlights, options)
+    }
+  return tabs.map {
+    when (ProblemsTab.of(it)) {
+      ProblemsTab.FILE -> inFile
+      ProblemsTab.PROJECT_ERRORS -> state.problems.projectErrors.size
+      null -> 0
+    }
+  }
+}
+
 /** `ProblemsViewPanel`'s tree without rows: its text, and it takes the focus as a full one does. */
 @Composable
 private fun EmptyTree(text: String, modifier: Modifier) {
@@ -110,9 +133,7 @@ fun ProblemsToolWindow(
     ProjectErrorsPanel(state, session, onNavigated, modifier, scroll)
     return
   }
-  // HighlightingPanel.findSelectedFile: a diff has no document, so it counts as no file.
-  val file =
-    state.editors.firstOrNull { it.path == state.selectedEditor && it.path !in state.diffs }
+  val file = state.fileWithProblems()
   val problems =
     remember(file?.text, file?.highlights) {
       if (file == null) emptyList()

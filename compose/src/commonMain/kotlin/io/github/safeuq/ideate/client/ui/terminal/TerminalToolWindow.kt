@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -27,6 +28,7 @@ import io.github.safeuq.ideate.client.session.PopupList
 import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
+import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.terminal.OpenShellAction
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabOrigin
@@ -273,10 +275,27 @@ internal fun TerminalTabList(
   onSelect: (Int) -> Unit,
   onClose: () -> Unit,
   minimumWidth: Dp = 0.dp,
+  /** [HeaderTabList.counts]. */
+  counts: List<Int> = emptyList(),
 ) {
+  val gray = Islands.textSecondary.toArgb().toLong() and 0xFFFFFFFFL
   val list =
-    remember(titles) {
-      PopupList(titles.map { PopupRow(null, it) }, listPopup = true, searchEnabled = true).also {
+    remember(titles, counts, gray) {
+      val rows = titles.mapIndexed { index, title ->
+        val count = counts.getOrElse(index) { 0 }
+        if (count <= 0) PopupRow(null, title)
+        else
+          PopupRow(
+            null,
+            "$title  $count",
+            fragments =
+              listOf(
+                TextFragment(title, 0, null),
+                TextFragment("  $count", 0, gray),
+              ),
+          )
+      }
+      PopupList(rows, listPopup = true, searchEnabled = true).also {
         it.selected = selected
       }
     }

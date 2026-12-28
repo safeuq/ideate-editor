@@ -110,3 +110,24 @@ On the Mac at 1400 × 1000, against a scratch project:
 ## Not checked
 
 What the backend's own Project Errors tab holds, and the links in Qodana: they may open the browser.
+
+## Addendum 2026-12-28 23:15 IST: the number after a Problems tab's name (issue 1052)
+
+`ProblemsViewPanel.getName` puts the number of the listed problems after the names of File and Project Errors. The
+backend sends the names without it ("File ", "Project Errors "), so Ideate counts on its own side:
+`ProblemsView.problemCount` for File (the severities hidden in View Options don't count, as in
+`ProblemsViewHighlightingFileRoot.getProblemCount`), the rows for Project Errors.
+
+| Measured in JetBrains Client, Islands Dark | Value |
+|---|---|
+| Text | "File", then "3" in the same font, 13 px plain |
+| Distance | 8 px |
+| Colour of the number | `Component.infoForeground` (#73767C) |
+| File's tab with one digit | 65 px wide |
+| Another tab selected | the number stays |
+| No problems or no open file | only the name |
+
+IntelliJ uses the same text for the grouped header (Group Tabs) and for the list of tabs, so the number is there too.
+Read in the sources, not looked at in JetBrains Client: the grouped header, the list, and Project Errors with a number.
+Tests: `ProblemsToolWindowTest.theTabsShowHowManyProblemsTheyList`, `aTabWithoutProblemsHasNoNumber`,
+`groupedTabsShowTheNumberToo`.

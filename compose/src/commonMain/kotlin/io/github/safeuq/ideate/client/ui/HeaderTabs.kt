@@ -46,6 +46,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -91,6 +92,8 @@ fun HeaderTab(
   icon: HeaderTabIcon? = null,
   /** Shows the pin in place of the close button; [onClose] then takes the pin away. */
   isPinned: Boolean = false,
+  /** In grey after the title, e.g. File's 3 problems; 0 shows nothing. */
+  count: Int = 0,
 ) {
   val pill = RoundedCornerShape(Islands.headerTabRadius)
   val interaction = remember { MutableInteractionSource() }
@@ -157,12 +160,26 @@ fun HeaderTab(
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
       )
+      TabCount(count, style)
       if (onClose != null) {
         Spacer(Modifier.width(Islands.headerTabCloseGap - 2.dp))
         TabCloseButton(title, isPinned, onClose)
       }
     }
   }
+}
+
+/** `ProblemsViewPanel.getName`: 8 dp after a tab's name its number in grey, in the name's font. */
+@Composable
+private fun TabCount(count: Int, style: TextStyle) {
+  if (count <= 0) return
+  Spacer(Modifier.width(8.dp))
+  BasicText(
+    count.toString(),
+    style = style.copy(color = Islands.textSecondary),
+    maxLines = 1,
+    softWrap = false,
+  )
 }
 
 /**
@@ -246,6 +263,8 @@ class HeaderTabList(
   val icons: List<HeaderTabIcon> = emptyList(),
   /** Closes these tabs, then selects the second argument, an index from before; null: as is. */
   val onClose: (List<Int>, Int?) -> Unit = { _, _ -> },
+  /** The number after each name, e.g. how many problems the File tab lists; 0: none. */
+  val counts: List<Int> = emptyList(),
   val pinned: List<Boolean> = emptyList(),
   /** Pins (true) or unpins a tab; null: these tabs have no pin. */
   val onPin: ((Int, Boolean) -> Unit)? = null,
@@ -314,14 +333,14 @@ fun HeaderTabs(
     ) {
       tab()
       if (listShown && index == tabs.selected) {
-        TabListPopup(tabs.names, tabs.selected, tabs.onSelect) { listShown = false }
+        TabListPopup(tabs.names, tabs.selected, tabs.onSelect, tabs.counts) { listShown = false }
       }
     }
   if (grouped) {
-    Tab(tabs.selected) { ComboHeaderTab(tabs.names, tabs.selected, tabs.onSelect) }
+    Tab(tabs.selected) { ComboHeaderTab(tabs.names, tabs.selected, tabs.counts, tabs.onSelect) }
     return
   }
-  HeaderTabRow(tabs.names, tabs.selected, tabs.onSelect) {
+  HeaderTabRow(tabs.names, tabs.selected, tabs.onSelect, counts = tabs.counts) {
     tabs.names.forEachIndexed { index, name ->
       Tab(index) {
         HeaderTab(
@@ -337,6 +356,7 @@ fun HeaderTabs(
             },
           isPinned = tabs.isPinned(index),
           icon = tabs.icons.getOrNull(index),
+          count = tabs.counts.getOrElse(index) { 0 },
         )
       }
     }
@@ -349,10 +369,11 @@ internal fun TabListPopup(
   names: List<String>,
   selected: Int,
   onSelect: (Int) -> Unit,
+  counts: List<Int> = emptyList(),
   onClose: () -> Unit,
 ) =
   AppPopup(DropDownPosition(beside = false), onDismissRequest = onClose) {
-    TerminalTabList(names, selected, onSelect = onSelect, onClose = onClose)
+    TerminalTabList(names, selected, onSelect = onSelect, onClose = onClose, counts = counts)
   }
 
 /** The menu of tab [index], as `ToolWindowContentUi.initContentActionGroup`. */
@@ -498,6 +519,7 @@ fun HeaderTabRow(
   selected: Int,
   onSelect: (Int) -> Unit,
   modifier: Modifier = Modifier,
+  counts: List<Int> = emptyList(),
   tabs: @Composable () -> Unit,
 ) {
   val hidden = LocalHiddenHeaderTabs.current
@@ -518,6 +540,7 @@ fun HeaderTabRow(
                   selected = 0,
                   onSelect = { onSelect(shown[it]) },
                   onClose = close,
+                  counts = shown.map { counts.getOrElse(it) { 0 } },
                 )
               }
             }
@@ -561,7 +584,12 @@ fun HeaderTabRow(
  * one tab it is only the name (`isToDrawCombo`).
  */
 @Composable
-fun ComboHeaderTab(names: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+fun ComboHeaderTab(
+  names: List<String>,
+  selected: Int,
+  counts: List<Int> = emptyList(),
+  onSelect: (Int) -> Unit,
+) {
   var listShown by remember { mutableStateOf(false) }
   var width by remember { mutableStateOf(0) }
   val several = names.size > 1
@@ -590,6 +618,7 @@ fun ComboHeaderTab(names: List<String>, selected: Int, onSelect: (Int) -> Unit) 
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+      TabCount(counts.getOrElse(selected) { 0 }, style)
       Spacer(Modifier.width(Islands.headerComboIconGap))
       if (several)
         LocalIcons.current.painter("expui/general/chevronDown.svg")?.let {
@@ -605,6 +634,7 @@ fun ComboHeaderTab(names: List<String>, selected: Int, onSelect: (Int) -> Unit) 
           onSelect = onSelect,
           onClose = close,
           minimumWidth = with(LocalDensity.current) { width.toDp() },
+          counts = counts,
         )
       }
     }

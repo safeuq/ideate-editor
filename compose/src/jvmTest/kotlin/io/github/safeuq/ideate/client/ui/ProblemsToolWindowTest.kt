@@ -6,9 +6,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -22,6 +26,9 @@ import io.github.safeuq.ideate.client.session.DiffTab
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.HighlightInfo
+import io.github.safeuq.ideate.client.session.ProblemsOptions
+import io.github.safeuq.ideate.client.session.ProblemsState
+import io.github.safeuq.ideate.client.session.ProjectProblem
 import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
@@ -147,4 +154,77 @@ class ProblemsToolWindowTest {
       session.stop()
     }
   }
+
+  /** Three warnings and a weak warning, which View Options hides, and one project error. */
+  private fun stateWithProblems(): SessionState {
+    val highlights =
+      listOf(300, 300, 300, 200).mapIndexed { line, severity ->
+        val info =
+          HighlightInfo("PROBLEM", severity, "Problem $line", null, null, null, false, false)
+        Highlight(line + 10L, line * 2, line * 2 + 1, 0, TextStyle(), info)
+      }
+    return SessionState(
+      editors = listOf(EditorFile("/p/A.java", "a\nb\nc\nd\n", highlights, emptyList())),
+      selectedEditor = "/p/A.java",
+      problems =
+        ProblemsState(
+          problemsOptions = ProblemsOptions(hiddenSeverities = setOf(200)),
+          projectErrors = listOf(ProjectProblem("1", "Broken", null, null, null, 0, 0)),
+        ),
+    )
+  }
+
+  private fun header(state: SessionState, grouped: Boolean, check: ComposeUiTest.() -> Unit) =
+    showUi(
+      500,
+      300,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val names = listOf("File", "Project Errors", "Qodana")
+          val tabs = HeaderTabList(names, 0, counts = problemCounts(state, names)) {}
+          HeaderTabs(tabs, isActive = true, grouped)
+        }
+      },
+      check,
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1052
+   *
+   * File and Project Errors have the number of the problems they list after their name, 8 dp away.
+   */
+  @Test
+  fun theTabsShowHowManyProblemsTheyList() =
+    header(stateWithProblems(), grouped = false) {
+      val name = onNodeWithText("File", useUnmergedTree = true).getUnclippedBoundsInRoot()
+      val number = onNodeWithText("3", useUnmergedTree = true).getUnclippedBoundsInRoot()
+      assertEquals(8f, (number.left - name.right).value, 1f)
+      onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1052
+   *
+   * Without problems a tab is only its name, without a 0.
+   */
+  @Test
+  fun aTabWithoutProblemsHasNoNumber() =
+    header(SessionState(), grouped = false) {
+      onNodeWithText("File", useUnmergedTree = true).assertIsDisplayed()
+      onAllNodesWithText("0", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1052
+   *
+   * Grouped, the number is after the selected tab's name and in the list of the tabs.
+   */
+  @Test
+  fun groupedTabsShowTheNumberToo() =
+    header(stateWithProblems(), grouped = true) {
+      onNodeWithText("3", useUnmergedTree = true).assertIsDisplayed()
+      onNodeWithText("File", useUnmergedTree = true).performClick()
+      waitForIdle()
+      onNodeWithText("Project Errors  1", useUnmergedTree = true).assertExists()
+    }
 }

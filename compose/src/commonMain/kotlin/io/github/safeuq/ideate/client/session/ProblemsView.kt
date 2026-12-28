@@ -285,9 +285,9 @@ object ProblemsView {
     highlights
       .ofKind(MarkKind.PROBLEM)
       .mapNotNull { highlight ->
+        if (!isProblem(highlight, text, level)) return@mapNotNull null
         val info = highlight.info ?: return@mapNotNull null
         val description = info.description ?: return@mapNotNull null
-        if (info.severity < level || highlight.start !in 0..text.length) return@mapNotNull null
         val lineStart = text.lastIndexOf('\n', highlight.start - 1) + 1
         HighlightingProblem(
           highlightId = highlight.id,
@@ -306,6 +306,22 @@ object ProblemsView {
         )
       }
       .sortedWith(ProblemsViewNodeComparator)
+
+  /** `ProblemsViewHighlightingWatcher.isValid`. */
+  private fun isProblem(highlight: Highlight, text: String, level: Int): Boolean {
+    val info = highlight.info ?: return false
+    return info.description != null && info.severity >= level && highlight.start in 0..text.length
+  }
+
+  /**
+   * How many problems the File tab lists under [options]
+   * (`ProblemsViewHighlightingFileRoot.getProblemCount`). It runs with every letter, so it doesn't
+   * make the rows.
+   */
+  fun problemCount(text: String, highlights: List<Highlight>, options: ProblemsOptions): Int =
+    highlights.ofKind(MarkKind.PROBLEM).count {
+      isProblem(it, text, FILE_LEVEL) && it.info?.severity !in options.hiddenSeverities
+    }
 
   /**
    * [problems] as the File tab lists them under [options], as `ProblemFilter` and

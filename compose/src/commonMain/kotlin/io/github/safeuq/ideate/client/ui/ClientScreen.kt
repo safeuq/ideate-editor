@@ -1145,6 +1145,9 @@ fun ClientScreen(
                   onClose = { closed, selected ->
                     session.closeBackendTabs(window.id, closed, selected)
                   },
+                  counts =
+                    if (window == ToolWindow.PROBLEMS) problemCounts(state, view.tabs)
+                    else emptyList(),
                   pinned = view.pinned,
                   onPin = { index, pinned -> session.pinBackendTab(window.id, index, pinned) },
                 ) {
