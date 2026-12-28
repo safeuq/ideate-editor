@@ -348,6 +348,31 @@ class EditorDockedLookupTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/1064
    *
+   * On Android the list's window and the editor's don't show the same frame at the same time, so
+   * the line is at its place for some frames before the list is seen.
+   */
+  @Test
+  fun theListWaitsForTheEditorsWindow() = editor {
+    mainClock.autoAdvance = false
+    lookup = lookup(items(8))
+    val lines = mutableListOf<Any>()
+    val isSeen =
+      (0 until 30).any {
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        lines += caretLine()
+        if (onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty()) return@any false
+        val popup = onAllNodes(isPopup()).onLast().captureToImage().toPixelMap()
+        (0 until 915).any { y -> (0..411).all { popup[it, y] == Islands.popupBorder } }
+      }
+    assertTrue(isSeen, "the list isn't seen")
+    assertTrue(lines.first() != lines.last(), "the code hasn't scrolled")
+    assertEquals(1, lines.takeLast(4).distinct().size, "the line's places: $lines")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1064
+   *
    * Only a list that the code scrolls for waits: with room below the line, and in a wide window, it
    * is seen as soon as it has its size.
    */

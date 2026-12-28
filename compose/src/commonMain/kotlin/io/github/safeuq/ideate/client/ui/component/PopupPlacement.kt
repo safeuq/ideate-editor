@@ -26,7 +26,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -78,7 +80,8 @@ import io.github.safeuq.ideate.client.ui.PHONE_SMALLEST_SIDE
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Shows the app's menus and popups (docs/intellij-look.md section 24). The default is Compose's
@@ -188,10 +191,18 @@ object WindowLayerPopupHost : PopupHost {
     var height by remember { mutableIntStateOf(0) }
     // Not seen before its line is scrolled to its place (issue 1064). Once seen it stays.
     val isSeen = remember { booleanArrayOf(false) }
+    val hasCovered = remember { booleanArrayOf(false) }
     var hasWaited by remember { mutableStateOf(false) }
+    val coversLine by rememberUpdatedState {
+      place?.line?.coversLine(height, place.dock.bottom) == true
+    }
     if (position is LinePlacement)
       LaunchedEffect(Unit) {
-        delay(LONGEST_SCROLL_MS)
+        withTimeoutOrNull(LONGEST_SCROLL_MS) {
+          snapshotFlow { height > 0 && !coversLine() }.first { it }
+          // On Android the editor's window shows the scrolled code some frames after this one.
+          repeat(FRAMES_BEHIND) { withFrameNanos {} }
+        }
         hasWaited = true
       }
     if (place?.dock?.isAtBottom == true)
@@ -229,8 +240,8 @@ object WindowLayerPopupHost : PopupHost {
                   .heightIn(max = place.mostHeight.toDp())
                   .onSizeChanged { height = it.height }
                   .drawWithContent {
-                    val covers = place.line?.coversLine(height, place.dock.bottom) == true
-                    if (!covers || hasWaited) isSeen[0] = true
+                    if (coversLine()) hasCovered[0] = true
+                    if (!hasCovered[0] || hasWaited) isSeen[0] = true
                     if (isSeen[0]) drawContent()
                   }
               },
@@ -323,6 +334,8 @@ private val LocalDockPlace = compositionLocalOf<DockPlace?> { null }
 
 /** A popup whose line hasn't come to its place after this long is shown all the same. */
 private const val LONGEST_SCROLL_MS = 500L
+
+private const val FRAMES_BEHIND = 3
 
 /** The first child lowest, the next ones over it. */
 internal object BottomUp : Arrangement.Vertical {
