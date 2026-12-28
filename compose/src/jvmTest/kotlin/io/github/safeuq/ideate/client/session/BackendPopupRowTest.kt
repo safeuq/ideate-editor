@@ -266,7 +266,7 @@ class BackendPopupRowTest {
     val styled = BeStyleControl(panel)
     styled.margin.set(BeMarginModifier(margin(16, 6, 16, 6)))
     val row = BeRow.of(BeTreeGridLine(listOf(styled))) { null }
-    assertEquals(RowInsets(16, 6, 16, 6, iconGap = 8, lineGap = 2), row.insets)
+    assertEquals(RowInsets(16, 6, 16, 6, iconGap = 10, lineGap = 2), row.insets)
   }
 
   /** A row as the backend sends New Scratch File's and Alt+Enter's: icon, text, keys. */

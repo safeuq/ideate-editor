@@ -252,7 +252,7 @@ data class RowDetail(val text: String, val iconPath: String?)
  * A row's spacing as the backend sends it, in IntelliJ's units from the list cell's edge: the
  * `BeStyleControl` margin around the row ([left], [top], [right], [bottom]), the gap between the
  * icon and the text, and the gap above and below each text line. E.g. New Project…: `RowInsets(16,
- * 0, 8, 0, iconGap = 4)`; a project: `RowInsets(16, 6, 16, 6, iconGap = 8, lineGap = 2)`. The
+ * 0, 8, 0, iconGap = 4)`; a project: `RowInsets(16, 6, 16, 6, iconGap = 10, lineGap = 2)`. The
  * defaults are for a row that sends none (New ▸ Java Class's kinds).
  */
 data class RowInsets(
@@ -312,6 +312,10 @@ class PopupRow(
   /** The row has a submenu ([BeListPopupLine.hasSubstep]): IntelliJ draws ▸ at its right. */
   val hasSubmenu
     get() = (line as? BeListPopupLine)?.hasSubstep == true
+
+  /** A row of Alt+Enter's list: its submenu opens with ⋮, not with ▸. */
+  val isIntention
+    get() = line is BeIntentionPopupLine
 }
 
 /**
@@ -1390,10 +1394,11 @@ internal class BeRow(
             each.items.valueOrNull.orEmpty().forEach { cell ->
               if (fragments.none { it.text.isNotEmpty() }) {
                 look(cell.content)
-                // The avatar's cell has the gap to the name on its right (8); the name's cell has
-                // the gap above and below each line (2).
+                // The avatar's cell has the gap to the name on its right (8), and JetBrains Client
+                // draws the name as a SimpleColoredComponent, 2 further in; the name's cell has the
+                // gap above and below each line (2).
                 val gaps = cell.gridConstraints.gaps
-                if (fragments.none { it.text.isNotEmpty() }) iconGap = gaps.right.multiplier
+                if (fragments.none { it.text.isNotEmpty() }) iconGap = gaps.right.multiplier + 2
                 else lineGap = gaps.top.multiplier
                 return@forEach
               }

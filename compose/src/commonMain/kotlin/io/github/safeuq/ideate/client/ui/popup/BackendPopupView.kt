@@ -7,12 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -626,6 +628,10 @@ private object Look {
   val ownNumberEnd = 8.dp
   val selectionRadius = 4.dp
 
+  // Behind an intention's text, in every row of the list: 8, then the place of ⋮ (`buttonWidth`).
+  val moreGap = 8.dp
+  val moreWidth = 32.dp
+
   // The search field in JetBrains Client (Project's +): the line from 12 to 12 before the popup's
   // edge at y 33, the rows from 46.
   val searchHeight = 33.dp
@@ -740,6 +746,7 @@ internal fun PopupListView(
   // As PopupFactoryImpl's ActionItem: once any row has an icon, a row without one gets an empty
   // icon of the same size, e.g. More Actions' Edit… lines up with "Run 'Forever'" above it.
   val iconSlot = !plain && list.rows.any { it.iconPath != null || it.avatar != null }
+  val hasMoreButtons = onExpand != null && list.rows.any { it.isIntention }
   val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
   val minimumWidth =
@@ -874,7 +881,7 @@ internal fun PopupListView(
         if (details.isEmpty())
           // With keys behind it the text gives way in a narrow window, and the keys end the row.
           Row(
-            if (atEnd == null) Modifier else Modifier.weight(1f),
+            if (atEnd == null && !hasMoreButtons) Modifier else Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             BasicText(
@@ -957,7 +964,20 @@ internal fun PopupListView(
               submenu.second()
             }
           }
-        if (row.hasSubmenu && onExpand != null) {
+        if (hasMoreButtons)
+          Box(
+            Modifier.width(Look.moreGap + Look.moreWidth - insets.iconGap.dp).height(rowHeight),
+            contentAlignment = Alignment.CenterEnd,
+          ) {
+            val selected = index == list.selected
+            // D130: a finger's tap chooses the row, so it can't select it first to get the button.
+            if (row.hasSubmenu && (selected || LastPress.isFinger))
+              MoreButton(withSeparator = selected) {
+                list.selected = index
+                onExpand?.invoke(row)
+              }
+          }
+        else if (row.hasSubmenu && onExpand != null) {
           if (atEnd == null) Spacer(Modifier.weight(1f))
           icons.painter("expui/general/chevronRight.svg")?.let {
             Image(
@@ -971,6 +991,41 @@ internal fun PopupListView(
             )
           }
         }
+      }
+    }
+  }
+}
+
+/**
+ * The ⋮ of an intention's row, which opens its submenu: `NonActionsPopupInlineSupport` with
+ * `createExtraButton`, and `PopupListElementRenderer`'s line before it.
+ */
+@Composable
+private fun MoreButton(withSeparator: Boolean, onClick: () -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    if (withSeparator)
+      Box(
+        Modifier.padding(vertical = Islands.int("List.Button.separatorInset", 4).dp)
+          .width(1.dp)
+          .fillMaxHeight()
+          .background(Islands.color("List.Button.separatorColor") { Color.Transparent }),
+      )
+    Spacer(Modifier.width(1.dp))
+    Box(
+      Modifier.width(Look.moreWidth)
+        .fillMaxHeight()
+        .background(
+          if (hovered) Islands.color("List.Button.hoverBackground") { Color.Transparent }
+          else Color.Transparent,
+          RoundedCornerShape(Look.selectionRadius),
+        )
+        .clickable(interaction, indication = null, onClick = onClick),
+      contentAlignment = Alignment.Center,
+    ) {
+      LocalIcons.current.painter("expui/general/moreVertical.svg")?.let {
+        Image(it, IdeateBundle.message("editor.more.actions"), Modifier.size(16.dp))
       }
     }
   }

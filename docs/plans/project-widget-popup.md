@@ -955,3 +955,39 @@ the arrow at the end of Alt+Enter's rows, which wasn't seen in JetBrains Client.
 
 Seen in Ideate after the change: "+" 230 wide (JetBrains Client 231), the project widget 181 (its rows ask for 182), Alt+Enter 330
 as before, also in a window 360 wide. Not looked at on Android.
+
+## Addendum 2026-12-28 15:06 IST: a project's name, and the button in Alt+Enter's rows (issue 877)
+
+Measured in JetBrains Client, in dp from the popup's left edge.
+
+The project widget: the text of "IntelliJ IDEA Home" starts at 42, a project's name and path at 46. Ideate had 40 and 44. The
+backend sends 8 between the icon's cell and the text; the other 2 are the left inset of the `SimpleColoredComponent` that draws
+the text, as in the addendum on issue 874. Now both are the same.
+
+Alt+Enter on `count` in `int count = list.size();`, popup 291 wide, rows of 24:
+
+| Row | JetBrains Client | Ideate before |
+|---|---|---|
+| selected, or under the mouse, with a submenu | a line and ⋮ | ▸ |
+| another row with a submenu | nothing | ▸ |
+| a row without a submenu | nothing | nothing |
+
+| Part | Place |
+|---|---|
+| text | from 16, 8 behind it |
+| the line | 1 wide, at 249; 4 above and below (`List.Button.separatorInset`), `List.Button.separatorColor` |
+| the button | 251 to 283, the selection's right edge: 32 wide (16 and 8 at each side, `buttonWidth`), as high as the row |
+| ⋮ | 16, in the middle of the button |
+| the button under the mouse | `List.Button.hoverBackground` |
+
+The 32 are kept free in every row of the list, also in those without a submenu, so the widest text sets the width: 16 + text + 8 +
+32 + 8. A click on ⋮ opens the submenu, a click on the rest of the row runs the intention.
+
+IntelliJ's flow: `ListPopupImpl` takes `NonActionsPopupInlineSupport` for a list that isn't one of actions. A row that has a
+submenu and is final (it can be chosen itself) gets the button and no arrow; one that only opens its submenu keeps ▸. The
+backend's model has no word for "final", so Ideate goes by the row's class, `BeIntentionPopupLine`.
+
+On touch each row with a submenu shows its ⋮: D130 in [deviations.md](../deviations.md).
+
+Not checked: the list in JetBrains Client while its window has the focus (another app had it during the measurement), and Ideate
+on a device.
