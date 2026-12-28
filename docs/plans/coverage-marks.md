@@ -151,3 +151,23 @@ A click on line 5's mark in JetBrains Client opened no hint in a test run with t
 | Focus | the toolbar's shortcuts belong to the editor, so the caret stays there |
 
 The toolbar's height and the space around its icons need a look at a client in front.
+
+## Addendum (2026-12-28, 10:50 IST): the hint measured in JetBrains Client (issue 990)
+
+Seen with the window in front, Islands Dark, density 2, editor font size 13. The report's text was "Partially Covered" and "Covered 2/4 branches". All in dp:
+
+| Part | Size |
+|---|---|
+| Whole hint | 188 × 100: 1 empty on each side, no line around it that can be seen |
+| Toolbar | 34 high: 5 above and below, 7 at the sides, buttons 26 × 24 |
+| Between toolbar and report | 5, and 1 more above the report |
+| Report's box | 170 × 50 with 8 at the sides, 4 above and below; a line of 1 (#787878), 2 inside it |
+| Text | 164 × 44: two lines of 22, on the caret row's colour (#1F2024) |
+
+The report sets the hint's width, not the toolbar. Buttons that don't fit go behind a ">" at the right end: for the two-line report only "Hide coverage" (91 wide), for "Uncovered" all but the two arrows.
+
+From the gutter's left edge: the hint starts at 7 (its empty 1), the toolbar at 8, the report's box at 16. Top: the lower edge of the clicked line.
+
+"Next" puts the caret at the start of the next marked line (6:1 from line 5) and shows that line's hint. Shift alone leaves the hint open, an arrow key closes it. The caret stays where it was after a click on the mark.
+
+Not tried: scrolling, a line with no room below it, and a click behind the ">".
