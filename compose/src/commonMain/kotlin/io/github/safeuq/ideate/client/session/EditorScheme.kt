@@ -74,8 +74,11 @@ data class TextStyle(
 @Serializable
 class EditorScheme(
   val name: String,
-  /** Per scheme of the chain (the scheme, then its parent): its own entries by key. */
-  private val attributes: List<Map<String, TextStyle>>,
+  /**
+   * Per scheme of the chain (the scheme, then its parent): its own entries by key. Null: the key
+   * takes its fallback's style, whatever the parent says for it (`INHERITED_ATTRS_MARKER`).
+   */
+  private val attributes: List<Map<String, TextStyle?>>,
   private val colors: List<Map<String, Long>>,
   private val colorFallbacks: Map<String, String>,
 ) {
@@ -116,9 +119,15 @@ class EditorScheme(
   /** The merged styles of [style], as every highlight asks: a large XML file has few pairs. */
   @Transient private val layered = ConcurrentHashMap<List<List<String>>, TextStyle>()
 
-  private fun styleOf(keyChain: List<String>): TextStyle? = keyChain.firstNotNullOfOrNull { key ->
-    attributes.firstNotNullOfOrNull { it[key] }
-  }
+  /**
+   * `EditorColorsSchemeImpl.getAttributes`; the parent's own lookup only when nothing is found.
+   * Also for the keys of an embedded regular expression (deviation D142).
+   */
+  private fun styleOf(keyChain: List<String>): TextStyle? =
+    attributes.indices.firstNotNullOfOrNull { level ->
+      val schemes = attributes.subList(level, attributes.size)
+      keyChain.firstNotNullOfOrNull { key -> schemes.firstOrNull { key in it }?.get(key) }
+    }
 
   /** A scheme color such as `CARET_ROW_COLOR`; follows color-key fallbacks too. */
   fun color(key: String): Long? {
@@ -166,8 +175,11 @@ class EditorScheme(
         attributes =
           models.map { scheme ->
             scheme.attributes
-              .filter { !it.isInherited && it.attributes != null }
-              .associate { it.textAttributesKey.externalName to it.attributes!!.toStyle() }
+              .filter { it.isInherited || it.attributes != null }
+              .associate { entry ->
+                entry.textAttributesKey.externalName to
+                  entry.attributes?.takeUnless { entry.isInherited }?.toStyle()
+              }
           },
         colors =
           models.map { scheme ->
@@ -191,9 +203,9 @@ class EditorScheme(
     }
 
     /**
-     * The scheme [name] with its parents' entries, as JetBrains Client sends its own to the backend
-     * (`UnattendedHostSession.convertEditorColorSchemeToModel`): an entry of the scheme goes before
-     * its parent's. Null until the backend has sent them all.
+     * The scheme [name] with its parents' entries, as JetBrains Client sends its own to the
+     * backend: an entry of the scheme goes before its parent's, also one that only says "as the
+     * fallback key", which isn't sent. Null until the backend has sent them all.
      */
     fun toModel(
       name: String,
@@ -206,8 +218,9 @@ class EditorScheme(
         isDark = "Darcula" in names,
         chain
           .flatMap { it.attributes }
-          .filter { !it.isInherited && it.attributes != null }
+          .filter { it.isInherited || it.attributes != null }
           .distinctBy { it.textAttributesKey.externalName }
+          .filter { !it.isInherited }
           .map { TextAttributesPair(it.textAttributesKey.externalName, it.attributes!!) },
         chain
           .flatMap { it.colors }
