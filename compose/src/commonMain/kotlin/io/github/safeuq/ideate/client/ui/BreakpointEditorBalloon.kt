@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -64,6 +67,7 @@ import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.Link
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.OutlinedButton
 import io.github.safeuq.ideate.client.ui.component.RadioButtonRow
 import io.github.safeuq.ideate.client.ui.component.TextField
@@ -142,7 +146,10 @@ fun BreakpointEditorBalloon(
         closes
       }
       // The pointer, then the panel's insets (8, 21, 8, 5 with the pointer inside the 21).
-      .dialogBalloon(fill, border),
+      .dialogBalloon(fill, border)
+      .then(
+        if (LocalDock.current == null) Modifier else Modifier.verticalScroll(rememberScrollState()),
+      ),
     verticalArrangement = Arrangement.spacedBy(ROW_GAP),
   ) {
     Box(Modifier.height(21.dp).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
@@ -242,7 +249,8 @@ fun BreakpointEditorBalloon(
       Modifier.padding(top = 25.dp).height(40.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Box(Modifier.width(DONE_LEFT)) {
+      // Docked, Done stands at the right edge.
+      Box(if (LocalDock.current != null) Modifier.weight(1f) else Modifier.width(DONE_LEFT)) {
         Link(IdeateBundle.message("breakpoint.editor.more"), onClick = { onMore(settings) })
       }
       OutlinedButton(IdeateBundle.message("breakpoint.editor.done")) { onDone(settings) }
@@ -278,7 +286,9 @@ private fun ExpressionRow(
   onDone: () -> Unit,
   takesFocus: Boolean,
   tag: String,
-) {
+) = BoxWithConstraints {
+  // 385 in the balloon's own width; docked, the window's width counts.
+  val width = maxWidth - 15.dp
   val fieldFocus = remember { FocusRequester() }
   var focused by remember { mutableStateOf(takesFocus) }
   val documentShown = editor != null
@@ -298,8 +308,8 @@ private fun ExpressionRow(
     Box(Modifier.height(40.dp).padding(start = 9.dp, top = 6.dp)) {
       val fieldModifier =
         Modifier.testTag(tag).focusRequester(fieldFocus).onFocusChanged { focused = it.hasFocus }
-      if (editor == null) TextField(text, onText, fieldModifier.width(385.dp))
-      else ExpressionComboBox(editor, focused, fieldFocus, fieldModifier, onDone)
+      if (editor == null) TextField(text, onText, fieldModifier.width(width))
+      else ExpressionComboBox(editor, focused, fieldFocus, fieldModifier, onDone, width)
     }
   }
 }

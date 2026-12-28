@@ -60,7 +60,10 @@ class LowDialogTest {
       content = {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
-          LocalDialog provides { _, _, dialog -> Box(Modifier.size(500.dp, room.dp)) { dialog() } },
+          LocalDialog provides
+            { _, _, _, dialog ->
+              Box(Modifier.size(500.dp, room.dp)) { dialog() }
+            },
           content = content,
         )
       },

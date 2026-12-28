@@ -101,6 +101,8 @@ import io.github.safeuq.ideate.client.ui.component.SearchTextField
 import io.github.safeuq.ideate.client.ui.component.SpinningProgress
 import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.isDockedAtBottom
+import io.github.safeuq.ideate.client.ui.component.isNarrowWindow
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
@@ -168,12 +170,13 @@ internal fun SearchEverywherePopup(
     search.choose(row, popup, modifiers)
     onChosen()
   }
+  val isNarrow = isNarrowWindow()
   LayerPopup(
     position = remember(top, density) { SearchPosition(with(density) { top.roundToPx() }) },
     onDismissRequest = search::close,
     docks = true,
   ) {
-    val isDocked = LocalDock.current != null
+    val isDocked = isDockedAtBottom()
     Column(
       (if (isDocked) Modifier.fillMaxWidth()
         else
@@ -231,7 +234,8 @@ internal fun SearchEverywherePopup(
           // SeAllFilterEditor's CheckBoxSearchEverywhereToggleAction.
           if (popup.tab.isAllTab) {
             CheckboxRow(
-              IdeateBundle.message("search.everywhere.include.non.project.items"),
+              if (isNarrow) IdeateBundle.message("search.everywhere.non.project")
+              else IdeateBundle.message("search.everywhere.include.non.project.items"),
               popup.everywhere,
             ) {
               search.everywhere(it)
@@ -341,7 +345,7 @@ internal fun SearchEverywherePopup(
           state = listState,
           reverseLayout = isDocked,
           modifier =
-            (if (isDocked) Modifier.weight(1f, fill = false).heightIn(max = Looks.maxListHeight)
+            (if (isDocked) Modifier.weight(1f, fill = false)
               else Modifier.heightIn(max = minOf(Looks.maxListHeight, maxHeight)))
               .fillMaxWidth()
               .padding(vertical = if (popup.rows.isEmpty()) 0.dp else Looks.listVerticalPadding),

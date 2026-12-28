@@ -342,6 +342,7 @@ fun SettingsWindow(
     onCancel = ::escape,
     focusFrame = false,
     popup = dialogPopup(state, session, PopupOwner.SETTINGS),
+    docks = false,
   ) {
     SettingsFrame(
       title,

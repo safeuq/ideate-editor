@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithText
@@ -186,6 +187,39 @@ class SearchEverywhereDockedTest {
     popup = results(0).copy(query = "")
     assertEquals(place, fieldTop())
     assertTrue(place - popupBounds().top < 16.dp)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * On a high phone too: 600 dp, the most the results take elsewhere, would leave a strip free.
+   */
+  @Test
+  fun dockedManyResultsReachTheToolbarOnAHighPhone() {
+    size = DpSize(393.dp, 990.dp)
+    keyboard = 0
+    popup = results(100)
+    search { assertEquals(Islands.toolbarHeight, popupBounds().top) }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/903
+   *
+   * The All tab's check box has a short text in a narrow window, so "Symbols" shows in full.
+   */
+  @Test
+  fun aNarrowWindowHasAShortCheckBox() {
+    popup = results(3, SearchTab.entries.first { it.isAllTab })
+    search {
+      waitForIdle()
+      val symbols = onNodeWithText("Symbols", useUnmergedTree = true)
+      val whole = symbols.getUnclippedBoundsInRoot()
+      assertEquals(whole.right - whole.left, symbols.getBoundsInRoot().let { it.right - it.left })
+      assertTrue(whole.right <= boundsOfText("Non-project").left, "$whole")
+      size = DpSize(600.dp, 915.dp)
+      waitForIdle()
+      boundsOfText("Include non-project items")
+    }
   }
 
   /**

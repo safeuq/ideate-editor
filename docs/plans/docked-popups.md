@@ -333,3 +333,198 @@ above for Quick Documentation. The values while debugging are not decided.
   while it is open; both are there again afterwards.
 
 **Not seen**: a documentation text longer than the popup.
+
+## Addendum (2026-12-27, 15:18 IST): four small corrections
+
+- **Completion with few entries:** the rows under the editor (breadcrumbs, tool window bar, Undo and
+  Redo, status bar) have no height while a docked popup of the editor's caret is open, so the code goes
+  on down to the popup. This replaces "the bar is only the editor's background" and "One entry: the
+  breadcrumbs stay" above for these popups. `blankUnderDock(givesWay = true)` and `RowsGiveWay` in
+  `PopupPlacement.kt`. No line moves when the popup opens or closes, also at the end of a file: the
+  list's lower padding (`roomUnderText` in `EditorView.kt`) is read while the list is laid out.
+- With two editors one over the other the rows are blank as before. More height would move the line
+  between the editors.
+- Search Everywhere and Find in Files don't belong to the caret: nothing in the editor changes.
+- **Search Everywhere:** docked, its results have no limit of 600 dp, so many results reach the main
+  toolbar. Under 600 dp the check box is "Non-project" (issue 903), also in a narrow desktop window.
+- **Find in Files:** under 600 dp the title shows only "24 matches", without the files.
+- Tests: `EditorDockedLookupTest.theCodeGoesOnDownToALowList`, `aBarUnderTwoEditorsKeepsItsHeight`;
+  `SearchEverywhereDockedTest.dockedManyResultsReachTheToolbarOnAHighPhone`,
+  `aNarrowWindowHasAShortCheckBox`; `FindInFilesDockedTest.aNarrowWindowCountsOnlyTheMatches`.
+
+## Addendum (2026-12-27, 16:06 IST): usages and Alt+Enter's list
+
+Built as planned; what the plan left open:
+
+- **Usages** (`EditorUsagesPopup`, `UsagesPopupView`): the header stays on top and the scope at the
+  bottom, the rows between them are upside down. When a click asked for them (`current.place`), the
+  clicked line is brought above the list and highlighted; at the caret nothing is highlighted.
+- **Alt+Enter's list** (`CaretBackendPopups`, `PopupListView`): the first fix is lowest, and a
+  group's caption is above its group. It scrolls when there is less room, with the selected row in
+  view. Select In stays at the caret.
+- **The keyboard stays open**, as with Quick Documentation, so the editor keeps the focus. While the
+  list is open, a `ListKeys` is the target of the soft keyboard and of the keys (docs/edit-protocol.md,
+  issue 931): `PopupListKeys` filters Alt+Enter's list as in the undocked one, `UsagesKeys` searches in
+  the usages without hiding rows. Up and Down go the way they show there too
+  (`TreeSpeedSearch.isInverted`).
+
+## Addendum (2026-12-27, 19:38 IST): problems and the debugger's values
+
+- **The problem popup** (`ProblemHoverPanel`) opens only with a mouse. Its line is above it and
+  highlighted. "More actions" goes whole to the next line when both links don't fit side by side.
+- **Scrolling:** the jump that brings the line above the dock leaves the popup open
+  (`isScrollingForDock` and `scrolledForDock` in `EditorCaretMemory`); any other move of the text
+  closes it, as `EditorMouseHoverPopupManager.MyVisibleAreaListener` does. It compares the place, not
+  the height, so the keyboard closes nothing. This holds for all popups of the word under the pointer.
+  Popups opened by a key or a menu stay as they are.
+- **The mouse on its way to the popup** leaves it open (`EditorHover.isMovingToDock`, with
+  `MouseMovementTracker`), also when the popup opens under a resting mouse.
+- **Values** (`InlineValuePopup`, `FullValuePopup`) take the focus, so the soft keyboard closes and
+  comes back with the focus. They dock at the window's lower edge at once, not over the keyboard first
+  (`DocksWhereKeyboardCloses` in `PopupPlacement.kt`); the keyboard that Set Value opens moves them up.
+  The parents stay above their children. `LocalValuePopupContent` is how the editor highlights the
+  line; from the Debug window there is no line.
+- **A docked popup in a docked popup** ("View" over the tree) uses the outer one's place
+  (`LocalDockPlace`), as an Android popup gets no insets.
+- Tests: `EditorDockedLookupTest.aProblemsLineIsHighlightedAboveItsText`,
+  `theUsersScrollClosesADockedProblem`, `theKeyboardLeavesADockedProblemOpen`,
+  `aLongProblemLeavesItsLine`, `aWideWindowShowsAProblemAtItsText`, `aValuesLineIsHighlightedAboveIt`,
+  `aValueDocksOnceWhileTheKeyboardCloses`, `aWideWindowShowsAValueUnderIt`.
+- Seen on the phone emulator, dark and light, with a virtual mouse and a paused program.
+
+**Not seen**: the problem popup with the keyboard open.
+
+**Quick Documentation asked for in the docked completion list** (decision of the session that leads
+this work, the user may still change it): one dock at a time. The documentation covers the list, which
+stays open underneath. Back or Escape closes the documentation and shows the list with the same row
+selected; a second one closes the list. The heading names the selected row, the highlighted line stays
+the line you type in. Typing goes into the code: the documentation closes and the list filters; if that
+is more than today's behaviour gives, it is an issue of its own. In wide windows the documentation is
+beside the list (issue 947).
+
+## Addendum (2026-12-27, 20:08 IST): balloons and dialogs
+
+- **Balloons** (`BreakpointEditorBalloon`, `ChangeMarkerPopup`, `TerminalRenameBalloon`, the shortcut
+  field of the Keymap page) are as wide as the window and have no tip. The breakpoint's line and the
+  changed lines are above them and highlighted; the other two have no line. A long one scrolls; the old
+  text of a change scrolls under its buttons.
+- **Dialogs** have a window of their own that covers the screen, so `LocalDialog` tells it whether the
+  dialog `docks`, and `DialogPlace` in `PopupPlacement.kt` puts it at the lower edge or in the middle.
+  Settings and the merge window don't dock: they fill a phone's screen already.
+- **Correction of the known limit of 2026-12-25, 12:02:** `dockPlace` works in a dialog on Android,
+  whose window covers the screen and is told the insets (`KeyboardAwareDialog`). The limit holds for a
+  popup opened from another popup.
+- **The backend's dialogs** dock too. The whole window's width counts, without the 8 dp at each side, for
+  the scale and for the moved buttons of issue 908. A dialog narrower than the window keeps the width
+  the backend asks for and stands in the middle of a frame as wide as the window. Example: Rename is
+  358 dp wide on a phone of 393, so 17 dp stay free at each side. A width of ours would be sent to the
+  backend, which could keep it as the dialog's size. Whether a dialog turns the phone sideways is
+  decided as before; docking depends only on the window.
+- The backend's popups inside or without a dialog (`LuxPopup`) stay where they are.
+- Tests: `DockedDialogTest`; `EditorDockedLookupTest.aBreakpointsLineIsHighlightedAboveItsBalloon`,
+  `aHighBreakpointBalloonScrolls`, `theChangedLinesAreHighlightedAboveTheirOldText`,
+  `aLongOldTextScrollsUnderItsButtons` and the wide window's; `TerminalRenameBalloonTest`,
+  `KeymapPageTest`.
+
+Seen on an emulator (Pixel 3a, 393 dp), not on a real phone: the next addendum.
+
+## Addendum (2026-12-27, 22:26 IST): balloons and dialogs on the emulator
+
+Pixel 3a emulator, 393 dp wide, dark and light, with the soft keyboard. No real phone was used.
+
+- All balloons and dialogs dock. Back closes each of them; a phone turned sideways undocks and
+  centres them. Settings is unchanged.
+- A dialog of the backend that is narrower than the window keeps its own width, centred in a frame
+  that fills the window (Rename, Go to Line).
+- The breakpoint popup's gaps, e.g. between Condition and "Done", are IntelliJ's: the hidden rows of
+  its form keep their gaps (docs/plans/gutter-icons.md).
+- Quick Documentation over the completion list: Back closes the documentation, then the list.
+
+**A value opened over the soft keyboard (issue 958).** The keyboard closes, and its area is plain
+until the editor is laid out again. Android gives the popup the keyboard's height until it has
+closed; the popup took that keyboard for its own and told the main window to keep the area free, in
+one logged run for about 5 s. While `Dock.keyboardCloses` is set the popup doesn't do that any more.
+What is left, from the moment the keyboard's window goes to the last layout frame, system traces of
+six openings each on a busy Mac: main 0.28 s, docked 0.47 s (medians). Docking lays out more. The
+times first measured from screen recordings (up to 2 s) were too long: the recorder slows the
+emulator down.
+
+## Addendum (2026-12-28, 11:20 IST): what belongs to a line is right below it
+
+The user looked at the pictures and decided. This replaces what the addenda above say about these
+popups:
+
+- **Alt+Enter's list doesn't dock.** It is at the caret, in its own order, as on every other screen.
+  `PopupListKeys`, `TreeSpeedSearch.isInverted` and `BackendPopupView`'s docked list are gone.
+- **Usages, a problem's text, the breakpoint balloon and the old text of changed lines** are right below
+  their line: as wide as the window, square, a line along the upper and the lower edge, no line
+  highlighted. For usages it is the clicked line or the caret's; for changed lines the last one, or the
+  clicked one with that out of view.
+- **Only a popup at the lower edge is upside down** (`isDockedAtBottom`). One that is only as wide as
+  the window keeps its order.
+- Docked as before, with their highlight: Quick Documentation, the debugger's values, completion,
+  dialogs, and balloons that belong to no line.
+
+How it works: such a popup passes a `LinePlacement` as its position (`belowRow` in `EditorView.kt`) and
+`docks = true`. `DockPlace.below` makes its place on a small screen; everywhere else the normal position
+in it (`elsewhere`) counts. So a popup is changed from one kind to the other by its position alone.
+
+| Room | Place |
+| --- | --- |
+| Enough below the line | right below it; a longer list of usages ends at the editor's lower edge and scrolls inside |
+| Less than the popup needs, or than 180 dp (title, five rows, scope) | the editor scrolls the line up (`EditorCaretMemory.linePopup`); the breakpoint balloon always gets its whole height, so its field and Done are in view |
+| The whole editor is too low for that, e.g. the lower one of two | above the line |
+| A problem | never scrolls the code, as the mouse only rests there; see below |
+
+Where it ends (`LinePlacement.bottom`): at the editor's lower edge as long as it fits there with the
+line scrolled up, so the path and the Undo and Redo buttons stay whole. One too high for that goes on
+right to the keyboard, or to the status bar (`Modifier.endsLinePopups`), and never ends inside a row
+between the two. Example: Set value over the keyboard leaves both rows whole; a completion list with 11
+entries covers both. A problem doesn't scroll the code: one that doesn't fit between its line and
+the editor's lower edge goes above the line. Only if it fits on neither side it takes the side with more
+room, and may go down to the keyboard or status bar there.
+
+With this, `isScrollingForDock`, `scrolledForDock` and `isMovingToDock` are gone: a problem's text is
+beside its line, so the mouse has no way to go over other lines.
+
+Tests in `EditorDockedLookupTest`: `theFixesAreAtTheCaret`, `theUsagesAreRightBelowTheCaretsLine`,
+`manyUsagesEndOverTheKeyboard`, `aLowEditorHasTheUsagesAboveTheLine`,
+`theUsagesAreRightBelowTheClickedLine`, `aProblemsTextIsRightBelowItsLine`,
+`theKeyboardLeavesAProblemOpen`, `aLongProblemLeavesItsLine`, `aBreakpointsBalloonIsRightBelowItsLine`,
+`theOldTextIsRightBelowTheChangedLines`, `theRowsUnderTheEditorStayWhole`,
+`aHighPopupGoesToTheKeyboard`, `theStatusBarStaysInView`, `aLongValueLeavesTheStatusBar`; the upside-down order: `theListIsUpsideDown` and the
+others of completion, `SearchEverywhereDockedTest`, `FindInFilesDockedTest`.
+
+## Addendum (2026-12-28, 12:05 IST): completion, documentation and values are below their line too
+
+The user decided this for three more kinds, and accepted all pictures ("Everything looks good. Apply
+suggestions"). It replaces the last point of the list in the addendum above:
+
+- **The completion list, Quick Documentation and the debugger's values** (with Set Value and the whole
+  text) are right below their line, as usages are. Nothing highlights a line any more.
+- Docked at the lower edge are only Search Everywhere, Find and Replace in Files, dialogs, and balloons
+  that belong to no line (a terminal tab's name, Find Shortcut).
+
+| Popup | Its line | With too little room below |
+| --- | --- | --- |
+| Completion | the caret's | the code scrolls until all rows fit (11 at the most); in an editor too low for five rows the list is on the side with more room, and scrolls |
+| Quick Documentation | the caret's, brought into view first | the code scrolls until the text fits, or the line is the editor's first one; a longer text scrolls |
+| Values | the value's | as usages; an open keyboard closes, as the tree takes the keys |
+
+- **The completion list changes its height with every letter** (`LinePlacement.isSteady`). Its side of
+  the line depends on the room alone, not on its height. The line stays where the highest list put it,
+  or at the end of a file it would go down as the list gets lower.
+- **Documentation over the list** has the same place and is at least as high as the list
+  (`EditorCaretMemory.lookupHeight`), which would show under a short text. Back or Escape closes the
+  documentation first; the list and its selected row are as before.
+- A value in the Debug tool window or in Evaluate has no line, so its whole text docks as before.
+- `LocalValuePopupPlace` is how the editor gives a value its place.
+
+Gone with this: the highlighted line (`dockedPopupLines`), the upside-down completion list, and the rows
+under the editor that gave way to a docked list (`RowsGiveWay`, `givesWay`).
+
+Tests in `EditorDockedLookupTest`: `theListIsRightBelowTheCaretsLine`, `theLineStaysWhileTheListChanges`,
+`aLowEditorKeepsTheListAboveTheLine`, `aLongListLeavesTheCaretsLine`, `theListKeepsItsOrder`,
+`theDocumentationIsRightBelowItsLine`, `aLineThatWasCutOrOutOfViewIsAboveTheDocumentation`,
+`theDocumentationLeavesTheKeyboardOpen`, `theDocumentationOverTheListClosesFirst`,
+`aValueIsRightBelowItsLine`, `aLowValuesLineIsScrolledUp`, `aValueStaysWhileTheKeyboardCloses`.

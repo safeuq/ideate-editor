@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -188,7 +189,8 @@ internal fun DialogTitleBar(title: String, height: Dp = DialogLook.titleHeight) 
         // Rounded at the top as the frame, so the fill stays inside its outline.
         .background(
           Islands.titlePaneBackground,
-          DialogLook.shape.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)),
+          if (LocalDock.current != null) RectangleShape
+          else DialogLook.shape.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)),
         )
         .padding(start = DialogLook.titleInset),
       contentAlignment = Alignment.CenterStart,
@@ -208,7 +210,7 @@ internal fun List<DialogAction>.runDefault() =
  * a click outside does nothing, as for IntelliJ's modal dialogs (`AlertDialog` too). Enter runs the
  * first, default action when it is enabled. A multi-line field keeps its Enter, as it handles the
  * key before the window sees it. [focusFrame]: a dialog without fields takes the focus itself, so
- * the keys reach it.
+ * the keys reach it. It [docks] on a phone, but for one that fills the screen anyway.
  */
 @Composable
 internal fun DialogWindow(
@@ -219,6 +221,7 @@ internal fun DialogWindow(
   popup: DialogPopup? = null,
   /** Given for a dialog in a window of its own. */
   frame: PopupFrame? = null,
+  docks: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   val focus = remember { FocusRequester() }
@@ -231,6 +234,7 @@ internal fun DialogWindow(
           usePlatformDefaultWidth = false,
           dismissOnClickOutside = popup?.cancelOnClickOutside == true,
         ),
+        docks,
         framed,
       )
   }
@@ -250,6 +254,7 @@ internal fun DialogWindow(
           true
         },
       contentAlignment = Alignment.Center,
+      propagateMinConstraints = LocalDock.current != null,
     ) {
       content()
     }

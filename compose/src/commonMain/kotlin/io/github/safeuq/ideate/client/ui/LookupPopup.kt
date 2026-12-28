@@ -63,21 +63,16 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
   val footerStyle = fonts.medium(Lookups.secondary)
   val headerStyle = fonts.label(Lookups.secondary).copy(fontWeight = FontWeight.SemiBold)
 
-  // Docked, the first entry is at the bottom, nearest to the thumb (D100).
-  val isInverted = LocalDock.current != null
   // One entry per row; a group's first item gets a separator and the group's header before it.
-  // Upside down the separator is still before it, and the header comes after the group's last item.
   val entries =
-    remember(lookup.items, isInverted) {
+    remember(lookup.items) {
       buildList {
         lookup.items.forEachIndexed { index, item ->
           val group = item.group
           if (group != null && group != lookup.items.getOrNull(index - 1)?.group) {
-            add(if (isInverted) Entry.Separator else Entry.Header(group))
+            add(Entry.Header(group))
           }
           add(Entry.Item(index, item))
-          if (isInverted && group != null && group != lookup.items.getOrNull(index + 1)?.group)
-            add(Entry.Header(group))
         }
       }
     }
@@ -115,26 +110,25 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
       )
     }
   }
+  // On a small screen it is as wide as the window, which can have less room than all rows need.
+  val isFullWidth = LocalDock.current != null
   Column(
-    (if (isInverted) Modifier.fillMaxWidth() else Modifier.width(width))
+    (if (isFullWidth) Modifier.fillMaxWidth() else Modifier.width(width))
       .popupContainer(Lookups.radius)
       .padding(top = Lookups.verticalPadding),
   ) {
     LazyColumn(
       state = listState,
-      reverseLayout = isInverted,
       modifier =
-        // Docked, a small screen can have less room than all rows need.
-        (if (isInverted) Modifier.weight(1f, fill = false) else Modifier)
+        (if (isFullWidth) Modifier.weight(1f, fill = false) else Modifier)
           .fillMaxWidth()
           .heightIn(max = Lookups.rowHeight * Lookups.maxRows),
     ) {
       items(entries.size) { position ->
         when (val entry = entries[position]) {
-          is Entry.Separator -> GroupSeparator()
           is Entry.Header ->
             Column {
-              if (!isInverted) GroupSeparator()
+              GroupSeparator()
               GroupHeader(entry.name, headerStyle)
             }
           is Entry.Item ->
@@ -171,8 +165,6 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
 }
 
 private sealed interface Entry {
-  data object Separator : Entry
-
   class Header(val name: String) : Entry
 
   class Item(val index: Int, val item: LookupItem) : Entry

@@ -108,7 +108,10 @@ class BreakpointsDialogTest {
       {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
-          LocalDialog provides { _, _, dialog -> Box(Modifier.size(1000.dp, 700.dp)) { dialog() } },
+          LocalDialog provides
+            { _, _, _, dialog ->
+              Box(Modifier.size(1000.dp, 700.dp)) { dialog() }
+            },
         ) {
           if (shown)
             BreakpointsDialog(

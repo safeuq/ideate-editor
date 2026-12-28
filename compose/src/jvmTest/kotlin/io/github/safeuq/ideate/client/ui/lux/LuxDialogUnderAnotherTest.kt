@@ -66,7 +66,7 @@ class LuxDialogUnderAnotherTest {
       content = {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
-          LocalDialog provides { _, _, dialog -> Box { dialog() } },
+          LocalDialog provides { _, _, _, dialog -> Box { dialog() } },
         ) {
           LuxDialogs(session.state.collectAsState().value, session) {}
         }

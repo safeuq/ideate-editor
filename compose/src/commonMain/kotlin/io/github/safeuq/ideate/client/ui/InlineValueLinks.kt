@@ -67,6 +67,10 @@ class InlineValueLinks(
   /** The clicked value's [InlineValue.row], its line of the file and where its popup goes. */
   private var opened by mutableStateOf<Triple<Int, Int, PopupPositionProvider>?>(null)
 
+  /** The line of the file whose value is open. */
+  internal val openedLine: Int?
+    get() = opened?.second
+
   /** Where the values were drawn, by visual row. */
   internal val placed = HashMap<Int, List<PlacedInlineValue>>()
 

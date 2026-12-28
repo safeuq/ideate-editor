@@ -108,6 +108,8 @@ import io.github.safeuq.ideate.client.ui.component.TextField
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.fieldFrame
+import io.github.safeuq.ideate.client.ui.component.isDockedAtBottom
+import io.github.safeuq.ideate.client.ui.component.isNarrowWindow
 import io.github.safeuq.ideate.client.ui.component.isNewLineStroke
 import io.github.safeuq.ideate.client.ui.component.keep
 import io.github.safeuq.ideate.client.ui.component.popupContainer
@@ -501,7 +503,7 @@ internal fun FindInFilesPopup(
   val list: @Composable (Modifier) -> Unit = { modifier ->
     LazyColumn(
       state = listState,
-      reverseLayout = LocalDock.current != null,
+      reverseLayout = isDockedAtBottom(),
       modifier =
         modifier.fillMaxWidth().selectsRows(listState, rows.size, { selection }) { selection = it },
     ) {
@@ -535,6 +537,8 @@ internal fun FindInFilesPopup(
   }
   val fieldInset = if (framed) 8.dp else 14.dp
   var listShare by remember { mutableFloatStateOf(FindLooks.LIST_SHARE) }
+  // In a window of its own the popup keeps its width.
+  val isNarrow = !framed && isNarrowWindow()
   FindInFilesWindow(opened, session, top, { onKey(it) }) { modifier ->
     val dock = LocalDock.current
     val isDocked = dock != null
@@ -573,7 +577,8 @@ internal fun FindInFilesPopup(
         )
         Spacer(Modifier.width(12.dp))
         BasicText(
-          countText,
+          // "24 matches in 1 file": no room for the files.
+          if (isNarrow) countText.substringBefore(" in ") else countText,
           Modifier.weight(1f),
           style = fonts.label(Islands.textSecondary),
           maxLines = 1,

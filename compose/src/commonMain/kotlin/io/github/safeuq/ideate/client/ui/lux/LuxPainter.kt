@@ -240,6 +240,7 @@ class LuxPainter(
         clip,
         (color as? NamedColor)?.name,
         text,
+        color?.let(::colorOf),
       )
     // About the height of IntelliJ's 13 point text over and under its baseline.
     fun text(text: String, x: Float, y: Float, width: Float) =

@@ -115,6 +115,7 @@ import io.github.safeuq.ideate.client.ui.LocalBackHandler
 import io.github.safeuq.ideate.client.ui.LocalDialog
 import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.LocalLandscapeRequest
+import io.github.safeuq.ideate.client.ui.LocalPopupProperties
 import io.github.safeuq.ideate.client.ui.PreviewEditor
 import io.github.safeuq.ideate.client.ui.PreviewedReplacement
 import io.github.safeuq.ideate.client.ui.ProjectTreeView
@@ -122,6 +123,7 @@ import io.github.safeuq.ideate.client.ui.SidewaysScroll
 import io.github.safeuq.ideate.client.ui.ToolWindowToolbar
 import io.github.safeuq.ideate.client.ui.TreeSpeedSearch
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
@@ -345,17 +347,19 @@ private fun LuxDialogWindow(
       usePlatformDefaultWidth = false,
       dismissOnClickOutside = popup?.cancelOnClickOutside ?: (dialog.popup || !dialog.modal),
     ),
+    true,
   ) {
+    val isDocked = LocalDock.current != null
     BoxWithConstraints(
       Modifier.escapeCloses(popup).reachesPopup(popup),
-      contentAlignment = Alignment.Center,
+      contentAlignment = if (isDocked) Alignment.BottomCenter else Alignment.Center,
     ) {
       val scope = rememberCoroutineScope()
       val input = remember(dialog.id) { DialogRowInput(dialog, scope, ::send) }
       val parts = remember(dialog.id) { DialogParts(input) }
       val luxDensity = luxDensity(LocalDensity.current).density
       val factor = luxDensity / LocalDensity.current.density
-      val room = (maxWidth.value - 16f) / factor
+      val room = (maxWidth.value - if (isDocked) 0f else 16f) / factor
       val least = leastFit(IdeScale.factor)
       val fit = dialogFit(room, dialog.width, least)
       LaunchedEffect(dialog, room, least) {
@@ -371,7 +375,10 @@ private fun LuxDialogWindow(
         SideEffect { sideways = true }
       LocalLandscapeRequest.current(sideways)
       // As wide as the backend laid the dialog out; the title row mustn't widen it.
-      val background = if (dialog.popup) Islands.islandBackground else Islands.dialogBackground
+      // Docked, the frame shows beside a narrower dialog: in the dialog's own colour.
+      val background =
+        dialog.buttons.background?.takeIf { isDocked }
+          ?: if (dialog.popup) Islands.islandBackground else Islands.dialogBackground
       val painted = dialog.buttons.shown
       val row =
         remember(painted, dialog.width, dialog.height, room, fit) {
@@ -380,7 +387,11 @@ private fun LuxDialogWindow(
         }
       SideEffect { input.row = row }
       Column(
-        Modifier.width((min(dialog.width * fit, room) * factor).dp).dialogFrame(background),
+        // Docked, a dialog narrower than the screen stands in the middle of the frame.
+        (if (isDocked) Modifier.fillMaxWidth()
+          else Modifier.width((min(dialog.width * fit, room) * factor).dp))
+          .dialogFrame(background),
+        horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         if (!dialog.popup && !dialog.undecorated) DialogTitleBar(dialog.title)
         // A finger pans the dialog only while that is wider or taller than its room, e.g. over the
@@ -495,7 +506,8 @@ private fun LuxPopup(
         ((popup.y - owner.y) * fit * density).roundToInt(),
       ),
     onDismissRequest = if (popup.focusableWindowState) ({ closeWindow(::send) }) else null,
-    properties = PopupProperties(focusable = popup.focusableWindowState),
+    properties =
+      LocalPopupProperties.current(PopupProperties(focusable = popup.focusableWindowState)),
   ) {
     ZoomedLayer {
       Box(Modifier.dialogFrame(Islands.islandBackground)) {

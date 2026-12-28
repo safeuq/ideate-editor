@@ -90,7 +90,7 @@ class EvaluateDialogTest {
           LocalClientFonts provides testFonts,
           LocalWindowFocus provides windowFocus,
           LocalDialog provides
-            { _, _, content ->
+            { _, _, _, content ->
               Box(Modifier.size(width.dp, height.dp)) { content() }
             },
         ) {

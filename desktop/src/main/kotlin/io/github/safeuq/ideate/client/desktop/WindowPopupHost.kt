@@ -113,8 +113,13 @@ class WindowPopupHost(
   /** [LocalDialog] of [owner]'s content. */
   private val dialogInOwner:
     @Composable
-    (onDismiss: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) -> Unit =
-    { onDismiss, properties, content ->
+    (
+      onDismiss: () -> Unit,
+      properties: DialogProperties,
+      docks: Boolean,
+      content: @Composable () -> Unit,
+    ) -> Unit =
+    { onDismiss, properties, _, content ->
       DisposableEffect(Unit) {
         openDialogs++
         onDispose { openDialogs-- }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,13 +43,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.ui.LocalKeyboardOfPopup
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** [AppPopup] with `docks`: at the lower edge of a small screen, at its place on any other. */
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
@@ -115,6 +119,56 @@ class DockedPopupTest {
     assertEquals(rect(0.dp, 691.dp, 412.dp, 915.dp), bounds("popup"))
     assertEquals(rect(0.dp, 691.dp, 412.dp, 891.dp), bounds("content"))
     assertEquals(Dock(NAVIGATION_BAR, 915), dock)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/958
+   *
+   * The popup's window sees the old keyboard until it is gone. Taken for the popup's own, the main
+   * window kept its area free, and it stayed blank.
+   */
+  @Test
+  fun aKeyboardThatClosesIsNotThePopups() {
+    keyboard = 336
+    var isFollowed = false
+    val insets =
+      object : PlatformWindowInsets {
+        override val ime
+          get() = PlatformInsets(bottom = keyboard)
+      }
+    showUi(
+      1000,
+      1000,
+      {
+        CompositionLocalProvider(
+          LocalPlatformWindowInsets provides insets,
+          LocalKeyboardOfPopup provides
+            {
+              DisposableEffect(Unit) {
+                isFollowed = true
+                onDispose { isFollowed = false }
+              }
+            },
+        ) {
+          ResizableWindow(size) {
+            DocksWhereKeyboardCloses {
+              AppPopup(PopupPlacement(IntOffset(40, 50), 0), docks = true) {
+                Box(Modifier.size(10.dp))
+              }
+            }
+          }
+        }
+      },
+    ) {
+      assertFalse(isFollowed)
+      keyboard = 0
+      waitForIdle()
+      assertTrue(isFollowed)
+      // One that opens for the popup's own field.
+      keyboard = 336
+      waitForIdle()
+      assertTrue(isFollowed)
+    }
   }
 
   /**

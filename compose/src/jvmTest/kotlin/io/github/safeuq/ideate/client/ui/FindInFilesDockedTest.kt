@@ -16,6 +16,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
 import androidx.compose.ui.platform.PlatformInsets
 import androidx.compose.ui.platform.PlatformWindowInsets
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -129,8 +132,17 @@ class FindInFilesDockedTest {
   private fun ComposeUiTest.waitForMatches(last: Int = 0) = waitFor("match$last")
 
   private fun ComposeUiTest.waitFor(text: String) {
-    waitUntil(timeoutMillis = 10_000) {
-      onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+    try {
+      waitUntil(timeoutMillis = 10_000) {
+        onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+      }
+    } catch (timeout: ComposeTimeoutException) {
+      // https://github.com/safeuq/ideate-editor/issues/920: happens rarely and never alone
+      val shown =
+        onAllNodes(hasText("", substring = true)).fetchSemanticsNodes().map { node ->
+          "${node.config.getOrNull(SemanticsProperties.Text)} at ${node.boundsInRoot}"
+        }
+      throw AssertionError("No \"$text\" after 10 s, shown: ${shown.joinToString("\n")}", timeout)
     }
     waitForIdle()
   }
@@ -195,6 +207,19 @@ class FindInFilesDockedTest {
       assertEquals(Islands.toolbarHeight, popupRows().start)
       onNodeWithText("match5").assertIsDisplayed()
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A narrow window has no room for the number of files, which was cut off.
+   */
+  @Test
+  fun aNarrowWindowCountsOnlyTheMatches() = find {
+    waitForMatches()
+    waitFor("3 matches")
+    size = DpSize(600.dp, 915.dp)
+    waitFor("3 matches in 1 file")
   }
 
   /**

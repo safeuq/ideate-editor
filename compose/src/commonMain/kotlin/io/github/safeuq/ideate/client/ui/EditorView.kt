@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,8 +41,10 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -209,8 +212,10 @@ import io.github.safeuq.ideate.client.session.placeOf
 import io.github.safeuq.ideate.client.session.touching
 import io.github.safeuq.ideate.client.session.with
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.LinePlacement
 import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import io.github.safeuq.ideate.client.ui.component.dockedFrame
 import io.github.safeuq.ideate.client.ui.component.htmlText
 import io.github.safeuq.ideate.client.ui.component.isDockingWindow
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
@@ -1610,12 +1615,45 @@ fun EditorView(
   }
   // By the rows without soft wraps: a caret out of view isn't followed when only the wraps change.
   val followedRow = if (isWrapped) unwrapped.value.visualRowOf(caret) else caretRow
-  // What a docked popup of the caret covers of the editor doesn't count as view.
-  val covered =
-    memory.dockedPopupTop?.let {
-      (press.editorOrigin.y.roundToInt() + viewport.height - it).coerceIn(0, viewport.height)
-    } ?: 0
+  // What a popup below its line needs of the editor doesn't count as view.
+  fun coveredNow() =
+    memory.linePopups
+      .minOfOrNull { it.top }
+      ?.let {
+        (press.editorOrigin.y.roundToInt() + viewport.height - it).coerceIn(0, viewport.height)
+      } ?: 0
+  val covered = coveredNow()
+  // Room for the last line to go up until the popup below it fits.
+  val roomUnderText =
+    remember(density, memory) {
+      object : PaddingValues by PaddingValues() {
+        override fun calculateBottomPadding() = with(density) { coveredNow().toDp() }
+      }
+    }
   val viewportHeight = viewport.height - covered
+  // The place of a popup that belongs to [row]: right below it on a small screen.
+  fun belowRow(
+    elsewhere: PopupPositionProvider,
+    row: Int,
+    scrolls: Boolean = true,
+    leastRoom: Int? = null,
+    isSteady: Boolean = false,
+  ): LinePlacement {
+    val top = press.editorOrigin.y.roundToInt()
+    val scrolled =
+      mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+    val (start, end) = mapper.visualLineToYRange(row)
+    val fiveRows = with(density) { FIVE_ROWS.roundToPx() }
+    return LinePlacement(
+      elsewhere,
+      top + start - scrolled..top + end - scrolled,
+      top + viewport.height,
+      (top + mapper.lineHeight).takeIf { scrolls },
+      leastRoom ?: fiveRows,
+      fiveRows,
+      isSteady,
+    )
+  }
   LaunchedEffect(followedRow, caret, isBeforeWrap, viewportHeight, focus.focused) {
     val caretNow = FollowedCaret(followedRow, caret, isBeforeWrap)
     if (place.caretFollowed == null) place.caretFollowed = caretNow
@@ -1645,11 +1683,14 @@ fun EditorView(
     if (isScrolledTo) return@LaunchedEffect
     // A click never scrolls; a finger's does, as the soft keyboard may cover the line next.
     if (isMoved && isClicked && !press.fingerPress && covered == 0) return@LaunchedEffect
+    // The line of a popup that a click opened away from the caret.
+    val shownRow =
+      memory.linePopups.lastOrNull()?.row?.coerceAtMost(visual.rowCount - 1) ?: caretRow
     // Only the height or the focus changed: a caret that was out of view stays there, unless a
     // docked popup belongs to its line.
     val scrollY =
       mapper.scrollY(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-    val caretTop = mapper.visualLineToY(caretRow) - scrollY
+    val caretTop = mapper.visualLineToY(shownRow) - scrollY
     // The sticky lines hide what is under them (`ScrollingModelImpl.stickyPanelAdjust`).
     val sticky = memory.stickyHeightAt(scrollY)
     val wasInView = caretTop >= sticky && caretTop + mapper.lineHeight <= heightBefore
@@ -1659,11 +1700,11 @@ fun EditorView(
     // The lines next to one that a key moved the caret to stay visible too, when the view has room
     // (`ScrollPositionCalculatorImpl.getVerticalOffset`, `verticalScrollOffset` of 1). With soft
     // wraps that is the start of the line before and the first row of the line after.
-    val shownLine = visual.lineOfRow(caretRow)
+    val shownLine = visual.lineOfRow(shownRow)
     val rowAbove = visual.rowOfLine(visual.lineOfRow(visual.rowOfLine(shownLine) - 1))
     val rowBelow = (visual.lastRowOfLine(shownLine) + 1).coerceAtMost(visual.rowCount - 1)
-    val roomAbove = mapper.visualLineToY(caretRow) - mapper.visualLineToY(rowAbove)
-    val roomBelow = mapper.visualLineToY(rowBelow) - mapper.visualLineToY(caretRow)
+    val roomAbove = mapper.visualLineToY(shownRow) - mapper.visualLineToY(rowAbove)
+    val roomBelow = mapper.visualLineToY(rowBelow) - mapper.visualLineToY(shownRow)
     val isMovedByKey = isMoved && !isClicked && covered == 0
     val viewHeight = viewportHeight - sticky
     val hasRoom = roomAbove + lineHeight + roomBelow <= viewHeight
@@ -1671,7 +1712,7 @@ fun EditorView(
       // The middle, or a third of the view when the line above fits there.
       val third = viewHeight / 3
       val middle = if (third > roomAbove) third else (viewHeight - lineHeight) / 2
-      listState.scrollToItem(caretRow, -(sticky + middle))
+      listState.scrollToItem(shownRow, -(sticky + middle))
       return@LaunchedEffect
     }
     val above = if (isMovedByKey && hasRoom) roomAbove else 0
@@ -1679,16 +1720,16 @@ fun EditorView(
     if (caretTop >= sticky + above && caretTop + lineHeight + below <= viewportHeight)
       return@LaunchedEffect
     val layout = listState.layoutInfo
-    val item = layout.visibleItemsInfo.firstOrNull { it.index == caretRow }
+    val item = layout.visibleItemsInfo.firstOrNull { it.index == shownRow }
     val roomAtTop = maxOf(memory.stickyHeightOver(scrollY + caretTop), sticky + above)
     when {
-      item == null && caretRow < listState.firstVisibleItemIndex ->
-        listState.scrollToItem(caretRow, -roomAtTop)
+      item == null && shownRow < listState.firstVisibleItemIndex ->
+        listState.scrollToItem(shownRow, -roomAtTop)
       // In one step: the last row can't go to the view's top, and a step back from there would be
       // too far.
       item == null ->
         listState.scrollToItem(
-          caretRow,
+          shownRow,
           -(layout.viewportEndOffset - covered - layout.viewportStartOffset - lineHeight - below),
         )
       item.offset < layout.viewportStartOffset + sticky + above ->
@@ -2841,12 +2882,13 @@ fun EditorView(
       usages != null -> {
         { actions.usagesKey(LookupKey.CANCEL) }
       }
+      // Before the completion list, which the documentation of a suggestion covers.
+      memory.hasUnfocusedPopup -> caretPopup?.onDismiss
       lookup?.isShown == true -> {
         { actions.lookupKey(LookupKey.CANCEL) }
       }
       parameterInfo != null -> actions.closeParameterInfo
       caretBalloon?.onEscape != null -> caretBalloon.onEscape
-      memory.hasUnfocusedPopup -> caretPopup?.onDismiss
       else -> null
     }
   LocalBackHandler.current(closeHint != null) { closeHint?.invoke() }
@@ -2873,15 +2915,13 @@ fun EditorView(
     // A shortcut goes on to the window's root, which runs it without the editor's context.
     if (usagesKeys != null) return usagesKeys.key(event)
     if (lookup?.isShown == true) {
-      // Docked, the list has its first entry at the bottom; the arrows go the way they show.
-      val isInverted = memory.dockedPopupTop != null
       when (key) {
         Key.DirectionUp -> {
-          actions.lookupKey(if (isInverted) LookupKey.DOWN else LookupKey.UP)
+          actions.lookupKey(LookupKey.UP)
           return true
         }
         Key.DirectionDown -> {
-          actions.lookupKey(if (isInverted) LookupKey.UP else LookupKey.DOWN)
+          actions.lookupKey(LookupKey.DOWN)
           return true
         }
         Key.Enter,
@@ -3720,8 +3760,7 @@ fun EditorView(
         }
         LazyColumn(
           state = listState,
-          // Room for the last line to go above a docked popup.
-          contentPadding = PaddingValues(bottom = with(density) { covered.toDp() }),
+          contentPadding = roomUnderText,
           modifier =
             Modifier.fillMaxSize()
               .touchPan(listState, scroll)
@@ -3736,33 +3775,18 @@ fun EditorView(
                     val isExecuted =
                       executionPoint != null &&
                         executionPoint.line in visualRow.firstLine..visualRow.lastLine
-                    val popupLineColor =
-                      memory.dockedPopupLines
-                        ?.takeIf {
-                          it.first <= visualRow.lastLine && it.last >= visualRow.firstLine
-                        }
-                        ?.let {
-                          scheme
-                            .style(listOf(listOf("IDENTIFIER_UNDER_CARET_ATTRIBUTES")))
-                            .background
-                        }
                     drawRowBackgrounds(
                       // The line is at the bottom of its item, under a logpoint's gap.
                       top = item.offset + item.size - metrics.lineHeight,
                       height = metrics.lineHeight,
                       highlights = rowHighlights(item.index),
                       caretRowColor =
-                        popupLineColor
-                          ?: if (hasCaretBand(item.index)) scheme.color("CARET_ROW_COLOR")
-                          else null,
+                        if (hasCaretBand(item.index)) scheme.color("CARET_ROW_COLOR") else null,
                       // None for a disabled breakpoint or one that does not suspend.
                       breakpointColor =
                         executionStyle?.background?.takeIf { isExecuted }
                           ?: breakpointBackground.takeIf {
-                            popupLineColor == null &&
-                              showGutter &&
-                              breakpoint != null &&
-                              Breakpoints.paintsLine(breakpoint)
+                            showGutter && breakpoint != null && Breakpoints.paintsLine(breakpoint)
                           },
                       gutterWidth = metrics.gutterWidth,
                       left = if (isMirrored) metrics.gutterWidth else 0f,
@@ -4735,9 +4759,21 @@ fun EditorView(
                 .coerceAtLeast(0)
             memory.lookupPlace.place =
               PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size)
-            AppPopup(memory.lookupPlace, focusable = false, docks = true) {
-              CaretPopupContent(memory, press.editorOrigin.y.roundToInt() + mapper.lineHeight) {
-                LookupPopup(current, actions.chooseLookupItem)
+            val placement =
+              belowRow(
+                memory.lookupPlace,
+                caretRow,
+                leastRoom = Int.MAX_VALUE,
+                isSteady = true,
+              )
+            AppPopup(placement, focusable = false, docks = true) {
+              LinePopupContent(memory, placement, caretRow) {
+                Box(
+                  Modifier.onSizeChanged { memory.lookupHeight = it.height },
+                  propagateMinConstraints = true,
+                ) {
+                  LookupPopup(current, actions.chooseLookupItem)
+                }
               }
             }
           }
@@ -4859,8 +4895,14 @@ fun EditorView(
             info.toolTip?.let(::htmlText) ?: AnnotatedString(info.description.orEmpty())
           }
           AppPopup(
-            PopupPlacement(IntOffset(x.roundToInt(), item.offset + item.size), item.size),
+            // The mouse only rests there: the code must not scroll by itself.
+            belowRow(
+              PopupPlacement(IntOffset(x.roundToInt(), item.offset + item.size), item.size),
+              item.index,
+              scrolls = false,
+            ),
             focusable = false,
+            docks = true,
           ) {
             if (highlights.isEmpty()) {
               Box(Modifier.hoverPopup(hover)) { page?.invoke(false) }
@@ -4887,48 +4929,60 @@ fun EditorView(
             )
           }
         }
-        inlineValues.quick.Tips(listState, scroll, file.text, scheme) {
-          listState.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.index == caretRow }
-            ?.let {
-              val x =
-                metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x
-              PopupPlacement(
-                IntOffset(x.roundToInt(), it.offset + it.size),
-                metrics.lineHeight.roundToInt(),
-              )
+        CompositionLocalProvider(
+          LocalValuePopupPlace provides
+            { elsewhere, popup ->
+              val row =
+                inlineValues.openedLine?.let(visual::lastRowOfLine)
+                  ?: inlineValues.quick.evaluated?.let { visual.visualRowOf(it.first) }
+                  ?: caretRow
+              val placement = belowRow(elsewhere, row)
+              popup(placement) { LinePopupContent(memory, placement, row, it) }
+            },
+        ) {
+          inlineValues.quick.Tips(listState, scroll, file.text, scheme) {
+            listState.layoutInfo.visibleItemsInfo
+              .firstOrNull { it.index == caretRow }
+              ?.let {
+                val x =
+                  metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x
+                PopupPlacement(
+                  IntOffset(x.roundToInt(), it.offset + it.size),
+                  metrics.lineHeight.roundToInt(),
+                )
+              }
+          }
+          // InlineWatchInplaceEditor.getEditorBounds: from the caret to the right edge.
+          inlineValues.Popup(
+            reveal = { line ->
+              val folded = Folding.toExpandForCaret(latest.file.foldRegions, lines.starts[line])
+              if (folded.isNotEmpty()) {
+                actions.setFoldsExpanded(folded)
+                snapshotFlow { latest.visual.isHidden(line) }.first { !it }
+                // The list has the new rows, and has kept its place among them, after a frame.
+                withFrameNanos {}
+              }
+              val shown = listState.layoutInfo.visibleItemsInfo
+              val row = latest.visual.lastRowOfLine(line)
+              // The outer rows can be cut off.
+              if (shown.drop(1).dropLast(1).none { it.index == row })
+                listState.scrollToItem(maxOf(0, row - shown.size / 2))
+            },
+          ) { line ->
+            val row = if (line == caretLine) caretRow else visual.lastRowOfLine(line)
+            val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }
+            val x =
+              if (row == caretRow) caretX(row, caretColumn, caretHintsPassed)
+              else caretX(row, visual.text(row, file.text).length)
+            val leastWidth = with(density) { 200.dp.toPx() }
+            val left =
+              (metrics.gutterWidth + x - scroll.x)
+                .coerceAtMost(viewport.width - leastWidth)
+                .coerceAtLeast(metrics.gutterWidth)
+            item?.let {
+              val bottom = (it.offset + it.size).toFloat()
+              Rect(left, bottom - metrics.lineHeight, viewport.width.toFloat(), bottom)
             }
-        }
-        // InlineWatchInplaceEditor.getEditorBounds: from the caret to the right edge.
-        inlineValues.Popup(
-          reveal = { line ->
-            val folded = Folding.toExpandForCaret(latest.file.foldRegions, lines.starts[line])
-            if (folded.isNotEmpty()) {
-              actions.setFoldsExpanded(folded)
-              snapshotFlow { latest.visual.isHidden(line) }.first { !it }
-              // The list has the new rows, and has kept its place among them, after a frame.
-              withFrameNanos {}
-            }
-            val shown = listState.layoutInfo.visibleItemsInfo
-            val row = latest.visual.lastRowOfLine(line)
-            // The outer rows can be cut off.
-            if (shown.drop(1).dropLast(1).none { it.index == row })
-              listState.scrollToItem(maxOf(0, row - shown.size / 2))
-          },
-        ) { line ->
-          val row = if (line == caretLine) caretRow else visual.lastRowOfLine(line)
-          val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }
-          val x =
-            if (row == caretRow) caretX(row, caretColumn, caretHintsPassed)
-            else caretX(row, visual.text(row, file.text).length)
-          val leastWidth = with(density) { 200.dp.toPx() }
-          val left =
-            (metrics.gutterWidth + x - scroll.x)
-              .coerceAtMost(viewport.width - leastWidth)
-              .coerceAtLeast(metrics.gutterWidth)
-          item?.let {
-            val bottom = (it.offset + it.size).toFloat()
-            Rect(left, bottom - metrics.lineHeight, viewport.width.toFloat(), bottom)
           }
         }
         // A gutter icon's tooltip, right of the icon, its top at the line's top (showToolTip's
@@ -4968,20 +5022,38 @@ fun EditorView(
               },
             )
           val x = metrics.gutterWidth - with(density) { CHANGE_POPUP_TEXT_INSET.toPx() }
-          AppPopup(
-            PopupPlacement(
-              IntOffset(x.roundToInt(), popup.top.roundToInt()),
-              metrics.lineHeight.roundToInt(),
-            ),
-            focusable = false,
-          ) {
-            ChangeMarkerPopup(
-              buttons,
-              ChangeMarkers.popupRows(range, oldText),
-              scheme,
-              textStyle,
-              metrics.lineHeight,
+          // Below the last changed line, or the clicked one with that out of view. A deletion has
+          // no lines: the one it is painted over.
+          val row =
+            remember(range) {
+              val last =
+                (if (range.isEmpty) range.line2 else range.line2 - 1).coerceIn(
+                  0,
+                  visual.rowCount - 1,
+                )
+              val visible = listState.layoutInfo.visibleItemsInfo
+              visible.firstOrNull { it.index == last }?.index
+                ?: visible.firstOrNull { popup.top <= it.offset + it.size }?.index
+                ?: caretRow
+            }
+          val placement =
+            belowRow(
+              PopupPlacement(
+                IntOffset(x.roundToInt(), popup.top.roundToInt()),
+                metrics.lineHeight.roundToInt(),
+              ),
+              row,
             )
+          AppPopup(placement, focusable = false, docks = true) {
+            LinePopupContent(memory, placement, row) {
+              ChangeMarkerPopup(
+                buttons,
+                ChangeMarkers.popupRows(range, oldText),
+                scheme,
+                textStyle,
+                metrics.lineHeight,
+              )
+            }
           }
         }
         // Below the breakpoint's line number, as the balloon's Position.below at the line numbers'
@@ -4994,63 +5066,76 @@ fun EditorView(
                 return@let
               },
             )
-          val item =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return@let
+          val itemNow = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }
+          // The keyboard its fields open can put the line out of view until it is scrolled back.
+          val firstItem = remember(request) { itemNow }
+          val item = itemNow ?: firstItem.takeIf { isDockingWindow() } ?: return@let
           val numbersCentre = (metrics.annotationColumns.numbersLeft + metrics.lineNumbersRight) / 2
           // The fields as last edited: a close from outside saves them, as BreakpointEditor's
           // saveProperties runs on every close (Done, Escape, a click outside).
           val latest = remember(request) { arrayOfNulls<BreakpointSettings>(1) }
           val plainFolds = remember(scheme) { scheme.withPlainFolds() }
-          BalloonPopup(
-            PopupPlacement(
-              // Balloon.Position.below: the pointer's tip at this point, the balloon centred on it.
-              IntOffset(
-                (numbersCentre - with(density) { BREAKPOINT_BALLOON_WIDTH.toPx() } / 2)
-                  .roundToInt(),
-                item.offset + item.size / 2,
+          val placement =
+            belowRow(
+              PopupPlacement(
+                // Balloon.Position.below: the pointer's tip at this point, the balloon centred on
+                // it.
+                IntOffset(
+                  (numbersCentre - with(density) { BREAKPOINT_BALLOON_WIDTH.toPx() } / 2)
+                    .roundToInt(),
+                  item.offset + item.size / 2,
+                ),
+                item.size,
               ),
-              item.size,
-            ),
-            onDismissRequest = { actions.closeBreakpointEditor(latest[0]) },
-          ) {
-            BreakpointEditorBalloon(
-              edited,
-              request.logging,
-              onEnabled = { actions.breakpointEnabled(request.key, it) },
-              onDone = actions.closeBreakpointEditor,
-              onMore = {
-                actions.closeBreakpointEditor(it)
-                actions.viewBreakpoints(request.key)
-              },
-              onChange = { latest[0] = it },
-              expressionEditor = { field ->
-                val editorKey = expressionDocument(request.key, field, actions)
-                val document = editorKey?.let(embeddedEditors::get)
-                if (editorKey == null || document == null) null
-                else
-                  BreakpointFieldEditor(
-                    editorKey,
-                    document.text,
-                    lookupShown = embeddedLookup?.path == editorKey,
-                    hasError = hasError(document.highlights),
-                    lineHeight = with(density) { metrics.lineHeight.toDp() },
-                    recentExpressions = { actions.recentExpressions(field) },
-                    replaceText = { actions.replaceExpression(editorKey, it) },
-                  ) { fieldModifier, fieldBackground, expanded ->
-                    ExpressionEditor(
-                      editorKey,
-                      document.copy(
-                        foldRegions = if (expanded) emptyList() else foldNewLines(document.text),
-                      ),
-                      plainFolds,
-                      actions,
-                      embeddedLookup,
-                      fieldModifier,
-                      background = fieldBackground,
-                    )
-                  }
-              },
+              row,
+              // All of it: its fields and Done are at its end.
+              leastRoom = Int.MAX_VALUE,
             )
+          BalloonPopup(
+            placement,
+            onDismissRequest = { actions.closeBreakpointEditor(latest[0]) },
+            docks = true,
+          ) {
+            LinePopupContent(memory, placement, row) {
+              BreakpointEditorBalloon(
+                edited,
+                request.logging,
+                onEnabled = { actions.breakpointEnabled(request.key, it) },
+                onDone = actions.closeBreakpointEditor,
+                onMore = {
+                  actions.closeBreakpointEditor(it)
+                  actions.viewBreakpoints(request.key)
+                },
+                onChange = { latest[0] = it },
+                expressionEditor = { field ->
+                  val editorKey = expressionDocument(request.key, field, actions)
+                  val document = editorKey?.let(embeddedEditors::get)
+                  if (editorKey == null || document == null) null
+                  else
+                    BreakpointFieldEditor(
+                      editorKey,
+                      document.text,
+                      lookupShown = embeddedLookup?.path == editorKey,
+                      hasError = hasError(document.highlights),
+                      lineHeight = with(density) { metrics.lineHeight.toDp() },
+                      recentExpressions = { actions.recentExpressions(field) },
+                      replaceText = { actions.replaceExpression(editorKey, it) },
+                    ) { fieldModifier, fieldBackground, expanded ->
+                      ExpressionEditor(
+                        editorKey,
+                        document.copy(
+                          foldRegions = if (expanded) emptyList() else foldNewLines(document.text),
+                        ),
+                        plainFolds,
+                        actions,
+                        embeddedLookup,
+                        fieldModifier,
+                        background = fieldBackground,
+                      )
+                    }
+                },
+              )
+            }
           }
         }
         hover.gutterTooltip?.let { (position, text) ->
@@ -5130,21 +5215,30 @@ fun EditorView(
               (metrics.gutterWidth + caretX(caretRow, caretColumn, caretHintsPassed) - scroll.x)
                 .roundToInt()
                 .coerceAtLeast(0)
-            CaretPopup(
-              memory,
+            val atCaret =
               if (caretItem == null)
                 PopupPlacement(IntOffset(viewport.width / 3, viewport.height / 2), 0)
-              else PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size),
+              else PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size)
+            // On a small screen it covers the completion list.
+            val placement =
+              belowRow(atCaret, caretRow, leastRoom = Int.MAX_VALUE, isSteady = lookup != null)
+            CaretPopup(
+              memory,
+              placement,
               close = popup.onDismiss,
               isText = popup.isText,
               shownFor = file.text to caret,
             ) {
-              CaretPopupContent(
-                memory,
-                press.editorOrigin.y.roundToInt() + mapper.lineHeight,
-                if (popup.isText) caretLine..caretLine else null,
-                popup.content,
-              )
+              LinePopupContent(memory, placement, caretRow) {
+                val least =
+                  if (lookup == null || LocalDock.current == null) 0 else memory.lookupHeight
+                Box(
+                  Modifier.heightIn(min = with(density) { least.toDp() }),
+                  propagateMinConstraints = true,
+                ) {
+                  popup.content()
+                }
+              }
             }
           }
         // IntentionHintComponent.getPositionMultiLine: at the text area's left, 6 dp in (the
@@ -5199,6 +5293,7 @@ fun EditorView(
         // (`FrontendShowUsagesManager.getPopupLocation`).
         usages?.let { current ->
           val place = current.place
+          var row = caretRow
           val placement =
             if (place != null) {
               val scrolled =
@@ -5208,6 +5303,10 @@ fun EditorView(
                 )
               val x = metrics.gutterWidth + place.x * density.density - scroll.x
               val y = place.y * density.density - scrolled
+              row =
+                mapper
+                  .yToVisualLine((place.y * density.density).roundToInt())
+                  .coerceIn(0, visual.rowCount - 1)
               PopupPlacement(IntOffset(x.roundToInt(), y.roundToInt()), 0)
             } else {
               val caretItem =
@@ -5219,9 +5318,14 @@ fun EditorView(
                   .coerceAtLeast(0)
               PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size)
             }
-          AppPopup(placement, onDismissRequest = actions.closeUsages, focusable = false) {
-            UsagesPopupView(current, latest.usagesSearch, actions)
-          }
+          EditorUsagesPopup(
+            memory,
+            belowRow(placement, row),
+            row,
+            current,
+            latest.usagesSearch,
+            actions,
+          )
         }
       }
       if (topEndOverlay != null)
@@ -5249,14 +5353,14 @@ private fun KeyboardWatch(memory: EditorCaretMemory) {
 }
 
 /**
- * The popup at the caret. One that [isText], Quick Documentation, docks. Opened with the soft
- * keyboard open it leaves the editor the focus, or Android would close the keyboard, and closes
- * when [shownFor] changes (deviation D100).
+ * The popup at the caret. One that [isText], Quick Documentation, is as wide as a small screen:
+ * right below the line. Opened with the soft keyboard open it leaves the editor the focus, or
+ * Android would close the keyboard, and closes when [shownFor] changes (deviation D100).
  */
 @Composable
 private fun CaretPopup(
   memory: EditorCaretMemory,
-  position: PopupPlacement,
+  position: LinePlacement,
   close: () -> Unit,
   isText: Boolean,
   shownFor: Any,
@@ -5274,37 +5378,46 @@ private fun CaretPopup(
   AppPopup(position, close, focusable = !leavesFocus, docks = isText, content = content)
 }
 
+/** The usages popup, below the [row] of the caret or of the click that asked for it. */
+@Composable
+private fun EditorUsagesPopup(
+  memory: EditorCaretMemory,
+  placement: LinePlacement,
+  row: Int,
+  usages: UsagesPopup,
+  search: TreeSpeedSearch,
+  actions: EditorActions,
+) =
+  AppPopup(placement, onDismissRequest = actions.closeUsages, focusable = false, docks = true) {
+    LinePopupContent(memory, placement, row) { UsagesPopupView(usages, search, actions) }
+  }
+
 /**
- * The [content] of a popup that belongs to the caret. Docked, it tells the editor through [memory]
- * where it starts, so that the caret's line is scrolled above it, and it ends below [highest] px of
- * the window, which leaves the editor one line to show. [lines] are highlighted meanwhile.
+ * The [content] of a popup at a [placement] below [row]. On a small screen it tells the editor
+ * through [memory] what room it needs, so that the row is scrolled up when there is less.
  */
 @Composable
-private fun CaretPopupContent(
+private fun LinePopupContent(
   memory: EditorCaretMemory,
-  highest: Int,
-  lines: IntRange? = null,
+  placement: LinePlacement,
+  row: Int,
   content: @Composable () -> Unit,
 ) {
   val dock = LocalDock.current
   var height by remember { mutableIntStateOf(0) }
-  if (dock != null && height > 0)
-    DisposableEffect(memory, dock, height) {
-      memory.dockedPopupTop = dock.bottom - height
-      onDispose { memory.dockedPopupTop = null }
+  if (dock != null && height > 0 && placement.scrolls(dock.bottom)) {
+    val popup =
+      LinePopup(row, placement.bottom(height, dock.bottom) - minOf(height, placement.leastRoom))
+    DisposableEffect(memory, popup) {
+      memory.linePopups += popup
+      onDispose { memory.linePopups -= popup }
     }
-  if (dock != null && lines != null)
-    DisposableEffect(memory, lines) {
-      memory.dockedPopupLines = lines
-      onDispose { memory.dockedPopupLines = null }
-    }
+  }
   Box(
-    if (dock == null) Modifier
-    else
-      Modifier.heightIn(
-          max = with(LocalDensity.current) { (dock.bottom - highest).coerceAtLeast(0).toDp() },
-        )
-        .onSizeChanged { height = it.height },
+    // The line stays where it is when a steady popup gets lower, also at the end of a file.
+    Modifier.onSizeChanged {
+      height = if (placement.isSteady) maxOf(height, it.height) else it.height
+    },
     propagateMinConstraints = true,
   ) {
     content()
@@ -6477,6 +6590,9 @@ internal fun bulbTop(
   }
 }
 
+/** The least room below its line for a popup there: the usages' title, five rows and scope. */
+private val FIVE_ROWS = 180.dp
+
 /** JetBrains Client's wait after a caret stop before it asks for the bulb (traced: 280 ms). */
 internal const val BULB_DELAY_MILLIS = 280L
 
@@ -6513,10 +6629,17 @@ internal fun ProblemHoverPanel(
   modifier: Modifier = Modifier,
   page: (@Composable () -> Unit)? = null,
 ) {
+  val dock = LocalDock.current
   Column(
-    modifier
-      .tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
-      .width(IntrinsicSize.Max),
+    if (dock == null)
+      modifier
+        .tooltipBox(Islands.tooltipBackground, Islands.tooltipBackground)
+        .width(IntrinsicSize.Max)
+    else
+      modifier
+        .fillMaxWidth()
+        .dockedFrame(dock, Islands.tooltipBackground, Islands.popupBorder)
+        .verticalScroll(rememberScrollState()),
   ) {
     ProblemTexts(texts, fix, onFix, onMoreActions)
     page?.invoke()
@@ -6546,9 +6669,9 @@ private fun ProblemTexts(
       BasicText(text, style = LocalClientFonts.current.uiWrappedText())
     }
     if (fix != null) {
-      Row(Modifier.padding(top = 8.dp)) {
+      // On a phone both links rarely fit beside each other; the second then goes under the first.
+      FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(16.dp)) {
         HoverLink(fix.text, if (IS_MAC) "⌥⇧⏎" else "Alt+Shift+Enter", style) { onFix(fix.actionId) }
-        Spacer(Modifier.width(16.dp))
         HoverLink(
           IdeateBundle.message("editor.more.actions"),
           if (IS_MAC) "⌥⏎" else "Alt+Enter",

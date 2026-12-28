@@ -180,7 +180,7 @@ internal fun MergeWindow(
     if (isStacked) windowHeight
     else maxOf(MergeLook.height, windowHeight * 0.8f).coerceAtMost(windowHeight)
   // Without a default action: Enter in one of the texts must not apply anything.
-  DialogWindow(emptyList(), cancel, focusFrame = false) {
+  DialogWindow(emptyList(), cancel, focusFrame = false, docks = false) {
     // The room above the soft keyboard, as SettingsFrame.
     BoxWithConstraints {
       Column(Modifier.size(width, min(height, maxHeight)).dialogFrame()) {

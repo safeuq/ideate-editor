@@ -158,6 +158,7 @@ import io.github.safeuq.ideate.client.ui.component.TooltipHover
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.component.allowedPaneSize
 import io.github.safeuq.ideate.client.ui.component.blankUnderDock
+import io.github.safeuq.ideate.client.ui.component.endsLinePopups
 import io.github.safeuq.ideate.client.ui.component.paneGap
 import io.github.safeuq.ideate.client.ui.component.tooltipHover
 import io.github.safeuq.ideate.client.ui.component.uncutByDock
@@ -1721,7 +1722,7 @@ fun ClientScreen(
           infoIsNotice = frame.notice != null,
           narrow = layout == ScreenLayout.PORTRAIT,
           windowFocused = windowInfo.isWindowFocused,
-          modifier = underEditor,
+          modifier = underEditor.endsLinePopups(),
         )
     }
     SystemShortcutsNotice(session)
@@ -2919,7 +2920,7 @@ private fun EditorTabs(
                 val terminalId = terminalIdOf(editor.path)
                 if (terminalId != null && terminalId == renaming) {
                   val close = { renaming = null }
-                  BalloonPopup(BelowAnchorCentre, onDismissRequest = close) {
+                  BalloonPopup(BelowAnchorCentre, onDismissRequest = close, docks = true) {
                     TerminalRenameBalloon(
                       editor.name,
                       onRename = { session.renameTerminal(terminalId, it) },

@@ -92,7 +92,7 @@ class LuxScreenTest {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
           LocalDensity provides Density(1f, fontScale),
-          LocalDialog provides { _, _, dialog -> Box(Modifier.size(600.dp)) { dialog() } },
+          LocalDialog provides { _, _, _, dialog -> Box(Modifier.size(600.dp)) { dialog() } },
           content = content,
         )
       },

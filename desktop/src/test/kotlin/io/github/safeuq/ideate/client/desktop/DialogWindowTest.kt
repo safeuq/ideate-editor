@@ -119,7 +119,7 @@ class DialogWindowTest {
 
   @androidx.compose.runtime.Composable
   private fun Blocking() =
-    LocalDialog.current({}, DialogProperties()) {
+    LocalDialog.current({}, DialogProperties(), false) {
       Box(Modifier.size(50.dp).onGloballyPositioned { blockingAt = it.positionOnScreen() })
     }
 

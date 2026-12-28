@@ -156,10 +156,15 @@ class KeymapPageTest {
     )
 
   /** Opens the page with [keymaps] and its groups unfolded by the toolbar's Expand All. */
-  private fun showPage(keymaps: KeymapSchemes, check: ComposeUiTest.() -> Unit) =
+  private fun showPage(
+    keymaps: KeymapSchemes,
+    width: Int = 700,
+    height: Int = 600,
+    check: ComposeUiTest.() -> Unit,
+  ) =
     showUi(
-      700,
-      600,
+      width,
+      height,
       { CompositionLocalProvider(LocalClientFonts provides testFonts) { Page(keymaps) } },
     ) {
       waitUntil { shown("Main Menu") }
@@ -328,6 +333,22 @@ class KeymapPageTest {
       waitUntil(timeoutMillis = 3_000) { shown("No Keys") }
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * On a phone the field for a shortcut is at the lower edge, over the whole width.
+   */
+  @Test
+  fun `the shortcut field docks on a phone`() =
+    showPage(KeymapSchemes(), 412, 915) {
+      onNodeWithContentDescription("Find Actions by Shortcut").performClick()
+      waitUntil { shown("Find Shortcut") }
+      val field = focused().getUnclippedBoundsInRoot()
+      assertTrue(field.left < 20.dp && field.right > 370.dp, "the field at $field")
+      val mouse = onNodeWithText("Mouse shortcut").getUnclippedBoundsInRoot()
+      assertTrue(mouse.bottom > 890.dp, "the last row at $mouse")
+    }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/323

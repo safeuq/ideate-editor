@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 
 /** One painted thing of a panel, in the backend's pixels. */
 internal data class Painted(
@@ -45,7 +46,14 @@ class LuxButtons {
   internal var paintedWidth by mutableFloatStateOf(0f)
     private set
 
+  /** The colour of the whole dialog, e.g. an alert's own; null until it is painted. */
+  internal var background by mutableStateOf<Color?>(null)
+    private set
+
   private var backgroundWidth = 0f
+
+  /** How much of the dialog [background] fills. */
+  private var filled = 0f
   private var moreThanCaret = false
 
   // A disabled button has no fill: its text is painted before its border.
@@ -61,7 +69,14 @@ class LuxButtons {
   }
 
   /** [bounds] was painted in the theme colour [color], cut to [clip]; in the backend's pixels. */
-  internal fun painted(kind: Kind, bounds: Rect, clip: Rect?, color: String?, text: String = "") {
+  internal fun painted(
+    kind: Kind,
+    bounds: Rect,
+    clip: Rect?,
+    color: String?,
+    text: String = "",
+    fill: Color? = null,
+  ) {
     val visible = clip?.intersect(bounds) ?: bounds
     if (visible.width < 0 || visible.height < 0) return
     if (visible.width > CARET_REPAINT) moreThanCaret = true
@@ -70,6 +85,12 @@ class LuxButtons {
       if (bounds.left <= 0f && bounds.top <= 0f)
         backgroundWidth = maxOf(backgroundWidth, bounds.right)
     if (kind == Kind.BACKGROUND) {
+      // The largest from the corner: the panels in the dialog have fills too, the last one shows.
+      val area = bounds.width * bounds.height
+      if (fill != null && bounds.left <= 0f && bounds.top <= 0f && area >= filled) {
+        filled = area
+        background = fill
+      }
       if (!visible.isEmpty) things.removeAll { visible.covers(it.bounds) }
       return
     }

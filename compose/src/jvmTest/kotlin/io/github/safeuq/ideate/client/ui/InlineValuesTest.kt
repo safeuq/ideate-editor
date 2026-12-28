@@ -750,6 +750,7 @@ class InlineValuesTest {
     assertEquals(300f, treeWidthIn(600), 1f)
   }
 
+  /** In a window that is wider than tall: in a tall one it docks. */
   private fun treeWidthIn(window: Int): Float {
     val text = "name = " + "long ".repeat(60)
     val value = DebugValue(0, null, DebugValue.Place.VALUE, "name", listOf(ValueText(text, PLAIN)))
@@ -757,7 +758,7 @@ class InlineValuesTest {
     var width = 0f
     showUi(
       window,
-      600,
+      300,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
           val placement = PopupPlacement(IntOffset.Zero, 0)

@@ -295,8 +295,8 @@ internal fun IdeateWindow(
       LocalPopupProperties provides ::withBackGesture,
       LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
       LocalDialog provides
-        { onDismiss, properties, content ->
-          KeyboardAwareDialog(onDismiss, properties, content)
+        { onDismiss, properties, docks, content ->
+          KeyboardAwareDialog(onDismiss, properties, docks, content)
         },
       LocalLandscapeRequest provides { needed -> LandscapeRequest(needed) },
       LocalTitleBarArea provides rememberCaptionBar(),

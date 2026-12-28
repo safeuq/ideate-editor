@@ -51,6 +51,7 @@ import io.github.safeuq.ideate.client.session.jsonColours
 import io.github.safeuq.ideate.client.session.visualizedTexts
 import io.github.safeuq.ideate.client.session.xmlColours
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.DocksWhereKeyboardCloses
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.RoomLimit
@@ -93,33 +94,44 @@ internal fun FullValuePopup(
       val full = shown ?: return@produceState
       if (!full.failed) value = withContext(Dispatchers.Default) { visualizedTexts(full.text) }
     }
-  AppPopup(
-    BesidePoint(at, with(density) { GAP.roundToPx() }),
-    onDismissRequest = close,
-    frame =
-      PopupFrame(
-        pinned = false,
-        titleHeight = TABBED_PANE_TAB_HEIGHT,
-        minimum = LEAST_SIZE,
-        size = stored?.let { DpSize(it.width.dp, it.height.dp) } ?: first,
-        // WindowMoveListener is on the tabs; a drag in the text selects.
-        movable = tabs.size > 1,
-        onResized = {
-          FullValuePopupState.resized(
-            FullValuePopupState.Size(it.width.value.roundToInt(), it.height.value.roundToInt()),
-          )
-        },
-      ),
-  ) {
-    // The desktop's frame gives the size; half the window less the gap always has room.
-    val isFramed = LocalPopupHost.current.framesPopups
-    Box(
-      (if (isFramed) Modifier.fillMaxSize() else Modifier.size(first.width, first.height - GAP))
-        .background(scheme?.let { Color(it.background) } ?: Islands.popupBackground)
-        .border(1.dp, Islands.popupBorder)
-        .padding(1.dp),
-    ) {
-      if (shown?.failed == true) FullTextView(shown, scheme) else ValueTabs(tabs, scheme)
+  DocksWhereKeyboardCloses {
+    LocalValuePopupPlace.current(BesidePoint(at, with(density) { GAP.roundToPx() })) { place, around
+      ->
+      AppPopup(
+        place,
+        onDismissRequest = close,
+        frame =
+          PopupFrame(
+            pinned = false,
+            titleHeight = TABBED_PANE_TAB_HEIGHT,
+            minimum = LEAST_SIZE,
+            size = stored?.let { DpSize(it.width.dp, it.height.dp) } ?: first,
+            // WindowMoveListener is on the tabs; a drag in the text selects.
+            movable = tabs.size > 1,
+            onResized = {
+              FullValuePopupState.resized(
+                FullValuePopupState.Size(it.width.value.roundToInt(), it.height.value.roundToInt()),
+              )
+            },
+          ),
+        docks = true,
+      ) {
+        // The desktop's frame gives the size; half the window less the gap always has room.
+        val isFramed = LocalPopupHost.current.framesPopups
+        val background = scheme?.let { Color(it.background) } ?: Islands.popupBackground
+        around {
+          Box(
+            if (isFramed)
+              Modifier.fillMaxSize()
+                .background(background)
+                .border(1.dp, Islands.popupBorder)
+                .padding(1.dp)
+            else Modifier.valuePopupFrame(DpSize(first.width, first.height - GAP), background),
+          ) {
+            if (shown?.failed == true) FullTextView(shown, scheme) else ValueTabs(tabs, scheme)
+          }
+        }
+      }
     }
   }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +66,10 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.session.WatchPlace
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.DocksWhereKeyboardCloses
 import io.github.safeuq.ideate.client.ui.component.Link
+import io.github.safeuq.ideate.client.ui.component.LocalDock
+import io.github.safeuq.ideate.client.ui.component.dockedFrame
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -185,6 +189,37 @@ internal class ValueChanges(
   }
 }
 
+/**
+ * Shows a popup with a value, given its place and what to put around its content. An editor puts it
+ * right below the value's line on a small screen ([LinePlacement]). As it is where the value has no
+ * line, as in the Debug window.
+ */
+internal val LocalValuePopupPlace =
+  compositionLocalOf<
+    @Composable
+    (
+      elsewhere: PopupPositionProvider,
+      popup:
+        @Composable
+        (
+          position: PopupPositionProvider,
+          around: @Composable (content: @Composable () -> Unit) -> Unit,
+        ) -> Unit,
+    ) -> Unit,
+  > {
+    { elsewhere, popup -> popup(elsewhere) { it() } }
+  }
+
+/**
+ * The frame of a popup with a value, [size] big; docked as wide as the window. The tree and the
+ * text keep their order there (deviation D100).
+ */
+@Composable
+internal fun Modifier.valuePopupFrame(size: DpSize, background: Color): Modifier =
+  LocalDock.current?.let {
+    fillMaxWidth().dockedFrame(it, background, Islands.popupBorder).height(size.height)
+  } ?: size(size).background(background).border(1.dp, Islands.popupBorder).padding(1.dp)
+
 /** With [text], the value's whole text, "Show as object" leads to [tree]. */
 @Composable
 internal fun InlineValuePopup(
@@ -203,9 +238,15 @@ internal fun InlineValuePopup(
     with(LocalDensity.current) {
       LocalWindowInfo.current.containerSize.let { DpSize(it.width.toDp(), it.height.toDp()) }
     }
-  AppPopup(position, onDismissRequest = close) {
-    if (text == null || asObject) ValueTreeView(tree, window, scheme, fullText, changes)
-    else ValueTextView(tree, text, window, scheme, changes) { asObject = true }
+  DocksWhereKeyboardCloses {
+    LocalValuePopupPlace.current(position) { place, around ->
+      AppPopup(place, onDismissRequest = close, docks = true) {
+        around {
+          if (text == null || asObject) ValueTreeView(tree, window, scheme, fullText, changes)
+          else ValueTextView(tree, text, window, scheme, changes) { asObject = true }
+        }
+      }
+    }
   }
 }
 
@@ -280,10 +321,10 @@ private fun ValueTextView(
   LaunchedEffect(edited == null) { focus.requestFocus() }
   val foreground = scheme?.let { Color(it.foreground) } ?: Islands.text
   Column(
-    Modifier.size(size)
-      .background(scheme?.let { Color(it.background) } ?: Islands.popupBackground)
-      .border(1.dp, Islands.popupBorder)
-      .padding(1.dp)
+    Modifier.valuePopupFrame(
+        size,
+        scheme?.let { Color(it.background) } ?: Islands.popupBackground,
+      )
       .onPreviewKeyEvent { event ->
         val link =
           when {
@@ -423,10 +464,7 @@ private fun ValueTreeView(
     largestOf(Islands.treeTopInset + Islands.treeRowHeight * rows + 30.dp + BAR_HEIGHT)
       .coerceAtMost(window.height / 2)
   Column(
-    Modifier.size(width, height)
-      .background(Islands.popupBackground)
-      .border(1.dp, Islands.popupBorder)
-      .padding(1.dp),
+    Modifier.valuePopupFrame(DpSize(width, height), Islands.popupBackground),
   ) {
     BoxWithConstraints(
       Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { origin = it.positionInWindow() },

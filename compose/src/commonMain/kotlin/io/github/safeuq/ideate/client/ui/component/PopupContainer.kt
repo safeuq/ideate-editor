@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -30,8 +31,9 @@ fun Modifier.popupContainer(radius: Dp): Modifier {
 }
 
 /**
- * A docked popup's or dialog's frame: square, with a 1 px [line] along the upper edge only. The
- * [background] goes on under the navigation bar, the content ends above it.
+ * A docked popup's or dialog's frame: square, with a 1 px [line] along the upper edge only, or
+ * along the lower one too when it is below a line of the code. The [background] goes on under the
+ * navigation bar, the content ends above it.
  */
 @Composable
 internal fun Modifier.dockedFrame(dock: Dock, background: Color, line: Color): Modifier {
@@ -39,7 +41,9 @@ internal fun Modifier.dockedFrame(dock: Dock, background: Color, line: Color): M
   return background(background)
     .drawWithContent {
       drawContent()
-      drawRect(line, size = Size(size.width, 1.dp.toPx()))
+      val edge = Size(size.width, 1.dp.toPx())
+      drawRect(line, size = edge)
+      if (!dock.isAtBottom) drawRect(line, Offset(0f, size.height - edge.height), edge)
     }
     .padding(bottom = bottomBar)
 }

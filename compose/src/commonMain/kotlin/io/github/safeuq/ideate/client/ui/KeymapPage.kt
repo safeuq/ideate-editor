@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -84,6 +85,7 @@ import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
 import io.github.safeuq.ideate.client.ui.component.ComboBox
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.component.SearchTextField
@@ -1144,14 +1146,14 @@ private fun FindShortcutPopup(
       val below = KeymapPageLook.findBelow.roundToPx()
       PopupPlacement(IntOffset(-KeymapPageLook.findLeft.roundToPx(), below), below, button = button)
     }
-  AppPopup(place, onDismissRequest = onClose) {
+  AppPopup(place, onDismissRequest = onClose, docks = true) {
     LaunchedEffect(input.secondEnabled) {
       (if (input.secondEnabled && input.first != null) secondFocus else firstFocus).requestFocus()
     }
     Column(
       Modifier.width(KeymapPageLook.findWidth)
         .popupContainer(8.dp)
-        .clip(RoundedCornerShape(8.dp))
+        .clip(if (LocalDock.current == null) RoundedCornerShape(8.dp) else RectangleShape)
         .onPreviewKeyEvent { event ->
           if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
           val escape = event.key == Key.Escape

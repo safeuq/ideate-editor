@@ -3,14 +3,19 @@ package io.github.safeuq.ideate.client.ui.component
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -20,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -160,9 +166,10 @@ object WindowLayerPopupHost : PopupHost {
         ZoomedLayer(content)
       }
     // One Popup for both places, so the content keeps its state when the phone is turned.
-    val place = dockPlace()
+    val dockPlace = LocalDockPlace.current ?: dockPlace()
+    val place = (position as? LinePlacement)?.let { dockPlace?.below(it) } ?: dockPlace
     var height by remember { mutableIntStateOf(0) }
-    if (place != null)
+    if (place?.dock?.isAtBottom == true)
       DisposableEffect(place.dock.bottom) {
         val top = { place.dock.bottom - height }
         dockTops += top
@@ -176,9 +183,13 @@ object WindowLayerPopupHost : PopupHost {
     ) {
       if (typedOver) LocalKeyboardIsNotOutside.current()
       if (place != null) LocalPopupMovesAtOnce.current()
-      if (focusable) LocalKeyboardOfPopup.current()
+      // The keyboard that closes isn't the popup's: the main window would keep its area blank.
+      if (focusable && place?.dock?.keyboardCloses != true) LocalKeyboardOfPopup.current()
       ZoomedLayer {
-        CompositionLocalProvider(LocalDock provides place?.dock) {
+        CompositionLocalProvider(
+          LocalDock provides place?.dock,
+          LocalDockPlace provides dockPlace,
+        ) {
           Box(
             if (place == null) Modifier
             else
@@ -200,14 +211,33 @@ object WindowLayerPopupHost : PopupHost {
 /**
  * A docked popup's lower edge at [bottom] px of the main window, and what its frame leaves free
  * under its last row: [bottomBar] px, the navigation bar's height, or 0 over the soft keyboard.
+ * [keyboardCloses]: the soft keyboard is still closing behind it ([DocksWhereKeyboardCloses]).
+ *
+ * Not [isAtBottom]: it is as wide as the window too, but right below a line ([LinePlacement]) and
+ * ends at [bottom] at the lowest. Only a list at the bottom has its first entry lowest
+ * ([isDockedAtBottom]).
  */
-data class Dock(val bottomBar: Int, val bottom: Int)
+data class Dock(
+  val bottomBar: Int,
+  val bottom: Int,
+  val isAtBottom: Boolean = true,
+  val keyboardCloses: Boolean = false,
+)
 
 /**
  * Set in a popup that is docked: flush against the left, right and lower edge of a small screen
  * (docs/plans/docked-popups.md). Null in every other popup, also in one a docked popup opens.
  */
 val LocalDock = compositionLocalOf<Dock?> { null }
+
+/** In a popup: it is docked at the lower edge, so its list is upside down (deviation D100). */
+@Composable internal fun isDockedAtBottom(): Boolean = LocalDock.current?.isAtBottom == true
+
+/**
+ * The place of the docked popup around: one it opens that docks too, e.g. a value's whole text over
+ * its tree, goes there, as an Android popup gets no insets to work it out from.
+ */
+private val LocalDockPlace = compositionLocalOf<DockPlace?> { null }
 
 /** The first child lowest, the next ones over it. */
 internal object BottomUp : Arrangement.Vertical {
@@ -258,12 +288,21 @@ internal fun Modifier.blankUnderDock(background: Color, above: Dp = 0.dp): Modif
 private val uncutRows = mutableStateListOf<() -> IntRange>()
 
 /** A docked popup that would cut this row can end at its lower edge instead: [uncutDockTop]. */
-internal fun Modifier.uncutByDock(): Modifier = composed {
+internal fun Modifier.uncutByDock(): Modifier = isIn(uncutRows)
+
+/** The status bar while it shows, in px of the main window. */
+private val statusBars = mutableStateListOf<() -> IntRange>()
+
+/** For the status bar: a popup below a line ([LinePlacement]) doesn't cover it. */
+internal fun Modifier.endsLinePopups(): Modifier = isIn(statusBars)
+
+/** Keeps this row's upper and lower edge in [rows] while it shows. */
+private fun Modifier.isIn(rows: MutableList<() -> IntRange>): Modifier = composed {
   var place by remember { mutableStateOf(IntRange.EMPTY) }
-  DisposableEffect(Unit) {
+  DisposableEffect(rows) {
     val row = { place }
-    uncutRows += row
-    onDispose { uncutRows -= row }
+    rows += row
+    onDispose { rows -= row }
   }
   onGloballyPositioned {
     val top = it.positionInWindow().y.roundToInt()
@@ -276,19 +315,111 @@ internal fun uncutDockTop(top: Int): Int =
   uncutRows.map { it() }.firstOrNull { top > it.first && top < it.last }?.last ?: top
 
 /**
- * Where a docked popup goes, in px of the main window: over [Dock.bottom], as wide as the window.
+ * Where a docked popup goes, in px of the main window: over [Dock.bottom], or below the [line], as
+ * wide as the window.
  */
 private data class DockPlace(
   val width: Int,
   val mostHeight: Int,
   val dock: Dock,
+  val line: LinePlacement? = null,
+  /** How high a popup over the [line] can go. */
+  val highest: Int = 0,
 ) : PopupPositionProvider {
+  /** The place below [line], in what this one leaves over the status bar and navigation bar. */
+  fun below(line: LinePlacement): DockPlace {
+    val bottom =
+      minOf(dock.bottom - dock.bottomBar, statusBars.minOfOrNull { it().first } ?: Int.MAX_VALUE)
+    val windowTop = dock.bottom - mostHeight
+    return DockPlace(
+      width,
+      line.mostHeight(windowTop, bottom),
+      dock.copy(bottomBar = 0, bottom = bottom, isAtBottom = false),
+      line,
+      windowTop,
+    )
+  }
+
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,
     layoutDirection: LayoutDirection,
     popupContentSize: IntSize,
-  ) = IntOffset(0, dock.bottom - popupContentSize.height)
+  ) =
+    IntOffset(
+      0,
+      line?.top(popupContentSize.height, highest, dock.bottom)
+        ?: (dock.bottom - popupContentSize.height),
+    )
+}
+
+/**
+ * For a popup that belongs to a line of the code and docks: on a small screen it is as wide as the
+ * window and right below that line; [elsewhere] is its place on every other one. All in px of the
+ * main window.
+ */
+internal data class LinePlacement(
+  val elsewhere: PopupPositionProvider,
+  /** The line's upper and lower edge. */
+  val line: IntRange,
+  /**
+   * The editor's lower edge. The popup ends there at the lowest, or, when it is too high for that,
+   * right at the dock: the keyboard or the status bar. So it cuts no row between the two.
+   */
+  val editorBottom: Int,
+  /**
+   * How high the line's lower edge can be scrolled. With less room below the line than the popup
+   * needs, the editor scrolls the line up. Null for a popup that must not scroll the code: it goes
+   * above the line then, as it does in an editor too low for that.
+   */
+  val highest: Int?,
+  /** What it needs below the line. */
+  val leastRoom: Int,
+  /** The room for five rows: with less than that, and more text, it goes above the line. */
+  val fiveRows: Int,
+  /** Its height changes while it is open: the room alone counts for its side of the line. */
+  val isSteady: Boolean = false,
+) : PopupPositionProvider by elsewhere {
+  /** Whether the editor scrolls the line up when the popup needs more room, down to [dock]. */
+  fun scrolls(dock: Int): Boolean = highest != null && dock - highest >= fiveRows
+
+  /** The line's lower edge, or the editor's first line's when it is scrolled out over the top. */
+  private val under = maxOf(line.last, highest ?: line.last)
+
+  /** Where a popup [height] px high ends at the lowest: [editorBottom], or [dock] if too high. */
+  fun bottom(height: Int, dock: Int): Int {
+    val top = if (scrolls(dock)) highest!! else under
+    return if (height <= editorBottom - top) minOf(editorBottom, dock) else dock
+  }
+
+  fun mostHeight(windowTop: Int, dock: Int): Int {
+    val below = editorBottom - under
+    val above = line.first - windowTop
+    return when {
+      scrolls(dock) -> maxOf(below, minOf(leastRoom, dock - highest!!))
+      !isSteady -> maxOf(dock - under, above, 0)
+      !isBelow(0, windowTop) -> above
+      else -> if (below >= fiveRows) below else maxOf(dock - under, 0)
+    }
+  }
+
+  fun top(height: Int, windowTop: Int, dock: Int): Int =
+    when {
+      // Where the line will be once the editor has scrolled it up.
+      scrolls(dock) -> minOf(under, bottom(height, dock) - height)
+      isBelow(height, windowTop) -> under
+      else -> line.first - height
+    }
+
+  /**
+   * Where the line can't go up: over the editor's lower edge if the popup fits there, else above
+   * the line. One that fits on neither side goes down to the dock if there is more room.
+   */
+  private fun isBelow(height: Int, windowTop: Int): Boolean {
+    val above = line.first - windowTop
+    val least = if (isSteady) minOf(fiveRows, above) else height
+    return editorBottom - under >= least || least > above
+  }
 }
 
 /**
@@ -297,14 +428,11 @@ private data class DockPlace(
  * undocks nothing. To be called in the window itself: an Android popup gets no insets.
  */
 @Composable
-private fun dockPlace(): DockPlace? {
+private fun dockPlace(keyboard: Int = softKeyboardHeight()): DockPlace? {
   val window = LocalWindowInfo.current.containerSize
   val density = LocalDensity.current
-  val isSmall =
-    with(density) { window.width.toDp() } < PHONE_SMALLEST_SIDE && window.height > window.width
-  if (!isSmall) return null
+  if (!isNarrowWindow() || window.height <= window.width) return null
   val navigationBar = WindowInsets.navigationBars.getBottom(density)
-  val keyboard = softKeyboardHeight()
   val bottom = window.height - keyboard
   // The main toolbar's lower edge; it draws into the title bar's area where there is one.
   val titleBar = LocalTitleBarArea.current
@@ -319,6 +447,73 @@ private fun dockPlace(): DockPlace? {
     Dock(if (keyboard > 0) 0 else navigationBar, bottom),
   )
 }
+
+/**
+ * For an [AppPopup] that takes the focus and has no field at first: Android closes the soft
+ * keyboard then, so the popup docks at the window's lower edge at once instead of over the keyboard
+ * first. A keyboard that opens later moves it up.
+ */
+@Composable
+internal fun DocksWhereKeyboardCloses(popup: @Composable () -> Unit) {
+  val keyboard = softKeyboardHeight()
+  var hasClosed by remember { mutableStateOf(false) }
+  if (keyboard == 0) SideEffect { hasClosed = true }
+  val place =
+    LocalDockPlace.current
+      ?: dockPlace(if (hasClosed) keyboard else 0)?.let {
+        it.copy(dock = it.dock.copy(keyboardCloses = !hasClosed))
+      }
+  CompositionLocalProvider(LocalDockPlace provides place, popup)
+}
+
+/**
+ * Where a dialog goes in a window of its own that covers the screen: in the middle of what [insets]
+ * leave, or, if it [docks] and the screen is small, at the lower edge as a docked popup
+ * ([LocalDock]). [contentModifier] is for the box around the dialog alone.
+ */
+@Composable
+fun DialogPlace(
+  docks: Boolean,
+  insets: WindowInsets,
+  modifier: Modifier = Modifier,
+  contentModifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val place = if (docks) dockPlace() else null
+  val density = LocalDensity.current
+  val under = place?.let { LocalWindowInfo.current.containerSize.height - it.dock.bottom } ?: 0
+  Box(
+    modifier
+      .fillMaxSize()
+      .then(
+        if (place == null) Modifier.windowInsetsPadding(insets)
+        else Modifier.padding(bottom = with(density) { under.toDp() }),
+      ),
+    contentAlignment = if (place == null) Alignment.Center else Alignment.BottomCenter,
+  ) {
+    Box(
+      contentModifier.then(
+        if (place == null) Modifier
+        else Modifier.fillMaxWidth().heightIn(max = with(density) { place.mostHeight.toDp() }),
+      ),
+      propagateMinConstraints = place != null,
+    ) {
+      ZoomedLayer {
+        CompositionLocalProvider(
+          LocalDock provides place?.dock,
+          LocalDockPlace provides place,
+          content = content,
+        )
+      }
+    }
+  }
+}
+
+/** Whether this window is narrower than a phone's 600 dp; to be called in it, not in a popup. */
+@Composable
+internal fun isNarrowWindow(): Boolean =
+  with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } <
+    PHONE_SMALLEST_SIDE
 
 /**
  * Whether a popup that docks does so in this window, so never on the desktop, where popups are
@@ -344,7 +539,8 @@ val LocalPopupHost = staticCompositionLocalOf<PopupHost> { WindowLayerPopupHost 
 
 /**
  * A popup through [LocalPopupHost]; use it instead of [Popup] for the app's menus and popups. One
- * that [docks] leaves its [position] on a small screen and sits at the lower edge ([LocalDock]).
+ * that [docks] leaves its [position] on a small screen and sits at the lower edge ([LocalDock]), or
+ * below its line if the position is a [LinePlacement].
  */
 @Composable
 fun AppPopup(

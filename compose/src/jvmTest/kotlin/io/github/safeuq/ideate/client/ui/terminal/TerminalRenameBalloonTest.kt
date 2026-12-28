@@ -18,14 +18,18 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Rename Session's balloon (`RenamePopup`): "Session name:" over a field holding the tab's title.
@@ -111,6 +115,33 @@ class TerminalRenameBalloonTest {
       Islands.density = density
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Docked at the lower edge of a phone it has no pointer, and the field takes the whole width.
+   */
+  @Test
+  fun dockedItIsAsWideAsTheWindow() =
+    showUi(
+      412,
+      915,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          AppPopup(AboveAnchorCentre, docks = true) {
+            Box(Modifier.testTag("balloon"), propagateMinConstraints = true) {
+              TerminalRenameBalloon("Remote", {}, {})
+            }
+          }
+        }
+      },
+    ) {
+      val bounds = onNodeWithTag("balloon").getBoundsInRoot()
+      assertEquals(DpRect(0.dp, bounds.top, 412.dp, 915.dp), bounds)
+      val field = onNode(hasSetTextAction()).getBoundsInRoot()
+      assertTrue(field.width > 370.dp, "the field at $field")
+      assertTrue(bounds.bottom - field.bottom < 16.dp, "$field in $bounds")
+    }
 
   private fun balloonHeight() =
     showUi(

@@ -165,7 +165,7 @@ class BackendDialogButtonsTest {
         CompositionLocalProvider(
           LocalClientFonts provides testFonts,
           LocalLandscapeRequest provides { sideways = it },
-          LocalDialog provides { _, _, content -> Box(Modifier.fillMaxSize()) { content() } },
+          LocalDialog provides { _, _, _, content -> Box(Modifier.fillMaxSize()) { content() } },
         ) {
           LuxDialogs(session.state.collectAsState().value, session) {}
         }

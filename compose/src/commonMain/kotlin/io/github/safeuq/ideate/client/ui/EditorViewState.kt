@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
@@ -70,7 +71,7 @@ internal class EditorLineMarks(
 @Immutable
 data class EditorCaretPopup(
   val content: @Composable () -> Unit,
-  /** It is a text about the caret's line: it docks, and the line is highlighted. */
+  /** Quick Documentation: on a small screen it is right below the caret's line. */
   val isText: Boolean = false,
   /** False: the documentation beside the completion list, which leaves the editor the keys. */
   val isFocused: Boolean = true,
@@ -333,11 +334,11 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
     }
   }
 
-  /** The upper edge, in px of the window, of the docked popup that belongs to the caret. */
-  var dockedPopupTop by mutableStateOf<Int?>(null)
-
-  /** The lines a docked popup is about, highlighted because its place no longer shows them. */
-  var dockedPopupLines by mutableStateOf<IntRange?>(null)
+  /**
+   * The popups right below a line that the editor scrolls up for ([LinePlacement]): two while a
+   * value's whole text is open over its tree, or the documentation over the completion list.
+   */
+  val linePopups = mutableStateListOf<LinePopup>()
 
   /**
    * The soft keyboard is open, or was until a menu or dialog took the window's focus: it comes back
@@ -348,9 +349,15 @@ internal class EditorCaretMemory(addedLogpointBox: AddedLogpointBox?) {
   /** Where the completion list is, for the documentation beside it. */
   val lookupPlace = LookupPlace()
 
+  /** The completion list's height in px, for the documentation that covers it. */
+  var lookupHeight by mutableIntStateOf(0)
+
   /** A caret popup is open that left the editor the focus: Escape and Back come here. */
   var hasUnfocusedPopup by mutableStateOf(false)
 }
+
+/** A popup below the visual [row], which needs the window's height from [top] px on. */
+internal data class LinePopup(val row: Int, val top: Int)
 
 /** The editor's focus, and what takes it or waits for it; kept when another file shows. */
 internal class EditorFocus(val focusRequester: FocusRequester) {

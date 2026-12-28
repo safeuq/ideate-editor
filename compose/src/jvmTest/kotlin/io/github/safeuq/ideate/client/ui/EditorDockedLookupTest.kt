@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.toPixelMap
@@ -30,32 +32,60 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.compose.ui.window.PopupPositionProvider
+import io.github.safeuq.ideate.client.session.BreakpointEditorRequest
+import io.github.safeuq.ideate.client.session.ChangeMarker
+import io.github.safeuq.ideate.client.session.ChangeMarkers
+import io.github.safeuq.ideate.client.session.DebugValue
+import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.DocumentationOptions
 import io.github.safeuq.ideate.client.session.DocumentationPage
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.FullText
+import io.github.safeuq.ideate.client.session.FullValue
+import io.github.safeuq.ideate.client.session.Highlight
+import io.github.safeuq.ideate.client.session.HighlightInfo
+import io.github.safeuq.ideate.client.session.InlinePiece
+import io.github.safeuq.ideate.client.session.InlineValue
+import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.LookupItem
+import io.github.safeuq.ideate.client.session.PopupList
+import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.QuickDocumentation
 import io.github.safeuq.ideate.client.session.TextStyle
+import io.github.safeuq.ideate.client.session.UsageRow
+import io.github.safeuq.ideate.client.session.UsagesPopup
+import io.github.safeuq.ideate.client.session.ValueStyle
+import io.github.safeuq.ideate.client.session.ValueText
+import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
@@ -64,13 +94,21 @@ import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupHost
 import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
+import io.github.safeuq.ideate.client.ui.component.endsLinePopups
+import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Completion and Quick Documentation docked at the lower edge of a small screen, and the editor.
+ * The popups of a line of the editor on a small screen: as wide as the window, right below the
+ * line.
  */
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class EditorDockedLookupTest {
@@ -79,6 +117,8 @@ class EditorDockedLookupTest {
   private var isWindowFocused by mutableStateOf(true)
   private var caretRow by mutableStateOf(LAST_ROW)
   private var lookup by mutableStateOf<Lookup?>(null)
+  private var usages by mutableStateOf<UsagesPopup?>(null)
+  private var list by mutableStateOf<PopupList?>(null)
   private var hasDocumentation by mutableStateOf(false)
   private val outside = FocusRequester()
   private var back: (() -> Unit)? = null
@@ -99,8 +139,19 @@ class EditorDockedLookupTest {
         WindowLayerPopupHost.Show(position, onDismissRequest, focusable, frame, docks, content)
       }
     }
-  private var isText by mutableStateOf(true)
+  private var problems by mutableStateOf<List<Highlight>>(emptyList())
+  private var values by mutableStateOf(InlineValueLinks())
+  private var breakpoint by mutableStateOf<LineBreakpoint?>(null)
+  private var logging = false
+  private var editorTop = 70.dp
+  /** The rows between the editor and the keyboard or status bar, e.g. the path. */
+  private var rowsUnder = 0.dp
+  private var statusBar = 0.dp
+  private var changes by mutableStateOf<List<ChangeMarker>>(emptyList())
+  private var oldText = "was so"
+  private val shownEditor = ShownEditor()
   private val keys = mutableListOf<String>()
+  private lateinit var softKeyboard: EditorTextTarget
   private val rows = LazyListState(LAST_ROW)
   private val scheme =
     EditorScheme(
@@ -108,10 +159,9 @@ class EditorDockedLookupTest {
       listOf(
         mapOf(
           "TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22),
-          "IDENTIFIER_UNDER_CARET_ATTRIBUTES" to TextStyle(background = HIGHLIGHTED),
         ),
       ),
-      listOf(emptyMap()),
+      listOf(mapOf("CARET_COLOR" to 0xFFFF0000)),
       emptyMap(),
     )
   private val actions =
@@ -122,6 +172,16 @@ class EditorDockedLookupTest {
       undo = {},
       redo = {},
       lookupKey = { keys += "$it" },
+      usagesKey = { keys += "$it" },
+      selectUsage = {
+        keys += "$it"
+        usages = usages?.copy(selected = it)
+      },
+      runAction = { id, answered ->
+        keys += id
+        answered(true)
+      },
+      changeMarkerOldContent = { _, found -> found(oldText) },
     )
   private var text by mutableStateOf((0..LAST_ROW).joinToString("\n") { "line$it" })
 
@@ -135,15 +195,17 @@ class EditorDockedLookupTest {
 
   private val documentation: @Composable () -> Unit = {
     CompositionLocalProvider(LocalIcons provides IconProvider { ColorPainter(Color.Red) }) {
-      QuickDocumentationPopup(
-        QuickDocumentation("/Main.java").opened(DocumentationPage("<p>about it</p>", "alpha")),
-        null,
-        {},
-        {},
-        DocumentationOptions(),
-        {},
-        {},
-      )
+      Box(Modifier.testTag("documentation"), propagateMinConstraints = true) {
+        QuickDocumentationPopup(
+          QuickDocumentation("/Main.java").opened(DocumentationPage("<p>about it</p>", "alpha")),
+          null,
+          {},
+          {},
+          DocumentationOptions(),
+          {},
+          {},
+        )
+      }
     }
   }
 
@@ -162,33 +224,57 @@ class EditorDockedLookupTest {
           LocalPlatformWindowInsets provides insets,
           LocalPopupHost provides host,
           LocalBackHandler provides { enabled, onBack -> back = onBack.takeIf { enabled } },
+          LocalEditorTextInput provides
+            { target ->
+              softKeyboard = target
+              Modifier
+            },
         ) {
           ResizableWindow(size, isWindowFocused) {
             val focus = remember { FocusRequester() }
             Column(Modifier.fillMaxSize().padding(bottom = keyboard.dp)) {
-              Spacer(Modifier.height(EDITOR_TOP).focusRequester(outside).focusTarget())
+              Spacer(Modifier.height(editorTop).focusRequester(outside).focusTarget())
               val caret = text.indexOf("line$caretRow")
               EditorView(
                 EditorFile(
                   "/Main.java",
                   text,
-                  emptyList(),
+                  problems,
                   emptyList(),
                   editable = true,
                   caret = caret,
+                  changeMarkers = changes,
                 ),
                 scheme,
                 actions,
                 Modifier.testTag("editor").weight(1f).focusRequester(focus),
                 lookup = lookup,
+                usages = usages,
                 caretPopup =
-                  documentation
-                    .takeIf { hasDocumentation }
-                    ?.let {
-                      EditorCaretPopup(it, isText, onDismiss = { hasDocumentation = false })
-                    },
+                  list?.let { open ->
+                    EditorCaretPopup(
+                      { ClientListPopupView(open, onChoose = {}, onCancel = {}) },
+                      onDismiss = { list = null },
+                    )
+                  }
+                    ?: documentation
+                      .takeIf { hasDocumentation }
+                      ?.let {
+                        EditorCaretPopup(
+                          it,
+                          isText = true,
+                          onDismiss = { hasDocumentation = false },
+                        )
+                      },
+                inlineValues = values,
                 sharedListState = rows,
+                breakpoints = listOfNotNull(breakpoint),
+                breakpointEditor =
+                  breakpoint?.let { BreakpointEditorRequest(it.id.toString(), logging) },
+                shownEditor = shownEditor,
               )
+              Spacer(Modifier.height(rowsUnder))
+              if (keyboard == 0) Spacer(Modifier.height(statusBar).endsLinePopups())
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
           }
@@ -202,34 +288,76 @@ class EditorDockedLookupTest {
     waitForIdle()
     val row = rows.layoutInfo.visibleItemsInfo.single { it.index == caretRow }
     return with(density) {
-      EDITOR_TOP + row.offset.toDp() to EDITOR_TOP + (row.offset + row.size).toDp()
+      editorTop + row.offset.toDp() to editorTop + (row.offset + row.size).toDp()
     }
   }
 
   private fun ComposeUiTest.assertCaretIsAbove(topItem: String) {
     val (top, bottom) = caretLine()
-    assertTrue(top >= EDITOR_TOP, "caret's line from $top")
+    assertTrue(top >= editorTop, "caret's line from $top")
     assertTrue(bottom <= boundsOfText(topItem).top, "caret's line to $bottom, over $topItem")
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
-   * The last line of a file goes above the list, also when that grows or the keyboard opens, and
-   * back when the list closes.
+   * The list is right below the caret's line, as wide as the window. With too little room the code
+   * scrolls the line up, also for a longer list and when the keyboard opens, and back at the end.
    */
   @Test
-  fun theCaretsLineStaysAboveTheList() = editor {
+  fun theListIsRightBelowTheCaretsLine() = editor {
     val before = caretLine()
     lookup = lookup(items(2))
-    assertCaretIsAbove("item1")
-    lookup = lookup(items(8))
-    assertCaretIsAbove("item7")
+    assertRightBelow(LAST_ROW, 40.dp)
+    // All rows, not only the five that usages get at least.
+    lookup = lookup(items(11))
+    assertRightBelow(LAST_ROW, 240.dp)
     keyboard = 336
-    assertCaretIsAbove("item7")
+    assertRightBelow(LAST_ROW, 240.dp)
     keyboard = 0
     lookup = null
     assertEquals(before, caretLine())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * While the user types the list gets shorter and longer: the line stays where it is, also the
+   * last one of a file.
+   */
+  @Test
+  fun theLineStaysWhileTheListChanges() = editor {
+    keyboard = 336
+    lookup = lookup(items(8))
+    val before = caretLine()
+    for (count in listOf(3, 1, 6, 8)) {
+      lookup = lookup(items(count))
+      assertEquals(before, caretLine(), "$count entries")
+      assertRightBelow(LAST_ROW, 20.dp)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * An editor too low to scroll for it, e.g. the lower one of two: the list is above the line, and
+   * stays there however short it gets.
+   */
+  @Test
+  fun aLowEditorKeepsTheListAboveTheLine() {
+    editorTop = 430.dp
+    keyboard = 336
+    // Room for one entry below the line, not for eight.
+    caretRow = LAST_ROW - 2
+    editor {
+      for (count in listOf(8, 3, 1, 8)) {
+        lookup = lookup(items(count))
+        val (top) = caretLine()
+        val last = boundsOfText("item${count - 1}")
+        assertTrue(last.bottom <= top && last.bottom > top - 12.dp, "$count to $last, line at $top")
+        assertTrue(boundsOfText("item0").top >= 0.dp)
+      }
+    }
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
@@ -238,55 +366,41 @@ class EditorDockedLookupTest {
     caretRow = 2
     val before = caretLine()
     lookup = lookup(items(8))
-    assertCaretIsAbove("item7")
+    assertCaretIsAbove("item0")
     assertEquals(before, caretLine())
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
-   * Little height: the list gets shorter, so that one line of the editor is left.
+   * Little height: the list gets shorter and scrolls, so that the caret's line is left.
    */
   @Test
   fun aLongListLeavesTheCaretsLine() = editor {
     size = DpSize(412.dp, 640.dp)
-    keyboard = 400
+    keyboard = 336
     lookup = lookup(items(30))
-    val caretTop = caretLine().first
-    assertTrue(caretTop >= EDITOR_TOP, "caret's line from $caretTop")
+    assertRightBelow(LAST_ROW, 150.dp)
+    assertCaretIsAbove("item0")
     val shown = (0 until 30).filter { onAllNodesWithText("item$it").fetchSemanticsNodes().any() }
-    assertCaretIsAbove("item${shown.last { boundsOfText("item$it").height >= 15.dp }}")
-    assertEquals(0, shown.first())
     assertTrue(shown.size < 11, "$shown")
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
-   * The closest match is the lowest, over the whole width, and the arrows go the way they show.
+   * Only a popup at the lower edge is upside down: the closest match is the highest, a group comes
+   * after the other entries, and the arrows go the way they show.
    */
   @Test
-  fun theListIsUpsideDown() = editor {
-    lookup = lookup(items(3))
-    waitForIdle()
-    assertTrue(boundsOfText("item0").top > boundsOfText("item1").top)
-    assertTrue(boundsOfText("item1").top > boundsOfText("item2").top)
-    press(Key.DirectionUp)
-    press(Key.DirectionDown)
-    assertEquals(listOf("DOWN", "UP"), keys)
-  }
-
-  /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/858
-   *
-   * A group is above the other entries, with its header above its entries.
-   */
-  @Test
-  fun aGroupsHeaderIsAboveItsEntries() = editor {
+  fun theListKeepsItsOrder() = editor {
     lookup = lookup(items(2) + items(2, "Commands"))
     waitForIdle()
-    val order = listOf("Commands", "Commands1", "Commands0", "item1", "item0")
+    val order = listOf("item0", "item1", "Commands", "Commands0", "Commands1")
     assertEquals(order, order.sortedBy { boundsOfText(it).top })
+    press(Key.DirectionUp)
+    press(Key.DirectionDown)
+    assertEquals(listOf("UP", "DOWN"), keys)
   }
 
   /**
@@ -358,48 +472,31 @@ class EditorDockedLookupTest {
     }
   }
 
-  /** The lines with the highlighted background, seen at the right, where there is no text. */
-  private fun ComposeUiTest.highlighted(): List<Int> {
-    waitForIdle()
-    val pixels = onAllNodes(isRoot()).onFirst().captureToImage().toPixelMap()
-    return rows.layoutInfo.visibleItemsInfo
-      .filter { row ->
-        val y = EDITOR_TOP.value.toInt() + row.offset + row.size / 2
-        y in 0 until pixels.height && pixels[300, y] == Color(HIGHLIGHTED)
-      }
-      .map { it.index }
-  }
-
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
-   * The line of Quick Documentation is above it with the keyboard open and after that closes,
-   * highlighted until the documentation closes.
+   * Quick Documentation is right below its line, as wide as the window, with the keyboard open and
+   * after that closes. With too little room the code scrolls the line up.
    */
   @Test
-  fun theDocumentationsLineIsHighlightedAboveIt() = editor {
-    keyboard = 336
-    caretLine()
-    assertEquals(emptyList(), highlighted())
-    runOnIdle { outside.requestFocus() }
-    hasDocumentation = true
-    assertCaretIsAbove("about it")
-    assertEquals(listOf(LAST_ROW), highlighted())
-    keyboard = 0
-    assertCaretIsAbove("about it")
-    assertEquals(listOf(LAST_ROW), highlighted())
-    val popup = onNode(isPopup()).captureToImage().toPixelMap()
-    val left = boundsOfText("about it").top.value.toInt()
-    assertEquals(listOf(1f, 1f), listOf(popup[0, left].alpha, popup[411, left].alpha))
-    hasDocumentation = false
-    assertEquals(emptyList(), highlighted())
+  fun theDocumentationIsRightBelowItsLine() = editor {
+    for (row in listOf(3, 60)) {
+      hasDocumentation = false
+      caretRow = row
+      keyboard = 336
+      waitForIdle()
+      hasDocumentation = true
+      assertRightBelow(row, 30.dp)
+      keyboard = 0
+      assertRightBelow(row, 30.dp)
+    }
   }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
    * Scrolled so that the caret's line is cut by the editor's lower edge, or is out of view: the
-   * documentation brings it into view, or its line would be highlighted where nobody sees it.
+   * documentation brings it into view.
    */
   @Test
   fun aLineThatWasCutOrOutOfViewIsAboveTheDocumentation() = editor {
@@ -421,7 +518,6 @@ class EditorDockedLookupTest {
       assertCaretIsAbove("about it")
       keyboard = 0
       assertCaretIsAbove("about it")
-      assertEquals(listOf(50), highlighted())
     }
   }
 
@@ -454,6 +550,39 @@ class EditorDockedLookupTest {
       waitForIdle()
       assertEquals(false, hasDocumentation, name)
       assertEquals(null, back, name)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * The documentation of a suggestion covers the completion list. Escape and Back close only the
+   * documentation, and the list is there again; a second time they close the list.
+   */
+  @Test
+  fun theDocumentationOverTheListClosesFirst() = editor {
+    keyboard = 336
+    for ((name, close) in
+      mapOf<String, () -> Unit>(
+        "Escape" to { press(Key.Escape) },
+        "Back" to { runOnIdle { back!!() } },
+      )) {
+      keys.clear()
+      lookup = lookup(items(8), selected = 1)
+      waitForIdle()
+      hasDocumentation = true
+      // As high as the list, which would show under a short text.
+      val height = onNodeWithTag("documentation").getBoundsInRoot().height
+      assertTrue(height >= 170.dp, "$height")
+      assertRightBelow(LAST_ROW, 170.dp)
+      close()
+      waitForIdle()
+      assertEquals(false, hasDocumentation, name)
+      assertEquals(emptyList(), keys, name)
+      assertCaretIsAbove("item0")
+      close()
+      waitForIdle()
+      assertEquals(listOf("CANCEL"), keys, name)
     }
   }
 
@@ -513,8 +642,8 @@ class EditorDockedLookupTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
-   * From 600 dp on, sideways, and for a list at the caret: as before, at the caret, without a
-   * highlighted line. Turned upright again it docks.
+   * From 600 dp on and sideways: at the caret, not as wide as the window. Turned upright again it
+   * is as wide.
    */
   @Test
   fun elsewhereTheDocumentationIsAtTheCaret() = editor {
@@ -524,16 +653,706 @@ class EditorDockedLookupTest {
       hasDocumentation = false
       val before = caretLine()
       hasDocumentation = true
-      assertEquals(emptyList(), highlighted())
       assertEquals(before, caretLine())
       assertTrue(boundsOfText("about it").top - before.second in 0.dp..40.dp)
     }
     size = DpSize(412.dp, 915.dp)
-    assertEquals(listOf(2), highlighted())
-    assertTrue(boundsOfText("about it").top > 700.dp)
-    isText = false
-    assertEquals(emptyList(), highlighted())
-    assertTrue(boundsOfText("about it").top < 200.dp)
+    assertRightBelow(2, 30.dp)
+  }
+
+  private fun usages(count: Int, place: IntOffset? = null) =
+    UsagesPopup(
+      "/Main.java",
+      "Method m()",
+      "Project",
+      List(count) { UsageRow(it, "File$it", it + 1, "use$it", 0, 3) },
+      true,
+      place = place,
+    )
+
+  /**
+   * The popup right below [row]: over the whole width, a line at its top and one at its end, where
+   * it ends.
+   */
+  private fun ComposeUiTest.assertRightBelow(
+    row: Int,
+    height: Dp,
+    border: Color = Islands.popupBorder,
+  ): Dp {
+    waitForIdle()
+    val item = rows.layoutInfo.visibleItemsInfo.single { it.index == row }
+    val bottom = editorTop + with(density) { (item.offset + item.size).toDp() }
+    // The last one covers the others, e.g. a value's whole text its tree.
+    val popup = onAllNodes(isPopup()).onLast().captureToImage().toPixelMap()
+    val y = bottom.value.roundToInt()
+    // The picture has what is under the popup too.
+    val lines =
+      (0 until 915).filter { at ->
+        (0..411).all { popup[it, at] == border }
+      }
+    assertEquals(y, lines.firstOrNull(), "its upper line, of $lines")
+    // A problem's background has the line's colour here.
+    if (border != Islands.tooltipBackground)
+      assertTrue(popup[0, y + 2] != border, "no line at its side")
+    val end = lines.last()
+    assertTrue(end < 915 - keyboard, "to $end")
+    assertTrue((end - y).dp >= height, "from $y to $end")
+    return (end + 1).dp
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * As long as the code can scroll up, a popup ends at the editor's lower edge: it leaves the path
+   * and the undo buttons whole.
+   */
+  @Test
+  fun theRowsUnderTheEditorStayWhole() {
+    rowsUnder = 60.dp
+    editor {
+      caretRow = 2
+      keyboard = 336
+      waitForIdle()
+      val low = rows.layoutInfo.visibleItemsInfo.last { it.offset + it.size <= 440 }.index
+      values = valueBehind(low)
+      clickValue(low)
+      assertEquals(519.dp, assertRightBelow(low, 60.dp), "a value")
+      values = InlineValueLinks()
+      waitForIdle()
+      caretRow = LAST_ROW
+      lookup = lookup(items(8))
+      assertEquals(519.dp, assertRightBelow(LAST_ROW, 150.dp), "the completion")
+      lookup = null
+      waitForIdle()
+      usages = usages(60)
+      assertEquals(519.dp, assertRightBelow(LAST_ROW, 170.dp), "the usages")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * With the line as high as it goes and still too little room, a popup goes on right to the
+   * keyboard, and doesn't end inside a row.
+   */
+  @Test
+  fun aHighPopupGoesToTheKeyboard() {
+    rowsUnder = 60.dp
+    size = DpSize(412.dp, 700.dp)
+    editor {
+      keyboard = 336
+      lookup = lookup(items(11))
+      waitForIdle()
+      assertEquals(364.dp, assertRightBelow(LAST_ROW, 220.dp))
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Without a keyboard the status bar is the end. A problem scrolls nothing: one that doesn't fit
+   * over the editor's lower edge goes above its line, at its own height.
+   */
+  @Test
+  fun theStatusBarStaysInView() {
+    rowsUnder = 90.dp
+    statusBar = 30.dp
+    editor {
+      caretRow = 2
+      problems = problemIn(3, (1..300).joinToString(" ") { "word$it" })
+      pointAt(3)
+      assertEquals(885.dp, assertRightBelow(3, 400.dp), "a long problem")
+      pointAt(0, y = 5)
+      val low =
+        rows.layoutInfo.visibleItemsInfo
+          .last { it.offset + it.size <= rows.layoutInfo.viewportEndOffset }
+          .index
+      problems = problemIn(low)
+      pointAt(low)
+      val text = boundsOfText("not good")
+      val item = rows.layoutInfo.visibleItemsInfo.single { it.index == low }
+      val line = editorTop + with(density) { item.offset.toDp() }
+      assertTrue(line - text.bottom in 0.dp..24.dp, "a low problem at $text, line at $line")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A value's whole text is at most half the window high, so the code can always go up for it.
+   */
+  @Test
+  fun aLongValueLeavesTheStatusBar() {
+    rowsUnder = 90.dp
+    statusBar = 30.dp
+    editor {
+      caretRow = 2
+      values = valueBehind(20, (1..200).joinToString("\n") { "text$it" })
+      clickValue(20)
+      onNodeWithText("View", substring = true).performClick()
+      assertEquals(795.dp, assertRightBelow(20, 250.dp))
+    }
+  }
+
+  private fun ComposeUiTest.assertUsagesInOrder(count: Int) {
+    val order = listOf("Method m()") + List(count) { "File$it" } + "Project"
+    val tops = order.map { onNodeWithText(it, useUnmergedTree = true).getBoundsInRoot().top }
+    assertEquals(tops.sorted(), tops)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Usages of the name at the caret: right below its line, over the whole width, in their normal
+   * order. With too little room, also once the keyboard opens, the code scrolls the line up.
+   */
+  @Test
+  fun theUsagesAreRightBelowTheCaretsLine() = editor {
+    caretRow = 60
+    waitForIdle()
+    for (height in listOf(0, 336)) {
+      keyboard = height
+      usages = usages(3)
+      assertRightBelow(60, 100.dp)
+      assertEquals(false, takesFocus)
+      assertUsagesInOrder(3)
+      if (height == 0) {
+        usages = null
+        waitForIdle()
+      }
+    }
+    press(Key.DirectionUp)
+    press(Key.DirectionDown)
+    assertEquals(listOf("UP", "DOWN"), keys)
+    keyboard = 0
+    waitForIdle()
+    keyboard = 336
+    assertRightBelow(60, 100.dp)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Usages with room for five rows below their line scroll nothing: a long list ends over the
+   * keyboard and scrolls inside. At the end of the file the line goes up too.
+   */
+  @Test
+  fun manyUsagesEndOverTheKeyboard() = editor {
+    caretRow = 5
+    rows.dispatchRawDelta(-100_000f)
+    keyboard = 336
+    val before = caretLine()
+    usages = usages(60)
+    assertRightBelow(5, 180.dp)
+    assertEquals(before, caretLine())
+    usages = null
+    caretRow = LAST_ROW
+    waitForIdle()
+    usages = usages(60)
+    assertRightBelow(LAST_ROW, 170.dp)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * In an editor too low for five rows below a line, e.g. the lower one of two, the usages are
+   * above it.
+   */
+  @Test
+  fun aLowEditorHasTheUsagesAboveTheLine() {
+    editorTop = 450.dp
+    editor {
+      caretRow = 60
+      keyboard = 336
+      waitForIdle()
+      val line = caretLine()
+      usages = usages(3)
+      assertEquals(line, caretLine())
+      assertUsagesInOrder(3)
+      val gap =
+        line.first - onNodeWithText("Project", useUnmergedTree = true).getBoundsInRoot().bottom
+      assertTrue(gap in 0.dp..12.dp, "$gap over the line")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A click on "2 usages" away from the caret: they are below the clicked line; the caret's line
+   * isn't brought into view.
+   */
+  @Test
+  fun theUsagesAreRightBelowTheClickedLine() = editor {
+    caretRow = 2
+    waitForIdle()
+    val clicked = rows.layoutInfo.visibleItemsInfo.last { it.offset + it.size <= 800 }.index
+    val height = rows.layoutInfo.visibleItemsInfo.first().size
+    usages =
+      usages(30, with(density) { IntOffset(40, ((clicked + 0.5f) * height).toDp().value.toInt()) })
+    assertRightBelow(clicked, 170.dp)
+    val shown = rows.layoutInfo.visibleItemsInfo.map { it.index }
+    assertTrue(caretRow !in shown)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
+  @Test
+  fun aWideWindowShowsTheUsagesAtTheCaret() = editor {
+    caretRow = 2
+    for (wide in listOf(DpSize(700.dp, 915.dp), DpSize(915.dp, 412.dp))) {
+      size = wide
+      usages = null
+      keys.clear()
+      val before = caretLine()
+      usages = usages(3)
+      assertEquals(before, caretLine())
+      assertTrue(boundsOfText("Method m()").top - before.second in 0.dp..24.dp)
+      val tops = List(3) { onNodeWithText("File$it", useUnmergedTree = true).getBoundsInRoot().top }
+      assertEquals(tops.sorted(), tops)
+      press(Key.DirectionUp)
+      assertEquals(listOf("UP"), keys)
+    }
+  }
+
+  private fun fixes(count: Int, headerAt: Int = -1) =
+    PopupList(
+      List(count) { PopupRow(null, "fix$it", header = if (it == headerAt) "More" else null) },
+      listPopup = true,
+    )
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Alt+Enter's list doesn't dock: on a small screen too it is at the caret with its first fix on
+   * top, narrower than the window, and takes the focus also over an open keyboard.
+   */
+  @Test
+  fun theFixesAreAtTheCaret() = editor {
+    caretRow = 5
+    rows.dispatchRawDelta(-100_000f)
+    for (height in listOf(0, 336)) {
+      keyboard = height
+      waitForIdle()
+      val before = caretLine()
+      list = fixes(4, headerAt = 2)
+      assertEquals(before, caretLine())
+      assertTrue(boundsOfText("fix0").top - before.second in 0.dp..24.dp)
+      val order = listOf("fix0", "fix1", "More", "fix2", "fix3")
+      assertEquals(order, order.sortedBy { boundsOfText(it).top })
+      assertTrue(onNodeWithText("fix0").getBoundsInRoot().right < 300.dp)
+      assertEquals(true, takesFocus)
+      list = null
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * What is typed searches in the usages; the arrows go in their order.
+   */
+  @Test
+  fun theSearchInTheUsagesGoesInTheirOrder() = editor {
+    keyboard = 336
+    usages = usages(3)
+    waitForIdle()
+    KeyboardText { softKeyboard }.commit("use")
+    waitForIdle()
+    press(Key.DirectionDown)
+    press(Key.DirectionDown)
+    press(Key.DirectionUp)
+    assertEquals(listOf("1", "2", "1"), keys)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
+  @Test
+  fun aWideWindowShowsTheFixesAtTheCaret() = editor {
+    caretRow = 2
+    for (wide in listOf(DpSize(700.dp, 915.dp), DpSize(915.dp, 412.dp))) {
+      size = wide
+      list = null
+      val before = caretLine()
+      list = fixes(3, headerAt = 1)
+      assertEquals(before, caretLine())
+      assertTrue(boundsOfText("fix0").top - before.second in 0.dp..24.dp)
+      val order = listOf("fix0", "More", "fix1", "fix2")
+      assertEquals(order, order.sortedBy { boundsOfText(it).top })
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Completion leaves the caret in the code. A list that has the keys takes it away, as in
+   * IntelliJ, also while the editor keeps the focus for the soft keyboard.
+   */
+  @Test
+  fun onlyAListWithTheKeysHidesTheCaret() = editor {
+    // Over more than one blink.
+    fun isCaretDrawn() =
+      (1..15).any {
+        mainClock.advanceTimeBy(100)
+        val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
+        (0 until pixels.width).any { x ->
+          (0 until pixels.height step 4).any { y -> pixels[x, y] == Color.Red }
+        }
+      }
+    keyboard = 336
+    lookup = lookup(items(3))
+    waitForIdle()
+    assertTrue(isCaretDrawn(), "completion")
+    lookup = null
+    usages = usages(3)
+    waitForIdle()
+    assertEquals(false, isCaretDrawn(), "usages")
+    usages = null
+    waitForIdle()
+    assertTrue(isCaretDrawn(), "no list")
+  }
+
+  /** The mouse goes to the middle of [row], or to [y] px of the editor, and rests there. */
+  private fun ComposeUiTest.pointAt(row: Int, y: Int? = null) {
+    waitForIdle()
+    val at =
+      y
+        ?: rows.layoutInfo.visibleItemsInfo
+          .single { it.index == row }
+          .let {
+            it.offset + it.size / 2
+          }
+    onNodeWithTag("editor").performMouseInput { moveTo(Offset(100f, at.toFloat())) }
+    mainClock.advanceTimeBy(1500)
+    waitForIdle()
+  }
+
+  private fun problemIn(row: Int, text: String = "not good"): List<Highlight> {
+    val start = this.text.lines().take(row).sumOf { it.length + 1 }
+    val info = HighlightInfo("ERROR", 400, text, null, null, null, false, false)
+    return listOf(Highlight(1, start, start + 6, 4000, TextStyle(), info))
+  }
+
+  private fun ComposeUiTest.assertRowIsAbove(row: Int, popupTop: Dp) {
+    val item = rows.layoutInfo.visibleItemsInfo.single { it.index == row }
+    val bottom = editorTop + with(density) { (item.offset + item.size).toDp() }
+    assertTrue(item.offset >= 0 && bottom <= popupTop, "row to $bottom, popup from $popupTop")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A problem under the mouse: its text is right below its line, or above it with too little room.
+   * The code doesn't scroll by itself, and the text closes when the mouse goes elsewhere or the
+   * user scrolls.
+   */
+  @Test
+  fun aProblemsTextIsRightBelowItsLine() = editor {
+    caretRow = 70
+    waitForIdle()
+    val high = rows.layoutInfo.visibleItemsInfo[5].index
+    problems = problemIn(high)
+    pointAt(high)
+    assertRightBelow(high, 20.dp)
+    pointAt(0, y = 5)
+    onNodeWithText("not good").assertDoesNotExist()
+
+    val low =
+      rows.layoutInfo.visibleItemsInfo.last {
+        it.offset + it.size <= rows.layoutInfo.viewportEndOffset
+      }
+    problems = problemIn(low.index)
+    pointAt(low.index)
+    val line = editorTop + with(density) { low.offset.toDp() }
+    assertTrue(line - boundsOfText("not good").bottom in 0.dp..24.dp)
+    assertEquals(
+      low.offset,
+      rows.layoutInfo.visibleItemsInfo.single { it.index == low.index }.offset,
+    )
+    runOnIdle { rows.dispatchRawDelta(-20f) }
+    waitForIdle()
+    onNodeWithText("not good").assertDoesNotExist()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * The keyboard changes only the editor's height: a problem's text stays open below its line.
+   */
+  @Test
+  fun theKeyboardLeavesAProblemOpen() = editor {
+    caretRow = 2
+    waitForIdle()
+    problems = problemIn(12)
+    pointAt(12)
+    for (height in listOf(300, 0)) {
+      keyboard = height
+      assertRightBelow(12, 20.dp)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A problem with a long text goes from its line to the window's end.
+   */
+  @Test
+  fun aLongProblemLeavesItsLine() = editor {
+    caretRow = 2
+    problems = problemIn(3, (1..300).joinToString(" ") { "word$it" })
+    pointAt(3)
+    assertRightBelow(3, 400.dp)
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
+  @Test
+  fun aWideWindowShowsAProblemAtItsText() = editor {
+    caretRow = 2
+    size = DpSize(700.dp, 915.dp)
+    problems = problemIn(3)
+    pointAt(3)
+    val row = rows.layoutInfo.visibleItemsInfo.single { it.index == 3 }
+    val bottom = editorTop + with(density) { (row.offset + row.size).toDp() }
+    assertTrue(boundsOfText("not good").top - bottom in 0.dp..24.dp)
+    runOnIdle { rows.dispatchRawDelta(20f) }
+    waitForIdle()
+    onNodeWithText("not good").assertDoesNotExist()
+  }
+
+  /** A value behind [row]; its popup has the value's tree with a link to the whole text. */
+  private fun valueBehind(row: Int, whole: String = "the whole text"): InlineValueLinks {
+    val plain = ValueStyle.PLAIN
+    val value =
+      DebugValue(
+        0,
+        null,
+        DebugValue.Place.VALUE,
+        "name",
+        listOf(ValueText("name = a", plain)),
+        fullValue = FullValue(JsonNull, "View", popup = true),
+      )
+    val tree = ValueTree(DebugVariables.ofValue(JsonNull, value)) { _, _ -> }
+    val shown = InlineValue("name", listOf(InlinePiece("MMMM", false)), 7)
+    return InlineValueLinks(mapOf(row to listOf(shown))) { _, _, position, close ->
+      val text = { _: FullValue -> flowOf(FullText(whole)) }
+      InlineValuePopup(tree, null, scheme, text, position, close)
+    }
+  }
+
+  private fun ComposeUiTest.clickValue(row: Int) {
+    waitForIdle()
+    val item = rows.layoutInfo.visibleItemsInfo.single { it.index == row }
+    val x = values.placed.getValue(row).single().left + 12f
+    onNodeWithTag("editor").performMouseInput { click(Offset(x, item.offset + item.size / 2f)) }
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A value while debugging, and its whole text, which opens over the tree: both right below the
+   * value's line, as wide as the window, and no line is highlighted.
+   */
+  @Test
+  fun aValueIsRightBelowItsLine() = editor {
+    caretRow = 2
+    values = valueBehind(5)
+    clickValue(5)
+    assertRightBelow(5, 60.dp)
+    onNodeWithText("View", substring = true).performClick()
+    waitForIdle()
+    boundsOfText("the whole text")
+    assertRightBelow(5, 100.dp)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * With too little room under it, the value's line is scrolled up, and stays there while the whole
+   * text closes over the tree.
+   */
+  @Test
+  fun aLowValuesLineIsScrolledUp() = editor {
+    caretRow = 70
+    waitForIdle()
+    val low = rows.layoutInfo.visibleItemsInfo.last { it.offset + it.size <= 800 }.index
+    values = valueBehind(low)
+    clickValue(low)
+    val tree = onNodeWithText("name = a", substring = true)
+    assertRowIsAbove(low, tree.getBoundsInRoot().top)
+    onNodeWithText("View", substring = true).performClick()
+    waitForIdle()
+    assertRowIsAbove(low, boundsOfText("the whole text").top)
+    assertRightBelow(low, 100.dp)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A value takes the focus, so Android closes the keyboard: the popup stays below its line
+   * meanwhile. The keyboard that Set Value opens leaves both in view.
+   */
+  @Test
+  fun aValueStaysWhileTheKeyboardCloses() = editor {
+    caretRow = 2
+    keyboard = 300
+    values = valueBehind(3)
+    waitForIdle()
+    clickValue(3)
+    val tree = onNodeWithText("name = a", substring = true)
+    val first = tree.getBoundsInRoot().top
+    keyboard = 0
+    waitForIdle()
+    assertEquals(first, tree.getBoundsInRoot().top)
+    keyboard = 300
+    waitForIdle()
+    assertRowIsAbove(3, tree.getBoundsInRoot().top)
+    assertTrue(tree.getBoundsInRoot().bottom < 615.dp, "over the keyboard")
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
+  @Test
+  fun aWideWindowShowsAValueUnderIt() = editor {
+    caretRow = 2
+    size = DpSize(700.dp, 915.dp)
+    values = valueBehind(3)
+    clickValue(3)
+    val row = rows.layoutInfo.visibleItemsInfo.single { it.index == 3 }
+    val bottom = editorTop + with(density) { (row.offset + row.size).toDp() }
+    val top = onNodeWithText("name = a", substring = true).getBoundsInRoot().top
+    assertTrue(top - bottom in 0.dp..24.dp, "$top under $bottom")
+  }
+
+  /** The balloon of a breakpoint in [line] is open. */
+  private fun openBreakpoint(line: Int) {
+    breakpoint =
+      LineBreakpoint(
+        JsonPrimitive("b1"),
+        "/Main.java",
+        line,
+        enabled = true,
+        temporary = false,
+        generalDescription = "Line breakpoint",
+      )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * The breakpoint balloon: over the whole width, right below its line. The code scrolls so that
+   * all of it fits, also over the keyboard its field opens.
+   */
+  @Test
+  fun aBreakpointsBalloonIsRightBelowItsLine() = editor {
+    caretRow = 70
+    waitForIdle()
+    val low = rows.layoutInfo.visibleItemsInfo.last { it.offset + it.size <= 800 }.index
+    openBreakpoint(low)
+    assertRightBelow(low, 150.dp)
+    val field = onNodeWithTag("conditionField").getBoundsInRoot()
+    assertTrue(field.left in 0.dp..20.dp && field.right in 392.dp..412.dp, "the field at $field")
+    keyboard = 336
+    assertRightBelow(low, 150.dp)
+    assertTrue(boundsOfText("Done").bottom <= (915 - 336).dp)
+    assertTrue(boundsOfText("Done").right > 370.dp, "${boundsOfText("Done")}")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * Little height: the balloon scrolls, down to its last button.
+   */
+  @Test
+  fun aHighBreakpointBalloonScrolls() = editor {
+    caretRow = 2
+    size = DpSize(412.dp, 640.dp)
+    keyboard = 336
+    logging = true
+    openBreakpoint(3)
+    waitForIdle()
+    onNodeWithText("Done").performScrollTo().assertIsDisplayed()
+    assertRowIsAbove(
+      3,
+      onNode(hasScrollAction() and hasAnyDescendant(hasText("Done"))).getBoundsInRoot().top,
+    )
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
+  @Test
+  fun aWideWindowShowsTheBreakpointBalloonUnderItsLine() = editor {
+    caretRow = 2
+    size = DpSize(700.dp, 915.dp)
+    openBreakpoint(3)
+    waitForIdle()
+    val row = rows.layoutInfo.visibleItemsInfo.single { it.index == 3 }
+    val middle = editorTop + with(density) { (row.offset + row.size / 2).toDp() }
+    // The pointer's 16 and the 5 of the inset, then the title's row.
+    assertTrue(boundsOfText("Line breakpoint").top - middle in 21.dp..27.dp)
+    assertEquals(385.dp, onNodeWithTag("conditionField").getBoundsInRoot().width)
+  }
+
+  /** [count] changed lines from [line] on, and their popup from Next Change. */
+  private fun ComposeUiTest.openChange(line: Int, count: Int) {
+    fun startOf(row: Int) = text.lines().take(row).sumOf { it.length + 1 }
+    changes =
+      listOf(
+        if (count == 0) ChangeMarker(1, startOf(line), startOf(line), ChangeMarkers.DELETED)
+        else ChangeMarker(1, startOf(line), startOf(line + count) - 1, ChangeMarkers.MODIFIED),
+      )
+    waitForIdle()
+    runOnIdle { assertTrue(checkNotNull(shownEditor.perform)("VcsShowNextChangeMarker")) }
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * The popup of changed lines: right below the last of them; a deletion's is below the line after
+   * it.
+   */
+  @Test
+  fun theOldTextIsRightBelowTheChangedLines() {
+    for (count in listOf(3, 0)) {
+      caretRow = 2
+      editor {
+        openChange(50, count)
+        assertRightBelow(
+          if (count == 0) 50 else 52,
+          30.dp,
+          Islands.color("VersionControl.MarkerPopup.borderColor"),
+        )
+        assertTrue(
+          boundsOfText("was so").top >
+            onNodeWithContentDescription("Next Change").getBoundsInRoot().top,
+        )
+        runOnIdle { checkNotNull(back)() }
+        waitForIdle()
+        onNodeWithText("was so").assertDoesNotExist()
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/858
+   *
+   * A long old text scrolls under the buttons and leaves the changed line.
+   */
+  @Test
+  fun aLongOldTextScrollsUnderItsButtons() = editor {
+    caretRow = 2
+    oldText = (0..80).joinToString("\n") { "old$it" }
+    openChange(50, 1)
+    assertRowIsAbove(50, onNodeWithContentDescription("Next Change").getBoundsInRoot().top)
+    onNodeWithText("old80").performScrollTo().assertIsDisplayed()
+    onNodeWithContentDescription("Next Change").assertIsDisplayed()
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/858 */
+  @Test
+  fun aWideWindowShowsAChangeUnderItsLines() = editor {
+    caretRow = 2
+    size = DpSize(700.dp, 915.dp)
+    openChange(50, 1)
+    val row = rows.layoutInfo.visibleItemsInfo.single { it.index == 50 }
+    val bottom = editorTop + with(density) { (row.offset + row.size).toDp() }
+    val top = onNodeWithContentDescription("Next Change").getBoundsInRoot().top
+    assertTrue(top - bottom in 0.dp..12.dp, "$top under $bottom")
   }
 
   private fun ComposeUiTest.press(key: Key) {
@@ -543,7 +1362,5 @@ class EditorDockedLookupTest {
 
   private companion object {
     const val LAST_ROW = 99
-    const val HIGHLIGHTED = 0xFF373B39
-    val EDITOR_TOP = 70.dp
   }
 }

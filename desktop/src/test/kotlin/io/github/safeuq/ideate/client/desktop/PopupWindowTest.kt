@@ -582,7 +582,7 @@ class PopupWindowTest {
         val host = remember { WindowPopupHost(frame) }
         CompositionLocalProvider(LocalPopupHost provides host) {
           val layer: @Composable (@Composable () -> Unit) -> Unit =
-            if (inDialog) { content -> LocalDialog.current({}, DialogProperties(), content) }
+            if (inDialog) { content -> LocalDialog.current({}, DialogProperties(), false, content) }
             else { content -> host.Content(content) }
           layer {
             Box(if (inDialog) Modifier.size(200.dp, 100.dp) else Modifier.fillMaxSize()) {

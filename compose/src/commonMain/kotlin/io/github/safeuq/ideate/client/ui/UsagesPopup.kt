@@ -41,6 +41,7 @@ import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.UsageRow
 import io.github.safeuq.ideate.client.session.UsagesPopup
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.popupContainer
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -67,6 +68,8 @@ internal fun UsagesPopupView(popup: UsagesPopup, search: TreeSpeedSearch, action
       listState.scrollToItem(popup.selected)
     }
   }
+  // Right below its line on a small screen (D100).
+  val isFullWidth = LocalDock.current != null
   val nodes = remember(popup.rows) { popup.rows.mapIndexed(::searchedNode) }
   SideEffect {
     search.rows = nodes
@@ -75,7 +78,11 @@ internal fun UsagesPopupView(popup: UsagesPopup, search: TreeSpeedSearch, action
   }
   DisposableEffect(search) { onDispose(search::close) }
   val matcher = remember(search.text) { search.matcher() }
-  Column(Modifier.width(Usages.width).popupContainer(Usages.radius)) {
+  Column(
+    (if (isFullWidth) Modifier.fillMaxWidth() else Modifier.width(Usages.width)).popupContainer(
+      Usages.radius,
+    ),
+  ) {
     Row(
       Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -105,7 +112,7 @@ internal fun UsagesPopupView(popup: UsagesPopup, search: TreeSpeedSearch, action
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
       )
     }
-    Box {
+    Box(if (isFullWidth) Modifier.weight(1f, fill = false) else Modifier) {
       LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxWidth().heightIn(max = Usages.rowHeight * Usages.maxRows),

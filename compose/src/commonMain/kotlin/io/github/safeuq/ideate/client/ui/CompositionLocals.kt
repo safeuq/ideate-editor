@@ -13,6 +13,7 @@ import io.github.safeuq.ideate.client.connect.WindowBounds
 import io.github.safeuq.ideate.client.connect.WindowBoundsStore
 import io.github.safeuq.ideate.client.session.DockPlace
 import io.github.safeuq.ideate.client.session.DownloadTarget
+import io.github.safeuq.ideate.client.ui.component.DialogPlace
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.theme.ZoomedLayer
 import java.io.File
@@ -86,14 +87,20 @@ val LocalBeep = staticCompositionLocalOf<() -> Unit> { {} }
 /**
  * The platform's window for a dialog, given what closes it, its properties and its content.
  * Desktop: Compose's `Dialog`. Android: the same one kept clear of the soft keyboard, which common
- * code can't ask for, so the content gets less height while the keyboard is open.
+ * code can't ask for, so the content gets less height while the keyboard is open. A dialog that
+ * `docks` sits at the lower edge of a small screen there ([DialogPlace]).
  */
 val LocalDialog =
   staticCompositionLocalOf<
     @Composable
-    (onDismiss: () -> Unit, properties: DialogProperties, content: @Composable () -> Unit) -> Unit,
+    (
+      onDismiss: () -> Unit,
+      properties: DialogProperties,
+      docks: Boolean,
+      content: @Composable () -> Unit,
+    ) -> Unit,
   > {
-    { onDismiss, properties, content ->
+    { onDismiss, properties, _, content ->
       Dialog(onDismiss, properties) {
         ZoomedLayer { LocalPopupHost.current.Content(content) }
       }

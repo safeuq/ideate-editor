@@ -164,6 +164,7 @@ fun TerminalHeaderTabs(
               BalloonPopup(
                 AboveAnchorCentre,
                 onDismissRequest = close,
+                docks = true,
                 pointerAtBottom = { true },
               ) {
                 TerminalRenameBalloon(

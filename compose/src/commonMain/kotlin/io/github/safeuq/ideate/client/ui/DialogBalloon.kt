@@ -34,7 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.LinePlacement
 import io.github.safeuq.ideate.client.ui.component.LocalDock
+import io.github.safeuq.ideate.client.ui.component.dockedFrame
+import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlin.math.ceil
 
 /**
@@ -43,7 +46,7 @@ import kotlin.math.ceil
  * (8 on the sides, 5 plus the pointer at its end, both measured). [pointerAtBottom] is
  * `Balloon.Position.above` (the rename balloon over a tab), else `below` (the breakpoint editor
  * under its line). A plain balloon has a smaller pointer and [arc]; [pointerX] is the pointer's tip
- * in px, null for the middle.
+ * in px, null for the middle. Docked ([LocalDock]) it is a [dockedFrame] without a pointer.
  *
  * Its shadow goes past its bounds, so a balloon in a popup needs [BalloonPopup].
  */
@@ -57,6 +60,9 @@ internal fun Modifier.dialogBalloon(
   arc: Dp = ARC,
   pointerX: Float? = null,
 ): Modifier {
+  LocalDock.current?.let {
+    return dockedFrame(it, fill, Islands.popupBorder).padding(8.dp, 5.dp)
+  }
   val shadows = LocalGraphicsContext.current.shadowContext
   val shape =
     remember(pointerLength, pointerWidth, arc, pointerAtBottom, pointerX) {
@@ -138,8 +144,10 @@ internal fun BalloonPopup(
 ) {
   val room = with(LocalDensity.current) { ceil(SHADOW_REACH * shadowUnit()).toInt() }
   val dismiss by rememberUpdatedState(onDismissRequest)
+  val belowLine = position as? LinePlacement
+  val beside = BesideShadow(belowLine?.elsewhere ?: position, room, pointerAtBottom)
   AppPopup(
-    BesideShadow(position, room, pointerAtBottom),
+    belowLine?.copy(elsewhere = beside) ?: beside,
     onDismissRequest,
     focusable,
     docks = docks,
