@@ -108,3 +108,21 @@ the sources; not tried in the client.
 
 Proof: 50 runs alone and 50 with ten at a time, no failure. Not checked live: the time between the
 close and the backend's answer is too short to hit by hand.
+
+## Addendum 2026-12-28 08:22 IST: part (b), the debugger
+
+A file that isn't open and that the debugger stops in comes as a preview now, as in JetBrains Client.
+A step within the file and a file that is open as a normal tab change nothing.
+
+The rest of (b) needs no change:
+
+| | Why |
+|---|---|
+| Go to Declaration | a normal tab in the client too |
+| Problems | Ideate opens a file from there only with a double click or Enter, which gives a normal tab |
+| Bookmarks | the backend draws the window and opens the file itself; its request says nothing of a preview |
+| The option's value for the backend | sent at the start and at each change since part (a) |
+
+Checked live at 08:33 in the desktop app: with `Second.java` closed, the breakpoint opened it with its name in
+italics and the line marked. A step into `println` selected `PrintStream.java`, which was open already, in its normal
+tab. Not checked: touch, and how the change of files looks while stepping fast.

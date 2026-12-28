@@ -217,6 +217,48 @@ class PreviewTabTest {
     assertEquals(false, openInBackend(3))
   }
 
+  /** The debugger stops in the file of [row]. */
+  private fun stopIn(row: Int) {
+    val isOpen = session.state.value.editors.any { it.path == path(row) }
+    if (!isOpen) answerOpen(row)
+    val fileId = checkNotNull(composites[row]).fileId as RdFileIdNew
+    fakeBackend.client {
+      session.showExecutionPoint(DebugPosition(virtualFileIdJson(fileId), 0, 0), isTopFrame = true)
+    }
+    fakeBackend.settle()
+    if (!isOpen) arrive(row)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/835
+   *
+   * A file the debugger stops in is a preview, an open one stays what it is.
+   */
+  @Test
+  fun theDebuggersFileIsAPreview() {
+    start(on = true)
+    openRow(2)
+    stopIn(3)
+    assertEquals(listOf("A [B]"), tabs())
+    assertEquals(path(3), selected())
+    stopIn(3)
+    assertEquals(listOf("A [B]"), tabs(), "a step in the same file")
+    stopIn(2)
+    assertEquals(listOf("A [B]"), tabs(), "a normal tab stays one")
+    stopIn(4)
+    assertEquals(listOf("A [C]"), tabs())
+  }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/835 */
+  @Test
+  fun offTheDebuggersFileIsANormalTab() {
+    start(on = false)
+    openRow(2)
+    stopIn(3)
+    stopIn(4)
+    assertEquals(listOf("A B C"), tabs())
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/998
    *

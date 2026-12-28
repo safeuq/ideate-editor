@@ -1221,7 +1221,8 @@ class ClientSession(
   /** The position being shown, for a file whose path is still asked for; rd thread only. */
   private var executionPosition: DebugPosition? = null
 
-  private fun showExecutionPoint(position: DebugPosition?, isTopFrame: Boolean) {
+  /** `ExecutionPositionNavigator`: a file that isn't open comes as a preview (`usePreviewTab`). */
+  internal fun showExecutionPoint(position: DebugPosition?, isTopFrame: Boolean) {
     executionPosition = position
     if (position == null) return updateDebug { it.copy(executionPoint = null) }
     val fileId =
@@ -2936,11 +2937,12 @@ class ClientSession(
     inRightSplit: Boolean = false,
     /** Scrolls only when the caret's line isn't on the screen, instead of centring it. */
     makeVisible: Boolean = false,
-    /** False: a preview tab stays one, as the file comes without the focus. */
+    /** False: opens as a preview if the user wants those, and a preview tab stays one. */
     keepsTab: Boolean = true,
     caretAndAnchor: (String) -> Pair<Int, Int>,
   ) = onRd {
     if (keepsTab) askForTab(path, asPreview = false)
+    else if (mutableState.value.splitters.options.opensPreviews) askForTab(path, asPreview = true)
     if (inRightSplit) showInRightSplit(path)
     caretsToRestore[path] = caretAndAnchor
     if (makeVisible) caretsToMakeVisible += path else caretsToMakeVisible -= path
