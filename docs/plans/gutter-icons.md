@@ -730,3 +730,7 @@ takes the key. Escape and Back now ask the same `closeHint` in EditorView.kt, wh
 
 With none of them open, Back is the session's as before. Lists at the caret (Select In…, Quick Documentation, the backend's
 popups) take the focus and have closed on Back already. With the soft keyboard up, Android closes the keyboard first.
+
+## Addendum (2026-12-28, 14:40 IST): the More link's shortcut (issue 957)
+
+"More (⇧⌘F8)" had the Mac's shortcut in its text on every system. As in IntelliJ's `BreakpointEditor` constructor, the text is "More" plus the first keyboard shortcut of `ViewBreakpoints` in the keymap in use, for example "More (Ctrl+Shift+F8)", and only "More" if it has none.

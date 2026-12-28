@@ -54,8 +54,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BreakpointSettings
 import io.github.safeuq.ideate.client.session.Breakpoints
+import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.ExpressionField
 import io.github.safeuq.ideate.client.session.FoldRegion
 import io.github.safeuq.ideate.client.session.Highlight
@@ -251,7 +253,9 @@ fun BreakpointEditorBalloon(
     ) {
       // Docked, Done stands at the right edge.
       Box(if (LocalDock.current != null) Modifier.weight(1f) else Modifier.width(DONE_LEFT)) {
-        Link(IdeateBundle.message("breakpoint.editor.more"), onClick = { onMore(settings) })
+        val more = IdeateBundle.message("breakpoint.editor.more")
+        val shortcut = ActionMenus.shortcutText(ClientSession.VIEW_BREAKPOINTS)
+        Link(shortcut?.let { "$more ($it)" } ?: more, onClick = { onMore(settings) })
       }
       OutlinedButton(IdeateBundle.message("breakpoint.editor.done")) { onDone(settings) }
     }

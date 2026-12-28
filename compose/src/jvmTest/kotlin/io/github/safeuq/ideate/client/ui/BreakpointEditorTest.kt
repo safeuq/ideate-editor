@@ -29,6 +29,7 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BreakpointChange
 import io.github.safeuq.ideate.client.session.BreakpointEditorRequest
 import io.github.safeuq.ideate.client.session.BreakpointSettings
@@ -47,9 +48,12 @@ import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.session.withoutExpressions
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -128,6 +132,27 @@ class BreakpointEditorTest {
     assertEquals(1, done.size)
     assertEquals(false, done[0].suspend)
     assertEquals(true, done[0].logMessage)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/957
+   *
+   * More shows the shortcut of the keymap in use; the Mac's was part of the text before.
+   */
+  @Test
+  fun moreShowsTheKeymapsShortcut() {
+    try {
+      val shortcuts =
+        listOf(Keymap.MAC_OS_X_10_5_PLUS_KEYMAP, Keymap.DEFAULT_IDEA_KEYMAP).map { keymap ->
+          KeymapManager.loadState("""<active_keymap name="$keymap" />""")
+          val shortcut = assertNotNull(ActionMenus.shortcutText("ViewBreakpoints"))
+          showBalloon { onNodeWithText("More ($shortcut)").assertExists() }
+          shortcut
+        }
+      assertEquals(2, shortcuts.toSet().size)
+    } finally {
+      KeymapManager.loadState(null)
+    }
   }
 
   /**
