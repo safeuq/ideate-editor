@@ -528,3 +528,30 @@ Tests in `EditorDockedLookupTest`: `theListIsRightBelowTheCaretsLine`, `theLineS
 `theDocumentationIsRightBelowItsLine`, `aLineThatWasCutOrOutOfViewIsAboveTheDocumentation`,
 `theDocumentationLeavesTheKeyboardOpen`, `theDocumentationOverTheListClosesFirst`,
 `aValueIsRightBelowItsLine`, `aLowValuesLineIsScrolledUp`, `aValueStaysWhileTheKeyboardCloses`.
+
+## Addendum 2026-12-28 14:13 IST: too little room in a window where nothing docks (issues 961, 1020)
+
+**The completion list (issue 961).** Docking solved this for small upright screens only. In a wide, short window, e.g. on a
+tablet with the soft keyboard open, the list kept its 11 rows and was moved over the caret's line. `LookupPlace` now does what
+`LookupUi.calculatePosition` does:
+
+- Under the line if the list fits there, or if there is less room above. Otherwise above, and there it stays until it closes.
+- As high as the room on that side at most (`cropRectangleToFitTheScreen`). The rows scroll, the line under them stays.
+
+Example, a line from 200 to 220 and a list 280 high:
+
+| Window | Under the line | Above | The list |
+|---|---|---|---|
+| 500 high | 280 | 200 | from 220 to 500 |
+| 400 high, the keyboard opened | 180 | 200 | from 0 to 200, scrolls |
+
+The room is known only when the popup is placed. `LookupInRoom` measures the list again with it and doesn't draw the one frame
+before.
+
+**A value's whole text (issue 1020).** On the desktop it gets lower where the screen has too little room (`RoomLimit`, issue
+570). Docking put its place inside a `LinePlacement`, which had no limit, so it could cover the value again. `LinePlacement` now
+passes the limit on.
+
+Tests: `aListWithTooLittleRoomLeavesTheCaretsLine`, `theListIsOnTheSideWithMoreRoom` (`EditorLookupTest`),
+`theRoomCountsInTheEditorToo` (`FullValuePopupTest`). Not checked: a device with a real soft keyboard, and both on the desktop in
+the running app.

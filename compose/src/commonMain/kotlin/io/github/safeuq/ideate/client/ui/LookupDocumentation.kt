@@ -4,10 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -16,12 +20,19 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.ui.component.AppPopup
-import io.github.safeuq.ideate.client.ui.component.PopupPlacement
+import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.keep
 
-/** The completion list's [place], which keeps where the list went, for what opens beside it. */
+/**
+ * Where the completion list goes, and where it went, for what opens beside it. As
+ * `LookupUi.calculatePosition`: under the caret's line, or over it when it doesn't fit under it and
+ * there is more room above; there it stays while it is open. It never covers the line: it is as
+ * high as the room on its side at most ([LookupInRoom]).
+ */
 internal class LookupPlace : PopupPositionProvider {
-  var place = PopupPlacement(IntOffset.Zero, 0)
+  /** The list's left edge and the line's lower edge, from the parent's top left. */
+  var offset = IntOffset.Zero
+  var lineHeight = 0
 
   /** The list, and the area popups are kept in: the window, or the screen on the desktop. */
   var bounds by mutableStateOf<Pair<IntRect, IntSize>?>(null)
@@ -31,17 +42,56 @@ internal class LookupPlace : PopupPositionProvider {
   var isAbove by mutableStateOf(false)
     private set
 
+  /** The room on its side of the line, in px (`LookupUi.myMaximumHeight`). */
+  var mostHeight by mutableIntStateOf(Int.MAX_VALUE)
+    private set
+
+  fun closed() {
+    isAbove = false
+    mostHeight = Int.MAX_VALUE
+  }
+
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,
     layoutDirection: LayoutDirection,
     popupContentSize: IntSize,
   ): IntOffset {
-    val offset =
-      place.calculatePosition(anchorBounds, windowSize, layoutDirection, popupContentSize)
-    bounds = IntRect(offset, popupContentSize) to windowSize
-    isAbove = offset.y < place.top(anchorBounds)
-    return offset
+    val (x, under) = anchorBounds.topLeft + offset
+    val above = under - lineHeight
+    val below = windowSize.height - under
+    if (popupContentSize.height > below && above > below) isAbove = true
+    mostHeight = (if (isAbove) above else below).coerceAtLeast(0)
+    val size = IntSize(popupContentSize.width, minOf(popupContentSize.height, mostHeight))
+    val place = windowSize.keep(x, if (isAbove) above - size.height else under, size)
+    bounds = IntRect(place, size) to windowSize
+    return place
+  }
+}
+
+/** The completion list, [content], no higher than the room at its [place]. */
+@Composable
+internal fun LookupInRoom(place: LookupPlace, content: @Composable () -> Unit) {
+  DisposableEffect(place) { onDispose { place.closed() } }
+  // On a small screen the popup around it has the limit.
+  val isLimited = LocalDock.current == null
+  Box(
+    Modifier.layout { measurable, constraints ->
+        val most = if (isLimited) place.mostHeight else Int.MAX_VALUE
+        val placeable =
+          measurable.measure(
+            constraints.copy(
+              minHeight = minOf(constraints.minHeight, most),
+              maxHeight = minOf(constraints.maxHeight, most),
+            ),
+          )
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+      }
+      // The room is known only once the whole list has its place: that one frame isn't drawn.
+      .drawWithContent { if (!isLimited || size.height <= place.mostHeight) drawContent() },
+    propagateMinConstraints = true,
+  ) {
+    content()
   }
 }
 

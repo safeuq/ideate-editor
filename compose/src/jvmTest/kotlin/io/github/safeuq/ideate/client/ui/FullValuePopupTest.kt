@@ -21,6 +21,7 @@ import io.github.safeuq.ideate.client.session.FullValuePopupState
 import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.LinePlacement
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -118,5 +119,18 @@ class FullValuePopupTest {
     assertEquals(695, place.mostHeight(anchor, window))
     val top = place.calculatePosition(anchor, window, LayoutDirection.Ltr, IntSize(400, 695)).y
     assertEquals(305, top)
+  }
+
+  /**
+   * In the editor the popup's place is inside the one that belongs to the value's line, which lost
+   * the limit.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1020
+   */
+  @Test
+  fun theRoomCountsInTheEditorToo() {
+    val beside = BesidePoint(Offset(500f, 300f), gap = 5)
+    val place = LinePlacement(beside, 280..300, 1000, 20, 180, 180)
+    assertEquals(695, place.mostHeight(IntRect(0, 0, 10, 10), IntSize(1000, 1000)))
   }
 }

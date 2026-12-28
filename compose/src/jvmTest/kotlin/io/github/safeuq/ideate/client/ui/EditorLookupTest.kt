@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -30,7 +32,10 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditSession
 import io.github.safeuq.ideate.client.session.EditorFile
@@ -52,6 +57,7 @@ import io.github.safeuq.ideate.client.ui.component.isDockingWindow
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class EditorLookupTest {
   private val file =
@@ -339,6 +345,103 @@ class EditorLookupTest {
         "$last $page",
       )
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/961
+   *
+   * A window with room for 11 rows on neither side of the caret's line: the list is on the side
+   * with more room, only as high as that, and scrolls to the selected row. It never covers the
+   * line.
+   */
+  @Test
+  fun aListWithTooLittleRoomLeavesTheCaretsLine() {
+    val lines = List(15) { "line$it" }
+    val items = List(30) { lookup.items.single().copy(id = "$it", itemText = "item$it") }
+    var caretLine by mutableStateOf(7)
+    val editorRows = LazyListState()
+    showUi(
+      1600,
+      400,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ResizableWindow(DpSize(1600.dp, 400.dp)) {
+            EditorView(
+              file.copy(
+                text = lines.joinToString("\n"),
+                caret = lines.take(caretLine + 1).joinToString("\n").length,
+              ),
+              scheme,
+              actions,
+              Modifier.testTag("editor"),
+              lookup = shownLookup,
+              sharedListState = editorRows,
+            )
+          }
+        }
+      },
+    ) {
+      onNodeWithTag("editor").performClick()
+      /** The rows of the list that show, each with its bounds. */
+      fun shown() =
+        items.indices.mapNotNull { index ->
+          onAllNodesWithText("item$index")
+            .fetchSemanticsNodes()
+            .firstOrNull { !it.boundsInRoot.isEmpty }
+            ?.let { index to it.boundsInRoot }
+        }
+      for ((line, isAbove) in listOf(7 to false, 10 to true)) {
+        shownLookup = null
+        caretLine = line
+        waitForIdle()
+        for (selected in listOf(0, 20)) {
+          shownLookup = lookup.copy(items = items, selected = selected)
+          waitForIdle()
+          val row = editorRows.layoutInfo.visibleItemsInfo.single { it.index == line }
+          val rows = shown()
+          val place = "line from ${row.offset}, ${row.size} high, selected $selected: $rows"
+          assertTrue(rows.size in 4..10, place)
+          val room = if (isAbove) 0..row.offset else row.offset + row.size..400
+          for ((_, bounds) in rows) {
+            assertTrue(bounds.top >= room.first && bounds.bottom <= room.last, place)
+          }
+          val height = rows.maxOf { it.second.height }
+          assertEquals(height, rows.single { it.first == selected }.second.height, place)
+        }
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/961
+   *
+   * `LookupUi.calculatePosition`, for a line from 200 to 220 in a window 500 high.
+   */
+  @Test
+  fun theListIsOnTheSideWithMoreRoom() {
+    val place = LookupPlace()
+    place.offset = IntOffset(40, 220)
+    place.lineHeight = 20
+    fun top(height: Int, window: Int = 500) =
+      place
+        .calculatePosition(
+          IntRect.Zero,
+          IntSize(1000, window),
+          LayoutDirection.Ltr,
+          IntSize(300, height),
+        )
+        .y
+    assertEquals(220, top(280))
+    // Too high for both sides: 280 under the line are more than 200 over it.
+    assertEquals(220, top(300))
+    assertEquals(280, place.mostHeight)
+    // The soft keyboard opens: 180 are left under the line.
+    assertEquals(0, top(280, window = 400))
+    assertEquals(200, place.mostHeight)
+    // Fewer entries would fit under the line, but the list stays over it.
+    assertEquals(150, top(50, window = 400))
+    place.closed()
+    assertEquals(220, top(50, window = 400))
   }
 
   /**

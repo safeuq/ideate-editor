@@ -4758,8 +4758,8 @@ fun EditorView(
               (metrics.gutterWidth + caretX(caretRow, prefixColumn) - scroll.x - textOffset)
                 .roundToInt()
                 .coerceAtLeast(0)
-            memory.lookupPlace.place =
-              PopupPlacement(IntOffset(x, caretItem.offset + caretItem.size), caretItem.size)
+            memory.lookupPlace.offset = IntOffset(x, caretItem.offset + caretItem.size)
+            memory.lookupPlace.lineHeight = caretItem.size
             val placement =
               belowRow(
                 memory.lookupPlace,
@@ -4773,7 +4773,9 @@ fun EditorView(
                   Modifier.onSizeChanged { memory.lookupHeight = it.height },
                   propagateMinConstraints = true,
                 ) {
-                  LookupPopup(current, actions.chooseLookupItem)
+                  LookupInRoom(memory.lookupPlace) {
+                    LookupPopup(current, actions.chooseLookupItem)
+                  }
                 }
               }
             }

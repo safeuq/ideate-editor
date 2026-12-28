@@ -445,7 +445,10 @@ internal data class LinePlacement(
   val fiveRows: Int,
   /** Its height changes while it is open: the room alone counts for its side of the line. */
   val isSteady: Boolean = false,
-) : PopupPositionProvider by elsewhere {
+) : PopupPositionProvider by elsewhere, RoomLimit {
+  override fun mostHeight(anchorBounds: IntRect, windowSize: IntSize): Int =
+    (elsewhere as? RoomLimit)?.mostHeight(anchorBounds, windowSize) ?: Int.MAX_VALUE
+
   /** Whether the editor scrolls the line up when the popup needs more room, down to [dock]. */
   fun scrolls(dock: Int): Boolean = highest != null && dock - highest >= fiveRows
 
@@ -671,9 +674,6 @@ class PopupPlacement(
    */
   private val window: IntRange? = null,
 ) : PopupPositionProvider {
-  /** The popup's upper edge under the line, before anything moves it. */
-  internal fun top(anchorBounds: IntRect) = anchorBounds.top + offset.y
-
   override fun calculatePosition(
     anchorBounds: IntRect,
     windowSize: IntSize,

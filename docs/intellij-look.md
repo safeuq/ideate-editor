@@ -890,8 +890,8 @@ The desktop host:
 - Leaves a non-focusable popup (completion, usages) unfocused, so typing stays in the editor.
 
 Using it: Context menu, tool window dropdowns, breadcrumb lists, the search history list, completion and
-usages. Completion, usages and the history list go above their line when there is no room below
-(`PopupPlacement`). The context menu's anchor is now relative to the menu area, not the window.
+usages. Usages and the history list go above their line when there is no room below (`PopupPlacement`);
+completion goes to the side with more room and is no higher than that (`LookupPlace`). The context menu's anchor is now relative to the menu area, not the window.
 
 Not using it (inside the window, as before): Search Everywhere and the Processes popup (placed against the
 window by design), Lux dialogs' combo lists, backend popups (New ▾), the connect screen's menu.

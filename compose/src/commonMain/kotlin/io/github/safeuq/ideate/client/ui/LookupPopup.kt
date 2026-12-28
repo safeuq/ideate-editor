@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -98,19 +99,11 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
   val listState = rememberLazyListState()
   LaunchedEffect(lookup.selected, entries) {
     val target = entries.indexOfFirst { it is Entry.Item && it.index == lookup.selected }
-    val visible = listState.layoutInfo.visibleItemsInfo
-    if (
-      target >= 0 &&
-        visible.isNotEmpty() &&
-        (target < visible.first().index || target > visible.last().index)
-    ) {
-      listState.scrollToItem(
-        if (target < visible.first().index) target
-        else (target - visible.size + 2).coerceAtLeast(0),
-      )
-    }
+    // Again when the list gets another height, e.g. as the soft keyboard opens.
+    if (target >= 0)
+      snapshotFlow { listState.layoutInfo.viewportSize.height }.collect { listState.show(target) }
   }
-  // On a small screen it is as wide as the window, which can have less room than all rows need.
+  // On a small screen it is as wide as the window.
   val isFullWidth = LocalDock.current != null
   Column(
     (if (isFullWidth) Modifier.fillMaxWidth() else Modifier.width(width))
@@ -120,7 +113,8 @@ internal fun LookupPopup(lookup: Lookup, onChoose: (String) -> Unit) {
     LazyColumn(
       state = listState,
       modifier =
-        (if (isFullWidth) Modifier.weight(1f, fill = false) else Modifier)
+        // There can be less room than all rows need.
+        Modifier.weight(1f, fill = false)
           .fillMaxWidth()
           .heightIn(max = Lookups.rowHeight * Lookups.maxRows),
     ) {
