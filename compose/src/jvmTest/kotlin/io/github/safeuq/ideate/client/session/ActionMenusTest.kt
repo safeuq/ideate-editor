@@ -210,7 +210,7 @@ class ActionMenusTest {
       assertEquals(ids.map { it to false }, enabledItems(group, ids, flags = 0xa82), group)
     }
     // The other items stay grey.
-    val unshown = listOf("ShowUmlDiagram", "InspectCode", "RunInspection")
+    val unshown = listOf("ShowUmlDiagram")
     assertEquals(unshown.map { it to false }, enabledItems("Menu", unshown, flags = 0xa83))
   }
 

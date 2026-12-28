@@ -42,6 +42,49 @@ class BackendToolWindowTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1044
+   *
+   * An inspection ends while the Problems window is open and the focus is in the editor: the
+   * backend activates the window, which takes the focus, each time again. A window that has the
+   * focus already, Run, and a window that was active before the client came ask for none.
+   */
+  @Test
+  fun aWindowTheBackendActivatesTakesTheFocus() {
+    lateinit var problems: BeToolWindow
+    lateinit var run: BeToolWindow
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      problems = addToolWindow(solution, "Problems View")
+      run = addToolWindow(solution, "Run")
+      problems.state.set(BeToolWindowState.ActiveAndFocused)
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun request() = session.state.value.toolWindowsState.showRequest
+    assertEquals("Problems View" to false, request()?.let { it.windowId to it.focus })
+    session.setBackendToolWindowsShown(setOf("Problems View", "Run"))
+    fakeBackend.settle()
+    fun activate(window: BeToolWindow): ShowRequest? {
+      val before = request()
+      fakeBackend.backend { window.state.set(BeToolWindowState.ActiveAndFocused) }
+      fakeBackend.settle()
+      return request().takeIf { it != before }
+    }
+    fun focus(windowId: String?) {
+      session.setActiveToolWindow(windowId, null)
+      fakeBackend.settle()
+    }
+    repeat(2) {
+      assertEquals("Problems View" to true, activate(problems)?.let { it.windowId to it.focus })
+      focus("Problems View")
+      assertEquals(null, activate(problems))
+      focus(null)
+    }
+    assertEquals(null, activate(run))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/880
    *
    * Call Hierarchy with the Hierarchy window open: the backend takes the old tab out, which hides

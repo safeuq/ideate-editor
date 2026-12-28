@@ -691,15 +691,18 @@ fun ClientScreen(
       session.setActiveToolWindow(focus.activeWindow, activeContentName)
     }
     val bringToFront = LocalBringToFront.current
-    LaunchedEffect(focus.windowRequest) {
-      val id = focus.windowRequest ?: return@LaunchedEffect
-      bringToFront()
+    suspend fun focusWindow(id: String) {
       // A window that just opened is composed only when the panes are laid out, after this started,
       // and Git's content, which the backend paints, comes later still.
       withTimeoutOrNull(FOCUS_WAIT_MS) {
         while (focus.windows[id]?.requestFocus() != true) withFrameNanos {}
       }
       focus.windowFields.focusNext()
+    }
+    LaunchedEffect(focus.windowRequest) {
+      val id = focus.windowRequest ?: return@LaunchedEffect
+      bringToFront()
+      focusWindow(id)
       focus.windowRequest = null
     }
     FocusRequestedEditor(frame, currentEditor)
@@ -937,8 +940,7 @@ fun ClientScreen(
           it != ToolWindow.PROJECT.id &&
             (it != ToolWindow.STRUCTURE.id || structureLux) &&
             it != ToolWindow.TERMINAL.id &&
-            it != ToolWindow.NOTIFICATIONS.id &&
-            it != ToolWindow.PROBLEMS.id
+            it != ToolWindow.NOTIFICATIONS.id
         }
         .toSet()
     // Also after a request that changed nothing: hidden and shown again before the screen looked.
@@ -1056,8 +1058,26 @@ fun ClientScreen(
 
     // Structure's folded rows, kept while the window hides and shows.
     var structureCollapsed by remember { mutableStateOf(emptySet<String>()) }
-    // The Problems window's selected tab, here for its header.
-    var problemsTab by remember { mutableStateOf(ProblemsTab.FILE) }
+    // Null: Problems shows a tab the backend fills, or its tabs aren't there yet.
+    val problemsView = state.toolWindowsState.backendViews[ToolWindow.PROBLEMS.id]
+    val problemsTab = problemsView?.tabs?.getOrNull(problemsView.selectedTab)?.let(ProblemsTab::of)
+    // The problem counter asked for the File tab, maybe before the window has its tabs.
+    var wantsFileProblems by remember { mutableStateOf(false) }
+    val fileProblems =
+      problemsView?.tabs.orEmpty().indexOfFirst { ProblemsTab.of(it) == ProblemsTab.FILE }
+    LaunchedEffect(wantsFileProblems, fileProblems) {
+      if (!wantsFileProblems || fileProblems < 0) return@LaunchedEffect
+      session.selectBackendTab(ToolWindow.PROBLEMS.id, fileProblems)
+      wantsFileProblems = false
+    }
+
+    // The backend's word for another tab comes after the click or key that asked for it, and the
+    // list with the focus goes with the old tab. Not by `windowRequest`: the key's own may just
+    // end, and setting the same id again then starts nothing.
+    LaunchedEffect(problemsTab) {
+      if (session.lastFocused == FocusOwner.Window(ToolWindow.PROBLEMS.id))
+        focusWindow(ToolWindow.PROBLEMS.id)
+    }
 
     // ToggleContentUiTypeAction.hadSeveralContents: a window that ever had two tabs keeps the item.
     val hadSeveralTabs = remember { mutableSetOf<String>() }
@@ -1110,16 +1130,16 @@ fun ClientScreen(
               }
             }
           window == ToolWindow.DOCUMENTATION -> documentationTab(session::closeDocumentationWindow)
-          window == ToolWindow.PROBLEMS ->
-            HeaderTabList(ProblemsTab.entries.map { it.title }, problemsTab.ordinal) {
-              problemsTab = ProblemsTab.entries[it]
-            }
           else ->
             state.toolWindowsState.backendViews[window.id]
-              ?.takeIf { it.panel != null && it.hasTabLabels() }
+              ?.takeIf {
+                (it.panel != null || window == ToolWindow.PROBLEMS) && it.hasTabLabels()
+              }
               ?.let { view ->
                 HeaderTabList(
-                  view.tabs,
+                  if (window == ToolWindow.PROBLEMS)
+                    view.tabs.map { ProblemsTab.of(it)?.title ?: it }
+                  else view.tabs,
                   view.selectedTab,
                   view.closeable,
                   onClose = { closed, selected ->
@@ -1382,9 +1402,12 @@ fun ClientScreen(
       }
     }
 
+    // ProblemsView.toggleCurrentFileProblems: hides the window only when its File tab shows.
     shared.showProblems = {
-      problemsTab = ProblemsTab.FILE
-      barClick(ToolWindow.PROBLEMS)
+      val isShown = ToolWindow.PROBLEMS in shownNow
+      val showsFile = problemsTab == ProblemsTab.FILE
+      if (!isShown || !showsFile) wantsFileProblems = true
+      if (!isShown || showsFile) barClick(ToolWindow.PROBLEMS)
     }
     switcher.fileChosen = {
       onNavigated()
@@ -2199,7 +2222,8 @@ private fun ToolWindowContent(
   onNavigated: () -> Unit,
   structureCollapsed: Set<String>,
   onStructureCollapsedChange: (Set<String>) -> Unit,
-  problemsTab: ProblemsTab,
+  /** Null: Problems shows a tab the backend fills. */
+  problemsTab: ProblemsTab?,
   structureTab: String,
   portrait: Boolean,
   docked: Boolean,
@@ -2305,7 +2329,7 @@ private fun ToolWindowContent(
         structureCollapsed,
         onStructureCollapsedChange,
       )
-    window == ToolWindow.PROBLEMS ->
+    window == ToolWindow.PROBLEMS && problemsTab != null ->
       ProblemsToolWindow(state, session, problemsTab, onNavigated, Modifier.fillMaxSize(), scroll)
     window == ToolWindow.NOTIFICATIONS -> NotificationsToolWindow(session, Modifier.fillMaxSize())
     window == ToolWindow.DOCUMENTATION ->

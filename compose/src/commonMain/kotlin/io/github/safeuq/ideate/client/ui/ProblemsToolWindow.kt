@@ -59,6 +59,20 @@ enum class ProblemsTab {
         FILE -> IdeateBundle.message("problems.tab.file")
         PROJECT_ERRORS -> IdeateBundle.message("problems.tab.project.errors")
       }
+
+  companion object {
+    /**
+     * Which of our tabs stands for the backend's tab [name], e.g. "File 8"; null: the backend's own
+     * content shows, e.g. an inspection's results. As `ProblemsViewToolWindowContentReplacer` picks
+     * them (`FrontendProblemsViewContentProvider.matchesTabName`).
+     */
+    fun of(name: String): ProblemsTab? =
+      when {
+        name.startsWith(FILE.title) -> FILE
+        PROJECT_ERRORS.title in name -> PROJECT_ERRORS
+        else -> null
+      }
+  }
 }
 
 /** `ProblemsViewPanel`'s tree without rows: its text, and it takes the focus as a full one does. */

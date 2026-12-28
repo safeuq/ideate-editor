@@ -33,6 +33,19 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class ProblemsToolWindowTest {
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1044
+   *
+   * Ours are only the tabs JetBrains Client fills itself; "Inspections on File" isn't File.
+   */
+  @Test
+  fun onlyFileAndProjectErrorsAreOurTabs() =
+    assertEquals(
+      listOf(ProblemsTab.FILE, ProblemsTab.FILE, ProblemsTab.PROJECT_ERRORS, null, null),
+      listOf("File ", "File 8", "Project Errors 2", "Qodana", "Inspections on File 'A.java'")
+        .map(ProblemsTab::of),
+    )
+
+  /**
    * A selected diff counts as no file, as in `HighlightingPanel.findSelectedFile`; its internal id
    * is not shown.
    *

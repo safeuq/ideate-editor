@@ -15,7 +15,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -287,7 +289,12 @@ class ToolWindowActionsTest {
    */
   @Test
   fun nextTabStaysInTheFocusedWindow() =
-    screen(scene = { solution -> addToolWindow(solution, "Problems View") }) {
+    screen(
+      scene = { solution ->
+        git = addToolWindow(solution, "Problems View")
+        addGitTabs("File ", "Project Errors ")
+      },
+    ) {
       press(Key.Six, listOf(Key.MetaLeft))
       settle()
       assertEquals("Problems View", session.activeToolWindow)
@@ -323,6 +330,98 @@ class ToolWindowActionsTest {
       }
       assertEquals("Version Control", session.activeToolWindow)
     }
+
+  /** Problems as the backend sends it after Inspect Code, the results selected. */
+  private fun inspectionResults(check: ComposeUiTest.() -> Unit) =
+    screen(
+      scene = { solution ->
+        expectEditorSchemes()
+        // Along the bottom, where there is room for every tab.
+        git = addToolWindow(solution, "Problems View", BePosition.BOTTOM)
+        addGitTabs("File ", "Project Errors ", "Qodana", RESULTS)
+        git.content.selectedIndex.set(3)
+        openDocument(solution.projectId, "/home/demo/A.java", "class A {}")
+      },
+    ) {
+      fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+      settle()
+      press(Key.Six, listOf(Key.MetaLeft))
+      settle()
+      check()
+    }
+
+  private fun ComposeUiTest.selectTab(name: String) {
+    onAllNodesWithText(name).onFirst().performMouseInput { click() }
+    settle()
+  }
+
+  private fun problems() = session.state.value.toolWindowsState.backendViews["Problems View"]
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1044
+   *
+   * Problems always had its own two tabs, and the results of Inspect Code never showed.
+   */
+  @Test
+  fun problemsShowsTheResultsOfAnInspection() = inspectionResults {
+    onAllNodesWithText(RESULTS).assertCountEquals(1)
+    onAllNodesWithTag("LuxPane").assertCountEquals(1)
+    selectTab("Project Errors")
+    assertEquals(1, problems()?.selectedTab)
+    onAllNodesWithTag("LuxPane").assertCountEquals(0)
+    onAllNodesWithText("No errors found by the IDE").assertCountEquals(1)
+    selectTab("File")
+    assertEquals(0, problems()?.selectedTab)
+    onAllNodesWithTag("LuxPane").assertCountEquals(0)
+    onAllNodesWithText("No problems in", substring = true).assertCountEquals(1)
+    selectTab(RESULTS)
+    onAllNodesWithTag("LuxPane").assertCountEquals(1)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1044
+   *
+   * ⌘W closes the results only, and the window shows the tab from before again, not the neighbour.
+   */
+  @Test
+  fun commandWClosesTheResultsOfAnInspection() = inspectionResults {
+    selectTab("File")
+    selectTab(RESULTS)
+    onAllNodesWithTag("LuxPane").assertCountEquals(1)
+    press(Key.W, listOf(Key.MetaLeft))
+    settle()
+    assertEquals(listOf("File ", "Project Errors ", "Qodana"), problems()?.tabs)
+    assertEquals(0, problems()?.selectedTab)
+    onAllNodesWithText(RESULTS).assertCountEquals(0)
+    assertTrue("Problems View" in open())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1044
+   *
+   * The editor's problem counter shows the File tab, also over the results, and hides the window
+   * only from there (`ProblemsView.toggleCurrentFileProblems`).
+   */
+  @Test
+  fun theProblemCounterSelectsTheFileTab() = inspectionResults {
+    fun clickCounter() {
+      onAllNodesWithContentDescription("Inspections").onFirst().performMouseInput {
+        click()
+      }
+      settle()
+    }
+    clickCounter()
+    assertTrue("Problems View" in open())
+    assertEquals(0, problems()?.selectedTab)
+    selectTab(RESULTS)
+    press(Key.Escape, listOf(Key.ShiftLeft))
+    settle()
+    assertTrue("Problems View" !in open())
+    clickCounter()
+    assertEquals(0, problems()?.selectedTab)
+    clickCounter()
+    assertTrue("Problems View" !in open())
+  }
 
   @Test
   fun hideAllAndTheSameKeyAgain() = screen {
@@ -452,17 +551,18 @@ class ToolWindowActionsTest {
     lateinit var panel: LxPanel
     screen(
       scene = { solution ->
-        panel = addLuxPanel(5)
+        panel = addLuxPanel(9)
         panel.events.advise(Lifetime.Eternal) { event ->
           if (event !is LxKeyEvent || event.type != LxKeyEventType.Pressed) return@advise
           if (answer.get() == "sends it back") panel.unprocessedKeyEvents.fire(event)
           else kept.compareAndSet(null, event)
         }
-        addToolWindow(solution, "Problems View", BePosition.BOTTOM)
+        git = addToolWindow(solution, "Problems View", BePosition.BOTTOM)
+        addGitTabs("File ")
         addToolWindow(solution, "Version Control")
           .content
           .tabs
-          .add(BeTab(BeLabel(false), BeneluxView(5), false))
+          .add(BeTab(BeLabel(false), BeneluxView(9), false))
       },
     ) {
       fun openAndPressEscape() {
@@ -525,3 +625,5 @@ class ToolWindowActionsTest {
     assertEquals(listOf(null, null, false), grows(ToolWindowAction.RESIZE_DOWN))
   }
 }
+
+private const val RESULTS = "Inspections on File 'A.java'"

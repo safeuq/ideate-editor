@@ -629,10 +629,18 @@ class ClientSession(
           )
         }
       },
-      showRequested = { windowId, show ->
+      showRequested = { windowId, show, focus ->
         if (show) toolWindowAfterMainMenu(windowId)
         updateToolWindows {
-          it.copy(showRequest = ShowRequest(windowId, (it.showRequest?.serial ?: 0) + 1, show))
+          it.copy(
+            showRequest =
+              ShowRequest(
+                windowId,
+                (it.showRequest?.serial ?: 0) + 1,
+                show,
+                focus && !isComingToFront,
+              ),
+          )
         }
       },
       luxComponent = { id -> luxProtocol?.luxModel?.components?.get(id) },
@@ -2893,6 +2901,7 @@ class ClientSession(
     log("Active tool window: $id")
     focusedToolWindow = id?.let { RdActiveToolWindow(it, contentName?.let(::RdContentTabName)) }
     current.toolWindowModel.active.set(focusedToolWindow)
+    backendViews.setFocused(id)
     sendUserFocus()
   }
 

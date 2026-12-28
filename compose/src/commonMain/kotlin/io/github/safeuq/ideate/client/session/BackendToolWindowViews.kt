@@ -138,8 +138,12 @@ internal class BackendToolWindowViews(
    * The backend set a hidden window Active, e.g. Run when a run starts: show it ([show] true). Or
    * it hid a window on screen, e.g. Build after its last tab closed (IntelliJ's
    * `ToolWindowContentUi.contentRemoved` for a window that hides on empty content): hide it.
+   * [focus]: the backend activated it (`ToolWindow.activate`), so it takes the focus, also when it
+   * is on screen already, e.g. Problems when an inspection ends.
    */
-  private val showRequested: (windowId: String, show: Boolean) -> Unit = { _, _ -> },
+  private val showRequested: (windowId: String, show: Boolean, focus: Boolean) -> Unit =
+    { _, _, _ ->
+    },
   /** The Lux component with this id, e.g. a `BeneluxView`'s panel; null when it isn't there. */
   private val luxComponent: (Int) -> Any? = { null },
   private val log: (String) -> Unit = {},
@@ -165,6 +169,10 @@ internal class BackendToolWindowViews(
   }
 
   private var projectId: RdProjectId? = null
+  /** Before the screen first said what it shows, a window's state is from before this client. */
+  private var isScreenUp = false
+  /** The tool window with the focus, as the screen last said ([setFocused]). */
+  private var focused: String? = null
   private val models = mutableMapOf<String, BeToolWindow>()
   private val headerActions =
     mutableMapOf<String, Map<HeaderActions, List<ActionRegistrationModel>>>()
@@ -174,6 +182,8 @@ internal class BackendToolWindowViews(
   /** Shown again by the backend since: the screen's answer to the hiding is out of date. */
   private val returning = mutableSetOf<String>()
   private val views = mutableMapOf<String, BackendToolWindowView>()
+  /** Each window's tabs, the one selected last first (`ContentManagerImpl.mySelectionHistory`). */
+  private val selectionHistory = mutableMapOf<String, MutableList<BeTab>>()
 
   fun bind(solutionLifetime: Lifetime, solution: Solution) {
     projectId = solution.projectId
@@ -205,9 +215,28 @@ internal class BackendToolWindowViews(
         // counts as shown, but the screen is about to hide it.
         val again = show && hiding.remove(id)
         if (again) returning += id
-        if (show != (id in shown) || again) showRequested(id, show)
+        // `RunContentManagerImpl` focuses Run only when asked to, or when nothing has the focus.
+        // The
+        // backend itself never has it, so for Run it always says focused.
+        val focus =
+          state == BeToolWindowState.ActiveAndFocused &&
+            id != focused &&
+            id != RUN_WINDOW &&
+            isScreenUp
+        if (show != (id in shown) || again || focus) showRequested(id, show, focus)
+      }
+      val history = mutableListOf<BeTab>()
+      selectionHistory[id] = history
+      val content = model.toolWindow.content
+      content.selectedIndex.advise(windowLifetime) { index ->
+        history.retainAll(content.tabs)
+        content.tabs.getOrNull(index)?.let { tab ->
+          history.remove(tab)
+          history.add(0, tab)
+        }
       }
       windowLifetime.onTermination {
+        selectionHistory.remove(id)
         models.remove(id)
         headerActions.remove(id)
         hide(id)
@@ -217,17 +246,18 @@ internal class BackendToolWindowViews(
 
   /**
    * The backend tool windows on screen now, e.g. `{"Gradle"}`. Like `FrontendToolWindowHost`, the
-   * client sets each window's state: Active while it shows, Hidden after; a window never shown
-   * isn't told it is hidden.
+   * client sets each window's state: Active while it shows (ActiveAndFocused with the focus),
+   * Hidden after; a window never shown isn't told it is hidden.
    */
   fun setShown(ids: Set<String>) {
+    isScreenUp = true
     for (id in shown.keys - ids) hide(id)
     returning -= ids
     for (id in ids - shown.keys) {
       val model = models[id] ?: continue
       val window = Shown(LifetimeDefinition())
       shown[id] = window
-      model.state.set(BeToolWindowState.Active)
+      tellShown(id)
       model.content.selectedIndex.advise(window.lifetime) { showTab(id) }
       model.content.tabs.advise(window.lifetime) { showTab(id) }
       model.content.tabs.view(window.lifetime) { tabLifetime, _, tab ->
@@ -237,6 +267,20 @@ internal class BackendToolWindowViews(
       }
       refreshHeader(id)
     }
+  }
+
+  /**
+   * The focus is in [windowId], or in no tool window. The backend's next ActiveAndFocused is a
+   * change, and so arrives, only when the window was set back to Active as the focus left it.
+   */
+  fun setFocused(windowId: String?) {
+    focused = windowId
+    shown.keys.forEach(::tellShown)
+  }
+
+  private fun tellShown(id: String) {
+    val state = if (id == focused) BeToolWindowState.ActiveAndFocused else BeToolWindowState.Active
+    models[id]?.state?.set(state)
   }
 
   /**
@@ -280,9 +324,9 @@ internal class BackendToolWindowViews(
    * `CloseContent` was disabled for every context we could build
    * (docs/terminal-and-consoles-spec.md 8.2 addendum); lift when a context works.
    *
-   * Then [selected], an index from before, is selected; null: the tab that was, or the one before
-   * it when that is closed too (`ContentManagerImpl.doRemoveContent`). shortcut: IntelliJ first
-   * takes the tab selected last, add its history when someone misses it.
+   * Then [selected], an index from before, is selected; null: the tab that was, or when that is
+   * closed too the one selected before it, else its neighbour
+   * (`ContentManagerImpl.doRemoveContent`).
    */
   fun closeTabs(windowId: String, indices: List<Int>, selected: Int?) {
     val content = models[windowId]?.content ?: return
@@ -296,7 +340,13 @@ internal class BackendToolWindowViews(
     val before = shown - indices.count { it < shown }
     closed.forEach { tabs.remove(it) }
     // The backend builds a tab's content when it is selected and keeps the old index: tell it.
-    val next = if (shown in indices) before - 1 else before
+    val last = selectionHistory[windowId].orEmpty().firstOrNull { it in tabs }
+    val next =
+      when {
+        shown !in indices -> before
+        last != null -> tabs.indexOf(last)
+        else -> before - 1
+      }
     if (tabs.isNotEmpty()) content.selectedIndex.set(next.coerceIn(0, tabs.size - 1))
   }
 
@@ -499,3 +549,5 @@ internal class BackendToolWindowViews(
     publish(views.toMap())
   }
 }
+
+private const val RUN_WINDOW = "Run"

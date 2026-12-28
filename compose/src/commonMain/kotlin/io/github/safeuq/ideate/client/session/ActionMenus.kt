@@ -608,9 +608,6 @@ internal class ActionMenus(
         "Jdbc.OpenEditor.DDL",
         "GotoRow",
         "sql.SelectInDatabaseView",
-        // The tab with their results is missing in Problems (issue 1044).
-        "InspectCode",
-        "RunInspection",
         // Not tried: it can ask a server about the project's libraries.
         "PCAnalyzeVulnerableDependencies",
         // It opens a backend editor Ideate shows no tab for (issue 1046).
