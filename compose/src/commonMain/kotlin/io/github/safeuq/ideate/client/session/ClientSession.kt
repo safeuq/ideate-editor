@@ -8214,6 +8214,7 @@ class ClientSession(
       )
 
     fileOffers = FileOffers(lifetime, protocol.fileTransmissionModel, ::onRd, ::log)
+    refuseUnsupportedQuestions(protocol)
 
     // Every colour question is answered as Cancel does until there is a chooser (issue 1004). The
     // backend's event thread waits for `closed`, also after the connection has ended (issue 1048).

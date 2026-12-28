@@ -1196,3 +1196,19 @@ back at an old path.
 
 The breadcrumbs keep the old name ("src > A"). The backend sends it: `BackendNavigationBarHost.modelMap` keeps the
 elements it built first for a file. JetBrains Client asks the same request.
+
+## Addendum (2026-12-28, 21:28 IST): questions of the backend that Ideate has no answer for (issue 1050)
+
+A call of the backend whose model the client never opens isn't answered at all, and the asking task waits for ever. A
+call in an opened model without a handler fails at once: rd does that itself. So an unanswered call needs one line, the
+model's name in `refuseUnsupportedQuestions` (`UnsupportedQuestions.kt`).
+
+| Question | Ideate's answer |
+|---|---|
+| `JbaInfoModel`: log-in, licences, agreements, access | "failed", with the reason as text. `JBAccountInfoService` promises that most of these end with a result, never with an error |
+| `JbaInfoModel.getServiceConfiguration`, `GenericAuthModel.getAuthData` | an error, by rd |
+| `ColorChooserModel.colorChooserSessions` | `closed` without a colour, as Cancel does (issue 1048) |
+| `SshAgentProxyModel` | none needed: the backend asks only a client that has set `enabled` |
+
+`JbaInfoModel.jbaAuthData` stays unset, so for the backend nobody is signed in, as before. Saved passwords come another
+way and are answered (`docs/plans/saved-passwords.md`).
