@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.connect.locationRelativeToUserHome
+import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BackendToolWindow
 import io.github.safeuq.ideate.client.session.ClientAction
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -2673,7 +2674,6 @@ private fun EditorWindowView(
         areTabsBelow,
         isActive,
         isPhoneWidth,
-        selectIn,
       )
     }
     if (!areTabsBelow) strip()
@@ -2868,19 +2868,16 @@ private fun EditorTabs(
   /** The focus is in this editor window: the selected tab in its active colours. */
   focused: Boolean,
   isPhoneWidth: Boolean,
-  selectIn: SelectIn,
 ) {
   if (editors.isEmpty()) return
   val tabRow = windowState.tabRow
   val fonts = LocalClientFonts.current
   val icons = LocalIcons.current
-  val clipboard = LocalClipboardManager.current
-
   // The terminal's editor tab whose Rename Session balloon is open.
   var renaming by remember { mutableStateOf<String?>(null) }
 
-  // IntelliJ's tab context menu (EditorTabPopupMenu); what Ideate can't do yet is greyed out.
-  fun tabMenu(path: String, name: String): List<MenuEntry> {
+  // IntelliJ's tab context menu (EditorTabPopupMenu); null until the backend's rows are there.
+  fun tabMenu(path: String): List<MenuEntry>? {
     val state = latestState.value
     val paths = window.tabs
     val index = paths.indexOf(path)
@@ -2944,32 +2941,13 @@ private fun EditorTabs(
         returnToToolWindow = { session.moveTerminalToToolWindow(id) },
       )
     }
-    return closeGroup +
-      listOf(
-        MenuSeparator,
-        MenuItem(
-          IdeateBundle.message("editor.copy.absolute.path"),
-          shortcut("⇧⌘C", "Ctrl+Shift+C"),
-        ) {
-          clipboard.setText(AnnotatedString(path))
-        },
-        MenuItem(IdeateBundle.message("editor.copy.file.name")) {
-          clipboard.setText(AnnotatedString(name))
-        },
-        MenuItem(
-          IdeateBundle.message("editor.tabs.select.in"),
-          shortcut("⌥F1", "Alt+F1"),
-          // The list opens at the caret of the text editor on screen.
-          enabled = path !in state.diffs && state.selectedTextFile != null,
-        ) {
-          selectIn.open(path)
-        },
-        SubMenu(IdeateBundle.message("editor.open.in"), emptyList(), enabled = false),
-        MenuSeparator,
-      ) +
-      splitGroup +
+    // The backend has the rows for the file: Copy Path/Reference… above Ideate's own, the others
+    // below them, as in JetBrains Client.
+    val (copy, others) =
+      state.contextMenu?.entries?.partition { (it as? MenuItem)?.id == "CopyReferencePopupGroup" }
+        ?: return null
+    val own =
       listOfNotNull(
-        MenuSeparator,
         pin,
         MenuItem(EditorTabActions.KEEP_OPEN.label) { session.keepTab(path, window.id) }
           .takeIf { path == window.preview },
@@ -2982,6 +2960,9 @@ private fun EditorTabs(
         },
         configure,
       )
+    return ActionMenus.tidy(
+      listOf(closeGroup, copy, splitGroup, own, others).flatMap { it + MenuSeparator },
+    )
   }
 
   // IntelliJ's single-row tabs (ScrollableSingleRowLayout): one row that scrolls sideways, names on
@@ -3123,8 +3104,13 @@ private fun EditorTabs(
                   }
                 }
                 ContextMenuArea(
-                  entries = { tabMenu(editor.path, editor.name) },
+                  entries = { tabMenu(editor.path) },
                   Modifier.onGloballyPositioned { coordinates[0] = it }.tooltipHover(tooltipHover),
+                  onOpen = { _, _ ->
+                    if (terminalIdOf(editor.path) == null) {
+                      session.editorTabMenu(editor.path, window.id)
+                    }
+                  },
                   afterLongPress = { down, closeMenu ->
                     followTab(tabDrag, byFinger, down, { coordinates[0] }, closeMenu)
                   },

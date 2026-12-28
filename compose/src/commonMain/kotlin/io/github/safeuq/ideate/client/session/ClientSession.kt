@@ -6507,6 +6507,46 @@ class ClientSession(
   }
 
   /**
+   * The backend's rows of `EditorTabPopupMenu` for the tab of [path] in [window], in
+   * [SessionState.contextMenu]; Ideate's own rows (closing, splitting, pinning) stand between them.
+   * The context is the tab's own, not the selected editor's
+   * (`EditorCompositePanel.uiDataSnapshot`).
+   */
+  fun editorTabMenu(path: String, window: Int) {
+    val serial = startMenu()
+    onRd {
+      val project = projectId
+      val composite = windowComposites[EditorTab(window, path)] ?: compositeIds[path]
+      val actionMenus = actionMenus
+      if (project == null || composite == null || actionMenus == null) {
+        // A tab without a file of the backend's: Ideate's own rows are the whole menu.
+        mutableState.update {
+          if (it.contextMenu?.serial != serial) it
+          else it.copy(contextMenu = it.contextMenu.copy(entries = emptyList()))
+        }
+        return@onRd
+      }
+      val file = composite.fileId
+      actionMenus.show(
+        serial,
+        "EditorTabPopupMenu",
+        "EditorTabPopup",
+        ActionTimestampSetModel(
+          listOf(
+            ProjectTimestampModel(project),
+            FileEditorTimestampModel(textEditorIdOf(composite)),
+            VirtualFileTimestampModel(file),
+            VirtualFileArrayTimestampModel(listOf(file)),
+          ),
+        ),
+        clientItems =
+          if ("!/" in path) emptyMap()
+          else mapOf("RevealGroup" to openInTerminalItem(path, isDirectory = false)),
+      )
+    }
+  }
+
+  /**
    * A click on a gutter icon: its backend action (`editor:LINE_MARKERS_AREA:gi=…:kd=…`) in the
    * gutter's place and the editor's context, as JetBrains Client's `BackendAction`. The caret stays
    * where it is, as in the client. What it opens (the Run/Debug list) comes as a backend popup.

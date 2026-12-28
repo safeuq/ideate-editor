@@ -109,7 +109,6 @@ internal class SharedByFrames(session: () -> ClientSession) {
       { session().state.value },
       { switcher.openWindow(it) },
       { session().selectOpenedFile(it) },
-      { session().selectEditor(it) },
     )
 }
 

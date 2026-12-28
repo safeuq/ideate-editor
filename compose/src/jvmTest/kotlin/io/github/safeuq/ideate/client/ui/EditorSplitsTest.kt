@@ -66,7 +66,10 @@ import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeColorEntry
 import com.jetbrains.ide.model.highlighterRegistration.ColorsSchemeModel
 import com.jetbrains.ide.model.highlighterRegistration.DefaultRegistryModel
 import com.jetbrains.ide.model.highlighterRegistration.highlighterRegistrationHostModel
+import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
+import com.jetbrains.rd.ide.model.FileEditorTimestampModel
 import com.jetbrains.rd.ide.model.IdeaColorKey
+import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdDocumentIdWithFileId
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileId
@@ -74,6 +77,7 @@ import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RgbColor
 import com.jetbrains.rd.ide.model.SuccessfulRequestComposite
+import com.jetbrains.rd.ide.model.VirtualFileTimestampModel
 import com.jetbrains.rd.ide.model.fileEditorsModel
 import com.jetbrains.rd.ide.model.solutionModel
 import io.github.safeuq.ideate.client.connect.WindowBounds
@@ -110,11 +114,13 @@ import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.answerToolbarGroups
 import io.github.safeuq.ideate.client.testing.assertScreenshot
 import io.github.safeuq.ideate.client.testing.differentPixels
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.openSecondEditor
+import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showUi
@@ -131,6 +137,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiDensity
 import java.awt.image.BufferedImage
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -224,6 +231,7 @@ class EditorSplitsTest {
     lateinit var project: RdProjectId
     fakeBackend.backend { protocol ->
       protocol.expectEditorSchemes()
+      protocol.answerToolbarGroups(menuGroups, askedMenus)
       val solution = protocol.addSolution(1, "/home/demo")
       project = solution.projectId
       // The settings are read once the project is loaded.
@@ -287,6 +295,10 @@ class EditorSplitsTest {
       check,
     )
   }
+
+  /** The backend's menus: the ids of a group's items, which are also their texts. */
+  private var menuGroups = emptyMap<String, List<String>>()
+  private val askedMenus = CopyOnWriteArrayList<AsyncActionUpdateRequest>()
 
   /** Empty: the backend's, which has none here. */
   private var mainMenu by mutableStateOf<List<SubMenu>>(emptyList())
@@ -1786,6 +1798,58 @@ class EditorSplitsTest {
     session.pinTab(splitters().currentId, two, false)
     choose(EditorTabsOptions())
     assertEquals(before.width, name().width)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1094
+   *
+   * The backend's rows are for the tab clicked, not the selected one, and stand where JetBrains
+   * Client has them: Copy Path/Reference… under the closing rows, the others last.
+   */
+  @Test
+  fun theTabsMenuHasTheBackendsRowsForItsFile() {
+    menuGroups = mapOf("EditorTabPopupMenu" to listOf("CopyReferencePopupGroup", "RenameFile"))
+    screen {
+      assertEquals(two, splitters().currentWindow.selected)
+      onAllNodesWithText("One.java").onLast().performMouseInput { rightClick() }
+      settle()
+      val rows =
+        listOf(
+          "Close All Tabs",
+          "CopyReferencePopupGroup",
+          "Split Right",
+          "Configure Editor Tabs…",
+          "RenameFile",
+        )
+      val tops = rows.map { onAllNodesWithText(it).onLast().fetchSemanticsNode().positionInRoot.y }
+      assertEquals(tops.sorted(), tops)
+      onAllNodesWithText("Select In…").assertCountEquals(0)
+      val request = askedMenus.last { it.actionId == "EditorTabPopupMenu" }
+      assertEquals("EditorTabPopup", request.place)
+      val models = request.timestampSetModel.models
+      val oneId = RdFileIdNew(6, 6, 0)
+      assertEquals(
+        listOf(oneId),
+        models.filterIsInstance<VirtualFileTimestampModel>().map { it.fileId },
+      )
+      assertEquals(
+        listOf(oneId),
+        models.filterIsInstance<FileEditorTimestampModel>().map {
+          it.fileEditorId.compositeId.fileId
+        },
+      )
+      val calls = mutableListOf<RdCallActionRequest>()
+      fakeBackend.backend { it.recordActionCalls(calls) }
+      onAllNodesWithText("RenameFile").onLast().performMouseInput { click() }
+      settle()
+      val call = calls.single { it.actionId == "RenameFile" }
+      assertEquals(
+        listOf(oneId),
+        call.timestampSetModel.models.filterIsInstance<VirtualFileTimestampModel>().map {
+          it.fileId
+        },
+      )
+    }
   }
 
   /**

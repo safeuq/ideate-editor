@@ -5,15 +5,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeysDown
 import com.jetbrains.codeWithMe.model.RdFileSnapshot
 import com.jetbrains.codeWithMe.model.RdProjectViewBePane
@@ -22,7 +21,6 @@ import com.jetbrains.codeWithMe.model.vfsModel
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import io.github.safeuq.ideate.client.session.ClientSession
-import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addProjectPane
@@ -69,6 +67,8 @@ class SelectInTest {
   private fun screen(
     file: String?,
     packagesAnswer: Boolean? = null,
+    width: Int = 1200,
+    showMainMenu: Boolean = false,
     check: ComposeUiTest.() -> Unit,
   ) {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
@@ -107,11 +107,15 @@ class SelectInTest {
     fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
     fakeBackend.settle()
     showUi(
-      1200,
+      width,
       900,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
-          ClientScreen(session.state.collectAsState().value, session, windows = windows)
+          val state = session.state.collectAsState().value
+          val menus =
+            if (showMainMenu) session.withClientRows(listOf(SubMenu("Navigate", emptyList())))
+            else state.mainMenu
+          ClientScreen(state.copy(mainMenu = menus), session, windows = windows)
         }
       },
     ) {
@@ -183,45 +187,24 @@ class SelectInTest {
     }
 
   /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/758
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1094
    *
-   * The row in a tab's menu was always greyed.
+   * With a finger in a narrow window Select In is in the main menu. It selects the open file.
    */
   @Test
-  fun theTabsMenuOpensTheList() =
-    // Not the project tree's A.java: the tab is found by its text.
-    screen("/home/demo/B.java") {
+  fun aFingerFindsItInTheMainMenu() =
+    screen("/home/demo/B.java", width = 412, showMainMenu = true) {
       press(Key.Escape)
-      val tab = checkNotNull(session.state.value.selectedEditor).substringAfterLast('/')
-      onAllNodesWithText(tab, useUnmergedTree = true).onFirst().performMouseInput { rightClick() }
+      onNodeWithContentDescription("Main Menu").performTouchInput { click() }
+      for (row in listOf("Navigate", "Select In…", "Project View")) {
+        waitForIdle()
+        onAllNodesWithText(row, useUnmergedTree = true).onLast().performTouchInput { click() }
+      }
+      fakeBackend.settle()
       waitForIdle()
-      onAllNodesWithText("Select In…", useUnmergedTree = true).onFirst().performClick()
-      waitForIdle()
-      assertEquals(true, isOpen())
+      assertEquals("Project", session.activeToolWindow)
+      assertTrue(checkNotNull(askedPath).endsWith("/home/demo/B.java"), askedPath)
     }
-
-  /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/758
-   *
-   * For another tab than the selected one: Project View shows that tab's file, and File Structure,
-   * which follows the editor, selects the tab first.
-   */
-  @Test
-  fun theFileOfAnotherTabIsSelected() {
-    val calls = mutableListOf<String>()
-    val selectIn =
-      SelectIn(
-        { SessionState(selectedEditor = "/a.txt") },
-        { calls += it.id },
-        { calls += "project $it" },
-        { calls += "editor $it" },
-      )
-    for (row in 0..1) {
-      selectIn.open("/b.txt")
-      selectIn.choose(checkNotNull(selectIn.list).rows[row])
-    }
-    assertEquals(listOf("Project", "project /b.txt", "editor /b.txt", "Structure"), calls)
-  }
 
   /** `SelectInContextImpl.createContext` has no file: no list. */
   @Test fun noListWithoutAFile() = screen(null) { assertEquals(false, isOpen()) }

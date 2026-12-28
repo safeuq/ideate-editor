@@ -18,7 +18,6 @@ internal class SelectIn(
   private val state: () -> SessionState,
   private val openWindow: (ToolWindow) -> Unit,
   private val selectInProject: (path: String) -> Unit,
-  private val selectEditor: (path: String) -> Unit,
 ) {
   private var path = ""
 
@@ -36,8 +35,8 @@ internal class SelectIn(
     return true
   }
 
-  /** The list for the text file [file], also from the menu of its tab. */
-  fun open(file: String) {
+  /** The list for the text file [file]. */
+  private fun open(file: String) {
     path = file
     list =
       PopupList(
@@ -61,8 +60,6 @@ internal class SelectIn(
   fun choose(row: PopupRow) {
     val isProject = list?.rows?.indexOf(row) == 0
     list = null
-    // Structure shows the selected editor's file (`StructureViewSelectInTarget` opens it first).
-    if (!isProject && path != state().selectedEditor) selectEditor(path)
     openWindow(if (isProject) ToolWindow.PROJECT else ToolWindow.STRUCTURE)
     if (isProject) selectInProject(path)
   }
