@@ -820,7 +820,7 @@ internal fun PopupListView(
               }
             }
           }
-      Row(
+      Box(
         Modifier.fillMaxWidth()
           .then(
             if (onSelectedPlaced == null || index != list.selected) Modifier
@@ -845,124 +845,9 @@ internal fun PopupListView(
             end = (insets.right - inside).coerceAtLeast(0).dp,
             bottom = insets.bottom.dp,
           ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(insets.iconGap.dp),
+        propagateMinConstraints = true,
       ) {
-        val avatar = row.avatar
-        val painter = row.iconPath?.let(icons::painter)
-        // A project's icon cell: 20 dp (AvatarIconModel.targetSize), at the top after the line
-        // gap. The project's own icon file is 16 dp in the middle of it (the backend's
-        // CompositionIconModel shifts it by 2), and the cell is kept while the icon is on its way.
-        val iconCell = Modifier.align(Alignment.Top).padding(top = insets.lineGap.dp)
-        if (avatar != null) ProjectAvatar(avatar, 20.dp, iconCell)
-        else if (details.isNotEmpty())
-          Box(iconCell.size(20.dp), contentAlignment = Alignment.Center) {
-            if (painter != null) Image(painter, null, Modifier.size(16.dp))
-          }
-        else if (painter != null)
-          Row {
-            Image(painter, null, Modifier.size(16.dp))
-            row.moreIcons
-              .mapNotNull { icons.painter(it) }
-              .forEach {
-                Image(it, null, Modifier.size(16.dp))
-              }
-          }
-        else if (iconSlot) Spacer(Modifier.size(16.dp))
-        row.number?.let { number ->
-          BasicText(
-            number,
-            Modifier.padding(
-                start =
-                  when {
-                    ownList -> if (iconSlot) Look.ownNumberAfterIcon else Look.ownNumberStart
-                    iconSlot -> 0.dp
-                    else -> Look.numberStart
-                  },
-                end = (if (ownList) Look.ownNumberEnd else Look.numberEnd) - insets.iconGap.dp,
-              )
-              .widthIn(min = Look.numberWidth),
-            style =
-              text.copy(
-                color = if (index == list.selected) text.color else Islands.textSecondary,
-                textAlign = TextAlign.End,
-              ),
-            maxLines = 1,
-          )
-        }
-        val atEnd = row.shortcut ?: row.location?.text
-        if (details.isEmpty())
-          // With keys behind it the text gives way in a narrow window, and the keys end the row.
-          Row(
-            if (atEnd == null && !hasMoreButtons) Modifier else Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            BasicText(
-              rowText(row, index == list.selected),
-              Modifier.weight(1f, fill = atEnd != null)
-                .padding(
-                  end = if (row.number == null || ownList) 0.dp else Look.numberedTextEnd,
-                  top = insets.lineGap.dp,
-                  bottom = insets.lineGap.dp,
-                ),
-              style =
-                text.copy(
-                  fontWeight = if (row.bold) FontWeight.SemiBold else text.fontWeight,
-                  color =
-                    when {
-                      !row.enabled -> Islands.textDisabled
-                      row.grayed && index != list.selected -> Islands.textSecondary
-                      else -> text.color
-                    },
-                ),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            atEnd?.let {
-              BasicText(it, Modifier.padding(start = Look.shortcutGap), style = text, maxLines = 1)
-            }
-          }
-        else
-          Column {
-            val lineGap = Modifier.padding(vertical = insets.lineGap.dp)
-            BasicText(
-              row.text,
-              lineGap,
-              style = text,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            // The backend sends no font size; IntelliJ's renderer uses JBFont.smallOrNewUiMedium()
-            // and the info colour for each of these lines, and for the branch line's icon.
-            val small = text.copy(color = Islands.textSecondary, fontSize = 12.sp)
-            details.forEach { detail ->
-              Row(
-                lineGap,
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                detail.iconPath?.let(icons::painter)?.let {
-                  Image(
-                    it,
-                    null,
-                    Modifier.size(16.dp),
-                    colorFilter = ColorFilter.tint(Islands.textSecondary),
-                  )
-                }
-                BasicText(
-                  detail.text,
-                  style = small,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-          }
-        row.location?.iconPath?.let(icons::painter)?.let {
-          Image(it, null, Modifier.size(16.dp))
-        }
-        // ListPopupImpl's renderer: a row with a submenu ends in the menu arrow, at the right.
-        // Only a click on it opens the submenu (handleNextStep); the rest of the row chooses.
+        // Not a child of the Row, which would put its icon gap before the popup's empty place.
         if (submenu?.first === row)
           // WizardPopup.show: right of the list (STEP_X_PADDING, 2 dp, over its edge), its first
           // row level with this one. The row sits Look.listInset inside the popup on each side.
@@ -977,31 +862,160 @@ internal fun PopupListView(
               submenu.second()
             }
           }
-        if (hasMoreButtons)
-          Box(
-            Modifier.width(Look.moreGap + Look.moreWidth - insets.iconGap.dp).height(rowHeight),
-            contentAlignment = Alignment.CenterEnd,
-          ) {
-            val selected = index == list.selected
-            // D130: a finger's tap chooses the row, so it can't select it first to get the button.
-            if (row.hasSubmenu && (selected || LastPress.isFinger))
-              MoreButton(withSeparator = selected) {
-                list.selected = index
-                onExpand?.invoke(row)
-              }
-          }
-        else if (row.hasSubmenu && onExpand != null) {
-          if (atEnd == null) Spacer(Modifier.weight(1f))
-          icons.painter("expui/general/chevronRight.svg")?.let {
-            Image(
-              it,
-              IdeateBundle.message("toolwindow.options"),
-              Modifier.size(16.dp).clickable {
-                // MyMouseListener opens the selected row's submenu; a finger selected none before.
-                list.selected = index
-                onExpand(row)
-              },
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(insets.iconGap.dp),
+        ) {
+          val avatar = row.avatar
+          val painter = row.iconPath?.let(icons::painter)
+          // A project's icon cell: 20 dp (AvatarIconModel.targetSize), at the top after the line
+          // gap. The project's own icon file is 16 dp in the middle of it (the backend's
+          // CompositionIconModel shifts it by 2), and the cell is kept while the icon is on its
+          // way.
+          val iconCell = Modifier.align(Alignment.Top).padding(top = insets.lineGap.dp)
+          if (avatar != null) ProjectAvatar(avatar, 20.dp, iconCell)
+          else if (details.isNotEmpty())
+            Box(iconCell.size(20.dp), contentAlignment = Alignment.Center) {
+              if (painter != null) Image(painter, null, Modifier.size(16.dp))
+            }
+          else if (painter != null)
+            Row {
+              Image(painter, null, Modifier.size(16.dp))
+              row.moreIcons
+                .mapNotNull { icons.painter(it) }
+                .forEach {
+                  Image(it, null, Modifier.size(16.dp))
+                }
+            }
+          else if (iconSlot) Spacer(Modifier.size(16.dp))
+          row.number?.let { number ->
+            BasicText(
+              number,
+              Modifier.padding(
+                  start =
+                    when {
+                      ownList -> if (iconSlot) Look.ownNumberAfterIcon else Look.ownNumberStart
+                      iconSlot -> 0.dp
+                      else -> Look.numberStart
+                    },
+                  end = (if (ownList) Look.ownNumberEnd else Look.numberEnd) - insets.iconGap.dp,
+                )
+                .widthIn(min = Look.numberWidth),
+              style =
+                text.copy(
+                  color = if (index == list.selected) text.color else Islands.textSecondary,
+                  textAlign = TextAlign.End,
+                ),
+              maxLines = 1,
             )
+          }
+          val atEnd = row.shortcut ?: row.location?.text
+          if (details.isEmpty())
+            // With keys behind it the text gives way in a narrow window, and the keys end the row.
+            Row(
+              if (atEnd == null && !hasMoreButtons) Modifier else Modifier.weight(1f),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              BasicText(
+                rowText(row, index == list.selected),
+                Modifier.weight(1f, fill = atEnd != null)
+                  .padding(
+                    end = if (row.number == null || ownList) 0.dp else Look.numberedTextEnd,
+                    top = insets.lineGap.dp,
+                    bottom = insets.lineGap.dp,
+                  ),
+                style =
+                  text.copy(
+                    fontWeight = if (row.bold) FontWeight.SemiBold else text.fontWeight,
+                    color =
+                      when {
+                        !row.enabled -> Islands.textDisabled
+                        row.grayed && index != list.selected -> Islands.textSecondary
+                        else -> text.color
+                      },
+                  ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              atEnd?.let {
+                BasicText(
+                  it,
+                  Modifier.padding(start = Look.shortcutGap),
+                  style = text,
+                  maxLines = 1,
+                )
+              }
+            }
+          else
+            Column {
+              val lineGap = Modifier.padding(vertical = insets.lineGap.dp)
+              BasicText(
+                row.text,
+                lineGap,
+                style = text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              // The backend sends no font size; IntelliJ's renderer uses
+              // JBFont.smallOrNewUiMedium()
+              // and the info colour for each of these lines, and for the branch line's icon.
+              val small = text.copy(color = Islands.textSecondary, fontSize = 12.sp)
+              details.forEach { detail ->
+                Row(
+                  lineGap,
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  detail.iconPath?.let(icons::painter)?.let {
+                    Image(
+                      it,
+                      null,
+                      Modifier.size(16.dp),
+                      colorFilter = ColorFilter.tint(Islands.textSecondary),
+                    )
+                  }
+                  BasicText(
+                    detail.text,
+                    style = small,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          row.location?.iconPath?.let(icons::painter)?.let {
+            Image(it, null, Modifier.size(16.dp))
+          }
+          // ListPopupImpl's renderer: a row with a submenu ends in the menu arrow, at the right.
+          // Only a click on it opens the submenu (handleNextStep); the rest of the row chooses.
+          if (hasMoreButtons)
+            Box(
+              Modifier.width(Look.moreGap + Look.moreWidth - insets.iconGap.dp).height(rowHeight),
+              contentAlignment = Alignment.CenterEnd,
+            ) {
+              val selected = index == list.selected
+              // D130: a finger's tap chooses the row, so it can't select it first to get the
+              // button.
+              if (row.hasSubmenu && (selected || LastPress.isFinger))
+                MoreButton(withSeparator = selected) {
+                  list.selected = index
+                  onExpand?.invoke(row)
+                }
+            }
+          else if (row.hasSubmenu && onExpand != null) {
+            if (atEnd == null) Spacer(Modifier.weight(1f))
+            icons.painter("expui/general/chevronRight.svg")?.let {
+              Image(
+                it,
+                IdeateBundle.message("toolwindow.options"),
+                Modifier.size(16.dp).clickable {
+                  // MyMouseListener opens the selected row's submenu; a finger selected none
+                  // before.
+                  list.selected = index
+                  onExpand(row)
+                },
+              )
+            }
           }
         }
       }

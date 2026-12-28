@@ -35,6 +35,7 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.intellij.diff.util.Side
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.boundsOfText
@@ -73,7 +74,7 @@ class MergeWindowTest {
           "DIFF_CONFLICT" to TextStyle(background = 0xFFFFD5CC),
         ) + colours,
       ),
-      listOf(mapOf("CARET_ROW_COLOR" to 0xFFFFFFFF)),
+      listOf(mapOf("CARET_ROW_COLOR" to 0xFFFFFFFF, "TEARLINE_COLOR" to TEARLINE)),
       emptyMap(),
     )
   }
@@ -475,5 +476,36 @@ class MergeWindowTest {
         assertEquals(setOf(Color.White), (left + right).toSet(), theme.id)
       }
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1040
+   *
+   * As measured in JetBrains Client: the titles are 19 high without Islands and 29 with, where a
+   * line in the scheme's colour goes from edge to edge below them.
+   */
+  @Test
+  fun theTitlesAreAsHighAsTheThemeSays() {
+    for ((theme, height) in
+      listOf(DARK to 19, LIGHT to 19, ISLANDS_DARK to 29, ISLANDS_LIGHT to 29)) {
+      LafManager.setCurrentLookAndFeel(theme)
+      showWindow {
+        val title = boundsOfText(IdeateBundle.message("merge.patched.version"))
+        val titleMiddle = ((title.top + title.bottom) / 2).value
+        val pixels = onNode(isDialog()).captureToImage().toPixelMap()
+        val panel = pixels[300, titleMiddle.toInt()]
+        val textColumn = titleMiddle.toInt()..(titleMiddle.toInt() + 40)
+        val isLine = textColumn.filter { pixels[300, it] == Color(TEARLINE) }
+        val textsStart = textColumn.first { pixels[300, it] !in setOf(panel, Color(TEARLINE)) }
+        // The title's 17 are in the middle of the height without the bottom inset's extra 2.
+        val fromMiddle = if (height == 19) 8.5f + 2 else 8.5f + 6 + 1
+        assertEquals(titleMiddle + fromMiddle, textsStart.toFloat(), 1f, theme.id)
+        assertEquals(if (height == 19) 0 else 1, isLine.size, theme.id)
+      }
+    }
+  }
+
+  private companion object {
+    const val TEARLINE = 0xFF12AB34
   }
 }

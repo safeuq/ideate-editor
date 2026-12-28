@@ -1,19 +1,30 @@
 package io.github.safeuq.ideate.client.ui.popup
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.width
 import com.jetbrains.ide.model.uiautomation.BeLabel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeListPopupLine
@@ -177,6 +188,45 @@ class SubmenuArrowTest {
         press("Split", Key.DirectionRight)
         assertEquals(emptyList(), opened.toList())
         assertEquals(1, rows("Split"))
+      }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1041
+   *
+   * The list is as wide as its widest row; that row's open submenu adds nothing.
+   */
+  @Test
+  fun anOpenSubmenuLeavesTheListsWidth() {
+    for (isIntention in listOf(true, false)) {
+      val row =
+        PopupRow(
+          null,
+          "A row that is wider than the narrowest list of all",
+          BeListPopupLine(true, listOf(BeLabel(false))),
+          insets = RowInsets(left = 16, right = 8, iconGap = 4),
+          isIntention = isIntention,
+        )
+      val list = PopupList(listOf(row), listPopup = true)
+      var isOpen by mutableStateOf(false)
+      showUi(
+        600,
+        100,
+        {
+          CompositionLocalProvider(LocalClientFonts provides testFonts) {
+            Box(Modifier.width(IntrinsicSize.Max).testTag("list")) {
+              val submenu: Pair<PopupRow, @Composable () -> Unit> = row to {}
+              PopupListView(list, submenu = submenu.takeIf { isOpen }, onExpand = {}) {}
+            }
+          }
+        },
+      ) {
+        fun width() = onNodeWithTag("list").getBoundsInRoot().width
+        val closed = width()
+        isOpen = true
+        waitForIdle()
+        assertEquals(closed, width(), "isIntention = $isIntention")
       }
     }
   }

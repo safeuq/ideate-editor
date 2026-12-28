@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,7 +85,7 @@ import kotlinx.coroutines.withContext
 private object MergeLook {
   val width = 1000.dp
   val height = 700.dp
-  val titleHeight = 29.dp
+  val titleHeight = 17.dp
   val lockSize = 14.dp
 
   /** Below it three texts next to each other have less than 200 each, so they are stacked. */
@@ -388,7 +390,7 @@ private fun MergePanes(
         }
       },
     ) {
-      MergeTitle(title, grey)
+      MergeTitle(title, grey, scheme)
       Row(Modifier.fillMaxSize().clipToBounds()) { content() }
     }
 
@@ -462,11 +464,11 @@ private fun MergePanes(
       val third = Modifier.weight(1f).fillMaxWidth()
       if (!resultOnly) {
         side(0, left, third)
-        TitleLine()
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
       }
       result(third)
       if (!resultOnly) {
-        TitleLine()
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
         side(2, right, third)
       }
     }
@@ -475,12 +477,16 @@ private fun MergePanes(
       val third = Modifier.weight(1f).fillMaxHeight()
       side(0, left, third)
       Column(Modifier.width(DIVIDER_WIDTH)) {
-        TitleLine(Modifier.padding(top = MergeLook.titleHeight))
+        val (top, _, bottom) = titleInsets()
+        Spacer(Modifier.height(top + MergeLook.titleHeight + bottom))
+        TitleLine(scheme)
         divider(0, ThreeSide.LEFT)
       }
       result(third)
       Column(Modifier.width(DIVIDER_WIDTH)) {
-        TitleLine(Modifier.padding(top = MergeLook.titleHeight))
+        val (top, _, bottom) = titleInsets()
+        Spacer(Modifier.height(top + MergeLook.titleHeight + bottom))
+        TitleLine(scheme)
         divider(1, ThreeSide.RIGHT)
       }
       side(2, right, third)
@@ -495,14 +501,19 @@ private fun pair(state: MergeState, side: ThreeSide): List<Pair<MergeChange, Dif
     change to if (side == ThreeSide.LEFT) ownToResult else DiffGeometry.swapped(ownToResult)
   }
 
-/** The line over a text; a lock where nobody can type (`DiffUtil.createTitle`). */
+/**
+ * The line over a text; a lock where nobody can type (`DiffUtil.createTitle`): 17 dp and the
+ * theme's [titleInsets].
+ */
 @Composable
-private fun MergeTitle(title: String, grey: String?) {
+private fun MergeTitle(title: String, grey: String?, scheme: EditorScheme) {
+  val (top, left, bottom, right) = titleInsets()
+  val lockGap = if (grey == null) 2.dp else 0.dp
   Column {
     Row(
       Modifier.fillMaxWidth()
-        .height(MergeLook.titleHeight)
-        .padding(horizontal = if (grey == null) 8.dp else 6.dp),
+        .padding(left + lockGap, top, right + lockGap, bottom)
+        .height(MergeLook.titleHeight),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       if (grey == null)
@@ -523,14 +534,20 @@ private fun MergeTitle(title: String, grey: String?) {
         overflow = TextOverflow.Ellipsis,
       )
     }
-    TitleLine()
+    TitleLine(scheme)
   }
 }
 
-/** The line under the titles; it goes through the dividers. */
+/**
+ * The line under the titles, which goes through the dividers; only with Islands
+ * (`DiffContentPanel`, `DiffUtil.getContentTitleSeparatorColor`).
+ */
 @Composable
-private fun TitleLine(modifier: Modifier = Modifier) =
-  Box(modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
+private fun TitleLine(scheme: EditorScheme) {
+  if (!Islands.isIslands) return
+  val color = scheme.color("TEARLINE_COLOR")?.let(::Color) ?: Islands.separator
+  Box(Modifier.fillMaxWidth().height(1.dp).background(color))
+}
 
 /** The text at the left or the right: read-only, its icons bring its changes into the result. */
 @Composable

@@ -1043,7 +1043,19 @@ selected, "Add to agent context" too. That corrects the table of the addendum on
 its ⋮ opens a submenu. So there was no row without ⋮ to try a click at the end of.
 
 In the running app (desktop, Islands Dark, the same list): → opens the submenu of the first and of the second row, ← and Escape close
-only the submenu, and a second Escape closes the list. "Add to agent context" isn't in Ideate's list. The list gets 4 dp wider when the
-second row is selected (issue 1041).
+only the submenu, and a second Escape closes the list. "Add to agent context" isn't in Ideate's list.
 
-Not checked: the keys in JetBrains Client (the Mac's screen was locked, so no window could take keys), and a device.
+The keys tried in JetBrains Client, Islands Dark, the same list: → on the first and on the third row opens the submenu at once, ← and
+Escape close only the submenu.
+
+Not checked: → on a row without a submenu in JetBrains Client (that list has none), and a device.
+
+## Addendum 2026-12-28 21:08 IST: the list keeps its width beside a submenu (issue 1041)
+
+In JetBrains Client Alt+Enter's list is 284 wide with a submenu open and without one. Ideate's was 285, and 289 while the submenu of its
+widest row was open: the popup was a child of the row, and the row put its icon gap of 4 before it. The popup is now beside the row's
+content. The place for ⋮ was in every row already, so nothing else changes, with the mouse or by touch.
+
+Looked at in the running app on the desktop, Dark: 285 with the submenu open and without it.
+
+Not checked: a phone or tablet.

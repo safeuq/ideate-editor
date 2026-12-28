@@ -1231,9 +1231,37 @@ its dividers, so nothing changes there.
 The sources draw a line along the bottom of the titles in the Islands themes (`DiffSplitter.paintTitleSeparator`,
 `DiffContentPanel`). JetBrains Client shows none in Islands Dark, so Ideate has none either.
 
-The titles are 26 high in Dark and 37 in Islands Dark; Ideate has 37 everywhere (issue 1040).
+The titles are 26 high in Dark and 37 in Islands Dark; Ideate had 37 everywhere (issue 1040, below).
 
-Looked at in the running app in Dark: the two-sided diff, the three-sided diff of a conflict and the merge window (with the change for
-issue 1034). None shows a square.
+Looked at in the running app in Dark: the two-sided diff, and the three-sided diff of a conflict, which the backend paints. Neither
+shows a square.
 
 Not measured: the light themes.
+
+## Addendum 2026-12-28 21:08 IST: the height of a diff's titles (issue 1040)
+
+Measured in JetBrains Client, in dp from the title's top. The insets are the theme's `Diff.ContentTitle.insets`
+(`DiffUtil.getContentTitleBorderInsets`): 0, 4, 2, 4 without Islands and 6, 6, 6, 6 with (top, left, bottom, right).
+
+| | Dark | Islands Dark |
+|---|---|---|
+| the title of a two-sided diff | 26 (0 + 24 + 2) | 37 (6 + 24 + 6, and 1 for the line's place) |
+| lock, drawn part | 4 to 16 | 10 to 22 |
+| text, drawn part | 5 to 15.5 | 11 to 21.5 |
+| text beside a tick box, drawn part | 3 to 13.5 | 9 to 19.5 |
+| tick box | 5 to 19 | 11 to 25 |
+| the titles of a three-sided diff and of the merge window | 19 (0 + 17 + 2), no line | 29 (6 + 17 + 6) and a line 1 high |
+
+So everything in the title moves by the top inset, and by the left one sideways. Ideate had 37 (29 in the merge window) in every
+theme, the tick box 3 too low and the text beside it 1.5 too low. `DiffTitle` and `MergeTitle` now read the theme's insets
+(`titleInsets`). A conflict's three-sided diff is painted by the backend, so nothing changes there.
+
+The tick box stands over the lines' own tick boxes, 2 from the icons' column, in every theme: `ExcludeAllCheckboxPanel.doLayout` takes the
+title's left inset away again. JetBrains Client shows it 27 further left (Dark; 25 in Islands Dark), over the line numbers. It gets the
+place from the backend, which probably doesn't know the client's gutter. Ideate follows the source here, as it did before.
+
+Looked at in the running app on the desktop, Dark and Islands Dark: 26 and 37 high, lock, file name and tick box fit, and the box
+stands over those of the lines. In a window 393 wide the two sides stay beside each other, with the same height. A path too long for
+the title was tried in the test only.
+
+Not checked: the light themes in JetBrains Client, and a phone or tablet.

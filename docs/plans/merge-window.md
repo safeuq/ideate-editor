@@ -301,3 +301,14 @@ Measured in JetBrains Client with a git merge, below the last line, from the lef
 Ideate's left gutter was `2B2D30` in Dark. `DiffGutter` painted no background, so the panel's showed. Now it paints the editor's (`EditorGutterColor.getEditorGutterBackgroundColor`). The diff with two sides had the same fault, seen by comparing pictures from before and after: only its left gutter changed, `2B2D30` to the editor's colour in Dark and `F7F8FA` to white in Light.
 
 Not checked: the light themes in JetBrains Client, and a phone or tablet. A colour scheme with its own `EDITOR_GUTTER_BACKGROUND` isn't followed: the gutter takes the editor's background.
+
+## Addendum 2026-12-28 21:08 IST: the titles without Islands (issue 1040)
+
+The titles are 19 high without Islands and have no line below; with Islands they are 29 high with a line that goes through the dividers.
+Its colour is the colour scheme's `TEARLINE_COLOR` (`DiffUtil.getContentTitleSeparatorColor`), `#555555` in Islands Dark; Ideate had the
+theme's separator colour. The measurements are in [diff-viewer.md](diff-viewer.md), in the addendum on the same issue.
+
+Looked at in the running app on the desktop, with a kept edit: Dark has 19 and no line, Islands Dark 29 and the line in `#555555`. In
+Dark the three gutters have the editor's colour (issue 1034; the look for that issue had been at a window the backend paints).
+
+Not checked: the stacked titles of a narrow window in the running app, the light themes in JetBrains Client, and a phone or tablet.

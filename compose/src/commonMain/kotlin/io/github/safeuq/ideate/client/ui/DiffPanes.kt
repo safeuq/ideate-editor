@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.jetbrains.rd.ide.model.TextControlId
@@ -390,17 +391,20 @@ internal fun DiffPanes(
 
 /**
  * The line over a side: an icon, the revision or "Current version", then the file's path in grey
- * (`DiffUtil.createTitle`, `FilePathDiffTitleCustomizer`). 37 dp with the insets 6, 6, 7, 6, as
- * measured in JetBrains Client; the texts are 17 high, 8 from the top.
+ * (`DiffUtil.createTitle`, `FilePathDiffTitleCustomizer`). 24 dp and the theme's [titleInsets], and
+ * 1 more with Islands for the line below (`DiffContentPanel`): 37, or 26 without Islands, as
+ * measured in JetBrains Client.
  *
  * A side whose changes can be left out of the commit has a tick box for the whole file over its
  * gutter's own (`LocalTrackerDiffUtil.ExcludeAllCheckboxPanel`), and its texts start after the
  * icons' column.
  */
 @Composable
-private fun DiffTitle(side: DiffSide, gutter: DiffGutterSize, clickTick: () -> Unit) {
+internal fun DiffTitle(side: DiffSide, gutter: DiffGutterSize, clickTick: () -> Unit) {
   val fonts = LocalClientFonts.current
-  Row(Modifier.fillMaxWidth().height(37.dp).padding(start = 6.dp, end = 6.dp)) {
+  val (top, left, bottom, right) = titleInsets()
+  val height = top + 24.dp + bottom + if (Islands.isIslands) 1.dp else 0.dp
+  Row(Modifier.fillMaxWidth().height(height).padding(left, top, right)) {
     side.tickIcon?.let { path ->
       val iconAreaLeft = with(LocalDensity.current) { gutter.iconAreaLeft.toDp() }
       Box(Modifier.width(iconAreaLeft + gutter.iconsAreaWidthDp.dp + 2.dp + 4.dp)) {
@@ -408,7 +412,7 @@ private fun DiffTitle(side: DiffSide, gutter: DiffGutterSize, clickTick: () -> U
           Image(
             it,
             null,
-            Modifier.padding(start = iconAreaLeft + 2.dp - 6.dp, top = 14.dp)
+            Modifier.padding(start = iconAreaLeft + 2.dp - left, top = 5.dp)
               .size(14.dp)
               .pointerHoverIcon(PointerIcon.Hand)
               .clickable(interactionSource = null, indication = null, onClick = clickTick),
@@ -417,7 +421,7 @@ private fun DiffTitle(side: DiffSide, gutter: DiffGutterSize, clickTick: () -> U
       }
     }
     side.titleIcon?.let { path ->
-      Box(Modifier.padding(top = 6.dp).size(24.dp, 21.dp), Alignment.CenterStart) {
+      Box(Modifier.padding(top = 2.dp).size(24.dp, 16.dp), Alignment.CenterStart) {
         LocalIcons.current.painter(path)?.let { Image(it, null, Modifier.size(16.dp)) }
       }
     }
@@ -435,10 +439,16 @@ private fun DiffTitle(side: DiffSide, gutter: DiffGutterSize, clickTick: () -> U
       style = fonts.label(Islands.text),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.padding(top = 8.dp),
+      // The tick box's panel moves the text beside it up.
+      modifier = Modifier.padding(top = if (side.tickIcon == null) 2.5.dp else 0.5.dp),
     )
   }
 }
+
+/** `DiffUtil.getContentTitleBorderInsets`: top, left, bottom, right. */
+@Composable
+internal fun titleInsets(): List<Dp> =
+  Islands.insets("Diff.ContentTitle.insets", listOf(2, 4, 0, 4)).map { it.dp }
 
 /** The line that holds [offset]. */
 internal fun IntArray.lineOf(offset: Int): Int {
