@@ -1,9 +1,14 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.staticCompositionLocalOf
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.BreakpointsDialogState
 import io.github.safeuq.ideate.client.session.ClientSession
@@ -21,6 +26,10 @@ import io.github.safeuq.ideate.client.ui.lux.closeWindow
 internal class PopupOwners {
   private var owners by mutableStateOf(emptyMap<Any, Int?>())
 
+  /** The open dialogs and popups that take the keyboard, in any window; not, e.g., a tooltip. */
+  var withKeyboard by mutableStateOf(emptySet<Any>())
+    private set
+
   /**
    * Gives what is new in [state], and in [hosts], the open popups the session doesn't know of, to
    * the window the user works in. Before any window asks.
@@ -33,6 +42,12 @@ internal class PopupOwners {
         state.debug.valueWindows +
         state.backendPopups.map(::keyOf) +
         hosts
+    // shortcut: a Lux popup never counts, as a tooltip is a focusable one too; tell them apart when
+    // one opened by a key has to close something.
+    val leaveKeyboard =
+      state.luxDialogs.filter { it.popup } +
+        state.backendPopups.filterNot { it.model.settings.isFocused }.map(::keyOf)
+    withKeyboard = open.toSet() - leaveKeyboard.toSet()
     // Unobserved: the composition that settles would else start again at each change.
     val before = Snapshot.withoutReadObservation { owners }
     owners = open.associateWith { item ->
@@ -134,5 +149,27 @@ internal class PopupOwners {
           it.copy(contextMenu = null)
         },
       )
+  }
+}
+
+/** The owners of the windows an editor belongs to; null outside the screen, e.g. in a dialog. */
+internal val LocalPopupOwners = staticCompositionLocalOf<PopupOwners?> { null }
+
+/**
+ * For a popup that leaves the editor the keyboard: calls [close] when a dialog or another popup
+ * opens and takes it, as `AbstractPopup.Canceller` does with `setCancelOnOtherWindowOpen`. One that
+ * was open before doesn't count.
+ */
+@Composable
+internal fun ClosesForNewWindow(close: () -> Unit) {
+  val owners = LocalPopupOwners.current ?: return
+  val closeNow by rememberUpdatedState(close)
+  LaunchedEffect(owners) {
+    var before = owners.withKeyboard
+    snapshotFlow { owners.withKeyboard }
+      .collect { open ->
+        if ((open - before).isNotEmpty()) closeNow()
+        before = open
+      }
   }
 }

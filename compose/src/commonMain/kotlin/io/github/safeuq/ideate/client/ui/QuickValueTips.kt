@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -88,6 +89,14 @@ class QuickValueTips(
   private var overTip by mutableStateOf(false)
   private var linkAsked = -1
 
+  private var mouse: Offset? = null
+
+  /**
+   * Where the mouse was when another window closed the tip: it opens none again until it moved.
+   * Compose sends a move for a mouse at rest too, when what is under it changes.
+   */
+  private var closedAt: Offset? = null
+
   /** The expression a click with Alt evaluates, while Alt is held (`MOUSE_ALT_OVER_HINT`). */
   var link by mutableStateOf<IntRange?>(null)
     private set
@@ -98,6 +107,9 @@ class QuickValueTips(
 
   /** The mouse at [offset] of the text, null when it isn't over text. */
   fun hover(event: PointerEvent, offset: Int?, position: () -> PopupPositionProvider) {
+    mouse = event.changes.first().position
+    if (mouse == closedAt) return
+    closedAt = null
     val keys = event.keyboardModifiers
     val otherKey = keys.isCtrlPressed || keys.isMetaPressed || keys.isShiftPressed
     val button = event.buttons.isPrimaryPressed || event.buttons.isSecondaryPressed
@@ -143,6 +155,12 @@ class QuickValueTips(
     scheme: EditorScheme?,
     atCaret: () -> PopupPositionProvider?,
   ) {
+    ClosesForNewWindow {
+      // Also the one the pointer still waits for (`XDebuggerTooltipPopup`).
+      pointed = null
+      closedAt = mouse
+      closeTip()
+    }
     LaunchedEffect(pointed) {
       val at = pointed ?: return@LaunchedEffect
       delay(VALUE_TIP_DELAY_MS)

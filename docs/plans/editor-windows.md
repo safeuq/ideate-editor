@@ -210,3 +210,24 @@ encoding and indent stay away after a restart until the window is used once: the
 
 Checked live on 2026-12-27 with a scratch backend on macOS: both cases. The selection's text is only tested;
 several carets are neither tested nor seen live.
+
+## Addendum 2026-12-28 14:00 IST: a new window closes the editor's small popups (issues 1013, 1014)
+
+In JetBrains Client the usages popup closes when Search Everywhere opens, and the debugger's hover with a value closes when a dialog
+opens. In the platform it is one rule: `AbstractPopup.setCancelOnOtherWindowOpen`, on for the usages popup (`PopupChooserBuilder`) and
+the hover (`XDebuggerTooltipPopup`). Ideate has one rule too, `ClosesForNewWindow` in `PopupOwners.kt`: `PopupOwners` already knows
+every open dialog and popup, and a new one that takes the keyboard closes the popup that asked for the rule.
+
+| Open | Then | The open one |
+|---|---|---|
+| usages popup | Go to File | closes |
+| value under the mouse, or one the mouse still waits for | a dialog | closes; comes back only after the mouse has moved |
+| value opened with a click ("Set Value") | a dialog | stays, it closes by its own rules |
+| any of them | a tooltip or another popup the backend paints without a dialog | stays |
+
+- What was open before the popup came up doesn't count.
+- The last row is a shortcut: the protocol has no field that tells a painted tooltip from a painted list.
+- The backend's own list popups count only when they take the focus (`isFocused` of their settings).
+- Not looked at: documentation under the mouse, Parameter Info, the hints at the caret and the popup of a change marker.
+- Checked live on 2026-12-28 with a scratch backend on macOS: Go to File closes the usages popup and the value under the mouse, Settings closes
+  the value too, and it comes back once the mouse moves. Rename of a parameter happens in the editor without a window, so the value stays.

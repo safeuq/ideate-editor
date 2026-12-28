@@ -61,7 +61,7 @@ internal class EditorWindowState {
 }
 
 /** The [EditorWindowState]s of the windows in the session's [EditorsSplitters]. */
-internal class EditorWindowStates {
+internal class EditorWindowStates(val popups: PopupOwners = PopupOwners()) {
   private val states = mutableMapOf<Int, EditorWindowState>()
 
   /** The one window seen while a phone's keyboard leaves no room for the others. */

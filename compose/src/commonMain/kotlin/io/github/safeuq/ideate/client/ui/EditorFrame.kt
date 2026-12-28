@@ -46,14 +46,14 @@ import kotlinx.coroutines.delay
  * layout has one screen for all projects, so [session] gives the project's on screen at the moment.
  */
 internal class SharedByFrames(session: () -> ClientSession) {
+  /** Which window draws a dialog or popup. */
+  val popups = PopupOwners()
+
   /** One per editor window, each with its own scroll places and focus. */
-  val editorWindows = EditorWindowStates()
+  val editorWindows = EditorWindowStates(popups)
 
   /** The tab drag of each window on screen, by its dock; null is the main window. */
   val tabDrags = mutableMapOf<Int?, EditorTabDrag>()
-
-  /** Which window draws a dialog or popup. */
-  val popups = PopupOwners()
 
   /** The windows on screen, by their dock; null is the main window. */
   val frames = mutableMapOf<Int?, EditorFrame>()

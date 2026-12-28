@@ -2421,21 +2421,23 @@ internal fun EditorIsland(
   ) { id, partModifier ->
     val windowState = editorWindows.of(id)
     windowState.view {
-      EditorWindowView(
-        state.splitters.window(id),
-        windowState,
-        tabDrag,
-        state,
-        session,
-        isPhoneWidth,
-        isCrowded = only != null,
-        breadcrumbsFooter,
-        stripsScroll,
-        onToggleProblems,
-        partModifier,
-        terminalFocus,
-        selectIn,
-      )
+      CompositionLocalProvider(LocalPopupOwners provides editorWindows.popups) {
+        EditorWindowView(
+          state.splitters.window(id),
+          windowState,
+          tabDrag,
+          state,
+          session,
+          isPhoneWidth,
+          isCrowded = only != null,
+          breadcrumbsFooter,
+          stripsScroll,
+          onToggleProblems,
+          partModifier,
+          terminalFocus,
+          selectIn,
+        )
+      }
     }
   }
 }

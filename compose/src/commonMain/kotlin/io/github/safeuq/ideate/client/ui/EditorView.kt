@@ -5394,10 +5394,12 @@ private fun EditorUsagesPopup(
   usages: UsagesPopup,
   search: TreeSpeedSearch,
   actions: EditorActions,
-) =
+) {
+  ClosesForNewWindow(actions.closeUsages)
   AppPopup(placement, onDismissRequest = actions.closeUsages, focusable = false, docks = true) {
     LinePopupContent(memory, placement, row) { UsagesPopupView(usages, search, actions) }
   }
+}
 
 /**
  * The [content] of a popup at a [placement] below [row]. On a small screen it tells the editor
