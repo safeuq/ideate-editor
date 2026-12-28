@@ -295,6 +295,8 @@ class PopupRow(
   val fragments: List<TextFragment> = emptyList(),
   /** [BeRow.location], at the row's right end. */
   val location: RowDetail? = null,
+  /** A row of Alt+Enter's list: its submenu opens with ⋮, not with ▸. */
+  val isIntention: Boolean = false,
   /**
    * What a choice does in a row the client adds to a backend's list popup, e.g. "Backend Status
    * Details" in the run widget's More Actions on a phone or "Go to Declaration" in a hint's menu;
@@ -312,10 +314,6 @@ class PopupRow(
   /** The row has a submenu ([BeListPopupLine.hasSubstep]): IntelliJ draws ▸ at its right. */
   val hasSubmenu
     get() = (line as? BeListPopupLine)?.hasSubstep == true
-
-  /** A row of Alt+Enter's list: its submenu opens with ⋮, not with ▸. */
-  val isIntention
-    get() = line is BeIntentionPopupLine
 }
 
 /**
@@ -502,6 +500,8 @@ internal class BackendPopups(
   /** The file in whose editor tab a popup placed there goes; null outside the tabs. */
   private val editorPath: (BePopupPositionEditorContext) -> String? = { null },
   private val activeDock: () -> Int? = { null },
+  /** Whether an action with this id was sent and has no answer yet. */
+  private val isActionRunning: (String) -> Boolean = { false },
   /** Runs an action on the rd thread after so many milliseconds. */
   private val later: (Long, () -> Unit) -> Unit = { _, action -> action() },
   private val publishBalloons: (List<BackendBalloon>) -> Unit = {},
@@ -640,6 +640,7 @@ internal class BackendPopups(
         shortcut = row.shortcut,
         fragments = row.fragments,
         location = row.location,
+        isIntention = isIntention,
       )
       .also {
         it.avatar = row.avatar
@@ -951,9 +952,14 @@ internal class BackendPopups(
     val click = clickOf(model.context.valueOrNull)
     val clientRow = click?.clientRow
     val firstRow = takeEditorPopupRow(model.context.valueOrNull)
+    // The backend sends Alt+Enter's list before it answers the action. The rows' class isn't
+    // enough: HTML's intentions have no `ModCommandAction`, so aren't BeIntentionPopupLines.
+    // shortcut: a row that only opens its submenu (`AbstractEmptyIntentionAction`) gets ⋮ too,
+    // until the backend's model says which rows are final.
+    val isAskedByAltEnter = isActionRunning("ShowIntentionActions")
     fun rows(): List<PopupRow> {
       val lines = step.items.toList().filterIsInstance<BeListPopupLine>()
-      val isIntentions = lines.any { it is BeIntentionPopupLine }
+      val isIntentions = isAskedByAltEnter || lines.any { it is BeIntentionPopupLine }
       val rows =
         lines
           .mapIndexed { index, line -> row(line, firstRow != null && index == 0, isIntentions) }

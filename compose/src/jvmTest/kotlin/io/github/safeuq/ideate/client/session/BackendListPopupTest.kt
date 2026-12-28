@@ -15,6 +15,7 @@ import com.jetbrains.rd.ide.model.BePopupPositionScreenPointContext
 import com.jetbrains.rd.ide.model.BePopupRelativePoint
 import com.jetbrains.rd.ide.model.CustomWidgetModel
 import com.jetbrains.rd.ide.model.RdCallActionRequest
+import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.RectangleModel
 import com.jetbrains.rd.ide.model.WizardPopupContent
 import com.jetbrains.rd.ide.model.statusBarModel
@@ -46,6 +47,39 @@ class BackendListPopupTest {
 
   /** What the backend answered for a ⋮ at 1090..1124: a point far outside the button. */
   private fun atTheButton() = BePopupPositionScreenPointContext(2165, 41)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1035
+   *
+   * In an HTML file the rows of Alt+Enter's list are plain `BeListPopupLine`s. The backend sends
+   * the list while the action runs; a list that comes without it has no intentions.
+   */
+  @Test
+  fun everyRowOfTheListAltEnterAskedForIsAnIntention() {
+    lateinit var newMenu: BeAbstractPopup
+    lateinit var project: RdProjectId
+    fakeBackend.backend { protocol ->
+      project = protocol.addSolution(1, "/home/demo").projectId
+      protocol.recordActionCalls(CopyOnWriteArrayList())
+      newMenu = protocol.showBackendListPopup(7, project, "New", "File")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fakeBackend.backend { newMenu.loaded.fire(Unit) }
+    fakeBackend.settle()
+    session.runToolbarAction("ShowIntentionActions")
+    fakeBackend.settle()
+    fakeBackend.backend { protocol ->
+      protocol.showBackendListPopup(8, project, "", "Remove tag").loaded.fire(Unit)
+    }
+    fakeBackend.settle()
+    val rows = session.state.value.backendPopups.flatMap { (it.items.single() as PopupList).rows }
+    assertEquals(
+      mapOf("File" to false, "Remove tag" to true),
+      rows.associate { it.text to it.isIntention },
+    )
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/69

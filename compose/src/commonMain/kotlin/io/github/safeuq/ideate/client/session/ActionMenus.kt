@@ -273,6 +273,9 @@ internal class ActionMenus(
   /** Whether [requestId] is a chosen item's or a shortcut's run that has no answer yet. */
   fun isRunning(requestId: Long) = requestId in running
 
+  /** Whether a run of [actionId] has no answer yet. */
+  fun isRunning(actionId: String) = running.values.any { it.actionId == actionId }
+
   /**
    * The backend asked for request [requestId] again (`RdRetryResponse`, e.g. "Caret position was
    * changed") and drops every later request sent with the older retry timestamp without an answer

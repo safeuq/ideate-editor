@@ -991,3 +991,34 @@ On touch each row with a submenu shows its ⋮: D130 in [deviations.md](../devia
 
 Not checked: the list in JetBrains Client while its window has the focus (another app had it during the measurement), and Ideate
 on a device.
+
+## Addendum 2026-12-28 20:20 IST: Alt+Enter's list is known by the running action (issue 1035)
+
+Correction to the addendum on issue 877: a row's class doesn't tell that it is an intention. The backend uses `BeIntentionPopupLine`
+only for an intention with a `ModCommandAction`. In an HTML file, with the caret in `<html>`, all rows are plain `BeListPopupLine`s
+and Ideate drew ▸ on each.
+
+Measured in JetBrains Client there, popup 284 wide:
+
+| Row | JetBrains Client | Ideate before |
+|---|---|---|
+| "Insert required attribute 'lang'", selected | a line and ⋮, 32 wide | ▸ |
+| "Remove tag (preserves children)" | nothing | ▸ |
+| "Add to agent context", no submenu | nothing | nothing |
+
+A click on ⋮ opens the submenu beside the row ("Edit inspection profile setting", "Fix all …"). JetBrains Client shows IntelliJ's own
+list here, where `IntentionListStep.isFinal` holds for nearly every row. Ideate gets the backend's copy. The backend sends it before
+it answers `ShowIntentionActions`, so a list popup that comes while that action runs is Alt+Enter's (`ActionMenus.isRunning`). A list
+with a `BeIntentionPopupLine` still counts too, however it was opened.
+
+Tried first, and wrong: the key "showIntentionPreview", which `PreviewHandler` registers on that popup. The running backend sends the
+list before the key is there; `WizardPopupContent.inputMap` holds only "handleSelection1", "disposeAll" and "goBack3".
+
+Known limit: a row that only opens its submenu (`AbstractEmptyIntentionAction`) keeps ▸ in IntelliJ and gets ⋮ in Ideate, since the
+backend's model doesn't say which rows are final. A click on the row still opens the submenu there.
+
+Seen in the running app: ⋮ on the selected row in HTML and in Java, and the submenu after a click on it.
+
+→ does nothing in these lists, before this change too; in IntelliJ's source it goes to ⋮ or opens the submenu (issue 1037).
+
+Not checked: → on such a row in JetBrains Client, and Ideate on a device.

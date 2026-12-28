@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import com.jetbrains.ide.model.uiautomation.BeLabel
-import com.jetbrains.rd.ide.model.BeIntentionPopupLine
 import com.jetbrains.rd.ide.model.BeListPopupLine
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.PopupList
@@ -65,8 +64,9 @@ class SubmenuArrowTest {
       PopupRow(
         null,
         text,
-        BeIntentionPopupLine(hasSubmenu, listOf(BeLabel(false))),
+        BeListPopupLine(hasSubmenu, listOf(BeLabel(false))),
         insets = RowInsets(left = 16, right = 8, iconGap = 4),
+        isIntention = true,
       )
     val rows = listOf(row("Split", true), row("Convert", true), row("Add", false))
     val list = PopupList(rows, listPopup = true)

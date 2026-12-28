@@ -7992,6 +7992,7 @@ class ClientSession(
               ?.let { pathOf(it.documentId) }
           },
           activeDock = { state.value.splitters.activeDock },
+          isActionRunning = { id -> actionMenus?.isRunning(id) == true },
           later = ::later,
           publishBalloons = { mutableBackendBalloons.value = it },
           publishHints = { mutableBackendHints.value = it },
