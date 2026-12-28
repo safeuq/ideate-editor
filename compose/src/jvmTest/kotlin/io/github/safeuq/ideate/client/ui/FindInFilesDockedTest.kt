@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
@@ -24,19 +25,29 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.rd.framework.IProtocol
+import com.jetbrains.rd.ide.model.CreationSide
+import com.jetbrains.rd.ide.model.RdFileIdNew
+import com.jetbrains.rd.ide.model.RdProjectId
+import com.jetbrains.rd.ide.model.documentsOperationModel
+import com.jetbrains.rd.util.lifetime.Lifetime
 import fleet.rpc.RemoteApi
 import fleet.rpc.RemoteApiDescriptor
 import fleet.rpc.client.proxy.ServiceProxy
@@ -44,10 +55,15 @@ import fleet.rpc.core.InstanceId
 import fleet.util.UID
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.FindInFilesOpen
+import io.github.safeuq.ideate.client.session.virtualFileIdJson
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.ResizableWindow
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.boundsOfText
+import io.github.safeuq.ideate.client.testing.expectEditorSchemes
+import io.github.safeuq.ideate.client.testing.resetDocument
+import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.component.uncutByDock
@@ -69,6 +85,9 @@ class FindInFilesDockedTest {
   private var keyboard by mutableStateOf(336)
   private var opened by mutableStateOf(FindInFilesOpen("match", false))
   private var matches = 3
+  private var fileId = """{"serializedValue":"a"}"""
+  private var hasPreview = false
+  private lateinit var session: ClientSession
   private var tabs by mutableStateOf<ClosedRange<Dp>?>(null)
 
   private val services =
@@ -86,7 +105,7 @@ class FindInFilesDockedTest {
   private fun match(index: Int) =
     Json.parseToJsonElement(
       """{"presentation":[{"text":"${index + 1}"},{"text":"match$index"}],"line":$index,
-        "navigationOffset":${index * 10},"length":5,"fileId":{"serializedValue":"a"},
+        "navigationOffset":${index * 10},"length":5,"fileId":$fileId,
         "presentablePath":"src/One.java","shortenPresentablePath":"One.java",
         "mergedOffsets":[${index * 10}]}""",
     )
@@ -94,10 +113,18 @@ class FindInFilesDockedTest {
   @AfterTest fun closeBackend() = fakeBackend.close()
 
   private fun find(screen: DpSize = DpSize(1000.dp, 1000.dp), check: ComposeUiTest.() -> Unit) {
-    fakeBackend.backend { it.addSolution(1, "/home/demo") }
+    fakeBackend.backend { protocol ->
+      val project = protocol.addSolution(1, "/home/demo").projectId
+      if (hasPreview) protocol.answerPreview(project)
+    }
     fakeBackend.settle()
-    val session: ClientSession = fakeBackend.session("/home/demo", services = services)
+    session = fakeBackend.session("/home/demo", services = services)
     fakeBackend.settle()
+    if (hasPreview) {
+      fakeBackend.backend { protocol -> protocol.sendEditorSchemes() }
+      fakeBackend.settle()
+    }
+    val scheme = session.state.value.scheme
     showUi(
       screen.width.value.toInt(),
       screen.height.value.toInt(),
@@ -119,13 +146,23 @@ class FindInFilesDockedTest {
                     .uncutByDock(),
                 )
               }
-              FindInFilesPopup(opened, session, null, TOP, size.height - keyboard.dp) {}
+              FindInFilesPopup(opened, session, scheme, TOP, size.height - keyboard.dp) {}
             }
           }
         }
       },
       check,
     )
+  }
+
+  /** The matches' file has a text, so the popup's preview is an editor. */
+  private fun IProtocol.answerPreview(project: RdProjectId) {
+    expectEditorSchemes()
+    answerFileOpen(project, "/home/demo/src/One.java", 7, 1, 100)
+    vfsModel.getContent.set { _ -> PREVIEWED.encodeToByteArray() }
+    documentsOperationModel.documents.view(Lifetime.Eternal) { _, id, document ->
+      if (document.creationSide == CreationSide.Frontend) resetDocument(id, PREVIEWED)
+    }
   }
 
   /** The matches arrive one by one: until number [last] is shown. */
@@ -148,6 +185,11 @@ class FindInFilesDockedTest {
   }
 
   private fun ComposeUiTest.field() = onAllNodes(hasSetTextAction()).onFirst()
+
+  private fun ComposeUiTest.focusedPart(): DpRect {
+    waitForIdle()
+    return onNode(isFocused()).getBoundsInRoot()
+  }
 
   /** The popup's node is as big as the window, so this is where it draws. */
   private fun ComposeUiTest.popupRows(): ClosedRange<Dp> {
@@ -290,6 +332,52 @@ class FindInFilesDockedTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1070
+   *
+   * A tap in the preview opens the soft keyboard, and the popup then had no room for its preview:
+   * without a view to type in the keyboard closed again. Now the preview is there instead of the
+   * results until the search field is tapped.
+   */
+  @Test
+  fun aKeyboardForThePreviewLeavesIt() {
+    keyboard = 0
+    hasPreview = true
+    fileId = virtualFileIdJson(RdFileIdNew(7, 7, 0)).toString()
+    find {
+      waitForMatches(2)
+      waitUntil(timeoutMillis = 10_000) {
+        fakeBackend.settle()
+        session.state.value.embeddedEditors.values.any { it.text == PREVIEWED }
+      }
+      waitForIdle()
+      val title = boundsOfText("src")
+      onNode(isPopup()).performMouseInput {
+        click(Offset(206.dp.toPx(), title.bottom.toPx() + 40.dp.toPx()))
+      }
+      val clicked = focusedPart()
+      assertTrue(clicked.top >= title.bottom && clicked.bottom - clicked.top >= 100.dp, "$clicked")
+      keyboard = 336
+      waitForIdle()
+      assertTrue(onAllNodes(hasText("match0")).fetchSemanticsNodes().isEmpty())
+      val editor = focusedPart()
+      assertTrue(editor.bottom - editor.top >= 100.dp, "$editor")
+      assertTrue(editor.top >= boundsOfText("src").bottom, "$editor")
+      assertTrue(popupRows().start >= TOP, "${popupRows()}")
+      assertEquals(KEYBOARD_TOP, popupRows().endInclusive)
+      // Android's Back closes the keyboard: there is room for both again.
+      keyboard = 0
+      waitForMatches()
+      boundsOfText("src")
+      keyboard = 336
+      waitForIdle()
+      field().performClick()
+      waitForMatches()
+      field().assertIsFocused()
+      assertTrue(onAllNodes(hasText("src")).fetchSemanticsNodes().isEmpty())
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/858
    *
    * The popup's edge would cut the editor's tabs: the results are that much lower, so it ends at
@@ -393,6 +481,7 @@ class FindInFilesDockedTest {
     val PHONE = DpSize(412.dp, 915.dp)
     val KEYBOARD_TOP = 579.dp
     val TOP = 46.dp
+    const val PREVIEWED = "match0 match1 match2\n"
     val ROW = 22.dp // List.rowHeight in the tests' density
   }
 }

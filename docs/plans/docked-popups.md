@@ -591,3 +591,7 @@ A Ctrl shortcut sent with adb makes Gboard open by itself, so the keyboard can o
 ## Addendum 2026-12-29 00:59 IST: a popup waits for its line to scroll (issue 1064)
 
 A list that needs the code to scroll stood where its line was going to be, so for about 0.2 s (on the Redmi) it covered the line being typed. Now a popup below its line isn't drawn while it would cover that line (`LinePlacement.coversLine`), 500 ms at most. With room below the line, and in a wide window, it is drawn as soon as it has its size.
+
+## Addendum 2026-12-29 00:59 IST: typing in the preview of the docked Find in Files (issue 1070)
+
+A tap in the preview opened the soft keyboard; then there was no room for the preview, so the view with the focus went away and the keyboard closed again. While the preview has the focus it stays now, in place of the results. The search field, or closing the keyboard, brings the results back. Only docked; see the addendum to D100 in [deviations.md](../deviations.md).

@@ -242,3 +242,9 @@ Text dragged to another file goes in unchanged as well (issue 849). Two things o
 - Indentation. Example: `    call();` from a loop still starts with four blanks in the other file.
 - Imports. Example: `List<String> names;` dragged to a file without `import java.util.List;` leaves `List` red there;
   Alt+Enter adds the import.
+
+## Addendum (2026-12-29, 00:59 IST): D100, typing in the preview of the docked Find in Files
+
+With the soft keyboard open there is no room for the preview and the results together, so the preview is hidden, as before. When the
+user taps into the preview to type there, it stays instead, and the results are hidden until the search field is tapped or the keyboard
+is closed (issue 1070). Only where Find in Files is docked, so on a small upright screen.

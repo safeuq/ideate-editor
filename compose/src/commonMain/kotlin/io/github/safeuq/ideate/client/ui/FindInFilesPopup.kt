@@ -470,10 +470,18 @@ internal fun FindInFilesPopup(
     FindLooks.chromeHeight +
       moreLines(query) +
       if (replace) FindLooks.replaceRow + moreLines(replacement) else 0.dp
+  val roomForBoth = screenHeight - top - otherRows
+  val fitsBoth = framed || roomForBoth - FindLooks.listHeight >= FindLooks.lowestPreview
+  var isPreviewFocused by remember { mutableStateOf(false) }
+  // Docked, with the keyboard open to type in the preview: without its view that would close again.
+  val isPreviewAlone = !fitsBoth && isPreviewFocused
   val previewHeight =
-    minOf(screenHeight - top - otherRows - FindLooks.listHeight, FindLooks.previewHeight)
+    minOf(
+      if (isPreviewAlone) maxOf(roomForBoth, 0.dp) else roomForBoth - FindLooks.listHeight,
+      FindLooks.previewHeight,
+    )
   // A low window, or a phone with the keyboard up, has the list alone.
-  val previewFits = framed || previewHeight >= FindLooks.lowestPreview
+  val previewFits = fitsBoth || isPreviewAlone
   val selectedRow = chosen.firstOrNull()
   val inOneFile = chosen.all { it.fileId == selectedRow?.fileId }
   PreviewedFile(
@@ -561,15 +569,20 @@ internal fun FindInFilesPopup(
   }
   val selectedPreview: @Composable (Modifier) -> Unit = { modifier ->
     // Until the next file is here, the match isn't marked in the last one's text.
-    if (selectedRow != null)
+    if (selectedRow != null) {
+      val isDocked = isDockedAtBottom()
+      DisposableEffect(Unit) { onDispose { isPreviewFocused = false } }
       PopupPreviewView(
         preview,
         chosen,
         scheme,
         session,
         findQuery(replacement),
-        modifier.onPreviewKeyEvent(::panelKey),
+        modifier
+          .onFocusChanged { isPreviewFocused = isDocked && it.hasFocus }
+          .onPreviewKeyEvent(::panelKey),
       )
+    }
   }
   val fieldInset = if (framed) 8.dp else 14.dp
   var listShare by remember { mutableFloatStateOf(FindLooks.LIST_SHARE) }
@@ -593,7 +606,7 @@ internal fun FindInFilesPopup(
     LaunchedEffect(opened.asked) { focus.requestFocus() }
     Column(
       Modifier.onSizeChanged {
-          heightAroundList = it.height - if (rows.isEmpty()) 0 else listHeight
+          heightAroundList = it.height - if (rows.isEmpty() || isPreviewAlone) 0 else listHeight
         }
         .then(
           if (framed || isDocked) Modifier
@@ -732,7 +745,7 @@ internal fun FindInFilesPopup(
               )
           }
         else {
-          if (!isDocked || rows.isNotEmpty())
+          if (!isPreviewAlone && (!isDocked || rows.isNotEmpty()))
             list(
               // What the other rows leave, so that the buttons are always seen.
               Modifier.weight(1f, fill = false)
