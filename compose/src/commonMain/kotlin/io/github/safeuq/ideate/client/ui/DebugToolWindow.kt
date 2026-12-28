@@ -412,7 +412,6 @@ private fun VariablesView(
       speedSearch = remember { TreeSpeedSearch(searchesGreyText = true) },
       onMenu = { menuRow = it.id },
       menuEntries = {
-        val watches = shown?.rows?.values?.any { it.watch != null } == true
         val values = shown?.valuesFor(menuRow, tree).orEmpty()
         val chosen = values.filter { it.watch != null }.map { it.id }
         val pausable = values.filter { it.watch?.canBePaused == true && it.watch.place == null }
@@ -423,6 +422,7 @@ private fun VariablesView(
             IdeateBundle.message("debug.watch.new"),
             shortcut = ActionMenus.shortcutText(NEW_WATCH),
             enabled = shown != null,
+            iconPath = "expui/general/add.svg",
           ) {
             session.newWatch(tab.id)
           },
@@ -433,7 +433,10 @@ private fun VariablesView(
               session.removeWatches(tab.id, chosen)
             }
             .takeIf { chosen.isNotEmpty() },
-          MenuItem(IdeateBundle.message("debug.watch.remove.all"), enabled = watches) {
+          MenuItem(
+            IdeateBundle.message("debug.watch.remove.all"),
+            enabled = shown?.canRemoveAllWatches == true,
+          ) {
             session.removeAllWatches(tab.id)
           },
           MenuItem(

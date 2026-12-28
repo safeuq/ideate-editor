@@ -32,6 +32,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcut
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonNull
 
 /** The keys of the debugger's values and watches, which come from the active keymap. */
@@ -123,5 +124,24 @@ class DebugKeysTest {
     assertEquals("F6", shown())
     assertEquals(0, sets(Key.F2))
     assertEquals(1, sets(Key.F6))
+  }
+
+  /**
+   * Remove All Watches was grey while there was no watch, and two entries had no icon.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun theMenuIsAsInJetBrainsClient() {
+    val variables = DebugVariables.ofValue(JsonNull, value)
+    assertTrue(variables.canRemoveAllWatches)
+    val icons =
+      ValueActions()
+        .entries(listOf(value), variables)
+        .filterIsInstance<MenuItem>()
+        .filter { it.iconPath != null }
+        .associate { it.label to it.iconPath }
+    assertEquals("expui/run/evaluateExpression.svg", icons["Evaluate Expression…"])
+    assertEquals("expui/debugger/addToWatch.svg", icons["Add to Watches"])
   }
 }

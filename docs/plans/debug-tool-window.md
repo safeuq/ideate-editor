@@ -1349,5 +1349,8 @@ expression the debugger shows by itself (`point.x`). It has these entries that I
 | Show PSI Structure… | Was grey for every value; a tool for plugin developers |
 | "Explore Elements" after a list's value | Not built, issue 1036 |
 
+Two more differences are gone: Remove All Watches is enabled as soon as the tree has a row, with or without a watch
+(`XRemoveAllWatchesAction.isEnabled`), and New Watch…, Evaluate Expression… and Add to Watches have their icons.
+
 Not tried: these entries for a value inside a class instance, and a newer IntelliJ. The menu of a watch added by hand wasn't
 compared.

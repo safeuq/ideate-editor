@@ -158,8 +158,14 @@ internal class ValueActions(
   fun entries(values: List<DebugValue>, variables: DebugVariables? = null): List<MenuEntry> {
     val value = values.firstOrNull()
     val viewAs = viewAs(values, createRenderer, setRenderer)
-    fun item(text: String, shortcut: String?, enabled: Boolean?, action: (row: Int) -> Unit) =
-      MenuItem(text, shortcut = shortcut, enabled = enabled == true) {
+    fun item(
+      text: String,
+      shortcut: String?,
+      enabled: Boolean?,
+      iconPath: String? = null,
+      action: (row: Int) -> Unit,
+    ) =
+      MenuItem(text, shortcut = shortcut, enabled = enabled == true, iconPath = iconPath) {
         value?.let { action(it.id) }
       }
     val pin = if (variables == null || value == null) null else pins.entry(variables, value)
@@ -180,7 +186,7 @@ internal class ValueActions(
         IdeateBundle.message("debug.inspect"),
         null,
         value?.canBeWatched == true && value.container != null,
-        inspect,
+        action = inspect,
       ),
       // MarkObjectAction.update: a menu has it only for what can be marked.
       item(
@@ -188,14 +194,14 @@ internal class ValueActions(
           else IdeateBundle.message("debug.unmark.object"),
           ActionMenus.shortcutText(MARK_OBJECT_KEYS),
           value?.canBeMarked,
-          mark,
+          action = mark,
         )
         .takeIf { value?.canBeMarked == true },
       item(
           IdeateBundle.message("debug.set.value"),
           ActionMenus.shortcutText(SET_VALUE),
           value?.canBeModified,
-          edit,
+          action = edit,
         )
         .takeIf { value?.isWatch != true },
       item(
@@ -216,10 +222,16 @@ internal class ValueActions(
         IdeateBundle.message("debug.evaluate.expression"),
         ActionMenus.shortcutText(EVALUATE_EXPRESSION),
         value?.canBeWatched == true && evaluate != null,
+        "expui/run/evaluateExpression.svg",
       ) {
         evaluate?.invoke(it)
       },
-      item(IdeateBundle.message("debug.watch.add"), null, value?.canBeWatched) {
+      item(
+        IdeateBundle.message("debug.watch.add"),
+        null,
+        value?.canBeWatched,
+        "expui/debugger/addToWatch.svg",
+      ) {
         watch(values.map { it.id })
       },
       *java?.ofObject(value).orEmpty().toTypedArray(),

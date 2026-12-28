@@ -233,6 +233,10 @@ data class DebugVariables(
   private val isWithoutFrame
     get() = frame == JsonNull
 
+  /** `XRemoveAllWatchesAction.isEnabled`: any row is enough, it needs no watch. */
+  val canRemoveAllWatches: Boolean
+    get() = rows.isNotEmpty()
+
   /** Whether the top rows are all there with their values. */
   val settled: Boolean
     get() = rows.isNotEmpty() && rows.values.none { it.parent == null && it.waiting }
