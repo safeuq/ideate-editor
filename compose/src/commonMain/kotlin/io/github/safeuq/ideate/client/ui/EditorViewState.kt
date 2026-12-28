@@ -35,6 +35,7 @@ import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.Lookup
 import io.github.safeuq.ideate.client.session.UnifiedLineNumbers
 import io.github.safeuq.ideate.client.session.VisualLines
+import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import kotlin.reflect.KProperty
 import kotlinx.coroutines.awaitCancellation
@@ -69,15 +70,20 @@ internal class EditorLineMarks(
   val gutterFills: Map<Int, GutterFill>,
 )
 
-/** The popup under the caret's line: the backend's Alt+Enter list or Quick Documentation. */
+/**
+ * The popup under the caret's line: the backend's Alt+Enter list, Quick Documentation or Quick
+ * Definition.
+ */
 @Immutable
 data class EditorCaretPopup(
   val content: @Composable () -> Unit,
-  /** Quick Documentation: on a small screen it is right below the caret's line. */
+  /** Documentation or source: on a small screen it is right below the caret's line. */
   val isText: Boolean = false,
   /** False: the documentation beside the completion list, which leaves the editor the keys. */
   val isFocused: Boolean = true,
   val onDismiss: () -> Unit = {},
+  /** Set for one the user can resize and move. */
+  val frame: PopupFrame? = null,
 )
 
 /**

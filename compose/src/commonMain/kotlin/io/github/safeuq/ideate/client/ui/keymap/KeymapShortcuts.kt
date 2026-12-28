@@ -95,9 +95,12 @@ object KeyStrokeText {
     append(KEY_NAMES[stroke.keyCode] ?: "#${stroke.keyCode.toString(16)}")
   }
 
-  /** The stroke for [text]; null when a word is neither a modifier nor a key name. */
+  /**
+   * The stroke for [text]; null when a word is neither a modifier nor a key name. `AWTKeyStroke`
+   * writes `pressed` before the key, e.g. `meta pressed DOWN`.
+   */
   fun parse(text: String): KeyStrokeModel? {
-    val words = text.trim().split(' ').filter { it.isNotEmpty() }
+    val words = text.trim().split(' ').filter { it.isNotEmpty() && it != "pressed" }
     if (words.isEmpty()) return null
     var modifiers = 0
     for (word in words.dropLast(1)) {

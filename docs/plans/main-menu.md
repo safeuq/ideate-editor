@@ -595,3 +595,7 @@ Measured with a project of 638 menu entries, 100 letters typed at once into a Ja
   it happens in a layout. The bar is composed inside the window's first layout, which leaves it out. Until now the next
   full rebuild hid this. With changes in place the app had no menus, until the bar asked for a layout on showing.
 - **Not measured:** the packaged app. The numbers are from a test app that runs without a Dock icon.
+
+**Addendum, 28 Dec 2026, 22:23 IST.** Quick Definition, Quick Type Definition and Show Siblings are shown now (issue 1047,
+[quick-definition.md](quick-definition.md)). Of the hidden actions the main menu leaves enabled, only Analyze Vulnerable
+Dependencies is left.

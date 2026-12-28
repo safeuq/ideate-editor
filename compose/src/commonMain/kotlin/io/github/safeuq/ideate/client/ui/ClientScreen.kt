@@ -1993,7 +1993,13 @@ internal fun BackendOverlays(
 ) {
   val popups = state.backendPopups.filterNot { it.atCaret }
   val menu = state.contextMenu?.takeIf { it.sentByBackend }
-  BackendPopups(popups, session, modifier) // no box around it, see PopupLayer
+  BackendPopups(
+    popups,
+    session,
+    modifier,
+    state.embeddedEditors,
+    state.scheme,
+  ) // no box around it, see PopupLayer
   BackendBalloons(session, dock, modifier)
   BackendHints(session, dock, modifier)
   menu?.let {

@@ -49,8 +49,11 @@ import io.github.safeuq.ideate.client.session.previewOf
 import io.github.safeuq.ideate.client.session.stripsIn
 import io.github.safeuq.ideate.client.ui.component.blankUnderDock
 import io.github.safeuq.ideate.client.ui.popup.BackendBalloonView
+import io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.popup.caretHint
+import io.github.safeuq.ideate.client.ui.popup.codePopupFrame
+import io.github.safeuq.ideate.client.ui.popup.isCodePopup
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import kotlinx.coroutines.flow.map
 
@@ -189,8 +192,14 @@ internal fun ColumnScope.TextEditorPane(
               .filter { it.atCaret }
               .takeIf { it.isNotEmpty() }
               ?.let { popups ->
+                val isCode = popups.any(::isCodePopup)
                 EditorCaretPopup(
-                  { io.github.safeuq.ideate.client.ui.popup.CaretBackendPopups(popups, session) },
+                  {
+                    CaretBackendPopups(popups, session, state.embeddedEditors, state.scheme)
+                  },
+                  isText = isCode,
+                  isFocused = !isCode || popups.any { it.model.settings.isFocused },
+                  frame = popups.singleOrNull()?.let(::codePopupFrame),
                   onDismiss = {
                     // Not `state`: the editor would run again at every change.
                     session.state.value.backendPopups

@@ -608,11 +608,6 @@ internal class ActionMenus(
         "Jdbc.OpenEditor.DDL",
         "GotoRow",
         "sql.SelectInDatabaseView",
-        // The popup has only a label, no source (issue 1047).
-        "QuickImplementations",
-        // The same popup (ShowTypeDefinitionAction, ShowSiblingsAction).
-        "QuickTypeDefinition",
-        "ShowSiblings",
         // The tab with their results is missing in Problems (issue 1044).
         "InspectCode",
         "RunInspection",
@@ -626,13 +621,11 @@ internal class ActionMenus(
 
     /**
      * Items of [UNSHOWN_ACTIONS] the main menu leaves enabled: what they open reaches Ideate (a
-     * popup it can't draw, a tool window it doesn't show), so ClientSession cancels it or says "…
-     * is not supported in Ideate yet". Context menus keep them greyed.
+     * tool window it doesn't show), so ClientSession says "… is not supported in Ideate yet".
+     * Context menus keep them greyed.
      */
     val MAIN_MENU_SHOWN_ACTIONS =
       setOf(
-        "QuickImplementations",
-        "QuickTypeDefinition",
         // Not tried, so left as it was.
         "PCAnalyzeVulnerableDependencies",
       )

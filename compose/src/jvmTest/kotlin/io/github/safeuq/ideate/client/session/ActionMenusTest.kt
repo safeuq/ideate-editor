@@ -210,8 +210,19 @@ class ActionMenusTest {
       assertEquals(ids.map { it to false }, enabledItems(group, ids, flags = 0xa82), group)
     }
     // The other items stay grey.
-    val unshown = listOf("ShowSiblings", "ShowUmlDiagram", "InspectCode", "RunInspection")
+    val unshown = listOf("ShowUmlDiagram", "InspectCode", "RunInspection")
     assertEquals(unshown.map { it to false }, enabledItems("Menu", unshown, flags = 0xa83))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1047
+   *
+   * The three actions with the popup that holds source are on, in the main menu too.
+   */
+  @Test
+  fun theDefinitionPopupsActionsAreOn() {
+    val ids = listOf("QuickImplementations", "QuickTypeDefinition", "ShowSiblings")
+    assertEquals(ids.map { it to true }, enabledItems("Menu", ids, flags = 0xa83))
   }
 
   /** The items [ids] of the submenu [groupId], each with whether it is on. */

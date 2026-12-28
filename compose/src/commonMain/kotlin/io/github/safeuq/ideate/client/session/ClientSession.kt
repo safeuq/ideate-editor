@@ -6286,6 +6286,23 @@ class ClientSession(
     return true
   }
 
+  /** The definition popup's action [actionId], e.g. Edit Source on F4. */
+  fun popupAction(code: PopupCode, actionId: String) = onRd {
+    val project = projectId ?: return@onRd
+    val context =
+      ActionTimestampSetModel(
+        listOfNotNull(
+          ProjectTimestampModel(project),
+          code.contextId?.let { BeContextIdTimestampModel(it, null) },
+        ),
+      )
+    actionMenus?.runFirstEnabled(listOf(actionId), KEYBOARD_PLACE, context)
+  }
+
+  fun popupChooseResult(code: PopupCode, index: Int) = onRd {
+    backendPopups?.chooseResult(code, index)
+  }
+
   /** Enter in backend popup [popup]. */
   fun popupEnter(popup: BackendPopup) = onRd { backendPopups?.enter(popup) }
 
@@ -8008,6 +8025,8 @@ class ClientSession(
               ?.let { pathOf(it.documentId) }
           },
           activeDock = { state.value.splitters.activeDock },
+          isInEditor = { activeToolWindow == null && state.value.selectedTextFile != null },
+          registerActions = connection.backendActionIds::registerActions,
           isActionRunning = { id -> actionMenus?.isRunning(id) == true },
           later = ::later,
           publishBalloons = { mutableBackendBalloons.value = it },

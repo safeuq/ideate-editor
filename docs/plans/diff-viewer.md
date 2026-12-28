@@ -1265,3 +1265,5 @@ stands over those of the lines. In a window 393 wide the two sides stay beside e
 the title was tried in the test only.
 
 Not checked: the light themes in JetBrains Client, and a phone or tablet.
+
+**Addendum, 28 Dec 2026, 22:23 IST.** The tick box's place over the lines' own tick boxes is deviation D138.

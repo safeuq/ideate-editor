@@ -43,6 +43,7 @@ data class SoftWrapSettings(
         EditorKind.CONSOLE -> consoles
         EditorKind.PREVIEW -> previews
         EditorKind.EMBEDDED,
+        EditorKind.DEFINITION,
         EditorKind.DIFF_SIDE -> return false
       }
     return longestLine > FORCE_LIMIT || toggled ?: byDefault

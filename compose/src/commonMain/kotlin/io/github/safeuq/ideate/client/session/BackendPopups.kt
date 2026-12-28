@@ -8,12 +8,16 @@ import androidx.compose.ui.unit.IntRect
 import com.intellij.psi.codeStyle.NameUtil
 import com.intellij.util.text.Matcher
 import com.intellij.util.text.matching.MatchingMode
+import com.jetbrains.ide.model.uiautomation.BeAbstractText
 import com.jetbrains.ide.model.uiautomation.BeAlignment
 import com.jetbrains.ide.model.uiautomation.BeBehaviorControl
+import com.jetbrains.ide.model.uiautomation.BeComboBox
+import com.jetbrains.ide.model.uiautomation.BeContextActionBehavior
 import com.jetbrains.ide.model.uiautomation.BeControl
 import com.jetbrains.ide.model.uiautomation.BeControlContainer
 import com.jetbrains.ide.model.uiautomation.BeControlSize
 import com.jetbrains.ide.model.uiautomation.BeControlSizeCustom
+import com.jetbrains.ide.model.uiautomation.BeDynamicControlContainer
 import com.jetbrains.ide.model.uiautomation.BeEditorFragment
 import com.jetbrains.ide.model.uiautomation.BeEditorImpl
 import com.jetbrains.ide.model.uiautomation.BeEmptyData
@@ -44,6 +48,7 @@ import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.ide.model.AbstractColor
 import com.jetbrains.rd.ide.model.ActionModelWithId
 import com.jetbrains.rd.ide.model.ActionPopupContent
+import com.jetbrains.rd.ide.model.ActionRegistrationModel
 import com.jetbrains.rd.ide.model.AvatarIconModel
 import com.jetbrains.rd.ide.model.BeAbstractPopup
 import com.jetbrains.rd.ide.model.BeBalloon
@@ -54,6 +59,7 @@ import com.jetbrains.rd.ide.model.BeIntentionPopupLine
 import com.jetbrains.rd.ide.model.BeListPopupLine
 import com.jetbrains.rd.ide.model.BePopupPositionComponentContext
 import com.jetbrains.rd.ide.model.BePopupPositionContext
+import com.jetbrains.rd.ide.model.BePopupPositionDataContextContext
 import com.jetbrains.rd.ide.model.BePopupPositionDirectTransferContext
 import com.jetbrains.rd.ide.model.BePopupPositionEditorAnchorContext
 import com.jetbrains.rd.ide.model.BePopupPositionEditorContext
@@ -65,6 +71,7 @@ import com.jetbrains.rd.ide.model.DeferredIconModel
 import com.jetbrains.rd.ide.model.FontStyle
 import com.jetbrains.rd.ide.model.FullProjectAvatarIconPresentationModel
 import com.jetbrains.rd.ide.model.IconModel
+import com.jetbrains.rd.ide.model.KeyStrokeModel
 import com.jetbrains.rd.ide.model.LxEvent
 import com.jetbrains.rd.ide.model.LxKeyEvent
 import com.jetbrains.rd.ide.model.LxKeyEventType
@@ -82,6 +89,7 @@ import com.jetbrains.rd.util.lifetime.isAlive
 import com.jetbrains.rd.util.reactive.IViewableList
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.component.swingText
+import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.lux.luxFactor
 import io.github.safeuq.ideate.client.ui.lux.resolveLuxColor
 import kotlin.time.Duration.Companion.seconds
@@ -141,6 +149,36 @@ class PopupFragment(val key: String, val startLine: Int, val endLine: Int) : Pop
 class PopupToolbar : PopupItem {
   var entries by mutableStateOf(emptyList<MenuEntry>())
     internal set
+}
+
+/**
+ * The source of Quick Definition, Quick Type Definition and Show Siblings
+ * (`ImplementationViewComponent`): one line about the element, or a combo box with several, over a
+ * read-only editor. The backend sends the header and the editor again when they change.
+ */
+class PopupCode : PopupItem {
+  /** The editor's text is in [SessionState.embeddedEditors] under this key; null: not sent yet. */
+  var editorKey by mutableStateOf<String?>(null)
+    internal set
+
+  /** The only element: its icon and name, and where it is; null with several [results]. */
+  var header by mutableStateOf<PopupRow?>(null)
+    internal set
+
+  /** The combo box's elements; empty while there is one. */
+  var results by mutableStateOf(emptyList<PopupRow>())
+    internal set
+
+  var selected by mutableStateOf(-1)
+    internal set
+
+  /** Its actions by key: Edit Source (F4, Enter), the element before (Left) and after (Right). */
+  internal var actions: List<Pair<KeyStrokeModel, String>> = emptyList()
+
+  /** The control whose data the [actions] read. */
+  internal var contextId: Int? = null
+
+  internal var combo: BeComboBox? = null
 }
 
 /** A `BeHtmlViewer`, e.g. the text of `JBPopupFactory.createHtmlTextBalloonBuilder`. */
@@ -246,9 +284,10 @@ class PopupList(
 
 /**
  * One small grey line under a row's text, e.g. `RowDetail("~/work/commons", null)` and
- * `RowDetail("main", "expui/vcs/branch.svg")` for a project on branch `main`.
+ * `RowDetail("main", "expui/vcs/branch.svg")` for a project on branch `main`. [iconFirst]: at a
+ * row's right end its icon is before the text.
  */
-data class RowDetail(val text: String, val iconPath: String?)
+data class RowDetail(val text: String, val iconPath: String?, val iconFirst: Boolean = false)
 
 /**
  * A row's spacing as the backend sends it, in IntelliJ's units from the list cell's edge: the
@@ -520,11 +559,14 @@ internal class BackendPopups(
   private val log: (String) -> Unit,
   /** A backend icon's path in the client's icon jar, e.g. `expui/nodes/class.svg`. */
   private val iconPath: (IconModel) -> String?,
-  /** A popup is shown with content Ideate can't draw, e.g. Quick Definition's editor. */
+  /** A popup is shown with content Ideate can't draw, e.g. a toolbar. */
   private val onUnknownContent: (BackendPopup) -> Unit = {},
   /** The file in whose editor tab a popup placed there goes; null outside the tabs. */
   private val editorPath: (BePopupPositionEditorContext) -> String? = { null },
   private val activeDock: () -> Int? = { null },
+  /** Whether the focus is in an editor tab: a popup for "the focused view" goes to its caret. */
+  private val isInEditor: () -> Boolean = { true },
+  private val registerActions: (List<ActionRegistrationModel>) -> Unit = {},
   /** Whether an action with this id was sent and has no answer yet. */
   private val isActionRunning: (String) -> Boolean = { false },
   /** Runs an action on the rd thread after so many milliseconds. */
@@ -725,6 +767,7 @@ internal class BackendPopups(
         val shortcuts = mutableMapOf<String, MutableList<BeShortcutListener>>()
         val unknown = mutableListOf<String>()
         flatten(content, items, shortcuts, unknown, popupLifetime)
+        items.filterIsInstance<PopupCode>().forEach { it.contextId = content.dataId.valueOrNull }
         if (unknown.isNotEmpty())
           log("Backend popup $id: not shown inside: ${unknown.joinToString()}")
         val popup =
@@ -862,6 +905,10 @@ internal class BackendPopups(
     /** shortcut: a piece of an editor and a toolbar show only in a hint; when a popup has one. */
     inHint: Boolean = false,
   ) {
+    if (!inHint && control is BeContextActionBehavior && holdsEditor(control)) {
+      items += codeOf(control, popupLifetime)
+      return
+    }
     when (control) {
       is BeTextBox -> {
         items += PopupTextField(control.placeholder.value, control).also { it.bind(popupLifetime) }
@@ -959,6 +1006,95 @@ internal class BackendPopups(
     }
   }
 
+  private fun holdsEditor(control: BeControl): Boolean =
+    when (control) {
+      is BeEditorImpl -> true
+      is BeDynamicControlContainer -> control.content.valueOrNull?.let(::holdsEditor) == true
+      is BeGrid -> control.items.valueOrNull.orEmpty().any { holdsEditor(it.content) }
+      is BeBehaviorControl -> holdsEditor(control.content)
+      is BeControlContainer -> holdsEditor(control.content)
+      else -> false
+    }
+
+  private fun codeOf(control: BeContextActionBehavior, popupLifetime: Lifetime): PopupCode {
+    val code = PopupCode()
+    val actions = control.actions.toList()
+    registerActions(actions.map { it.action })
+    code.actions = actions.flatMap { action ->
+      val id = (action.action as? ActionModelWithId)?.actionId ?: return@flatMap emptyList()
+      action.shortcut?.shortcuts.orEmpty().mapNotNull { text ->
+        KeyStrokeText.parse(text)?.let { it to id }
+      }
+    }
+    follow(control.content, code, popupLifetime)
+    return code
+  }
+
+  /** Fills [code] from [control], and again whenever the backend sets another part of it. */
+  private fun follow(control: BeControl, code: PopupCode, partLifetime: Lifetime) {
+    when (control) {
+      is BeEditorImpl -> code.editorKey = embeddedEditorKey(control.editorId)
+      is BeComboBox -> followResults(control, code, partLifetime)
+      is BeDynamicControlContainer ->
+        control.content.view(partLifetime) { lifetime, content -> follow(content, code, lifetime) }
+      is BeGrid ->
+        control.items.view(partLifetime) { lifetime, cells ->
+          val parts = cells.map { it.content }
+          if (parts.isNotEmpty() && parts.all { it is BeAbstractText }) {
+            code.header = resultRow(parts)
+            code.results = emptyList()
+            code.combo = null
+          } else parts.forEach { follow(it, code, lifetime) }
+        }
+      is BeBehaviorControl -> follow(control.content, code, partLifetime)
+      is BeControlContainer -> follow(control.content, code, partLifetime)
+      else -> Unit
+    }
+  }
+
+  private fun followResults(combo: BeComboBox, code: PopupCode, partLifetime: Lifetime) {
+    fun reload() {
+      code.results =
+        combo.values.toList().map { value ->
+          // In one more container after the first choice.
+          val row = generateSequence(value) { (it as? BeControlContainer)?.content }.last()
+          resultRow((row as? BeGrid)?.items?.valueOrNull?.map { it.content } ?: listOf(row))
+        }
+      if (code.results.isNotEmpty()) code.header = null
+    }
+    code.combo = combo
+    reload()
+    followRows(partLifetime, combo.values, ::reload)
+    combo.selectedIndex.advise(partLifetime) { code.selected = it ?: -1 }
+  }
+
+  /**
+   * An element's name in the first of [cells] and its place in the last, as `LeftRightRenderer`
+   * shows them. The insets are the ones of the combo box's list in JetBrains Client.
+   */
+  private fun resultRow(cells: List<BeControl>): PopupRow {
+    val name = BeRow.of(cells.take(1), iconPath = iconPath)
+    val place = BeRow.of(cells.drop(1).takeLast(1), iconPath = iconPath)
+    return PopupRow(
+        name.icon,
+        name.text,
+        moreIcons = name.moreIcons,
+        insets = RowInsets(left = 11, right = 19, iconGap = 2),
+        fragments = name.fragments,
+        location = RowDetail(place.text, place.icon, iconFirst = true).takeIf { place.text != "" },
+      )
+      .also { row ->
+        name.deferredIcon?.let { id -> whenIconReady(id) { icon -> showIcon(row, icon) } }
+      }
+  }
+
+  /** Another element of [code]'s combo box: the backend then sends its text. */
+  fun chooseResult(code: PopupCode, index: Int) {
+    val combo = code.combo ?: return
+    if (index !in combo.values.indices) return
+    combo.selectedIndex.set(index)
+  }
+
   private fun loadToolbar(control: BeIdeToolbar, toolbar: PopupToolbar) {
     val groupId = (control.group.presentation as? ActionModelWithId)?.actionId
     val place = control.place.value
@@ -1030,7 +1166,7 @@ internal class BackendPopups(
    */
   private fun followRows(
     popupLifetime: Lifetime,
-    lines: IViewableList<BeTreeGridLine>,
+    lines: IViewableList<*>,
     reload: () -> Unit,
   ) {
     var following = false
@@ -1054,6 +1190,16 @@ internal class BackendPopups(
   private fun place(popup: BackendPopup) {
     val context = popup.model.context.valueOrNull
     if (context is BePopupPositionEditorContext || context is BePopupPositionEditorAnchorContext) {
+      popup.atCaret = true
+      return
+    }
+    // shortcut: asked for in a tool window it goes to the top of the window; put it under the
+    // selected row, as `showInBestPositionFor`, when an action there is used often.
+    if (
+      context is BePopupPositionDataContextContext &&
+        popup.items.any { it is PopupCode } &&
+        isInEditor()
+    ) {
       popup.atCaret = true
       return
     }
@@ -1318,6 +1464,12 @@ internal class BeRow(
       line: BeTreeGridLine,
       isIntention: Boolean = false,
       iconPath: (IconModel) -> String?,
+    ) = of(line.columnElements, isIntention, iconPath)
+
+    fun of(
+      cells: List<BeControl>,
+      isIntention: Boolean = false,
+      iconPath: (IconModel) -> String?,
     ): BeRow {
       var icon: String? = null
       var moreIcons = emptyList<String>()
@@ -1451,7 +1603,7 @@ internal class BeRow(
           else -> Unit
         }
       }
-      line.columnElements.forEach(::look)
+      cells.forEach(::look)
       val sent =
         RowInsets().let { default ->
           RowInsets(

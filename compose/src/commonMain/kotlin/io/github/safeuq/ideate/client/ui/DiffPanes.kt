@@ -412,6 +412,7 @@ internal fun DiffTitle(side: DiffSide, gutter: DiffGutterSize, clickTick: () -> 
           Image(
             it,
             null,
+            // Over the lines' tick boxes (deviation D138).
             Modifier.padding(start = iconAreaLeft + 2.dp - left, top = 5.dp)
               .size(14.dp)
               .pointerHoverIcon(PointerIcon.Hand)

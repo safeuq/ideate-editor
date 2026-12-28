@@ -100,6 +100,9 @@ import com.jetbrains.rd.ide.model.LxEvent
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.BackendPopup
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.PopupCode
 import io.github.safeuq.ideate.client.session.PopupFragment
 import io.github.safeuq.ideate.client.session.PopupHintLabel
 import io.github.safeuq.ideate.client.session.PopupHtml
@@ -148,6 +151,9 @@ fun BackendPopups(
   popups: List<BackendPopup>,
   session: ClientSession,
   modifier: Modifier = Modifier,
+  /** [io.github.safeuq.ideate.client.session.SessionState.embeddedEditors], for a [PopupCode]. */
+  editors: Map<String, EditorFile> = emptyMap(),
+  scheme: EditorScheme? = null,
 ) {
   val top = popups.lastOrNull()
   // Back goes to the newest popup, as Escape does in IntelliJ.
@@ -162,7 +168,7 @@ fun BackendPopups(
     modifier,
   ) {
     popupColumns(popups).forEach { column ->
-      key(column.first().id) { PopupColumn(column, popups, session) }
+      key(column.first().id) { PopupColumn(column, popups, session, editors, scheme) }
     }
   }
 }
@@ -191,6 +197,8 @@ private fun PopupColumn(
   popups: List<BackendPopup>,
   all: List<BackendPopup>,
   session: ClientSession,
+  editors: Map<String, EditorFile>,
+  scheme: EditorScheme?,
 ) {
   // A later popup (the name popup's error hint) shows under the earlier one, where IntelliJ puts
   // it.
@@ -206,7 +214,7 @@ private fun PopupColumn(
   val width =
     if (sizesToContent(popups.map { it.items }))
       Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp)
-    else Modifier.widthIn(max = Look.width)
+    else if (popups.any(::isCodePopup)) Modifier else Modifier.widthIn(max = Look.width)
   Column(
     if (opener != null) {
       val y = if (first.aboveButton) opener.top else opener.bottom
@@ -215,7 +223,12 @@ private fun PopupColumn(
     else Modifier.anchoredAt(anchor.x.dp, anchor.y.dp).then(width),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    popups.forEach { popup -> key(popup.id) { BackendPopupView(popup, all, session) } }
+    popups.forEach { popup ->
+      key(popup.id) {
+        if (isCodePopup(popup)) CodePopupView(popup, session, editors, scheme)
+        else BackendPopupView(popup, all, session)
+      }
+    }
   }
 }
 
@@ -224,9 +237,15 @@ private fun PopupColumn(
  * editor under the caret line as a list popup is: as wide as its longest row.
  */
 @Composable
-fun CaretBackendPopups(popups: List<BackendPopup>, session: ClientSession) {
+fun CaretBackendPopups(
+  popups: List<BackendPopup>,
+  session: ClientSession,
+  editors: Map<String, EditorFile> = emptyMap(),
+  scheme: EditorScheme? = null,
+) {
   val top = popups.lastOrNull() ?: return
   LocalBackHandler.current(true) { session.popupCancel(top, true) }
+  if (isCodePopup(top)) return CodePopupView(top, session, editors, scheme)
   Column(
     Modifier.width(IntrinsicSize.Max).widthIn(min = popups.maxOf { it.minimumWidth }.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -430,6 +449,8 @@ private fun BackendPopupView(
           if (first) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
           first = false
         }
+        // CodePopupView draws it.
+        is PopupCode -> Unit
         // Only a hint has them (BackendPopups.flatten).
         is PopupFragment,
         is PopupToolbar -> Unit
@@ -448,7 +469,7 @@ internal fun textWithComment(text: String, comment: String?) = buildAnnotatedStr
  * [row]'s text: its parts in the backend's colours, e.g. a grey "(first)" behind a test's name. A
  * selected or greyed row has one colour, as `SimpleColoredComponent` paints it.
  */
-private fun rowText(row: PopupRow, isSelected: Boolean) =
+internal fun rowText(row: PopupRow, isSelected: Boolean) =
   if (row.fragments.isEmpty() || isSelected || !row.enabled || row.grayed)
     textWithComment(row.text, row.comment)
   else
@@ -946,10 +967,16 @@ internal fun PopupListView(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
+              val location = row.location?.takeIf { it.iconFirst && row.shortcut == null }
+              location?.iconPath?.let(icons::painter)?.let {
+                Image(it, null, Modifier.padding(start = Look.shortcutGap).size(16.dp))
+              }
               atEnd?.let {
                 BasicText(
                   it,
-                  Modifier.padding(start = Look.shortcutGap),
+                  Modifier.padding(
+                    start = if (location?.iconPath == null) Look.shortcutGap else insets.iconGap.dp,
+                  ),
                   style = text,
                   maxLines = 1,
                 )
@@ -992,9 +1019,13 @@ internal fun PopupListView(
                 }
               }
             }
-          row.location?.iconPath?.let(icons::painter)?.let {
-            Image(it, null, Modifier.size(16.dp))
-          }
+          row.location
+            ?.takeIf { !it.iconFirst }
+            ?.iconPath
+            ?.let(icons::painter)
+            ?.let {
+              Image(it, null, Modifier.size(16.dp))
+            }
           // ListPopupImpl's renderer: a row with a submenu ends in the menu arrow, at the right.
           // Only a click on it opens the submenu (handleNextStep); the rest of the row chooses.
           if (hasMoreButtons)

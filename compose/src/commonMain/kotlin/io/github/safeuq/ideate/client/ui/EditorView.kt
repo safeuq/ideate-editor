@@ -218,6 +218,7 @@ import io.github.safeuq.ideate.client.session.with
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.LinePlacement
 import io.github.safeuq.ideate.client.ui.component.LocalDock
+import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.dockedFrame
 import io.github.safeuq.ideate.client.ui.component.htmlText
@@ -728,7 +729,8 @@ fun EditorView(
   latest.breakpointList = breakpoints
   // A console, a preview of a text only, and a diff side of an old revision: no typing; text can be
   // selected and copied.
-  val isBesideTabs = kind == EditorKind.PREVIEW || kind == EditorKind.DIFF_SIDE
+  val isBesideTabs =
+    kind == EditorKind.PREVIEW || kind == EditorKind.DIFF_SIDE || kind == EditorKind.DEFINITION
   val readOnly = isConsole || isBesideTabs && !file.editable
   // IntelliJ's hint grey for an empty EditorTextField (Component.infoForeground), from the theme.
   val hintColor = Islands.textSecondary
@@ -890,7 +892,7 @@ fun EditorView(
             editorShown.gutterIcons,
             editorShown.foldingOutline,
             isConsole,
-            kind == EditorKind.EMBEDDED,
+            kind == EditorKind.EMBEDDED || kind == EditorKind.DEFINITION,
             // getGapAfterIconsArea: only an editor of a file tab (isRealEditor) has it.
             if (kind == EditorKind.DIFF_SIDE) 0f
             else gutterScale.width(Islands.gutterGap.value.toInt()).dp.toPx(),
@@ -3756,7 +3758,7 @@ fun EditorView(
         }
         val breakpointBackground =
           remember(scheme) { scheme.style(listOf(listOf("BREAKPOINT_ATTRIBUTES"))).background }
-        val caretRowShown = kind != EditorKind.EMBEDDED
+        val caretRowShown = kind != EditorKind.EMBEDDED && kind != EditorKind.DEFINITION
         // Whether the rows show the caret's row at all.
         val caretInRows = !readOnly || isBesideTabs
         // DiffUtil turns the diff editors' caret row off.
@@ -5255,6 +5257,7 @@ fun EditorView(
               placement,
               close = popup.onDismiss,
               isText = popup.isText,
+              frame = popup.frame,
               shownFor = file.text to caret,
             ) {
               LinePopupContent(memory, placement, caretRow) {
@@ -5402,6 +5405,7 @@ private fun CaretPopup(
   position: LinePlacement,
   close: () -> Unit,
   isText: Boolean,
+  frame: PopupFrame?,
   shownFor: Any,
   content: @Composable () -> Unit,
 ) {
@@ -5414,7 +5418,14 @@ private fun CaretPopup(
     }
     ChangeCloser(shownFor, close)
   }
-  AppPopup(position, close, focusable = !leavesFocus, docks = isText, content = content)
+  AppPopup(
+    position,
+    close,
+    focusable = !leavesFocus,
+    frame = frame,
+    docks = isText,
+    content = content,
+  )
 }
 
 /** The usages popup, below the [row] of the caret or of the click that asked for it. */

@@ -413,7 +413,8 @@ onPreInterceptKeyBeforeSoftKeyboard { event ->
 }
   .onPreviewKeyEvent { event ->
     val isEscape = event.key == Key.Escape && event.type == KeyEventType.KeyDown
-    (isEscape && onEscape()) || keys.window.preview(event)
+    (isEscape && (onEscape() || cancelUnfocusedPopup(session, shared.popups))) ||
+      keys.window.preview(event)
   }
 // A key no view took, or the root's own when it has the focus: the whole keymap.
 .onKeyEvent { event ->
@@ -445,6 +446,20 @@ onPreInterceptKeyBeforeSoftKeyboard { event ->
       }
     }
   }
+
+/**
+ * Escape closes the newest popup also when it was opened without the focus, e.g. Quick Definition
+ * from the Project view (`StackingPopupDispatcherImpl.dispatchKeyEvent`), before the editor's own
+ * Escape, as `IdeEventQueue` asks the popups first. A popup or dialog with the keyboard takes it
+ * itself.
+ */
+private fun cancelUnfocusedPopup(session: ClientSession, owners: PopupOwners): Boolean {
+  if (owners.withKeyboard.isNotEmpty()) return false
+  val popup = session.state.value.backendPopups.lastOrNull() ?: return false
+  if (!popup.model.settings.cancelKeyEnabled) return false
+  session.popupCancel(popup, byKey = true)
+  return true
+}
 
 /** The keys go to what has the focus in the window that is used again. */
 private fun ClientSession.useFocus(focus: WindowFocus) {

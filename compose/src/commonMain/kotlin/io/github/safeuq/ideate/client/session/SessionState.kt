@@ -498,6 +498,11 @@ enum class EditorKind {
    * diff side, but the caret's row is drawn, as `navigateIn` puts the caret on the problem.
    */
   PREVIEW,
+  /**
+   * The read-only text of a [PopupCode] (`ImplementationViewComponent.tuneEditor`): no gutter, no
+   * caret row.
+   */
+  DEFINITION,
 }
 
 @Serializable

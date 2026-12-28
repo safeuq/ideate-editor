@@ -826,3 +826,6 @@ with the lines of `FoldingGroup` in `LangActions.xml`.
 - `MainMenuClientItems.withFoldingLines` adds the lines that are missing, in both menus.
 - Toggle Folding (`ExpandCollapseToggleAction`) is new: `Folding.toggleAt` turns the only region that starts on the caret's
   line, else the innermost one around the caret.
+
+**Addendum, 28 Dec 2026, 22:23 IST.** Quick Definition (`QuickImplementations`), Quick Type Definition and Show Siblings show their popup with the
+source now, so they are no longer grey in the menus (issue 1047, [plans/quick-definition.md](plans/quick-definition.md)).
