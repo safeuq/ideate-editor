@@ -33,6 +33,7 @@ import com.jetbrains.rd.ide.model.NamedColor
 import com.jetbrains.rd.ide.model.RgbaColor
 import com.jetbrains.rd.ide.model.RichStringModel
 import com.jetbrains.rd.ide.model.RichTextModel
+import com.jetbrains.rd.ide.model.RowIconModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -350,6 +351,25 @@ class BackendPopupRowTest {
       }
     val row = BeRow.of(BeTreeGridLine(listOf(label))) { "debug.svg" }
     assertEquals("debug.svg", row.icon)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/976
+   *
+   * A class in Choose Target comes with a `RowIcon`: the class and the lock of its visibility.
+   */
+  @Test
+  fun aRowIconShowsAllItsPictures() {
+    val label =
+      BeLabel(false).also {
+        it.text.set("ShapeTest")
+        it.icon.set(RowIconModel(listOf(EmptyIconModel(16, 1), EmptyIconModel(16, 2))))
+      }
+    val row =
+      BeRow.of(BeTreeGridLine(listOf(label))) { icon ->
+        (icon as? EmptyIconModel)?.let { "${it.height}.svg" }
+      }
+    assertEquals("1.svg" to listOf("2.svg"), row.icon to row.moreIcons)
   }
 
   /**

@@ -70,6 +70,7 @@ import com.jetbrains.rd.ide.model.LxPanel
 import com.jetbrains.rd.ide.model.LxPoint
 import com.jetbrains.rd.ide.model.LxSize
 import com.jetbrains.rd.ide.model.NamedColor
+import com.jetbrains.rd.ide.model.RowIconModel
 import com.jetbrains.rd.ide.model.StepPopupContent
 import com.jetbrains.rd.ide.model.WizardPopupContent
 import com.jetbrains.rd.ide.model.luxModel
@@ -273,6 +274,8 @@ class PopupRow(
   val header: String? = null,
   /** The lines under [text], e.g. a project's path and its branch in the project widget's popup. */
   val details: List<RowDetail> = emptyList(),
+  /** [BeRow.moreIcons]. */
+  moreIcons: List<String> = emptyList(),
   /** [BeRow.deferredIcon]: the icon arrives later and replaces [iconPath] or sets [avatar]. */
   internal val deferredIcon: Long? = null,
   val insets: RowInsets = RowInsets(),
@@ -300,6 +303,8 @@ class PopupRow(
   internal val onChoose: (() -> Unit)? = null,
 ) {
   var iconPath by mutableStateOf(iconPath)
+
+  var moreIcons by mutableStateOf(moreIcons)
 
   /** The project whose avatar is the row's icon, e.g. `beta` in the project widget's popup. */
   var avatar by mutableStateOf<String?>(null)
@@ -624,6 +629,7 @@ internal class BackendPopups(
         line,
         row.header ?: "".takeIf { lineAbove },
         row.details,
+        row.moreIcons,
         row.deferredIcon,
         row.insets,
         number = row.number,
@@ -640,7 +646,12 @@ internal class BackendPopups(
   /** [icon] is [row]'s real icon: a project's avatar, or an icon of the client's icon jar. */
   private fun showIcon(row: PopupRow, icon: IconModel) {
     val project = avatarProject(icon)
-    if (project != null) row.avatar = project else row.iconPath = iconPath(icon)
+    if (project != null) row.avatar = project
+    else {
+      val icons = rowIcons(icon, iconPath)
+      row.iconPath = icons.firstOrNull()
+      row.moreIcons = icons.drop(1)
+    }
   }
 
   fun bind() {
@@ -1202,6 +1213,10 @@ private const val EMPTY_MENU_FILLER = "Nothing here"
 internal fun avatarProject(icon: IconModel?): String? =
   ((icon as? AvatarIconModel)?.presentation as? FullProjectAvatarIconPresentationModel)?.name
 
+/** [icon]'s pictures side by side: those of a `RowIcon`, e.g. a class and its visibility. */
+private fun rowIcons(icon: IconModel, iconPath: (IconModel) -> String?): List<String> =
+  if (icon is RowIconModel) icon.subNodes.mapNotNull(iconPath) else listOfNotNull(iconPath(icon))
+
 /**
  * The icon and text of a [BeTreeGridLine], e.g. a New ▸ Java Class kind (BeStyleControl → BeGrid
  * [BeIcon, BeLabel]) or a Packages pane row (BeGrid [BeIcon, BeRichText], the rich text in parts
@@ -1241,6 +1256,8 @@ internal class BeRow(
    * Test's list: `TargetPresentation.locationText`, as `GotoTargetRendererNew` lays it out.
    */
   val location: RowDetail? = null,
+  /** The pictures beside [icon] when it is a `RowIcon`, e.g. the green lock of a public class. */
+  val moreIcons: List<String> = emptyList(),
 ) {
   val text
     get() = fragments.joinToString("") { it.text }
@@ -1258,6 +1275,7 @@ internal class BeRow(
       iconPath: (IconModel) -> String?,
     ): BeRow {
       var icon: String? = null
+      var moreIcons = emptyList<String>()
       var header: String? = null
       val details = mutableListOf<RowDetail>()
       var margin: BeMargin? = null
@@ -1271,12 +1289,18 @@ internal class BeRow(
       var location: RowDetail? = null
       val fragments = mutableListOf<TextFragment>()
       fun special(model: IconModel?) {
+        if (icon == null && model != null) {
+          val icons = rowIcons(model, iconPath)
+          icon = icons.firstOrNull()
+          moreIcons = icons.drop(1)
+        }
         if (model is DeferredIconModel) deferredIcon = model.id
         avatarProject(model)?.let { avatar = it }
       }
       /** The texts and the icon of a cell that isn't part of the row's own text and icon. */
       fun apart(cell: BeControl, look: (BeControl) -> Unit): Pair<List<TextFragment>, String?> {
         val rowIcon = Triple(icon, deferredIcon, avatar)
+        val rowMoreIcons = moreIcons
         val count = fragments.size
         icon = null
         look(cell)
@@ -1284,6 +1308,7 @@ internal class BeRow(
         val found = added.toList() to icon
         added.clear()
         icon = rowIcon.first
+        moreIcons = rowMoreIcons
         deferredIcon = rowIcon.second
         avatar = rowIcon.third
         return found
@@ -1312,14 +1337,12 @@ internal class BeRow(
             look(each.content)
           }
           is BeIcon -> {
-            if (icon == null) icon = each.icon.valueOrNull?.let(iconPath)
             special(each.icon.valueOrNull)
           }
           // JetBrains Client's PopupLineStep.getIconFor takes the first BeAbstractText (label or
           // rich text) with an icon, e.g. More Actions' "Debug 'Forever'" label carries the debug
           // icon.
           is BeLabel -> {
-            if (icon == null) icon = each.icon.value?.let(iconPath)
             special(each.icon.value)
             // shortcut: an HTML name's text only, no bold or code; carry the styles when a name has
             // any.
@@ -1328,7 +1351,6 @@ internal class BeRow(
           is BeRichText -> {
             // Gradle's rows carry the icon on the text, e.g. `icons/expui/gradle.svg` on
             // "gradle-smoke" and `expui/build/taskGroup.svg` on "Tasks".
-            if (icon == null) icon = each.icon.value?.let(iconPath)
             special(each.icon.value)
             each.text.valueOrNull?.parts.orEmpty().forEach { part ->
               if ((part.foregroundColor as? NamedColor)?.name == MNEMONIC_COLOR) {
@@ -1418,6 +1440,7 @@ internal class BeRow(
         number,
         shortcut,
         location,
+        moreIcons,
       )
     }
   }

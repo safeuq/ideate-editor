@@ -822,7 +822,15 @@ internal fun PopupListView(
           Box(iconCell.size(20.dp), contentAlignment = Alignment.Center) {
             if (painter != null) Image(painter, null, Modifier.size(16.dp))
           }
-        else if (painter != null) Image(painter, null, Modifier.size(16.dp))
+        else if (painter != null)
+          Row {
+            Image(painter, null, Modifier.size(16.dp))
+            row.moreIcons
+              .mapNotNull { icons.painter(it) }
+              .forEach {
+                Image(it, null, Modifier.size(16.dp))
+              }
+          }
         else if (iconSlot) Spacer(Modifier.size(16.dp))
         row.number?.let { number ->
           BasicText(
