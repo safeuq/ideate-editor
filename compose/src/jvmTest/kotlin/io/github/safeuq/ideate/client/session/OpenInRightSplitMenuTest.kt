@@ -9,6 +9,8 @@ import com.jetbrains.rd.ide.model.HostIdeInfo
 import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.RdEelOsFamily
+import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
+import com.jetbrains.rd.ide.model.RdFileIdNew
 import com.jetbrains.rd.ide.model.RdProjectId
 import com.jetbrains.rd.ide.model.asyncActionsModel
 import com.jetbrains.rd.ide.model.hostInfoModel
@@ -18,6 +20,7 @@ import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.projectRow
+import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.SubMenu
@@ -224,6 +227,64 @@ class OpenInRightSplitMenuTest {
     session.projectMenu(LIBRARIES)
     fakeBackend.settle()
     assertEquals(listOf("Copy Link"), menu(session).map { it.label })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1095
+   *
+   * The editor's menu had no Open in Terminal. It opens in the file's folder, and isn't there while
+   * text is selected.
+   */
+  @Test
+  fun theEditorMenuHasOpenInTerminal() {
+    val session = session()
+    val path = "/home/demo/D.java"
+    // With its caret and the editor's id: a selection waits for both.
+    lateinit var composite: RdFileEditorCompositeId
+    fakeBackend.backend { composite = it.answerFileOpen(projectId, path, 10, 26) }
+    session.open(path)
+    fakeBackend.settle()
+    fakeBackend.backend {
+      it.openDocument(
+        projectId,
+        path,
+        "class D {}",
+        fileId = RdFileIdNew(10, 1, 0),
+        withCaret = true,
+      )
+      it.setCompositeEditor(composite, 26)
+    }
+    fakeBackend.settle()
+    groups =
+      AsyncActionGroupExpandResponse(
+        emptyList(),
+        listOf(
+          GroupIdAndChildrenModel("EditorPopupMenu", listOf(group("RevealGroup"))),
+          GroupIdAndChildrenModel("RevealGroup", emptyList()),
+        ),
+        emptyList(),
+      )
+    fun rows(): List<MenuItem> {
+      session.editorMenu()
+      fakeBackend.settle()
+      return menu(session)
+    }
+    session.moveCaret(5, anchor = 0)
+    fakeBackend.settle()
+    assertEquals(0, session.state.value.editors.single { it.path == path }.selectionStart)
+    assertEquals(emptyList(), rows().map { it.label })
+    session.moveCaret(5)
+    fakeBackend.settle()
+    assertEquals(listOf("Open in Terminal"), rows().map { it.label })
+    rows().single().onClick()
+    fakeBackend.settle()
+    val id = session.state.value.terminals.last().id
+    session.moveTerminalToEditor(id)
+    fakeBackend.settle()
+    assertEquals(
+      "/\$tcp.ij/rd-machine-posix/home/demo",
+      session.terminalSessions?.editorTabs()?.get(id)?.workingDirectory,
+    )
   }
 
   /**

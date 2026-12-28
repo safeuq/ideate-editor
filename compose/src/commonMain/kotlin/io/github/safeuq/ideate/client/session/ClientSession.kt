@@ -3214,6 +3214,19 @@ class ClientSession(
     showToolWindow("Terminal", focus = true)
   }
 
+  /** `RevealFileInReworkedTerminalAction`, the last of `RevealGroup`. */
+  private fun openInTerminalItem(path: String, isDirectory: Boolean) =
+    ClientItem(
+      MenuItem(
+        IdeateBundle.message("terminal.open.in.terminal"),
+        ActionMenus.shortcutText("Terminal.OpenInTerminal"),
+        iconPath = ToolWindow.TERMINAL.icon,
+        id = "Terminal.OpenInReworkedTerminal",
+        onClick = { onRd { openInTerminal(path, isDirectory) } },
+      ),
+      last = true,
+    )
+
   /** `OpenInRightSplitAction.actionPerformed` from a menu, for the Project tree's [files]. */
   private fun openInRightSplit(files: List<TreeNode>) {
     openNodes(files, inRightSplit = true)
@@ -6430,16 +6443,7 @@ class ClientSession(
             )
           }
       val node = rows.singleOrNull()?.let(tree.nodes::get)
-      val openInTerminal =
-        node?.path?.let { path ->
-          MenuItem(
-            IdeateBundle.message("terminal.open.in.terminal"),
-            ActionMenus.shortcutText("Terminal.OpenInTerminal"),
-            iconPath = ToolWindow.TERMINAL.icon,
-            id = "Terminal.OpenInReworkedTerminal",
-            onClick = { onRd { openInTerminal(path, node.isDirectory) } },
-          )
-        }
+      val openInTerminal = node?.path?.let { openInTerminalItem(it, node.isDirectory) }
       actionMenus?.show(
         serial,
         "ProjectViewPopupMenu",
@@ -6448,7 +6452,7 @@ class ClientSession(
         clientItems =
           buildMap {
             openInRightSplit?.let { put("SplitRevealGroup", ClientItem(it)) }
-            openInTerminal?.let { put("RevealGroup", ClientItem(it, last = true)) }
+            openInTerminal?.let { put("RevealGroup", it) }
           },
       )
     }
@@ -6475,7 +6479,8 @@ class ClientSession(
 
   /**
    * A right click or long press in the editor, after the caret moved there: the backend's
-   * `EditorPopupMenu` in the editor's context, as JetBrains Client asks for it.
+   * `EditorPopupMenu` in the editor's context, as JetBrains Client asks for it. Open in Terminal is
+   * the client's own.
    */
   fun editorMenu() {
     val serial = startMenu(isEditorPopup = true)
@@ -6485,7 +6490,19 @@ class ClientSession(
       // `CodeMenu` (Comment with Line Comment, Reformat Code) to try actions that edit the
       // document.
       val group = System.getenv("CLIENT_EDITOR_MENU_GROUP") ?: "EditorPopupMenu"
-      actionMenus?.show(serial, group, "EditorPopup", session.actionTimestamps())
+      // As its `isAvailable`: not with a selection. A file inside an archive has no folder to open.
+      val path = editSessions.entries.firstOrNull { it.value === session }?.let { pathOf(it.key) }
+      val openInTerminal =
+        path
+          ?.takeIf { session.selectionStart == session.selectionEnd && "!/" !in it }
+          ?.let { mapOf("RevealGroup" to openInTerminalItem(it, isDirectory = false)) }
+      actionMenus?.show(
+        serial,
+        group,
+        "EditorPopup",
+        session.actionTimestamps(),
+        clientItems = openInTerminal.orEmpty(),
+      )
     }
   }
 
