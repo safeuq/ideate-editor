@@ -233,3 +233,36 @@ IntelliJ IDEA Home in the list:
 
 Checked on a Mac with scratch settings: New Project with no backend running, Cancel, Clone Repository on the running backend after the
 question about the other client, Stop. A computer with several IDEs is covered by tests only.
+
+## Addendum (2026-12-28, 13:50 IST): a project's own icon on Android (issue 642)
+
+`Termux.READ_DETAILS` also returns the icon files of each project's `.idea`, in Base64. It stays one read-only script for all projects.
+
+```
+start
+0/name/Payments
+0/head/ref: refs/heads/main
+0/icon.svg/PHN2ZyB4bWxucz0i…
+end
+```
+
+- Which files count, their order and a PNG's largest side (1024) are the desktop's: both go through
+  `RecentProjectIconHelper.getCustomIcons`, and a test compares the script with the desktop's reading.
+- An answer without icon lines still works: the row shows the avatar.
+
+| Limit | Value | Why |
+|---|---|---|
+| What Termux returns | 102,400 characters | the same in termux-app v0.118.0, v0.118.3 and master; longer output loses its start |
+| One icon | 15 KB, 20,480 characters | on the desktop 256 KB |
+| All icons together | 61,440 characters | leaves about 40,000 for names and branches, which a longer output would lose for every project |
+
+- An icon over a limit is left out and the row shows the avatar, without a message. The projects come in the page's order, the running
+  ones first, so with many large icons the later rows go without. A smaller icon further down can still fit.
+- 50 projects with an icon of 1,500 bytes each: 428 ms instead of 308 ms for the script on a Mac, in dash. Not measured on a phone.
+- A broken SVG threw in `AndroidResources`; now the row shows the avatar. An SVG that names a huge size is drawn with at most 2048
+  pixels a side, and one with entities of its own isn't drawn, as in the picture view.
+
+`Termux.LIST_FOLDERS`, the folder chooser's script, ends each folder with `/` and a line break, e.g. `project/11/xtool/`. A name can hold
+a line break but no `/`. Before, one such folder made the whole list fail. SSH hosts use the same script.
+
+Tested with `/bin/sh` and `/bin/dash` on a Mac. Not checked on a device yet.

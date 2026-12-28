@@ -78,7 +78,7 @@ class FolderListingTest {
    */
   @Test
   fun parsesTheListingAndSortsIgnoringCase() {
-    val folders = Termux.parseFolders("folder/00/b\nproject/11/A b\nfolder/10/.config\n")
+    val folders = Termux.parseFolders("folder/00/b/\nproject/11/A b/\nfolder/10/.config/\n")
     assertEquals(
       listOf(
         Termux.Folder(".config", isProject = false, hasFolders = true, hasHiddenFolders = false),
@@ -97,6 +97,30 @@ class FolderListingTest {
   @Test
   fun rejectsAListingInTheOldFormat() {
     assertFailsWith<IllegalArgumentException> { Termux.parseFolders("folder/xtool\n") }
+    assertFailsWith<IllegalArgumentException> { Termux.parseFolders("folder/00/xtool\n") }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/642
+   *
+   * One folder with a line break in its name made the whole list fail, and Termux's own shell
+   * turned a typed `\\n` in a name into a line break.
+   */
+  @Test
+  fun anyFolderNameIsListed() {
+    val home = Files.createTempDirectory("folder-listing")
+    try {
+      val names =
+        listOf("a b", "it's \"x\"", "line\nbreak", "end\n", "typed\\n", "\$HOME `x`", "-n")
+      for (name in names) home.resolve(name).createDirectories()
+      for (shell in SHELLS) assertEquals(
+        names.sorted(),
+        Termux.parseFolders(runScript(home, shell)).map { it.name }.sorted(),
+        shell,
+      )
+    } finally {
+      home.toFile().deleteRecursively()
+    }
   }
 
   /**
@@ -119,12 +143,12 @@ class FolderListingTest {
 
       assertEquals(
         listOf(
-          "folder/00/empty",
-          "folder/00/files-only",
-          "folder/01/hidden-only",
-          "folder/10/dirs",
-          "folder/10/with space",
-          "project/11/xtool",
+          "folder/00/empty/",
+          "folder/00/files-only/",
+          "folder/01/hidden-only/",
+          "folder/10/dirs/",
+          "folder/10/with space/",
+          "project/11/xtool/",
         ),
         runScript(home).lines().filter { it.isNotEmpty() }.sorted(),
       )
@@ -133,11 +157,13 @@ class FolderListingTest {
     }
   }
 
-  private fun runScript(folder: Path): String {
-    val process =
-      ProcessBuilder("/bin/sh", "-c", Termux.LIST_FOLDERS, "sh", folder.toString()).start()
+  private fun runScript(folder: Path, shell: String = "/bin/sh"): String {
+    val process = ProcessBuilder(shell, "-c", Termux.LIST_FOLDERS, "sh", folder.toString()).start()
     val output = process.inputStream.bufferedReader().readText()
     assertEquals(0, process.waitFor(), process.errorStream.bufferedReader().readText())
     return output
   }
 }
+
+/** The system's shell and, where there is one, Termux's: dash. */
+internal val SHELLS = listOf("/bin/sh", "/bin/dash").filter { Files.exists(Path.of(it)) }

@@ -2089,7 +2089,7 @@ class ConnectController(
     }
   }
 
-  /** Names and branches for the rows, which show already: a failure only leaves them out. */
+  /** Names, branches and icons for the rows, which show already: a failure only leaves them out. */
   private fun readTermuxDetails() {
     val savedPaths = saved.filter { it.kind == ConnectionKind.TERMUX }.mapNotNull { it.project }
     val paths = (localBackends.mapNotNull { it.project } + savedPaths).distinct()
@@ -2097,7 +2097,7 @@ class ConnectController(
     requireTermux().readDetails(paths) { result ->
       result
         .onSuccess { termuxDetails = it }
-        .onFailure { println("Names and branches not read: ${it::class.simpleName}") }
+        .onFailure { println("Names, branches and icons not read: ${it::class.simpleName}") }
     }
   }
 

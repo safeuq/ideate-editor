@@ -218,13 +218,14 @@ internal fun termuxProjectItems(
       project.path?.let { locationRelativeToUserHome(it, Termux.HOME) } ?: project.address
     if (!matchesSearch(search, location, project.name)) return@mapNotNull null
     val entry = project.saved
+    val details = state.termuxDetails[project.path]
     RecentProjectItem(
       projectPath = project.path ?: project.address,
       name = if (project.name in duplicates) project.path ?: project.address else project.name,
       location = location,
-      branch = state.termuxDetails[project.path]?.branch,
-      lightIcons = emptyList(),
-      darkIcons = emptyList(),
+      branch = details?.branch,
+      lightIcons = details?.lightIcons.orEmpty(),
+      darkIcons = details?.darkIcons.orEmpty(),
       color = null,
       running = project.backend != null,
       tooltip =

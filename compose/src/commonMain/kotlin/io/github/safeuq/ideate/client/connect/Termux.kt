@@ -1,5 +1,7 @@
 package io.github.safeuq.ideate.client.connect
 
+import java.util.Base64
+
 /**
  * Runs `intellij-backend` in Termux on this phone (docs/connections.md in
  * safeuq/intellij-backend-android, "Termux setup"). The Android app implements it with Termux's
@@ -39,8 +41,8 @@ interface Termux {
   fun listFolders(path: String, onResult: (kotlin.Result<List<Folder>>) -> Unit)
 
   /**
-   * The name and branch of the projects at [paths], by path; a project with neither is left out.
-   * Never the icons (issue 642).
+   * The name, branch and own icons of the projects at [paths], by path; a project with none of them
+   * is left out.
    */
   fun readDetails(
     paths: List<String>,
@@ -60,11 +62,11 @@ interface Termux {
     const val EXIT_SETTINGS_IN_USE = 4
 
     /**
-     * Shell script for [listFolders]: prints `<kind>/<visible><hidden>/<name>` per sub-folder of
-     * `$1`, e.g. `project/11/xtool` or `folder/00/empty`. `<kind>` is `project` (has `.idea`) or
+     * Shell script for [listFolders]: prints `<kind>/<visible><hidden>/<name>/` per sub-folder of
+     * `$1`, e.g. `project/11/xtool/` or `folder/00/empty/`. `<kind>` is `project` (has `.idea`) or
      * `folder`; `<visible>` and `<hidden>` are 1 when the sub-folder itself holds folders whose
-     * names don't or do start with `.`. Names can't hold `/`, so the name is everything after the
-     * second one.
+     * names don't or do start with `.`. Each line ends with one more `/`: names can hold a line
+     * break but no `/`, so only that one ends a folder.
      */
     const val LIST_FOLDERS =
       """cd "${'$'}1" || exit 1
@@ -81,13 +83,14 @@ for entry in * .[!.]* ..?*; do
     visible=1
     hidden=1
   fi
-  echo "${'$'}kind/${'$'}visible${'$'}hidden/${'$'}entry"
+  printf '%s/%s/\n' "${'$'}kind/${'$'}visible${'$'}hidden" "${'$'}entry"
 done"""
 
     /** Parses [LIST_FOLDERS]' output, sorted like IntelliJ's file chooser (ignoring case). */
-    fun parseFolders(output: String): List<Folder> =
-      output
-        .lines()
+    fun parseFolders(output: String): List<Folder> {
+      require(output.isEmpty() || output.endsWith("/\n")) { "The folder list is cut off" }
+      return output
+        .split("/\n")
         .filter { it.isNotEmpty() }
         .map { line ->
           val parts = line.split('/', limit = 3)
@@ -101,16 +104,22 @@ done"""
           )
         }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    }
 
     /**
      * Shell script for [readDetails], read-only. It prints `start`, then per project (`$1` is
-     * project 0) the first line of its `.idea/.name` and of its git `HEAD`, then `end`:
+     * project 0) the first line of its `.idea/.name` and of its git `HEAD` and its icon files in
+     * Base64, then `end`:
      * ```
      * start
      * 0/name/Payments
      * 0/head/ref: refs/heads/feature/payouts
+     * 0/icon.svg/PHN2ZyB4bWxucz0i…
      * end
      * ```
+     *
+     * An icon of more than 15 KB (20,480 characters) is left out, and so is one that would take all
+     * of them over 61,440 characters: that leaves 40,000 of Termux's 102,400 for the other lines.
      *
      * The project's number stands for its path, which may hold any character. Which `HEAD` it is
      * follows [GitRecentProjectsBranchesService].
@@ -119,6 +128,7 @@ done"""
       """exec 2>/dev/null
 echo start
 index=0
+left=61440
 for project in "${'$'}@"; do
   if [ -f "${'$'}project/.idea/.name" ]; then
     printf '%s/name/%s\n' "${'$'}index" "${'$'}(head -c 512 "${'$'}project/.idea/.name" | head -n 1)"
@@ -138,6 +148,13 @@ for project in "${'$'}@"; do
     fi
     case ${'$'}folder in */*) folder=${'$'}{folder%/*} ;; *) break ;; esac
   done
+  for icon in icon_dark.svg icon_dark.png icon.svg icon.png; do
+    [ -f "${'$'}project/.idea/${'$'}icon" ] || continue
+    data=${'$'}(head -c 15361 "${'$'}project/.idea/${'$'}icon" | base64 | tr -d '\n')
+    [ ${'$'}{#data} -le 20480 ] && [ ${'$'}{#data} -le ${'$'}left ] || continue
+    left=${'$'}((left - ${'$'}{#data}))
+    printf '%s/%s/%s\n' "${'$'}index" "${'$'}icon" "${'$'}data"
+  done
   index=${'$'}((index + 1))
 done
 echo end"""
@@ -156,9 +173,12 @@ echo end"""
         .groupBy({ (index) -> paths[index.toInt()] }, { (_, kind, text) -> kind to text })
         .mapValues { (_, values) ->
           val texts = values.toMap()
+          val readIcon = { name: String -> texts[name]?.let(Base64.getDecoder()::decode) }
           ProjectDetails(
             name = texts["name"]?.let(::projectNameIn),
             branch = texts["head"]?.let(GitRecentProjectsBranchesService::branchIn),
+            lightIcons = RecentProjectIconHelper.getCustomIcons(isDark = false, readIcon),
+            darkIcons = RecentProjectIconHelper.getCustomIcons(isDark = true, readIcon),
           )
         }
     }

@@ -29,11 +29,12 @@ internal fun readProjectDetails(projectPath: String): ProjectDetails? {
   val project = Path.of(projectPath)
   if (!Files.isDirectory(project)) return ProjectDetails(isGone = true)
   if (runCatching { Files.newDirectoryStream(project).close() }.isFailure) return null
+  val readIcon = { name: String -> readSmallFile(project.resolve(".idea").resolve(name)) }
   return ProjectDetails(
     name = readProjectName(project),
     branch = GitRecentProjectsBranchesService.getCurrentBranch(project),
-    lightIcons = RecentProjectIconHelper.getCustomIcons(project, isDark = false),
-    darkIcons = RecentProjectIconHelper.getCustomIcons(project, isDark = true),
+    lightIcons = RecentProjectIconHelper.getCustomIcons(isDark = false, readIcon),
+    darkIcons = RecentProjectIconHelper.getCustomIcons(isDark = true, readIcon),
   )
 }
 

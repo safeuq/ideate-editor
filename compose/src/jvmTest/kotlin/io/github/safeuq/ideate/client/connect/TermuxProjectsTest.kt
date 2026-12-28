@@ -12,10 +12,14 @@ import androidx.compose.ui.test.performClick
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Android's This device page: the projects of Termux's backend in the desktop's list. */
 @OptIn(ExperimentalTestApi::class)
@@ -210,9 +214,7 @@ class TermuxProjectsTest {
         listOf(odd, "payment", "payment/api", "absolute", "relative", "commit", "reftable") +
           listOf("broken", "plain")
       val paths = projects.map { work.resolve(it).path } + "${work.path}/gone"
-      val process =
-        ProcessBuilder(listOf("/bin/sh", "-c", Termux.READ_DETAILS, "sh") + paths).start()
-      val details = Termux.parseDetails(paths, process.inputStream.bufferedReader().readText())
+      val details = Termux.parseDetails(paths, readDetails(paths))
       for (path in paths.dropLast(1)) assertEquals(
         readProjectDetails(path),
         details[path] ?: ProjectDetails(),
@@ -220,6 +222,91 @@ class TermuxProjectsTest {
       )
       assertEquals("feature/x", details[paths.first()]?.branch)
       assertEquals(null, details[paths.last()])
+    } finally {
+      work.deleteRecursively()
+    }
+  }
+
+  private fun readDetails(paths: List<String>, shell: String = "/bin/sh"): String =
+    ProcessBuilder(listOf(shell, "-c", Termux.READ_DETAILS, "sh") + paths)
+      .start()
+      .inputStream
+      .bufferedReader()
+      .readText()
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/642
+   *
+   * The script brings a project's own icons, the same ones in the same order as the desktop reads,
+   * and the row gets them.
+   */
+  @Test
+  fun theScriptBringsTheProjectsOwnIcons() {
+    val work = Files.createTempDirectory(Path.of("/tmp"), "projects").toFile()
+    try {
+      fun icon(project: String, name: String, data: ByteArray) =
+        work.resolve("$project/.idea/$name").apply { parentFile.mkdirs() }.writeBytes(data)
+      fun png(side: Int) =
+        ByteArrayOutputStream()
+          .also { ImageIO.write(BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB), "png", it) }
+          .toByteArray()
+      val odd = "a b'\"\$HOME\nnew"
+      icon(odd, "icon.svg", "<svg id='plain'>\n</svg>\n".toByteArray())
+      icon(odd, "icon_dark.svg", "<svg id='dark'/>".toByteArray())
+      icon(odd, "icon.png", png(32))
+      icon("dark", "icon_dark.png", png(16))
+      icon("huge", "icon.png", png(1100))
+      icon("text", "icon.png", "not a picture, only some text".toByteArray())
+      work.resolve("folder/.idea/icon.svg").mkdirs()
+      val paths = listOf(odd, "dark", "huge", "text", "folder").map { work.resolve(it).path }
+      for (shell in SHELLS) {
+        val details = Termux.parseDetails(paths, readDetails(paths, shell))
+        assertEquals(paths.map(::readProjectDetails), paths.map { details[it] ?: ProjectDetails() })
+        val found = checkNotNull(details[paths.first()])
+        assertEquals(listOf(3, 2), listOf(found.darkIcons.size, found.lightIcons.size))
+        val row =
+          termuxProjectItems(
+              state.copy(termuxDetails = mapOf("${Termux.HOME}/work/ledger" to found)),
+              "",
+              actions,
+            )
+            .first()
+        assertEquals(found.darkIcons to found.lightIcons, row.darkIcons to row.lightIcons)
+      }
+    } finally {
+      work.deleteRecursively()
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/642
+   *
+   * Icons never make the output longer than what Termux returns: one of over 15 KB is left out, and
+   * so is each that no longer fits. Every project keeps its branch.
+   */
+  @Test
+  fun iconsLeaveRoomForTheBranches() {
+    val work = Files.createTempDirectory(Path.of("/tmp"), "projects").toFile()
+    try {
+      val sizes = listOf(15 * 1024 + 1, 200_000) + List(20) { 15 * 1024 }
+      val paths = sizes.mapIndexed { index, size ->
+        val project = work.resolve("project$index")
+        project.resolve(".idea").mkdirs()
+        project.resolve(".idea/icon.svg").writeText("$index".padEnd(size))
+        project.resolve(".git").mkdirs()
+        project.resolve(".git/HEAD").writeText("ref: refs/heads/${"b".repeat(200)}\n")
+        project.path
+      }
+      for (shell in SHELLS) {
+        val output = readDetails(paths, shell)
+        assertTrue(output.length < 102_400, "${output.length} characters in $shell")
+        val details = Termux.parseDetails(paths, output)
+        assertEquals(sizes.size, details.values.count { it.branch?.length == 200 })
+        assertEquals(
+          listOf(2, 3, 4),
+          paths.indices.filter { details[paths[it]]?.lightIcons.orEmpty().isNotEmpty() },
+        )
+      }
     } finally {
       work.deleteRecursively()
     }
