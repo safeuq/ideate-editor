@@ -24,6 +24,7 @@ import io.github.safeuq.ideate.client.testing.assertIconIs
 import io.github.safeuq.ideate.client.testing.onlyIcon
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.Menu
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
 import io.github.safeuq.ideate.client.ui.keymap.KeymapSchemes
 import io.github.safeuq.ideate.client.ui.terminal.EditorKeyBar
@@ -134,4 +135,15 @@ class DisabledIconsTest {
   @Test
   fun undoIsGrayInTheKeyBarWhileThereIsNothingToUndo() =
     check("undo") { EditorKeyBar(canUndo = false, canRedo = true, {}, {}) }
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/1111 */
+  @Test
+  fun aDisabledMenuRowHasAGrayIcon() =
+    check("toolWindowRun") {
+      Menu(
+        {
+          listOf(MenuItem("Run", enabled = false, iconPath = "expui/toolwindow/toolWindowRun.svg"))
+        },
+      ) {}
+    }
 }

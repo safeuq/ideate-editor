@@ -501,7 +501,14 @@ private fun MenuRow(
       // IntelliJ keeps an icon column (Menu.maxGutterIconWidth 18) so labels line up.
       if (iconColumn)
         Box(Modifier.width(Menus.iconColumn), contentAlignment = Alignment.Center) {
-          iconPath?.let(icons::painter)?.let { Image(it, null, Modifier.size(16.dp)) }
+          iconPath?.let(icons::painter)?.let {
+            Image(
+              it,
+              null,
+              Modifier.size(16.dp),
+              colorFilter = disabledIconFilter.takeIf { !enabled }, // ActionMenuItem.updateIcon
+            )
+          }
         }
       Spacer(Modifier.width(Menus.iconTextGap))
       labelIconPath?.let(icons::painter)?.let {
