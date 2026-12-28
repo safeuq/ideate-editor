@@ -90,7 +90,6 @@ import com.jetbrains.rd.ide.model.LxKeyEventType
 import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxMouseEventType
 import com.jetbrains.rd.ide.model.LxMouseWheelEvent
-import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxWindowEvent
 import com.jetbrains.rd.ide.model.LxWindowEventType
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -391,8 +390,10 @@ private fun LuxDialogWindow(
         // When the room gets lower, or the caret moves, the text field's caret stays in view.
         val caret = dialog.caret
         val scale = fit * luxDensity
-        LaunchedEffect(caret, vertical.viewportSize) {
-          caret?.let { vertical.showCaret(it, scale) }
+        LaunchedEffect(caret, vertical.viewportSize, horizontal.viewportSize) {
+          if (caret == null) return@LaunchedEffect
+          vertical.showCaret(caret.y, caret.height, scale)
+          horizontal.showCaret(caret.x, caret.width, scale)
         }
         Box(
           Modifier.weight(1f, fill = false)
@@ -1453,7 +1454,7 @@ fun LuxPaneView(
   }
   LaunchedEffect(panel.caret, vertical.viewportSize, keepsHeight) {
     val caret = panel.caret
-    if (keepsHeight && caret != null) vertical.showCaret(caret, density.density)
+    if (keepsHeight && caret != null) vertical.showCaret(caret.y, caret.height, density.density)
   }
   var consoleShare by remember { mutableFloatStateOf(BUILD_CONSOLE_SHARE) }
   val pane = modifier.reportsFocus(panel.id, session.luxFocus, send).leavesOnUnusedEscape(panel)
@@ -1581,12 +1582,15 @@ fun LuxPaneView(
   }
 }
 
-/** Scrolls just enough that [caret], in backend pixels of [scale] px each, shows with its field. */
-private suspend fun ScrollState.showCaret(caret: LxRect, scale: Float) {
-  val top = ((caret.y - CARET_MARGIN) * scale).toInt()
-  val bottom = ((caret.y + caret.height + CARET_MARGIN) * scale).roundToInt()
-  if (top < value) scrollTo(top)
-  else if (bottom > value + viewportSize) scrollTo(bottom - viewportSize)
+/**
+ * Scrolls just enough that the caret, [size] long from [place] in backend pixels of [scale] px
+ * each, shows with its field's edge.
+ */
+private suspend fun ScrollState.showCaret(place: Int, size: Int, scale: Float) {
+  val start = ((place - CARET_MARGIN) * scale).toInt()
+  val end = ((place + size + CARET_MARGIN) * scale).roundToInt()
+  if (start < value) scrollTo(start)
+  else if (end > value + viewportSize) scrollTo(end - viewportSize)
 }
 
 /** From a text field's caret to the outside of its border and focus ring, and a little free. */

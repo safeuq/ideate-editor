@@ -643,3 +643,24 @@ Everything fits, or the row isn't recognised: painted as before.
 
 A phone no longer turns sideways for a dialog that fits once its buttons are moved, e.g. Update
 Project. The rule is in [lux-protocol.md](../lux-protocol.md), the addendum of the same day.
+
+## Addendum (2026-12-28 06:23 IST): a wide dialog follows its caret sideways (issue 913)
+
+The three questions of the issue:
+
+| Question | Answer |
+|---|---|
+| Does the path in Git Root set the width? | Yes. `/home/tester/t/work/push908` asks for 387, a long path for 665. |
+| Why isn't the dialog laid out narrower? | 665 is the backend's own least width, and that wins over the window's (`DialogWidths.widthFor`). |
+| Does the content scroll to the caret? | Up and down it did, sideways it didn't. |
+
+So `LuxDialog` now follows the caret of the backend's text field in both directions, with the same 10
+backend pixels of room for the field's edge. Example: a window of 413 and a dialog of 665, the caret at
+600: before, the window went on showing 0 to 413; now it shows about 198 to 611. With the caret back at
+100 it shows from 90.
+
+The dialog keeps its width: laying it out narrower than the backend's least width would cut its
+content. Reset Head and Project Structure go the same way through `LuxDialog`.
+
+Seen live on the Mac in a window of 370: Git | New Tag with a long folder in Git Root. A name of 50
+letters is typed past the edge, the dialog follows and its end shows; Home brings the caret back.

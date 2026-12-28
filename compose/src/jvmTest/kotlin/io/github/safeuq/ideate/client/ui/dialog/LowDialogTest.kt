@@ -20,6 +20,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import com.jetbrains.rd.ide.model.LxDialog
 import com.jetbrains.rd.ide.model.LxMouseEvent
 import com.jetbrains.rd.ide.model.LxRect
 import com.jetbrains.rd.ide.model.LxSize
@@ -140,6 +141,49 @@ class LowDialogTest {
       fakeBackend.settle()
       // The caret ends at 478, its field about 10 lower: that is at the room's bottom, 300.
       assertEquals(290 + 488 - 300, clicks.last())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/913
+   *
+   * A backend dialog too wide for the window, e.g. Tag with a long folder: what was typed past the
+   * window's edge couldn't be seen. The dialog follows the caret there, and back to the field's
+   * start.
+   */
+  @Test
+  fun aBackendDialogFollowsItsCaretSideways() {
+    fakeBackend.backend { protocol -> protocol.addSolution(1, "/work/alpha") }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    val clicks = CopyOnWriteArrayList<Int>()
+    lateinit var dialog: LxDialog
+    fakeBackend.backend { protocol ->
+      dialog = protocol.showLuxDialog(1, LxSize(900, 300))
+      dialog.minimumSize.set(LxSize(900, 300))
+      dialog.events.advise(Lifetime.Eternal) { event ->
+        if (event is LxMouseEvent) clicks += event.x
+      }
+    }
+    fakeBackend.settle()
+    showInRoom({ LuxDialogs(session.state.value, session) {} }) {
+      waitForIdle()
+      fakeBackend.settle()
+      fun clickedWithCaretAt(x: Int): Int {
+        fakeBackend.backend { dialog.inputLocation.set(LxRect(x, 60, 1, 18)) }
+        fakeBackend.settle()
+        waitForIdle()
+        onNode(isRoot()).performMouseInput { click(Offset(300f * density, 200f * density)) }
+        waitForIdle()
+        fakeBackend.settle()
+        return clicks.last()
+      }
+      // 484 of the window's 500 dp are the dialog's, at 0.75. The caret ends at 801, its field
+      // about 10 later: that is at the right edge. Then at the left one. Whole pixels: 1 off is
+      // fine.
+      assertEquals(300 / 0.75f + 811 - 484 / 0.75f, clickedWithCaretAt(800).toFloat(), 1f)
+      assertEquals(300 / 0.75f + 90, clickedWithCaretAt(100).toFloat(), 1f)
     }
   }
 
