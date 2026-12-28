@@ -13,6 +13,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -184,8 +187,14 @@ data class JavaSession(
 /** Why the program did not take a value (`Messages.showErrorDialog`). */
 data class ValueError(val message: String, val title: String)
 
+/** A window about one value, which stays until the user closes it. Each is a window of its own. */
+sealed interface ValueWindow
+
 /** View Text shows [text]; [set] gives the value another one, null when it can't be changed. */
-class ViewedText(val text: String, val set: ((String) -> Unit)?)
+class ViewedText(val text: String, val set: ((String) -> Unit)?) : ValueWindow
+
+/** Inspect… shows the value [name] of session [id] as [tree]. */
+class InspectedValue(val id: String, val name: String, val tree: ValueTree) : ValueWindow
 
 /** Mark Object… asks for the label of the value [valueId], and suggests its [name]. */
 data class ObjectToMark(val valueId: JsonObject, val name: String)
@@ -201,13 +210,8 @@ data class DebugState(
   val libraryFrames: Boolean = false,
   /** Why the program didn't take the value of Set Value: a dialog shows it. */
   val valueError: ValueError? = null,
-  /**
-   * The dialog of View Text.
-   *
-   * shortcut: another one takes its place, IntelliJ has a window for each; make this a list when
-   * somebody compares two texts.
-   */
-  val viewedText: ViewedText? = null,
+  /** The open windows of View Text and Inspect…, the newest last. */
+  val valueWindows: List<ValueWindow> = emptyList(),
   /** The dialog of Mark Object… is open for it. */
   val objectToMark: ObjectToMark? = null,
   /** The members that show first in every value of their type, the project's. */
@@ -240,7 +244,7 @@ data class DebugState(
       libraryFrames = sessions.libraryFrames,
       valueError = sessions.valueError,
       objectToMark = sessions.objectToMark,
-      viewedText = sessions.viewedText,
+      valueWindows = sessions.valueWindows,
       pinned = sessions.pinned,
     )
 
@@ -751,7 +755,11 @@ internal class DebugSessions(
         .distinctUntilChangedBy { it.rows }
         .mapNotNull { now -> now.rows.values.firstOrNull { now.path(it) == path } }
         .distinctUntilChanged()
-    return ValueTree(DebugVariables.ofValue(variables.frame, value), root, ::loadOpened)
+    return ValueTree(
+      DebugVariables.ofValue(variables.frame, value),
+      root,
+      loadOpened = ::loadOpened,
+    )
   }
 
   /** The variables of [id]'s frame, or those in the popup [tree]. */
@@ -1741,14 +1749,133 @@ internal class DebugSessions(
           setValue(before, expression, IdeateBundle.message("title.error"), change)
         }
       }
-      state.update { it.copy(viewedText = ViewedText(text, set)) }
+      open(ViewedText(text, set))
     }
   }
 
-  /** Ends the dialog of View Text; a null [text] changes nothing. */
-  fun answerViewedText(text: String?) {
-    val viewed = state.getAndUpdate { it.copy(viewedText = null) }.viewedText
-    if (text != null) viewed?.set?.invoke(text)
+  private fun open(window: ValueWindow) = state.update {
+    it.copy(valueWindows = it.valueWindows + window)
+  }
+
+  /** Closes [window]; a [text] that is not null becomes the value of a [ViewedText]. */
+  fun closeValueWindow(window: ValueWindow, text: String? = null) {
+    val before = state.getAndUpdate { it.copy(valueWindows = it.valueWindows - window) }
+    if (text != null && window in before.valueWindows) (window as ViewedText).set?.invoke(text)
+  }
+
+  /** `XInspectAction`: a window with the value of [row], also for one that has a window already. */
+  fun inspect(id: String, row: Int, source: ValueTree? = null) {
+    val value = variablesIn(id, source)?.rows?.get(row) ?: return
+    open(InspectedValue(id, value.name, inspectedTree(id, row, source) ?: return))
+  }
+
+  /**
+   * `XDebuggerTreeCreator.createTree` for [row] of the variables, or of [source]. It is asked for
+   * again when a value was changed, and at each later pause (`XInspectDialog`'s `sessionPaused`).
+   * The backend forgets a pause's values when the program goes on, so the value's expression is
+   * evaluated again then. Without an answer the tree stays as it was, and is [ValueTree.past].
+   */
+  fun inspectedTree(id: String, row: Int, source: ValueTree? = null): ValueTree? {
+    val variables = variablesIn(id, source) ?: return null
+    val value = variables.rows[row]?.takeIf { it.canBeWatched && it.container != null }
+    val pause = pauseOf(id)
+    if (value == null || pause == null) return null
+    val path = variables.path(value)
+    val sources = source?.variables ?: state.mapNotNull { pauseOf(id)?.variables }
+    val root =
+      sources
+        .filter { it.frame == variables.frame }
+        .distinctUntilChangedBy { it.rows }
+        .mapNotNull { now -> now.rows.values.firstOrNull { now.path(it) == path } }
+        .distinctUntilChanged()
+    // A typed expression could change something each time, e.g. `counter.incrementAndGet()`.
+    val isOfTyped = source?.isOfTyped == true || variables.isOfTyped(value)
+    val expression = CompletableDeferred<RecentExpression?>()
+    // Now: later the backend doesn't know the value.
+    launch {
+      expression.complete(
+        if (isOfTyped) null else expressionOf(value)?.takeUnless { CALL in it.text },
+      )
+    }
+    return ValueTree(
+      DebugVariables.ofValue(variables.frame, value),
+      root,
+      { renewInspected(it, id, pause, value, expression) },
+      isOfTyped,
+      ::loadOpened,
+    )
+  }
+
+  /** Keeps [tree] with [value] of the pause [opened] up to date. */
+  private suspend fun renewInspected(
+    tree: ValueTree,
+    id: String,
+    opened: DebugPause,
+    value: DebugValue,
+    expression: Deferred<RecentExpression?>,
+  ) =
+    state
+      .map { pauseOf(id)?.context }
+      .distinctUntilChanged()
+      .collectLatest { context ->
+        if (context == opened.context)
+          return@collectLatest rebuilds.collect { tree.change(DebugVariables::rebuilt) }
+        coroutineScope {
+          // Most steps are over sooner: the tree doesn't flicker then.
+          val fading = launch {
+            delay(PAST_DELAY_MS)
+            tree.setPast(true)
+          }
+          if (context == null) return@coroutineScope
+          val pauses =
+            state.mapNotNull { pauseOf(id) }.filter { it.context == context && it.frame != null }
+          // The frames aren't loaded while the Debug window is closed.
+          val pause =
+            withTimeoutOrNull(PAST_DELAY_MS) { pauses.first { !it.framesLoading } }
+              ?: pauses.first()
+          val again =
+            expression.await()?.takeIf { opened.isInSameCall(pause) } ?: return@coroutineScope
+          rebuilds
+            .onSubscription { emit(Unit) }
+            .collectLatest {
+              evaluateAgain(pause, value, again) { row ->
+                fading.cancel()
+                if (row.container != null)
+                  tree.change { it.copy(frame = checkNotNull(pause.frame)).withRoot(row) }
+                tree.setPast(row.container == null)
+              }
+            }
+        }
+      }
+
+  /** Tells [onRow] the row of [value], as [expression] gives it in [pause]. */
+  private suspend fun evaluateAgain(
+    pause: DebugPause,
+    value: DebugValue,
+    expression: RecentExpression,
+    onRow: (DebugValue) -> Unit,
+  ) = coroutineScope {
+    val frame = checkNotNull(pause.frame)
+    val variables = MutableStateFlow(DebugVariables.evaluatingAgain(frame, value))
+    launch {
+      variables
+        .map { it.rows.getValue(DebugVariables.ROOT) }
+        .distinctUntilChanged()
+        .filter { !it.waiting }
+        // It is still the variable, not a result.
+        .collect {
+          onRow(it.copy(place = value.place, watch = value.watch, iconPath = value.iconPath))
+        }
+    }
+    evaluateInto(
+      frame,
+      null,
+      expressionJson(expression),
+      pause.position?.let(::sourcePositionJson) ?: JsonNull,
+      "WATCH",
+      {},
+      { change -> variables.update(change) },
+    )
   }
 
   private suspend fun textOf(rows: List<Int>, all: Map<Int, DebugValue>): String? {
@@ -2031,6 +2158,39 @@ private fun DebugTab.with(sessionState: JsonObject): DebugTab {
 
 /** `debugger.tree.states.depth`. */
 private const val MOST_MEMORIES = 100
+
+/**
+ * A method call in an expression, e.g. `list.get(0)`, but not a cast, e.g. `((Point)value).x`: it
+ * could change the program.
+ *
+ * shortcut: Java's calls only; Kotlin's `run { }` and operators aren't found. Upgrade when a
+ * backend gives such an expression for a row.
+ */
+private val CALL = Regex("""[\p{L}\p{N}_$>\]]\s*\(""")
+
+/**
+ * Whether [later] stands in the same method, thread and depth of the stack: the same name elsewhere
+ * is another variable. What isn't known yet counts as the same.
+ */
+private fun DebugPause.isInSameCall(later: DebugPause): Boolean {
+  // e.g. `"main"@1 in group "main": RUNNING`
+  fun DebugPause.threadName() = thread?.name?.substringBeforeLast(": ")
+  fun DebugPause.depth() =
+    frames
+      .indexOfFirst { it.id == frame }
+      .takeIf { it >= 0 && !framesLoading }
+      ?.let {
+        frames.size - it
+      }
+  val depth = depth()
+  val laterDepth = later.depth()
+  return (frameSameAs == null || frameSameAs == later.frameSameAs) &&
+    threadName() == later.threadName() &&
+    (depth == null || laterDepth == null || depth == laterDepth)
+}
+
+/** How long a value of an earlier pause looks current: longer than most steps take. */
+internal const val PAST_DELAY_MS = 500L
 
 /** The tab with [variables] at [pause], and what is to be remembered of them. */
 private fun DebugTab.with(pause: DebugPause, variables: DebugVariables): DebugTab {

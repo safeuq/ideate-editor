@@ -685,6 +685,32 @@ data class DebugVariables(
       )
   }
 
+  fun hasLoaded(id: Int) = rows.values.any { it.parent == id && !it.isPlaceholder }
+
+  private val DebugValue.isPlaceholder
+    get() = place == DebugValue.Place.TEMPORARY && waiting
+
+  /** What is still waited for doesn't come any more: such rows are closed. */
+  fun withoutWaiting() =
+    copy(
+      rows = rows.filterValues { !it.isPlaceholder },
+      expanded = expanded.filterTo(mutableSetOf(), ::hasLoaded),
+    )
+
+  /** All of it in grey. */
+  fun grey() =
+    copy(
+      rows =
+        rows.mapValues { (_, row) ->
+          row.copy(text = row.text.map { it.copy(style = ValueStyle.COMMENT) }, fullValue = null)
+        },
+    )
+
+  /** Whether [row] is what an expression someone typed gave, a watch's too, or is in it. */
+  fun isOfTyped(row: DebugValue) =
+    generateSequence(row) { it.parent?.let(rows::get) }
+      .any { it.place in RESULTS || it.watch != null }
+
   /** [DebugValue.renewed] of a row that can be open; null for one without children. */
   fun childrenToLoad(id: Int): Int? = rows[id]?.takeIf { it.hasChildren }?.renewed
 
@@ -924,11 +950,18 @@ data class DebugVariables(
     // Its text comes after the row; a popup that shows it as a text goes on doing so.
     val new =
       row.copy(parent = null, inlineAt = emptyList(), plainText = row.plainText ?: old.plainText)
-    if (new.container == old.container) return with(new.copy(id = ROOT))
+    if (new.container == old.container) {
+      val now = with(new.copy(id = ROOT))
+      // Only the second presentation can say that it has children, e.g. a list's with its size.
+      return if (new.hasChildren && !old.hasChildren) now.restoring(now.rows.getValue(ROOT))
+      else now
+    }
     if (new.waiting) return this
     val opened = ofValue(frame, new)
+    val path = opened.path(new)
     return opened.copy(
-      memory = memory,
+      memory =
+        if (ROOT in expanded) memory.copy(expanded = memory.expanded + listOf(path)) else memory,
       selected = ROOT.takeIf { it in selectedRows },
       expanded = if (ROOT in expanded) opened.expanded else emptySet(),
     )
@@ -947,6 +980,22 @@ data class DebugVariables(
         .adding(listOf(value.copy(parent = null, inlineAt = emptyList())))
         .copy(selected = ROOT, expanded = if (value.hasChildren) setOf(ROOT) else emptySet())
 
+    /** [value] as the only row, while its expression is evaluated again. */
+    fun evaluatingAgain(frame: JsonElement, value: DebugValue) =
+      DebugVariables(frame)
+        .adding(
+          listOf(
+            DebugValue(
+              ROOT,
+              null,
+              DebugValue.Place.RESULT,
+              value.name,
+              collecting(value.name),
+              waiting = true,
+            ),
+          ),
+        )
+
     /** The only top row of [ofValue]. */
     const val ROOT = 0
 
@@ -963,17 +1012,30 @@ internal constructor(
   value: DebugVariables,
   /** The value's row in the variables, which are asked for again when one of them was changed. */
   private val root: Flow<DebugValue> = emptyFlow(),
+  /** Keeps the tree up to date in another way, until it is cancelled. */
+  private val renew: suspend (ValueTree) -> Unit = {},
+  /** The value is in what a typed expression gave ([DebugVariables.isOfTyped]). */
+  internal val isOfTyped: Boolean = false,
   private val loadOpened:
     suspend (Flow<DebugVariables?>, ((DebugVariables) -> DebugVariables) -> Unit) -> Unit,
 ) {
   private val mutableVariables = MutableStateFlow(value)
   val variables: StateFlow<DebugVariables> = mutableVariables
+  private val mutablePast = MutableStateFlow(false)
+  /** The program went on and the value can't be had any more: this is how it was. */
+  val past: StateFlow<Boolean> = mutablePast
+
+  internal fun setPast(past: Boolean) {
+    if (past) change(DebugVariables::withoutWaiting)
+    mutablePast.value = past
+  }
 
   internal fun change(change: (DebugVariables) -> DebugVariables) = mutableVariables.update(change)
 
   /** Loads the children of what is open, until it is cancelled: the values can change. */
   suspend fun load() = coroutineScope {
     launch { root.collect { row -> change { it.withRoot(row) } } }
+    launch { renew(this@ValueTree) }
     variables
       .map { it.rows.getValue(DebugVariables.ROOT).container }
       .distinctUntilChanged()
@@ -985,7 +1047,10 @@ internal constructor(
       }
   }
 
-  fun toggle(row: Int) = change { it.toggled(row) }
+  fun toggle(row: Int) = change {
+    // The backend has forgotten what wasn't loaded.
+    if (past.value && !it.hasLoaded(row)) it else it.toggled(row)
+  }
 
   fun select(row: Int) = change { it.selecting(row) }
 
@@ -996,7 +1061,7 @@ internal constructor(
   /** A double click on "more items". */
   fun more(row: Int) {
     val value = variables.value.rows[row] ?: return
-    val more = value.more ?: return
+    val more = value.more?.takeUnless { past.value } ?: return
     change { it.loading(value.parent) }
     more()
   }

@@ -184,6 +184,7 @@ fable did not read the code again for this list. "Decided by" matters: an entry 
 | D121 | Escape while a speed search is open in a tool window the backend paints closes the search and moves the focus to the editor at once (measured in Git's branch tree) | The first Escape only closes the search, the next one goes to the editor. Example: click a branch in Git's log, type `m`, Escape: the tree keeps its keys, so the arrows still work there | An Escape does one thing at a time, as in IntelliJ without remote development. The backend says whether it used the key | intellij-head, 2026-12-28 (issue 852) | session/LuxPanelHost.kt; commit 5ed83017e |
 | D122 | While the project is indexed, tabs of files with the same name show the plain name, and get their folder afterwards (`UniqueVFilePathBuilderImpl`) | The folder shows from the start. Example: `a/Notes.txt` and `b/Notes.txt` right after joining, where the client has `Notes.txt` twice for a moment | Ideate doesn't know the indexing state. The names don't change after a start, and nothing is lost | intellij-head, 2026-12-28 (issue 991) | session/UniqueNameBuilder.kt `uniqueTabNames`; [plans/editor-tabs.md](plans/editor-tabs.md) |
 | D123 | A click on a value's icon in the debugger pins the value or takes the pin away, whatever made the click (`XDebuggerPinToTopAction`, `XDebuggerTreeRenderer`) | Only a mouse click does, also a mouse on an Android device: the pointer of the click decides. A finger's tap on the icon selects the row, and the row's menu pins | By touch the icon is part of the row one taps to select, and nothing turns into a pin beforehand; a pin set by accident would move the row and stay in the project | intellij-head, 2026-12-28 (issue 863) | ui/ProjectTreeView.kt `onIcon`; [plans/debug-tool-window.md](plans/debug-tool-window.md) |
+| D124 | An open Inspect window stays at "Collecting data…" after the next step (measured); it is 210 wide at first | The value is evaluated again at each later pause in the same method, thread and depth of the stack. Otherwise the old tree stays, grey, with a line saying that it is from an earlier pause; so does what a typed expression gave, a watch's too, and an expression with a call. 400 wide at first. Example: `list` shows its new size after Step Over; `counter.incrementAndGet()` turns grey. Limit: `this.total` can belong to another object when the same method is called again at the same depth. A call is found by the expression's text, in Java's form only; when in doubt the row is grey | An empty tree tells nothing, and old values mustn't look current. Evaluating what someone typed could change the program at each step | intellij-head, 2026-12-28 (issue 863) | `DebugSessions.renewInspected`; `DebugSessionsTest`; [plans/debug-tool-window.md](plans/debug-tool-window.md) |
 
 Not entries, on purpose:
 
@@ -196,3 +197,10 @@ Not entries, on purpose:
 
 Runtime could not tell its commits from ui's for the time before its notes begin, so older deviations may still be
 missing; a session that finds one adds it as the next number.
+
+## Addendum (2026-12-28, 11:10 IST): D8 and the close button
+
+The row of D8 above still has "An × close button on Windows, Linux and Android … waiting for the user". The user decided on
+2026-11-30: no close button in a dialog's title bar on any system, and no product icon
+([plans/dialog-look.md](plans/dialog-look.md), addendum of that day). A dialog is closed by its button, Escape or Android's Back.
+Example: Inspect… has a Close button at the bottom, where IntelliJ's has only the window's own button (issue 863).

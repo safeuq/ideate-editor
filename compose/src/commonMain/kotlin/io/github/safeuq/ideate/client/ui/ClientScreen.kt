@@ -118,6 +118,7 @@ import io.github.safeuq.ideate.client.session.EditorWindow
 import io.github.safeuq.ideate.client.session.FRONTEND_ONLY_CLIENT_ACTIONS
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.HeaderActions
+import io.github.safeuq.ideate.client.session.InspectedValue
 import io.github.safeuq.ideate.client.session.LayoutsMenu
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.MORE_RUN_ACTIONS
@@ -136,6 +137,7 @@ import io.github.safeuq.ideate.client.session.StructureViews
 import io.github.safeuq.ideate.client.session.TabPreview
 import io.github.safeuq.ideate.client.session.ToolWindowDefaultLayoutManager
 import io.github.safeuq.ideate.client.session.ToolWindowFocus
+import io.github.safeuq.ideate.client.session.ViewedText
 import io.github.safeuq.ideate.client.session.canSplit
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
@@ -1832,7 +1834,14 @@ internal fun ScreenDialogs(
         }
       }
     }
-  state.debug.viewedText?.let { key(it) { ViewTextDialog(it, state, session, windowKeys) } }
+  state.debug.valueWindows.forEach { window ->
+    key(window) {
+      when (window) {
+        is ViewedText -> ViewTextDialog(window, state, session, windowKeys)
+        is InspectedValue -> InspectDialog(window, state, session, windowKeys)
+      }
+    }
+  }
   state.debug.objectToMark?.let { MarkObjectDialog(it.name, session::answerMark) }
   state.debug.valueError?.let {
     ErrorDialog(it.message, session::closeDebugValueError, it.title)

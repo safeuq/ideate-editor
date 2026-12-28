@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -2471,12 +2472,13 @@ class DebugSessionsTest {
 
   /**
    * The menu of a value had no View Text. A String's can be edited, and Set sends it as a Java
-   * literal; of what is no String the text only shows, also of several rows.
+   * literal; of what is no String the text only shows, also of several rows. Each opens a window of
+   * its own, so what was typed in another one stays.
    *
    * Bug: https://github.com/safeuq/ideate-editor/issues/863
    */
   @Test
-  fun aValuesTextShowsInADialog() {
+  fun aValuesTextShowsInAWindowOfItsOwn() {
     descriptors = listOf(message("""{"kind":"JavaValue","isString":true}"""))
     follow()
     start(9)
@@ -2492,7 +2494,8 @@ class DebugSessionsTest {
         .entries(names.map(::row), pause().variables)
         .filterIsInstance<MenuItem>()
         .single { it.label == "View Text" || it.label == "View/Edit Text" }
-    fun viewed() = debug.state.value.viewedText
+    fun windows() = debug.state.value.valueWindows
+    fun viewed() = windows().lastOrNull() as ViewedText?
 
     assertEquals("View Text", entry("count").label)
     entry("count").onClick()
@@ -2504,14 +2507,281 @@ class DebugSessionsTest {
     entry("greeting").onClick()
     assertEquals("say \"hi\"", viewed()?.text)
     calls.clear()
-    debug.answerViewedText(null)
-    assertNull(viewed())
+    val open = windows()
+    assertEquals(3, open.size)
+    debug.closeValueWindow(open[1])
+    assertEquals(listOf(open[0], open[2]), windows())
     assertEquals(emptyList(), calls)
-    entry("greeting").onClick()
-    debug.answerViewedText("a\n\"b\"")
-    assertNull(viewed())
+    debug.closeValueWindow(open[2], "a\n\"b\"")
+    assertEquals(listOf(open[0]), windows())
     val literal = expressionJson("\"a\\n\\\"b\\\"\"")
     assertEquals(listOf("""modifier.setValue {"uid":32} $literal"""), calls)
+  }
+
+  /**
+   * The menu of a value had no Inspect…. Its window asks for the value's children again after a
+   * change. When the program goes on, the backend forgets the values and would answer nothing: the
+   * window keeps what it showed.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anInspectedValueStaysWhenTheProgramGoesOn() {
+    follow()
+    start(9)
+    pauseAt(9, 18)
+    debug.watch(true)
+    addValues(20, 32 to "point", 33 to "count", modifiable = true)
+    present(20, 32, part("Value", "Point"), hasChildren = true)
+    val inspect =
+      ValueActions(inspect = { debug.inspect(tab().id, it) })
+        .entries(listOf(row("point")), pause().variables)
+        .first() as MenuItem
+    assertEquals("Inspect…" to true, inspect.label to inspect.enabled)
+    inspect.onClick()
+    inspect.onClick()
+    val windows = debug.state.value.valueWindows.map { it as InspectedValue }
+    assertEquals(listOf("point", "point"), windows.map { it.name })
+    fun asked() = calls.count { it.startsWith("value.computeChildren") && "\"uid\":32" in it }
+    val tree = windows.first().tree
+    val loading = scope.launch { tree.load() }
+    addValues(32, 34 to "corner")
+    present(32, 34, part("Value", "Corner"), hasChildren = true)
+    assertEquals(listOf("point = Point", "corner = Corner"), tree.rows())
+    assertEquals(1, asked())
+
+    debug.editValue(tab().id, row("count").id)
+    debug.finishValue(tab().id, row("count").id, expressionJson("8"))
+    valueAnswers
+      .single()
+      .complete(Json.parseToJsonElement("""{"type":"$RPC.SetValueResult.Success"}"""))
+    assertEquals(2, asked(), "not asked again after a change")
+    addValues(32, 35 to "corner")
+    present(32, 35, part("Value", "Corner"), hasChildren = true)
+
+    val corner = tree.variables.value.rows.values.single { it.name == "corner" }.id
+    val inside = checkNotNull(debug.inspectedTree(tab().id, corner, tree))
+    assertEquals(listOf("corner = Corner"), inside.rows())
+
+    // No expression gives this value: nothing is asked for, and the old tree says that it is old.
+    tree.toggle(tree.variables.value.rows.values.single { it.name == "corner" }.id)
+    assertContains(tree.rows().last(), "Collecting data")
+    event(9, "SessionResumed", state())
+    assertFalse(tree.past.value, "a step makes the tree flicker")
+    pauseAt(9, 19)
+    awaitPast(tree)
+    assertEquals(listOf("point = Point", "corner = Corner"), tree.rows())
+    val before = calls.size
+    val old = tree.variables.value.rows.values.single { it.name == "corner" }.id
+    tree.toggle(old)
+    assertFalse(old in tree.variables.value.expanded, "opens with nothing in it")
+    assertEquals(listOf("point = Point", "corner = Corner"), tree.rows())
+    assertEquals(before, calls.size, "asked for a value that the backend has forgotten")
+    debug.closeValueWindow(windows.first())
+    assertEquals(windows.drop(1), debug.state.value.valueWindows)
+    loading.cancel()
+  }
+
+  private fun awaitPast(tree: ValueTree, past: Boolean = true) = runBlocking {
+    withTimeout(10_000) { tree.past.first { it == past } }
+  }
+
+  /**
+   * After a step the window of Inspect… kept the old values, and a row opened then stayed at
+   * "Collecting data…": the value's expression has to be evaluated again at each pause.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anInspectedValueIsEvaluatedAgainAtEachPause() {
+    expressions[31] = expressionJson("this.total")
+    pausedWithTotal()
+    val icon = row("total").iconPath
+    val tree = checkNotNull(debug.inspectedTree(tab().id, row("total").id))
+    val loading = scope.launch { tree.load() }
+    event(9, "SessionResumed", state())
+    pauseAt(9, 19)
+    newFrames(true, frame(20, "at Main.main(Main.java:5)", 4))
+    assertContains(calls.last(), "evaluator.evaluateXExpression")
+    assertContains(calls.last(), "\"this.total\"")
+    answers.last().complete(evaluated(41))
+    presentResult(part("NumericValue", "4"), hasChildren = true)
+    assertEquals("total = 4", tree.rows().first())
+    assertEquals(icon, tree.variables.value.rows.getValue(DebugVariables.ROOT).iconPath)
+    assertFalse(tree.past.value)
+    tree.toggle(DebugVariables.ROOT)
+    addValues(41, 42 to "field")
+    present(41, 42, part("NumericValue", "7"))
+    assertEquals(listOf("total = 4", "field = 7"), tree.rows())
+
+    event(9, "SessionResumed", state())
+    pauseAt(9, 20)
+    newFrames(true, frame(20, "at Main.main(Main.java:5)", 4))
+    answers
+      .last()
+      .complete(
+        message("""{"type":"$RPC.XEvaluationResult.EvaluationError","errorMessage":"gone"}"""),
+      )
+    awaitPast(tree)
+    assertEquals(listOf("total = 4", "field = 7"), tree.rows())
+    assertTrue(
+      tree.variables.value.grey().rows.values.all { row ->
+        row.text.all { it.style == ValueStyle.COMMENT }
+      },
+    )
+
+    // It can be had again in a later pause.
+    pauseAt(9, 21)
+    newFrames(true, frame(20, "at Main.main(Main.java:5)", 4))
+    answers.last().complete(evaluated(43))
+    presentResult(part("NumericValue", "5"))
+    awaitPast(tree, false)
+    assertEquals("total = 5", tree.rows().first())
+    loading.cancel()
+  }
+
+  /**
+   * After Step Out the list in the window was closed: its first presentation had no children yet,
+   * the second one, with its size, did.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anInspectedValueStaysOpenWhenItsChildrenComeLate() {
+    expressions[31] = expressionJson("total")
+    pausedWithTotal()
+    present(20, 31, part("Value", "List"), hasChildren = true)
+    val tree = checkNotNull(debug.inspectedTree(tab().id, row("total").id))
+    val loading = scope.launch { tree.load() }
+    addValues(31, 32 to "field")
+    present(31, 32, part("NumericValue", "6"))
+    assertEquals(listOf("total = List", "field = 6"), tree.rows())
+    event(9, "SessionResumed", state())
+    pauseAt(9, 19)
+    newFrames(true, frame(20, "at Main.main(Main.java:5)", 4))
+    answers.last().complete(evaluated(41))
+    presentResult(part("Value", "List"))
+    presentResult(part("Value", "List size = 1"), hasChildren = true)
+    addValues(41, 42 to "field")
+    present(41, 42, part("NumericValue", "7"))
+    assertEquals(listOf("total = List size = 1", "field = 7"), tree.rows())
+    loading.cancel()
+  }
+
+  /** Inspects [row] at the first pause, goes on to a second one, and tells what it asked then. */
+  private fun inspectedOverAStep(
+    row: DebugValue,
+    source: ValueTree? = null,
+    frameNow: String = frame(20, "at Main.main(Main.java:5)", 4),
+  ): Int {
+    val before = answers.size
+    val tree = checkNotNull(debug.inspectedTree(tab().id, row.id, source))
+    val loading = scope.launch { tree.load() }
+    event(9, "SessionResumed", state())
+    pauseAt(9, 19)
+    newFrames(true, frameNow)
+    awaitPast(tree)
+    loading.cancel()
+    return answers.size - before
+  }
+
+  /**
+   * An expression that someone typed, e.g. `counter.incrementAndGet()`, would change the program at
+   * each step if Inspect… evaluated it again.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anInspectedResultIsNotEvaluatedAgain() {
+    pausedWithTotal()
+    debug.evaluate(tab().id, expressionJson("counter.incrementAndGet()"))
+    answers.single().complete(evaluated(41))
+    presentResult(part("NumericValue", "1"))
+    expressions[41] = expressionJson("counter")
+    val result = pause().variables!!.rows.values.single { it.place == DebugValue.Place.RESULT }
+    assertEquals(0, inspectedOverAStep(result))
+  }
+
+  /**
+   * So would a value inside a result, whose expression has the typed one in it.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun aValueInsideAResultIsNotEvaluatedAgain() {
+    pausedWithTotal()
+    debug.evaluate(tab().id, expressionJson("next()"))
+    answers.single().complete(evaluated(41))
+    presentResult(part("Value", "Point"), hasChildren = true)
+    val result = pause().variables!!.rows.values.single { it.place == DebugValue.Place.RESULT }
+    debug.toggleValue(tab().id, result.id)
+    addValues(41, 42 to "corner")
+    present(41, 42, part("Value", "Corner"), hasChildren = true)
+    expressions[42] = expressionJson("corner")
+    expressions[43] = expressionJson("corner.x")
+    // Set As Root in the window of `corner`: that tree doesn't have the result's row any more.
+    val corner = checkNotNull(debug.inspectedTree(tab().id, row("corner").id))
+    val loading = scope.launch { corner.load() }
+    addValues(42, 43 to "x")
+    present(42, 43, part("NumericValue", "1"))
+    loading.cancel()
+    val x = corner.variables.value.rows.values.single { it.name == "x" }
+    assertEquals(0, inspectedOverAStep(x, corner))
+  }
+
+  /**
+   * A watch is typed too.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anInspectedWatchIsNotEvaluatedAgain() {
+    pausedWithTotal()
+    debug.addWatch(tab().id, RecentExpression("next()"))
+    answers.single().complete(evaluated(41))
+    presentResult(part("NumericValue", "6"))
+    expressions[41] = expressionJson("next")
+    val watch = pause().variables!!.rows.values.single { it.watch != null }
+    // The variables themselves evaluate the watch again, as they always do: once.
+    assertEquals(1, inspectedOverAStep(watch))
+  }
+
+  /**
+   * A list's element can be `list.get(0)` to the backend: a call could change something.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anInspectedValueOfACallIsNotEvaluatedAgain() {
+    pausedWithTotal()
+    expressions[31] = expressionJson("list.get(0)")
+    assertEquals(0, inspectedOverAStep(row("total")))
+  }
+
+  /**
+   * `this.total` in a method that has called itself may be another object's.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anInspectedValueIsNotEvaluatedInADeeperCall() {
+    pausedWithTotal()
+    newFrames(true, frame(20, "at Main.main(Main.java:5)", 4))
+    expressions[31] = expressionJson("this.total")
+    val deeper = listOf(20, 21).joinToString { frame(it, "at Main.main(Main.java:5)", 4) }
+    assertEquals(0, inspectedOverAStep(row("total"), frameNow = deeper))
+  }
+
+  /**
+   * A cast is no call.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/863
+   */
+  @Test
+  fun anInspectedValueWithACastIsEvaluatedAgain() {
+    pausedWithTotal()
+    expressions[31] = expressionJson("((Point)this.total).x")
+    assertEquals(1, inspectedOverAStep(row("total")))
   }
 
   /**

@@ -143,6 +143,7 @@ internal class ValueActions(
   private val java: JavaActions? = null,
   val pins: Pins = Pins(),
   private val viewText: (rows: List<Int>) -> Unit = {},
+  private val inspect: (row: Int) -> Unit = {},
   /** Marks the row's object, or takes its mark away. */
   private val mark: (row: Int) -> Unit = {},
   /** The field in a row for its new value, at a place of the tree, which is so wide. */
@@ -179,6 +180,12 @@ internal class ValueActions(
       }
     val view = listOfNotNull(pin, viewText, viewAs) + java?.ofView().orEmpty()
     return listOfNotNull(
+      item(
+        IdeateBundle.message("debug.inspect"),
+        null,
+        value?.canBeWatched == true && value.container != null,
+        inspect,
+      ),
       // MarkObjectAction.update: a menu has it only for what can be marked.
       item(
           if (value?.mark == null) IdeateBundle.message("debug.mark.object")

@@ -344,6 +344,7 @@ private fun VariablesView(
         pins = Pins(pinned, session::togglePinned),
         viewText = { session.viewDebugText(tab.id, it) },
         mark = { session.markObject(tab.id, it) },
+        inspect = { session.inspect(tab.id, it) },
       )
     }
   // The tree stays while it is empty: the focus in it would go with it, and the keys with that.

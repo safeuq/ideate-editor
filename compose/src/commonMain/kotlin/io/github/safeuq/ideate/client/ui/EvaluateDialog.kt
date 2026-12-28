@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.EvaluateDialogState
@@ -59,6 +60,7 @@ import io.github.safeuq.ideate.client.session.EvaluationMode
 import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.FullValue
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.ValueTree
 import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
@@ -111,40 +113,7 @@ internal fun EvaluateDialog(
       fieldName = "evaluateDialog",
     )
   val tab = state.debug.tabs.firstOrNull { it.id == dialog.id }
-  val clipboard = LocalClipboardManager.current
-  val scope = rememberCoroutineScope()
-  val valueActions =
-    remember(dialog.result, tab, state) {
-      val tree = dialog.result
-      if (tab == null || tree == null) ValueActions()
-      else
-        ValueActions(
-          edit = { session.editDebugValue(tab.id, it, tree) },
-          copy = { rows ->
-            scope.launch {
-              session.debugValuesToCopy(tab.id, rows, tree)?.let {
-                clipboard.setText(AnnotatedString(it))
-              }
-            }
-          },
-          copyName = { clipboard.setText(AnnotatedString(it)) },
-          evaluate =
-            { row: Int? -> session.evaluateDebugValue(tab.id, row, tree) }.takeIf {
-              tab.pause != null
-            },
-          focused = session.focusedValues,
-          watch = { session.watchDebugValues(tab.id, it, tree) },
-          jump = { row, type -> session.jumpToDebugSource(tab.id, row, type, tree) },
-          createRenderer = { session.createRenderer(tab.id, it, tree) },
-          setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer, tree) },
-          java = javaActions(session, tab, tree),
-          pins = Pins(state.debug.pinned, session::togglePinned),
-          viewText = { session.viewDebugText(tab.id, it, tree) },
-          mark = { session.markObject(tab.id, it, tree) },
-        ) { row, at, width, onClosed ->
-          RowField(row, at, tab, state, session, width, tree, onClosed)
-        }
-    }
+  val valueActions = treeActions(dialog.result, tab, state, session)
   EvaluateDialog(
     dialog,
     editor,
@@ -162,6 +131,58 @@ internal fun EvaluateDialog(
     },
     valueActions,
   )
+}
+
+/** What the menu and the keys do in [tree], which a dialog shows; nothing once [tab] is gone. */
+@Composable
+internal fun treeActions(
+  tree: ValueTree?,
+  tab: DebugTab?,
+  state: SessionState,
+  session: ClientSession,
+): ValueActions {
+  val clipboard = LocalClipboardManager.current
+  val scope = rememberCoroutineScope()
+  val past = tree?.past?.collectAsState()?.value == true
+  return remember(tree, tab, state, past) {
+    if (tab == null || tree == null) ValueActions()
+    // The backend has forgotten the values: what shows can still be copied.
+    else if (past)
+      ValueActions(
+        copy = { rows ->
+          val copied = rows.mapNotNull { tree.variables.value.rows[it]?.raw }
+          if (copied.isNotEmpty()) clipboard.setText(AnnotatedString(copied.joinToString("\n")))
+        },
+      )
+    else
+      ValueActions(
+        edit = { session.editDebugValue(tab.id, it, tree) },
+        copy = { rows ->
+          scope.launch {
+            session.debugValuesToCopy(tab.id, rows, tree)?.let {
+              clipboard.setText(AnnotatedString(it))
+            }
+          }
+        },
+        copyName = { clipboard.setText(AnnotatedString(it)) },
+        evaluate =
+          { row: Int? -> session.evaluateDebugValue(tab.id, row, tree) }.takeIf {
+            tab.pause != null
+          },
+        focused = session.focusedValues,
+        watch = { session.watchDebugValues(tab.id, it, tree) },
+        jump = { row, type -> session.jumpToDebugSource(tab.id, row, type, tree) },
+        createRenderer = { session.createRenderer(tab.id, it, tree) },
+        setRenderer = { rows, renderer -> session.setRenderer(tab.id, rows, renderer, tree) },
+        java = javaActions(session, tab, tree),
+        pins = Pins(state.debug.pinned, session::togglePinned),
+        viewText = { session.viewDebugText(tab.id, it, tree) },
+        mark = { session.markObject(tab.id, it, tree) },
+        inspect = { session.inspect(tab.id, it, tree) },
+      ) { row, at, width, onClosed ->
+        RowField(row, at, tab, state, session, width, tree, onClosed)
+      }
+  }
 }
 
 /**
@@ -373,17 +394,23 @@ private fun ColumnScope.Result(
         Modifier.align(BiasAlignment(0f, -1 / 3f)),
         style = LocalClientFonts.current.label(Islands.textSecondary),
       )
-    else key(tree) { ResultTree(tree, scheme, fullText, actions) }
+    else key(tree) { ResultTree(tree, scheme, fullText, actions, "evaluateDialogResult") }
   }
 
+/** The rows of [tree] in a dialog, with the values' menu and keys. */
 @Composable
-private fun ResultTree(
+internal fun ResultTree(
   tree: ValueTree,
   scheme: EditorScheme?,
   fullText: (FullValue) -> Flow<FullText>,
   actions: ValueActions,
+  tag: String,
+  /** Takes the focus as soon as it is there. */
+  takesFocus: Boolean = false,
 ) {
-  val variables by tree.variables.collectAsState()
+  val past by tree.past.collectAsState()
+  val current by tree.variables.collectAsState()
+  val variables = remember(current, past) { if (past) current.grey() else current }
   val pinned = actions.pins.members
   val shown = remember(variables, scheme, pinned) { variables.asTree(scheme, pinned) }
   val selected = shown.selectedRows.mapNotNull(variables.rows::get)
@@ -399,13 +426,15 @@ private fun ResultTree(
   BoxWithConstraints(
     Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() },
   ) {
+    // In here: the tree isn't there before the layout.
+    if (takesFocus) LaunchedEffect(Unit) { focus.requestFocus() }
     ProjectTreeView(
       shown,
       onToggle = { tree.toggle(it.id) },
       onSelect = { tree.select(it.id) },
       onOpen = { tree.more(it.id) },
       Modifier.fillMaxSize()
-        .testTag("evaluateDialogResult")
+        .testTag(tag)
         .focusRequester(focus)
         .then(
           with(actions) { Modifier.evaluatesSelected(selected.firstOrNull()) },
@@ -415,7 +444,7 @@ private fun ResultTree(
           if (event.type == KeyEventType.KeyDown) action?.invoke()
           action != null
         },
-      onMenu = { menuRow = it.id },
+      onMenu = { node: TreeNode -> menuRow = node.id }.takeUnless { past },
       menuEntries = { actions.entries(variables.valuesFor(menuRow, shown), variables) },
       onIcon = { actions.pins.toggle(variables, it.id) },
       onSelectRows = tree::selectRows,

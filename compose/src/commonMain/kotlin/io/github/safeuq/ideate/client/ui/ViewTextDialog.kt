@@ -58,7 +58,7 @@ internal fun ViewTextDialog(
     viewed.text,
     viewed.set != null,
     state.scheme,
-    session::answerViewedText,
+    { session.closeValueWindow(viewed, it) },
     DialogFrame(
       minimum = SIZE,
       bounds,

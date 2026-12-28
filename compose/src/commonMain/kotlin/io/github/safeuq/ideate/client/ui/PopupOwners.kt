@@ -9,6 +9,7 @@ import io.github.safeuq.ideate.client.session.BreakpointsDialogState
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.session.LuxDialog
 import io.github.safeuq.ideate.client.session.SessionState
+import io.github.safeuq.ideate.client.session.ValueWindow
 import io.github.safeuq.ideate.client.ui.lux.closeWindow
 
 /**
@@ -29,6 +30,7 @@ internal class PopupOwners {
     val open =
       SINGLES.filter { it.isOpen(state) } +
         state.luxDialogs +
+        state.debug.valueWindows +
         state.backendPopups.map(::keyOf) +
         hosts
     // Unobserved: the composition that settles would else start again at each change.
@@ -47,6 +49,10 @@ internal class PopupOwners {
     if (owners.values.all { it == dock }) return state
     return SINGLES.filter { it.isOpen(state) && !isIn(dock, it) }
       .fold(state) { shown, single -> single.without(shown) }
+      .let { shown ->
+        val windows = state.debug.valueWindows.filter { isIn(dock, it) }
+        shown.copy(debug = shown.debug.copy(valueWindows = windows))
+      }
       .copy(
         luxDialogs = state.luxDialogs.filter { isIn(dock, it) },
         backendPopups = state.backendPopups.filter { isIn(dock, keyOf(it)) },
@@ -69,6 +75,7 @@ internal class PopupOwners {
     when (item) {
       is Single -> item.cancel != null
       is LuxDialog -> item.popup
+      is ValueWindow -> false
       is ToolWindowLayoutActions -> false
       else -> true
     }
@@ -101,9 +108,6 @@ internal class PopupOwners {
         Single({ it.debug.closing != null }) { it.copy(debug = it.debug.copy(closing = null)) },
         Single({ it.debug.valueError != null }) {
           it.copy(debug = it.debug.copy(valueError = null))
-        },
-        Single({ it.debug.viewedText != null }) {
-          it.copy(debug = it.debug.copy(viewedText = null))
         },
         Single({ it.debug.objectToMark != null }) {
           it.copy(debug = it.debug.copy(objectToMark = null))

@@ -1797,7 +1797,16 @@ class ClientSession(
     debugSessions?.viewText(id, rows, tree)
   }
 
-  fun answerViewedText(text: String?) = onRd { debugSessions?.answerViewedText(text) }
+  fun closeValueWindow(window: ValueWindow, text: String? = null) = onRd {
+    debugSessions?.closeValueWindow(window, text)
+  }
+
+  fun inspect(id: String, row: Int, tree: ValueTree? = null) = onRd {
+    debugSessions?.inspect(id, row, tree)
+  }
+
+  fun inspectedTree(id: String, row: Int, source: ValueTree) =
+    debugSessions?.inspectedTree(id, row, source)
 
   fun answerMark(label: String?) = onRd { debugSessions?.answerMark(label) }
 

@@ -1215,3 +1215,63 @@ The text of a value in a window of its own, which doesn't block. It is the text 
 Seen in Ideate on macOS with a scratch backend: both windows, and Set gave `greeting` a new text with quotes and a line break.
 Not checked: touch, several rows and the Evaluate dialog by hand, an error from Set, a very long text, and the look against
 JetBrains Client, e.g. the 3 before the text.
+
+## Addendum (2026-12-28 11:10 IST): Inspect…, and a window for each value (issue 863)
+
+Inspect… is the first entry of a value's menu, on for one value. It opens the value as a tree in a window that doesn't block.
+
+| Step | Shown |
+|---|---|
+| Inspect… on `point` | window "Inspect 'point'", `point` open and selected |
+| `corner` selected, Set As Root | `corner` is the only top row; the title stays |
+| Back, or Alt+Left | `point` again, open as before |
+| Inspect… on `point` again | a second window |
+| a value is set in the same pause | the children are asked for again |
+| Step Over in the same method | after the pause, `point` evaluated again, with its new values |
+| Step Into another method, or the program runs on | the old tree in grey, with the line "These values are from an earlier pause of the program." |
+
+- View Text now opens a window each time too, so text typed in one stays when another opens. This replaces "One window at a
+  time" in the addendum above. The open windows are one list, `DebugState.valueWindows`.
+- Set As Root is on for a row below the top that can be opened. There is room for 11 roots besides the first.
+- It keeps its place and size for each project; a second window opens at the same saved place, as in the sources.
+- Classes: `XInspectAction`, `XInspectDialog`, `XDebuggerTreeCreator`, `DebuggerTreeWithHistoryPanel`.
+
+### At a later pause (deviation D124)
+
+The backend forgets a pause's values when the program goes on. In JetBrains Client an open Inspect window stays at
+"Collecting data…" after one Step Over (measured 2026-12-28). Ideate asks for the value's expression when the window opens, and
+evaluates it at each later pause.
+
+| Inspected | Its expression | At the next pause |
+|---|---|---|
+| the variable `list` | `list` | evaluated again |
+| a field | `((Point)this.point).x` | evaluated again; a cast is no call |
+| an element of a list | `list.get(0)`, if the backend gives a call | grey: a call could change something |
+| a result or a watch, and every row in it | `counter.incrementAndGet()` | grey: it would count one up at each step |
+| `total` after a step into another method, thread or depth of the stack | `this.total` | grey: it may belong to another object |
+
+- Grey, too, when the evaluation fails. The next pause in the same method tries again.
+- For half a second after the program goes on, the old values stay as they are, so that a step doesn't flicker.
+- Old values: no menu, Set As Root is off, a row that wasn't loaded doesn't open, and Copy Value works on what is loaded.
+- Limits: a call is found by the expression's text, in Java's form only. The same method can be called again at the same depth
+  for another object, e.g. `a.sum()` and then `b.sum()`: `this.total` is then the second one's. While the frames aren't loaded,
+  the depth isn't known and isn't compared.
+
+### Measured in JetBrains Client (2026-12-28, 263.7307.200)
+
+| Window | Size | Parts |
+|---|---|---|
+| Inspect 'list' | 210 × 581 at the first opening | title 29; insets 8, 12, 8, 12; toolbar 34 with buttons 26 × 24; framed tree, rows 24 |
+| View/Edit Text | 324 × 287 | framed text 300 × 200; Set (off until the text changes), Close |
+
+Ideate's Inspect window is 400 wide at first, part of D124: the line about old values and most values don't fit in 210.
+The title bar's button closes View/Edit Text without a question, also with changed text (`DialogWrapper.doCancelAction`).
+
+### Seen live, and not checked
+
+Seen in Ideate on macOS with a scratch backend: `list` over four pauses (size 2, 3, 4, with the new elements); a new root and
+Back; `list.size() + 100` grey after one step; grey in another method, and after Step Out current again with the same rows open;
+in a method that calls itself, `depth` stays 2 in grey while the deeper call has 1; two windows of each kind, where typed text in
+the first View/Edit Text stays; Close shuts only its own window.
+Not checked by hand: a phone's size and touch, a value set while it is inspected, Escape, Forward, several threads, a language
+other than Java.
