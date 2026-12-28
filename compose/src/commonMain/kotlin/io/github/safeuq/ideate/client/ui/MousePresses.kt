@@ -1,5 +1,6 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -28,12 +29,34 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.MouseStroke
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
+
+/**
+ * `JBTabsImpl`'s mouse wheel listener: an upright turn over a row of tabs scrolls it sideways. A
+ * sideways turn, e.g. of two fingers on a trackpad, is left to [scroll] itself.
+ */
+internal fun Modifier.wheelScrollsSideways(scroll: ScrollState): Modifier =
+  pointerInput(scroll) {
+    // Compose's own steps for a turn of 1: `MacOSCocoaConfig`, and Android's scroll factor.
+    // shortcut: Linux and Windows scroll by the window's size there; do so once it feels wrong.
+    val step = (if (IS_MAC) 10.dp else 64.dp).toPx()
+    awaitPointerEventScope {
+      while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val change = event.changes.first()
+        val delta = change.scrollDelta
+        if (event.type != PointerEventType.Scroll || delta.x != 0f || delta.y == 0f) continue
+        scroll.dispatchRawDelta(delta.y * step)
+        change.consume()
+      }
+    }
+  }
 
 /** Counts a mouse's clicks, as AWT does for `MouseEvent.getClickCount`. */
 internal class MousePresses {

@@ -138,3 +138,10 @@ The row scrolls until the whole selected tab shows, with the row's 4 dp padding 
 | A tab dragged in the scrolled row | follows the mouse exactly and stays where it was dropped |
 
 **Not checked**: a tab wider than the row (test only), touch, Android, Windows and Linux; and from issue 853 the terminal tab's menu entry, the Window menu, a tab dragged out into a window with sorting on.
+
+## Addendum 2026-12-28 08:27 IST: the mouse wheel over the tab row (issue 1002)
+
+IntelliJ hands every wheel turn over a row of tabs on as a sideways one (`JBTabsImpl`'s mouse wheel listener adds
+Shift to it), so an upright wheel scrolls the row. Ideate's row does the same now (`wheelScrollsSideways`). The step is
+Compose's own, not IntelliJ's: 10 dp for a turn of 1 on a Mac, 64 dp elsewhere. IntelliJ's side is from its sources.
+**Not checked**: Windows, Linux, and a mouse on Android.

@@ -2852,6 +2852,7 @@ private fun EditorTabs(
         .fillMaxHeight()
         .onGloballyPositioned { tabRow.bounds = it.boundsInRoot() }
         .onSizeChanged { viewport = it.width }
+        .wheelScrollsSideways(scroll)
         .horizontalScroll(scroll)
         .padding(horizontal = TAB_ROW_PADDING),
       verticalAlignment = Alignment.CenterVertically,
