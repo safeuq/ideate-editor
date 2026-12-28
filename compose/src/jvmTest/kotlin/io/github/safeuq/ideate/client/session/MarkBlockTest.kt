@@ -390,4 +390,35 @@ class MarkBlockTest {
     document[20_002] = warning(20_002)
     assertEquals(20_001, count(shown()))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/911
+   *
+   * The screen compares the scopes for sticky lines after each letter: a moved scope makes them
+   * another list, new blocks with the same scopes don't, and no list is made to find that out.
+   */
+  @Test
+  fun comparingTheStickyScopesMakesNoList() {
+    fun marks() =
+      DocumentMarks().also { marks ->
+        for (id in 0L until 20_000L) {
+          marks.markup("document")[id] =
+            markOfKind(5, mark(id, id.toInt() * 10, id.toInt() * 10 + 5), false)
+        }
+      }
+    val marks = marks()
+    fun shown() = marks.shown(300_000) { true }.stickyRanges()
+    val before = shown()
+    val again = marks().shown(300_000) { true }.stickyRanges()
+    val unchanged = shown()
+    // Behind the first scopes of the first block, so that nothing differs at once.
+    marks.move(listOf(EditSession.TextEdit(1_003, 0, 1)))
+    val typed = shown()
+    val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+    val start = threads.currentThreadAllocatedBytes
+    val isSame = listOf(before == unchanged, before == again, before == typed)
+    val allocated = threads.currentThreadAllocatedBytes - start
+    assertEquals(listOf(true, true, false), isSame)
+    assertTrue(allocated < 200_000, "$allocated bytes to compare them")
+  }
 }

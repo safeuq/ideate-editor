@@ -1,6 +1,8 @@
 package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.lazy.LazyListState
+import io.github.safeuq.ideate.client.session.CodeVisionLayout
+import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.VisualLines
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -210,9 +212,10 @@ class MarkdownPreviewTest {
   @Test
   fun theEditorsTopIsAPlaceInTheText() {
     val visual = VisualLines(intArrayOf(0, 10, 30), 35, emptyList())
+    val visions = VisionRows(emptyList(), CodeVisionLayout(), DocumentLines.of(""), visual)
     fun top(row: Int, offset: Int): Float? {
       val place = EditorPlace(LazyListState(row, offset))
-      place.rows = ShownRows("", 0, emptyList(), visual, emptyMap(), EditorCoordinateMapper(20, 3))
+      place.rows = ShownRows("", 0, emptyList(), visual, visions, EditorCoordinateMapper(20, 3))
       return place.topOffset()
     }
     assertEquals(listOf(0f, 10f, 20f, 30f), listOf(top(0, 0), top(1, 0), top(1, 10), top(2, 5)))

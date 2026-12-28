@@ -1318,18 +1318,17 @@ fun EditorView(
           row to LogpointBoxLayout.inlayHeight(metrics.lineHeight.roundToInt(), density.density)
         }
     }
-  // Code Vision: the entries above a line's first row, and those behind its last; none for a line
-  // inside a fold.
-  val (visionsAbove, visionsAfter) =
+  // Code Vision: the entries above a line's first row, and those behind its last.
+  val visions =
     remember(Same(highlights), codeVision, visual) {
-      visionsByRow(highlights, codeVision, lines, visual)
+      VisionRows(highlights, codeVision, lines, visual)
     }
   val visionBounds = remember { CodeVisionBounds() }
   // What stands above a row, both kinds together.
   val rowGaps =
-    remember(logpointGaps, visionsAbove, metrics.lineHeight) {
-      (logpointGaps.keys + visionsAbove.keys).associateWith { row ->
-        val vision = if (row in visionsAbove) metrics.lineHeight.roundToInt() else 0
+    remember(logpointGaps, visions.above, metrics.lineHeight) {
+      (logpointGaps.keys + visions.above).associateWith { row ->
+        val vision = if (row in visions.above) metrics.lineHeight.roundToInt() else 0
         (logpointGaps[row] ?: 0) + vision
       }
     }
@@ -1494,13 +1493,12 @@ fun EditorView(
     if (isWrapped && (viewport == IntSize.Zero || wrapWidth == 0f)) return@SideEffect
     val rowsBefore = place.rows
     val atStart = placeAtStart[0]
-    val rows = ShownRows(file.text, caret, folds, visual, visionsAbove, mapper)
+    val rows = ShownRows(file.text, caret, folds, visual, visions, mapper)
     place.rows = rows
     placeAtStart[0] = null
     if (rowsBefore == null) return@SideEffect
     val isTextSame = rowsBefore.text == file.text
-    if (rowsBefore.visual === visual && rowsBefore.visions.keys == visionsAbove.keys)
-      return@SideEffect
+    if (rowsBefore.visual === visual && rowsBefore.visions.above == visions.above) return@SideEffect
     if (
       !isTextSame &&
         !rows.hasOtherFoldsOrVisionsThan(rowsBefore) &&
@@ -1629,8 +1627,7 @@ fun EditorView(
       Same(caretsByRow),
       Same(foldAnchors),
       Same(logpointGaps),
-      Same(visionsAbove),
-      Same(visionsAfter),
+      Same(visions),
       Same(rowGaps),
       Same(gutterFills),
       Same(visual),
@@ -1646,8 +1643,7 @@ fun EditorView(
         caretsByRow,
         foldAnchors,
         logpointGaps,
-        visionsAbove,
-        visionsAfter,
+        visions,
         rowGaps,
         gutterFills.associate { visual.visualRowOf(it.start) to it.gutterFill!! },
       )
@@ -1830,7 +1826,7 @@ fun EditorView(
             val vision =
               visual
                 .lastRowOfLine(line)
-                .takeIf { it in visionsAfter }
+                .takeIf { visions.isAfter(it) }
                 ?.let { visionBounds.widthsBehind[it] } ?: 0
             val texts =
               values.sumOf {
@@ -3943,7 +3939,9 @@ fun EditorView(
                 // shortcut: a logpoint's box has no selection of its own; when it is asked for.
                 visionEnd = { row ->
                   visionBounds.widthsAbove[row]
-                    ?.takeIf { row in marks.visionsAbove && row !in marks.logpointGaps }
+                    ?.takeIf {
+                      marks.visions.entriesAbove(row).isNotEmpty() && row !in marks.logpointGaps
+                    }
                     ?.let {
                       it + columnsAt(row).x(visionColumn(lines.text(visual.row(row).firstLine)))
                     }
@@ -4557,7 +4555,7 @@ fun EditorView(
               }
             val lineGuides = marks.guidesByLine[line].orEmpty()
             // For EditorLine's lambda: with all marks in it, each caret move would draw every row.
-            val visionsAfterRows = marks.visionsAfter
+            val hasVisionAfter = marks.visions.isAfter(row)
             val separated = foldSeparators?.let {
               visualRow.pieces.firstNotNullOfOrNull { it.region }
             }
@@ -4665,10 +4663,11 @@ fun EditorView(
                 }
               }
             }
-            marks.visionsAbove[row]?.let { entries ->
+            val entriesAbove = marks.visions.entriesAbove(row)
+            if (entriesAbove.isNotEmpty()) {
               visionRow(
                 row,
-                entries,
+                entriesAbove,
                 columnsOf(row).x(visionColumn(lines.text(line))),
                 true,
                 selectedRows?.ofVisions(row),
@@ -4754,7 +4753,7 @@ fun EditorView(
               hoveredInlineValue = inlineValues.hovered?.takeIf { it.first == row }?.second,
               onInlineValuesPlaced = { inlineValues.placed[row] = it },
               visionWidth = {
-                if (row in visionsAfterRows) visionBounds.widthsBehind[row] else null
+                if (hasVisionAfter) visionBounds.widthsBehind[row] else null
               },
               isExecutionLine = executionPoint?.line == visualRow.lastLine,
               breakpoint = marks.breakpointsByLine[line].takeIf { startsLine },
@@ -4768,13 +4767,13 @@ fun EditorView(
                 } ?: 0f
               },
             )
-            marks.visionsAfter[row]?.let { entries ->
+            if (hasVisionAfter) {
               val end = visual.columnOf(row, visualRow.end)
               val hints = marks.hintsByRow[row] ?: RowHints.NONE
               val left = wrapIndent(row) + columnsOf(row).x(end) + hints.textShift(end)
               visionRow(
                 row,
-                entries,
+                marks.visions.entriesAfter(row),
                 left + metrics.charWidth + VISION_MARGIN * density.density,
                 false,
                 null,
@@ -6813,26 +6812,6 @@ private fun hintsIn(highlights: List<Highlight>, switchedLists: Map<Long, Set<In
     val switched = switchedLists[highlight.id] ?: return@map highlight
     highlight.copy(hint = highlight.hint?.switched(switched))
   }
-
-/** The Code Vision entries above the rows and those after them, by row. */
-private fun visionsByRow(
-  highlights: List<Highlight>,
-  codeVision: CodeVisionLayout,
-  lines: DocumentLines,
-  visual: VisualLines,
-): Pair<Map<Int, List<Highlight>>, Map<Int, List<Highlight>>> {
-  val above = HashMap<Int, List<Highlight>>()
-  val after = HashMap<Int, List<Highlight>>()
-  for ((line, entries) in
-    highlights.ofKind(MarkKind.CODE_VISION).groupBy { lines.lineOf(it.start) }) {
-    val row = visual.visualRowOf(lines.starts[line])
-    if (visual.lineOfRow(row) != line) continue
-    val (first, second) = codeVision.ofLine(entries)
-    if (first.isNotEmpty()) above[row] = first
-    if (second.isNotEmpty()) after[visual.lastRowOfLine(line)] = second
-  }
-  return above to after
-}
 
 /** A key of `remember` that is equal only for the same [value], not for one with equal content. */
 private class Same(private val value: Any) {

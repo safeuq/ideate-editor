@@ -67,8 +67,7 @@ internal class EditorLineMarks(
   val caretsByRow: Map<Int, List<EditorCaret>>,
   val foldAnchors: Map<Int, FoldRegion>,
   val logpointGaps: Map<Int, Int>,
-  val visionsAbove: Map<Int, List<Highlight>>,
-  val visionsAfter: Map<Int, List<Highlight>>,
+  val visions: VisionRows,
   val rowGaps: Map<Int, Int>,
   val gutterFills: Map<Int, GutterFill>,
 )

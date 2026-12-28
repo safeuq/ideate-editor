@@ -220,17 +220,26 @@ internal class Highlights(
   private fun inOrder(found: List<Found>): List<Highlight> =
     found.sortedWith(FOUND_ORDER).map { it.kept.drawn(scheme).movedBy(it.shift) }
 
-  /** Those that have a place in common with [from]..[to], or end or start there. */
-  fun touching(from: Int, to: Int): List<Highlight> {
+  /** Those that have a place in common with [from]..[to], or end or start there; of one [kind]. */
+  fun touching(from: Int, to: Int, kind: MarkKind? = null): List<Highlight> {
     val found = ArrayList<Found>()
     for (piece in pieces) {
       if (piece.block.endAt(piece.shift) < from) continue
-      for (kept in piece.block.marks) {
+      val marks = if (kind == null) piece.block.marks else piece.block.ofKind(kind, scheme)
+      for (kept in marks) {
         if (kept.mark.start + piece.shift > to) break
         if (kept.mark.end + piece.shift >= from) found += Found(kept, piece.shift)
       }
     }
-    return inOrder(found) + over.filter { it.start <= to && it.end >= from }
+    return inOrder(found) + over.touching(from, to, kind)
+  }
+
+  /** Each of [kind] in no order, not moved to its place: that would make every one anew. */
+  fun eachOfKind(kind: MarkKind, action: (Highlight, start: Int) -> Unit) {
+    for (piece in pieces) for (kept in piece.block.ofKind(kind, scheme)) {
+      action(kept.drawn(scheme), kept.mark.start + piece.shift)
+    }
+    for (highlight in over) if (kind.has(highlight)) action(highlight, highlight.start)
   }
 
   fun ofKind(kind: MarkKind): List<Highlight> =
@@ -311,17 +320,29 @@ internal class StickyRanges(private val pieces: List<MarkPiece>) : AbstractList<
     return found.sortedBy { it.start }
   }
 
-  /** As [Highlights.equals]: the same blocks at the same place needn't be looked into. */
-  override fun equals(other: Any?) =
-    if (other !is StickyRanges) super.equals(other)
-    else
-      other === this ||
-        pieces.size == other.pieces.size &&
-          pieces.indices.all {
-            pieces[it].block === other.pieces[it].block &&
-              pieces[it].shift == other.pieces[it].shift
-          } ||
-        super.equals(other)
+  /**
+   * As [Highlights.equals], block by block: after a letter all scopes below it have moved, and two
+   * whole lists would be made to find that out (issue 911).
+   */
+  override fun equals(other: Any?): Boolean {
+    if (other !is StickyRanges) return super.equals(other)
+    if (other === this) return true
+    return pieces.size == other.pieces.size &&
+      pieces.indices.all { index ->
+        val mine = pieces[index]
+        val its = other.pieces[index]
+        if (mine.block === its.block) return@all mine.shift == its.shift
+        val marks = mine.block.ofKind(RawKind.STICKY_LINE)
+        val itsMarks = its.block.ofKind(RawKind.STICKY_LINE)
+        marks.size == itsMarks.size &&
+          marks.indices.all {
+            val first = marks[it].mark
+            val second = itsMarks[it].mark
+            first.start + mine.shift == second.start + its.shift &&
+              first.end + mine.shift == second.end + its.shift
+          }
+      }
+  }
 
   override fun hashCode() = super.hashCode()
 }
@@ -331,8 +352,18 @@ internal fun List<StickyRange>.stickyTouching(from: Int, to: Int): List<StickyRa
   if (this is StickyRanges) touching(from, to) else filter { it.start <= to && it.end >= from }
 
 /** [Highlights.touching], also for a plain list. */
-internal fun List<Highlight>.touching(from: Int, to: Int): List<Highlight> =
-  if (this is Highlights) touching(from, to) else filter { it.start <= to && it.end >= from }
+internal fun List<Highlight>.touching(
+  from: Int,
+  to: Int,
+  kind: MarkKind? = null,
+): List<Highlight> =
+  if (this is Highlights) touching(from, to, kind)
+  else filter { it.start <= to && it.end >= from && kind?.has(it) != false }
+
+/** [Highlights.eachOfKind], also for a plain list. */
+internal fun List<Highlight>.eachOfKind(kind: MarkKind, action: (Highlight, start: Int) -> Unit) =
+  if (this is Highlights) eachOfKind(kind, action)
+  else forEach { if (kind.has(it)) action(it, it.start) }
 
 /** [Highlights.ofKind], also for a plain list. */
 internal fun List<Highlight>.ofKind(kind: MarkKind): List<Highlight> =

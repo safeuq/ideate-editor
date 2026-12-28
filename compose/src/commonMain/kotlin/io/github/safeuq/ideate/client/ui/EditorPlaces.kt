@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.IntSize
 import io.github.safeuq.ideate.client.session.DiffFolding
 import io.github.safeuq.ideate.client.session.DocumentLines
 import io.github.safeuq.ideate.client.session.FoldRegion
-import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.TextChange
 import io.github.safeuq.ideate.client.session.VisualLines
 import io.github.safeuq.ideate.client.ui.terminal.TerminalPlace
@@ -152,12 +151,12 @@ internal class ShownRows(
   val caret: Int,
   val folds: List<FoldRegion>,
   val visual: VisualLines,
-  val visions: Map<Int, List<Highlight>>,
+  val visions: VisionRows,
   val mapper: EditorCoordinateMapper,
 ) {
   /** Folds or code vision came, went, opened or closed: more than typing changes by itself. */
   fun hasOtherFoldsOrVisionsThan(other: ShownRows): Boolean =
-    folds.collapsed() != other.folds.collapsed() || visions.ids() != other.visions.ids()
+    folds.collapsed() != other.folds.collapsed() || visions.idsAbove() != other.visions.idsAbove()
 
   /**
    * Where [newText] differs: from the first to the second offset in [text]. [change] tells it
@@ -189,8 +188,6 @@ internal class ShownRows(
   }
 
   private fun List<FoldRegion>.collapsed() = filterNot { it.expanded }.mapTo(HashSet()) { it.id }
-
-  private fun Map<Int, List<Highlight>>.ids() = values.flatten().mapTo(HashSet()) { it.id }
 }
 
 internal data class FollowedCaret(val row: Int, val offset: Int, val isBeforeWrap: Boolean)

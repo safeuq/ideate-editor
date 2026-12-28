@@ -87,13 +87,12 @@ data class CodeVisionLayout(
   /** The entries of one line as they show: those above it, then those after it. */
   fun ofLine(entries: List<Highlight>): Pair<List<Highlight>, List<Highlight>> {
     val sorted = entries.sortedBy { order.indexOf(it.codeVision?.providerId) }
-    val (after, above) =
-      sorted.partition { highlight ->
-        val id = highlight.codeVision?.providerId
-        if (id in order) id in afterLine else afterLineByDefault
-      }
+    val (after, above) = sorted.partition { isAfterLine(it.codeVision?.providerId) }
     return above.take(mostAbove) to after.take(mostAfterLine)
   }
+
+  fun isAfterLine(providerId: String?): Boolean =
+    if (providerId in order) providerId in afterLine else afterLineByDefault
 
   companion object {
     /**
