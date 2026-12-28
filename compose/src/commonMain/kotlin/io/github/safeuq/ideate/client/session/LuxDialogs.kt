@@ -229,25 +229,30 @@ internal class LuxDialogs(
   /**
    * `RemoteControlSession.setHostTheme` with a `RemoteControlUiTheme`: the theme's id, name and raw
    * theme.json, which the backend's `UnattendedHostRemoteControlHandler` loads and switches to, and
-   * its editor scheme. No UI font. The scheme also goes out by itself, as JetBrains Client's
-   * `UnattendedHostSession` does (`updateHostTheme`, `updateHostEditorColorScheme`): the backend
-   * paints the editors and the edges in its panels with it (issue 656).
+   * its editor scheme. No UI font. The scheme also goes out by itself, as in JetBrains Client
+   * ([sendEditorScheme]): the backend paints the editors and the edges in its panels with it.
    */
   private fun sendHostTheme(session: RemoteControlSession, theme: UiTheme) {
     log("Host theme: ${theme.id}")
-    val scheme = editorScheme(theme)
     session.setHostTheme.fire(
-      RemoteControlUiTheme(theme.id, theme.themeJson(), scheme, theme.name, null, null),
+      RemoteControlUiTheme(
+        theme.id,
+        theme.themeJson(),
+        editorScheme(theme),
+        theme.name,
+        null,
+        null,
+      ),
     )
-    if (scheme != null) sendEditorScheme(session, scheme)
   }
 
   private var sentScheme: RemoteControlEditorColorScheme? = null
 
   private fun sendEditorScheme(
     session: RemoteControlSession,
-    scheme: RemoteControlEditorColorScheme,
+    scheme: RemoteControlEditorColorScheme?,
   ) {
+    if (scheme == null) return
     log("Host editor scheme: ${scheme.baseName}")
     sentScheme = scheme
     session.setHostEditorColorScheme.fire(scheme)
@@ -285,8 +290,18 @@ internal class LuxDialogs(
       // As JetBrains Client's UnattendedHostSession: the theme on connect and on every
       // LafManagerListener.lookAndFeelChanged, so the backend repaints its Lux panels in it.
       sendHostTheme(session, LafManager.currentTheme)
+      sendEditorScheme(session, editorScheme(LafManager.currentTheme))
+      // A new theme goes out after its scheme, the order of IntelliJ's LafManagerImpl (the scheme
+      // in
+      // setCurrentLookAndFeel, the event in updateUI). The scheme alone repaints only the backend's
+      // own editors; the theme with the scheme already current repaints the client's (issue 917).
       sessionLifetime.onTermination(
-        LafManager.addListener { theme -> onRd { sendHostTheme(session, theme) } },
+        LafManager.addListener { theme ->
+          onRd {
+            sendEditorScheme(session, editorScheme(theme))
+            sendHostTheme(session, theme)
+          }
+        },
       )
       // A new font size on Android: the screen again, then for each component (below).
       sessionLifetime.onTermination(

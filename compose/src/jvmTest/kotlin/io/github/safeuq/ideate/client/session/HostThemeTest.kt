@@ -61,4 +61,39 @@ class HostThemeTest {
       LafManager.setCurrentLookAndFeel(theme)
     }
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/917
+   *
+   * A new theme goes out after its editor scheme, as in JetBrains Client: only then does the
+   * backend repaint an open three-sided diff.
+   */
+  @Test
+  fun aNewThemeGoesOutAfterItsEditorScheme() {
+    val sent = mutableListOf<String>()
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/work/alpha")
+      protocol.expectEditorSchemes()
+      val remote = RemoteControlSession()
+      protocol.codeWithMeUnattendedHostControlModel.session.set(remote)
+      remote.setHostTheme.advise(Lifetime.Eternal) { sent += "theme ${it.name}" }
+      remote.setHostEditorColorScheme.advise(Lifetime.Eternal) { sent += "scheme ${it.baseName}" }
+    }
+    fakeBackend.settle()
+    fakeBackend.session("/work/alpha")
+    fakeBackend.settle()
+    fakeBackend.backend { it.sendEditorSchemes() }
+    fakeBackend.settle()
+    sent.clear()
+
+    val theme = LafManager.currentTheme
+    val next = LafManager.themes.first { it.editorSchemeId == "Darcula" }
+    try {
+      LafManager.setCurrentLookAndFeel(next)
+      fakeBackend.settle()
+      assertEquals(listOf("scheme Darcula", "theme ${next.name}"), sent)
+    } finally {
+      LafManager.setCurrentLookAndFeel(theme)
+    }
+  }
 }

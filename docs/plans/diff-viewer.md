@@ -1152,3 +1152,24 @@ So only the choice of the scheme can get lost, never a scheme itself: it can be 
 
 The last row went well this time, on 26 December it didn't. What makes the difference wasn't looked for, so it still counts as a case
 in which the choice can get lost.
+
+## Addendum 2026-12-28 16:04 IST: issue 917, an open three-sided diff follows a new theme
+
+The three-sided diff kept its old colours because Ideate sent the two messages of a theme change in the wrong order.
+
+| | First | Second | Open three-sided diff, Islands Light to Islands Dark |
+|---|---|---|---|
+| Ideate before | "Host theme: Islands Dark" | "Host editor scheme: Islands Dark" | dark window, light text and light conflict line |
+| Ideate now | "Host editor scheme: Islands Dark" | "Host theme: Islands Dark" | all dark |
+| JetBrains Client | | | all dark |
+
+IntelliJ's `LafManagerImpl` sets the scheme first and tells about the new theme afterwards. By reading: the backend applies a scheme
+outside the client's session, and `EditorFactoryImpl.refreshAllEditors` repaints only the editors of the current session. The theme is
+applied inside the client's session, and it repaints the client's editors with the scheme that is there by then. So the scheme has to
+be there first.
+
+At connect the order stays theme, then scheme (deviation D112): the schemes come from the backend only after the connection is up.
+
+Looked at live on the desktop, scratch project, the conflict in Merge.java: Light to Dark and back to Light, no click needed, both
+right. After Close and Keep Running the backend's own scheme was "Light" again, as before. Not looked at: Android, a painted dialog with
+an editor that is open during the change.
