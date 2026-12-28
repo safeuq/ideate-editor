@@ -60,6 +60,7 @@ internal data class DiffGutterSize(
   val iconAreaLeft: Float,
   val iconsAreaWidthDp: Int,
   val width: Float,
+  val scale: GutterScale,
 )
 
 /**
@@ -71,12 +72,14 @@ internal fun diffGutterSize(largestNumbers: List<Int>, maxIcons: Int): DiffGutte
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer()
   val style = lineNumberStyle()
-  return remember(largestNumbers, maxIcons, density, style, editorShown) {
+  val scale = GutterScale.of(fontFor(isConsole = false))
+  return remember(largestNumbers, maxIcons, density, style, scale, editorShown) {
     with(density) {
       val columns = largestNumbers.map { largest ->
-        val numbers =
-          measurer.measure("9".repeat(largest.toString().length), style).size.width.toFloat()
-        lineNumberColumnWidth(editorShown.lineNumbers, maxOf(14.dp.toPx(), ceil(numbers)))
+        lineNumberColumnWidth(
+          editorShown.lineNumbers,
+          numberColumnWidth(largest, measurer, style, scale),
+        )
       }
       val gap = Islands.gutterGap.toPx()
       val iconAreaLeft =
@@ -93,8 +96,9 @@ internal fun diffGutterSize(largestNumbers: List<Int>, maxIcons: Int): DiffGutte
           isEmbedded = false,
           gutterGapPx = 0f,
           pixelsPerDp = density.density,
+          scale = scale,
         )
-      DiffGutterSize(iconAreaLeft, right.iconsAreaWidthDp, right.gutterWidth)
+      DiffGutterSize(iconAreaLeft, right.iconsAreaWidthDp, right.gutterWidth, scale)
     }
   }
 }
@@ -173,20 +177,22 @@ internal fun DiffGutter(
     GutterIcons.iconLefts(
         // The numbers are not under these icons' column here, so none is in them.
         shown.map { it.alignment },
-        GUTTER_ICON_SIZE,
+        currentGutter.scale.iconWidth,
         GUTTER_ICON_GAP,
         currentGutter.iconsAreaWidthDp,
         lineNumbersRight = null,
       )
       .map {
-        currentGutter.width - currentGutter.iconAreaLeft - (it + GUTTER_ICON_SIZE) * density.density
+        currentGutter.width -
+          currentGutter.iconAreaLeft -
+          (it + currentGutter.scale.iconWidth) * density.density
       }
 
   fun iconAt(position: Offset): Pair<GutterIcon, IntOffset>? {
     val item = itemAt(position.y) ?: return null
     val shown = currentIconsByRow[item.index] ?: return null
     val lefts = iconLefts(shown)
-    val iconSize = GUTTER_ICON_SIZE * density.density
+    val iconSize = currentGutter.scale.iconWidth * density.density
     val index =
       lefts.indices.firstOrNull { position.x >= lefts[it] && position.x <= lefts[it] + iconSize }
         ?: return null
@@ -270,7 +276,7 @@ internal fun DiffGutter(
             if (separator != null) {
               currentSeparators.hover(null)
               currentSeparators.expand(separator.id)
-            } else if (position.x < FOLDING_AREA_FROM_RIGHT.dp.toPx())
+            } else if (position.x < currentGutter.scale.foldingFromRight.dp.toPx())
               rowAt(position.y)
                 ?.let { currentAnchors[it.firstLine] }
                 ?.let { currentSetFoldsExpanded(mapOf(it.id to !it.expanded)) }
@@ -344,10 +350,10 @@ internal fun DiffGutter(
           }
           iconsByRow[item.index]?.let { shown ->
             val lefts = iconLefts(shown)
-            val iconSize = GUTTER_ICON_SIZE.dp.toPx()
+            val iconSize = gutter.scale.iconSize.dp.toPx()
             shown.forEachIndexed { index, icon ->
               val painter = iconPainters.painter(icon.iconPaths.first()) ?: return@forEachIndexed
-              translate(lefts[index], (lineHeight - iconSize) / 2) {
+              translate(lefts[index], gutter.scale.iconTop.dp.toPx()) {
                 with(painter) { draw(Size(iconSize, iconSize)) }
               }
             }
@@ -357,10 +363,10 @@ internal fun DiffGutter(
               foldIconsShown(isHovered, editorShown.foldingOutlineOnlyOnHover)
           )
             foldIcon?.let { painter ->
-              val iconSize = FOLD_ICON_SIZE.dp.toPx()
+              val iconSize = gutter.scale.foldIconSize.dp.toPx()
               translate(
-                FOLDING_AREA_FROM_RIGHT.dp.toPx() - iconSize,
-                (lineHeight - iconSize) / 2,
+                gutter.scale.foldingFromRight.dp.toPx() - iconSize,
+                gutter.scale.foldIconTop.dp.toPx(),
               ) {
                 with(painter) { draw(Size(iconSize, iconSize)) }
               }

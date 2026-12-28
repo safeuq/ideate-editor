@@ -1,7 +1,17 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
+import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.LineNumeration
+import io.github.safeuq.ideate.client.testing.showUi
+import io.github.safeuq.ideate.client.testing.testFonts
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -16,8 +26,9 @@ class FoldingAreaWidthTest {
   @Test
   fun anchorWidthPlusGapWhenShown() {
     // The 9 dp fold icon plus its 2 dp gap; the icon alone with the outline off.
-    assertEquals(11, foldingAreaWidth(true))
-    assertEquals(9, foldingAreaWidth(false))
+    val scale = GutterScale.of(EditorFont(size = 12f))
+    assertEquals(11, scale.foldingAreaWidth(true))
+    assertEquals(9, scale.foldingAreaWidth(false))
   }
 
   /**
@@ -93,22 +104,23 @@ class FoldingAreaWidthTest {
         isEmbedded = isEmbedded,
         gutterGapPx = 4f,
         pixelsPerDp = pixelsPerDp,
+        scale = GutterScale.of(EditorFont(size = 12f)),
       )
-    val iconsWidth = GutterIcons.iconsAreaWidth(1, GUTTER_ICON_SIZE, GUTTER_ICON_GAP).toFloat()
-    // All on: line numbers' columns (30) + icons + the gap + folding 11 + 6.
+    val iconsWidth = GutterIcons.iconsAreaWidth(1, 14, GUTTER_ICON_GAP).toFloat()
+    // All on: line numbers' columns (30) + icons + the gap + folding 11 + 9.
     assertEquals(
-      GutterRight(iconsWidth.toInt(), 30f + iconsWidth + 4f + 11f + 6f),
+      GutterRight(iconsWidth.toInt(), 30f + iconsWidth + 4f + 11f + 9f),
       right(true, true),
     )
     // "Show gutter icons" off: the icons column and the gap after it are both 0 (:1262, :1288;
     // :2180-2186).
-    assertEquals(GutterRight(0, 47f), right(false, true))
+    assertEquals(GutterRight(0, 50f), right(false, true))
     // "Show folding outline" off: the folding column alone, 9 (foldingAreaWidth).
     assertEquals(
-      GutterRight(iconsWidth.toInt(), 30f + iconsWidth + 4f + 9f + 6f),
+      GutterRight(iconsWidth.toInt(), 30f + iconsWidth + 4f + 9f + 9f),
       right(true, false),
     )
-    assertEquals(GutterRight(0, 45f), right(false, false))
+    assertEquals(GutterRight(0, 48f), right(false, false))
     // A console keeps only the empty folding column, 11; an embedded editor an inset of 4.
     assertEquals(GutterRight(iconsWidth.toInt(), 11f), right(true, true, isConsole = true))
     // The icons column follows its own flag even when the console ignores the width.
@@ -116,8 +128,88 @@ class FoldingAreaWidthTest {
     assertEquals(GutterRight(iconsWidth.toInt(), 4f), right(true, true, isEmbedded = true))
     // Density 2: dp values double, the gap is already px.
     assertEquals(
-      GutterRight(iconsWidth.toInt(), 30f + 2f * (iconsWidth + 11f + 6f) + 4f),
+      GutterRight(iconsWidth.toInt(), 30f + 2f * (iconsWidth + 11f + 9f) + 4f),
       right(true, true, pixelsPerDp = 2f),
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1003
+   *
+   * The gutter grows with the font as measured in JetBrains Client with two-digit numbers.
+   */
+  @Test
+  fun gutterGrowsWithTheFont() {
+    // Font size, the numbers' width (at size - 1), and what the client shows: the icon's left edge
+    // and top, the fold icon's, and the gutter's width.
+    for ((size, numbers, expected) in
+      listOf(
+        Triple(12f, 14, listOf(28, 3, 47, 6, 67)),
+        Triple(13f, 14, listOf(28, 4, 47, 7, 67)),
+        Triple(16f, 18, listOf(32, 4, 56, 8, 80)),
+        Triple(20f, 23, listOf(37, 5, 66, 10, 95)),
+      )) {
+      val scale = GutterScale.of(EditorFont(size = size))
+      val iconAreaLeft = 4 + 4 + maxOf(scale.iconWidth, numbers) + 4
+      val gutter =
+        gutterRight(
+          iconAreaLeft.toFloat(),
+          maxGutterIcons = 1,
+          gutterIcons = true,
+          foldingOutline = true,
+          isConsole = false,
+          isEmbedded = false,
+          gutterGapPx = scale.width(4).toFloat(),
+          pixelsPerDp = 1f,
+          scale = scale,
+        )
+      val width = gutter.gutterWidth.toInt()
+      assertEquals(
+        expected,
+        listOf(
+          iconAreaLeft + 2,
+          scale.iconTop,
+          width - scale.foldingFromRight,
+          scale.foldIconTop,
+          width,
+        ),
+        "size $size",
+      )
+    }
+    // The coverage marks' room: 8 and 2 at size 13, 12 and 2 at size 20.
+    assertEquals(10, GutterScale.of(EditorFont(size = 13f)).fillArea)
+    assertEquals(14, GutterScale.of(EditorFont(size = 20f)).fillArea)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1003
+   *
+   * Two digits of 14.4 have a column of 14, also at a density where 14.4 isn't whole pixels.
+   */
+  @Test
+  fun numberColumnIsRoundedOnce() {
+    val sizes = (20..40).map { it / 2f }
+    var expected = emptyList<Float>()
+    var actual = emptyList<Float>()
+    showUi(
+      400,
+      240,
+      {
+        CompositionLocalProvider(LocalDensity provides Density(2f)) {
+          val measurer = rememberTextMeasurer()
+          val scale = GutterScale.of(EditorFont(size = 13f))
+          val styles = sizes.map { TextStyle(fontFamily = testFonts.editor, fontSize = it.sp) }
+          expected = styles.map {
+            // Nearly unrounded, from 1000 digits; 2 px a dp.
+            val twoDigits = measurer.measure("9".repeat(1000), it).size.width / 500f / 2
+            maxOf(scale.iconWidth, twoDigits.roundToInt()) * 2f
+          }
+          actual = styles.map { LocalDensity.current.numberColumnWidth(20, measurer, it, scale) }
+        }
+      },
+    ) {
+      waitForIdle()
+      assertEquals(expected, actual)
+    }
   }
 }

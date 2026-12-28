@@ -392,7 +392,7 @@ private fun DiffTitle(side: DiffSide, gutter: DiffGutterSize, clickTick: () -> U
             it,
             null,
             Modifier.padding(start = iconAreaLeft + 2.dp - 6.dp, top = 14.dp)
-              .size(GUTTER_ICON_SIZE.dp)
+              .size(14.dp)
               .pointerHoverIcon(PointerIcon.Hand)
               .clickable(interactionSource = null, indication = null, onClick = clickTick),
           )

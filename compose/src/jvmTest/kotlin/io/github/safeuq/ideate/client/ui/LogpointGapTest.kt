@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.AddedLogpointBox
 import io.github.safeuq.ideate.client.session.BreakpointClick
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.LineBreakpoint
 import io.github.safeuq.ideate.client.session.Lookup
@@ -605,7 +606,18 @@ class LogpointGapTest {
   @Test
   fun theDocumentsTextStartsAsTheClients() {
     val embeddedInset =
-      gutterRight(0f, 0, false, false, isConsole = false, isEmbedded = true, 0f, 1f).gutterWidth
+      gutterRight(
+          0f,
+          0,
+          false,
+          false,
+          isConsole = false,
+          isEmbedded = true,
+          0f,
+          1f,
+          GutterScale.of(EditorFont()),
+        )
+        .gutterWidth
     assertEquals(
       (LogpointBoxLayout.PADDING_LEFT + LogpointBoxLayout.TEXT_INSET).toFloat(),
       LogpointBoxLayout.editorPaddingLeft(embeddedInset.toInt()) + embeddedInset,

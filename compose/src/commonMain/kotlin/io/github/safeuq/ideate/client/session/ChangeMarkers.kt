@@ -37,18 +37,8 @@ object ChangeMarkers {
   const val ROLLBACK_ACTION = "Vcs.RollbackChangedLines"
   const val SHOW_DIFF_ACTION = "Vcs.ShowDiffChangedLines"
 
-  /**
-   * The marker column: IntelliJ's `gutter.vcs.changes.width` (4) in the last 8 + 1 of the gutter.
-   */
-  const val WIDTH = 4
   /** `getGutterArea`: 1 for brace highlighters, + 2 (IDEA-286352), from the extra area's left. */
   const val LEFT_IN_AREA = 3
-  /**
-   * The extra right free painters area (8) and the 1 gap after it, from the gutter's right edge.
-   */
-  const val AREA_FROM_RIGHT = 9
-  /** `getTriangleHeight` in the new UI: a deleted range is 2 × 5 − 2 high around its line edge. */
-  const val DELETED_HALF_HEIGHT = 5
   /** `getHoveredMarkerExtraWidth`: a hovered marker grows this much to the left. */
   const val HOVER_EXTRA_WIDTH = 3
 
@@ -88,16 +78,17 @@ object ChangeMarkers {
    * The painted span, px from the document's top (`paintRect` / `paintTriangle`, new UI; the lines'
    * tops from `DiffDrawUtil.lineToY`, which is `visualLineToY`): a bar 1 in from its lines' edges,
    * or a deleted range's short bar across the edge above [ChangeLines.line1] (kept inside the
-   * document at the top).
+   * document at the top): 2 × [deletedHalfHeight] − 2 high.
    */
   fun paintedSpan(
     range: ChangeLines,
     mapper: EditorCoordinateMapper,
     unit: Float,
+    deletedHalfHeight: Int,
   ): ClosedFloatingPointRange<Float> {
     val top = mapper.visualLineToY(range.line1).toFloat()
     if (!range.isEmpty) return top + unit..mapper.visualLineToY(range.line2) - unit
-    val half = DELETED_HALF_HEIGHT * unit
+    val half = deletedHalfHeight * unit
     val y = maxOf(top, half)
     return y - half + unit..y + half - unit
   }

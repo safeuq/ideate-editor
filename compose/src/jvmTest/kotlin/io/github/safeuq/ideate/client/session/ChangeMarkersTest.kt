@@ -47,12 +47,12 @@ class ChangeMarkersTest {
     assertEquals(5..6, ChangeMarkers.paintedLines(deleted))
     assertEquals(4..4, ChangeMarkers.paintedLines(modified))
     // Line height 20, 1 px unit: a bar 1 in from its lines' edges; a deletion 2 × 5 − 2 high.
-    assertEquals(81f..99f, ChangeMarkers.paintedSpan(modified, lines20, 1f))
-    assertEquals(116f..124f, ChangeMarkers.paintedSpan(deleted, lines20, 1f))
+    assertEquals(81f..99f, ChangeMarkers.paintedSpan(modified, lines20, 1f, 5))
+    assertEquals(116f..124f, ChangeMarkers.paintedSpan(deleted, lines20, 1f, 5))
     // A deletion at the top stays inside the document.
     assertEquals(
       1f..9f,
-      ChangeMarkers.paintedSpan(range(3, 0, 0, ChangeMarkers.DELETED), lines20, 1f),
+      ChangeMarkers.paintedSpan(range(3, 0, 0, ChangeMarkers.DELETED), lines20, 1f, 5),
     )
   }
 

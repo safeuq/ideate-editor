@@ -128,6 +128,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -277,6 +278,7 @@ internal class EditorMetrics(
   /** The text annotation columns (Git blame), left of the line numbers. */
   val annotationColumns: TextAnnotations.Columns =
     TextAnnotations.Columns(emptyList(), emptyList(), 0f),
+  val gutterScale: GutterScale,
 ) {
   /** The left edge in px of each of a line's [icons] ([GutterIcons.iconLefts]). */
   fun iconLefts(icons: List<GutterIcon>, density: Float): List<Float> =
@@ -284,7 +286,7 @@ internal class EditorMetrics(
     // numbers. An editor that hides line numbers must pass null here.
     GutterIcons.iconLefts(
         icons.map { it.alignment },
-        GUTTER_ICON_SIZE,
+        gutterScale.iconWidth,
         GUTTER_ICON_GAP,
         iconsAreaWidth,
         ((lineNumbersRight - iconAreaLeft) / density).roundToInt(),
@@ -292,34 +294,14 @@ internal class EditorMetrics(
       .map { iconAreaLeft + it * density }
 }
 
-/**
- * `getLeftFreePaintersAreaWidth`: the room for [Highlight.gutterFill] left of the icons, 8 dp and a
- * gap of 2; only while the editor shows one.
- */
-internal const val GUTTER_FILL_AREA = 10
-
-/** Gutter icons are drawn 14 dp; IntelliJ's GAP_BETWEEN_ICONS is 3. */
-internal const val GUTTER_ICON_SIZE = 14
+/** IntelliJ's GAP_BETWEEN_ICONS. */
 internal const val GUTTER_ICON_GAP = 3
 
 /** The keys the completion popup takes while it's shown. */
 private val LOOKUP_KEYS = setOf(Key.Escape, Key.DirectionUp, Key.DirectionDown, Key.Enter, Key.Tab)
 
-/** The folding column: 11 dp (the 9 dp fold icon + 2) before the gutter's last 6 dp. */
-internal const val FOLDING_AREA_FROM_RIGHT = 17
-private const val FOLDING_AREA_WIDTH = 11
-internal const val FOLD_ICON_SIZE = 9
-
 /** `getWhitespaceSeparatorOffset`: the gutter's border line, 3 dp before its right edge. */
 internal const val GUTTER_BORDER_FROM_RIGHT = 3
-
-/**
- * The folding column's width: the fold icon's 9 dp plus the 2 dp gap when the outline is shown
- * (`EditorGutterComponentImpl.getFoldingAreaWidth`, EditorGutterComponentImpl.java:2006-2009), the
- * icon alone when "Show code folding outline" is off.
- */
-internal fun foldingAreaWidth(outlineShown: Boolean): Int =
-  if (outlineShown) FOLD_ICON_SIZE + 2 else FOLD_ICON_SIZE
 
 /**
  * Whether the fold icons of expanded regions are visible: with the pointer over the gutter, or
@@ -360,11 +342,18 @@ internal fun gutterRight(
   isEmbedded: Boolean,
   gutterGapPx: Float,
   pixelsPerDp: Float,
+  scale: GutterScale,
 ): GutterRight {
   // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons;
   // 0 when "Show gutter icons" is off, which hides every icon (:1262, :1288).
   val iconsAreaWidthDp =
-    if (gutterIcons) GutterIcons.iconsAreaWidth(maxGutterIcons, GUTTER_ICON_SIZE, GUTTER_ICON_GAP)
+    if (gutterIcons)
+      GutterIcons.iconsAreaWidth(
+        maxGutterIcons,
+        scale.iconWidth,
+        GUTTER_ICON_GAP,
+        startWidth = scale.width(17),
+      )
     else 0
   val iconsAreaWidth = iconsAreaWidthDp * pixelsPerDp
   // A console (ConsoleViewUtil.setupConsoleEditor: no line numbers, no line markers,
@@ -372,7 +361,7 @@ internal fun gutterRight(
   // (EditorGutterLayout, getFoldingAreaWidth), text right after it.
   // EditorTextField's editor (the commit message box): no gutter, a small inset.
   val gutterWidth =
-    if (isConsole) 11f * pixelsPerDp
+    if (isConsole) scale.foldingAreaWidth(true) * pixelsPerDp
     else if (isEmbedded) EMBEDDED_EDITOR_INSET * pixelsPerDp
     else
       iconAreaLeft +
@@ -380,8 +369,7 @@ internal fun gutterRight(
         // The gap after the icons column is 0 with no icons shown (:2180-2186,
         // getGapAfterIconsArea); the gap before them, inside iconAreaLeft, stays.
         (if (gutterIcons) gutterGapPx else 0f) +
-        foldingAreaWidth(foldingOutline) * pixelsPerDp +
-        6f * pixelsPerDp
+        (scale.foldingAreaWidth(foldingOutline) + scale.changesAreaFromRight) * pixelsPerDp
   return GutterRight(iconsAreaWidthDp, gutterWidth)
 }
 
@@ -845,17 +833,9 @@ fun EditorView(
         val line =
           EditorLineMetrics.of(font.size, font.lineSpacing, editorShown.fullLineHeightCaret)
         fun pixels(units: Int) = (units * density.density).roundToInt().toFloat()
+        val gutterScale = GutterScale.of(font)
         fun numberWidth(largest: Int) =
-          max(
-            14.dp.toPx(),
-            ceil(
-              measurer
-                .measure("9".repeat(largest.toString().length), lineNumberStyle)
-                .size
-                .width
-                .toFloat(),
-            ),
-          )
+          numberColumnWidth(largest, measurer, lineNumberStyle, gutterScale)
         // The line-number column is 0 wide when "Show line numbers" is off, so the gutter
         // narrows as EditorGutterComponentImpl.calcGutterWidth does.
         val lineNumberWidth =
@@ -865,8 +845,8 @@ fun EditorView(
           )
         // IntelliJ's new UI gutter (EditorGutterLayout.createNewUILayout): the empty annotation
         // area and the gap after the VCS markers, the line numbers right-aligned, a gap, the icons
-        // (17), a gap, folding 11, 6. Normal density, two-digit numbers: 4 + 4 + 14 + 4 + 17 + 4 +
-        // 11 + 6 = 64, text right after.
+        // (17), a gap, folding 11, the change markers 8, 1. Normal density, two-digit numbers, size
+        // 13: 4 + 4 + 14 + 4 + 17 + 4 + 11 + 8 + 1 = 67, text right after; size 20: 95.
         // With annotations the empty area gives way to a gap, the columns, and a gap.
         val annotationColumns =
           TextAnnotations.columns(
@@ -887,7 +867,7 @@ fun EditorView(
         val iconAreaLeft =
           (additionalLineNumbersRight ?: lineNumbersRight) +
             Islands.gutterGap.toPx() +
-            (if (gutterFills.isEmpty()) 0f else GUTTER_FILL_AREA.dp.toPx())
+            (if (gutterFills.isEmpty()) 0f else gutterScale.fillArea.dp.toPx())
         // EditorGutterComponentImpl: 17 (START_ICON_AREA_WIDTH), wider when a line has more icons;
         // 0 when "Show gutter icons" is off, which hides every icon (:1262, :1288); and the
         // gutter's total width (gutterRight, same file).
@@ -900,8 +880,10 @@ fun EditorView(
             isConsole,
             kind == EditorKind.EMBEDDED,
             // getGapAfterIconsArea: only an editor of a file tab (isRealEditor) has it.
-            if (kind == EditorKind.DIFF_SIDE) 0f else Islands.gutterGap.toPx(),
+            if (kind == EditorKind.DIFF_SIDE) 0f
+            else gutterScale.width(Islands.gutterGap.value.toInt()).dp.toPx(),
             density.density,
+            gutterScale,
           )
         EditorMetrics(
           lineHeight = pixels(line.lineHeight),
@@ -917,6 +899,7 @@ fun EditorView(
           iconAreaLeft = iconAreaLeft,
           iconsAreaWidth = gutterRight.iconsAreaWidthDp,
           annotationColumns = annotationColumns,
+          gutterScale = gutterScale,
         )
       }
     }
@@ -2950,11 +2933,14 @@ fun EditorView(
     val index =
       GutterIcons.iconIndexAt(
         lefts.map { it.roundToInt() },
-        GUTTER_ICON_SIZE,
+        metrics.gutterScale.iconWidth,
         position.x / density.density,
       ) ?: return null
     return icons[index] to
-      Offset((lefts[index] + GUTTER_ICON_SIZE + 4) * density.density, item.offset.toFloat())
+      Offset(
+        (lefts[index] + metrics.gutterScale.iconWidth + 4) * density.density,
+        item.offset.toFloat(),
+      )
   }
 
   fun gutterIconAt(position: Offset): GutterIcon? = gutterIconHit(position)?.first
@@ -2983,8 +2969,13 @@ fun EditorView(
   /** The region whose fold anchor is under [position]: the folding column of its start row. */
   fun foldAnchorAt(position: Offset): FoldRegion? {
     if (!showGutter) return null
-    val left = metrics.gutterWidth - FOLDING_AREA_FROM_RIGHT * density.density
-    if (position.x < left || position.x >= left + FOLDING_AREA_WIDTH * density.density) return null
+    val scale = metrics.gutterScale
+    val left = metrics.gutterWidth - scale.foldingFromRight * density.density
+    if (
+      position.x < left ||
+        position.x >= left + scale.foldingAreaWidth(outlineShown = true) * density.density
+    )
+      return null
     val row = rowAt(position) ?: return null
     return latest.foldAnchors[latest.visual.lineOfRow(row)]?.takeIf {
       latest.visual.visualRowOf(it.start) == row
@@ -3001,12 +2992,14 @@ fun EditorView(
 
   /**
    * The change marker under [position]: in the marker column (IntelliJ's `isInsideMarkerArea`, the
-   * gutter's last 8 + 1 before its edge) and `isBlockUnderY`.
+   * gutter's last 8 + 1 before its edge, 8 with the font) and `isBlockUnderY`.
    */
   fun changeAt(position: Offset): ChangeLines? {
     if (!showGutter || latest.changeRanges.isEmpty()) return null
-    val areaLeft = metrics.gutterWidth - ChangeMarkers.AREA_FROM_RIGHT * density.density
-    if (position.x <= areaLeft || position.x > areaLeft + 8 * density.density) return null
+    val scale = metrics.gutterScale
+    val areaLeft = metrics.gutterWidth - scale.changesAreaFromRight * density.density
+    if (position.x <= areaLeft || position.x > areaLeft + scale.changesArea * density.density)
+      return null
     val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
     // The ranges are in visual rows (VisualLines.rowRange).
     val y = latest.mapper.scrollY(first.index, -first.offset) + position.y
@@ -6105,13 +6098,14 @@ private fun EditorLine(
     }
     // Numbers, icons and fold marks move with the inter-line gap; the ghost stays on the edge
     // (paintLineNumbers: `yShifted` for the number, the unshifted `y` for a between-lines icon).
-    val iconSize = GUTTER_ICON_SIZE.dp.toPx()
+    val scale = metrics.gutterScale
+    val iconSize = scale.iconSize.dp.toPx()
     translate(top = gutterShift()) {
       gutterFill?.let {
         drawRect(
           Color(it.color),
-          Offset(metrics.iconAreaLeft - GUTTER_FILL_AREA.dp.toPx(), 0f),
-          Size(minOf(it.maxWidth, GUTTER_FILL_AREA).dp.toPx(), size.height),
+          Offset(metrics.iconAreaLeft - scale.fillArea.dp.toPx(), 0f),
+          Size(minOf(it.maxWidth, scale.fillArea).dp.toPx(), size.height),
         )
       }
       // Gutter: line number right-aligned on the editor's baseline, brighter on the caret line.
@@ -6134,7 +6128,7 @@ private fun EditorLine(
           topLeft = Offset(right - number.size.width, textTop(metrics.baseline, number)),
         )
       }
-      // Gutter icons (e.g. the green run marker), 14 dp, placed by their alignment.
+      // Gutter icons (e.g. the green run marker), placed by their alignment.
       // The breakpoint (its renderer's alignment is LINE_NUMBERS in the new UI): centred over the
       // line numbers column.
       // The hover ghost at the theme's `Breakpoint.iconHoverAlpha` (Islands Dark 0.35).
@@ -6142,7 +6136,7 @@ private fun EditorLine(
         val numbersLeft = metrics.annotationColumns.numbersLeft
         translate(
           numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
-          (size.height - iconSize) / 2,
+          scale.iconTop.dp.toPx(),
         ) {
           with(painter) {
             draw(
@@ -6155,17 +6149,17 @@ private fun EditorLine(
       val iconLefts = metrics.iconLefts(gutterIcons, density.density)
       gutterIconPainters.forEachIndexed { index, gutterIcon ->
         if (gutterIcon == null) return@forEachIndexed
-        translate(iconLefts[index], (size.height - iconSize) / 2) {
+        translate(iconLefts[index], scale.iconTop.dp.toPx()) {
           with(gutterIcon) { draw(Size(iconSize, iconSize)) }
         }
       }
       // Fold anchors (EditorGutterComponentImpl.drawFoldingAnchor, new UI): a collapsed region's
       // Unfold icon always, an expanded one's Fold icon only while the pointer is over the gutter.
       foldPainter?.let { painter ->
-        val iconSize = FOLD_ICON_SIZE.dp.toPx()
+        val iconSize = scale.foldIconSize.dp.toPx()
         translate(
-          metrics.gutterWidth - FOLDING_AREA_FROM_RIGHT.dp.toPx(),
-          (size.height - iconSize) / 2,
+          metrics.gutterWidth - scale.foldingFromRight.dp.toPx(),
+          scale.foldIconTop.dp.toPx(),
         ) {
           with(painter) { draw(Size(iconSize, iconSize)) }
         }
@@ -6187,15 +6181,15 @@ private fun EditorLine(
     if (showGutter && changeMarkers.isNotEmpty()) {
       val unit = 1.dp.toPx()
       val left =
-        metrics.gutterWidth - (ChangeMarkers.AREA_FROM_RIGHT - ChangeMarkers.LEFT_IN_AREA) * unit
-      val width = ChangeMarkers.WIDTH * unit
+        metrics.gutterWidth - (scale.changesAreaFromRight - ChangeMarkers.LEFT_IN_AREA) * unit
+      val width = scale.changeWidth * unit
       val lineTop = mapper.visualLineToY(row).toFloat()
       clipRect(0f, 0f, metrics.gutterWidth, size.height) {
         changeMarkers.forEach { range ->
           val color = scheme.color(ChangeMarkers.colorKey(range.marker.type)) ?: return@forEach
           val extra =
             if (range.marker.id == hoveredChange) ChangeMarkers.HOVER_EXTRA_WIDTH * unit else 0f
-          val span = ChangeMarkers.paintedSpan(range, mapper, unit)
+          val span = ChangeMarkers.paintedSpan(range, mapper, unit, scale.deletedHalfHeight)
           drawRoundRect(
             Color(color),
             Offset(left - extra, span.start - lineTop),
@@ -6228,7 +6222,7 @@ private fun LogpointGap(
       .height(with(density) { gap.toDp() })
       .drawBehind {
         if (!showGutter || icon == null) return@drawBehind
-        val iconSize = GUTTER_ICON_SIZE.dp.toPx()
+        val iconSize = metrics.gutterScale.iconSize.dp.toPx()
         val numbersLeft = metrics.annotationColumns.numbersLeft
         translate(
           numbersLeft + (metrics.lineNumbersRight - numbersLeft - iconSize) / 2,
@@ -6721,6 +6715,21 @@ internal fun usesLigatures(settings: Ligatures, isConsole: Boolean): Boolean =
 
 /** The font of an editor: the console's when it is a console ([consoleFont] vs [editorFont]). */
 internal fun fontFor(isConsole: Boolean): EditorFont = if (isConsole) consoleFont else editorFont
+
+/**
+ * A line number column's width in px for numbers up to [largest] (`calcLineNumbersAreaWidth`: the
+ * text's width in whole units), at least a breakpoint's icon.
+ */
+internal fun Density.numberColumnWidth(
+  largest: Int,
+  measurer: TextMeasurer,
+  style: TextStyle,
+  scale: GutterScale,
+): Float {
+  // Not size.width: that is already rounded up to a pixel, which makes 15 of 14.4 at density 2.
+  val text = measurer.measure("9".repeat(largest.toString().length), style).getLineRight(0)
+  return max(scale.iconWidth, (text / density).roundToInt()).dp.toPx()
+}
 
 /**
  * The line number size: the editor's own plain font at `max(1f, size + delta)`

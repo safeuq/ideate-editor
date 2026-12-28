@@ -1477,3 +1477,31 @@ Checked in the running app with a real backend (09:46 IST), size 13, density 2, 
 | selection, caret row and the terminal's caret | no | |
 
 An input method's word has no drawing of its own on the desktop: it is typed into the line and is part of its text.
+
+## Addendum (2026-12-28, 09:55 IST): the gutter grows with the font (issue 1003)
+
+JetBrains Client, Islands Dark, density 2, a file with two-digit line numbers, a run icon and a fold arrow, no coverage marks. All in dp from the gutter's left edge or the line's top:
+
+| Font size | Line height | Gutter | Run icon: left, top, size | Fold arrow: left, top |
+|---|---|---|---|---|
+| 12 | 21 | 67 | 28, 3, 14 | 47, 6 |
+| 13 | 22 | 67 | 28, 4, 14 | 47, 7 |
+| 16 | 27 | 80 | 32, 4, 17.5 | 56, 8 |
+| 20 | 33 | 95 | 37, 5, 21.4 | 66, 10 |
+
+The rules behind it, from `EditorGutterComponentImpl` and `EditorUIUtil` in intellij-community. The scale is the line height without its line spacing, over 18: 1.02 at size 13, 1.25 at 16, 1.53 at 20.
+
+| Part | Size at scale 1 | Rounding |
+|---|---|---|
+| gutter icons, breakpoints | 14 | drawn unrounded, their room rounded up; unchanged up to a tenth of difference |
+| icons' column, the gap after it | 17, 4 | cut down; unchanged up to a tenth of difference |
+| line numbers | the text, at least a breakpoint's icon | rounded |
+| fold arrow and its column | 9, and 2 more | rounded, the 2 stay |
+| coverage marks' column | 8, and 2 more | rounded, the 2 stay |
+| change markers' column | 8, and 1 more | rounded, the 1 stays |
+| change bar, half a deletion's mark | 4, 5 | rounded |
+| all other gaps, a hovered bar's extra 3 | | never change |
+
+Ideate had fixed sizes for all of them, and 6 instead of 9 after the fold arrows, so its gutter was 3 narrower at every size: 64 at size 13. The 6 came from an older measurement in compact mode, which took the gaps there as 4 instead of 2. By the rules the gutter in compact mode is 57; it wasn't measured again.
+
+Ideate's console keeps only the fold arrows' column, which grows in the same way. Not measured: the console, the change bars and the coverage marks at other sizes.

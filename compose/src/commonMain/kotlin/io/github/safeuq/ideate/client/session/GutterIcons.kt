@@ -214,10 +214,11 @@ object GutterIcons {
   /**
    * The icons area's width in dp for [maxIconsOnALine] icons of [iconSize] with [gap] between them
    * (EditorGutterComponentImpl.calcIconAreaWidth): 1 + the icons and gaps + 1, at least 17
-   * (START_ICON_AREA_WIDTH). Two 14 dp icons: 2 + 28 + 3 = 33. The first icon is drawn 2 in
-   * ([iconLefts]), so the last one ends at the area's right edge, as in IntelliJ; a single icon
-   * sits at 2..16 of 17, not centred. LINE_NUMBERS icons drawn in the numbers column don't count.
+   * ([startWidth], START_ICON_AREA_WIDTH). Two 14 dp icons: 2 + 28 + 3 = 33. The first icon is
+   * drawn 2 in ([iconLefts]), so the last one ends at the area's right edge, as in IntelliJ; a
+   * single icon sits at 2..16 of 17, not centred. LINE_NUMBERS icons drawn in the numbers column
+   * don't count.
    */
-  fun iconsAreaWidth(maxIconsOnALine: Int, iconSize: Int, gap: Int): Int =
-    maxOf(17, 2 + maxIconsOnALine * iconSize + (maxIconsOnALine - 1).coerceAtLeast(0) * gap)
+  fun iconsAreaWidth(maxIconsOnALine: Int, iconSize: Int, gap: Int, startWidth: Int = 17): Int =
+    maxOf(startWidth, 2 + maxIconsOnALine * iconSize + (maxIconsOnALine - 1).coerceAtLeast(0) * gap)
 }
