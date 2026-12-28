@@ -605,6 +605,30 @@ class IjentTerminalTest {
     assertTrue(System.nanoTime() - start < RunningShells.END_WAIT_NANOS / 2)
   }
 
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1005
+   *
+   * A program that ignores the hang-up holds the connection for seconds after a project was left.
+   * Quitting the app then ends the connection at once, or the backend would never hear of it.
+   */
+  @Test
+  fun quittingEndsTheConnectionWithoutWaitingForTheShell() {
+    val connection = FakeBackend().connection
+    val machine = IjentMachine(channel, "darwin")
+    connection.backendMachine.outcome.complete(machine)
+    ijent.silent = true
+    sessions.openIjent(channel, lifetime, options, shells = machine.shells)
+    connection.close()
+    Thread.sleep(500)
+    assertTrue(connection.lifetime.isAlive, "the shell is waited for")
+    val start = System.nanoTime()
+
+    connection.closeNow()
+
+    awaitTrue { !connection.lifetime.isAlive }
+    assertTrue(System.nanoTime() - start < RunningShells.END_WAIT_NANOS / 2)
+  }
+
   private fun osc1341(vararg parts: String) = "\u001b]1341;" + parts.joinToString(";") + "\u0007"
 
   private fun hex(text: String) = java.util.HexFormat.of().formatHex(text.toByteArray())

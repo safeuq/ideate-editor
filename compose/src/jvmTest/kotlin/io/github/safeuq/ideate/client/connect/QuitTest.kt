@@ -56,7 +56,50 @@ class QuitTest {
     }
   }
 
-  private fun quit(onConnectionEnd: () -> Unit, check: (exited: CountDownLatch) -> Unit) {
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1005
+   *
+   * The project was left just before, so none is shown, but its connection is still ending.
+   */
+  @Test
+  fun rightAfterLeavingTheAppExitsAfterTheConnectionEnded() {
+    val ended = CountDownLatch(1)
+    quit(
+      leavesFirst = true,
+      onConnectionEnd = {
+        Thread.sleep(300)
+        ended.countDown()
+      },
+    ) { exited ->
+      assertTrue(exited.await(10, TimeUnit.SECONDS), "the app exits")
+      assertEquals(0, ended.count, "the connection had ended")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1005
+   *
+   * No window is left by then, so a connection that can't end delays the exit by a second at most.
+   */
+  @Test
+  fun rightAfterLeavingAStuckConnectionDelaysTheQuitByASecond() {
+    val release = CountDownLatch(1)
+    try {
+      quit(leavesFirst = true, onConnectionEnd = { release.await(30, TimeUnit.SECONDS) }) { exited
+        ->
+        assertFalse(exited.await(500, TimeUnit.MILLISECONDS), "it waits for the connection first")
+        assertTrue(exited.await(3, TimeUnit.SECONDS), "the app exits all the same")
+      }
+    } finally {
+      release.countDown()
+    }
+  }
+
+  private fun quit(
+    leavesFirst: Boolean = false,
+    onConnectionEnd: () -> Unit,
+    check: (exited: CountDownLatch) -> Unit,
+  ) {
     val main = StandardTestDispatcher()
     Dispatchers.setMain(main)
     val controller = testConnectController()
@@ -82,6 +125,7 @@ class QuitTest {
       controller.connectLink("tcp://127.0.0.1:1#jt=e29d662f&fp=A7FD8A50", openFile = null)
       main.scheduler.advanceUntilIdle()
       assertNotNull(controller.session, "the link is accepted")
+      if (leavesFirst) controller.leave()
       val exited = CountDownLatch(1)
       controller.quit { exited.countDown() }
       main.scheduler.advanceUntilIdle()

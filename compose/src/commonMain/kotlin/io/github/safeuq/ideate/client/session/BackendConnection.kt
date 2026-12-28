@@ -380,6 +380,14 @@ class BackendConnection(
       lifetimeDefinition.terminate()
     }
   }
+
+  /** The app quits while [close] still waits for a shell: ends the connection without that wait. */
+  fun closeNow() {
+    thread(name = "client-session-stop-now", isDaemon = true) {
+      finishQueued()
+      lifetimeDefinition.terminate()
+    }
+  }
 }
 
 /** How long the end of a connection waits for what is still queued on the rd thread. */

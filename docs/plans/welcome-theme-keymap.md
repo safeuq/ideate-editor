@@ -1303,3 +1303,17 @@ The last paragraph of the addendum on issue 663 left open whether a Stop that ar
 | 4 s after that | Darcula and `Default for XWin` again |
 
 IntelliJ's stop tells the client, waits up to 4 s for it, and then ends the connection itself, before it saves. All our Stop buttons use this command: This device and SSH directly, Termux through `intellij-backend stop`. So Stop needs no wait of its own. Only a plain SIGTERM loses them, as the table for 663 says; `intellij-backend stop` sends one only when the backend is still there after its time limit.
+
+## Addendum (2026-12-28, 10:24 IST): quitting the app right after leaving a project (issue 1005)
+
+Leaving a project ends the connection on a thread of its own, after its terminals' programs have ended. That takes under a second with idle shells, and up to 6 s with a program that ignores the hang-up. The app didn't wait for it when it quit from the connections window, so the backend was never told. Measured on a Mac with the setup of issue 685, and the app quit about 1 s after Close and Keep Running:
+
+| | Before | Now |
+|---|---|---|
+| `controllerConnected` in the backend's status | still true 30 s later; in another run, with the app killed, still true after 5 min | false within seconds |
+| Theme and keymap in the backend's files | still Ideate's 30 s later | Darcula and `Default for XWin` again after half a second |
+| The app is gone after | 2.5 s | 1.5 s |
+
+By the code, the next open on This device or over SSH would then ask "Take over?" although no other device is connected. That question wasn't seen in a run.
+
+Now `ConnectController.quit` ends the connection that was left last at once (`BackendConnection.closeNow`), without waiting for the shells, and waits for that a second at most. A program that ignores the hang-up can go on running on the backend's machine then, as it could before.

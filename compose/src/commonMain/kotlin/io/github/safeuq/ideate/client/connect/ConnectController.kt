@@ -80,6 +80,7 @@ import io.github.safeuq.ideate.client.ui.theme.ClientFonts
 import io.github.safeuq.ideate.client.ui.theme.IdeScale
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.toolWindowButtons
+import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -265,6 +266,9 @@ class ConnectController(
      * then 2 s.
      */
     const val QUIT_WAIT_NANOS = RunningShells.END_WAIT_NANOS + 2_000_000_000L
+
+    /** The same for a project left just before: its window is gone, so the app should be soon. */
+    const val QUIT_AFTER_LEAVE_WAIT_NANOS = 1_000_000_000L
   }
 
   /**
@@ -461,14 +465,16 @@ class ConnectController(
   }
 
   private fun closeAndExit(exit: () -> Unit) {
-    val connection = (opener ?: session)?.connection
+    val shown = (opener ?: session)?.connection
+    val connection = shown ?: left?.get()?.also { it.closeNow() }
+    val wait = if (shown != null) QUIT_WAIT_NANOS else QUIT_AFTER_LEAVE_WAIT_NANOS
     // Written before the connection has ended, which is waited for below.
     keepUnconfirmedEdits()
     close()
     // The connection ends on a daemon thread, which would die with the app before the backend is
     // told (SplitWire.terminate); the backend would then count this client as still connected.
     thread(name = "quit") {
-      val deadline = System.nanoTime() + QUIT_WAIT_NANOS
+      val deadline = System.nanoTime() + wait
       while (
         connection != null &&
           connection.lifetime.status != LifetimeStatus.Terminated &&
@@ -1367,6 +1373,12 @@ class ConnectController(
   /** The sessions of the other open projects, by host path, e.g. `/work/beta`. */
   private val joined = mutableMapOf<String, ClientSession>()
 
+  /**
+   * The connection [stopSessions] ended last, for [closeAndExit]. Weak: its own thread holds it
+   * until it has ended.
+   */
+  private var left: WeakReference<BackendConnection>? = null
+
   /** Ends every session of the connection: the joined ones, then the one that opened it. */
   private fun stopSessions() {
     // What was applied but not confirmed goes back as any kept edit does.
@@ -1375,7 +1387,10 @@ class ConnectController(
     putBackJobs = SupervisorJob()
     joined.values.forEach { it.stop() }
     joined.clear()
-    (opener ?: session)?.stop()
+    (opener ?: session)?.let {
+      left = WeakReference(it.connection)
+      it.stop()
+    }
     opener = null
   }
 
