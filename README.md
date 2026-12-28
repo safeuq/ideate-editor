@@ -96,6 +96,7 @@ docs/           all documentation (below)
 | [`plans/editor-markup.md`](docs/plans/editor-markup.md) | highlights in large files (issue 928): what one letter costs, which IntelliJ classes the parts follow, the three steps, the measurements |
 | [`plans/session-state-groups.md`](docs/plans/session-state-groups.md) | the fields of `SessionState` in groups (issue 810): why, which fields go where, in what order, the rules for new state |
 | [`plans/preview-tab.md`](docs/plans/preview-tab.md) | Enable Preview Tab (issue 835): when a file opens in a tab the next one replaces, what makes it a normal tab, IntelliJ's classes, what is left out |
+| [`plans/colour-chooser.md`](docs/plans/colour-chooser.md) | the colour chooser (issue 1004): IntelliJ's popup and dialog, what a remote client is asked, what happens in Ideate today, the smallest useful version |
 | [`mcp/setup.md`](docs/mcp/setup.md) | set up the two MCP servers that let an agent see and drive the running desktop app (Compose Hot Reload's, and Ideate's own for clicks at points) |
 
 Every finding goes into the matching doc in the same commit as the work; a new doc gets a row above.
