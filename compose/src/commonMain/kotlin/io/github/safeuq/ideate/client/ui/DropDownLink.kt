@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,8 +24,11 @@ internal fun DropDownLink(
   entries: List<MenuEntry>,
   isEnabled: Boolean = true,
   keepsIconColumn: Boolean = false,
+  /** Says whether the menu is open, for a popup that must stay while it is. */
+  onOpen: (Boolean) -> Unit = {},
 ) {
   var isOpen by remember { mutableStateOf(false) }
+  LaunchedEffect(isOpen) { onOpen(isOpen) }
   Box {
     Row(
       horizontalArrangement = Arrangement.spacedBy(1.dp),

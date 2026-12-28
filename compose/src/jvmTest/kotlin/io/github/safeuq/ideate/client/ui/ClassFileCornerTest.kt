@@ -21,7 +21,7 @@ class ClassFileCornerTest {
   @Test
   fun aClassFileShowsNoAnalysisState() {
     var path by mutableStateOf("/p/Main.java")
-    showUi(300, 60, { InspectionsWidget(path, emptyList(), DaemonStatus(), {}, {}) }) {
+    showUi(300, 60, { InspectionsWidget(path, emptyList(), DaemonStatus(), {}, {}, {}) }) {
       onNodeWithText(IdeateBundle.message("problems.counter.paused")).assertExists()
       path = "/p/Main.class"
       waitForIdle()

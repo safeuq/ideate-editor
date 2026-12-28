@@ -130,6 +130,7 @@ import com.jetbrains.rd.ide.model.GutterMarkHoverModel
 import com.jetbrains.rd.ide.model.HeavyProcessTypeModel
 import com.jetbrains.rd.ide.model.HiDpiScaledIconModel
 import com.jetbrains.rd.ide.model.HighlighterElement
+import com.jetbrains.rd.ide.model.HighlightingSettingsModel
 import com.jetbrains.rd.ide.model.HostInfoModel
 import com.jetbrains.rd.ide.model.HoverEventType
 import com.jetbrains.rd.ide.model.HyperlinkHighlighterModel
@@ -177,6 +178,7 @@ import com.jetbrains.rd.ide.model.RdActiveToolWindow
 import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdCodeWithMeProject
 import com.jetbrains.rd.ide.model.RdContentTabName
+import com.jetbrains.rd.ide.model.RdDaemonModel
 import com.jetbrains.rd.ide.model.RdDndActionType
 import com.jetbrains.rd.ide.model.RdDndOrderType
 import com.jetbrains.rd.ide.model.RdDocumentChangeBase
@@ -756,6 +758,8 @@ class ClientSession(
   private val daemonStates = mutableMapOf<RdDocumentId, DaemonStatus>()
   /** The colours of each open file's tab; see [followTabColors]. */
   private val tabColors = mutableMapOf<RdDocumentId, TabColors>()
+  /** Where [daemonStates] come from, for [setInspectionsLevel]. */
+  private val daemonModels = mutableMapOf<RdDocumentId, RdDaemonModel>()
   /** Console documents (Run, Build Output): text from patches only, no edit session. */
   private val consoles = ConsoleDocuments { reason -> log("Console out of step: $reason") }
   /** What follows each console's links, by the console's kernel editor id. */
@@ -7553,6 +7557,21 @@ class ClientSession(
   }
 
   /**
+   * How much of the file at [path] the backend analyses, chosen under "Highlight:" in the counter's
+   * popup. As JetBrains Client's `FrontendDaemonHost.MyListener` it sets the document's own setting
+   * and says so with `stateChanged`; the backend then analyses the file again
+   * (`HighlightLevelUtil.forceRootHighlighting`).
+   */
+  fun setInspectionsLevel(path: String, level: InspectionsLevel) = onRd {
+    val daemon =
+      daemonModels.entries.firstOrNull { pathOf(it.key) == path }?.value
+        ?: return@onRd log("No analysis for $path; its level not sent")
+    if (daemon.settings.valueOrNull?.state == level.state) return@onRd
+    daemon.settings.set(HighlightingSettingsModel(level.state))
+    daemon.stateChanged.fire(level.state)
+  }
+
+  /**
    * A click on the line marker [mark], e.g. a line's coverage (`ActiveGutterRenderer.doAction`):
    * the backend opens what belongs to it, a hint for the coverage.
    */
@@ -8595,6 +8614,7 @@ class ClientSession(
     indentGuides.remove(documentId)
     tabSizes.remove(documentId)
     daemonStates.remove(documentId)
+    daemonModels.remove(documentId)
     val path = pathOf(documentId)
     // A tab of the same file that waits for its own document stays.
     if (hadTab)
@@ -11873,13 +11893,20 @@ class ClientSession(
     // The analysis state is read from the document's markup, as FrontendDaemonHost.documentBound.
     if (source == DiffMarks.DOCUMENT_SOURCE) {
       val daemon = markup.daemon
+      daemonModels[documentId] = daemon
       fun publishDaemon() {
         val status =
           daemonStatus(
-            daemon.state.valueOrNull,
-            daemon.message.value,
-            daemon.heavyProcessType.value,
-          )
+              daemon.state.valueOrNull,
+              daemon.message.value,
+              daemon.heavyProcessType.value,
+            )
+            .copy(
+              level =
+                daemon.settings.valueOrNull?.let { sent ->
+                  InspectionsLevel.entries.first { it.state == sent.state }
+                },
+            )
         if (daemonStates.put(documentId, status) == status) return
         log("Analysis of ${pathOf(documentId)}: $status")
         publishMarkupLater(documentId)
@@ -11887,6 +11914,7 @@ class ClientSession(
       daemon.state.advise(markupLifetime) { publishDaemon() }
       daemon.message.advise(markupLifetime) { publishDaemon() }
       daemon.heavyProcessType.advise(markupLifetime) { publishDaemon() }
+      daemon.settings.advise(markupLifetime) { publishDaemon() }
     }
     // The Code Vision entries of the last removal. Every other letter or so the backend removes
     // them

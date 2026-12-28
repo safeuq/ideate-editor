@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.session
 
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import com.jetbrains.rd.ide.model.HighlightingSettingsState
 import com.jetbrains.rd.ide.model.RdCaretId
 import com.jetbrains.rd.ide.model.RdDocumentVersion
 import com.jetbrains.rd.ide.model.RemoteFileAddress
@@ -387,7 +388,26 @@ data class DaemonStatus(
   val analysis: AnalysisState = AnalysisState.PAUSED,
   val reason: String = IdeateBundle.message("problems.daemon.loading"),
   val heavyProcess: String? = null,
+  /** How much of the file the backend analyses; null until it has said so. */
+  val level: InspectionsLevel? = null,
 )
+
+/** IntelliJ's `InspectionsLevel`: what "Highlight:" in the counter's popup offers for a file. */
+enum class InspectionsLevel(internal val state: HighlightingSettingsState) {
+  NONE(HighlightingSettingsState.NONE),
+  SYNTAX(HighlightingSettingsState.SYNTAX_ONLY),
+  ESSENTIAL(HighlightingSettingsState.ESSENTIAL),
+  ALL(HighlightingSettingsState.FULL);
+
+  val label: String
+    get() =
+      when (this) {
+        NONE -> IdeateBundle.message("problems.level.none")
+        SYNTAX -> IdeateBundle.message("problems.level.syntax")
+        ESSENTIAL -> IdeateBundle.message("problems.level.essential")
+        ALL -> IdeateBundle.message("problems.level.all")
+      }
+}
 
 /** One entry of the counter at the editor's corner: IntelliJ's `StatusItem` for a severity. */
 data class StatusItem(

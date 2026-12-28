@@ -10,10 +10,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -43,6 +47,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.AnalysisState
 import io.github.safeuq.ideate.client.session.DaemonStatus
+import io.github.safeuq.ideate.client.session.InspectionsLevel
 import io.github.safeuq.ideate.client.session.ProblemsView
 import io.github.safeuq.ideate.client.session.StatusItem
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -90,6 +95,7 @@ internal fun InspectionsWidget(
   daemon: DaemonStatus,
   onToggleProblemsView: () -> Unit,
   runAction: (String) -> Unit,
+  setLevel: (InspectionsLevel) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   if (!isHighlightingAvailable(path)) return
@@ -193,7 +199,13 @@ internal fun InspectionsWidget(
           )
         }
       }
-      TrafficLightPopupOnHover(interaction, ProblemsView.popupLines(counted, daemon))
+      TrafficLightPopupOnHover(
+        interaction,
+        ProblemsView.popupLines(counted, daemon),
+        daemon.level,
+        setLevel,
+        runAction,
+      )
     }
     if (counted.isNotEmpty()) {
       IconButton(
@@ -267,14 +279,22 @@ internal fun InspectionsIcon(
 
 /** The [TrafficLightPopup] of the button with [interaction], while the pointer rests on either. */
 @Composable
-private fun TrafficLightPopupOnHover(interaction: MutableInteractionSource, lines: List<String>) {
+private fun TrafficLightPopupOnHover(
+  interaction: MutableInteractionSource,
+  lines: List<String>,
+  level: InspectionsLevel? = null,
+  setLevel: (InspectionsLevel) -> Unit = {},
+  runAction: (String) -> Unit = {},
+) {
   val hovered by interaction.collectIsHoveredAsState()
   val pressed by interaction.collectIsPressedAsState()
   // TrafficLightPopup.scheduleShow / scheduleHide: shown after ide.tooltip.initialReshowDelay,
   // hidden ide.tooltip.initialDelay.highlighter after the pointer leaves the button and the popup.
   var overPopup by remember { mutableStateOf(false) }
   var popupShown by remember { mutableStateOf(false) }
-  val keepPopup = hovered || overPopup
+  // canClose: not while a menu of the popup is open (StackingPopupDispatcher.isPopupFocused).
+  var menuShown by remember { mutableStateOf(false) }
+  val keepPopup = hovered || overPopup || menuShown
   LaunchedEffect(keepPopup, pressed) {
     if (pressed) popupShown = false
     else if (keepPopup && !popupShown) {
@@ -287,16 +307,31 @@ private fun TrafficLightPopupOnHover(interaction: MutableInteractionSource, line
   }
   if (popupShown)
     AppPopup(TrafficLightPopupPosition(LocalDensity.current.density), focusable = false) {
-      TrafficLightPopup(lines, onPointerOver = { overPopup = it })
+      TrafficLightPopup(
+        lines,
+        level,
+        setLevel,
+        runAction,
+        onMenu = { menuShown = it },
+        onPointerOver = { overPopup = it },
+      )
     }
 }
 
 /**
  * `TrafficLightPopup`'s content: each text row as a `JLabel` with insets 10 (the first) or 0 above
- * and 10 left and below, at least 296 wide, on `Editor.ToolTip.background`.
+ * and 10 left and below, at least 296 wide, on `Editor.ToolTip.background`. Under them
+ * `createLowerPanel`'s strip with the link to [level], which offers the others.
  */
 @Composable
-private fun TrafficLightPopup(lines: List<String>, onPointerOver: (Boolean) -> Unit) {
+private fun TrafficLightPopup(
+  lines: List<String>,
+  level: InspectionsLevel?,
+  setLevel: (InspectionsLevel) -> Unit,
+  runAction: (String) -> Unit,
+  onMenu: (Boolean) -> Unit,
+  onPointerOver: (Boolean) -> Unit,
+) {
   val style = LocalClientFonts.current.uiWrappedText()
   Column(
     Modifier.tooltipBox(Islands.editorTooltipBackground, Islands.popupBorder)
@@ -311,20 +346,69 @@ private fun TrafficLightPopup(lines: List<String>, onPointerOver: (Boolean) -> U
           }
         }
       }
-      .widthIn(min = InspectionsWidgetLook.popupMinWidth),
+      .widthIn(min = InspectionsWidgetLook.popupMinWidth)
+      .width(IntrinsicSize.Max),
   ) {
-    lines.forEachIndexed { index, line ->
+    Row(verticalAlignment = Alignment.CenterVertically) {
       BasicText(
-        line,
-        Modifier.padding(
-          start = 10.dp,
-          top = if (index == 0) 10.dp else 0.dp,
-          end = 6.dp,
-          bottom = 10.dp,
-        ),
+        lines.firstOrNull().orEmpty(),
+        Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp).weight(1f),
         style = style,
       )
+      // DefaultUIController.menuActions: a diff side has none
+      if (level != null)
+        MenuButton(runAction, onMenu, Modifier.padding(horizontal = 6.dp, vertical = 10.dp))
     }
+    for (line in lines.drop(1)) BasicText(
+      line,
+      Modifier.padding(start = 10.dp, end = 6.dp, bottom = 10.dp),
+      style = style,
+    )
+    if (level != null)
+      Box(
+        Modifier.fillMaxWidth()
+          .background(Islands.color("ToolTip.Actions.background"))
+          .height(InspectionsWidgetLook.levelStripHeight)
+          .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        DropDownLink(
+          IdeateBundle.message("problems.level.highlight", level.label),
+          InspectionsLevel.entries.map { MenuItem(it.label) { setLevel(it) } },
+          onOpen = onMenu,
+        )
+      }
+  }
+}
+
+/** `TrafficLightPopup.MenuAction`: the menu at the right of the popup's first row. */
+// shortcut: only the entry the backend can run; the others are the client's own settings (#1072)
+@Composable
+private fun MenuButton(
+  runAction: (String) -> Unit,
+  onOpen: (Boolean) -> Unit,
+  modifier: Modifier,
+) {
+  var isOpen by remember { mutableStateOf(false) }
+  LaunchedEffect(isOpen) { onOpen(isOpen) }
+  Box(modifier) {
+    IconButton(
+      "expui/general/moreVertical.svg",
+      IdeateBundle.message("problems.counter.more"),
+      { isOpen = true },
+      size = InspectionsWidgetLook.arrowSize,
+    )
+    if (isOpen)
+      DropDownMenu(
+        listOf(
+          MenuItem(IdeateBundle.message("problems.counter.configure")) {
+            runAction("ConfigureInspectionsAction")
+          },
+        ),
+        beside = false,
+      ) {
+        isOpen = false
+      }
   }
 }
 
@@ -368,6 +452,7 @@ private object InspectionsWidgetLook {
   const val SHOW_DELAY_MS = 500L // ide.tooltip.initialReshowDelay
   const val HIDE_DELAY_MS = 150L // ide.tooltip.initialDelay.highlighter
   val popupMinWidth = 296.dp // TrafficLightPopup.showPopup
+  val levelStripHeight = 25.dp // measured on the real JetBrains Client
   val arrowSize = 22.dp // ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE (NavigationGroup)
   val previousWidth = 21.dp // measured on the real JetBrains Client
   val nextWidth = 20.dp // measured on the real JetBrains Client

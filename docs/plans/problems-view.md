@@ -897,3 +897,31 @@ a file that can be read. The option is the same one as in File, as both tabs rea
 
 Different from IntelliJ: going from a problem to its file's row moves the preview to the start, where IntelliJ leaves it
 (`DescriptorPreview` only goes to a descriptor with a place). The preview can't be typed in, as in File.
+
+## Addendum 2026-12-29 01:20 IST: the level link and the menu in the counter's popup (issue 1072)
+
+The popup over the problem counts has its second strip now, `TrafficLightPopup.createLowerPanel`: the link
+"Highlight: All Problems" with None, Syntax, Essential and All Problems (`InspectionsLevel`). JetBrains Client's list has
+all four. The strip is 25 high, the popup 67.
+
+What JetBrains Client sends when a level is chosen, and Ideate too: the document's `RdDaemonModel.settings` gets the
+level and `stateChanged` is fired with it. The backend then sets the file's level as it does for its own window. Seen
+with a Java file of 8 problems:
+
+| Level | The backend's answer |
+|---|---|
+| All Problems | 8 problems |
+| Essential | none, the analysis finished |
+| Syntax | none, the analysis finished |
+| None | the analysis is off, the corner says OFF |
+
+- The level shown is the document's own setting, so a library file says Syntax from the start.
+- The popup stays while its list or its menu is open.
+- The ⋮ menu has Configure Inspections…, which opens the backend's dialog.
+
+Not in the menu: "'Next Error' Action Goes Through", "Show Auto-Import Tooltip" and Compact View. In JetBrains Client
+they are settings of the client itself. The first two would have nothing to change in the backend from here: the
+protocol has no message for them. Compact View would need the small icon in place of the counter in every editor.
+
+Also not there: the link that switches power save mode off, and one link per language for a file with several. The
+protocol has one level per document. Opened with the mouse, JetBrains Client's list marks its first row; Ideate's none.

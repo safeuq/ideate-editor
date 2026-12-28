@@ -288,6 +288,7 @@ internal fun ColumnScope.TextEditorPane(
             selected.daemon,
             onToggleProblems,
             { session.runEditorAction(listOf(it)) },
+            { session.setInspectionsLevel(selected.path, it) },
             // Over the editor's top right corner, left of the scrollbar's marks strip. The code
             // stops in front of it (`EditorInspectionsActionToolbar.paintComponent`).
             Modifier.padding(end = ErrorStripe.THICKNESS.dp)

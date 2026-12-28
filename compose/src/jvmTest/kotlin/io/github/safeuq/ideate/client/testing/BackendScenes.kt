@@ -111,6 +111,7 @@ import com.jetbrains.rd.ide.model.DiffLineMarkHighlighterModel
 import com.jetbrains.rd.ide.model.DiffMarkerType
 import com.jetbrains.rd.ide.model.DiffPaintMode
 import com.jetbrains.rd.ide.model.DocOffsetAndVirtualModel
+import com.jetbrains.rd.ide.model.DocumentExtension
 import com.jetbrains.rd.ide.model.EffectStyle
 import com.jetbrains.rd.ide.model.EmptyIconModel
 import com.jetbrains.rd.ide.model.FileEditorCompositeModel
@@ -267,9 +268,10 @@ internal fun IProtocol.openDocument(
   withMarkup: Boolean = false,
   documentId: RdDocumentId = RdDocumentIdWithFileId(fileId),
   caretOffset: Int = 0,
+  extensions: List<DocumentExtension> = emptyList(),
 ): RdDocumentId {
   val document =
-    PatchEngineDocumentModel(emptyList(), CreationSide.Backend, false, documentId.toString())
+    PatchEngineDocumentModel(extensions, CreationSide.Backend, false, documentId.toString())
   val control =
     KernelAwareTextControlId(
       controlName,
