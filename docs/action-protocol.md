@@ -871,3 +871,28 @@ Sticky Lines and Breadcrumbs (`EditorGutterPopupMenu.Appearance`, issue 1154). T
   choice made in Ideate is kept in Ideate's own file.
 - Highlight Only Current Declaration is still missing.
 - Not checked: a phone and a tablet.
+
+## Addendum (2026-12-29, 08:59 IST): issue 1155, Cache Recovery
+
+A group the client has itself is named in its parent only by an `ActionStubModel`, without text. The answer can still hold
+the group's rows. Cache Recovery (`CacheRecovery`, `CacheRecoveryActionGroup`) in File and in Project's context menu is such
+a group: `children["CacheRecovery"]` has eight rows, `presentations` their state. Ideate dropped every stub, so it showed no
+submenu in Project and a grey row in File. Now `MenuTree` makes the submenu from the rows sent; the group's text is the
+client's own. With no visible row there is no submenu. Every other stub stays out as before.
+
+| Row | In File | In Project, on a file |
+| --- | --- | --- |
+| `CallSaul` | "Repair IDE", `0x983` (visible) | "Repair IDE on File", `0x983` (visible) |
+| the other seven, e.g. Rescan Project Indexes | `0x980` (hidden) | `0x980` (hidden) |
+
+The seven show only in an IDE in internal mode. What Repair IDE does (`Saul.kt`, `RecoveryWorker`): it runs the steps from
+the highest `performanceRate` down, one at a time. The first, Refresh Indexable Files (9999), reads the files from disk
+again and starts at once. After each step a notification offers "Everything Works Now", which stops, and the next step.
+On a file only the first two steps apply (the second is Rescan Project Indexes, 9990). From File it goes on to reopening
+the project, dropping the indexes and restarting the backend, each only after its button is pressed.
+
+Test: `ActionMenusTest.cacheRecoveryShowsTheRowsTheBackendSent`.
+
+Looked at in the running app on a Mac: the submenu in both menus; "Repair IDE on File" on a text file, whose notification
+came at once with both buttons; "Everything Works Now" closed it and nothing more ran. Not checked: "Repair IDE" from File
+and the buttons that start a next step (never pressed), a phone, a tablet.

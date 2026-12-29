@@ -4,6 +4,7 @@ import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
 import com.jetbrains.rd.ide.model.ActionIdAndPresentationModel
 import com.jetbrains.rd.ide.model.ActionModel
 import com.jetbrains.rd.ide.model.ActionRegistrationModel
+import com.jetbrains.rd.ide.model.ActionStubModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AsyncActionGroupExpandResponse
 import com.jetbrains.rd.ide.model.AsyncActionsModel
@@ -273,6 +274,70 @@ class ActionMenusTest {
     )
     val menu = tree.entries("Root").filterIsInstance<SubMenu>().single()
     return menu.entries.filterIsInstance<MenuItem>().map { it.id to it.enabled }
+  }
+
+  /**
+   * The backend names Cache Recovery only with a stub and sends its rows beside it. One row is
+   * shown in an IDE that isn't JetBrains' internal one. Any other stub stays out.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1155
+   */
+  @Test
+  fun cacheRecoveryShowsTheRowsTheBackendSent() {
+    fun menu(repairFlags: Int, chosen: MutableList<String> = mutableListOf()): List<MenuEntry> {
+      val tree =
+        MenuTree("ProjectViewPopup", ActionTimestampSetModel(emptyList()), { null }, {}) { id, _ ->
+          chosen += id
+        }
+      fun row(id: String) =
+        ActionModel(
+          presentation(id),
+          emptyList(),
+          OwnerAccessRequirementsModel(),
+          ActionBehaviourSpecificationModel.BackendOnly,
+          false,
+          false,
+          false,
+          id,
+        )
+      fun state(text: String, flags: Int) =
+        PresentationModel(flags, text, null, null, emptyList(), false)
+      tree.add(
+        AsyncActionGroupExpandResponse(
+          listOf(
+            ActionIdAndPresentationModel("CallSaul", state("Repair IDE on File", repairFlags)),
+            ActionIdAndPresentationModel("Reindex", state("Drop Indexes", 0x980)),
+          ),
+          listOf(
+            GroupIdAndChildrenModel(
+              "ProjectViewPopupMenu",
+              listOf(
+                ActionStubModel("", "CacheRecovery"),
+                ActionStubModel("", "ExternalToolsGroup"),
+                saveAll,
+              ),
+            ),
+            GroupIdAndChildrenModel("CacheRecovery", listOf(row("CallSaul"), row("Reindex"))),
+            GroupIdAndChildrenModel("ExternalToolsGroup", listOf(row("CallSaul"))),
+          ),
+          emptyList(),
+        ),
+      )
+      return tree.entries("ProjectViewPopupMenu")
+    }
+    fun labels(entries: List<MenuEntry>) = entries.map {
+      if (it is SubMenu) it.label else (it as MenuItem).label
+    }
+
+    val chosen = mutableListOf<String>()
+    val shown = menu(0x983, chosen)
+    assertEquals(listOf("Cache Recovery", "Save All"), labels(shown))
+    val group = shown.first() as SubMenu
+    assertTrue(group.enabled)
+    assertEquals(listOf("Repair IDE on File"), labels(group.entries))
+    (group.entries.single() as MenuItem).onClick()
+    assertEquals(listOf("CallSaul"), chosen)
+    assertEquals(listOf("Save All"), labels(menu(0x980)), "no row is visible")
   }
 
   /**

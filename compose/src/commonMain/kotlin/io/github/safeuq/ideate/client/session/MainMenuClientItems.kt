@@ -237,7 +237,6 @@ internal object MainMenuClientItems {
         "Associate with File Type…",
         "ToggleReadOnlyAttribute",
       ),
-      Row("File", "", "Cache Recovery", Kind.MENU, "Reload All from Disk"),
       Row("File", "Manage IDE Settings", "Import Settings…", Kind.ITEM, "", "ImportSettings"),
       Row(
         "File",

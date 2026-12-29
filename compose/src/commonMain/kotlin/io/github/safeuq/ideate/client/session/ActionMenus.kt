@@ -798,12 +798,24 @@ internal class MenuTree(
       .firstOrNull { it.name == SEARCH_TAG }
       ?.value
 
+  /**
+   * `CacheRecoveryActionGroup`: the client has this group itself, so the backend names it only with
+   * a stub, but sends its rows. Any other stub stays out: blocked for clients, or an action Ideate
+   * has no part of.
+   */
+  private fun cacheRecovery(): List<MenuEntry> {
+    val rows = ActionMenus.tidy(entries(CACHE_RECOVERY))
+    if (rows.isEmpty()) return emptyList()
+    return listOf(
+      SubMenu(IdeateBundle.message("menu.cache.recovery"), rows, id = CACHE_RECOVERY),
+    )
+  }
+
   private fun entry(child: ActionRegistrationModel): List<MenuEntry> =
     when (child) {
       is SeparatorModel ->
         listOf(child.text?.takeIf { it.isNotBlank() }?.let(::MenuHeading) ?: MenuSeparator)
-      // Blocked for clients, or an action Ideate has no part of.
-      is ActionStubModel -> emptyList()
+      is ActionStubModel -> if (child.actionId == CACHE_RECOVERY) cacheRecovery() else emptyList()
       is GroupModel -> {
         val presentation = presentationOf(child)
         when {
@@ -925,6 +937,7 @@ internal class MenuTree(
 
     /** Open In. Up to [REVEAL_GROUP_INLINE] items stand in the menu itself. */
     const val REVEAL_GROUP = "RevealGroup"
+    private const val CACHE_RECOVERY = "CacheRecovery"
     const val REVEAL_GROUP_INLINE = 2
 
     // The run popup's row tags, named as in IntelliJ's RunToolbarPopup.kt.
