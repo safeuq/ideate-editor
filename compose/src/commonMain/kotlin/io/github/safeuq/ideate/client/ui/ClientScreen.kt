@@ -580,13 +580,29 @@ fun ClientScreen(
             .toSet()
         ScreenLayout.WIDE -> windows.open.values.toSet()
       }
+    // The pages of an upright phone stay composed, and so does the focus in a window that slid away
+    // (Back, the toolbar's arrow, a swipe): its keys would go to a row nobody sees. The editor gets
+    // the focus, as from a window that is closed.
+    fun focusIsHidden() = focus.activeWindow?.let { id -> shown.none { it.id == id } } == true
+    val focusLeftScreen = !editorCovered && focusIsHidden()
+    LaunchedEffect(focusLeftScreen) {
+      if (focusLeftScreen && focusIsHidden() && focus.windowRequest == null) {
+        // Also where no editor is open to take it.
+        focusManager.clearFocus()
+        focusEditor()
+      }
+    }
     SideEffect {
       val window = focus.activeWindow
       val last = session.lastFocused
       if (window != null) session.lastFocused = FocusOwner.Window(window)
-      // Also with the focus nowhere once the tool window is off the screen.
-      else if (frame.inEditor || last is FocusOwner.Window && shown.none { it.id == last.id })
+      else if (frame.inEditor) session.lastFocused = FocusOwner.Editor
+      // Also with the focus nowhere once the tool window is off the screen. The main menu is then
+      // about the editor too.
+      else if (last is FocusOwner.Window && shown.none { it.id == last.id }) {
         session.lastFocused = FocusOwner.Editor
+        session.paneFocused(FocusedPane.EDITOR)
+      }
     }
 
     // Every way of showing, opening or closing a window goes through here: its button, the ⋯

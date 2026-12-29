@@ -54,6 +54,7 @@ import io.github.safeuq.ideate.client.session.DebugPause
 import io.github.safeuq.ideate.client.session.DebugState
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugView
+import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.ShowRequest
 import io.github.safeuq.ideate.client.session.StructureNode
 import io.github.safeuq.ideate.client.session.StructureTree
@@ -402,6 +403,43 @@ class PhoneScreenTest {
       mainClock.advanceTimeBy(2_000)
       waitForIdle()
       assertTrue(editorPageShows("Main.java"), "the second tap closes Project: the editor page")
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1140
+   *
+   * Back on an upright phone goes from a tool window's page to the editor, which gets the focus:
+   * the keys and the main menu are about the editor from then on, not about Project's row, which
+   * nobody sees any more.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun afterBackTheMainMenuIsAboutTheEditor() {
+    val session = session(listOf("Main.java"))
+    fun pane() = session.state.value.toolWindowsState.focusedPane
+    var back: (() -> Unit)? = null
+    showUi(
+      411,
+      800,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalBackHandler provides { enabled, onBack -> if (enabled) back = onBack },
+        ) {
+          ClientScreen(session.state.collectAsState().value, session)
+        }
+      },
+    ) {
+      waitUntil(timeoutMillis = 5_000) { editorPageShows("Main.java") }
+      for ((name, itsPane) in
+        listOf("Project" to FocusedPane.PROJECT, "Structure" to FocusedPane.TOOL_WINDOW)) {
+        val button = barButton(name).boundsInRoot.center
+        onRoot().performTouchInput { click(button) }
+        waitUntil("$name has the focus, not ${pane()}", 5_000) { pane() == itsPane }
+        runOnIdle { checkNotNull(back)() }
+        waitUntil("the editor after $name, not ${pane()}", 5_000) { pane() == FocusedPane.EDITOR }
+      }
     }
   }
 
