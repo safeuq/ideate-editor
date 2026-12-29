@@ -2237,6 +2237,7 @@ class ClientSession(
     val before = activeToolWindow
     updateToolWindows { it.copy(toolWindowFocus = focus) }
     val window = focus?.id ?: return
+    lastFocused = FocusOwner.Window(window)
     // Project's tree tells of itself ([paneFocused]).
     if (window == before || window == PROJECT_TOOL_WINDOW) return
     onRd {
@@ -3776,7 +3777,7 @@ class ClientSession(
    * gains the focus and a menu is about to open. Add a timer if a stale item is ever seen.
    */
   fun refreshMainMenu() = onRd {
-    val context = mainMenuContext() ?: return@onRd
+    val context = focusedContext() ?: return@onRd
     actionMenus?.expand(
       MAIN_MENU,
       MAIN_MENU,
@@ -4695,8 +4696,7 @@ class ClientSession(
       REPLACE_IN_PATH -> openFindInFiles(replace = true)
       else ->
         onRd {
-          val context =
-            mainMenuContext() ?: return@onRd log("No project is open; $actionId not run")
+          val context = focusedContext() ?: return@onRd log("No project is open; $actionId not run")
           mainMenuRun =
             MainMenuRun(actionId, mainMenuLabel(actionId) ?: actionId, System.nanoTime())
           actionMenus?.runAction(
@@ -5104,18 +5104,19 @@ class ClientSession(
   }
 
   /**
-   * The main menu's context: that of the pane that had the focus last, as JetBrains Client takes
-   * the focused component's. The editor's is [actionContext].
+   * The main menu's and Find Action's context: that of the pane that had the focus last, before the
+   * menu or the popup took it, as `ActionMenu.getDataContext` and `GotoActionAction` take the
+   * focused component's. The editor's is [actionContext].
    *
-   * shortcut: for a tool window other than Project it is the project alone, so its own selection
-   * isn't used (Commit). Give each window its context once JetBrains Client's is measured.
+   * shortcut: a window without a context of its own in [toolWindowContext] has the project alone;
+   * JetBrains Client also offers the file's actions for a row of Problems (issue 1141).
    */
-  private fun mainMenuContext(): ActionTimestampSetModel? {
+  private fun focusedContext(): ActionTimestampSetModel? {
     val project = projectId ?: return actionContext()
     return when (focusedPane) {
       FocusedPane.EDITOR -> actionContext()
       FocusedPane.PROJECT -> windowContext(project, PROJECT_TOOL_WINDOW)
-      FocusedPane.TOOL_WINDOW -> windowContext(project, null)
+      FocusedPane.TOOL_WINDOW -> windowContext(project, (lastFocused as? FocusOwner.Window)?.id)
     }
   }
 
@@ -5310,10 +5311,9 @@ class ClientSession(
 
   /**
    * Search Everywhere's Actions tab for [pattern]: the best [UPDATED_MATCHES] matches, updated by
-   * the backend in the place `GoToAction` and the selected editor's context (else the project's),
-   * then matched and ordered again with that state. [answer] runs on the rd thread; twice when the
-   * options of the Settings pages have to be asked for first ([withOptions], else they are used
-   * only when they are there).
+   * the backend in the place `GoToAction` and [focusedContext], then matched and ordered again with
+   * that state. [answer] runs on the rd thread; twice when the options of the Settings pages have
+   * to be asked for first ([withOptions], else they are used only when they are there).
    */
   internal fun searchActions(
     pattern: String,
@@ -5323,7 +5323,7 @@ class ClientSession(
     answer: (ActionResults) -> Unit,
   ) = onRd {
     if (!isCurrent()) return@onRd
-    val context = actionContext() ?: return@onRd log("No project is open; no action search")
+    val context = focusedContext() ?: return@onRd log("No project is open; no action search")
     val menus = actionMenus ?: return@onRd
     readActionGroups(menus, context)
     val candidates = actionSearch.candidates(pattern)
@@ -5398,8 +5398,7 @@ class ClientSession(
 
   /**
    * A row of the Actions tab was chosen and no Ideate handler took it: runs [actionId] in the place
-   * `GoToAction` and the selected editor's context, as
-   * `GotoActionAction.openOptionOrPerformAction`.
+   * `GoToAction` and [focusedContext], as `GotoActionAction.openOptionOrPerformAction`.
    */
   fun runFoundAction(actionId: String) = onRd {
     // JetBrains Client's ThinClientCloseProject runs, also when the backend registers its own.
@@ -5426,7 +5425,7 @@ class ClientSession(
       }
       return@onRd
     }
-    val context = actionContext() ?: return@onRd log("No project is open; $actionId not run")
+    val context = focusedContext() ?: return@onRd log("No project is open; $actionId not run")
     actionMenus?.runAction(
       actionId,
       ACTION_SEARCH_PLACE,
@@ -8961,7 +8960,10 @@ class ClientSession(
           kernel,
           publish = { view -> mutableState.update { it.copy(changesView = view) } },
           ::log,
-          selectionChanged = ::refreshChangesToolbar,
+          selectionChanged = {
+            refreshChangesToolbar()
+            if (focusedPane == FocusedPane.TOOL_WINDOW) refreshMainMenu()
+          },
           later = { delayMillis, action ->
             markupTimer.schedule(action, delayMillis, TimeUnit.MILLISECONDS)
           },

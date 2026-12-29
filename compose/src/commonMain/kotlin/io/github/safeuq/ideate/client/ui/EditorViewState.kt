@@ -505,14 +505,18 @@ internal class EditorLatest {
   val usagesSearch = TreeSpeedSearch()
   var areRowsKnown by LatestState<Boolean>()
   var mouseContext by LatestState<KeyContext>()
-  var localClipboard by LatestState<(List<MenuEntry>) -> List<MenuEntry>>()
+  var localClipboard by LatestState<(List<MenuEntry>, Boolean) -> List<MenuEntry>>()
   var perform by LatestState<(String) -> Boolean>()
 }
 
 /** The main editor on screen, for the main menu and Find Action; empty while there is none. */
 class ShownEditor {
-  /** Puts the editor's own Cut, Copy and Paste into the backend's main menu. */
-  var menu by mutableStateOf<((List<MenuEntry>) -> List<MenuEntry>)?>(null)
+  /**
+   * Puts the editor's own rows into the backend's main menu; its Cut, Copy and Paste only with
+   * `hadFocus`, when the editor had the focus last.
+   */
+  var menu by
+    mutableStateOf<((entries: List<MenuEntry>, hadFocus: Boolean) -> List<MenuEntry>)?>(null)
 
   /** Runs an action the editor has, e.g. `ExpandAllRegions`; false for any other. */
   var perform: ((actionId: String) -> Boolean)? = null

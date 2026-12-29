@@ -39,6 +39,7 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.ViewedText
 import io.github.safeuq.ideate.client.ui.component.DialogFrame
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
+import io.github.safeuq.ideate.client.ui.component.ownsClipboard
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
 import io.github.safeuq.ideate.client.ui.dialog.DialogStyle
 import io.github.safeuq.ideate.client.ui.dialog.DialogWrapper
@@ -102,6 +103,10 @@ internal fun ViewTextDialog(
   ) {
     LaunchedEffect(Unit) { focus.requestFocus() }
     val foreground = scheme?.let { Color(it.foreground) } ?: Islands.text
+    val change = { new: TextFieldValue ->
+      if (new.text != field.text) changed = true
+      field = new
+    }
     Box(
       Modifier.fillMaxSize()
         .background(scheme?.let { Color(it.background) } ?: Islands.popupBackground)
@@ -115,11 +120,9 @@ internal fun ViewTextDialog(
       else
         BasicTextField(
           field,
-          {
-            if (it.text != field.text) changed = true
-            field = it
-          },
+          change,
           Modifier.fillMaxSize()
+            .ownsClipboard(field, onChange = change)
             // Ctrl+Enter presses a Swing dialog's default button.
             .onPreviewKeyEvent { event ->
               val sets = event.key == Key.Enter && event.isCtrlPressed

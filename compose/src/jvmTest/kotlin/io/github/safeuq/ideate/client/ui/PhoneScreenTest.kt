@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
 import androidx.compose.ui.platform.PlatformInsets
 import androidx.compose.ui.platform.PlatformWindowInsets
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.jetbrains.codeWithMe.model.RdFileSnapshot
 import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
 import io.github.safeuq.ideate.client.session.BackendToolWindow
@@ -68,6 +71,7 @@ import io.github.safeuq.ideate.client.testing.boundsOfText
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.javaFile
 import io.github.safeuq.ideate.client.testing.openDocument
+import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.showUi
@@ -78,6 +82,7 @@ import io.github.safeuq.ideate.client.ui.component.PopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -440,6 +445,71 @@ class PhoneScreenTest {
         runOnIdle { checkNotNull(back)() }
         waitUntil("the editor after $name, not ${pane()}", 5_000) { pane() == FocusedPane.EDITOR }
       }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1140
+   *
+   * With the focus last in Project, Cut in Find Action and in the main menu is about its row: the
+   * backend runs it, and nothing of the editor's text is taken. With the focus in the editor the
+   * menu's Copy is the editor's.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun cutIsNotTheEditorsWithTheFocusInProject() {
+    val calls = CopyOnWriteArrayList<RdCallActionRequest>()
+    val session = session(listOf("Main.java"), text = "one two")
+    fakeBackend.backend { it.recordActionCalls(calls) }
+    fun row(id: String) = MenuItem(id, id = id, onClick = { session.runFoundAction(id) })
+    val edit = SubMenu("Edit", listOf(row("\$Cut"), row("\$Copy")))
+    var menus: List<MenuEntry> = emptyList()
+    val menuBar: @Composable (List<MenuEntry>, () -> Unit, () -> Unit) -> Unit = { shown, _, _ ->
+      menus = shown
+    }
+    val clipboard = TestClipboard()
+    fun ran() = calls.map { it.actionId }.filter { it == "\$Cut" || it == "\$Copy" }
+    showUi(
+      1000,
+      800,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalMainMenuBar provides menuBar,
+          LocalClipboardManager provides clipboard,
+        ) {
+          val state = session.state.collectAsState().value
+          ClientScreen(state.copy(mainMenu = listOf(edit)), session)
+        }
+      },
+    ) {
+      fun choose(id: String) = runOnIdle {
+        menus
+          .filterIsInstance<SubMenu>()
+          .first { it.label == "Edit" }
+          .entries
+          .filterIsInstance<MenuItem>()
+          .first { it.id == id }
+          .onClick()
+      }
+      waitForIdle()
+      session.paneFocused(FocusedPane.PROJECT)
+      fakeBackend.settle()
+      waitForIdle()
+      runOnIdle { session.chooseAction("\$Cut") }
+      waitUntil("Find Action's Cut: ${ran()}", 5_000) { ran() == listOf("\$Cut") }
+      choose("\$Cut")
+      waitUntil("the menu's Cut: ${ran()}", 5_000) { ran() == listOf("\$Cut", "\$Cut") }
+      assertNull(clipboard.copied)
+
+      session.paneFocused(FocusedPane.EDITOR)
+      fakeBackend.settle()
+      waitForIdle()
+      choose("\$Copy")
+      fakeBackend.settle()
+      waitForIdle()
+      assertEquals(2, ran().size)
+      assertEquals("one two", clipboard.copied?.text?.trim())
     }
   }
 

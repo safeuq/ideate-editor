@@ -493,7 +493,8 @@ class ActionSearchTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/735
    *
    * The editor actions the backend doesn't register are found too: the ones in no menu by their
-   * name, the levels by their submenu's. They need a text editor.
+   * name, the levels by their submenu's. They need a text editor, and that it had the focus last
+   * (issue 1140).
    */
   @Test
   fun `the editor's actions that are in no menu are found`() {
@@ -514,6 +515,11 @@ class ActionSearchTest {
     assertEquals(
       listOf("EditorPageDown" to false, "EditorPageDownWithSelection" to false),
       rows("page down", SessionState()),
+    )
+    val inProject = ToolWindowsState(focusedPane = FocusedPane.PROJECT)
+    assertEquals(
+      listOf("EditorPageDown" to false, "EditorPageDownWithSelection" to false),
+      rows("page down", SessionState(selectedEditor = "/a.txt", toolWindowsState = inProject)),
     )
     assertEquals(
       (1..5).map { "ExpandAllToLevel$it" to true },

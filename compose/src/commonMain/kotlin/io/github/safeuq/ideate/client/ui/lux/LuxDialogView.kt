@@ -128,6 +128,7 @@ import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SplitPane
 import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
+import io.github.safeuq.ideate.client.ui.component.ownsClipboard
 import io.github.safeuq.ideate.client.ui.console.ConsoleEditor
 import io.github.safeuq.ideate.client.ui.dialog.DialogTitleBar
 import io.github.safeuq.ideate.client.ui.dialog.dialogFrame
@@ -1174,6 +1175,7 @@ private fun LuxCanvas(
   Canvas(
     Modifier.size((dialog.width * fit).dp, (dialog.height * fit).dp)
       .focusRequester(focus)
+      .ownsClipboard(keyboard::cut, keyboard::copy, keyboard::pasteClipboard)
       .then(textInput)
       .focusable(dialog.focusable)
       .onKeyEvent { event -> keyboard.key(event) },
@@ -1265,9 +1267,10 @@ private class LuxKeyboard(
     clipboardText()?.let(::paste)
   }
 
-  override fun copy() = Unit
+  /** The platform's shortcut, as [selectAll]. */
+  override fun copy() = sendKey(send, 'C'.code, 'c', PASTE_MODIFIER)
 
-  override fun cut() = Unit
+  override fun cut() = sendKey(send, 'X'.code, 'x', PASTE_MODIFIER)
 
   // The dialog's text is pixels here: the keyboard gets no context around the caret.
   override fun textBeforeCaret(count: Int) = ""

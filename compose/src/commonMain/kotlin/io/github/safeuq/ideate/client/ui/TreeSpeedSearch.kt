@@ -46,6 +46,7 @@ import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.TextFragment
 import io.github.safeuq.ideate.client.session.TreeNode
 import io.github.safeuq.ideate.client.session.treeSearchMatcher
+import io.github.safeuq.ideate.client.ui.component.ownsClipboard
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
 import io.github.safeuq.ideate.client.ui.theme.Islands
@@ -364,14 +365,16 @@ internal fun FocusedSearchText(
   // With the word the soft keyboard has marked: without it Android starts the keyboard's connection
   // anew, the keyboard marks the word again, and so on for as long as the field is open.
   var typed by remember { mutableStateOf(TextFieldValue()) }
+  // The text is changed at its end only, as the keys of IntelliJ's field do.
+  val value = if (typed.text == text) typed else TextFieldValue(text, TextRange(text.length))
+  val change = { changed: TextFieldValue ->
+    typed = changed.copy(selection = TextRange(changed.text.length))
+    if (changed.text != text) onText(changed.text)
+  }
   BasicTextField(
-    // The text is changed at its end only, as the keys of IntelliJ's field do.
-    if (typed.text == text) typed else TextFieldValue(text, TextRange(text.length)),
-    {
-      typed = it.copy(selection = TextRange(it.text.length))
-      if (it.text != text) onText(it.text)
-    },
-    Modifier.focusRequester(focus).onFocusChanged {
+    value,
+    change,
+    Modifier.ownsClipboard(value, onChange = change).focusRequester(focus).onFocusChanged {
       if (hadFocus && !it.isFocused) onFocusLeft()
       hadFocus = it.isFocused
     },

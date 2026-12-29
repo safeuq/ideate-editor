@@ -157,6 +157,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.LocalClipboardFocus
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.SWING_TOOLTIP_DELAY_MILLIS
 import io.github.safeuq.ideate.client.ui.component.SearchHistory
@@ -172,6 +173,7 @@ import io.github.safeuq.ideate.client.ui.component.endsLinePopups
 import io.github.safeuq.ideate.client.ui.component.paneGap
 import io.github.safeuq.ideate.client.ui.component.tooltipHover
 import io.github.safeuq.ideate.client.ui.component.uncutByDock
+import io.github.safeuq.ideate.client.ui.component.withClipboardOf
 import io.github.safeuq.ideate.client.ui.dialog.AssignShortcut
 import io.github.safeuq.ideate.client.ui.lux.LocalLeaveToolWindow
 import io.github.safeuq.ideate.client.ui.lux.LuxDialogs
@@ -283,8 +285,14 @@ fun ClientScreen(
   // that would compose the whole screen a second time.
   val backendMenu = state.mainMenu
   val toolWindowKeys = shared.toolWindowKeys
+  val clipboardFocus = LocalClipboardFocus.current
+  val editorHadFocus = state.toolWindowsState.focusedPane == FocusedPane.EDITOR
   val mainMenu = {
-    val menus = editorOnScreen.menu?.invoke(backendMenu) ?: backendMenu
+    // A field, a shell or a console with the focus last: Cut, Copy and Paste are its own.
+    val owner = clipboardFocus.owner
+    val menus =
+      (editorOnScreen.menu?.invoke(backendMenu, editorHadFocus && owner == null) ?: backendMenu)
+        .let { if (owner == null) it else withClipboardOf(owner, it) }
     MainMenuClientItems.withToolWindows(menus, toolWindowKeys.menu())
   }
   val mainMenuBar = LocalMainMenuBar.current
@@ -350,13 +358,17 @@ fun ClientScreen(
     }
   // An action chosen in the main menu or in Search Everywhere's Actions tab, run once the popup has
   // closed (so Go to File can open it again): Ideate's own handler first, as KeymapDispatcher.run,
-  // then the editor's, which has no focus now, else the backend.
+  // then the editor's, which has no focus now, else the backend. With the focus last in a tool
+  // window a backend action such as Delete is about that window, not about the editor's text.
   LaunchedEffect(state.chosenAction) {
     val actionId = state.chosenAction ?: return@LaunchedEffect
     session.foundActionTaken()
     switcher.host.noKeys()
     if (session.runSplitAction(actionId)) return@LaunchedEffect
-    if (!shared.windowActions.perform(actionId) && editorOnScreen.perform?.invoke(actionId) != true)
+    if (shared.windowActions.perform(actionId)) return@LaunchedEffect
+    val pane = session.state.value.toolWindowsState.focusedPane
+    val isEditors = pane == FocusedPane.EDITOR || MainMenuClientItems.isClientAction(actionId)
+    if (!isEditors || editorOnScreen.perform?.invoke(actionId) != true)
       session.runFoundAction(actionId)
   }
   val focus = remember {
@@ -593,10 +605,10 @@ fun ClientScreen(
       }
     }
     SideEffect {
-      val window = focus.activeWindow
       val last = session.lastFocused
-      if (window != null) session.lastFocused = FocusOwner.Window(window)
-      else if (frame.inEditor) session.lastFocused = FocusOwner.Editor
+      // A tool window's focus: `toolWindowFocused`.
+      if (focus.activeWindow != null) return@SideEffect
+      if (frame.inEditor) session.lastFocused = FocusOwner.Editor
       // Also with the focus nowhere once the tool window is off the screen. The main menu is then
       // about the editor too.
       else if (last is FocusOwner.Window && shown.none { it.id == last.id }) {

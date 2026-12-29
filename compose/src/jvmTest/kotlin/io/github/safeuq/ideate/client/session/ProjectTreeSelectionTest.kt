@@ -2,8 +2,11 @@ package io.github.safeuq.ideate.client.session
 
 import com.jetbrains.codeWithMe.model.RdProjectViewAsyncPane
 import com.jetbrains.codeWithMe.model.projectViewModel
+import com.jetbrains.rd.ide.model.ActionBehaviourSpecificationModel
+import com.jetbrains.rd.ide.model.ActionModel
 import com.jetbrains.rd.ide.model.ActionTimestampSetModel
 import com.jetbrains.rd.ide.model.AsyncActionUpdateRequest
+import com.jetbrains.rd.ide.model.OwnerAccessRequirementsModel
 import com.jetbrains.rd.ide.model.PresentationModel
 import com.jetbrains.rd.ide.model.ProjectTimestampModel
 import com.jetbrains.rd.ide.model.ProjectViewTimestampModel
@@ -267,6 +270,68 @@ class ProjectTreeSelectionTest {
   }
 
   /** The Project rows the main menu was last asked for with; null: none, not even the window. */
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1140
+   *
+   * An action found by name is about what had the focus before the popup: Project's row, and not
+   * that row any more once Structure had the focus.
+   */
+  @Test
+  fun aFoundActionIsAboutTheRowOfTheFocusedProject() {
+    val session = session()
+    session.paneFocused(FocusedPane.PROJECT)
+    session.select(A)
+    session.runFoundAction("Move")
+    fakeBackend.settle()
+    assertEquals(listOf(A), rows(calls.last().timestampSetModel))
+    session.toolWindowFocused(ToolWindowFocus("Structure"))
+    session.runFoundAction("Move")
+    fakeBackend.settle()
+    assertEquals(2, calls.size)
+    assertEquals(
+      listOf(ProjectTimestampModel::class.simpleName),
+      models(calls.last()).map { it::class.simpleName },
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1140
+   *
+   * Find Action asks whether an action is on with that same context.
+   */
+  @Test
+  fun findActionAsksAboutTheRowOfTheFocusedProject() {
+    val updates = CopyOnWriteArrayList<AsyncActionUpdateRequest>()
+    val session = session()
+    fakeBackend.backend { protocol ->
+      protocol.asyncActionsModel.update.set { request ->
+        updates += request
+        PresentationModel(0x3, request.actionId, null, null, null, false)
+      }
+    }
+    session.actionSearch.backendRegistered(
+      listOf(
+        ActionModel(
+          PresentationModel(0x3, "Move", null, null, null, false),
+          emptyList(),
+          OwnerAccessRequirementsModel(),
+          ActionBehaviourSpecificationModel.BackendOnly,
+          false,
+          false,
+          false,
+          "Move",
+        ),
+      ),
+    )
+    session.paneFocused(FocusedPane.PROJECT)
+    session.select(A)
+    fakeBackend.settle()
+    updates.clear()
+    session.searchActions("Move", includeDisabled = false, withOptions = false) {}
+    fakeBackend.settle()
+    assertEquals(listOf(A), rows(updates.first { it.actionId == "Move" }.timestampSetModel))
+  }
+
   private fun mainMenuRows() =
     asked.last { it.actionId == "MainMenu" }.let { rows(it.timestampSetModel) }
 

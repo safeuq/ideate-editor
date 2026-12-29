@@ -70,6 +70,7 @@ import io.github.safeuq.ideate.client.ui.component.DocksWhereKeyboardCloses
 import io.github.safeuq.ideate.client.ui.component.Link
 import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.dockedFrame
+import io.github.safeuq.ideate.client.ui.component.ownsClipboard
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
@@ -345,6 +346,7 @@ private fun ValueTextView(
             field,
             { edited = it },
             Modifier.fillMaxSize()
+              .ownsClipboard(field) { edited = it }
               .verticalScroll(rememberScrollState())
               .padding(start = FULL_TEXT_GUTTER)
               .testTag("valueText")

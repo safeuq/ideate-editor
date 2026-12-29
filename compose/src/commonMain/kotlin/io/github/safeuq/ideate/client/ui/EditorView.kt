@@ -113,6 +113,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.modifier.modifierLocalProvider
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -218,9 +219,13 @@ import io.github.safeuq.ideate.client.session.touching
 import io.github.safeuq.ideate.client.session.with
 import io.github.safeuq.ideate.client.session.wordAt
 import io.github.safeuq.ideate.client.ui.component.AppPopup
+import io.github.safeuq.ideate.client.ui.component.COPY_ACTIONS
+import io.github.safeuq.ideate.client.ui.component.CUT_ACTIONS
 import io.github.safeuq.ideate.client.ui.component.LinePlacement
 import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.LocalWindowTop
+import io.github.safeuq.ideate.client.ui.component.ModifierLocalWithKeys
+import io.github.safeuq.ideate.client.ui.component.PASTE_ACTIONS
 import io.github.safeuq.ideate.client.ui.component.PopupFrame
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.dockedFrame
@@ -228,6 +233,7 @@ import io.github.safeuq.ideate.client.ui.component.htmlText
 import io.github.safeuq.ideate.client.ui.component.isDockingWindow
 import io.github.safeuq.ideate.client.ui.component.isPlainPress
 import io.github.safeuq.ideate.client.ui.component.keep
+import io.github.safeuq.ideate.client.ui.component.ownsClipboard
 import io.github.safeuq.ideate.client.ui.component.softKeyboardHeight
 import io.github.safeuq.ideate.client.ui.component.tooltipBox
 import io.github.safeuq.ideate.client.ui.dialog.DialogAction
@@ -3636,32 +3642,39 @@ fun EditorView(
   /**
    * The backend's items, with its Cut, Copy and Paste replaced by Ideate's own: those go through
    * the system clipboard and the clipboard sync (docs/edit-protocol.md, "Paste and the clipboard").
+   * Without [hadFocus] those three stay the backend's.
    */
-  fun withLocalClipboard(entries: List<MenuEntry>): List<MenuEntry> = entries.map { entry ->
+  fun withLocalClipboard(
+    entries: List<MenuEntry>,
+    hadFocus: Boolean = true,
+  ): List<MenuEntry> = entries.map { entry ->
     when (entry) {
       is MenuItem ->
-        when (entry.id) {
-          "\$Cut",
-          "EditorCut" -> entry.copy(enabled = latest.file.editable, onClick = ::cut)
-          "\$Copy",
-          "EditorCopy" -> entry.copy(enabled = true, onClick = ::copy)
-          "\$Paste",
-          "EditorPaste" -> entry.copy(enabled = latest.file.editable, onClick = ::paste)
-          "EditorPasteSimple" -> entry.copy(enabled = latest.file.editable, onClick = ::pasteSimple)
-          // In JetBrains Client a frontend action; the backend would switch its own setting.
-          "ToggleScrollToResultsDuringTypingAction" ->
-            scrollToResultsItem(actions.saveScrollToResults)
-          // The main menu's rows ([MainMenuClientItems]).
-          null ->
-            when (entry.label) {
-              columnModeItem().label -> columnModeItem()
-              IdeateBundle.message("find.in.selection") ->
-                if (find.open) inSelectionItem(find, ::toggleInSelection) else entry
-              else -> entry
-            }
-          else -> entry
-        }
-      is SubMenu -> entry.copy(entries = withLocalClipboard(entry.entries))
+        if (!hadFocus && entry.id in CLIPBOARD_ACTIONS) entry
+        else
+          when (entry.id) {
+            "\$Cut",
+            "EditorCut" -> entry.copy(enabled = latest.file.editable, onClick = ::cut)
+            "\$Copy",
+            "EditorCopy" -> entry.copy(enabled = true, onClick = ::copy)
+            "\$Paste",
+            "EditorPaste" -> entry.copy(enabled = latest.file.editable, onClick = ::paste)
+            "EditorPasteSimple" ->
+              entry.copy(enabled = latest.file.editable, onClick = ::pasteSimple)
+            // In JetBrains Client a frontend action; the backend would switch its own setting.
+            "ToggleScrollToResultsDuringTypingAction" ->
+              scrollToResultsItem(actions.saveScrollToResults)
+            // The main menu's rows ([MainMenuClientItems]).
+            null ->
+              when (entry.label) {
+                columnModeItem().label -> columnModeItem()
+                IdeateBundle.message("find.in.selection") ->
+                  if (find.open) inSelectionItem(find, ::toggleInSelection) else entry
+                else -> entry
+              }
+            else -> entry
+          }
+      is SubMenu -> entry.copy(entries = withLocalClipboard(entry.entries, hadFocus))
       MenuSeparator,
       is MenuHeading -> entry
     }
@@ -3691,7 +3704,7 @@ fun EditorView(
   actions.inputOrder?.let { WaitingKeys(it, latest, file.changes) }
   if (shownEditor != null)
     DisposableEffect(shownEditor) {
-      shownEditor.menu = { entries -> latest.localClipboard(entries) }
+      shownEditor.menu = { entries, hadFocus -> latest.localClipboard(entries, hadFocus) }
       shownEditor.perform = { actionId -> latest.perform(actionId) }
       onDispose {
         shownEditor.menu = null
@@ -3793,7 +3806,8 @@ fun EditorView(
       ContextMenuArea(
         entries = {
           if (backendMenu == null) menu()
-          else backendMenu()?.let(::withLocalClipboard)?.let(::withColumnMode)?.let(::withFolding)
+          else
+            backendMenu()?.let { withLocalClipboard(it) }?.let(::withColumnMode)?.let(::withFolding)
         },
         modifier =
           Modifier.fillMaxSize()
@@ -4041,6 +4055,18 @@ fun EditorView(
                 focus.focused = it.hasFocus
                 focus.focusInChild = it.hasFocus && !it.isFocused
               }
+              // The main editor puts its own into the menu itself ([withLocalClipboard]).
+              .then(
+                if (shownEditor != null) Modifier
+                else {
+                  val isEditable = file.editable && !readOnly
+                  Modifier.ownsClipboard(
+                    cut = ::cut.takeIf { isEditable },
+                    copy = ::copy,
+                    paste = ::paste.takeIf { isEditable },
+                  )
+                },
+              )
               // No keyboard on a phone where nothing can be typed.
               .then(
                 if (isBesideTabs && (readOnly || !focus.textClicked)) Modifier
@@ -5812,6 +5838,9 @@ private fun nextMatch(ranges: List<IntRange>, low: Int, high: Int, forward: Bool
 
 private const val RIGHT_BUTTON = 3
 
+/** The rows [EditorView] puts its own clipboard behind. */
+private val CLIPBOARD_ACTIONS = CUT_ACTIONS + COPY_ACTIONS + PASTE_ACTIONS
+
 /** `ExpandToLevel1Action` … `ExpandToLevel5Action`, with their level. */
 private val EXPAND_TO_LEVEL = (1..5).associateBy { "ExpandToLevel$it" }
 
@@ -7262,6 +7291,13 @@ internal fun Modifier.reportsFocus(
       if (focus.hasFocus) windowFocus?.embeddedEditor = key else left()
       if (focus.hasFocus) focusEmbedded(key) else if (hadFocus) focusEmbedded(null)
       hadFocus = focus.hasFocus
+    }
+    .modifierLocalProvider(ModifierLocalWithKeys) {
+      { edit ->
+        focusEmbedded(key)
+        edit()
+        if (!hadFocus) focusEmbedded(null)
+      }
     }
     .pointerInput(key, windowFocus) {
       if (windowFocus == null) return@pointerInput

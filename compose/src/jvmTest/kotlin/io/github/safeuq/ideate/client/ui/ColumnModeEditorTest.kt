@@ -298,7 +298,7 @@ class ColumnModeEditorTest {
     waitForIdle()
     assertEquals(1, toggled)
     val greyed = MenuItem("Column Selection Mode", enabled = false)
-    val row = shownEditor.menu?.invoke(listOf(greyed))?.single() as MenuItem
+    val row = shownEditor.menu?.invoke(listOf(greyed), true)?.single() as MenuItem
     assertEquals(true to true, row.enabled to row.checked)
     row.onClick()
     assertEquals(2, toggled)

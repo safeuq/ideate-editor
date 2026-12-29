@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.ui.component.ownsClipboard
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
@@ -253,18 +254,19 @@ internal fun LogpointBox(
               else -> false
             }
           }
+      val change = { changed: TextFieldValue ->
+        if (changed.text != text) changedSinceOpen = true
+        value = changed
+      }
       if (editor != null) editor.content(fieldModifier)
       else
         BasicTextField(
           value = value,
-          onValueChange = {
-            if (it.text != text) changedSinceOpen = true
-            value = it
-          },
+          onValueChange = change,
           singleLine = true,
           textStyle = textStyle,
           cursorBrush = SolidColor(textStyle.color),
-          modifier = fieldModifier,
+          modifier = fieldModifier.ownsClipboard(value, onChange = change),
           decorationBox = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
               if (text.isEmpty()) {

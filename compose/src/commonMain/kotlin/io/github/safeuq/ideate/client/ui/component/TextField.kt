@@ -174,6 +174,7 @@ fun TextField(
     cursorBrush = SolidColor(Islands.text),
     modifier =
       modifier
+        .ownsClipboard(fieldValue, secret, ::edit)
         .onPreviewKeyEvent { event ->
           val newLine = newLines && isNewLineStroke(event)
           if (newLine && event.type == KeyEventType.KeyDown) insert("\n")

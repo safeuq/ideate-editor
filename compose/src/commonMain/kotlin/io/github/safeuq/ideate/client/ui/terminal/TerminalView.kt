@@ -125,6 +125,7 @@ import io.github.safeuq.ideate.client.ui.SelectedRow
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.TooltipPanel
+import io.github.safeuq.ideate.client.ui.component.ownsClipboard
 import io.github.safeuq.ideate.client.ui.drawSelectedRow
 import io.github.safeuq.ideate.client.ui.drawTextEffect
 import io.github.safeuq.ideate.client.ui.editorPointerIcon
@@ -666,6 +667,7 @@ fun TerminalView(
             if (focused) focus.focused = input
             else if (focus.focused === input) focus.focused = null
           }
+          .ownsClipboard(cut = null, copy = copySelection, paste = pasteFromClipboard)
           .then(LocalEditorTextInput.current(keyboardTarget))
           .focusable()
           .onPreviewKeyEvent(::onKey)

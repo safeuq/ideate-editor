@@ -32,6 +32,7 @@ import io.github.safeuq.ideate.client.session.SessionState
 import io.github.safeuq.ideate.client.session.SettingsOpen
 import io.github.safeuq.ideate.client.session.SettingsTree
 import io.github.safeuq.ideate.client.session.searchTabOf
+import io.github.safeuq.ideate.client.ui.component.ForgetsClipboardOwner
 import io.github.safeuq.ideate.client.ui.component.WindowKeys
 import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
@@ -535,6 +536,7 @@ internal fun KeepEditorFocus(
     bringToFront()
     softKeyboard.giveFocus(keyboardWasOpen, { editor.hasFocus }) { requests++ }
   }
+  ForgetsClipboardOwner { frame.inScreen }
   SideEffect { if (frame.inScreen) frame.editorHadLast = frame.inEditor }
   // A file opened anew has no editor for a moment, and the focus goes with the old one's: the new
   // editor takes it, unless another view has it by then. The same for a diff's sides.

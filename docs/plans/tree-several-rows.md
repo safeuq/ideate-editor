@@ -356,3 +356,41 @@ Now:
 
 Open: the main menu and Find Action should take the context of the tool window that had the focus
 last. That is to be measured in JetBrains Client first.
+
+## Addendum (2026-12-29, 06:53 IST): the main menu and Find Action follow the focus (issue 1140)
+
+IntelliJ's rule: `ActionMenu.getDataContext` asks the component focused last, and Find Action
+(`GotoActionAction`) the one that had the focus before its popup.
+
+Measured in JetBrains Client 263.7307.200, every dialog cancelled:
+
+| Focus before | Move (F6) | Find Action |
+|---|---|---|
+| Editor, caret in the method `tax` | Move Static Members | Move Members first, and the caret's and line's actions |
+| Structure, the row `tax(int)` | Move Static Members | no Move, nothing of the file or the editor |
+| Project, the folder `src` | Move, for the folder | Move Package or Directory first |
+| Problems, a row | nothing | Move File to Another Module, Optimize Imports |
+| Terminal | not tried | general actions only |
+| Commit, `Three.java` marked, `One.java` in the editor | not tried | Rollback asks about `Three.java` only |
+
+After a dialog closes the row is still the one asked about; Shift+Esc gives the editor back. Run
+was not measured.
+
+Built:
+
+- `ClientSession.focusedContext` is the context of the main menu, of its actions, of Find Action's
+  list and of a found action: the editor's, Project's rows, Commit's selection, else the project
+  alone.
+- A found action goes to the open editor only if the editor had the focus last, or if it is one of
+  Ideate's own (`MainMenuClientItems.isClientAction`). Cut would have taken the editor's text for a
+  row marked in Project. Ideate's caret actions (Page Down and the like) are found as active only
+  if the editor had the focus last.
+- Cut, Copy and Paste of the main menu are those of what had the focus last (`ClipboardOwner`):
+  text fields, consoles, the terminal; a backend dialog gets the platform's shortcut. Otherwise the
+  editor's, or the backend's when a tool window had the focus. An embedded editor, such as the
+  commit message, gets its keys back for the edit (`ModifierLocalWithKeys`): with the menu open the
+  session sends edits to the open file.
+
+Open: for a row of Problems JetBrains Client also offers the file's actions; Ideate asks about the
+project alone (issue 1141). Cut, Copy or Paste found with Find Action go to the backend, not to a
+field or the terminal.

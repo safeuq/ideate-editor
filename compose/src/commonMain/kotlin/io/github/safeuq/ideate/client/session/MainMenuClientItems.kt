@@ -120,11 +120,17 @@ internal object MainMenuClientItems {
   /** The rows Ideate runs, by their ids. */
   private val live by lazy { ROWS.filter { it.on != null }.associateBy { it.actionId } }
 
-  /** False for an action of the table or the editor that is off now; true for every other id. */
+  /** The row is one Ideate runs itself, not the backend. */
+  fun isClientAction(actionId: String): Boolean = actionId in live
+
+  /**
+   * False for an action of the table that is off now, and for one of the editor's while something
+   * else had the focus last; true for every other id.
+   */
   fun isOn(actionId: String, state: SessionState): Boolean =
-    (live[actionId]?.on ?: On.EDITOR.takeIf { actionId in EDITOR_CLIENT_ACTIONS })
-      ?.test
-      ?.invoke(state) ?: true
+    if (actionId in EDITOR_CLIENT_ACTIONS)
+      On.EDITOR.test(state) && state.toolWindowsState.focusedPane == FocusedPane.EDITOR
+    else live[actionId]?.on?.test?.invoke(state) ?: true
 
   private const val TOOL_WINDOWS = "Tool Windows"
   const val WINDOW = "Window"

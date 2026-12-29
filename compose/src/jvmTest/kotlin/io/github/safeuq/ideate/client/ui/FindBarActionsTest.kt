@@ -528,7 +528,7 @@ class FindBarActionsTest {
       )
     val shownEditor = ShownEditor()
     val greyed = MenuItem("Search In Selection", enabled = false)
-    fun row() = shownEditor.menu?.invoke(listOf(greyed))?.single() as MenuItem
+    fun row() = shownEditor.menu?.invoke(listOf(greyed), true)?.single() as MenuItem
     showUi(
       900,
       240,
@@ -557,7 +557,7 @@ class FindBarActionsTest {
       waitForIdle()
       assertEquals(true, row().checked)
       val backends = MenuItem("Scroll", id = "ToggleScrollToResultsDuringTypingAction")
-      fun scrollRow() = shownEditor.menu?.invoke(listOf(backends))?.single() as MenuItem
+      fun scrollRow() = shownEditor.menu?.invoke(listOf(backends), true)?.single() as MenuItem
       assertEquals(true, scrollRow().checked)
       scrollRow().onClick()
       assertEquals(false to listOf(false), scrollRow().checked to saved.toList())
