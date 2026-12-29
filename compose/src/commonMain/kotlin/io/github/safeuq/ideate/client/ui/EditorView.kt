@@ -656,7 +656,7 @@ fun EditorView(
   backendMenu: (() -> List<MenuEntry>?)? = null,
   /** Gives the text the focus; asked of [modifier], an open find bar's field would take it. */
   textFocus: FocusRequester = remember { FocusRequester() },
-  /** Told whether sticky lines show at the top, e.g. to drop a line drawn just above them. */
+  /** Told whether sticky lines show at the top of the view, not under an open find bar. */
   onStickyShown: (Boolean) -> Unit = {},
   /**
    * `CONSOLE` is IntelliJ's console editor (`ConsoleViewUtil.setupConsoleEditor`): no gutter, no
@@ -1365,7 +1365,8 @@ fun EditorView(
   latest.mapper = mapper
   /**
    * The [entries] above the text of [row], or behind it, [left] px from the text's left edge
-   * (`BlockCodeVisionInlayRenderer`, `InlineCodeVisionInlayRenderer`).
+   * (`BlockCodeVisionInlayRenderer`, `InlineCodeVisionInlayRenderer`). In a pinned line they are
+   * only drawn: `StickyLineComponent` prints the editor's line, a click belongs to the line.
    */
   val visionRow:
     @Composable
@@ -1375,8 +1376,9 @@ fun EditorView(
       left: Float,
       above: Boolean,
       selected: SelectedRow?,
+      isPinned: Boolean,
     ) -> Unit =
-    { row, entries, left, above, selected ->
+    { row, entries, left, above, selected, isPinned ->
       val style =
         CodeVisionStyle(
           Color(
@@ -1392,17 +1394,19 @@ fun EditorView(
         style,
         codeVision.names,
         visionBounds,
-        { entry, place, action ->
-          val y = latest.mapper.visualLineToY(row) - if (above) height else 0
-          val point = Offset(left + place.x, y + place.y) / density.density
-          // Up, Down, Enter and Escape for the list a click may open.
-          focus.focusRequester.requestFocus()
-          actions.codeVisionClicked(
-            entry,
-            IntOffset(point.x.roundToInt(), point.y.roundToInt()),
-            action,
-          )
-        },
+        if (isPinned) null
+        else
+          { entry, place, action ->
+            val y = latest.mapper.visualLineToY(row) - if (above) height else 0
+            val point = Offset(left + place.x, y + place.y) / density.density
+            // Up, Down, Enter and Escape for the list a click may open.
+            focus.focusRequester.requestFocus()
+            actions.codeVisionClicked(
+              entry,
+              IntOffset(point.x.roundToInt(), point.y.roundToInt()),
+              action,
+            )
+          },
         Modifier.layout { measurable, constraints ->
             val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
             // Behind the text: over the row just drawn, without a height of its own.
@@ -1945,6 +1949,25 @@ fun EditorView(
     memory.caretBeforeClick = caretNow().offset
     latest.actions.leavesFor(move.offset)
     moveTo(move, anchor = null)
+  }
+
+  /**
+   * A click at [position] on a mark at the right edge (`EditorMarkupModelImpl.doClick`): the caret
+   * goes to the nearest mark's highlighter and that line is centred. False when it is on none.
+   */
+  fun clickMark(position: Offset, size: IntSize): Boolean {
+    val minMarkHeight = with(density) { ErrorStripe.MIN_MARK_HEIGHT.dp.toPx() }
+    val stripeLeft = size.width - with(density) { ErrorStripe.THICKNESS.dp.toPx() }
+    if (latest.readOnly || position.x < stripeLeft) return false
+    val spots = errorStripe(size.height.toFloat(), minMarkHeight).spots
+    val mark = ErrorStripe.nearest(spots, position.y, minMarkHeight) ?: return false
+    clickTo(CaretMove(mark.offset))
+    val linesInView = (size.height / latest.metrics.lineHeight).toInt()
+    stickyScroll.launch {
+      val row = latest.visual.visualRowOf(mark.offset)
+      listState.scrollToItem(maxOf(0, row - linesInView / 2))
+    }
+    return true
   }
 
   fun moveTo(offset: Int, extend: Boolean) =
@@ -3955,6 +3978,13 @@ fun EditorView(
           return highlightsOfRows
             .getOrPut(line) { splitByRow(ofLines(), visual, rows) }[row - rows.first]
         }
+        /** Where the entries behind the text of [row] start, px from the text's left edge. */
+        fun visionLeft(row: Int): Float {
+          val end = visual.columnOf(row, visual.row(row).end)
+          val hints = marks.hintsByRow[row] ?: RowHints.NONE
+          val textEnd = wrapIndent(row) + columnsOf(row).x(end) + hints.textShift(end)
+          return textEnd + metrics.charWidth + VISION_MARGIN * density.density
+        }
         LazyColumn(
           state = listState,
           contentPadding = roomUnderText,
@@ -4393,31 +4423,7 @@ fun EditorView(
                       breakpointClickAt(position, onLine = press.fingerPress)
                       return@detectTapGestures
                     }
-                    // A click on a scrollbar mark (EditorMarkupModelImpl.doClick): the caret goes
-                    // to
-                    // the nearest mark's highlighter and that line is centred.
-                    val minMarkHeight = ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()
-                    val mark =
-                      if (
-                        latest.readOnly || position.x < size.width - ErrorStripe.THICKNESS.dp.toPx()
-                      )
-                        null
-                      else
-                        ErrorStripe.nearest(
-                          errorStripe(size.height.toFloat(), minMarkHeight).spots,
-                          position.y,
-                          minMarkHeight,
-                        )
-                    if (mark != null) {
-                      clickTo(CaretMove(mark.offset))
-                      val linesInView = (size.height / latest.metrics.lineHeight).toInt()
-                      stickyScroll.launch {
-                        listState.scrollToItem(
-                          maxOf(0, latest.visual.visualRowOf(mark.offset) - linesInView / 2),
-                        )
-                      }
-                      return@detectTapGestures
-                    }
+                    if (clickMark(position, size)) return@detectTapGestures
                     // A gutter icon's left click runs its action; the caret stays (JetBrains
                     // Client).
                     val icon = gutterIconAt(position)
@@ -4674,6 +4680,7 @@ fun EditorView(
                 columnsOf(row).x(visionColumn(lines.text(line))),
                 true,
                 selectedRows?.ofVisions(row),
+                false,
               )
             }
             EditorLine(
@@ -4771,16 +4778,7 @@ fun EditorView(
               },
             )
             if (hasVisionAfter) {
-              val end = visual.columnOf(row, visualRow.end)
-              val hints = marks.hintsByRow[row] ?: RowHints.NONE
-              val left = wrapIndent(row) + columnsOf(row).x(end) + hints.textShift(end)
-              visionRow(
-                row,
-                marks.visions.entriesAfter(row),
-                left + metrics.charWidth + VISION_MARGIN * density.density,
-                false,
-                null,
-              )
+              visionRow(row, marks.visions.entriesAfter(row), visionLeft(row), false, null, false)
             }
           }
         }
@@ -4820,12 +4818,13 @@ fun EditorView(
           }
         memory.stickyHeightAt = { stickyAt(it).height.roundToInt() }
         val stickyShown = sticky.lines.isNotEmpty()
-        DisposableEffect(stickyShown) {
-          onStickyShown(stickyShown)
+        val stickyAtTop = stickyShown && !find.open
+        DisposableEffect(stickyAtTop) {
+          onStickyShown(stickyAtTop)
           onDispose { onStickyShown(false) }
         }
         if (stickyShown) {
-          val stickyBackground = Color(scheme.color("STICKY_LINES_BACKGROUND") ?: scheme.background)
+          val stickyBackground = scheme.stickyLinesBackground
           // StickyLineColors: STICKY_LINES_BORDER_COLOR, else RIGHT_MARGIN_COLOR, else the
           // background.
           val borderColor =
@@ -4855,6 +4854,7 @@ fun EditorView(
                       // StickyLineComponent: a click puts the caret at the scope's name and scrolls
                       // it into view, here just under the pinned lines above it.
                       detectTapGestures {
+                        if (clickMark(it + Offset(0f, shown.y), viewport)) return@detectTapGestures
                         val target = shown.scope.navigateOffset
                         select(target)
                         stickyScroll.launch {
@@ -4901,6 +4901,12 @@ fun EditorView(
                     isPinned = true,
                     scroll = scroll,
                   )
+                  val visions = marks.visions.entriesAfter(line)
+                  if (visions.isNotEmpty())
+                    // [visionRow] goes over the row above it.
+                    OwnMethodBox(Modifier.offset(y = metrics.lineHeight.toDp())) {
+                      visionRow(line, visions, visionLeft(line), false, null, true)
+                    }
                 }
               }
             }
@@ -4914,6 +4920,17 @@ fun EditorView(
                   Brush.verticalGradient(listOf(Color(0, 0, 0, 32), Color(0, 0, 0, 0))),
                 ),
             )
+            // The marks at the right edge belong to the scroll bar, which is over the panel.
+            if (showGutter)
+              Spacer(
+                Modifier.fillMaxSize().drawBehind {
+                  clipRect(bottom = sticky.height + 1.dp.toPx() + shadowHeight) {
+                    drawErrorStripe(
+                      errorStripe(size.height, ErrorStripe.MIN_MARK_HEIGHT.dp.toPx()).painted,
+                    )
+                  }
+                },
+              )
           }
         }
         // ReplacementBalloonPositionTracker: under the match's last line, halfway between the x of
@@ -5717,6 +5734,10 @@ private fun ExactTouchBox(modifier: Modifier, content: @Composable BoxScope.() -
 private fun OwnMethodColumn(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
   Column(modifier, content = content)
 }
+
+/** `StickyLineColors`: STICKY_LINES_BACKGROUND, else the editor's background. */
+internal val EditorScheme.stickyLinesBackground: Color
+  get() = Color(color("STICKY_LINES_BACKGROUND") ?: background)
 
 /** `DeclarativeInlayEditorMouseListener.isControlDown`: Ctrl, on a Mac ⌘ too. */
 private val PointerKeyboardModifiers.runsHintAction

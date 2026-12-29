@@ -1838,3 +1838,24 @@ In a project that isn't trusted the backend sends `NoVcs` with `trustedProject` 
 Not checked: phone and tablet.
 
 IntelliJ's entries for several repositories (Repositories in the search, Group by Repository, Execute Branch Operations on All Roots) are not in Ideate yet (issue 1109).
+
+## Addendum (2026-12-29, 07:23 IST): the pinned lines show what the line itself shows (issue 1139)
+
+`StickyLineComponent.paintText` prints the editor's own line into the pinned one. So the usages behind the text ("2 usages")
+stand there too, at the same place. They are only a picture: a click there is a click on the pinned line, which goes to the
+scope's start.
+
+The marks at the right edge belong to the scroll bar, which lies over the pinned lines. So a mark near the top stays visible,
+and a click on it goes to its place in the code, not to the pinned line.
+
+The line under the tabs, corrects section 12's "left out". Measured on a screen with two pixels in a dp, Islands Dark, the top
+of the digits of the first line number:
+
+| | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| nothing pinned | y 183 | y 182 | as before |
+| lines pinned | y 183 | y 180 | as with nothing pinned |
+| line under the tabs, lines pinned | `26282C` | gone, with its 1 dp, so the text moved up | keeps its 1 dp, in the pinned lines' background |
+
+That it can't be seen there is what the user asked for (D143). With the find bar open, or a banner over the text, the pinned
+lines aren't right under the tabs, and the line looks as always.

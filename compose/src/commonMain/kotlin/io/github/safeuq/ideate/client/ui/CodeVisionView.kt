@@ -86,7 +86,8 @@ internal class CodeVisionStyle(
  * The entries of one line side by side: IntelliJ's `CodeVisionListPainter`, and for the pointer
  * `CodeVisionInlayRendererBase`. A click runs an entry ([clicked] with null), a right click or a
  * long press opens its menu (`CodeVisionContextPopup`), whose rows give [clicked] their action. The
- * place it gets is where the press was, from the row's top left.
+ * place it gets is where the press was, from the row's top left. Without [clicked] they are only
+ * drawn.
  */
 @Composable
 internal fun CodeVisionRow(
@@ -94,12 +95,16 @@ internal fun CodeVisionRow(
   style: CodeVisionStyle,
   names: Map<String, String>,
   bounds: CodeVisionBounds,
-  clicked: (Highlight, place: Offset, actionId: String?) -> Unit,
+  clicked: ((Highlight, place: Offset, actionId: String?) -> Unit)?,
   modifier: Modifier = Modifier,
 ) {
   Row(modifier, Arrangement.spacedBy(style.fontSize.dp)) {
     for (highlight in entries) {
       val entry = highlight.codeVision ?: continue
+      if (clicked == null) {
+        CodeVisionText(entry.copy(zombie = true), style) {}
+        continue
+      }
       val press = remember(highlight.id) { Press() }
       ContextMenuArea(
         entries = {

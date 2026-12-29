@@ -152,6 +152,7 @@ import io.github.safeuq.ideate.client.session.canSplit
 import io.github.safeuq.ideate.client.session.editorIn
 import io.github.safeuq.ideate.client.session.hasTabLabels
 import io.github.safeuq.ideate.client.session.previewOf
+import io.github.safeuq.ideate.client.session.stripsIn
 import io.github.safeuq.ideate.client.session.tabTitles
 import io.github.safeuq.ideate.client.session.terminal.TerminateQuestion
 import io.github.safeuq.ideate.client.session.terminal.terminalIdOf
@@ -2729,12 +2730,16 @@ private fun EditorWindowView(
     }
     if (!areTabsBelow) strip()
     // JBEditorTabsBorder in the new UI: a line under the tab row in
-    // EditorTabs.underTabsBorderColor. Not while sticky lines show at the editor's top (user
-    // request): their panel starts right there.
+    // EditorTabs.underTabsBorderColor. While pinned lines start right under it, it has their color
+    // (user request, D143) and keeps its place, so the text doesn't move.
     var stickyShown by remember { mutableStateOf(false) }
-    if (!areTabsBelow && underTabsBorderShown(hasTabs, stickyShown))
-      EditorBorder(Islands.underTabsBorder)
     val scheme = state.scheme
+    val stripAbove = selected != null && state.stripsIn(window.id, selected.path).any { it.top }
+    if (!areTabsBelow && hasTabs)
+      EditorBorder(
+        if (stickyShown && !stripAbove && scheme != null) scheme.stickyLinesBackground
+        else Islands.underTabsBorder,
+      )
     val diff = selected?.let { state.diffs[it.path] }
     val picture = selected?.let { state.pictures[it.path] }
     val terminalId = selected?.let { terminalIdOf(it.path) }
@@ -2855,14 +2860,6 @@ private fun EditorWindowView(
     }
   }
 }
-
-/**
- * The line under the editor tabs is the tab row's border (JBEditorTabsBorder), so with no file open
- * there is none, as JetBrains Client's empty editor has no tab row (issue 361). Not while sticky
- * lines show either: their panel starts right there.
- */
-internal fun underTabsBorderShown(hasTabs: Boolean, stickyShown: Boolean): Boolean =
-  hasTabs && !stickyShown
 
 /** What a tab shows of its file: [title] is [name] as [tabTitles] writes it. */
 private data class ShownTab(
