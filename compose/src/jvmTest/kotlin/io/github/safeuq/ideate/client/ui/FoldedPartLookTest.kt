@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FoldRegion
+import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.TextEffect
 import io.github.safeuq.ideate.client.session.TextStyle
 import io.github.safeuq.ideate.client.testing.showUi
@@ -23,7 +24,12 @@ import kotlin.test.assertTrue
 
 class FoldedPartLookTest {
   /** Two folded parts of three blanks, one under the other, in the first two lines. */
-  private fun pixelsOf(folded: TextStyle, selected: IntRange = 0..0, check: (PixelMap) -> Unit) =
+  private fun pixelsOf(
+    folded: TextStyle,
+    selected: IntRange = 0..0,
+    marks: List<Highlight> = emptyList(),
+    check: (PixelMap) -> Unit,
+  ) =
     showUi(
       300,
       200,
@@ -33,7 +39,7 @@ class FoldedPartLookTest {
             EditorFile(
               "/Main.java",
               "line\n".repeat(8),
-              emptyList(),
+              marks,
               emptyList(),
               editable = true,
               caret = 35,
@@ -80,8 +86,8 @@ class FoldedPartLookTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/1121
    *
-   * A folded part is a plain rectangle as high as its line, without FOLDED_TEXT_BORDER_COLOR: two
-   * under each other leave no gap and have no round corners.
+   * A folded part without marks is a plain rectangle as high as its line, without
+   * FOLDED_TEXT_BORDER_COLOR: two under each other leave no gap and have no round corners.
    */
   @Test
   fun aFoldedPartIsAPlainRectangle() =
@@ -120,4 +126,72 @@ class FoldedPartLookTest {
       val selected = pixels.placesOf(Color.Blue).size
       assertTrue(pixels.placesOf(Color.Green).size < selected / 20)
     }
+
+  private val markInFirst =
+    Highlight(7, 1, 3, 5500, TextStyle(background = 0xFFFF0000), visibleIfFolded = true)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1127
+   *
+   * `EditorPainter.paintFoldingBackground`: a mark in a folded part gives it its colour and a
+   * border 2 dp thick; the part without one stays as it is.
+   */
+  @Test
+  fun aFoldedPartShowsTheMarkInIt() =
+    pixelsOf(TextStyle(background = 0xFF00FF00), marks = listOf(markInFirst)) { pixels ->
+      val border = pixels.placesOf(Color.Magenta)
+      val inside = pixels.placesOf(Color.Red)
+      val left = border.minOf { it.first }
+      val top = border.minOf { it.second }
+      assertEquals(left + 2 to top + 2, inside.minOf { it.first } to inside.minOf { it.second })
+      assertEquals(border.maxOf { it.first } - 2, inside.maxOf { it.first })
+      assertEquals(border.maxOf { it.second } - 2, inside.maxOf { it.second })
+      val other = pixels.placesOf(Color.Green)
+      assertEquals(border.maxOf { it.second } + 1, other.minOf { it.second }, "the second part")
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1127
+   *
+   * Not every mark shows while folded, and none does in a selected part.
+   */
+  @Test
+  fun aFoldedPartHidesOtherMarksAndThoseInASelection() {
+    val hidden = markInFirst.copy(visibleIfFolded = false)
+    val reachingOut = markInFirst.copy(end = 8)
+    for (mark in listOf(hidden, reachingOut)) pixelsOf(
+      TextStyle(background = 0xFF00FF00),
+      marks = listOf(mark),
+    ) { pixels ->
+      assertEquals(0, pixels.placesOf(Color.Magenta).size, "$mark")
+    }
+    pixelsOf(TextStyle(), selected = 0..10, marks = listOf(markInFirst)) { pixels ->
+      assertEquals(0, pixels.placesOf(Color.Magenta).size + pixels.placesOf(Color.Red).size)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1127
+   *
+   * `EditorPainter.getInnerHighlighterAttributes`: the topmost mark with a colour gives it; a frame
+   * or a line through the text isn't taken over, a wavy line is.
+   */
+  @Test
+  fun theTopmostMarkGivesAFoldedPartItsLook() {
+    val region = FoldRegion(id = 1, start = 0, end = 4, placeholder = "...", expanded = false)
+    fun mark(style: TextStyle) = Highlight(1, 1, 2, 4000, style, visibleIfFolded = true)
+    val wave = TextStyle(effect = TextEffect.WAVE_UNDERSCORE, effectColor = 0xFF0000FF)
+    val frame = TextStyle(effect = TextEffect.BOXED, effectColor = 0xFFFFFFFF)
+    assertEquals(
+      wave.copy(foreground = 1, background = 3),
+      innerStyle(
+        region,
+        listOf(
+          mark(TextStyle(foreground = 1, background = 2)),
+          mark(wave),
+          mark(frame.copy(background = 3)),
+        ),
+      ),
+    )
+  }
 }

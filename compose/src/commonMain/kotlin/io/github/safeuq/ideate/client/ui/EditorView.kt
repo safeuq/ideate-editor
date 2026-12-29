@@ -1116,8 +1116,6 @@ fun EditorView(
           )
       }
     }
-  // The find bar's matches (LivePreviewController): every match in TEXT_SEARCH_RESULT_ATTRIBUTES'
-  // background, the selected one in SEARCH_RESULT_ATTRIBUTES'. Drawn after the selection.
   val ownPlaces = remember { EditorPlaces() }
   val place = (places ?: ownPlaces).of(file.path)
   val find = place.find
@@ -1126,37 +1124,16 @@ fun EditorView(
   val selectionLow = minOf(file.selectionStart, file.selectionEnd)
   val selectionHigh = maxOf(file.selectionStart, file.selectionEnd)
   val currentMatch = findMatches.indexOf(find.current)
-  val searchHighlights =
+  val foundMarks =
     remember(findMatches, currentMatch, find.excluded, scheme) {
-      fun style(key: String) =
-        io.github.safeuq.ideate.client.session.TextStyle(
-          background = scheme.style(listOf(listOf(key))).background,
-        )
-      val mark = scheme.style(listOf(listOf("TEXT_SEARCH_RESULT_ATTRIBUTES"))).errorStripeColor
-      val match = style("TEXT_SEARCH_RESULT_ATTRIBUTES")
-      val selected = style("SEARCH_RESULT_ATTRIBUTES")
-      // EditorLivePreviewPresentation.excludedAttributes: only struck out.
-      val left =
-        io.github.safeuq.ideate.client.session.TextStyle(
-          effect = TextEffect.STRIKEOUT,
-          effectColor = scheme.foreground,
-        )
-      findMatches.mapIndexed { index, range ->
-        Highlight(
-          -2,
-          range.first,
-          range.last + 1,
-          Int.MAX_VALUE - 1,
-          when {
-            range in find.excluded -> left
-            index == currentMatch -> selected
-            else -> match
-          },
-          // JetBrains Client marks every match but the selected one at the right edge.
-          errorStripeColor = mark.takeIf { index != currentMatch && range !in find.excluded },
-        )
-      }
+      findMarks(findMatches, currentMatch, find.excluded, scheme)
     }
+  val matchFrame = matchFrameInSelection()
+  val foundInSelection =
+    remember(findMatches, currentMatch, if (find.open) file.carets else emptyList(), matchFrame) {
+      findMarksInSelection(findMatches, currentMatch, file.carets, matchFrame)
+    }
+  val searchHighlights = remember(foundMarks, foundInSelection) { foundMarks + foundInSelection }
   val executionStyle =
     remember(scheme, executionPoint?.isTopFrame) {
       executionPoint?.let {
@@ -6128,23 +6105,30 @@ private fun EditorLine(
       ?: (offset - lineStart).coerceIn(0, lineText.length)
   val rowEnd = rowPart?.end ?: (lineStart + lineText.length)
   val foldedStyle = remember(scheme) { scheme.style(listOf(listOf("FOLDED_TEXT_ATTRIBUTES"))) }
+  val innerStyles =
+    remember(highlights, rowPart) {
+      rowPart?.pieces.orEmpty().mapNotNull { piece ->
+        piece.region?.let { innerStyle(it, highlights) }
+      }
+    }
   val annotated =
     remember(lineText, highlights, rowPart, foldedStyle) {
       if (rowPart == null) styledLine(lineText, lineStart, highlights)
       else
         buildAnnotatedString {
+          var fold = 0
           rowPart.pieces.forEach { piece ->
             val region = piece.region
             if (region == null)
               append(
                 styledLine(lines.text.substring(piece.start, piece.end), piece.start, highlights),
               )
-            else
-              withStyle(
-                SpanStyle(color = foldedStyle.foreground?.let { Color(it) } ?: Color.Unspecified),
-              ) {
+            else {
+              val foreground = innerStyles[fold++].foreground ?: foldedStyle.foreground
+              withStyle(SpanStyle(color = foreground?.let { Color(it) } ?: Color.Unspecified)) {
                 append(region.placeholder)
               }
+            }
           }
         }
     }
@@ -6324,18 +6308,27 @@ private fun EditorLine(
         }
         // Identifier under caret, occurrences, …: under the selection.
         drawBackgrounds(Int.MIN_VALUE until SELECTION_LAYER)
-        // Placeholders, under the selection (IterationState). shortcut: no FOLDED_TEXT_BORDER_COLOR
-        // frame, which a fold only has around marks that show while folded
-        // (EditorPainter.paintFoldingBackground), when such marks are sent and drawn.
-        foldedStyle.background?.let { background ->
-          rowPart?.placeholderColumns()?.forEach { columns ->
-            val left = x(columns.first)
-            drawRect(
-              Color(background),
-              Offset(left, 0f),
-              Size(endX(columns.last + 1) - left, size.height),
-            )
+        // Placeholders, under the selection (IterationState).
+        val folds = rowPart?.pieces.orEmpty().mapNotNull { it.region }
+        val foldColumns = rowPart?.placeholderColumns().orEmpty()
+        foldColumns.forEachIndexed { index, columns ->
+          val left = x(columns.first)
+          val right = endX(columns.last + 1)
+          // EditorPainter.paintFoldingBackground: a mark inside gives its colour and a border,
+          // unless the whole region is selected.
+          val inner =
+            innerStyles[index].background?.takeIf {
+              selections.none { caret ->
+                caret.selectionStart <= folds[index].start && caret.selectionEnd >= folds[index].end
+              }
+            }
+          (inner ?: foldedStyle.background)?.let {
+            drawRect(Color(it), Offset(left, 0f), Size(right - left, size.height))
           }
+          if (inner != null)
+            scheme.color("FOLDED_TEXT_BORDER_COLOR")?.let {
+              drawBorder(Color(it), left, right, size.height, 2.dp.toPx())
+            }
         }
         // Selection: to the end of the text on the last line, to the right edge on lines it
         // continues
@@ -6392,14 +6385,14 @@ private fun EditorLine(
           )
         }
 
-        // EditorPainter: a placeholder's effect is painted as any text's.
-        val foldedEffect = foldedStyle.effect
-        val foldedEffectColor = foldedStyle.effectColor
-        if (foldedEffect != null && foldedEffectColor != null)
-          rowPart?.placeholderColumns()?.forEach { columns ->
+        // EditorPainter: a placeholder's effect is painted as any text's, and so is a mark's in it.
+        foldColumns.forEachIndexed { index, columns ->
+          for (style in listOf(foldedStyle, innerStyles[index])) {
+            val effect = style.effect ?: continue
+            val color = Color(style.effectColor ?: continue)
             drawTextEffect(
-              foldedEffect,
-              Color(foldedEffectColor),
+              effect,
+              color,
               x(columns.first),
               endX(columns.last + 1),
               metrics.baseline,
@@ -6407,6 +6400,7 @@ private fun EditorLine(
               font,
             )
           }
+        }
         drawRowText()
         for (highlight in highlights) drawEffect(highlight, ::column, ::x, ::endX, metrics, font)
         var hintX = 0f

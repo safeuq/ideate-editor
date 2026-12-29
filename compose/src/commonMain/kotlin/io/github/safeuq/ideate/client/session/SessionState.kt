@@ -319,6 +319,8 @@ data class Highlight(
   val editorMarkup: Boolean = false,
   /** A link a click follows (`HyperlinkHighlighterModel`), e.g. `Main.java:9` in a console. */
   val link: Boolean = false,
+  /** `RangeHighlighterEx.isVisibleIfFolded`: a collapsed region it is in shows its [style]. */
+  val visibleIfFolded: Boolean = false,
   /** A hint shown at [start] (the range is empty), in [style]'s colours; null for the others. */
   val hint: InlineHint? = null,
   /** An entry shown above the line of [start], or after it ([CodeVisionLayout]). */

@@ -30,6 +30,8 @@ enum class TextEffect {
   STRIKEOUT,
   BOLD_LINE_UNDERSCORE,
   BOLD_DOTTED_LINE,
+  /** Never sent, only for frames of the editor's own (`EditorLivePreviewPresentation`). */
+  ROUNDED_BOX,
 }
 
 /**

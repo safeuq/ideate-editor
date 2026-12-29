@@ -2,9 +2,12 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -123,7 +126,7 @@ internal fun DrawScope.drawTextEffect(
   font: EditorFont,
 ) {
   // A frame keeps its place, only lines are cut.
-  val isFrame = effect == TextEffect.BOXED
+  val isFrame = effect == TextEffect.BOXED || effect == TextEffect.ROUNDED_BOX
   val left = if (isFrame) left else toWholeUnit(left, density)
   val right = if (isFrame) right else toWholeUnit(right, density)
   if (right <= left) return
@@ -220,16 +223,32 @@ internal fun DrawScope.drawTextEffect(
       }
     }
     // EditorPainter.drawSimpleBorder: a 1-unit frame around the whole line's height.
-    TextEffect.BOXED -> {
-      val thickness = px(1f)
-      drawRect(
-        color,
-        Offset(left + thickness / 2, thickness / 2),
-        Size(right - left - thickness, lineHeight - thickness),
-        style = Stroke(thickness),
-      )
-    }
+    TextEffect.BOXED -> drawBorder(color, left, right, lineHeight, px(1f))
+    TextEffect.ROUNDED_BOX -> drawBorder(color, left, right, lineHeight, px(1f), corner = px(1f))
   }
+}
+
+/**
+ * `EditorPainter.getBorderShape`: a frame [thickness] px thick inside the line's height. [corner]
+ * rounds its outer side only.
+ */
+internal fun DrawScope.drawBorder(
+  color: Color,
+  left: Float,
+  right: Float,
+  lineHeight: Float,
+  thickness: Float,
+  corner: Float = 0f,
+) {
+  val outer = Rect(left, 0f, right, lineHeight)
+  val border =
+    Path().apply {
+      fillType = PathFillType.EvenOdd
+      addRoundRect(RoundRect(outer, CornerRadius(corner)))
+      if (outer.width > 2 * thickness && outer.height > 2 * thickness)
+        addRect(outer.deflate(thickness))
+    }
+  drawPath(border, color)
 }
 
 /**

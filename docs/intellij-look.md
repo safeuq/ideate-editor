@@ -1760,3 +1760,34 @@ An editor scrolls past its last line, so that the end of a file needn't be read 
 - In a view lower than six lines, e.g. above a soft keyboard, Ideate leaves out as many empty lines as it takes to keep the last
   line in view.
 - A completion list docked below the last line still gets the room it needs. When it closes, up to five empty lines stay in view.
+
+## Addendum (2026-12-29, 07:14 IST): the find bar's frames, and marks inside a folded part (issues 1133 and 1127)
+
+Every match of the find bar has the same background (`TEXT_SEARCH_RESULT_ATTRIBUTES`). A frame tells which one is meant
+(`EditorLivePreviewPresentation`, `LivePreview`), drawn 2 dp thick with round outer corners (`EditorPainter.getBorderShape`):
+
+| Match | Frame |
+|---|---|
+| The current one | `CARET_COLOR` |
+| Another one that is selected, also in part (`LivePreview.isInSelection`) | `JBColor.WHITE`: white in a light theme, the lists' background in a dark one |
+
+A match left out of a replace is struck out and has no background.
+
+Only the find bar has frames. The previews of Find in Files and of the Find window have none, and neither have the usages of
+what the caret is on.
+
+A folded part shows the marks in it that are "visible if folded" (`EditorPainter.paintFoldingBackground`,
+`getInnerHighlighterAttributes`): the topmost mark's background, and a 2 dp border in `FOLDED_TEXT_BORDER_COLOR`. Without such
+a mark, or when the whole part is selected, it has neither. Seen in JetBrains Client:
+
+| Theme | Border | Inside, with a usage of what the caret is on | Inside, with a match of the find bar |
+|---|---|---|---|
+| Islands Light | `add9c7` | `edebfc` | `fcd47e` |
+| Islands Dark | `2b2d30` | `373b39` | `114957` |
+| High contrast | `b3b3b3` | `003b0a` | `001133` |
+
+- The find bar's matches and the usages at the caret are such marks. The backend sends the usages as not visible, so Ideate
+  goes by their attribute keys (`HighlightInfoType.VISIBLE_IF_FOLDED`).
+- That list has errors, warnings and unresolved names too. The backend sends no such flag for them, and Ideate shows none in a
+  folded part. Not compared with JetBrains Client.
+- Not done: a match over several lines has a frame in each of them, IntelliJ draws one around all.

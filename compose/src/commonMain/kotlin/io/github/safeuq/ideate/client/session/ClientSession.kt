@@ -163,6 +163,7 @@ import com.jetbrains.rd.ide.model.MouseButtonKind
 import com.jetbrains.rd.ide.model.MouseEventModel
 import com.jetbrains.rd.ide.model.NavigatablesArrayTimestampModel
 import com.jetbrains.rd.ide.model.NotificationTimestampModel
+import com.jetbrains.rd.ide.model.OccurrenceHighlighterModel
 import com.jetbrains.rd.ide.model.OffsetIconModel
 import com.jetbrains.rd.ide.model.OpenModeModel
 import com.jetbrains.rd.ide.model.OpenWithFocusRequest
@@ -12863,6 +12864,8 @@ class ClientSession(
     val gutterFill: Pair<List<String>, Int>? = null,
     /** [GutterFill.markupKey]. */
     val fillMarkupKey: String = "",
+    /** See [Highlight.visibleIfFolded]. */
+    val visibleIfFolded: Boolean = false,
   ) {
     fun toHighlight(scheme: EditorScheme): Highlight {
       val style = (if (scheme.isDark) darkStyle else lightStyle) ?: scheme.style(keyChains)
@@ -12885,6 +12888,7 @@ class ClientSession(
         thinErrorStripeMark,
         editorMarkup = editorMarkup,
         link = link,
+        visibleIfFolded = visibleIfFolded,
         hint = hint,
         codeVision = codeVision,
         gutterFill =
@@ -13250,6 +13254,10 @@ class ClientSession(
         "SERVER PROBLEM" to "GENERIC_SERVER_ERROR_OR_WARNING",
       )
 
+    /** The keys of `HighlightInfoType.ELEMENT_UNDER_CARET_READ` and `ELEMENT_UNDER_CARET_WRITE`. */
+    private val USAGES_AT_CARET =
+      setOf("IDENTIFIER_UNDER_CARET_ATTRIBUTES", "WRITE_IDENTIFIER_UNDER_CARET_ATTRIBUTES")
+
     /** Text attributes key of the backend's sticky line scopes (`StickyLinesModelImpl`). */
     const val STICKY_LINE_MARKER = "STICKY_LINE_MARKER"
 
@@ -13352,6 +13360,12 @@ class ClientSession(
           )
         },
         link = model is HyperlinkHighlighterModel,
+        // The backend sends false for the caret's usages, but IntelliJ shows them
+        // (HighlightInfoType.VISIBLE_IF_FOLDED).
+        visibleIfFolded =
+          model.properties.isVisibleIfFolded ||
+            model is OccurrenceHighlighterModel ||
+            keys.any { EditorScheme.keyChain(it).first() in USAGES_AT_CARET },
         hint = sentHint?.hint,
         codeVision =
           (model as? CodeVisionHighlighterModel)?.let { CodeVisionEntry.of(it, ::iconPaths) },
