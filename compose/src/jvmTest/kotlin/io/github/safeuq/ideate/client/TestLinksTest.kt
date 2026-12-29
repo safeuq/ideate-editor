@@ -63,18 +63,6 @@ class TestLinksTest {
   }
 
   /**
-   * The repo root: the first folder above the working directory that holds `settings.gradle.kts`.
-   */
-  private fun repoRoot(): File {
-    val start = File(System.getProperty("user.dir"))
-    var folder: File? = start
-    while (folder != null && !File(folder, "settings.gradle.kts").isFile) {
-      folder = folder.parentFile
-    }
-    return folder ?: fail("No settings.gradle.kts above ${start.absolutePath}: repo root not found")
-  }
-
-  /**
    * The names of the `@Test` functions in [file] whose own KDoc and enclosing class's KDoc both
    * lack a bug link. Plain text scan: the KDoc sits above the function with only annotations
    * between, or above the class declaration.
@@ -145,4 +133,14 @@ class TestLinksTest {
     }
     return null
   }
+}
+
+/** The repo root: the first folder above the working directory that holds `settings.gradle.kts`. */
+internal fun repoRoot(): File {
+  val start = File(System.getProperty("user.dir"))
+  var folder: File? = start
+  while (folder != null && !File(folder, "settings.gradle.kts").isFile) {
+    folder = folder.parentFile
+  }
+  return folder ?: fail("No settings.gradle.kts above ${start.absolutePath}: repo root not found")
 }

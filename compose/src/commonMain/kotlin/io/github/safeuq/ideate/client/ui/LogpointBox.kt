@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -266,6 +267,7 @@ internal fun LogpointBox(
           singleLine = true,
           textStyle = textStyle,
           cursorBrush = SolidColor(textStyle.color),
+          keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
           modifier = fieldModifier.ownsClipboard(value, onChange = change),
           decorationBox = { field ->
             Box(contentAlignment = Alignment.CenterStart) {

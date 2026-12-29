@@ -168,7 +168,9 @@ fun TextField(
     visualTransformation =
       visualTransformation
         ?: if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-    keyboardOptions = keyboardOptions,
+    // Compose asks for auto-correction by default, a plain Android field doesn't: names stay as
+    // typed.
+    keyboardOptions = keyboardOptions.copy(autoCorrectEnabled = false),
     keyboardActions = keyboardActions,
     interactionSource = interaction,
     cursorBrush = SolidColor(Islands.text),

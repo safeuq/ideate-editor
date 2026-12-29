@@ -1,6 +1,5 @@
 package io.github.safeuq.ideate.client
 
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -78,16 +77,6 @@ class RegexSourceTest {
       hits,
       "regexes with a lone closing brace that Android's ICU rejects:\n" + hits.joinToString("\n"),
     )
-  }
-
-  private fun repoRoot(): File {
-    var directory: File? = File(System.getProperty("user.dir")).absoluteFile
-    while (directory != null && !File(directory, "settings.gradle.kts").exists()) {
-      directory = directory.parentFile
-    }
-    return checkNotNull(directory) {
-      "no settings.gradle.kts above ${System.getProperty("user.dir")}"
-    }
   }
 
   private companion object {

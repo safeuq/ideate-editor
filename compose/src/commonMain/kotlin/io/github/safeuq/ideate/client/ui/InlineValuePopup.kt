@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -353,6 +354,7 @@ private fun ValueTextView(
               .focusRequester(focus),
             textStyle = editorTextStyle(foreground),
             cursorBrush = SolidColor(foreground),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
           )
       }
     }

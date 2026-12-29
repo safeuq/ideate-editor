@@ -381,7 +381,7 @@ internal fun FocusedSearchText(
     textStyle = style,
     singleLine = true,
     cursorBrush = SolidColor(style.color),
-    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Go),
     keyboardActions = KeyboardActions(onGo = { onEnter() }),
   )
 }
