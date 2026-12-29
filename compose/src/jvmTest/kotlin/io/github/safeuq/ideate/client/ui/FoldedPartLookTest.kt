@@ -115,7 +115,8 @@ class FoldedPartLookTest {
   @Test
   fun aSelectedFoldedPartHasTheSelectionsColor() =
     pixelsOf(TextStyle(background = 0xFF00FF00), selected = 0..10) { pixels ->
-      assertEquals(0, pixels.placesOf(Color.Green).size)
-      assertTrue(pixels.placesOf(Color.Blue).isNotEmpty())
+      // The round corners of the selection leave some pixels of it.
+      val selected = pixels.placesOf(Color.Blue).size
+      assertTrue(pixels.placesOf(Color.Green).size < selected / 20)
     }
 }

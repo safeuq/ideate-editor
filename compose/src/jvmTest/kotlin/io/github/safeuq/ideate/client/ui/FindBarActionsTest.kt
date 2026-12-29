@@ -2,6 +2,7 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -46,8 +49,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The shortcuts of the find bar's menus, and what Replace All tells the status bar. */
+@OptIn(ExperimentalTestApi::class)
 class FindBarActionsTest {
   private fun useKeymap(name: String) =
     KeymapManager.loadState("""<active_keymap name="$name" />""")
@@ -386,14 +391,8 @@ class FindBarActionsTest {
     }
   }
 
-  /**
-   * Bug: https://github.com/safeuq/ideate-editor/issues/586
-   *
-   * With Regex on, what the current match would become is shown under it, unless that is the
-   * replace field's text itself.
-   */
-  @Test
-  fun theReplacementIsShownUnderTheMatch() {
+  /** An editor with its replace row open and the first "value" selected. */
+  private fun showReplaceRow(check: ComposeUiTest.() -> Unit) {
     lastFindOptions = FindOptions("value")
     var file by
       mutableStateOf(
@@ -432,32 +431,68 @@ class FindBarActionsTest {
       }
       waitUntil(timeoutMillis = 5_000) { file.selectionStart < file.selectionEnd }
       waitForIdle()
-      fun replaceField() = onAllNodes(hasSetTextAction()).onLast()
-      fun shown(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-      fun toggleRegex() {
-        onNodeWithContentDescription(IdeateBundle.message("search.everywhere.regex")).performClick()
-        waitForIdle()
-      }
-      toggleRegex()
-      // An empty replace field is what an empty replacement is.
-      assertFalse(shown("<empty string>"))
-      replaceField().performTextReplacement("\$0_new")
-      waitForIdle()
-      waitUntil(timeoutMillis = 5_000) { shown("value_new") }
-      replaceField().performTextReplacement("\$1")
-      waitForIdle()
-      assertFalse(shown("value_new"))
-      replaceField().performTextReplacement("\\l")
-      waitForIdle()
-      waitUntil(timeoutMillis = 5_000) { shown("<empty string>") }
-      replaceField().performTextReplacement("plain")
-      waitForIdle()
-      assertEquals(1, onAllNodesWithText("plain").fetchSemanticsNodes().size)
-      replaceField().performTextReplacement("\$0_new")
-      waitForIdle()
-      toggleRegex()
-      assertFalse(shown("value_new"))
+      check()
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/586
+   *
+   * With Regex on, what the current match would become is shown under it, unless that is the
+   * replace field's text itself.
+   */
+  @Test
+  fun theReplacementIsShownUnderTheMatch() = showReplaceRow {
+    fun replaceField() = onAllNodes(hasSetTextAction()).onLast()
+    fun shown(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    fun toggleRegex() {
+      onNodeWithContentDescription(IdeateBundle.message("search.everywhere.regex")).performClick()
+      waitForIdle()
+    }
+    toggleRegex()
+    // An empty replace field is what an empty replacement is.
+    assertFalse(shown("<empty string>"))
+    replaceField().performTextReplacement("\$0_new")
+    waitForIdle()
+    waitUntil(timeoutMillis = 5_000) { shown("value_new") }
+    replaceField().performTextReplacement("\$1")
+    waitForIdle()
+    assertFalse(shown("value_new"))
+    replaceField().performTextReplacement("\\l")
+    waitForIdle()
+    waitUntil(timeoutMillis = 5_000) { shown("<empty string>") }
+    replaceField().performTextReplacement("plain")
+    waitForIdle()
+    assertEquals(1, onAllNodesWithText("plain").fetchSemanticsNodes().size)
+    replaceField().performTextReplacement("\$0_new")
+    waitForIdle()
+    toggleRegex()
+    assertFalse(shown("value_new"))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1128
+   *
+   * With a match selected and its replacement shown under it, the editor comes to rest: the popup
+   * asks for the rows' places, so a row that is new in every composition would redraw for ever.
+   */
+  @Test
+  fun aSelectionUnderThePreviewComesToRest() = showReplaceRow {
+    onNodeWithContentDescription(IdeateBundle.message("search.everywhere.regex")).performClick()
+    waitForIdle()
+    // From here on by hand: `waitForIdle` would wait for ever.
+    mainClock.autoAdvance = false
+    onAllNodes(hasSetTextAction()).onLast().performTextReplacement("\$0_new")
+    waitUntil(timeoutMillis = 5_000) {
+      mainClock.advanceTimeByFrame()
+      onAllNodesWithText("value_new").fetchSemanticsNodes().isNotEmpty()
+    }
+    fun changes() = Recomposer.runningRecomposers.value.sumOf { it.changeCount }
+    repeat(30) { mainClock.advanceTimeByFrame() }
+    val before = changes()
+    repeat(30) { mainClock.advanceTimeByFrame() }
+    // The caret's blinking may be one of them.
+    assertTrue(changes() - before < 5, "${changes() - before} changes in 30 frames")
   }
 
   /**

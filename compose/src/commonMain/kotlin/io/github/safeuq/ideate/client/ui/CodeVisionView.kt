@@ -58,6 +58,9 @@ internal class CodeVisionBounds {
   /** How wide (px) the entries behind a row's text are; the values of a paused program follow. */
   val widthsBehind = mutableStateMapOf<Int, Int>()
 
+  /** How wide (px) the entries above a row's text are: a selection covers them. */
+  val widthsAbove = mutableStateMapOf<Int, Int>()
+
   fun set(id: Long, coordinates: LayoutCoordinates?) {
     if (coordinates == null) places.remove(id) else places[id] = coordinates
   }
@@ -66,6 +69,9 @@ internal class CodeVisionBounds {
   fun contain(point: Offset): Boolean =
     places.values.any { it.isAttached && it.boundsInWindow().contains(point) }
 }
+
+/** The column the entries above a line start at: that of its first letter. */
+internal fun visionColumn(line: String) = maxOf(0, line.indexOfFirst { it != ' ' && it != '\t' })
 
 /** What the entries of an editor have in common. */
 internal class CodeVisionStyle(

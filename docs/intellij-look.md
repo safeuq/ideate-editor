@@ -1687,3 +1687,29 @@ How it behaves (`GitBranchesPopupBase`):
 - The open folders last as long as the window; JetBrains Client keeps them in the workspace.
 
 Not in Ideate yet: the gear beside Fetch with its options, and the branches grouped by repository (issue 1109). Not checked: a project that isn't trusted, phone and tablet.
+
+## Addendum (2026-12-29, 05:56 IST): the selection has round corners (issue 1128)
+
+In the Islands themes a selection is as wide as the text, not as the editor (`EditorImpl.shouldUseNewSelection`,
+`EditorPainter`, `SelectionVisualModel`). Other themes and column selection keep the plain one. Measured in JetBrains
+Client at scale 2, editor font 13:
+
+| What | How it looks |
+| --- | --- |
+| A line the selection goes on behind | ends one letter after its text; an empty line shows that one letter |
+| The first and the last line | start and end at the caret's place, as before |
+| A corner | round, with a radius of a sixth of the line's height |
+| A corner beside a longer line | round to the inside |
+| Two lines with ends closer than two radii | a smaller curve between them; none at the same place |
+| A soft wrap | the wrap sign's place, and the next row's indent, are selected too |
+| Code Vision above a selected line | selected as wide as its entries and one letter |
+| Marks with a background, search results too | under the selection |
+| Several carets in a line | parts that touch are one |
+
+The run console, diffs and the terminal have the same selection. The terminal's blank cells at the end of a row aren't text,
+but blanks with a background are; a row that a long line wraps at has nothing behind its text.
+
+Compared in both programs: whole file, middle of a line, folds, hints, soft wraps, several carets, find, diff in Islands Dark;
+whole file and middle of a line in Islands Light. The edges are at the same pixel or the one beside it. Code Vision above a
+line is only covered by tests. Not checked: a line scrolled sideways beside the client, High contrast, a phone and a tablet.
+Ideate takes the width of a digit for "one letter", IntelliJ that of an M; they differ only in a proportional font.

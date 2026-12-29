@@ -337,14 +337,17 @@ class SoftWrappedEditorTest {
   @Test
   fun aSelectionAtAWrapIsOnTheRightRows() =
     showEditor("word ".repeat(40) + "\nnext") {
-      // For each row, how many pixels are selected in its last line of pixels.
+      // For each row, how many pixels are selected in a line below its letters and above the round
+      // corners.
       fun selectedPixels(start: Int, end: Int): List<Int> {
         file = file.copy(caret = end, selectionStart = start, selectionEnd = end)
         waitForIdle()
         val pixels = onNodeWithTag("editor").captureToImage().toPixelMap()
         val height = pixels.height / HEIGHT * rowHeight
         return (0 until pixels.height / height).map { row ->
-          (0 until pixels.width).count { pixels[it, (row + 1) * height - 1] == Color.Green }
+          (0 until pixels.width).count {
+            pixels[it, (row + 1) * height - 1 - height / 6] == Color.Green
+          }
         }
       }
       clickRow(0, atEnd = false)

@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -97,6 +98,7 @@ import io.github.safeuq.ideate.client.session.terminal.TerminalFileUrl
 import io.github.safeuq.ideate.client.session.terminal.TerminalHyperlink
 import io.github.safeuq.ideate.client.session.terminal.TerminalKeyInput
 import io.github.safeuq.ideate.client.session.terminal.TerminalLinkSpan
+import io.github.safeuq.ideate.client.session.terminal.TerminalPaint
 import io.github.safeuq.ideate.client.session.terminal.TerminalRun
 import io.github.safeuq.ideate.client.session.terminal.TerminalScreen
 import io.github.safeuq.ideate.client.session.terminal.TerminalTabState
@@ -117,9 +119,12 @@ import io.github.safeuq.ideate.client.ui.LocalEditorTextInput
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
+import io.github.safeuq.ideate.client.ui.SelectedPart
+import io.github.safeuq.ideate.client.ui.SelectedRow
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.TooltipPanel
+import io.github.safeuq.ideate.client.ui.drawSelectedRow
 import io.github.safeuq.ideate.client.ui.drawTextEffect
 import io.github.safeuq.ideate.client.ui.editorPointerIcon
 import io.github.safeuq.ideate.client.ui.findAll
@@ -1137,6 +1142,36 @@ internal val MODIFIER_KEYS =
     Key.MetaRight,
   )
 
+/**
+ * What an Islands theme shows of [selected] in [row], as in the editor: as wide as the text, and
+ * one cell more where it goes on in the next line. A row that a long line wraps at ends with its
+ * text.
+ */
+internal fun selectedPart(
+  screen: TerminalScreen,
+  selected: Pair<Cell, Cell>,
+  row: Int,
+  cellWidth: Float,
+): List<SelectedPart> {
+  val (first, last) = selected
+  if (row !in first.row..last.row) return emptyList()
+  val line = screen.lines.getOrNull(row) ?: return emptyList()
+  // The cells behind the text are blanks without a style.
+  val styled =
+    line.runs.lastOrNull {
+      it.background != TerminalPaint.Default || it.inverse || it.underline
+    }
+  val end = maxOf(line.columnAt(line.text.length), styled?.let { it.column + it.cells } ?: 0)
+  val from = if (row == first.row) minOf(first.column, end) else 0
+  val to =
+    when {
+      row == last.row -> minOf(last.column + 1, end)
+      line.wrapped -> end
+      else -> end + 1
+    }
+  return if (to > from) listOf(SelectedPart(from * cellWidth, to * cellWidth)) else emptyList()
+}
+
 private fun DrawScope.drawScreen(
   screen: TerminalScreen,
   palette: TerminalPalette,
@@ -1202,7 +1237,8 @@ private fun DrawScope.drawScreen(
     for ((span, style) in rowHighlightings + rowLinks) style.background?.let { color ->
       fillCells(Color(color), span.start, span.end, y)
     }
-    if (selected != null && row in selected.first.row..selected.second.row) {
+    // EditorImpl.shouldUseNewSelection: the Islands themes' selection is drawn below.
+    if (selected != null && !Islands.isIslands && row in selected.first.row..selected.second.row) {
       val from = if (row == selected.first.row) selected.first.column else 0
       val to = if (row == selected.second.row) selected.second.column + 1 else screen.columns
       fillCells(selectionColor, from, to, y)
@@ -1213,6 +1249,18 @@ private fun DrawScope.drawScreen(
       }
     for ((match, style) in rowMatches) {
       fillCells(style.background?.let(::Color) ?: selectionColor, match.start, match.end, y)
+    }
+    // IterationState: over all other backgrounds, as in the editor.
+    if (selected != null && Islands.isIslands) {
+      fun parts(at: Int) = selectedPart(screen, selected, at, metrics.cellWidth)
+      val lineStart = floor(y)
+      inset(leftInset, lineStart, 0f, size.height - floor(lineTop(row + 1))) {
+        drawSelectedRow(
+          SelectedRow(parts(row), parts(row - 1), parts(row + 1)),
+          selectionColor,
+          metrics.lineHeight,
+        )
+      }
     }
     fun List<Pair<TerminalLinkSpan, SchemeTextStyle>>.foregrounds() = mapNotNull { (span, style) ->
       style.foreground?.let { span to Color(it) }

@@ -1369,8 +1369,14 @@ fun EditorView(
    */
   val visionRow:
     @Composable
-    (row: Int, entries: List<Highlight>, left: Float, above: Boolean) -> Unit =
-    { row, entries, left, above ->
+    (
+      row: Int,
+      entries: List<Highlight>,
+      left: Float,
+      above: Boolean,
+      selected: SelectedRow?,
+    ) -> Unit =
+    { row, entries, left, above, selected ->
       val style =
         CodeVisionStyle(
           Color(
@@ -1406,9 +1412,18 @@ fun EditorView(
           }
           .padding(start = with(density) { metrics.gutterWidth.toDp() })
           .clipToBounds()
+          .drawBehind {
+            val color = scheme.color("SELECTION_BACKGROUND")
+            if (selected != null && color != null)
+              translate(left = -scroll.x) {
+                drawSelectedRow(selected, Color(color), metrics.lineHeight)
+              }
+          }
           .offset { IntOffset((left - scroll.x).roundToInt(), 0) }
           .wrapContentWidth(Alignment.Start, unbounded = true)
-          .onSizeChanged { if (!above) visionBounds.widthsBehind[row] = it.width },
+          .onSizeChanged {
+            (if (above) visionBounds.widthsAbove else visionBounds.widthsBehind)[row] = it.width
+          },
       )
     }
   latest.foldAnchors = foldAnchors
@@ -3824,6 +3839,67 @@ fun EditorView(
         // DiffUtil turns the diff editors' caret row off.
         fun hasCaretBand(row: Int) =
           caretRowShown && kind != EditorKind.DIFF_SIDE && caretInRows && row == caretRow
+        fun hintsPassed(row: Int): Map<Int, Int> =
+          if (row !in marks.hintsByRow) emptyMap()
+          else
+            marks.caretsByRow[row]
+              .orEmpty()
+              .mapNotNull { caret ->
+                memory.keptColumns.hintsPassed(caret)?.let {
+                  visual.columnOf(row, caret.offset) to it
+                }
+              }
+              .toMap()
+        // EditorImpl.shouldUseNewSelection. Kept while nothing it is made of changes: a new one
+        // lays the list out again, and a balloon at a row, which follows the layout, then draws the
+        // editor again, for ever.
+        val selectedRows = remember(
+          marks,
+          visual,
+          lines,
+          carets,
+          metrics,
+          wrapSignWidth,
+          measurer,
+          textStyle,
+          tabSize,
+          file.columnMode,
+          Islands.isIslands,
+        ) {
+          if (!Islands.isIslands || file.columnMode || carets.none { it.hasSelection }) null
+          else {
+            // A row is asked for by its neighbours too, and a tab is enough to have it measured.
+            val columns = HashMap<Int, RowColumns>()
+            fun columnsAt(row: Int) = columns.getOrPut(row) { columnsOf(row) }
+            fun hintsAt(row: Int) = marks.hintsByRow[row] ?: RowHints.NONE
+            SelectedRows(
+              carets,
+              visual,
+              // shortcut: a digit's width, IntelliJ takes the M's; when the editor's font may be a
+              // proportional one.
+              metrics.charWidth,
+              wrapSignWidth,
+              caretX = { row, column ->
+                wrapIndent(row) +
+                  columnsAt(row).x(column) +
+                  hintsAt(row).caretShift(column, hintsPassed(row)[column])
+              },
+              textEnd = { row ->
+                val end = visual.row(row).length
+                wrapIndent(row) + columnsAt(row).x(end) + hintsAt(row).textShift(end)
+              },
+              hasGapAbove = { it in marks.rowGaps },
+              // shortcut: a logpoint's box has no selection of its own; when it is asked for.
+              visionEnd = { row ->
+                visionBounds.widthsAbove[row]
+                  ?.takeIf { row in marks.visionsAbove && row !in marks.logpointGaps }
+                  ?.let {
+                    it + columnsAt(row).x(visionColumn(lines.text(visual.row(row).firstLine)))
+                  }
+              },
+            )
+          }
+        }
         // By line, for the wrapped lines in the view: one long line can have 20,000 highlights, too
         // many for each of its rows to go through.
         val highlightsOfRows =
@@ -4529,8 +4605,13 @@ fun EditorView(
               }
             }
             marks.visionsAbove[row]?.let { entries ->
-              val indent = lines.text(line).indexOfFirst { it != ' ' && it != '\t' }
-              visionRow(row, entries, columnsOf(row).x(maxOf(0, indent)), true)
+              visionRow(
+                row,
+                entries,
+                columnsOf(row).x(visionColumn(lines.text(line))),
+                true,
+                selectedRows?.ofVisions(row),
+              )
             }
             EditorLine(
               line = line,
@@ -4589,20 +4670,11 @@ fun EditorView(
                 )
                   marks.caretsByRow[row]?.map { visualRow.columnOf(it.offset) + it.past }.orEmpty()
                 else emptyList(),
-              hintsPassed =
-                if (row !in marks.hintsByRow) emptyMap()
-                else
-                  marks.caretsByRow[row]
-                    .orEmpty()
-                    .mapNotNull { caret ->
-                      memory.keptColumns.hintsPassed(caret)?.let {
-                        visualRow.columnOf(caret.offset) to it
-                      }
-                    }
-                    .toMap(),
+              hintsPassed = hintsPassed(row),
               showGutter = showGutter,
               showLineNumbers = showLineNumbers,
               selections = selections,
+              selected = selectedRows?.ofText(row),
               scroll = scroll,
               rowPart = visualRow.takeIf { it.isFolded || it.wrap != null || it.endsWithWrap },
               foldAnchor = marks.foldAnchors[line]?.takeIf { visual.visualRowOf(it.start) == row },
@@ -4643,6 +4715,7 @@ fun EditorView(
                 entries,
                 left + metrics.charWidth + VISION_MARGIN * density.density,
                 false,
+                null,
               )
             }
           }
@@ -5899,6 +5972,8 @@ private fun EditorLine(
   whitespaces: Whitespaces = Whitespaces(),
   /** The carets whose selection reaches into this row. */
   selections: List<EditorCaret>,
+  /** The selection with round corners; null for the plain one of [selections]. */
+  selected: SelectedRow? = null,
   scroll: SidewaysScroll,
   /** What the row shows when that isn't one whole line: rowPart lines, a part of a wrapped one. */
   rowPart: VisualLines.Row? = null,
@@ -6168,7 +6243,7 @@ private fun EditorLine(
         // Selection: to the end of the text on the last line, to the right edge on lines it
         // continues
         // past.
-        for (caret in selections) {
+        for (caret in if (selected == null) selections else emptyList()) {
           // EditorPainter.paintSelectionOnFirstSoftWrapLineIfNecessary: the place of a soft wrap is
           // on the row after it. One that starts there leaves this row alone, one that ends there
           // goes over the wrap.
@@ -6194,6 +6269,13 @@ private fun EditorLine(
         }
         // Search results, matched braces, …: over it.
         drawBackgrounds(SELECTION_LAYER..Int.MAX_VALUE)
+        // IterationState: with round corners the selection is over all other backgrounds.
+        if (selected != null)
+          scheme.color("SELECTION_BACKGROUND")?.let {
+            translate(left = metrics.gutterWidth) {
+              drawSelectedRow(selected, Color(it), metrics.lineHeight)
+            }
+          }
         // Indent guides (IndentGuideRenderer): 1 px at the guide's column, moved left by
         // EditorPainter.getIndentGuideShift = -round(5 × fontSize / 13) / 2, which is 2 px at size
         // 12.
