@@ -88,7 +88,8 @@ internal fun ToolbarDropdown(
   selected: Boolean = false,
   /** For the whole button. */
   tooltip: AnnotatedString? = null,
-  content: @Composable RowScope.() -> Unit,
+  /** Told where the mouse is over the button, for a [CompressibleText]. */
+  content: @Composable RowScope.(TooltipHover) -> Unit,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
@@ -115,7 +116,7 @@ internal fun ToolbarDropdown(
       ),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    content()
+    content(tooltipHover)
     tooltip?.let {
       HelpTooltip(tooltipHover, it, TooltipAlignment.BOTTOM, TOOLTIP_DELAY_MILLIS)
     }
@@ -257,7 +258,7 @@ fun MainToolbar(
               }
           },
         onClick = { onProject(projectBounds) },
-      ) {
+      ) { hover ->
         // Sized like the toolbar icons (RecentProject.Avatar.iconSize falls back to
         // MainToolbar.Button.iconSize).
         val iconPlace = Modifier.onGloballyPositioned { coordinates ->
@@ -274,6 +275,8 @@ fun MainToolbar(
         CompressibleText(
           name,
           nameStyle,
+          hover,
+          hasIcon = true,
           Modifier.padding(start = 6.dp).widthIn(max = PROJECT_NAME_WIDTH),
         )
         icons.painter("expui/general/chevronDown.svg")?.let {
@@ -308,13 +311,10 @@ fun MainToolbar(
             selectorOpen = true
             onRunConfigurations()
           },
-        ) {
-          runSelector.iconPath?.let { path ->
-            icons.painter(path)?.let {
-              Image(it, null, Modifier.padding(end = 6.dp).size(Islands.toolbarIcon))
-            }
-          }
-          CompressibleText(runSelector.name, text)
+        ) { hover ->
+          val icon = runSelector.iconPath?.let(icons::painter)
+          icon?.let { Image(it, null, Modifier.padding(end = 6.dp).size(Islands.toolbarIcon)) }
+          CompressibleText(runSelector.name, text, hover, hasIcon = icon != null)
           icons.painter("expui/general/chevronDown.svg")?.let {
             Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
           }

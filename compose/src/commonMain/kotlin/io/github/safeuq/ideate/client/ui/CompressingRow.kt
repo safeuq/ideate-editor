@@ -9,9 +9,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.TooltipAlignment
+import io.github.safeuq.ideate.client.ui.component.TooltipHover
 
 /** What follows this child of a [CompressingRow] stands at the row's right end. */
 internal val restAtTheRight = Modifier.layoutId(REST_AT_THE_RIGHT)
@@ -74,40 +77,50 @@ internal fun Modifier.compressible(
   return then(Compressible(saved, whole, leaves))
 }
 
-/** The [text] of a [CompressingRow]'s child; where it is cut, the mouse shows all of it. */
+/**
+ * The [text] of a [CompressingRow]'s child; where it is cut, the mouse over the button ([hover])
+ * shows all of it.
+ */
 @Composable
 internal fun RowScope.CompressibleText(
   text: String,
   style: TextStyle,
+  hover: TooltipHover,
+  /** Whether an icon stays when there is no room for a letter and the "…" (D114). */
+  hasIcon: Boolean,
   modifier: Modifier = Modifier,
   hasTooltip: Boolean = true,
 ) {
   var isCut by remember { mutableStateOf(false) }
-  // Without room for a letter and the "…" nothing at all would be drawn: the letters alone then.
-  var lettersOnly by remember { mutableStateOf(false) }
+  // Without room for a letter and the "…" the icon stands for the name; with no icon the letters
+  // alone, as nothing at all would be drawn.
+  var isTooNarrow by remember { mutableStateOf(false) }
   val measurer = rememberTextMeasurer()
   val shortest =
     remember(text, style, measurer) {
       measurer.measure(text.take(1) + "…", style, maxLines = 1).size.width
     }
-  HelpTooltip(
+  BasicText(
     text,
+    // Only not drawn: a screen reader still says the name.
+    Modifier.weight(1f, fill = false).then(modifier).drawWithContent {
+      if (!isTooNarrow || !hasIcon) drawContent()
+    },
+    style = style,
+    maxLines = 1,
+    overflow = if (isTooNarrow) TextOverflow.Clip else TextOverflow.Ellipsis,
+    onTextLayout = {
+      isCut = it.hasVisualOverflow
+      isTooNarrow = isCut && it.layoutInput.constraints.maxWidth < shortest
+    },
+  )
+  HelpTooltip(
+    hover,
+    AnnotatedString(text),
     TooltipAlignment.BOTTOM,
-    Modifier.weight(1f, fill = false).then(modifier),
-    delayMillis = TOOLTIP_DELAY_MILLIS,
+    TOOLTIP_DELAY_MILLIS,
     enabled = isCut && hasTooltip,
-  ) {
-    BasicText(
-      text,
-      style = style,
-      maxLines = 1,
-      overflow = if (lettersOnly) TextOverflow.Clip else TextOverflow.Ellipsis,
-      onTextLayout = {
-        isCut = it.hasVisualOverflow
-        lettersOnly = it.layoutInput.constraints.maxWidth < shortest
-      },
-    )
-  }
+  )
 }
 
 /** The registry's `ide.tooltip.initialDelay`. */

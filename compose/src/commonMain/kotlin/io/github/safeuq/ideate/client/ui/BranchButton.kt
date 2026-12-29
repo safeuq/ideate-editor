@@ -44,12 +44,13 @@ internal fun BranchButton(
       control,
       onClick = { isOpen = look.opens != GitWidgetLook.Opens.BRANCHES || git.repository != null },
       tooltip = tooltip,
-    ) {
-      look.iconPath?.let(icons::painter)?.let {
+    ) { hover ->
+      val icon = look.iconPath?.let(icons::painter)
+      icon?.let {
         Image(it, null, Modifier.padding(end = 6.dp).size(Islands.toolbarIcon))
       }
       // The button's own tooltip names the branch.
-      CompressibleText(look.text, text, hasTooltip = false)
+      CompressibleText(look.text, text, hover, hasIcon = icon != null, hasTooltip = false)
       if (look.incoming) CommitsArrow("icons/new/changesUpdate@12x12.svg")
       if (look.outgoing) CommitsArrow("icons/new/changesPush@12x12.svg")
       icons.painter("expui/general/chevronDown.svg")?.let {

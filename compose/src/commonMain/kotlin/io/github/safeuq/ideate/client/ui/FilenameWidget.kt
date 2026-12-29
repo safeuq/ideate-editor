@@ -108,11 +108,18 @@ internal fun FilenameWidget(look: FilenameWidgetLook, style: TextStyle, control:
       onClick = { open = look.otherFiles().ifEmpty { null } },
       selected = open != null,
       tooltip = look.tooltip,
-    ) {
-      look.iconPath?.let(icons::painter)?.let {
+    ) { hover ->
+      val icon = look.iconPath?.let(icons::painter)
+      icon?.let {
         Image(it, null, Modifier.padding(end = 6.dp).size(16.dp))
       }
-      CompressibleText(look.name, nameStyle, hasTooltip = look.tooltip == null)
+      CompressibleText(
+        look.name,
+        nameStyle,
+        hover,
+        hasIcon = icon != null,
+        hasTooltip = look.tooltip == null,
+      )
       icons.painter("expui/general/chevronDown.svg")?.let {
         Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
       }

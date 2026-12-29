@@ -129,9 +129,10 @@ internal fun ConnectionWidget(
   // As high as the button when that is hidden: the popup goes under it.
   Box((compressible ?: Modifier).height(Islands.toolbarButton)) {
     if (!narrow || disconnected)
-      ToolbarDropdown(control, onClick = { isOpen = look != null }, selected = isOpen) {
+      ToolbarDropdown(control, onClick = { isOpen = look != null }, selected = isOpen) { hover ->
         val iconPath = if (disconnected) "expui/status/error.svg" else look?.iconPath
-        iconPath?.let(icons::painter)?.let {
+        val icon = iconPath?.let(icons::painter)
+        icon?.let {
           Image(it, if (disconnected) noConnection else look?.name, Modifier.size(16.dp))
         }
         if (narrow) return@ToolbarDropdown
@@ -150,7 +151,13 @@ internal fun ConnectionWidget(
           )
         if (look == null) return@ToolbarDropdown
         // The icon label's 5 after the icon, then the name label's own 5.
-        CompressibleText(look.name, nameStyle, Modifier.padding(start = 10.dp))
+        CompressibleText(
+          look.name,
+          nameStyle,
+          hover,
+          hasIcon = icon != null,
+          Modifier.padding(start = 10.dp),
+        )
         icons.painter("expui/general/chevronDown.svg")?.let {
           Image(it, null, Modifier.padding(start = 4.dp, end = 4.dp).size(16.dp))
         }

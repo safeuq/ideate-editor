@@ -1,14 +1,21 @@
 package io.github.safeuq.ideate.client.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -30,6 +37,7 @@ import io.github.safeuq.ideate.client.session.RunToolbarButton
 import io.github.safeuq.ideate.client.testing.assertScreenshot
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
+import io.github.safeuq.ideate.client.ui.component.TooltipHover
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.Test
@@ -124,6 +132,56 @@ class NarrowMainToolbarTest {
     }
     assertEquals(widthOfName(250, listOf(run)), widthOfName(250, listOf(run, slot)))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1162
+   *
+   * No sliver of a letter beside an icon; without an icon the letters that fit stay.
+   */
+  @Test
+  fun aNameWithoutRoomForALetterLeavesItsIcon() {
+    fun isDrawn(width: Int, hasIcon: Boolean): Boolean {
+      var colors = 0
+      showUi(
+        60,
+        40,
+        {
+          Row(Modifier.width(width.dp).background(Color.Black).testTag("row")) {
+            CompressibleText(
+              LONG_NAME,
+              TextStyle(color = Color.White),
+              remember { TooltipHover() },
+              hasIcon,
+            )
+          }
+        },
+      ) {
+        val pixels = onNodeWithTag("row").captureToImage().toPixelMap()
+        colors = pixels.buffer.toSet().size
+        onNodeWithText(LONG_NAME).assertExists()
+      }
+      return colors > 1
+    }
+    assertEquals(false, isDrawn(9, hasIcon = true))
+    assertEquals(true, isDrawn(9, hasIcon = false))
+    assertEquals(true, isDrawn(50, hasIcon = true))
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1162
+   *
+   * The mouse over the button's icon shows the name that isn't drawn.
+   */
+  @Test
+  fun theIconOfANameThatIsGoneHasItsTooltip() =
+    toolbar(250, LONG_NAME) {
+      mainClock.autoAdvance = false
+      val name = onNodeWithText(LONG_NAME, useUnmergedTree = true).getUnclippedBoundsInRoot()
+      assertTrue(name.width < 12.dp, "${name.width}")
+      onNodeWithText(LONG_NAME).performMouseInput { moveTo(Offset(12f, centerY)) }
+      mainClock.advanceTimeBy(1500)
+      onAllNodesWithText(LONG_NAME, useUnmergedTree = true).assertCountEquals(2)
+    }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/1097
