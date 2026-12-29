@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
@@ -366,6 +368,7 @@ private fun NewConnectionDialog(
         form.privateKey,
         { actions.formChanged(form.copy(privateKey = it)) },
         singleLine = false,
+        keyboardType = KeyboardType.Password,
       )
       LabeledField(
         IdeateBundle.message("ssh.form.passphrase"),
@@ -535,9 +538,16 @@ private fun LabeledField(
   onChange: (String) -> Unit,
   secret: Boolean = false,
   singleLine: Boolean = true,
+  keyboardType: KeyboardType = KeyboardType.Unspecified,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     BasicText(label, style = LocalClientFonts.current.label())
-    TextField(value, onChange, secret = secret, singleLine = singleLine)
+    TextField(
+      value,
+      onChange,
+      secret = secret,
+      singleLine = singleLine,
+      keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+    )
   }
 }

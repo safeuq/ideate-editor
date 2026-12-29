@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.connect
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.inputText
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
@@ -61,6 +63,8 @@ internal fun JoinLinkField(value: String, onValueChange: (String) -> Unit) {
       editableText = masked
       inputText = masked
     },
+    // Holds a token, so it is a password field for the keyboard, also while the token is shown.
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     visualTransformation = if (revealed) VisualTransformation.None else JoinLinkMask,
     trailingIcon = {
       IconButton(

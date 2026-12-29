@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
@@ -59,8 +60,9 @@ private const val OWNER_WAIT_MS = 1000L
 /**
  * IntelliJ's text field: `JBTextField` under `DarculaTextFieldUI` and `DarculaTextBorderNew`
  * (Jewel's `TextField.kt`, values from `IntUiBridgeTextField.kt`). Focused, its 1 px border turns
- * into a 2 px ring in the focus color. [secret] hides the text (`JBPasswordField`); a multi-line
- * field ([singleLine] false) grows to [maxHeight], like a `JBTextArea` in a scroll pane.
+ * into a 2 px ring in the focus color. [secret] hides the text (`JBPasswordField`), also from the
+ * keyboard's suggestions; a multi-line field ([singleLine] false) grows to [maxHeight], like a
+ * `JBTextArea` in a scroll pane.
  *
  * Example: SSH's "Host:" field, `TextField(form.host, { host -> … })`, 28 high (24 compact).
  *
@@ -170,7 +172,11 @@ fun TextField(
         ?: if (secret) PasswordVisualTransformation() else VisualTransformation.None,
     // Compose asks for auto-correction by default, a plain Android field doesn't: names stay as
     // typed.
-    keyboardOptions = keyboardOptions.copy(autoCorrectEnabled = false),
+    keyboardOptions =
+      keyboardOptions.copy(
+        autoCorrectEnabled = false,
+        keyboardType = if (secret) KeyboardType.Password else keyboardOptions.keyboardType,
+      ),
     keyboardActions = keyboardActions,
     interactionSource = interaction,
     cursorBrush = SolidColor(Islands.text),
