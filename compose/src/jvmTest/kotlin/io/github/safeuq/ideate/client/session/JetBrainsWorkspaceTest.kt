@@ -1335,6 +1335,8 @@ class JetBrainsWorkspaceTest {
     assertEquals(3, workspace.editorShown(projectId).stickyLinesLimit)
     editor("""<option name="STICKY_LINES_LIMIT" value="x" />""")
     assertEquals(5, workspace.editorShown(projectId).stickyLinesLimit)
+    editor("""<option name="ADDITIONAL_PAGE_AT_BOTTOM" value="true" />""")
+    assertEquals(EditorShown(spaceAtBottom = true), workspace.editorShown(projectId))
     // Soft wraps: on for the default masks until the main editor is not among the places.
     editor("""<option name="USE_SOFT_WRAPS" value="CONSOLE;MAIN_EDITOR" />""")
     assertEquals(SoftWrapSettings(consoles = true), workspace.editorShown(projectId).softWraps)

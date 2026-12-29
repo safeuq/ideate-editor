@@ -72,6 +72,7 @@ import io.github.safeuq.ideate.client.session.DebugVariables
 import io.github.safeuq.ideate.client.session.DocumentationOptions
 import io.github.safeuq.ideate.client.session.DocumentationPage
 import io.github.safeuq.ideate.client.session.EditorFile
+import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.FullText
 import io.github.safeuq.ideate.client.session.FullValue
@@ -327,7 +328,9 @@ class EditorDockedLookupTest {
     assertRightBelow(LAST_ROW, 240.dp)
     keyboard = 0
     lookup = null
-    assertEquals(before, caretLine())
+    // Only the empty lines below the text (issue 1138) stay in view.
+    val emptyLines = 22.dp * EditorKind.MAIN_EDITOR.emptyLines
+    assertEquals(before.first - emptyLines to before.second - emptyLines, caretLine())
   }
 
   /**

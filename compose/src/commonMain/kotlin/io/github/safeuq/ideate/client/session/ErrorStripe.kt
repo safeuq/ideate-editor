@@ -43,8 +43,9 @@ object ErrorStripe {
    * Where each highlighter with a stripe color is painted (`offsetsToYPositions`,
    * `drawErrorStripeMarkers`, lines to y by `visualLineToY`): at its first line's top, down to its
    * last line's top, at least [minMarkHeight] tall. A file shorter than the track keeps its own
-   * line positions; a longer one is scaled to the track, to whole px. [highlights] are sorted by
-   * layer, lowest first. [trackTop]: the track's own top in the editor, under the status icon.
+   * line positions; a longer one, with the empty space below it, is scaled to the track, to whole
+   * px. [highlights] are sorted by layer, lowest first. [trackTop]: the track's own top in the
+   * editor, under the status icon.
    */
   // shortcut: one spot per highlighter, painted in layer order ([ErrorStripeTrack.painted]), so a
   // higher layer covers a lower one. IntelliJ merges overlapping spots first; the pixels come out
@@ -89,7 +90,7 @@ object ErrorStripe {
   }
 
   private fun scale(mapper: EditorCoordinateMapper, trackHeight: Float): Float {
-    val sourceHeight = mapper.visualLineToY(mapper.visibleLineCount).toFloat()
+    val sourceHeight = mapper.contentHeight.toFloat()
     return if (sourceHeight < trackHeight || sourceHeight == 0f) 1f else trackHeight / sourceHeight
   }
 

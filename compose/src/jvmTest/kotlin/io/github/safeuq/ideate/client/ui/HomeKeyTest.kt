@@ -471,6 +471,9 @@ class HomeKeyTest {
     check(50, 100, 30, 995)
     check(50, 100, 10, 1000)
     check(3, 5, 300, 0)
+    // The empty lines below the text (issue 1138) count as content.
+    val mapper = EditorCoordinateMapper(20, 100, roomBelow = 100)
+    assertEquals(1800, centerScrollY(99, 300, mapper, scrollOffset = 1))
   }
 
   /**

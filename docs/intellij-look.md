@@ -1738,3 +1738,25 @@ Compared in both programs, both Islands themes: editor, pinned lines and termina
 build that ignores whether its window is in front. That a menu and the list of Alt+Enter take the focus, and the completion list
 doesn't, is read in Ideate's code. On touch Ideate has no selection handles or copy bar, and closing the keyboard leaves the focus
 in the editor (by the code). Not checked: a phone and a tablet.
+
+## Addendum (2026-12-29, 06:37 IST): the empty lines below the text (issue 1138)
+
+An editor scrolls past its last line, so that the end of a file needn't be read at the window's lower edge
+(`EditorSizeManager.getPreferredHeight`):
+
+| Where | Below the last line |
+|---|---|
+| A file, a diff, the preview in Problems, the code in Breakpoints | 5 lines (`editor.virtual.lines`) |
+| The same with "Show virtual space at file bottom" (`ADDITIONAL_PAGE_AT_BOTTOM` in `editor.xml`, off by default) | the view but two lines |
+| Find in Files' preview (`UsagePreviewPanel`) | nothing, or the view but two lines with the setting |
+| Quick Definition's popup (`ImplementationViewComponent`) | 1 line, or the view but two lines with the setting |
+| A console, a text field such as the commit message | nothing, also with the setting |
+
+- The marks at the right edge count the empty lines too (`EditorMarkupModelImpl.recalcEditorDimensions`), so in a file longer
+  than the view they are a little higher than before.
+- Page Down and Scroll to Center go down into the empty lines.
+- The key to the end of the text centers the last line (`EditorActionUtil.moveCaretToTextEnd`), which shows the empty lines at
+  once. Moving there with the arrows doesn't.
+- In a view lower than six lines, e.g. above a soft keyboard, Ideate leaves out as many empty lines as it takes to keep the last
+  line in view.
+- A completion list docked below the last line still gets the room it needs. When it closes, up to five empty lines stay in view.

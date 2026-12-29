@@ -504,14 +504,19 @@ data class ConsoleText(
 )
 
 /** What an editor shows, as IntelliJ's `EditorKind`: a file's text, or a console's output. */
-enum class EditorKind {
+enum class EditorKind(
+  /** `EditorSettings.getAdditionalLinesCount`: the empty lines below the text. */
+  val emptyLines: Int = 5,
+  /** Whether "Show virtual space at file bottom" counts here. */
+  val hasSpaceAtBottom: Boolean = true,
+) {
   MAIN_EDITOR,
-  CONSOLE,
+  CONSOLE(emptyLines = 0, hasSpaceAtBottom = false),
   /**
    * An editor inside a tool window, as IntelliJ's `EditorTextField`, e.g. the Commit window's
    * message box: no gutter, caret and typing as the main editor.
    */
-  EMBEDDED,
+  EMBEDDED(emptyLines = 0, hasSpaceAtBottom = false),
   /**
    * One side of a diff tab (IntelliJ's `EditorKind.DIFF`): the main editor's gutter and line
    * numbers. Typed into when its file is [EditorFile.editable], else read-only like a console.
@@ -526,7 +531,7 @@ enum class EditorKind {
    * The read-only text of a [PopupCode] (`ImplementationViewComponent.tuneEditor`): no gutter, no
    * caret row.
    */
-  DEFINITION,
+  DEFINITION(emptyLines = 1),
 }
 
 @Serializable

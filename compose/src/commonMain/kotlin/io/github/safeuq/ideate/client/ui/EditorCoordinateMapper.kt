@@ -19,7 +19,13 @@ class EditorCoordinateMapper(
   val visibleLineCount: Int,
   /** Visual line → the total height of the block inlays shown above it. */
   private val blockInlaysAbove: Map<Int, Int> = emptyMap(),
+  /** The height of the empty space below the last line ([roomBelowText]). */
+  val roomBelow: Int = 0,
 ) {
+  /** `EditorSizeManager.getPreferredHeight`: the text and the empty space below it. */
+  val contentHeight: Int
+    get() = visualLineToY(visibleLineCount) + roomBelow
+
   private val inlayLines = blockInlaysAbove.keys.sorted()
 
   /** `heightsThrough[i]`: the height of the inlays above `inlayLines[0..i]`. */
@@ -82,3 +88,12 @@ class EditorCoordinateMapper(
     return lineMin
   }
 }
+
+/**
+ * The empty space below an editor's last line (`EditorSizeManager.getPreferredHeight`):
+ * [emptyLines] lines, or with [hasPage], "Show virtual space at file bottom", the view but two
+ * lines. Never so much that the last line could leave the view.
+ */
+internal fun roomBelowText(emptyLines: Int, hasPage: Boolean, lineHeight: Int, viewHeight: Int) =
+  if (hasPage) maxOf(viewHeight - 2 * lineHeight, 0)
+  else (emptyLines * lineHeight).coerceAtMost(maxOf(viewHeight - lineHeight, 0))

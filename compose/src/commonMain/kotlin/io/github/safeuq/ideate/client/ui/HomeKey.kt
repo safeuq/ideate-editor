@@ -582,8 +582,9 @@ internal data class PageMove(val caretRow: Int, val firstVisibleRow: Int)
  * (:811-818) and `moveCaretPageDown` (:820-829) do, in visual rows: up, the caret and the first
  * visible row each go up a page, clamped to the first row (the scroll stays "not above the top");
  * down, the caret goes down a page clamped to the last row and the first visible row goes down a
- * page no further than `rowCount - pageRows` — the `contentSize.height - visibleArea.height` bottom
- * the scroll is capped at — and never below the first row. A [pageRows] of 0 moves nothing.
+ * page no further than `rowCount + emptyRows - pageRows` — the `contentSize.height -
+ * visibleArea.height` bottom the scroll is capped at — and never below the first row. A [pageRows]
+ * of 0 moves nothing.
  */
 internal fun pageMove(
   caretRow: Int,
@@ -591,11 +592,13 @@ internal fun pageMove(
   firstVisibleRow: Int,
   pageRows: Int,
   down: Boolean,
+  /** The empty lines below the last row. */
+  emptyRows: Int = 0,
 ): PageMove {
   if (down) {
     return PageMove(
       minOf(rowCount - 1, caretRow + pageRows),
-      minOf(firstVisibleRow + pageRows, maxOf(0, rowCount - pageRows)),
+      minOf(firstVisibleRow + pageRows, maxOf(0, rowCount + emptyRows - pageRows)),
     )
   }
   return PageMove(
@@ -654,8 +657,7 @@ internal fun centerScrollY(
   val oneThird = caretY - viewportHeight / 3
   val center =
     if (oneThird < topBound) oneThird else caretY - maxOf(0, viewportHeight - mapper.lineHeight) / 2
-  val contentHeight = mapper.visualLineToY(mapper.visibleLineCount)
-  return center.coerceIn(0, maxOf(0, contentHeight - viewportHeight))
+  return center.coerceIn(0, maxOf(0, mapper.contentHeight - viewportHeight))
 }
 
 /** The line [duplicatedLine] inserts, and where the caret ends up after the insertion. */

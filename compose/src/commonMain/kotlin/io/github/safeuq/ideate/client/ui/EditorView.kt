@@ -719,6 +719,8 @@ fun EditorView(
   codeVision: CodeVisionLayout = CodeVisionLayout(),
   /** Replace in Files' preview: the balloon with what the match would become. */
   previewedReplacement: PreviewedReplacement? = null,
+  /** The empty lines below the text. */
+  emptyLines: Int = kind.emptyLines,
 ) {
   val isConsole = kind == EditorKind.CONSOLE
   // Breakpoints only in the main editor and a preview (IntelliJ: not in diff or console editors).
@@ -1363,9 +1365,17 @@ fun EditorView(
       breakpoints.filter { it.placement == "INTER_LINE" }.mapTo(HashSet()) { it.line }
     }
   latest.interLineLines = interLineLines
+  val lineHeightPx = metrics.lineHeight.roundToInt()
+  val roomBelow =
+    roomBelowText(
+      emptyLines,
+      kind.hasSpaceAtBottom && editorShown.spaceAtBottom,
+      lineHeightPx,
+      wrapViewport.height,
+    )
   val mapper =
-    remember(metrics.lineHeight, visual.rowCount, rowGaps) {
-      EditorCoordinateMapper(metrics.lineHeight.roundToInt(), visual.rowCount, rowGaps)
+    remember(lineHeightPx, visual.rowCount, rowGaps, roomBelow) {
+      EditorCoordinateMapper(lineHeightPx, visual.rowCount, rowGaps, roomBelow)
     }
   latest.mapper = mapper
   /**
@@ -1655,11 +1665,12 @@ fun EditorView(
         (press.topInMainWindow + viewport.height - it).coerceIn(0, viewport.height)
       } ?: 0
   val covered = coveredNow()
-  // Room for the last line to go up until the popup below it fits.
+  // Also room for the last line to go up until the popup below it fits.
   val roomUnderText =
-    remember(density, memory) {
+    remember(density, memory, roomBelow) {
       object : PaddingValues by PaddingValues() {
-        override fun calculateBottomPadding() = with(density) { coveredNow().toDp() }
+        override fun calculateBottomPadding() =
+          with(density) { maxOf(roomBelow, coveredNow()).toDp() }
       }
     }
   val viewportHeight = viewport.height - covered
@@ -2647,7 +2658,16 @@ fun EditorView(
       // No laid-out row yet means no page size; the key does nothing until the list is measured.
       if (layout.visibleItemsInfo.isEmpty()) return
       val pageRows = (layout.viewportEndOffset - layout.viewportStartOffset) / mapper.lineHeight
-      val move = pageMove(row, visual.rowCount, listState.firstVisibleItemIndex, pageRows, down)
+      val emptyRows = mapper.roomBelow / mapper.lineHeight
+      val move =
+        pageMove(
+          row,
+          visual.rowCount,
+          listState.firstVisibleItemIndex,
+          pageRows,
+          down,
+          emptyRows,
+        )
       // Scroll first, then move the caret, so the caret-follow effect finds the caret already
       // shown. At once: the next key must not come before this one's move.
       stickyScroll.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -2693,6 +2713,17 @@ fun EditorView(
       // No laid-out row yet means no row height; the key does nothing until the list is measured.
       val (item, offset) = placeWithCentered(row) ?: return
       stickyScroll.launch { listState.scrollToItem(item, offset) }
+    }
+    // EditorActionUtil.moveCaretToTextEnd, TextEndWithSelectionAction: the last row lands mid-view,
+    // or as far up as the empty lines below it allow.
+    fun textEnd(extend: Boolean) {
+      val end = latest.file.text.length
+      val (item, offset) = placeWithCentered(visual.rowCount - 1) ?: return moveTo(end, extend)
+      // Scrolled first, as in [page].
+      stickyScroll.launch(start = CoroutineStart.UNDISPATCHED) {
+        listState.scrollToItem(item, offset)
+        moveTo(end, extend)
+      }
     }
     // ⌘- / ⌘= and the Folding menu, run here as JetBrains Client does (its own folding model).
     fun fold(changes: Map<Long, Boolean>) = foldKeepingCaret(changes)
@@ -2857,8 +2888,8 @@ fun EditorView(
       "EditorToggleInsertState" -> (actions.toggleInsertMode ?: return false)()
       "EditorTextStart" -> moveTo(0, false)
       "EditorTextStartWithSelection" -> moveTo(0, true)
-      "EditorTextEnd" -> moveTo(file.text.length, false)
-      "EditorTextEndWithSelection" -> moveTo(file.text.length, true)
+      "EditorTextEnd" -> textEnd(extend = false)
+      "EditorTextEndWithSelection" -> textEnd(extend = true)
       "\$Copy" -> copy()
       "\$SelectAll" -> select(file.text.length, 0)
       "Find" -> openFind(replace = false)

@@ -259,6 +259,8 @@ internal fun PreviewEditor(
     modifier,
     textFocus = textFocus,
     kind = EditorKind.PREVIEW,
+    // UsagePreviewPanel.customizeEditorSettings.
+    emptyLines = 0,
     lookup = lookup,
     closeReadOnlyHint = closeReadOnlyHint,
     previewedReplacement = replacement,

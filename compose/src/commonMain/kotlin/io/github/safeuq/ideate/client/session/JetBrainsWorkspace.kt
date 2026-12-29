@@ -1695,6 +1695,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
       softWraps = softWraps(projectId),
       dragAndDrop =
         optionValue(projectId, "editor.xml", "EditorSettings", "IS_DND_ENABLED") != "false",
+      spaceAtBottom =
+        optionValue(projectId, "editor.xml", "EditorSettings", "ADDITIONAL_PAGE_AT_BOTTOM") ==
+          "true",
       whitespaces =
         Whitespaces(
           shown =
@@ -2595,6 +2598,8 @@ data class EditorShown(
   val softWraps: SoftWrapSettings = SoftWrapSettings(),
   /** "Move code fragments with drag-and-drop"; off, a drag in the selection selects anew. */
   val dragAndDrop: Boolean = true,
+  /** "Show virtual space at file bottom" (`ADDITIONAL_PAGE_AT_BOTTOM`), off by default. */
+  val spaceAtBottom: Boolean = false,
 )
 
 /**

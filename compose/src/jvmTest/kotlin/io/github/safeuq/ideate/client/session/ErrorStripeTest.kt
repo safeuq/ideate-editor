@@ -43,6 +43,22 @@ class ErrorStripeTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1138
+   *
+   * The empty lines below the text have their part of the track: 35 lines and 5 empty ones of 20 px
+   * on 400 px.
+   */
+  @Test
+  fun theEmptyLinesBelowTheTextTakeTheirPartOfTheTrack() {
+    val mapper = EditorCoordinateMapper(20, 35, roomBelow = 100)
+    val spot =
+      ErrorStripe.spots(listOf(highlight(20, 0xFFFF0000)), { it / 10 }, mapper, 400f, 2f).single()
+    assertEquals(200f, spot.top)
+    assertEquals(20, ErrorStripe.lineAt(200f, mapper, 400f))
+    assertEquals(34, ErrorStripe.lineAt(399f, mapper, 400f))
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/267
    *
    * A long file is scaled to the track.
