@@ -78,7 +78,6 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -152,8 +151,12 @@ fun ProjectTreeView(
   modifier: Modifier = Modifier,
   /** Sideways scrolling for names wider than the panel; hoisted for the phone's swipe pager. */
   scroll: SidewaysScroll = remember { SidewaysScroll() },
-  /** A right click or long press on a row, after it is selected; null: no context menu. */
-  onMenu: ((TreeNode) -> Unit)? = null,
+  /**
+   * A right click or long press: on a row, after it is selected; below the rows, for the row that
+   * is selected already, or null without one (Tree.MyMouseListener leaves the selection alone
+   * there, and PopupHandler's menu is about the selection). Null: no context menu.
+   */
+  onMenu: ((TreeNode?) -> Unit)? = null,
   /** The open menu's items; null while they load. */
   menuEntries: () -> List<MenuEntry>? = { null },
   /**
@@ -386,6 +389,24 @@ fun ProjectTreeView(
       listState.animateScrollToItem(index)
   }
 
+  fun shownEntries(): List<MenuEntry>? {
+    val entries = menuEntries()
+    if (!picksRows) return entries
+    return entries?.let {
+      picking.menu(it, tree) {
+        focusRequester.requestFocus()
+        // Or Back would close it before it ends the mode.
+        softKeyboard?.hide()
+      }
+    }
+  }
+  fun isBelowRows(position: Offset): Boolean {
+    if (rows.isEmpty()) return true
+    val layout = listState.layoutInfo
+    val last = layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == rows.lastIndex }
+    return last != null && position.y > last.offset + last.size - layout.viewportStartOffset
+  }
+
   // The search's keys come before the caller's too, e.g. Backspace, which removes a watch.
   val searchKeys =
     if (speedSearch == null) Modifier else Modifier.onPreviewKeyEvent(speedSearch::onKey)
@@ -401,134 +422,125 @@ fun ProjectTreeView(
       },
     propagateMinConstraints = true,
   ) {
-    LazyColumn(
-      state = listState,
-      contentPadding = PaddingValues(top = topInset, bottom = topInset),
-      modifier =
-        Modifier.onSizeChanged { viewportWidth = it.width.toFloat() }
-          // BasicTreeUI.mousePressed: a left press on the tree gives it the focus, also below the
-          // rows.
-          .pointerInput(Unit) { detectTapGestures { focusRequester.requestFocus() } }
-          .pointerInput(menuTakesFocus) {
-            if (!menuTakesFocus) return@pointerInput
-            awaitPointerEventScope {
-              while (true) {
-                val event = awaitPointerEvent()
-                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed)
-                  focusRequester.requestFocus()
-              }
-            }
-          }
-          .then(
-            if (onSelectRows == null) Modifier
-            else Modifier.pointerInput(press) { press.watch(this) },
-          )
-          .then(if (rowDrops == null) Modifier else remember(rowDrag) { rowDrag.gesture() })
-          .then(
-            if (rowDrops == null) Modifier
-            else remember(rowDrag, fileDrop) { fileDrop(rowDrag.files) },
-          )
-          .touchPan(listState, scroll)
-          .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
-          .focusRequester(focusRequester)
-          .focusable(),
+    ContextMenuArea(
+      ::shownEntries,
+      onOpen = { _, byTouch ->
+        if (menuTakesFocus) focusRequester.requestFocus()
+        picking.menuOpened(byTouch)
+        onMenu?.invoke(tree.selected?.let(tree.nodes::get))
+      },
+      reactsAt = { onMenu != null && isBelowRows(it) },
+      propagateMinConstraints = true,
     ) {
-      itemsIndexed(rows, key = { _, row -> row.first.id }) { index, (node, depth) ->
-        fun selectedAt(row: Int) = rows.getOrNull(row)?.let { tree.isSelected(it.first.id) } == true
-        if (onRowShown != null) LaunchedEffect(node.path) { onRowShown(node) }
-        MenuArea(
-          onMenu?.let { menu ->
-            { byTouch ->
-              if (menuTakesFocus) focusRequester.requestFocus()
-              picking.menuOpened(byTouch)
-              // Tree.MyMouseListener: on a selected row the selection stays.
-              if (picking.isOn) {
-                if (!tree.isSelected(node.id)) pick(node)
-              } else if (tree.alsoSelected.isEmpty() || !tree.isSelected(node.id)) onSelect(node)
-              menu(node)
-            }
-          },
-          {
-            val entries = menuEntries()
-            if (!picksRows) entries
-            else
-              entries?.let {
-                picking.menu(it, tree) {
-                  focusRequester.requestFocus()
-                  // Or Back would close it before it ends the mode.
-                  softKeyboard?.hide()
-                }
-              }
-          },
-        ) {
-          TreeRow(
-            node =
-              if (speedSearch == null || matcher == null) node
-              else
-                remember(node, matcher) {
-                  node.copy(fragments = speedSearch.marked(node, matcher))
-                },
-            nameColor = node.fileStatus?.let(fileStatusColor) ?: Islands.text,
-            depth = depth,
-            expanded = node.id in tree.expanded,
-            selected = tree.isSelected(node.id),
-            joinsAbove = selectedAt(index - 1),
-            joinsBelow = selectedAt(index + 1),
-            treeFocused = if (wideSelection) windowFocused else focused,
-            wideSelection = wideSelection,
-            onPress = {
-              focusRequester.requestFocus()
-              if (press.byMouse) picking.end()
-              if (picking.isOn) pick(node)
-              else if (press.severalRows) {
-                onSelectRows?.invoke(tree.clicked(node.id, press.extends, press.toggles))
-              } else {
-                onSelect(node)
-                if (toggleOnClick && node.hasChildren) onToggle(node)
-                onClick(node)
+      LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(top = topInset, bottom = topInset),
+        modifier =
+          Modifier.onSizeChanged { viewportWidth = it.width.toFloat() }
+            // BasicTreeUI.mousePressed: a left press on the tree gives it the focus, also below the
+            // rows.
+            .pointerInput(Unit) { detectTapGestures { focusRequester.requestFocus() } }
+            .then(
+              if (onSelectRows == null) Modifier
+              else Modifier.pointerInput(press) { press.watch(this) },
+            )
+            .then(if (rowDrops == null) Modifier else remember(rowDrag) { rowDrag.gesture() })
+            .then(
+              if (rowDrops == null) Modifier
+              else remember(rowDrag, fileDrop) { fileDrop(rowDrag.files) },
+            )
+            .touchPan(listState, scroll)
+            .scrollable(scroll.scrollable, Orientation.Horizontal, reverseDirection = true)
+            .focusRequester(focusRequester)
+            .focusable(),
+      ) {
+        itemsIndexed(rows, key = { _, row -> row.first.id }) { index, (node, depth) ->
+          fun selectedAt(row: Int) =
+            rows.getOrNull(row)?.let { tree.isSelected(it.first.id) } == true
+          if (onRowShown != null) LaunchedEffect(node.path) { onRowShown(node) }
+          MenuArea(
+            onMenu?.let { menu ->
+              { byTouch ->
+                if (menuTakesFocus) focusRequester.requestFocus()
+                picking.menuOpened(byTouch)
+                // Tree.MyMouseListener: on a selected row the selection stays.
+                if (picking.isOn) {
+                  if (!tree.isSelected(node.id)) pick(node)
+                } else if (tree.alsoSelected.isEmpty() || !tree.isSelected(node.id)) onSelect(node)
+                menu(node)
               }
             },
-            onDoubleClick = {
-              if (press.severalRows || picking.isOn) Unit
-              else if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
-              else if (!toggleOnClick || !node.hasChildren) openOrToggle(node)
-            },
-            // BasicTreeUI.mousePressed: any press on the tree gives it the focus.
-            onLink = {
-              focusRequester.requestFocus()
-              onLink(node)
-            },
-            onChevron = {
-              focusRequester.requestFocus()
-              picking.add(node.id)
-              onToggle(node)
-            },
-            onCheck = { onCheck(node) },
-            scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },
-            scroll = scroll,
-            onRight = { right -> if (rowEnd == null) rowRights[node.id] = right },
-            rowHeight = rowHeight,
-            textBaseline = textBaseline,
-            end =
-              rowEnd?.let { content ->
-                { rendererX ->
-                  val row = with(LocalDensity.current) { viewportWidth.toDp() }
-                  content(node, row - rendererX)
+            ::shownEntries,
+          ) {
+            TreeRow(
+              node =
+                if (speedSearch == null || matcher == null) node
+                else
+                  remember(node, matcher) {
+                    node.copy(fragments = speedSearch.marked(node, matcher))
+                  },
+              nameColor = node.fileStatus?.let(fileStatusColor) ?: Islands.text,
+              depth = depth,
+              expanded = node.id in tree.expanded,
+              selected = tree.isSelected(node.id),
+              joinsAbove = selectedAt(index - 1),
+              joinsBelow = selectedAt(index + 1),
+              treeFocused = if (wideSelection) windowFocused else focused,
+              wideSelection = wideSelection,
+              onPress = {
+                focusRequester.requestFocus()
+                if (press.byMouse) picking.end()
+                if (picking.isOn) pick(node)
+                else if (press.severalRows) {
+                  onSelectRows?.invoke(tree.clicked(node.id, press.extends, press.toggles))
+                } else {
+                  onSelect(node)
+                  if (toggleOnClick && node.hasChildren) onToggle(node)
+                  onClick(node)
                 }
               },
-            evenIcons = evenIcons,
-            onPlaced = onRowPlaced?.takeIf { node.id == placedRow },
-            onTrailingLink = { place -> onTrailingLink(node, place) },
-            onIcon = { onIcon(node) },
-            modifier =
-              rowModifier(node)
-                .then(
-                  onOpenFiles
-                    ?.takeIf { !node.isDirectory }
-                    ?.let { open -> Modifier.opensInRightSplit { open(listOf(node), true) } }
-                    ?: Modifier,
-                ),
-          )
+              onDoubleClick = {
+                if (press.severalRows || picking.isOn) Unit
+                else if (onDoubleClick != null && !node.hasChildren) onDoubleClick(node)
+                else if (!toggleOnClick || !node.hasChildren) openOrToggle(node)
+              },
+              // BasicTreeUI.mousePressed: any press on the tree gives it the focus.
+              onLink = {
+                focusRequester.requestFocus()
+                onLink(node)
+              },
+              onChevron = {
+                focusRequester.requestFocus()
+                picking.add(node.id)
+                onToggle(node)
+              },
+              onCheck = { onCheck(node) },
+              scrolling = { listState.isScrollInProgress || scroll.scrollable.isScrollInProgress },
+              scroll = scroll,
+              onRight = { right -> if (rowEnd == null) rowRights[node.id] = right },
+              rowHeight = rowHeight,
+              textBaseline = textBaseline,
+              end =
+                rowEnd?.let { content ->
+                  { rendererX ->
+                    val row = with(LocalDensity.current) { viewportWidth.toDp() }
+                    content(node, row - rendererX)
+                  }
+                },
+              evenIcons = evenIcons,
+              onPlaced = onRowPlaced?.takeIf { node.id == placedRow },
+              onTrailingLink = { place -> onTrailingLink(node, place) },
+              onIcon = { onIcon(node) },
+              modifier =
+                rowModifier(node)
+                  .then(
+                    onOpenFiles
+                      ?.takeIf { !node.isDirectory }
+                      ?.let { open -> Modifier.opensInRightSplit { open(listOf(node), true) } }
+                      ?: Modifier,
+                  ),
+            )
+          }
         }
       }
     }

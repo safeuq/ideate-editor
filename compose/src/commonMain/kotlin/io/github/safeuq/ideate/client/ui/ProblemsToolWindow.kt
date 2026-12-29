@@ -295,8 +295,10 @@ fun ProblemsToolWindow(
         speedSearch = remember { TreeSpeedSearch() },
         onMenu = { node -> menuNode = node },
         menuEntries = {
-          menuNode?.let { node ->
-            val nodes = selectedNodes.takeIf { node in it } ?: listOf(node)
+          val nodes = selectedNodes.takeIf { menuNode in it } ?: listOfNotNull(menuNode)
+          // Below the rows without a selection: the one row, greyed (measured, issue 1135).
+          if (nodes.isEmpty()) listOf(quickFixesEntry(null, emptyList()) { _, _ -> })
+          else {
             val problem = nodes.firstOrNull()?.let(::problemOf)
             problemsMenu(
               nodes.mapNotNull(::problemOf),

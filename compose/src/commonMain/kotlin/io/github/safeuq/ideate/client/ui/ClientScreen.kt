@@ -2387,7 +2387,7 @@ private fun ToolWindowContent(
           },
         scroll = scroll,
         speedSearch = remember { TreeSpeedSearch() },
-        onMenu = { session.projectMenu(it.id) },
+        onMenu = { session.projectMenu(it?.id) },
         menuEntries = { contextMenu?.entries },
         menuTakesFocus = true,
         // The scheme's FILESTATUS_<id> colour, e.g. FILESTATUS_IDEA_FILESTATUS_IGNORED D69A6B.

@@ -261,7 +261,7 @@ class ProjectTreeGesturesTest {
           onToggle = {},
           onSelect = { events += "select ${it.id}" },
           onOpen = {},
-          onMenu = { events += "menu ${it.id}" },
+          onMenu = { events += "menu ${it?.id}" },
           menuEntries = { null },
           modifier = Modifier.fillMaxSize(),
         )

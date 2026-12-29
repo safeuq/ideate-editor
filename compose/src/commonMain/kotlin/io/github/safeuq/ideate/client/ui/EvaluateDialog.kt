@@ -427,7 +427,7 @@ internal fun ResultTree(
   val scope = rememberCoroutineScope()
   var origin by remember { mutableStateOf(Offset.Zero) }
   var reading by remember { mutableStateOf<Pair<Flow<FullText>, Offset>?>(null) }
-  var menuRow by remember { mutableStateOf(0) }
+  var menuRow by remember { mutableStateOf<Int?>(null) }
   val editing = variables.editing?.takeIf { it in variables.rows }
   /** The edited row's middle, and where its field starts. */
   var editedAt by remember(editing) { mutableStateOf<Offset?>(null) }
@@ -454,7 +454,7 @@ internal fun ResultTree(
           if (event.type == KeyEventType.KeyDown) action?.invoke()
           action != null
         },
-      onMenu = { node: TreeNode -> menuRow = node.id }.takeUnless { past },
+      onMenu = { node: TreeNode? -> menuRow = node?.id }.takeUnless { past },
       menuEntries = { actions.entries(variables.valuesFor(menuRow, shown), variables) },
       onIcon = { actions.pins.toggle(variables, it.id) },
       onSelectRows = tree::selectRows,

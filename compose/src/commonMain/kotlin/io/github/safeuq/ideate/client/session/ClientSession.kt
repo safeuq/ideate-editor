@@ -6430,18 +6430,28 @@ class ClientSession(
   }
 
   /**
-   * A right click on Project view node [nodeId]: the backend's `ProjectViewPopupMenu` for it, or
-   * for all selected rows when it is one of them, in [SessionState.contextMenu]. The backend finds
-   * the node's file or folder from the node id. Open in Right Split, which it doesn't send, leads
-   * `SplitRevealGroup` for one file; Open in Terminal is the last of `RevealGroup` for one file or
-   * folder ([MenuTree] names it "Terminal" in Open In).
+   * A right click on Project view node [nodeId], or below the rows without a selection (null): the
+   * backend's `ProjectViewPopupMenu` for it, or for all selected rows when it is one of them, in
+   * [SessionState.contextMenu]. The backend finds the node's file or folder from the node id. Open
+   * in Right Split, which it doesn't send, leads `SplitRevealGroup` for one file; Open in Terminal
+   * is the last of `RevealGroup` for one file or folder ([MenuTree] names it "Terminal" in Open
+   * In).
    */
-  fun projectMenu(nodeId: Int) {
+  fun projectMenu(nodeId: Int?) {
     val serial = startMenu()
     onRd {
       val id = projectId ?: return@onRd log("No project yet; no menu")
       val tree = mutableState.value.tree
-      val rows = tree.selectedRows.takeIf { nodeId in it } ?: listOf(nodeId)
+      val rows = tree.selectedRows.takeIf { nodeId in it } ?: listOfNotNull(nodeId)
+      if (rows.isEmpty()) {
+        // No menu: the backend would answer for its own selection, the project's folder, which no
+        // row shows here, and Delete is in it.
+        mutableState.update {
+          if (it.contextMenu?.serial != serial) it
+          else it.copy(contextMenu = it.contextMenu.copy(entries = emptyList()))
+        }
+        return@onRd
+      }
       val context = toolWindowContext(id, PROJECT_TOOL_WINDOW, rows, null) ?: return@onRd
       val openInRightSplit =
         rows

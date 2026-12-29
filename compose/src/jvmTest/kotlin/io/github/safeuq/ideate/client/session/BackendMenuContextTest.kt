@@ -110,6 +110,31 @@ class BackendMenuContextTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1135
+   *
+   * Below the rows and with no row selected, the backend answered for the project's folder, Delete
+   * included.
+   */
+  @Test
+  fun theProjectTreesMenuNeedsASelectedRow() {
+    val asked = CopyOnWriteArrayList<String>()
+    fakeBackend.backend { protocol ->
+      protocol.addSolution(1, "/home/demo")
+      protocol.asyncActionsModel.expandGroup.set { request ->
+        asked += request.actionId
+        error("only the request is checked")
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    session.projectMenu(null)
+    fakeBackend.settle()
+    assertEquals(emptyList(), asked.filter { it == "ProjectViewPopupMenu" })
+    assertEquals(emptyList(), session.state.value.contextMenu?.entries)
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/758
    *
    * macOS shows the menu as last published, so the client's own rows follow the state without a new

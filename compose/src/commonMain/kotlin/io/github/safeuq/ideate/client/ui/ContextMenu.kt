@@ -118,7 +118,7 @@ data class MenuHeading(val label: String) : MenuEntry
  * does on a right click), and whether a finger's long press opened it. [opensMenu] false for a
  * press position: [onOpen] runs, but no menu shows (a gutter icon's right-click action that is not
  * a menu). [afterLongPress] follows the finger that opened the menu, e.g. for a drag, until it is
- * up.
+ * up. [reactsAt] false for a press position: the press is [content]'s alone.
  */
 @Composable
 fun ContextMenuArea(
@@ -126,6 +126,8 @@ fun ContextMenuArea(
   modifier: Modifier = Modifier,
   onOpen: (Offset, byTouch: Boolean) -> Unit = { _, _ -> },
   opensMenu: (Offset) -> Boolean = { true },
+  reactsAt: (Offset) -> Boolean = { true },
+  propagateMinConstraints: Boolean = false,
   afterLongPress:
     suspend AwaitPointerEventScope.(down: PointerInputChange, closeMenu: () -> Unit) -> Unit =
     { _, _ ->
@@ -138,6 +140,7 @@ fun ContextMenuArea(
   // current state (the editor's gutter icons arrive after the first composition).
   val currentOnOpen by rememberUpdatedState(onOpen)
   val currentOpensMenu by rememberUpdatedState(opensMenu)
+  val currentReactsAt by rememberUpdatedState(reactsAt)
   val currentAfterLongPress by rememberUpdatedState(afterLongPress)
 
   Box(
@@ -154,6 +157,7 @@ fun ContextMenuArea(
           awaitPointerEvent(PointerEventPass.Initial).let { event ->
             event.changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
           }
+        if (!currentReactsAt(down.position)) return@awaitEachGesture
         if (currentEvent.buttons.isSecondaryPressed) {
           down.consume()
           show(down.position, byTouch = false)
@@ -166,6 +170,7 @@ fun ContextMenuArea(
         currentAfterLongPress(down) { open = null }
       }
     },
+    propagateMinConstraints = propagateMinConstraints,
   ) {
     content()
     open?.let { menu ->

@@ -317,7 +317,7 @@ private fun VariablesView(
   val theme = LafManager.currentTheme
   val clipboard = LocalClipboardManager.current
   val scope = rememberCoroutineScope()
-  var menuRow by remember { mutableStateOf(0) }
+  var menuRow by remember { mutableStateOf<Int?>(null) }
   var reading by remember { mutableStateOf<Pair<Flow<FullText>, Offset>?>(null) }
   var origin by remember { mutableStateOf(Offset.Zero) }
   val editing = variables?.editing?.takeIf { shown?.editing == it }
@@ -419,7 +419,7 @@ private fun VariablesView(
         },
       scroll,
       speedSearch = remember { TreeSpeedSearch(searchesGreyText = true) },
-      onMenu = { menuRow = it.id },
+      onMenu = { menuRow = it?.id },
       menuEntries = {
         val values = shown?.valuesFor(menuRow, tree).orEmpty()
         val chosen = values.filter { it.watch != null }.map { it.id }
@@ -668,8 +668,8 @@ internal fun DebugVariables.asTree(
 }
 
 /** What a press on [row] of [tree] is for: all selected values if it is one of them. */
-internal fun DebugVariables.valuesFor(row: Int, tree: ProjectTree): List<DebugValue> =
-  (if (row in tree.selectedRows) tree.selectedRows else listOf(row)).mapNotNull(rows::get)
+internal fun DebugVariables.valuesFor(row: Int?, tree: ProjectTree): List<DebugValue> =
+  (if (row in tree.selectedRows) tree.selectedRows else listOfNotNull(row)).mapNotNull(rows::get)
 
 /** IntelliJ's `XFramesView`: the thread box, a line, and the selected thread's frames. */
 @Composable
