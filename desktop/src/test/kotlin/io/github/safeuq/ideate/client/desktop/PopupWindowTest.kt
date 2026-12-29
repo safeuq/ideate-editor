@@ -117,6 +117,31 @@ class PopupWindowTest {
     }
   }
 
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/1134 */
+  @Test
+  fun aPopupWaitsForItsWindow() {
+    if (GraphicsEnvironment.isHeadless()) return
+    lateinit var frame: ComposeWindow
+    SwingUtilities.invokeAndWait {
+      frame = ComposeWindow()
+      frame.bounds = Rectangle(100, 100, 300, 200)
+      frame.setContent {
+        WindowPopupHost(frame).Show(PopupPlacement(IntOffset(0, 0), 0), null, false, null, false) {
+          Box(Modifier.size(100.dp))
+        }
+      }
+      frame.addNotify()
+    }
+    try {
+      Thread.sleep(500)
+      SwingUtilities.invokeAndWait { frame.isVisible = true }
+      Thread.sleep(800)
+      assertEquals(100, ComposeWindowInput(frame).popupWindows().single().window.width)
+    } finally {
+      SwingUtilities.invokeAndWait { frame.dispose() }
+    }
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/740
    *

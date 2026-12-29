@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
@@ -333,6 +334,8 @@ class WindowPopupHost(
         dialog.bounds = place
         return@LaunchedEffect
       }
+      // A popup the backend had open at the start is there before the window (issue 1134).
+      while (!owner.isShowing) withFrameNanos {}
       val bounds = popupBounds(owner, anchorInWindow, size, currentPosition)
       if (bounds.height * owner.graphicsConfiguration.defaultTransform.scaleX < size.height - 1)
         framed?.openWith(bounds.size)
