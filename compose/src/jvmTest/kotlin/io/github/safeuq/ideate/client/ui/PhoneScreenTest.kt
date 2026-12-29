@@ -757,6 +757,86 @@ class PhoneScreenTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1164
+   *
+   * The frame with the focus goes away when the run ends. The Debug window is the active one all
+   * the same: closing it gives the focus to the editor.
+   */
+  @Test fun closingDebugAfterTheRunFocusesTheEditor() = debugEnds(411)
+
+  /** Bug: https://github.com/safeuq/ideate-editor/issues/1164 */
+  @Test fun closingDebugAfterTheRunFocusesTheEditorOnAWideScreen() = debugEnds(1200)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1164
+   *
+   * The same when it is the backend that takes the window away.
+   */
+  @Test
+  fun aWindowTheBackendTakesAwayLeavesTheFocusToTheEditor() = debugEnds(1200, byBackend = true)
+
+  @OptIn(ExperimentalTestApi::class)
+  private fun debugEnds(width: Int, byBackend: Boolean = false) {
+    val session = session(listOf("Main.java"))
+    val frame = DebugFrame(JsonPrimitive(1), listOf(TextFragment("main:5, Main", 0, null)))
+    val pause =
+      DebugPause(
+        JsonPrimitive(1),
+        thread = null,
+        frame = frame.id,
+        threadsLoading = false,
+        frames = listOf(frame),
+        framesLoading = false,
+      )
+    val paused = DebugTab("9", "Main", paused = true, view = DebugView.THREADS, pause = pause)
+    var tab by mutableStateOf<DebugTab?>(paused)
+    showUi(
+      width,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          val debug = DebugState(listOfNotNull(tab), tab?.id)
+          ClientScreen(
+            state.copy(
+              debug = debug,
+              toolWindowsState =
+                state.toolWindowsState.copy(
+                  toolWindows = state.toolWindowsState.toolWindows.withDebug(debug),
+                  showRequest = ShowRequest(DEBUG_WINDOW, 1),
+                ),
+            ),
+            session,
+          )
+        }
+      },
+    ) {
+      fun focused() =
+        onRoot().fetchSemanticsNode().all().filter {
+          it.config.getOrNull(SemanticsProperties.Focused) == true
+        }
+      waitUntil("the frame", 5_000) {
+        onAllNodesWithText("main:5, Main").fetchSemanticsNodes().isNotEmpty()
+      }
+      onNodeWithText("main:5, Main").performMouseInput { click() }
+      waitUntil("the frame's focus", 5_000) { focused().isNotEmpty() }
+      tab = paused.copy(paused = false, view = DebugView.CONSOLE, pause = null)
+      mainClock.advanceTimeBy(1_000)
+      waitForIdle()
+      if (byBackend) tab = null
+      else {
+        val button = barButton("Debug").boundsInRoot.center
+        onRoot().performMouseInput { click(button) }
+      }
+      waitUntil("the editor's focus", 5_000) {
+        // The editor's view: higher than a button or a row, and not the whole screen, which has the
+        // focus when no view has it.
+        focused().any { it.boundsInRoot.height > 200 && it.boundsInRoot.height < 800 }
+      }
+    }
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/1150
    *
    * Smart Step Into from the Debug window of an upright phone: the call is chosen in the editor, so

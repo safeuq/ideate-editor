@@ -617,6 +617,16 @@ fun ClientScreen(
       else if (last is FocusOwner.Window && shown.none { it.id == last.id }) {
         session.lastFocused = FocusOwner.Editor
         session.paneFocused(FocusedPane.EDITOR)
+        // Its view with the focus went before the window did, e.g. Debug's frame at the end of the
+        // run, so closing the window didn't move the focus (issue 1164).
+        if (!editorCovered)
+          focusScope.launch {
+            // The editor may have been asked already.
+            withFrameNanos {}
+            val hasKeysElsewhere =
+              frame.focusBeforePopup != null || session.state.value.luxDialogs.any { !it.popup }
+            if (!frame.inScreen && focus.windowRequest == null && !hasKeysElsewhere) focusEditor()
+          }
       }
     }
 
