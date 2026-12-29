@@ -23,6 +23,7 @@ import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.ide.model.requestResponseModel
 import com.jetbrains.rd.ide.model.settingsModel
 import io.github.safeuq.ideate.client.testing.FakeBackend
+import io.github.safeuq.ideate.client.testing.MemoryText
 import io.github.safeuq.ideate.client.testing.addComposite
 import io.github.safeuq.ideate.client.testing.addProjectPane
 import io.github.safeuq.ideate.client.testing.addSolution
@@ -34,11 +35,13 @@ import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.ui.MenuHeading
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.SubMenu
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 
 /** The Project header's buttons and options, as IntelliJ's. */
@@ -242,6 +245,57 @@ class ProjectTreeHeaderTest {
       heard.toList(),
     )
     assertEquals(setOf(BranchOption.BY_DIRECTORY, BranchOption.ACTIONS_IN_SEARCH), switchedOff())
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1104
+   *
+   * A join brings no values: what the backend said the last time shows, and isn't sent.
+   */
+  @Test
+  fun theBranchesPopupsOptionsAreShownFromTheCopyAtFirst() {
+    val choices = MemoryText()
+    val folder = Files.createTempDirectory("ideate").toFile()
+    val slot =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), folder), uiChoices = choices)
+        .slot("link")
+    slot.saveBranchOptionsOff("p-demo", setOf(BranchOption.BY_DIRECTORY, BranchOption.TAGS))
+    slot.saveBranchOptionsOff("p-other", setOf(BranchOption.RECENT))
+    val heard = CopyOnWriteArrayList<String>()
+    var change: (String, String?) -> Unit = { _, _ -> }
+    fakeBackend.backend { protocol ->
+      val projectId = protocol.addSolution(1, "/home/demo").projectId
+      val settings = protocol.settingsModel
+      change = { option, json ->
+        settings.settingsChanges.fire(
+          SettingChangeModel(
+            projectId,
+            "Git-Settings.$option",
+            "Git4Idea",
+            "Git-Settings",
+            json?.let(::cborOf),
+          ),
+        )
+      }
+      settings.settingsChanges.advise(protocol.lifetime) {
+        if (it.componentName == "Git-Settings" && it.pluginId == CLIENT_GIT) heard += it.key
+      }
+    }
+    val session = fakeBackend.session("/home/demo", savedEditors = slot)
+    fakeBackend.settle()
+    fun switchedOff() = session.state.value.project.git.switchedOff
+    assertEquals(setOf(BranchOption.BY_DIRECTORY, BranchOption.TAGS), switchedOff())
+
+    fakeBackend.backend { change("branchSettings", null) }
+    fakeBackend.settle()
+    assertEquals(setOf(BranchOption.TAGS), switchedOff())
+    assertEquals(setOf(BranchOption.TAGS), slot.branchOptionsOff("p-demo"))
+    assertEquals(setOf(BranchOption.RECENT), slot.branchOptionsOff("p-other"))
+    fakeBackend.backend { change("SHOW_TAGS", null) }
+    fakeBackend.settle()
+    assertEquals(emptySet(), switchedOff())
+    assertFalse("p-demo" in choices.text.orEmpty(), "nothing off, nothing kept")
+    assertEquals(emptyList(), heard.toList())
   }
 
   /**

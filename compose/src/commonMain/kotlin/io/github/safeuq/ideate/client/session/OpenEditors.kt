@@ -218,6 +218,17 @@ class OpenEditors(
         for ((name, value) in changed) uiChoices.choose(name, value)
       }
 
+      override fun branchOptionsOff(projectId: String): Set<BranchOption> {
+        val off = uiChoices.choices()[BRANCH_OPTIONS_OFF + projectId]?.split(',').orEmpty()
+        return BranchOption.entries.filterTo(mutableSetOf()) { it.name in off }
+      }
+
+      override fun saveBranchOptionsOff(projectId: String, off: Set<BranchOption>) =
+        uiChoices.choose(
+          BRANCH_OPTIONS_OFF + projectId,
+          off.joinToString(",") { it.name }.ifEmpty { null },
+        )
+
       override fun showsIntentionPreview() = uiChoices.choices()[INTENTION_PREVIEW] != "false"
 
       override fun saveShowsIntentionPreview(show: Boolean) =
@@ -386,6 +397,14 @@ class OpenEditors(
 
     fun saveDebugFramesProportion(proportion: Float) {}
 
+    /**
+     * What the branches popup's gear switched off in the project when the backend last said so.
+     * JetBrains Client keeps it as `GitVcsSettings` in its workspace file; Ideate keeps it here.
+     */
+    fun branchOptionsOff(projectId: String): Set<BranchOption> = emptySet()
+
+    fun saveBranchOptionsOff(projectId: String, off: Set<BranchOption>) {}
+
     /** The Evaluate dialog's mode, kept here and not in IntelliJ's settings; null: never chosen. */
     fun evaluationMode(): EvaluationMode? = null
 
@@ -514,6 +533,9 @@ class OpenEditors(
 
   private fun all(): JsonObject = Json.parseToJsonElement(storage.read() ?: "{}").jsonObject
 }
+
+/** With the project's id behind it, e.g. `branches-popup-off:<id>=BY_DIRECTORY,TAGS`. */
+private const val BRANCH_OPTIONS_OFF = "branches-popup-off:"
 
 /** The layout of a narrow window, which IntelliJ doesn't have. */
 private const val NARROW = ".narrow"

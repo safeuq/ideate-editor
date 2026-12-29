@@ -1820,17 +1820,21 @@ Two options are requests to the backend instead (`GitUiSettingsApi`); the new va
 - Group by Directory, `setGroupingByPrefix`: the value of `branchSettings` has the favourite branches in it as well.
 - Show Tags, `setShowTags`: the backend loads or hides the tags with it (`TagsLoaded`, `TagsHidden`). JetBrains Client also leaves this action to the backend.
 
-**A join alone brings no values.** The backend (263.7307.200) sends all of Git's options when it saves the project's settings after a change, and after a request for Group by Directory also if that changes nothing. Joined between two changes, Ideate gets none: IntelliJ looks for the component as `Git.Settings`, but Git registered it as `Git-Settings`. JetBrains Client then shows the copy in its own settings. Ideate keeps no copy and shows every option as on until the values come, e.g.:
+**A join alone brings no values.** The backend (263.7307.200) sends all of Git's options when it saves the project's settings after a change, and after a request for Group by Directory also if that changes nothing. Joined between two changes, Ideate gets none: IntelliJ looks for the component as `Git.Settings`, but Git registered it as `Git-Settings`. JetBrains Client then shows the copy in its own settings, which it keeps for each project (`GitVcsSettings`, in the workspace file). Ideate also keeps the last values for each project, in its own `ui-choices.properties` (on Android in its preferences), and shows them until the backend sends new ones. Showing them sends nothing. The very first join has no copy, so every option shows as on, e.g.:
 
 | Group by Directory | backend | Ideate |
 |---|---|---|
-| after the join | off | on |
+| after the first join | off | on |
 | after a click on it (a request for "off") | off | off |
+| after the next join | off | off, from the copy |
+| turned on in IntelliJ meanwhile, after the next join | on | off, until the backend's next values |
 
 A change of Show Recent Branches or Show Actions in Search Results in that state leaves the backend's other options as they are.
 
 Restore Popup Size resizes the open popup at once (`GitBranchesPopupBase.restoreDefaultSize`), e.g. from 455 × 543 to 375 × 473.
 
-Not checked: phone and tablet; a project that isn't trusted.
+In a project that isn't trusted the backend sends `NoVcs` with `trustedProject` false. The button shows "Version Control" without an icon and opens a popup with the heading "Safe mode, Version Control is not available" and the row Trust Project… (`getPopupForRepoSetup`). The row asks the backend's question. After Trust Project the button shows the branch, without a new join.
+
+Not checked: phone and tablet.
 
 IntelliJ's entries for several repositories (Repositories in the search, Group by Repository, Execute Branch Operations on All Roots) are not in Ideate yet (issue 1109).

@@ -2679,17 +2679,16 @@ class ClientSession(
     val settings =
       SyncedSettings(model, id, "Git-Settings", plugin = "com.intellij.jetbrains.client.git")
     gitSettings = settings
+    // A join brings no values, so what the backend last said is shown until it says more.
+    var off = savedEditors?.branchOptionsOff(id.value).orEmpty()
+    updateGit { it.copy(switchedOff = off) }
     settings.advise(lifetime) { setting, json ->
-      BranchOption.entries
-        .firstOrNull { it.setting == setting }
-        ?.let { option ->
-          updateGit {
-            it.copy(
-              switchedOff =
-                if (option.isOn(json)) it.switchedOff - option else it.switchedOff + option,
-            )
-          }
-        }
+      val option = BranchOption.entries.firstOrNull { it.setting == setting } ?: return@advise
+      val changed = if (option.isOn(json)) off - option else off + option
+      if (changed == off) return@advise
+      off = changed
+      updateGit { it.copy(switchedOff = changed) }
+      savedEditors?.saveBranchOptionsOff(id.value, changed)
     }
     lifetime.onTermination {
       if (gitSettings === settings) {
