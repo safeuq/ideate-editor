@@ -3261,6 +3261,9 @@ class ClientSession(
   /** The question about the oldest of [SessionState.urlsToOpen] is answered. */
   fun closeUrlQuestion() = mutableState.update { it.copy(urlsToOpen = it.urlsToOpen.drop(1)) }
 
+  /** Opens [url] in the browser, after the usual question unless its site is trusted. */
+  fun openWebPage(url: String) = mutableState.update { it.copy(urlsToOpen = it.urlsToOpen + url) }
+
   /** Nothing on this device opens [url]. */
   fun urlNotOpened(url: String) = mutableState.update {
     it.copy(notice = Notice("Cannot open $url", (it.notice?.serial ?: 0) + 1))

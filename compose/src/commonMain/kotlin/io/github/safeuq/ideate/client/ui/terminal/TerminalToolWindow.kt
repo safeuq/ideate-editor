@@ -88,9 +88,9 @@ class TerminalTabsState {
 /**
  * The tabs of the Terminal window as IntelliJ's new UI puts them: in the tool window's header,
  * after the title: a tab per shell with its close button, then New Tab (+). A tab's right-click
- * menu ends with [windowGroup], the window's own items, as `ToolWindowContentUi.showContextMenu`
- * adds them. After + comes New Predefined Session ▾, the shells on the backend's machine. A split
- * window has one header per [cell].
+ * menu has no items of the window (`ToolWindowContentUi.CLEANED_TOOL_WINDOW_CONTEXT_MENUS`).
+ * After + comes New Predefined Session ▾, the shells on the backend's machine. A split window has
+ * one header per [cell].
  */
 @Composable
 fun TerminalHeaderTabs(
@@ -101,7 +101,6 @@ fun TerminalHeaderTabs(
   isActive: Boolean,
   /** The header buttons' alpha: + fades with them, as IntelliJ's `tabToolbar` does. */
   buttonsAlpha: Float,
-  windowGroup: List<MenuEntry>,
   /** Group Tabs: the tabs are one drop-down; its right-click menu is the selected tab's. */
   grouped: Boolean,
 ) {
@@ -133,7 +132,6 @@ fun TerminalHeaderTabs(
               ids,
               tab.id,
               selected?.id,
-              windowGroup,
               session::closeTerminals,
               rename,
               showList = { tabsState.listOpen = true },
@@ -540,7 +538,6 @@ internal fun terminalTabMenu(
   tabIds: List<String>,
   tabId: String,
   selectedId: String?,
-  windowGroup: List<MenuEntry>,
   close: (List<String>) -> Unit,
   rename: ((String) -> Unit)? = null,
   showList: () -> Unit = {},
@@ -601,8 +598,7 @@ internal fun terminalTabMenu(
     split("TW.Unsplit", IdeateBundle.message("terminal.tab.menu.unsplit")).takeIf { canUnsplit },
     MenuSeparator,
     *selectTabItems(tabIds.size, tabs.selected, tabs.onSelect, showList).toTypedArray(),
-    MenuSeparator,
-  ) + windowGroup
+  )
 }
 
 /**

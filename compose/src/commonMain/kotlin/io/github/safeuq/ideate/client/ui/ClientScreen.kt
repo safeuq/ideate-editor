@@ -1282,8 +1282,22 @@ fun ClientScreen(
       }
       if (tabCount > 1) hadSeveralTabs += window.id
       val grouped = manager.buttonsLayout.groupsTabs(window.id)
+      val closeAll =
+        // shortcut: the terminals of the active split cell only, as Close All Tabs of a tab does.
+        if (window == ToolWindow.TERMINAL)
+          terminalSplits.active.tabs(state.terminalWindowTabs).let { terminals ->
+            closeAllTabsItem(
+              HeaderTabList(
+                terminals.map { it.title },
+                selected = 0,
+                terminals.map { true },
+                onClose = { _, _ -> session.closeTerminals(terminals.map { it.id }) },
+              ) {},
+            )
+          }
+        else closeAllTabsItem(tabs)
       // IntelliJ's group for every window (`createPopupGroup`): ends the gear menu and a tab's
-      // menu.
+      // menu, but not a Terminal tab's.
       val windowGroup =
         windowMenu(
           window.place,
@@ -1294,7 +1308,9 @@ fun ClientScreen(
           onRemove = { removeFromSidebar(window) },
           grouped = grouped.takeIf { window.id in hadSeveralTabs },
           onGroup = { manager.buttonsLayout = manager.buttonsLayout.groupingTabs(window, it) },
+          closeAll = closeAll,
         )
+      val helpRows = windowHelpRows(window.id, session::openWebPage)
       // ToolWindowImpl's gear group: the window's own actions, then IntelliJ's for every window.
       // They end a tab's menu too (`ToolWindowContentUi.showContextMenu`).
       val speedSearches = remember(window.id) { mutableStateListOf<TreeSpeedSearch>() }
@@ -1307,7 +1323,6 @@ fun ClientScreen(
               adjustFontSize = { at ->
                 session.changeDocumentationWindow { it.withSlider(at) }
               },
-              session::closeDocumentationWindow,
             )
           ToolWindow.TERMINAL ->
             terminalGearMenu {
@@ -1374,7 +1389,6 @@ fun ClientScreen(
                   cell,
                   isActive,
                   buttonsAlpha,
-                  windowGroup,
                   grouped,
                 )
               }
@@ -1384,7 +1398,9 @@ fun ClientScreen(
                 ?.takeIf { window != ToolWindow.PROJECT || !grouped }
                 ?.let {
                   { isActive, _ ->
-                    HeaderTabs(it, isActive, grouped, gearRows) { barClick(window) }
+                    // A window's only tab has no Close All.
+                    val rows = if (tabCount > 1) gearRows else gearRows.filter { it !== closeAll }
+                    HeaderTabs(it, isActive, grouped, rows, helpRows) { barClick(window) }
                   }
                 },
           actions = headerActions(window, state, session),
@@ -1393,7 +1409,14 @@ fun ClientScreen(
           },
           windowActive = cell != null && focus.activeWindow == window.id,
           alwaysShowsButtons = frame.fingerPress || state.toolWindowsState.alwaysShowsHeaderIcons,
-          options = if (hasButtons) gearRows else emptyList(),
+          options =
+            when {
+              !hasButtons -> emptyList()
+              // `CLEANED_TOOL_WINDOW_CONTEXT_MENUS`: Hide is in the ⋮, not in a tab's menu.
+              window == ToolWindow.TERMINAL ->
+                gearRows + MenuSeparator + hideWindowItem { barClick(window) }
+              else -> gearRows + helpRows
+            },
           titleButtons =
             if (window == ToolWindow.DOCUMENTATION)
               historyItems(state.documentationWindow, session::changeDocumentationWindow)

@@ -179,6 +179,8 @@ internal class BackendToolWindowViews(
   private val shown = mutableMapOf<String, Shown>()
   /** Of [shown], the ones the backend has hidden and the screen hasn't yet. */
   private val hiding = mutableSetOf<String>()
+  /** The last tab was closed here ([closeTabs]): the backend is about to hide the window. */
+  private val emptied = mutableSetOf<String>()
   /** Shown again by the backend since: the screen's answer to the hiding is out of date. */
   private val returning = mutableSetOf<String>()
   private val views = mutableMapOf<String, BackendToolWindowView>()
@@ -275,7 +277,9 @@ internal class BackendToolWindowViews(
    */
   fun setFocused(windowId: String?) {
     focused = windowId
-    shown.keys.forEach(::tellShown)
+    emptied.removeAll { !models[it]?.content?.tabs.isNullOrEmpty() }
+    // Not one the backend has just hidden or is about to: Active would undo that.
+    (shown.keys - hiding - emptied).forEach(::tellShown)
   }
 
   private fun tellShown(id: String) {
@@ -348,6 +352,7 @@ internal class BackendToolWindowViews(
         else -> before - 1
       }
     if (tabs.isNotEmpty()) content.selectedIndex.set(next.coerceIn(0, tabs.size - 1))
+    else emptied += windowId
   }
 
   /** The window's content area; see [LuxPanelHost.resize]. */
@@ -440,6 +445,7 @@ internal class BackendToolWindowViews(
 
   private fun hide(id: String) {
     hiding -= id
+    emptied -= id
     val window = shown.remove(id) ?: return
     window.lifetime.terminate()
     // Hidden now would empty the backend's window, e.g. the new hierarchy never gets its rows.

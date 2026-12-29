@@ -5,6 +5,7 @@ import com.jetbrains.ide.model.uiautomation.BeTab
 import com.jetbrains.ide.model.uiautomation.BeTabbedControl
 import com.jetbrains.ide.model.uiautomation.BeToolWindow
 import com.jetbrains.ide.model.uiautomation.BeToolWindowState
+import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.addToolWindow
@@ -39,6 +40,66 @@ class BackendToolWindowTest {
     fakeBackend.settle()
     val request = session.state.value.toolWindowsState.showRequest
     assertEquals("Build" to false, request?.let { it.windowId to it.show }, "request $request")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1153
+   *
+   * Close All in Run's ⋮ with the focus in Run: the focus leaves the window before the screen has
+   * hidden it. The window stays hidden; it came back empty.
+   */
+  @Test
+  fun aHiddenWindowTheFocusLeavesStaysHidden() {
+    lateinit var run: BeToolWindow
+    fakeBackend.backend { protocol ->
+      run = addToolWindow(protocol.addSolution(1, "/home/demo"), "Run")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    session.setBackendToolWindowsShown(setOf("Run"))
+    session.setActiveToolWindow("Run", null)
+    fakeBackend.settle()
+    fakeBackend.backend { run.state.set(BeToolWindowState.Hidden) }
+    fakeBackend.settle()
+    session.setActiveToolWindow(null, null)
+    fakeBackend.settle()
+    val request = session.state.value.toolWindowsState.showRequest
+    assertEquals("Run" to false, request?.let { it.windowId to it.show }, "request $request")
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1153
+   *
+   * The same when the focus leaves before the backend has hidden the empty window: telling it
+   * Active then undid the hiding. With a tab again the focus is told as before.
+   */
+  @Test
+  fun anEmptiedWindowTheFocusLeavesIsNotToldActive() {
+    lateinit var run: BeToolWindow
+    val states = mutableListOf<BeToolWindowState>()
+    fun tab() = BeTab(BeLabel(false), BeLabel(false), true)
+    fakeBackend.backend { protocol ->
+      run = addToolWindow(protocol.addSolution(1, "/home/demo"), "Run")
+      run.content.tabs.add(tab())
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun focus(windowId: String?) {
+      session.setActiveToolWindow(windowId, null)
+      fakeBackend.settle()
+    }
+    session.setBackendToolWindowsShown(setOf("Run"))
+    focus("Run")
+    fakeBackend.backend { run.state.advise(Lifetime.Eternal) { states += it } }
+    session.closeBackendTabs("Run", listOf(0), null)
+    focus(null)
+    assertEquals(listOf(BeToolWindowState.ActiveAndFocused), states)
+    fakeBackend.backend { run.content.tabs.add(tab()) }
+    fakeBackend.settle()
+    focus(null)
+    assertEquals(BeToolWindowState.Active, states.last())
   }
 
   /**

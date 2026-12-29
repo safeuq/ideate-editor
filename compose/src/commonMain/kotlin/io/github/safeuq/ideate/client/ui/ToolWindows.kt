@@ -102,6 +102,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionMenus
 import io.github.safeuq.ideate.client.session.BackendToolWindow
+import io.github.safeuq.ideate.client.session.DEBUG_WINDOW
 import io.github.safeuq.ideate.client.session.DOCUMENTATION_WINDOW
 import io.github.safeuq.ideate.client.session.SavedLayout
 import io.github.safeuq.ideate.client.session.StripeNames
@@ -1811,8 +1812,11 @@ fun windowMenu(
   /** Group Tabs' check mark; null for a window that never had two tabs, which has no such item. */
   grouped: Boolean? = null,
   onGroup: (Boolean) -> Unit = {},
+  /** [closeAllTabsItem]; null when no tab can be closed. */
+  closeAll: MenuItem? = null,
 ): List<MenuEntry> =
   listOfNotNull(
+    closeAll,
     grouped?.let {
       MenuItem(IdeateBundle.message("toolwindow.group.tabs"), checked = it) { onGroup(!it) }
     },
@@ -1822,6 +1826,49 @@ fun windowMenu(
     MenuSeparator,
     MenuItem(IdeateBundle.message("toolwindow.remove.from.sidebar"), onClick = onRemove),
   )
+
+/**
+ * `TabbedContentAction.CloseAllAction`: closes every tab of [tabs] that can be closed, each as its
+ * own Close Tab does; null when there is none (`canCloseAllContents`).
+ */
+fun closeAllTabsItem(tabs: HeaderTabList?): MenuItem? {
+  val closeable = tabs?.names?.indices?.filter(tabs::isCloseable).orEmpty()
+  if (tabs == null || closeable.isEmpty()) return null
+  return MenuItem(IdeateBundle.message("toolwindow.close.all")) { tabs.onClose(closeable, null) }
+}
+
+/** `ToolWindowImpl.HideAction`. */
+fun hideWindowItem(onHide: () -> Unit) =
+  MenuItem(
+    IdeateBundle.message("toolwindow.button.hide"),
+    ActionMenus.shortcutText("HideActiveWindow"),
+    onClick = onHide,
+  )
+
+/**
+ * `ToolWindowImpl.HelpAction`, the last row: the page about [windowId] in IntelliJ's help; nothing
+ * for a window without a help id. JetBrains Client has one for Project (`HelpID.PROJECT_VIEWS`) and
+ * Debug (`DefaultDebugExecutor.getHelpId`).
+ *
+ * shortcut: the page of the newest version of IntelliJ IDEA, not of the backend's version and
+ * product, which Ideate doesn't know; add them to the address when it does.
+ */
+fun windowHelpRows(windowId: String, open: (String) -> Unit): List<MenuEntry> {
+  val helpId =
+    when (windowId) {
+      ToolWindow.PROJECT.id -> "viewingStructure.projectViews"
+      DEBUG_WINDOW -> "debugging.DebugWindow"
+      else -> return emptyList()
+    }
+  return listOf(
+    MenuSeparator,
+    MenuItem(
+      IdeateBundle.message("action.group.help"),
+      iconPath = "expui/general/help.svg",
+      onClick = { open("https://www.jetbrains.com/help/idea/?$helpId") },
+    ),
+  )
+}
 
 /**
  * The menu of a window's button on the bar, `createPopupGroup` in `SquareStripeButton.kt`: Hide,

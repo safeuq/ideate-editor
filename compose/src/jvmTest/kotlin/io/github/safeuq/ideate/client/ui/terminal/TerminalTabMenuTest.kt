@@ -21,15 +21,11 @@ class TerminalTabMenuTest {
       tabIds,
       tabId,
       selectedId,
-      windowGroup,
       { closed += it },
       showList = { listsShown++ },
     ) {
       selected += it
     }
-
-  private val windowGroup =
-    listOf(SubMenu("View Mode", emptyList()), SubMenu("Move To", emptyList()))
 
   private fun List<MenuEntry>.click(label: String) =
     filterIsInstance<MenuItem>().single { it.label == label }.onClick()
@@ -38,7 +34,7 @@ class TerminalTabMenuTest {
    * Bug: https://github.com/safeuq/ideate-editor/issues/492
    *
    * The items in JetBrains Client's order; the ones not built yet are greyed out. The window's own
-   * group (View Mode, Move To, Resize) ends the menu after a separator.
+   * group (View Mode, Move To, Resize) isn't in this menu.
    */
   @Test
   fun theItemsAreJetBrainsClients() {
@@ -65,9 +61,6 @@ class TerminalTabMenuTest {
         "Select Next Tab",
         "Select Previous Tab",
         "Show List of Tabs",
-        "-",
-        "View Mode",
-        "Move To",
       ),
       shown,
     )
@@ -87,7 +80,6 @@ class TerminalTabMenuTest {
           tabIds,
           "a",
           "a",
-          windowGroup,
           {},
           canUnsplit = canUnsplit,
           splitAction = { ran += it },
@@ -146,7 +138,7 @@ class TerminalTabMenuTest {
   fun renameSessionRenamesTheTabClicked() {
     val renamed = mutableListOf<String>()
     val entries =
-      terminalTabMenu(ids, "b", "c", windowGroup, { closed += it }, { renamed += it }) {
+      terminalTabMenu(ids, "b", "c", { closed += it }, { renamed += it }) {
         selected += it
       }
     assertEquals(true, (entries.first() as MenuItem).enabled)
@@ -179,7 +171,7 @@ class TerminalTabMenuTest {
   @Test
   fun openAsEditorTabMovesTheTabClicked() {
     val moved = mutableListOf<String>()
-    terminalTabMenu(ids, "b", "c", windowGroup, {}, openInEditor = { moved += it }) {}
+    terminalTabMenu(ids, "b", "c", {}, openInEditor = { moved += it }) {}
       .click("Open as Editor Tab")
     assertEquals(listOf("b"), moved)
   }

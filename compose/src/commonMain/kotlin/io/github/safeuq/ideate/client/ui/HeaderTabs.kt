@@ -307,7 +307,7 @@ internal fun Modifier.iconBadge(color: Color?): Modifier =
 /**
  * The [tabs] of a tool window's header: a [HeaderTab] each (`TabContentLayout`), or [grouped] into
  * one [ComboHeaderTab] (`ComboContentLayout`). A right click on one opens [headerTabMenu], then
- * [windowRows], the ⋮ menu's, and Hide, which only this menu has
+ * [windowRows], the ⋮ menu's, Hide, which the ⋮ has only in Terminal, and [helpRows]
  * (`ToolWindowImpl.createPopupGroup`).
  */
 @Composable
@@ -316,6 +316,7 @@ fun HeaderTabs(
   isActive: Boolean,
   grouped: Boolean,
   windowRows: List<MenuEntry> = emptyList(),
+  helpRows: List<MenuEntry> = emptyList(),
   onHide: () -> Unit = {},
 ) {
   var listShown by remember { mutableStateOf(false) }
@@ -326,11 +327,8 @@ fun HeaderTabs(
         headerTabMenu(tabs, index) { listShown = true } +
           windowRows +
           MenuSeparator +
-          MenuItem(
-            IdeateBundle.message("toolwindow.button.hide"),
-            ActionMenus.shortcutText("HideActiveWindow"),
-            onClick = onHide,
-          )
+          hideWindowItem(onHide) +
+          helpRows
       },
     ) {
       tab()

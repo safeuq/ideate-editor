@@ -311,12 +311,11 @@ internal fun documentationTab(close: () -> Unit) =
     onClose = { _, _ -> close() },
   ) {}
 
-/** `DocumentationToolWindowManager`'s `setAdditionalGearActions`, then `CloseAllAction`. */
+/** `DocumentationToolWindowManager`'s `setAdditionalGearActions`. */
 internal fun documentationGearMenu(
   options: DocumentationOptions,
   setOptions: (DocumentationOptions) -> Unit,
   adjustFontSize: (Offset?) -> Unit,
-  close: () -> Unit,
 ): List<MenuEntry> =
   listOf(
     popupFirstItem(options, setOptions),
@@ -329,7 +328,6 @@ internal fun documentationGearMenu(
     },
     MenuItem(IdeateBundle.message("documentation.font.size"), onClickAt = adjustFontSize),
     MenuSeparator,
-    MenuItem(IdeateBundle.message("documentation.close.all"), onClick = close),
   )
 
 private fun popupFirstItem(

@@ -797,3 +797,22 @@ The hover on a selected editor tab without the focus, open since 2026-12-04, is 
 
 **Addendum, 29 Dec 2026, 03:29 IST.** On the desktop the active Terminal button was empty (issue 1114): its icon is in the plugin's jar, and an icon in one
 colour was looked up in the icons jar only. `JarIcons` now looks for the plain file in the other jars.
+
+## Addendum (2026-12-29, 07:58 IST): Close All, Hide and Help in ⋮ (issue 1153)
+
+As JetBrains Client 263.7307.200 (`ToolWindowImpl.GearActionGroup` and `createPopupGroup`):
+
+- **Close All** (`TabbedContentAction.CloseAllAction`) stands before Group Tabs in every window with a tab that can be
+  closed. It closes those tabs the way Close All Tabs in a tab's menu does, so a running program is asked about in the same
+  way. A tab's menu has it too, unless it is the window's only tab. In a split Terminal window it closes the tabs of the
+  part that has the focus.
+- **Hide** is the last row of Terminal's ⋮. The other windows have it in a tab's menu only.
+- **Help** is the last row for Project and Debug, in ⋮ and in a tab's menu, and opens the browser after the usual question.
+  Ideate opens the page of the newest IntelliJ IDEA; the client adds its version and keymap to the address.
+- A Terminal tab's menu ends at Show List of Tabs: View Mode, Move To, Resize and Remove from Sidebar are only in ⋮
+  there (`CLEANED_TOOL_WINDOW_CONTEXT_MENUS`). This corrects the addendum of 2026-12-21, 16:09 in
+  [plans/terminal-parity.md](plans/terminal-parity.md).
+- When the last tab closes, the backend hides the window. The focus leaves it at the same moment, and Ideate then told the
+  backend that the window is Active, which showed it again, empty. A window the backend has hidden, or whose last tab was
+  just closed, isn't told Active any more.
+- Not checked: Help in a real browser, a phone and a tablet (the phone's width is tested).

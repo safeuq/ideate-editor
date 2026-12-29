@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
@@ -21,7 +22,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -51,6 +54,7 @@ import com.jetbrains.rd.ide.model.Solution
 import com.jetbrains.rd.ide.model.TextControlLocation
 import com.jetbrains.rd.ide.model.documentsOperationModel
 import com.jetbrains.rd.util.lifetime.Lifetime
+import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ActionItemRow
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
@@ -289,6 +293,124 @@ class ToolWindowActionsTest {
       fakeBackend.settle()
       waitForIdle()
     }
+
+  /** Opens the ⋮ of the focused window: the lowest one, or the highest of the left side. */
+  private fun ComposeUiTest.openOptions(lowest: Boolean) {
+    val buttons =
+      onAllNodesWithContentDescription(IdeateBundle.message("toolwindow.options"))
+        .fetchSemanticsNodes()
+        .map { it.boundsInRoot.center }
+    val button = if (lowest) buttons.maxBy { it.y } else buttons.minBy { it.y }
+    onRoot().performMouseInput { click(button) }
+    waitForIdle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1153
+   *
+   * Close All in a window's ⋮ closes the tabs that can be closed, here all but the first.
+   */
+  @Test
+  fun closeAllInTheOptionsClosesTheTabsThatCanBeClosed() =
+    screen(
+      scene = { solution ->
+        git = addToolWindow(solution, "Version Control")
+        addGitTabs("Log", "Console", "Blame")
+      },
+    ) {
+      press(Key.Nine, listOf(Key.MetaLeft))
+      settle()
+      fun tabs() = session.state.value.toolWindowsState.backendViews["Version Control"]?.tabs
+      assertEquals(listOf("Log", "Console", "Blame"), tabs())
+      openOptions(lowest = false)
+      onAllNodesWithText("Hide").assertCountEquals(0)
+      onNodeWithText("Close All").performClick()
+      settle()
+      assertEquals(listOf("Log"), tabs())
+      openOptions(lowest = false)
+      onAllNodesWithText("Close All").assertCountEquals(0)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1153
+   *
+   * Terminal's ⋮ has Hide, which other windows have in a tab's menu
+   * (`CLEANED_TOOL_WINDOW_CONTEXT_MENUS`), and Close All.
+   */
+  @Test
+  fun terminalsOptionsHaveCloseAllAndHide() = screen {
+    session.openTerminal()
+    settle()
+    windows.open(ToolWindow.TERMINAL)
+    settle()
+    openOptions(lowest = true)
+    onNodeWithText("Hide").performClick()
+    settle()
+    assertTrue("Terminal" !in open())
+    windows.open(ToolWindow.TERMINAL)
+    settle()
+    assertEquals(1, session.state.value.terminalWindowTabs.size)
+    openOptions(lowest = true)
+    onNodeWithText("Close All").performClick()
+    waitUntil(timeoutMillis = 5_000) { session.state.value.terminalWindowTabs.isEmpty() }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1153
+   *
+   * A Terminal tab's menu has none of the window's rows, so its ⋮ must have them all, also on a
+   * phone held upright with more tabs than fit, side by side or grouped in one drop-down.
+   */
+  @Test
+  fun terminalsOptionsHaveTheWindowsRowsOnAPhone() =
+    screen(360, 800) {
+      repeat(5) { session.openTerminal() }
+      settle()
+      val button =
+        onAllNodesWithContentDescription("Terminal").fetchSemanticsNodes().maxBy {
+          it.boundsInRoot.top
+        }
+      onRoot().performTouchInput { click(button.boundsInRoot.center) }
+      settle()
+      assertEquals(5, session.state.value.terminalWindowTabs.size)
+      repeat(2) {
+        openOptions(lowest = true)
+        for (row in
+          listOf(
+            "Close All",
+            "Group Tabs",
+            "View Mode",
+            "Move To",
+            "Resize",
+            "Remove from Sidebar",
+            "Hide",
+          )) onNodeWithText(row).assertIsDisplayed()
+        // The second round has the tabs in one drop-down.
+        onNodeWithText("Group Tabs").performClick()
+        waitForIdle()
+        onAllNodesWithText("View Mode").assertCountEquals(0)
+      }
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1153
+   *
+   * Help is the last row of Project's ⋮ and asks before it opens the browser, as any link does.
+   */
+  @Test
+  fun helpInProjectsOptionsOpensItsPage() = screen {
+    press(Key.One, listOf(Key.MetaLeft))
+    openOptions(lowest = false)
+    onNodeWithText("Help").performClick()
+    waitForIdle()
+    assertEquals(
+      listOf("https://www.jetbrains.com/help/idea/?viewingStructure.projectViews"),
+      session.state.value.urlsToOpen,
+    )
+    val debug = windowHelpRows("Debug") {}
+    assertEquals("Help", (debug.last() as MenuItem).label)
+    assertEquals(emptyList(), windowHelpRows("Run") {})
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/786
