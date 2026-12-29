@@ -11142,8 +11142,12 @@ class ClientSession(
     saveEditors()
   }
 
-  /** `ReopenClosedTabAction`: the current window's last closed tab, else the last opened file. */
-  private fun reopenClosedTab() = onRd {
+  /**
+   * `ReopenClosedTabAction`: the last closed tab of [from] (null: the current window), else the
+   * last opened file.
+   */
+  fun reopenClosedTab(from: Int? = null) = onRd {
+    if (from != null) changeWindows { it.setCurrentWindow(from) }
     val state = mutableState.value
     val window = state.splitters.currentWindow
     val tab = window.closed.lastOrNull()

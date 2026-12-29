@@ -1824,6 +1824,74 @@ class EditorSplitsTest {
     assertEquals(true, editorTabsRow("Unpin Tab")?.checked)
   }
 
+  private fun entryPointRows(): List<String> =
+    entryPointMenu(session.state.value, splitters().currentWindow, session).map {
+      if (it is MenuItem) it.label else "-"
+    }
+
+  private fun ComposeUiTest.chooseInEntryPoint(row: String, button: Int = 0) {
+    onAllNodesWithContentDescription("Recent Files, Tab Actions, and More")[button].performClick()
+    settle()
+    onAllNodesWithText(row).onLast().performClick()
+    settle()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1157
+   *
+   * The ⋮ after the tabs: its rows as in JetBrains Client, those that are off left out. They are
+   * about the window whose ⋮ it is, not the current one.
+   */
+  @Test
+  fun theTabsEndWithTheirMenu() = screen {
+    val navigation = listOf("Recent Files", "Recent Locations", "Go to File…", "-")
+    val end = listOf("-", "Bookmark Open Tabs…", "-", "Configure Editor Tabs…")
+    assertEquals(navigation + "Close All Tabs" + end, entryPointRows())
+    run(SplitActions.SPLIT_RIGHT)
+    val splitRows = listOf("Unsplit", "Change Splitter Orientation")
+    assertEquals(
+      navigation + "Close All Tabs In Group" + "-" + splitRows + end,
+      entryPointRows(),
+    )
+    val (left, right) = splitters().orderedWindows.map { it.id }
+    session.closeEditor(one, left)
+    settle()
+    assertEquals(right, splitters().currentId)
+    chooseInEntryPoint("Reopen Closed Tab")
+    assertEquals(left, splitters().currentId)
+    assertEquals(2, splitters().currentWindow.tabs.size)
+    session.selectWindow(right)
+    settle()
+    chooseInEntryPoint("Close All Tabs In Group")
+    assertEquals(listOf(right), splitters().orderedWindows.map { it.id })
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1157
+   *
+   * It stands 9 dp after the button for hidden tabs, also at a phone's width, and its rows open
+   * Ideate's own popups.
+   */
+  @Test
+  fun theTabsMenuIsAtTheEndOfTheRow() {
+    two = "/home/demo/${"Long".repeat(30)}.java"
+    screen {
+      fun button() =
+        onAllNodesWithContentDescription("Recent Files, Tab Actions, and More").onFirst()
+      for (width in listOf(1200, 400)) {
+        resize(DpSize(width.dp, 700.dp))
+        val place = button().getBoundsInRoot()
+        val hidden =
+          onAllNodesWithContentDescription("Show Hidden Tabs").onFirst().getBoundsInRoot()
+        assertEquals(22f, (place.right - place.left).value)
+        // The button for hidden tabs has 4 dp of its own after it.
+        assertEquals(13f, (place.left - hidden.right).value, 0.5f)
+      }
+      chooseInEntryPoint("Go to File…")
+      assertTrue(session.state.value.search != null)
+    }
+  }
+
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/991
    *
@@ -1978,7 +2046,7 @@ class EditorSplitsTest {
     screen {
       val start = tabEdges("One.java").first
       // Project keeps its 400 dp.
-      resize(DpSize(800.dp, 700.dp))
+      resize(DpSize(840.dp, 700.dp))
       val end = tabEdges(two.substringAfterLast('/')).second
       assertTrue(end <= tabRowsEnd(), "the tab ends at $end, the row at ${tabRowsEnd()}")
       session.selectEditor(one)

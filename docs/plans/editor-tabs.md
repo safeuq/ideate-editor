@@ -370,3 +370,22 @@ tests. The Project tree had it in Ideate, the tabs not.
 - Looked at in the running app with two files of the JDK, in Islands Dark, Islands Light and Dark: the colours and edges
   are those of the table. Not looked at live: a test source (green), compact mode, the list of hidden tabs, a phone or
   tablet.
+
+## Addendum (2026-12-29, 08:40 IST): the ⋮ after the tabs (issue 1157)
+
+JetBrains Client has a ⋮ at the end of every editor window's tabs, "Recent Files, Tab Actions, and More"
+(`EditorTabsEntryPoint`). Ideate had no such button.
+
+- **Measured in JetBrains Client**, Islands Dark: the button is 26 × 24 with a fill of 22, about 9 dp after the tabs and
+  8 dp before the edge, and always visible. It stands after the button for hidden tabs. A thin line separates it from a
+  preview's switches (`TabActionGroupWrapper`). With two rows of tabs it is in the first one.
+- **Rows:** Recent Files, Recent Locations, Go to File… | Close All Tabs (in a split: Close All Tabs In Group), Reopen
+  Closed Tab when there is one | Unsplit, Unsplit All, Change Splitter Orientation in a split | Bookmark Open Tabs… |
+  Configure Editor Tabs…. The rows for tabs and splits work on the window the button belongs to.
+- **Bookmark Open Tabs…** runs in the backend, which shows its own dialog.
+- **Not built:** Close Unmodified Tabs; it didn't show in JetBrains Client in this measurement.
+- The button takes 39 dp from the tabs, also at a phone's width.
+
+Looked at in the running app, 900 and 411 dp wide: the button's place in two windows, with a Markdown file's
+switches, the menu in a split, Go to File… and the dialog of Bookmark Open Tabs…. Not looked at live: the other rows,
+the menu without a split, a phone or tablet.

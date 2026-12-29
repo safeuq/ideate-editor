@@ -3340,19 +3340,26 @@ private fun EditorTabs(
     val layoutSwitch =
       @Composable {
         if (preview != null && selected != null)
-          PreviewLayoutSwitch(preview, isPhoneWidth, Modifier.padding(end = 6.dp)) {
+          PreviewLayoutSwitch(preview, isPhoneWidth) {
             session.choosePreviewLayout(EditorTab(window.id, selected), it, isPhoneWidth)
           }
       }
+    val entryPoint =
+      @Composable {
+        layoutSwitch()
+        if (preview != null) EntryPointSeparator()
+        EditorTabsEntryPoint { entryPointMenu(latestState.value, window, session) }
+      }
     if (rows == 1) {
       hiddenTabs()
-      layoutSwitch()
+      if (hasHidden && preview != null) EntryPointSeparator()
+      entryPoint()
     } else
       Column(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(1.dp),
       ) {
-        val parts = listOf(layoutSwitch, hiddenTabs)
+        val parts = listOf(entryPoint, hiddenTabs)
         for (part in if (areBelow) parts.reversed() else parts) Row(
           Modifier.height(Islands.tabRowHeight),
           verticalAlignment = Alignment.CenterVertically,
