@@ -45,7 +45,8 @@ internal val goesFirst = Modifier.layoutId(GOES_FIRST)
 private const val GOES_FIRST = "goesFirst"
 
 /** How many px a child of a [CompressingRow] loses with its text cut, and with none of it left. */
-private class Compressible(val saved: Int, val text: Int) : ParentDataModifier {
+private class Compressible(val saved: Int, val text: Int, val leaves: Boolean) :
+  ParentDataModifier {
   override fun Density.modifyParentData(parentData: Any?) = this@Compressible
 }
 
@@ -60,11 +61,17 @@ internal fun Modifier.compressible(
   letters: Int = 4,
   /** The widest the text is ever drawn, in px. */
   maxWidth: Int = Int.MAX_VALUE,
+  /**
+   * Gets shorter before the other texts do, and leaves the row when that isn't enough (D141 in
+   * docs/deviations.md). One child at most.
+   */
+  leaves: Boolean = false,
 ): Modifier {
   fun width(shown: String) =
     measurer.measure(shown, style, maxLines = 1).size.width.coerceAtMost(maxWidth)
   val whole = width(text)
-  return then(Compressible((whole - width(text.take(letters) + "…")).coerceAtLeast(0), whole))
+  val saved = (whole - width(text.take(letters) + "…")).coerceAtLeast(0)
+  return then(Compressible(saved, whole, leaves))
 }
 
 /** The [text] of a [CompressingRow]'s child; where it is cut, the mouse shows all of it. */
@@ -116,9 +123,17 @@ internal const val TOOLTIP_DELAY_MILLIS = 1200L
 internal fun CompressingRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
   Layout(content, modifier) { children, constraints ->
     val height = constraints.maxHeight
-    val hasRoom = children.sumOf { it.maxIntrinsicWidth(height) } <= constraints.maxWidth
-    val measurables = if (hasRoom) children else children.filterNot { it.layoutId == GOES_FIRST }
-    val preferred = measurables.map { it.maxIntrinsicWidth(height) }
+    var measurables = children
+    fun missing() =
+      (measurables.sumOf { it.maxIntrinsicWidth(height) } - constraints.maxWidth).coerceAtLeast(0)
+    if (missing() > 0) measurables = measurables.filterNot { it.layoutId == GOES_FIRST }
+    val cut = missing()
+    val leaving = measurables.firstOrNull { (it.parentData as? Compressible)?.leaves == true }
+    if (leaving != null && cut > (leaving.parentData as Compressible).saved)
+      measurables = measurables - leaving
+    val preferred = measurables.map {
+      it.maxIntrinsicWidth(height) - if (it === leaving) cut else 0
+    }
     // Not below 0: the parent data is still the old one while a child is changing.
     fun less(lost: (Compressible) -> Int) = measurables.mapIndexed { index, child ->
       val loss = (child.parentData as? Compressible)?.let(lost) ?: 0

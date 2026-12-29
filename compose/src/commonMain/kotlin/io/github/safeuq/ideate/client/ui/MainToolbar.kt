@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
 import io.github.safeuq.ideate.client.session.ExecutorStatus
+import io.github.safeuq.ideate.client.session.GitMenus
+import io.github.safeuq.ideate.client.session.GitState
 import io.github.safeuq.ideate.client.session.ProjectWidgetLook
 import io.github.safeuq.ideate.client.session.RunSelector
 import io.github.safeuq.ideate.client.session.RunToolbarButton
@@ -178,6 +180,10 @@ fun MainToolbar(
   runConfigurationEntries: List<MenuEntry>? = null,
   /** The project widget was pressed; [bounds]: its place in the window, dp. */
   onProject: (bounds: IntRect) -> Unit = {},
+  /** The branch button after the project widget, and what its popup lists. */
+  git: GitState = GitState(),
+  /** Null: no branch button. */
+  gitMenus: GitMenus? = null,
   /** The open file, while the editor has no tabs. */
   file: FilenameWidgetLook? = null,
   /** The main menu for the three-line button first in the row; null: no button (macOS). */
@@ -274,6 +280,15 @@ fun MainToolbar(
           Image(it, null, Modifier.padding(start = 2.dp).size(16.dp))
         }
       }
+      if (git.widget != null && gitMenus != null)
+        BranchButton(
+          git,
+          git.widget,
+          gitMenus,
+          text,
+          themeIcons,
+          control,
+        )
       file?.let {
         Spacer(nextInTheMiddle)
         FilenameWidget(it, text, control)

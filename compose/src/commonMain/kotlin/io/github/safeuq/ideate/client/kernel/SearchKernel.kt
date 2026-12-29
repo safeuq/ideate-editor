@@ -129,6 +129,9 @@ private constructor(
     val dependentBreakpoints: DebuggerJsonApi,
     val structureTree: DebuggerJsonApi,
     val recentFiles: DebuggerJsonApi,
+    val gitWidget: DebuggerJsonApi,
+    val gitRepositories: DebuggerJsonApi,
+    val gitIncomingOutgoing: DebuggerJsonApi,
     val remoteTopics: RemoteTopicApi,
     val credentialStore: DebuggerJsonApi,
     val terminalHyperlinks: DebuggerJsonApi,
@@ -603,6 +606,28 @@ private constructor(
       events.collect { event -> onEvent(event.jsonObject) }
     }
 
+  /** Every `GitWidgetState` for the header's branch button, for the open [file] (its JSON). */
+  internal fun gitWidgetStates(file: JsonElement, onState: (JsonObject) -> Unit): Job =
+    gitFlow(onState) { it.gitWidget.call("getWidgetState", projectId(), file) }
+
+  /** Every `GitRepositoryEvent` of the project. */
+  internal fun gitRepositoryEvents(onEvent: (JsonObject) -> Unit): Job =
+    gitFlow(onEvent) { it.gitRepositories.call("getRepositoriesEvents", projectId()) }
+
+  /** Every `GitInOutProjectState` of the project. */
+  internal fun gitIncomingOutgoing(onState: (JsonObject) -> Unit): Job =
+    gitFlow(onState) { it.gitIncomingOutgoing.call("syncState", projectId()) }
+
+  /** Asks for all repositories again; they come through [gitRepositoryEvents]. */
+  internal fun syncGitRepositories(): Job =
+    inKernel("Git") { it.gitRepositories.call("forceSync", projectId()) }
+
+  private fun gitFlow(onEach: (JsonObject) -> Unit, start: suspend (Connected) -> Any?): Job =
+    inKernel("Git") { connected ->
+      @Suppress("UNCHECKED_CAST")
+      (start(connected) as Flow<JsonElement>).collect { onEach(it.jsonObject) }
+    }
+
   /** `updateRecentFilesBackendState` with a `RecentFilesBackendRequest`, for this project. */
   internal fun updateRecentFiles(request: JsonObject): Job =
     inKernel("Recent files") {
@@ -1046,6 +1071,9 @@ private constructor(
       api(DependentBreakpointsApiDescriptor),
       api(StructureTreeApiDescriptor),
       api(FileSwitcherApiDescriptor),
+      api(GitWidgetApiDescriptor),
+      api(GitRepositoryApiDescriptor),
+      api(GitIncomingOutgoingStateApiDescriptor),
       api(RemoteTopicApiDescriptor),
       api(CredentialStoreCallbackApiDescriptor),
       api(TerminalHyperlinksApiDescriptor),

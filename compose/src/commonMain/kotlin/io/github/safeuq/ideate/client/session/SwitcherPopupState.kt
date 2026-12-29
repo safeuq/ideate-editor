@@ -9,8 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * The size of Recent Files and of a Switcher that stays open, in dp, under IntelliJ's
- * `dimensionServiceKey`. Saved as `switcher-popup.json`, e.g.
+ * The size of Recent Files, a Switcher that stays open and the branches popup, in dp, under
+ * IntelliJ's `dimensionServiceKey`. Saved as `switcher-popup.json`, e.g.
  * `{"SwitcherDM":{"width":600,"height":539}}`.
  */
 object SwitcherPopupState {
@@ -23,6 +23,7 @@ object SwitcherPopupState {
   private data class State(
     @SerialName("SwitcherDM") val size: Size? = null,
     @SerialName("recent.locations.popup") val locations: Size? = null,
+    @SerialName("Git.Branch.Popup") val branches: Size? = null,
   )
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -35,6 +36,10 @@ object SwitcherPopupState {
   var locationsSize by mutableStateOf<Size?>(null)
     private set
 
+  /** The same of the branches popup. */
+  var branchesSize by mutableStateOf<Size?>(null)
+    private set
+
   fun resized(changed: Size) {
     size = changed
     save()
@@ -45,8 +50,15 @@ object SwitcherPopupState {
     save()
   }
 
+  fun branchesResized(changed: Size) {
+    branchesSize = changed
+    save()
+  }
+
   private fun save() {
-    storage?.write(json.encodeToString(State.serializer(), State(size, locationsSize)))
+    storage?.write(
+      json.encodeToString(State.serializer(), State(size, locationsSize, branchesSize)),
+    )
   }
 
   // A file that can't be read only costs the size.
@@ -54,5 +66,6 @@ object SwitcherPopupState {
     val state = text?.let { runCatching { json.decodeFromString<State>(it) }.getOrNull() }
     size = state?.size
     locationsSize = state?.locations
+    branchesSize = state?.branches
   }
 }

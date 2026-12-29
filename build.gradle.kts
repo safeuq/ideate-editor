@@ -62,6 +62,9 @@ val protocolJars by
       // and their serializers (docs/plans/diff-viewer.md). Without them a Show Diff composite's
       // editor list can't be read. 820 KB, 49 classes. It sits in the VCS plugin, not in lib/.
       "../plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.protocol.split.generated.jar",
+      // The contexts of the branches popup's actions (GitSelectedReferenceTimestampModel) and their
+      // serializers.
+      "../plugins/vcs-git/lib/modules/intellij.vcs.git.model.generated.jar",
       // JetBrains Client's own Java lexer, which colours breakpoint expression fields as the
       // client does (JavaSyntaxHighlighterFactory → JavaFileHighlighter; the backend sends no
       // highlighters for those documents, docs/plans/breakpoint-expression-editor.md). The lexer

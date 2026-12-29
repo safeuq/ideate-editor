@@ -812,6 +812,7 @@ data class ProjectState(
   val welcomeProject: Boolean = false,
   /** A project that closes once a program running in it has ended. */
   val projectClosing: ProjectClosing? = null,
+  val git: GitState = GitState(),
 )
 
 /** The tool windows a session shows, and the focus in them; one field of [SessionState]. */

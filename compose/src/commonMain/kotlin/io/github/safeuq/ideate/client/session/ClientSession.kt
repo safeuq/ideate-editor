@@ -252,6 +252,7 @@ import com.jetbrains.rd.ide.model.fileTransmissionModel
 import com.jetbrains.rd.ide.model.findUsagesHost
 import com.jetbrains.rd.ide.model.fleetRpcModel
 import com.jetbrains.rd.ide.model.gatewayCustomizationModel
+import com.jetbrains.rd.ide.model.gitModel
 import com.jetbrains.rd.ide.model.hostInfoModel
 import com.jetbrains.rd.ide.model.hyperlinkHighlightingModel
 import com.jetbrains.rd.ide.model.ideFrameSynchronizerModel
@@ -3398,7 +3399,10 @@ class ClientSession(
         composites.keys.filter { it.fileId == compositeId.fileId }.forEach(composites::remove)
       }
     }
-    if (next == null) recentFiles?.nothingShown()
+    if (next == null) {
+      recentFiles?.nothingShown()
+      followGitWidget(null)
+    }
     if (next != null && next != before.selectedEditor) showEditor(next) else showComposites()
     saveEditors()
   }
@@ -8774,6 +8778,7 @@ class ClientSession(
     if (selectedEditorId?.compositeId !in liveComposites) selectedEditorId = null
     if (next != null) return showEditor(next)
     recentFiles?.nothingShown()
+    followGitWidget(null)
     refreshBreadcrumbsSoon()
   }
 
@@ -8909,6 +8914,7 @@ class ClientSession(
         }
       }
       solutionLifetime.onTermination { recentFiles = null }
+      startGitBranches(kernel, solutionLifetime)
       buildTrees =
         BuildTrees(
           kernel,
@@ -8974,6 +8980,8 @@ class ClientSession(
     // VcsModel
     // registers their serializers. Without it they arrive as BeControl_Unknown (seen live).
     newSolution.vcsModel
+    // And the branches popup's contexts ([GitMenus]).
+    newSolution.gitModel
     // The backend lists each open file's editor here; the client marks the one it shows as
     // visible.
     newSolution.fileEditorsModel.backendDeferredComposites.view(solutionLifetime) {
@@ -10286,6 +10294,42 @@ class ClientSession(
   /** Recent Locations (⇧⌘E). */
   private val recentPlaces = RecentPlaces()
 
+  /** The header's branch button and the branches of its popup; null without a project. */
+  private var gitBranches: GitBranches? = null
+
+  /** The open file's `GitWidgetApi.getWidgetState`. */
+  private var gitWidgetStates: Job? = null
+
+  /** What the branches popup asks the backend for. */
+  val gitMenus = GitMenus(::onRd, { projectId }, { actionMenus })
+
+  private fun startGitBranches(kernel: SearchKernel, lifetime: Lifetime) {
+    val branches =
+      GitBranches(
+        sync = { kernel.syncGitRepositories() },
+        publish = { git -> updateProject { it.copy(git = git) } },
+      )
+    gitBranches = branches
+    kernel.gitRepositoryEvents { onRd { branches.onRepositories(it) } }
+    kernel.gitIncomingOutgoing { onRd { branches.onIncomingOutgoing(it) } }
+    followGitWidget(mutableState.value.selectedEditor)
+    lifetime.onTermination {
+      gitBranches = null
+      gitWidgetStates = null
+    }
+  }
+
+  /** `GitWidgetStateHolder`: the button shows the repository of the file at [path]. */
+  private fun followGitWidget(path: String?) {
+    val branches = gitBranches ?: return
+    val file = path?.let(::recentFileId)?.let(::virtualFileIdJson) ?: JsonNull
+    gitWidgetStates?.cancel()
+    gitWidgetStates =
+      findKernel?.gitWidgetStates(file) {
+        onRd { if (gitBranches === branches) branches.onWidget(it) }
+      }
+  }
+
   private fun openFileTab(path: String) = mutableState.value.editors.firstOrNull { it.path == path }
 
   /** The selected tab's file; null for a terminal, a diff or none. */
@@ -10487,6 +10531,7 @@ class ClientSession(
     if (fileId != null) recentPlaces.tabShown(path, ::openFileTab)
     if (fileId == null) recentFiles?.nothingShown()
     else recentFiles?.shown(fileId, path.substringAfterLast('/'))
+    followGitWidget(path)
     terminalIdOf(path)?.let { terminalId ->
       // A restored terminal starts when it is first shown (`getOrRestoreSession`).
       terminalSessions?.select(terminalId)

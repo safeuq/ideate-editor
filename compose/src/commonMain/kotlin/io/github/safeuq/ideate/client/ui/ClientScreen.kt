@@ -1558,6 +1558,8 @@ fun ClientScreen(
           if (state.searchAvailable) {
             { session.searchEverywhere?.open(SearchTab.ALL) }
           } else null,
+        git = state.project.git,
+        gitMenus = session.gitMenus,
         settings = { settingsEntryPointMenu(state.mainMenu, session::chooseAction) },
         onProjectIconCenter = { gradientCenter = it },
         islandsStart =

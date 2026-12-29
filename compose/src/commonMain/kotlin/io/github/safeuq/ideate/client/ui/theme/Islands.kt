@@ -601,6 +601,13 @@ object Islands {
   val titlePaneBackground
     get() = color("TitlePane.background") { islandBackground }
 
+  /** `GitIncomingOutgoingColors`: the number of commits to pull, and to push. */
+  val incomingCommits
+    get() = lightOrDark(light = 0xFF3574F0, dark = 0xFF548AF7)
+
+  val outgoingCommits
+    get() = lightOrDark(light = 0xFF369650, dark = 0xFF57965C)
+
   // *.selectionBackground = selection-bg-active = blue-50
   val selectionBackground
     get() = color("Tree.selectionBackground")

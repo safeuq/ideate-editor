@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -80,6 +81,7 @@ import io.github.safeuq.ideate.client.ui.theme.label
 import io.github.safeuq.ideate.client.ui.theme.uiFontSize
 import io.github.safeuq.ideate.client.ui.theme.withLargerText
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 /**
  * IntelliJ's `Switcher.SwitcherPanel` in the middle of the window: Recent Files or the Switcher.
@@ -228,12 +230,13 @@ internal fun SwitcherContent(
 
 internal suspend fun LazyListState.show(index: Int) {
   if (index < 0) return
-  val rows = layoutInfo.visibleItemsInfo
+  // A list that opens: only its first layout tells whether the row is in sight already.
+  val rows = snapshotFlow { layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
   val row = rows.firstOrNull { it.index == index }
   val isWhole =
     row != null && row.offset >= 0 && row.offset + row.size <= layoutInfo.viewportEndOffset
-  if (isWhole || rows.isEmpty() && index == 0) return
-  if (rows.isEmpty() || index <= rows.first().index) scrollToItem(index)
+  if (isWhole) return
+  if (index <= rows.first().index) scrollToItem(index)
   else {
     val height = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
     scrollToItem(index, rows.first().size - height)

@@ -1656,3 +1656,34 @@ round corners and a border. This also replaces what [plans/gutter-icons.md](plan
   takes the focus on a right click too. Trees' empty areas and tool window headers still wait for the left button (issue 1126).
 
 Not checked: a phone and a tablet.
+
+## Addendum (2026-12-29, 05:06 IST): the branch button and the branches popup (issue 1104)
+
+Measured in JetBrains Client, Islands Dark, in dp.
+
+| Part | Size |
+|---|---|
+| Button | after the project; icon 16 (6 after it), the branch, an arrow down for commits to pull and an arrow up for commits to push (12 each), chevron 16 |
+| Popup | right under the button, left edges equal; 375 wide, at least 312 high; as high as the rows it starts with (at most 20) |
+| Parts from the top | 12 to drag it by, 36 with the search field and Fetch, 5 empty, then the rows |
+| Row | 24 high; selection 12 from both edges, radius 4 |
+| Action | icon at 22, text at 44, shortcut ends 20 before the edge |
+| Local, Remote, Tags | handle at 24, text at 44 |
+| Branch | icon at 61, text at 83; each folder 19 further right, its handle 19 left of its icon |
+| Commits to pull and push | 10 after the name; the number in the small font, `99+` from 100 on |
+| Tracked branch | grey, right-aligned, the arrow after it |
+
+How it behaves (`GitBranchesPopupBase`):
+
+- The current branch is selected at the start, its section open. The folders that were open are open again the next time.
+- Typing searches in the actions and the branches; the best match is selected. Escape clears the search first, then closes.
+- Up and Down go round; Right opens a folder or a branch's actions, Left closes the folder.
+- The size is kept once the user has changed it.
+- The arrow of a pull without a number: there are new commits on the remote that aren't fetched yet.
+- The search field has a frame, 13 before the left edge and 30 high; the glass is 6 before the text.
+- A long name gets shorter and leaves room for the counts and the arrow; the tracked branch gives up its room first.
+- With a tag or a commit checked out the first row is selected and no section is opened for it. The button shows the tag's name, or a warning icon and the commit's short hash.
+- Git > Branches… in the main menu opens the backend's own popup, on a small screen too. JetBrains Client does the same.
+- The open folders last as long as the window; JetBrains Client keeps them in the workspace.
+
+Not in Ideate yet: the gear beside Fetch with its options, and the branches grouped by repository (issue 1109). Not checked: a project that isn't trusted, phone and tablet.
