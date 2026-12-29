@@ -586,6 +586,8 @@ internal fun FocusAfterPopup(
 ) {
   val popupShown =
     state.backendPopups.any { !it.atCaret } ||
+      // One the backend paints, e.g. the branches of Git > Branches….
+      state.luxDialogs.any { it.popup && it.focusableWindowState } ||
       state.fileStructure != null ||
       state.crumbBar?.hasKeyboard == true && frame.dock == null ||
       shared.popups.isIn(frame.dock, shared.switcher.host) ||

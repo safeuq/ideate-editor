@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalPlatformWindowInsets
 import androidx.compose.ui.platform.PlatformInsets
@@ -33,19 +34,31 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.jetbrains.codeWithMe.model.RdFileSnapshot
 import com.jetbrains.codeWithMe.model.vfsModel
+import com.jetbrains.rd.ide.model.LxSize
+import com.jetbrains.rd.ide.model.LxWindow
 import com.jetbrains.rd.ide.model.RdCallActionRequest
 import com.jetbrains.rd.ide.model.RdFileEditorCompositeId
 import com.jetbrains.rd.ide.model.RdFileIdNew
@@ -58,6 +71,7 @@ import io.github.safeuq.ideate.client.session.DebugState
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugView
 import io.github.safeuq.ideate.client.session.FocusedPane
+import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.ShowRequest
 import io.github.safeuq.ideate.client.session.StructureNode
 import io.github.safeuq.ideate.client.session.StructureTree
@@ -74,6 +88,7 @@ import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.recordActionCalls
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
+import io.github.safeuq.ideate.client.testing.showLuxPopup
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
 import io.github.safeuq.ideate.client.ui.component.AppPopup
@@ -81,6 +96,9 @@ import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupHost
 import io.github.safeuq.ideate.client.ui.component.PopupPlacement
 import io.github.safeuq.ideate.client.ui.component.WindowLayerPopupHost
+import io.github.safeuq.ideate.client.ui.keymap.Keymap
+import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
+import io.github.safeuq.ideate.client.ui.keymap.KeymapManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
@@ -98,7 +116,12 @@ import kotlinx.serialization.json.JsonPrimitive
 class PhoneScreenTest {
   private val fakeBackend = FakeBackend()
 
-  @AfterTest fun closeBackend() = fakeBackend.close()
+  @AfterTest
+  fun closeBackend() {
+    fakeBackend.close()
+    KeymapDispatcher.reset()
+    KeymapManager.loadState(null)
+  }
 
   private companion object {
     /** A docked list with one entry: lower than the bars under the editor. */
@@ -510,6 +533,125 @@ class PhoneScreenTest {
       waitForIdle()
       assertEquals(2, ran().size)
       assertEquals("one two", clipboard.copied?.text?.trim())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1144
+   *
+   * Paste and Cut chosen in Find Action are the find bar's when that had the focus before. They
+   * changed the open file.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun findActionsPasteIsTheFieldsThatHadTheFocus() {
+    KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
+    val session = session(listOf("Main.java"), text = "one two")
+    val clipboard = TestClipboard()
+    showUi(
+      1000,
+      800,
+      {
+        CompositionLocalProvider(
+          LocalClientFonts provides testFonts,
+          LocalClipboardManager provides clipboard,
+        ) {
+          ClientScreen(session.state.collectAsState().value, session)
+        }
+      },
+    ) {
+      fun settle() {
+        waitForIdle()
+        fakeBackend.settle()
+        waitForIdle()
+      }
+      fun find(actionId: String) {
+        runOnIdle { checkNotNull(session.searchEverywhere).open(SearchTab.ACTIONS) }
+        settle()
+        checkNotNull(session.state.value.search)
+        runOnIdle {
+          checkNotNull(session.searchEverywhere).close()
+          session.chooseAction(actionId)
+        }
+        settle()
+      }
+      fun texts() = session.state.value.editors.map { it.text }
+      settle()
+      onRoot().performTouchInput { click(Offset(600f, 300f)) }
+      settle()
+      onRoot().performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.F) } }
+      settle()
+      onNode(isFocused() and hasSetTextAction()).performTextInput("price")
+      settle()
+      val before = texts()
+      clipboard.copied = AnnotatedString("sum")
+      find("\$Paste")
+      onNodeWithText("pricesum").assertExists()
+      // Nothing is selected there: nothing is cut, not the file's line either.
+      find("\$Cut")
+      onNodeWithText("pricesum").assertExists()
+      assertEquals("sum", clipboard.copied?.text)
+      assertEquals(before, texts())
+      // Escape gives the editor the focus: Copy is about the file again.
+      onNode(isFocused() and hasSetTextAction()).performKeyInput { pressKey(Key.Escape) }
+      settle()
+      find("\$Copy")
+      assertEquals("one two", clipboard.copied?.text?.trim())
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1149
+   *
+   * Git > Branches… of the main menu: once its popup, which the backend paints, is closed, the view
+   * that had the keys before has them again.
+   */
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun theFocusComesBackAfterAPopupOfTheMainMenu() {
+    val session = session(listOf("Main.java"), text = "one two")
+    lateinit var popup: LxWindow
+    val branches =
+      MenuItem(
+        "Branches…",
+        onClick = { fakeBackend.backend { popup = it.showLuxPopup(7, LxSize(200, 100)) } },
+      )
+    val menu = listOf(SubMenu("Git", listOf(branches)))
+    showUi(
+      411,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          ClientScreen(session.state.collectAsState().value.copy(mainMenu = menu), session)
+        }
+      },
+    ) {
+      fun settle() {
+        waitForIdle()
+        fakeBackend.settle()
+        waitForIdle()
+      }
+      fun editorHasKeys() =
+        onAllNodes(isFocused()).fetchSemanticsNodes().any {
+          it.boundsInRoot.height in 200f..780f
+        }
+      settle()
+      onRoot().performTouchInput { click(Offset(200f, 300f)) }
+      settle()
+      assertTrue(editorHasKeys(), "before")
+      onNodeWithContentDescription("Main Menu").performClick()
+      settle()
+      for (row in listOf("Git", "Branches…")) {
+        onAllNodesWithText(row, useUnmergedTree = true).onLast().performClick()
+        settle()
+      }
+      waitUntil(timeoutMillis = 5_000) { session.state.value.luxDialogs.size == 1 }
+      settle()
+      assertFalse(editorHasKeys(), "the popup has the keys")
+      fakeBackend.backend { popup.visible.set(false) }
+      waitUntil(timeoutMillis = 5_000) { session.state.value.luxDialogs.isEmpty() }
+      settle()
+      assertTrue(editorHasKeys(), "after")
     }
   }
 

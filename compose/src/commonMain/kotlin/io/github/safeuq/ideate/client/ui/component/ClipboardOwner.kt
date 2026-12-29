@@ -30,11 +30,28 @@ internal val PASTE_ACTIONS = setOf("\$Paste", "EditorPaste", "EditorPasteSimple"
 /** A field, a shell or a console: its own Cut, Copy and Paste; null where it has none. */
 internal class ClipboardOwner {
   var isFocused by mutableStateOf(false)
+  /** The owner when this got the focus. */
+  var before: ClipboardOwner? = null
   var cut by mutableStateOf<(() -> Unit)?>(null)
   var copy by mutableStateOf<(() -> Unit)?>(null)
   var paste by mutableStateOf<(() -> Unit)?>(null)
   /** Runs one of them; an embedded editor's with the keys back in it ([ModifierLocalWithKeys]). */
   var withKeys: (() -> Unit) -> Unit = { it() }
+
+  /**
+   * Runs [actionId] if it is Cut, Copy or Paste, or nothing where this has none; false: another.
+   */
+  fun perform(actionId: String): Boolean {
+    val run =
+      when (actionId) {
+        in CUT_ACTIONS -> cut
+        in COPY_ACTIONS -> copy
+        in PASTE_ACTIONS -> paste
+        else -> return false
+      }
+    run?.let(withKeys)
+    return true
+  }
 }
 
 /**
@@ -50,6 +67,22 @@ internal val ModifierLocalWithKeys = modifierLocalOf<(() -> Unit) -> Unit> { { i
  */
 internal class ClipboardFocus {
   var owner by mutableStateOf<ClipboardOwner?>(null)
+
+  fun focused(now: ClipboardOwner) {
+    if (owner === now) return
+    now.before = owner
+    owner = now
+  }
+
+  /**
+   * [gone] left the screen, e.g. Find Action's field: the one under its popup has kept the focus
+   * all along, so nothing tells of it again (issue 1144).
+   */
+  fun left(gone: ClipboardOwner) {
+    gone.isFocused = false
+    if (owner === gone) owner = gone.before?.takeIf { it.isFocused }
+    gone.before = null
+  }
 }
 
 /** One for all windows, as IntelliJ has one focus for all. */
@@ -79,11 +112,11 @@ internal fun Modifier.ownsClipboard(
     owner.copy = copy
     owner.paste = paste
   }
-  DisposableEffect(focus) { onDispose { if (focus.owner === owner) focus.owner = null } }
+  DisposableEffect(focus) { onDispose { focus.left(owner) } }
   return modifierLocalConsumer { owner.withKeys = ModifierLocalWithKeys.current }
     .onFocusChanged {
       owner.isFocused = it.isFocused
-      if (it.isFocused) focus.owner = owner
+      if (it.isFocused) focus.focused(owner)
     }
 }
 

@@ -367,6 +367,8 @@ fun ClientScreen(
     switcher.host.noKeys()
     if (session.runSplitAction(actionId)) return@LaunchedEffect
     if (shared.windowActions.perform(actionId)) return@LaunchedEffect
+    // `GotoActionAction`: for the component that had the focus before Find Action.
+    if (clipboardFocus.owner?.perform(actionId) == true) return@LaunchedEffect
     val pane = session.state.value.toolWindowsState.focusedPane
     val isEditors = pane == FocusedPane.EDITOR || MainMenuClientItems.isClientAction(actionId)
     if (!isEditors || editorOnScreen.perform?.invoke(actionId) != true)
