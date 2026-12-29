@@ -42,6 +42,7 @@ import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -177,7 +178,7 @@ class SelectInTest {
       choose(Key.Two)
       assertEquals(false, isOpen())
       assertTrue(windows.isOpen(ToolWindow.STRUCTURE))
-      assertNull(session.state.value.tree.selected)
+      assertNotEquals(2, session.state.value.tree.selected, "the file isn't selected in Project")
     }
 
   @Test

@@ -2183,7 +2183,7 @@ internal fun headerActions(
       HeaderAction(
         "expui/general/add.svg",
         IdeateBundle.message("project.view.new.element"),
-        enabled = state.tree.selected != null,
+        enabled = state.tree.selectedRows.isNotEmpty(),
         opensPopup = true,
         dividerAfter = true,
         onClick = session::newProjectElement,

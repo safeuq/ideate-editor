@@ -196,12 +196,11 @@ data class ProjectTree(
   }
 
   /**
-   * Only the folders [open] are open. With several selected rows, a closed folder takes the place
-   * of those in it, as `JTree.setExpandedState` does.
+   * Only the folders [open] are open. A closed folder takes the place of the selected rows in it,
+   * as `JTree.setExpandedState` does, so that no action is about a row out of sight (issue 1137).
    */
   fun withExpanded(open: Set<Int>): ProjectTree {
     val tree = copy(expanded = open)
-    if (alsoSelected.isEmpty()) return tree
     fun inSight(id: Int): Int =
       generateSequence(id) { nodes[it]?.parentId }
         .toList()
@@ -481,6 +480,9 @@ data class FindInFilesOpen(val query: String, val replace: Boolean, val asked: I
 enum class FocusedPane {
   EDITOR,
   PROJECT,
+
+  /** Any other tool window. */
+  TOOL_WINDOW,
 }
 
 /** [focus]: the window takes the focus, also when it is on screen already. */

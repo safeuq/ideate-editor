@@ -2231,8 +2231,16 @@ class ClientSession(
     get() = mutableState.value.toolWindowsState.toolWindowFocus?.id
 
   /** The screen's focus moved, or the tool window with the focus got or lost a tab. */
-  fun toolWindowFocused(focus: ToolWindowFocus?) = updateToolWindows {
-    it.copy(toolWindowFocus = focus)
+  fun toolWindowFocused(focus: ToolWindowFocus?) {
+    val before = activeToolWindow
+    updateToolWindows { it.copy(toolWindowFocus = focus) }
+    val window = focus?.id ?: return
+    // Project's tree tells of itself ([paneFocused]).
+    if (window == before || window == PROJECT_TOOL_WINDOW) return
+    onRd {
+      updateToolWindows { it.copy(focusedPane = FocusedPane.TOOL_WINDOW) }
+      refreshMainMenu()
+    }
   }
 
   /**
@@ -2452,10 +2460,36 @@ class ClientSession(
     }
   }
 
-  /** The backend's pane keeps one selected row; told only when it is another than [before]. */
+  /**
+   * The backend's pane keeps one selected row, or none; told only when it is another than [before]
+   * (`ThinClientProjectViewPaneBinding.SelectionListener`).
+   */
   private fun tellSelectedRow(before: Int?) {
     val selected = mutableState.value.tree.selected
-    if (selected != null && selected != before) pane?.selection?.set(selected)
+    if (selected == before) return
+    pane?.selection?.set(selected)
+    if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
+  }
+
+  /**
+   * Selects the row the backend's pane has selected, once it is there, and opens the folders above
+   * it (`ThinClientProjectViewPaneBinding`: `selection.advise`). So the row the user sees is always
+   * the one the backend has (issue 1137).
+   */
+  private fun followBackendRow() {
+    val id = pane?.selection?.value ?: return
+    val tree = mutableState.value.tree
+    if (id == tree.selected || id !in tree.nodes) return
+    showRow(id)
+    if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
+  }
+
+  /** Selects the row [id] and opens the folders above it. */
+  private fun showRow(id: Int) {
+    val nodes = mutableState.value.tree.nodes
+    val parents = generateSequence(nodes[id]?.parentId) { nodes[it]?.parentId }.toList()
+    loadedChildren += parents
+    updateTree { it.select(id).copy(expanded = it.expanded + parents) }
   }
 
   /**
@@ -2476,8 +2510,8 @@ class ClientSession(
           ),
       )
     }
-    tellSelectedRow(before)
-    if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
+    if (tree.selected != before) tellSelectedRow(before)
+    else if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
   }
 
   /**
@@ -2795,12 +2829,7 @@ class ClientSession(
       val id =
         runCatching { answer.unwrap() }.getOrNull()
           ?: return@advise log("The Project tree has no row for $path")
-      val nodes = mutableState.value.tree.nodes
-      val parents = generateSequence(nodes[id]?.parentId) { nodes[it]?.parentId }.toList()
-      loadedChildren += parents
-      mutableState.update {
-        it.copy(tree = it.tree.select(id).copy(expanded = it.tree.expanded + parents))
-      }
+      showRow(id)
       current.selection.set(id)
     }
   }
@@ -4714,9 +4743,9 @@ class ClientSession(
    */
   fun newProjectElement(bounds: IntRect) = onRd {
     val project = projectId ?: return@onRd log("No project yet; no New menu")
-    if (backendPopups?.clickedPopupButton(NEW_ELEMENT, bounds) == false) return@onRd
     val selected = mutableState.value.tree.selectedRows
     val context = toolWindowContext(project, PROJECT_TOOL_WINDOW, selected, null) ?: return@onRd
+    if (backendPopups?.clickedPopupButton(NEW_ELEMENT, bounds) == false) return@onRd
     actionMenus?.runAction(
       NEW_ELEMENT,
       HeaderActions.TITLE.place,
@@ -5073,18 +5102,26 @@ class ClientSession(
   }
 
   /**
-   * The main menu's context: the Project tree's when it had the focus last, as JetBrains Client
-   * sends for a focused tree (the selected row, the Project tool window), else [actionContext].
+   * The main menu's context: that of the pane that had the focus last, as JetBrains Client takes
+   * the focused component's. The editor's is [actionContext].
+   *
+   * shortcut: for a tool window other than Project it is the project alone, so its own selection
+   * isn't used (Commit). Give each window its context once JetBrains Client's is measured.
    */
   private fun mainMenuContext(): ActionTimestampSetModel? {
-    val project = projectId
-    if (focusedPane != FocusedPane.PROJECT || project == null) return actionContext()
-    return toolWindowContext(
-      project,
-      PROJECT_TOOL_WINDOW,
-      mutableState.value.tree.selectedRows,
-      null,
-    )
+    val project = projectId ?: return actionContext()
+    return when (focusedPane) {
+      FocusedPane.EDITOR -> actionContext()
+      FocusedPane.PROJECT -> windowContext(project, PROJECT_TOOL_WINDOW)
+      FocusedPane.TOOL_WINDOW -> windowContext(project, null)
+    }
+  }
+
+  /** The context of the tool window [windowId]; the project alone when it has none of its own. */
+  private fun windowContext(project: RdProjectId, windowId: String?): ActionTimestampSetModel {
+    val rows = mutableState.value.tree.selectedRows
+    return toolWindowContext(project, windowId, rows, changesView?.selectionJson())
+      ?: ActionTimestampSetModel(listOf(ProjectTimestampModel(project)))
   }
 
   /**
@@ -5414,13 +5451,7 @@ class ClientSession(
       val menus = actionMenus ?: return@onRdOr disabled()
       // The focused tool window's context, as its right-click menu has it (row 146): Show Diff on
       // the Commit list's selected file.
-      val context =
-        toolWindowContext(
-          project,
-          activeToolWindow,
-          mutableState.value.tree.selectedRows,
-          changesView?.selectionJson(),
-        ) ?: ActionTimestampSetModel(listOf(ProjectTimestampModel(project)))
+      val context = windowContext(project, activeToolWindow)
       menus.runFirstEnabled(
         actionIds,
         KEYBOARD_PLACE,
@@ -9589,6 +9620,7 @@ class ClientSession(
       // Unless the backend's default pane (e.g. the welcome project's) is already showing.
       if ((projectView.currentPane.value as String?) == null)
         projectView.currentPane.set(PROJECT_PANE)
+      candidate.selection.advise(paneLifetime) { followBackendRow() }
       candidate.items.view(paneLifetime) { itemLifetime, id, item ->
         val node = item.toNode(id)
         val name = node.fragments.firstOrNull()?.text.orEmpty()
@@ -9610,7 +9642,13 @@ class ClientSession(
         val follows =
           ProjectBehavior.ALWAYS_SELECT_OPENED_FILE in
             mutableState.value.projectViews.projectBehavior
-        if (node.path != null && node.path == selectedPath && !follows) updateTree { it.select(id) }
+        if (node.path != null && node.path == selectedPath && !follows) {
+          val before = mutableState.value.tree.selected
+          updateTree { it.select(id) }
+          tellSelectedRow(before)
+        }
+        if (id == candidate.selection.value) followBackendRow()
+        if (node.parentId == null) selectFirstRowSoon()
         // IntelliJ opens with the project root expanded.
         if (
           node.parentId == null &&
@@ -9627,12 +9665,7 @@ class ClientSession(
           loadedChildren -= id
           updateTree { it.copy(nodes = it.nodes - id) }
           if (id == tree.selected) goneRow = node
-          if (selected)
-            markupTimer.schedule(
-              { onRd { restoreSelection() } },
-              ROW_GONE_MS,
-              TimeUnit.MILLISECONDS,
-            )
+          if (selected) restoreSelectionSoon()
         }
       }
     }
@@ -9689,6 +9722,31 @@ class ClientSession(
   }
 
   /**
+   * `ProjectViewImpl` selects the first row when the Project window is first shown
+   * (`TreeUtil.promiseSelectFirst`). Without a row of ours an action is about the backend's own
+   * selection, the project's folder, which the user doesn't see marked (issue 1137).
+   *
+   * Not at once: a row the backend has selected already goes first ([followBackendRow]), and both
+   * its id and the row itself can arrive after the first row.
+   */
+  private fun selectFirstRow() {
+    val tree = mutableState.value.tree
+    if (tree.selectedRows.isNotEmpty()) return
+    if (tree.selected != null) return restoreSelection()
+    val first = tree.visibleRows().firstOrNull()?.first?.id ?: return
+    updateTree { it.select(first) }
+    tellSelectedRow(null)
+  }
+
+  private fun selectFirstRowSoon() {
+    markupTimer.schedule({ onRd { selectFirstRow() } }, ROW_GONE_MS, TimeUnit.MILLISECONDS)
+  }
+
+  private fun restoreSelectionSoon() {
+    markupTimer.schedule({ onRd { restoreSelection() } }, ROW_GONE_MS, TimeUnit.MILLISECONDS)
+  }
+
+  /**
    * `RestoreSelectionListener`: the selected rows went, e.g. by Delete. Not at once, because a row
    * that moves goes before it comes back.
    */
@@ -9701,7 +9759,6 @@ class ClientSession(
     restoredRow = gone.id to selected
     mutableState.update { it.copy(tree = it.tree.withSelectionRestored(gone)) }
     tellSelectedRow(before.selected)
-    if (focusedPane == FocusedPane.PROJECT) refreshMainMenu()
   }
 
   private fun expand(nodeId: Int) {
@@ -12929,8 +12986,10 @@ class ClientSession(
     /**
      * The context JetBrains Client sends for tool window [windowId]'s focused view; null for one
      * with no context of its own (the project's then). The Project tree: the selected rows
-     * [treeSelected] and the window. The Commit window's changes list: its selection as
-     * `CHANGES_VIEW_SELECTION` ([ChangesViewClient.selectionJson]), null without one.
+     * [treeSelected] and the window; null without a row, as the backend would take its own Project
+     * window's selection for the window's name alone, and delete what no row shows (issue 1137).
+     * The Commit window's changes list: its selection as `CHANGES_VIEW_SELECTION`
+     * ([ChangesViewClient.selectionJson]), null without one.
      */
     fun toolWindowContext(
       project: RdProjectId,
@@ -12940,17 +12999,19 @@ class ClientSession(
     ): ActionTimestampSetModel? =
       when (windowId) {
         PROJECT_TOOL_WINDOW ->
-          ActionTimestampSetModel(
-            listOf(
-              ProjectTimestampModel(project),
-              NavigatablesArrayTimestampModel(emptyList()),
-              ProjectViewTimestampModel(PROJECT_PANE, treeSelected),
-              ControlTimestampModel(ToolWindowComponentId(project, PROJECT_TOOL_WINDOW)),
-              CustomDataTimestampModel(
-                listOf(CustomDataSerialized("TOOL_WINDOW_ID", "\"$PROJECT_TOOL_WINDOW\"")),
+          if (treeSelected.isEmpty()) null
+          else
+            ActionTimestampSetModel(
+              listOf(
+                ProjectTimestampModel(project),
+                NavigatablesArrayTimestampModel(emptyList()),
+                ProjectViewTimestampModel(PROJECT_PANE, treeSelected),
+                ControlTimestampModel(ToolWindowComponentId(project, PROJECT_TOOL_WINDOW)),
+                CustomDataTimestampModel(
+                  listOf(CustomDataSerialized("TOOL_WINDOW_ID", "\"$PROJECT_TOOL_WINDOW\"")),
+                ),
               ),
-            ),
-          )
+            )
         COMMIT_TOOL_WINDOW ->
           changesSelection?.let {
             ActionTimestampSetModel(

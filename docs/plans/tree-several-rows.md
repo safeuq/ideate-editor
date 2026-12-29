@@ -322,3 +322,37 @@ The arrow takes a finger's tap up to 48 dp wide, as before this change (Compose'
 folder's icon opens the folder in the mode too; a tap on its name or beside it selects it.
 
 Tests: `TreePickingTest`. Not checked: a device, the running app, and the soft keyboard and the Back swipe there.
+
+## Addendum (2026-12-29, 05:51 IST): no action without a marked row (issue 1137)
+
+This replaces the notes above that a single selected row stays selected out of sight.
+
+Measured in Ideate before the fix, in a scratch project, with every dialog cancelled:
+
+| Situation | Keys | What came |
+|---|---|---|
+| Project focused, no row marked | Delete | the question to delete the project's folder with all its files |
+| the same | Rename, Move | their dialogs, for the project's folder |
+| the same | Safe Delete | disabled |
+| a file selected, then its folder closed | Delete | the question to delete that file's class, though no row was marked |
+| the same, then Structure focused with no row selected | F6 | "Move class …" for Project's hidden row |
+
+Why: without a row Ideate sent the Project window with an empty selection, and the backend then took
+its own selection, the project's folder. The last case came through the main menu: macOS runs a menu
+item's shortcut itself when the window refuses it, and the menu only knew the editor and Project.
+
+JetBrains Client 263.7307.200 marks the project's folder when the project opens. Its
+`ThinClientProjectViewPaneBinding` follows the pane's `selection` in both directions, and Swing's
+`JTree.setExpandedState` gives the selection of a hidden row to the folder that closed.
+
+Now:
+
+- The first row is selected from the start, unless the backend has one selected already.
+- A row the backend selects later is selected here too, as soon as it has arrived.
+- The backend also hears that no row is selected.
+- A folder that closes takes the place of the selected rows in it, also of a single one.
+- Without a selected row the context is the project alone, without the Project window.
+- After another tool window had the focus, the main menu's context is the project alone.
+
+Open: the main menu and Find Action should take the context of the tool window that had the focus
+last. That is to be measured in JetBrains Client first.

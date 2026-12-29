@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 /** The Project header's buttons and options, as IntelliJ's. */
 class ProjectTreeHeaderTest {
@@ -124,7 +125,7 @@ class ProjectTreeHeaderTest {
       return session.state.value.tree.selected
     }
     session.selectEditor(a)
-    assertEquals(null, selected())
+    assertNotEquals(2, selected())
     assertEquals(emptyList(), asked, "nothing is asked while the option is off")
     session.setProjectBehavior(ProjectBehavior.ALWAYS_SELECT_OPENED_FILE, true)
     assertEquals(2, selected())

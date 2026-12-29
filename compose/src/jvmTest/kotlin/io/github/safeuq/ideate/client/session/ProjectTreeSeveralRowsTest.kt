@@ -49,7 +49,8 @@ class ProjectTreeSeveralRowsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/842
    *
-   * One selected row: the backend gets its id alone, also when its folder is closed.
+   * One selected row: the backend gets its id alone. Closed, its folder takes its place (issue
+   * 1137): an action isn't about a file out of sight.
    */
   @Test
   fun oneSelectedRowIsSentAlone() {
@@ -59,8 +60,8 @@ class ProjectTreeSeveralRowsTest {
     chooseDelete(session, on = A)
     session.toggle(ROOT)
     fakeBackend.settle()
-    assertEquals(A, session.state.value.tree.selected)
-    assertEquals(listOf(A), session.state.value.tree.selectedRows)
+    assertEquals(listOf(ROOT), session.state.value.tree.selectedRows)
+    assertEquals(ROOT, pane.selection.value)
     assertEquals(listOf(listOf(A)), sentRows())
   }
 
@@ -155,7 +156,8 @@ class ProjectTreeSeveralRowsTest {
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/842
    *
-   * The only selected row was deleted: an action that needs no row still runs, without the old id.
+   * The only selected row was deleted: New runs again once its folder is selected, for that folder.
+   * Before that the backend would take the row it has selected itself (issue 1137).
    */
   @Test
   fun anActionStillRunsAfterTheSelectedRowWasDeleted() {
@@ -166,7 +168,11 @@ class ProjectTreeSeveralRowsTest {
     fakeBackend.settle()
     session.newProjectElement(IntRect(100, 10, 122, 32))
     fakeBackend.settle()
-    assertEquals(listOf(emptyList()), sentRows())
+    assertEquals(emptyList(), sentRows())
+    waitForRestoring()
+    session.newProjectElement(IntRect(100, 10, 122, 32))
+    fakeBackend.settle()
+    assertEquals(listOf(listOf(ROOT)), sentRows())
   }
 
   /**
