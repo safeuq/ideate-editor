@@ -1647,9 +1647,9 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
   fun editorShown(projectId: String): EditorShown =
     EditorShown(
       lineNumbers =
-        optionValue(projectId, "editor.xml", "EditorSettings", "ARE_LINE_NUMBERS_SHOWN") != "false",
+        optionValue(projectId, "editor.xml", "EditorSettings", LINE_NUMBERS_SHOWN) != "false",
       indentGuides =
-        optionValue(projectId, "editor.xml", "EditorSettings", "IS_INDENT_GUIDES_SHOWN") != "false",
+        optionValue(projectId, "editor.xml", "EditorSettings", INDENT_GUIDES_SHOWN) != "false",
       stickyLines =
         optionValue(projectId, "editor.xml", "EditorSettings", "SHOW_STICKY_LINES") != "false",
       stickyLinesLimit =
@@ -1692,6 +1692,8 @@ class JetBrainsWorkspace(private val productRoots: List<File>, private val ownRo
         LineNumeration.entries.firstOrNull {
           it.name == optionValue(projectId, "editor.xml", "EditorSettings", "LINE_NUMERATION")
         } ?: LineNumeration.ABSOLUTE,
+      breakpointsOverLineNumbers =
+        optionValue(projectId, "ui.lnf.xml", "UISettings", BREAKPOINTS_OVER_NUMBERS) != "false",
       softWraps = softWraps(projectId),
       dragAndDrop =
         optionValue(projectId, "editor.xml", "EditorSettings", "IS_DND_ENABLED") != "false",
@@ -2600,7 +2602,26 @@ data class EditorShown(
   val dragAndDrop: Boolean = true,
   /** "Show virtual space at file bottom" (`ADDITIONAL_PAGE_AT_BOTTOM`), off by default. */
   val spaceAtBottom: Boolean = false,
-)
+  /**
+   * "Breakpoints Over Line Numbers" (`UISettingsState.showBreakpointsOverLineNumbers`), on by
+   * default; off draws a breakpoint beside the gutter icons and leaves the numbers' clicks alone.
+   */
+  val breakpointsOverLineNumbers: Boolean = true,
+) {
+  /** With what the user chose in Ideate itself, by the options' names ([OpenEditors.Slot]). */
+  fun with(chosen: Map<String, String>) =
+    copy(
+      lineNumbers = chosen[LINE_NUMBERS_SHOWN]?.toBoolean() ?: lineNumbers,
+      indentGuides = chosen[INDENT_GUIDES_SHOWN]?.toBoolean() ?: indentGuides,
+      breakpointsOverLineNumbers =
+        chosen[BREAKPOINTS_OVER_NUMBERS]?.toBoolean() ?: breakpointsOverLineNumbers,
+    )
+}
+
+/** The names of [EditorShown]'s options in IntelliJ's files and in Ideate's own. */
+internal const val LINE_NUMBERS_SHOWN = "ARE_LINE_NUMBERS_SHOWN"
+internal const val INDENT_GUIDES_SHOWN = "IS_INDENT_GUIDES_SHOWN"
+internal const val BREAKPOINTS_OVER_NUMBERS = "showBreakpointsOverLineNumbers"
 
 /**
  * The line numbering of `option` LINE_NUMERATION (`EditorSettings.java`:264-268): the gutter shows

@@ -92,7 +92,7 @@ internal class ActionMenus(
    * asks when the submenu opens; Ideate's menu needs them up front, so each visible submenu is
    * asked for too, and the menu is published when the last answer is in. States asked for by id
    * come after that and change the open menu's rows; [once]: publish only with them, for a toolbar.
-   * [clientItems]: an item of Ideate's own, by the id of the group it is in.
+   * [clientItems]: items of Ideate's own, by the id of the group it is in.
    */
   fun show(
     serial: Int,
@@ -692,14 +692,20 @@ internal class ActionMenus(
  * presentation the menu showed.
  */
 /**
- * An item of Ideate's own, first or [last] in its group (`<add-to-group anchor="…">`), the last one
- * below a separator when it is [separated].
+ * [items] of Ideate's own, first or [last] in their group (`<add-to-group anchor="…">`), the last
+ * ones below a separator when they are [separated].
  */
 internal class ClientItem(
-  val item: MenuItem,
+  val items: List<MenuItem>,
   val last: Boolean = false,
   val separated: Boolean = false,
-)
+) {
+  constructor(
+    item: MenuItem,
+    last: Boolean = false,
+    separated: Boolean = false,
+  ) : this(listOf(item), last, separated)
+}
 
 internal class MenuTree(
   val place: String,
@@ -757,9 +763,9 @@ internal class MenuTree(
       .let { sent ->
         val own = clientItems[groupId] ?: return sent
         when {
-          !own.last -> listOf(own.item) + sent
-          own.separated -> sent + MenuSeparator + own.item
-          else -> sent + own.item
+          !own.last -> own.items + sent
+          own.separated -> sent + MenuSeparator + own.items
+          else -> sent + own.items
         }
       }
 
@@ -889,7 +895,7 @@ internal class MenuTree(
           visibleCount(child.actionId)
         else -> 1
       }
-    } + if (groupId in clientItems) 1 else 0
+    } + clientItems[groupId]?.items.orEmpty().size
 
   /**
    * `RevealGroup.postProcessVisibleChildren`: the names of `<override-text place="RevealInPopup">`.

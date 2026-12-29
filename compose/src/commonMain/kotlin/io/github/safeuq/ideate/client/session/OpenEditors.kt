@@ -251,7 +251,11 @@ class OpenEditors(
         uiChoices.choose(DOCUMENTATION_FONT_SIZE, options.fontSize.name)
       }
 
-      override fun editorShown(projectId: String) = workspace.editorShown(projectId)
+      override fun editorShown(projectId: String) =
+        workspace.editorShown(projectId).with(uiChoices.choices())
+
+      override fun saveEditorShown(option: String, on: Boolean) =
+        uiChoices.choose(option, on.toString())
 
       override fun terminalFont(projectId: String) =
         workspace.terminalFont(projectId, chosenFontSize())
@@ -457,6 +461,9 @@ class OpenEditors(
 
     /** What editors show ([JetBrainsWorkspace.editorShown]). */
     fun editorShown(projectId: String): EditorShown = EditorShown()
+
+    /** One of its options ([EditorShown.with]), app-wide in Ideate's own file. */
+    fun saveEditorShown(option: String, on: Boolean) {}
 
     /** The terminal's font size and line spacing ([JetBrainsWorkspace.terminalFont]). */
     fun terminalFont(projectId: String): EditorFont = EditorFont(lineSpacing = 1f)

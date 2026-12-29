@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -27,6 +28,7 @@ import io.github.safeuq.ideate.client.session.EditorCaret
 import io.github.safeuq.ideate.client.session.EditorFile
 import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.EditorShown
 import io.github.safeuq.ideate.client.session.GutterIcon
 import io.github.safeuq.ideate.client.session.GutterIcons
 import io.github.safeuq.ideate.client.session.LineBreakpoint
@@ -41,6 +43,7 @@ import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.UiTheme
 import io.github.safeuq.ideate.client.ui.theme.editorFont
+import io.github.safeuq.ideate.client.ui.theme.editorShown
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -204,6 +207,109 @@ class BreakpointHoverTest {
       listOf(existing),
       BreakpointClick.Install(1),
       BreakpointClick.Remove(existing),
+    )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1154
+   *
+   * With Breakpoints Over Line Numbers off the icon is in the icons area, where a click removes the
+   * breakpoint and a right click opens its editor. The number stays, and a press on it is no longer
+   * about breakpoints.
+   */
+  @Test
+  fun aBreakpointBesideTheNumberIsInTheIconsArea() {
+    val existing =
+      LineBreakpoint(JsonPrimitive("b1"), "/Main.java", 1, enabled = true, temporary = false)
+    val clicks = mutableListOf<BreakpointClick>()
+    val edited = mutableListOf<String>()
+    val asked = mutableListOf<Int>()
+    var menus = 0
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _, _ -> },
+        undo = {},
+        redo = {},
+        breakpointClick = { click, _ -> clicks += click },
+        lineTakesBreakpoint = { line, _ -> asked += line },
+        gutterAreaMenu = { _, _ -> menus++ },
+        editBreakpoint = { edited += it },
+      )
+    editorShown = EditorShown(breakpointsOverLineNumbers = false)
+    showUi(
+      300,
+      200,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(300.dp, 200.dp).testTag("editor"),
+            breakpoints = listOf(existing),
+          )
+        }
+      },
+    ) {
+      fun press(x: Int, button: MouseButton = MouseButton.Primary) {
+        onNodeWithTag("editor").performMouseInput {
+          click(Offset(x.dp.toPx(), 32.dp.toPx()), button)
+        }
+        mainClock.advanceTimeBy(1_000)
+      }
+      fun image() = onNodeWithTag("editor").captureToImage().toPixelMap().buffer.toList()
+      val beside = image()
+      editorShown = EditorShown()
+      waitForIdle()
+      val over = image()
+      editorShown = EditorShown(breakpointsOverLineNumbers = false)
+      waitForIdle()
+      val columns = beside.indices.filter { beside[it] != over[it] }.map { it % 300 }
+      assertTrue(columns.any { it in 8..22 }, "the number is back: $columns")
+      assertTrue(columns.any { it in 24..34 }, "the icon is beside it: $columns")
+      press(15)
+      assertEquals(emptyList<Any>(), clicks.toList() + asked, "on the number")
+      press(29, MouseButton.Secondary)
+      assertEquals(listOf("\"b1\"") to 0, edited to menus)
+      press(29)
+      assertEquals(listOf<Any>(BreakpointClick.Remove(existing)), clicks)
+      press(15, MouseButton.Secondary)
+      assertEquals(1 to 1, edited.size to menus)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1154
+   *
+   * The icon's place: with the option on but no line numbers, from the left as any icon; with the
+   * option off, at the right edge. A breakpoint between two lines has no icon there.
+   */
+  @Test
+  fun aBreakpointWithoutLineNumbersIsAGutterIcon() {
+    val run = GutterIcon(0, listOf("expui/run/run.svg"), id = 1)
+    val breakpoints =
+      listOf("ON_LINE", "INTER_LINE").map {
+        LineBreakpoint(
+          JsonPrimitive(it),
+          "/Main.java",
+          1,
+          enabled = true,
+          temporary = false,
+          placement = it,
+        )
+      }
+    fun placed(shown: EditorShown) =
+      withBreakpointIcons(listOf(run), breakpoints, intArrayOf(0, 13), shown).map {
+        it.offset to it.alignment
+      }
+    val runs = 0 to GutterIcons.LEFT
+    assertEquals(listOf(runs), placed(EditorShown()))
+    assertEquals(listOf(runs, 13 to GutterIcons.LEFT), placed(EditorShown(lineNumbers = false)))
+    assertEquals(
+      listOf(runs, 13 to GutterIcons.RIGHT),
+      placed(EditorShown(breakpointsOverLineNumbers = false)),
     )
   }
 
@@ -398,6 +504,7 @@ class BreakpointHoverTest {
   fun backToDefaults() {
     LafManager.setCurrentLookAndFeel(LafManager.defaultDarkTheme)
     editorFont = EditorFont()
+    editorShown = EditorShown()
   }
 
   /** Bug: https://github.com/safeuq/ideate-editor/issues/321 */

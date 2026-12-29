@@ -162,6 +162,31 @@ class OpenEditorsTest {
   }
 
   /**
+   * What all editors show starts as JetBrains Client stored it; a choice made here goes to Ideate's
+   * own file.
+   *
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1154
+   */
+  @Test
+  fun whatEditorsShowIsKept() {
+    val root = Files.createTempDirectory("ideate").toFile()
+    val options = root.resolve("options").apply { mkdirs() }
+    val before =
+      """<application><component name="UISettings">
+        <option name="showBreakpointsOverLineNumbers" value="false" /></component></application>"""
+    options.resolve("ui.lnf.xml").writeText(before)
+    val choices = MemoryText()
+    fun slot() =
+      OpenEditors(MemoryText(), JetBrainsWorkspace(emptyList(), root), choices).slot("link")
+    assertEquals(EditorShown(breakpointsOverLineNumbers = false), slot().editorShown("p1"))
+    slot().saveEditorShown(BREAKPOINTS_OVER_NUMBERS, true)
+    slot().saveEditorShown(LINE_NUMBERS_SHOWN, false)
+    slot().saveEditorShown(INDENT_GUIDES_SHOWN, false)
+    assertEquals(EditorShown(lineNumbers = false, indentGuides = false), slot().editorShown("p1"))
+    assertEquals(before, options.resolve("ui.lnf.xml").readText())
+  }
+
+  /**
    * The names under the tool windows' icons start as JetBrains Client stored them; a choice made
    * here goes to Ideate's own file.
    *

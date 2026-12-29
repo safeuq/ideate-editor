@@ -166,6 +166,7 @@ import io.github.safeuq.ideate.client.session.EditorFont
 import io.github.safeuq.ideate.client.session.EditorKey
 import io.github.safeuq.ideate.client.session.EditorKind
 import io.github.safeuq.ideate.client.session.EditorScheme
+import io.github.safeuq.ideate.client.session.EditorShown
 import io.github.safeuq.ideate.client.session.EditorSwitch
 import io.github.safeuq.ideate.client.session.ErrorStripe
 import io.github.safeuq.ideate.client.session.ExecutionPoint
@@ -294,6 +295,8 @@ internal class EditorMetrics(
   val iconAreaLeft: Float,
   /** The icons area's width in dp ([GutterIcons.iconsAreaWidth]). */
   val iconsAreaWidth: Int = 17,
+  /** Breakpoints are drawn and clicked on the line numbers; else in the icons area. */
+  val breakpointsOverNumbers: Boolean = true,
   /** The text annotation columns (Git blame), left of the line numbers. */
   val annotationColumns: TextAnnotations.Columns =
     TextAnnotations.Columns(emptyList(), emptyList(), 0f),
@@ -827,11 +830,15 @@ fun EditorView(
           .maxOfOrNull { measurer.measure(it.text, annotationStyle).size.width.toFloat() } ?: 0f
       }
     }
+  val gutterIcons =
+    remember(file.gutterIcons, breakpointsByLine, lines, shownHere) {
+      withBreakpointIcons(file.gutterIcons, breakpointsByLine.values, lines.starts, shownHere)
+    }
   // By the rows without soft wraps: the gutter's width decides where lines are wrapped.
   val maxGutterIcons =
-    remember(file.gutterIcons, unwrapped, shownHere.gutterIcons) {
+    remember(gutterIcons, unwrapped, shownHere.gutterIcons) {
       // LINE_NUMBERS icons sit in the numbers column (isMergedWithLineNumbers) and take no room.
-      gutterIconsShown(shownHere.gutterIcons, file.gutterIcons) {
+      gutterIconsShown(shownHere.gutterIcons, gutterIcons) {
           unwrapped.value.visualRowOf(it)
         }
         .values
@@ -854,6 +861,7 @@ fun EditorView(
       showLineNumbers,
       editorShown.foldingOutline,
       shownHere.gutterIcons,
+      shownHere.breakpointsOverLineNumbers,
       editorShown.fullLineHeightCaret,
     ) {
       with(density) {
@@ -929,6 +937,7 @@ fun EditorView(
           // Icons area (17 px) after the line numbers and their gap.
           iconAreaLeft = iconAreaLeft,
           iconsAreaWidth = gutterRight.iconsAreaWidthDp,
+          breakpointsOverNumbers = shownHere.breakpointsAreOverNumbers,
           annotationColumns = annotationColumns,
           gutterScale = gutterScale,
         )
@@ -1074,8 +1083,8 @@ fun EditorView(
   // Every icon of a visual row, in GutterIcons.ordered's order (ClientSession sorts them); an
   // icon on a line hidden in a fold goes to the fold's row, as IntelliJ's gutter.
   val gutterIconsByLine =
-    remember(file.gutterIcons, lines, visual, shownHere.gutterIcons) {
-      gutterIconsShown(shownHere.gutterIcons, file.gutterIcons) { visual.visualRowOf(it) }
+    remember(gutterIcons, lines, visual, shownHere.gutterIcons) {
+      gutterIconsShown(shownHere.gutterIcons, gutterIcons) { visual.visualRowOf(it) }
     }
   // Read by the pointer handlers, which restart only on a new file, font, density or tab size.
   latest.gutterIcons = gutterIconsByLine
@@ -3094,9 +3103,10 @@ fun EditorView(
 
   /**
    * The gutter icon under [position] and the top-right corner of its line's icon cell (px), where
-   * its tooltip goes: the icon itself, not the gap after it.
+   * its tooltip goes: the icon itself, not the gap after it. With [breakpoint] only a breakpoint's,
+   * else any but that.
    */
-  fun gutterIconHit(position: Offset): Pair<GutterIcon, Offset>? {
+  fun gutterIconHit(position: Offset, breakpoint: Boolean = false): Pair<GutterIcon, Offset>? {
     if (!showGutter) return null
     val item =
       listState.layoutInfo.visibleItemsInfo.firstOrNull {
@@ -3110,6 +3120,7 @@ fun EditorView(
         latest.metrics.gutterScale.iconWidth,
         position.x / density.density,
       ) ?: return null
+    if ((icons[index].id == BREAKPOINT_ICON) != breakpoint) return null
     return icons[index] to
       Offset(
         (lefts[index] + latest.metrics.gutterScale.iconWidth + 4) * density.density,
@@ -3221,6 +3232,15 @@ fun EditorView(
           latest.metrics.iconAreaLeft + latest.metrics.iconsAreaWidth * density.density,
         )
     }
+
+  /**
+   * [breakpointAreaAt] for a click or the hover icon: not the line numbers when breakpoints aren't
+   * over them (`FrontendXLineBreakpointVisualizationManager.isInsideClickableGutterArea`).
+   */
+  fun breakpointPressAreaAt(position: Offset): GutterArea =
+    breakpointAreaAt(position).takeIf {
+      it != GutterArea.LINE_NUMBERS || latest.metrics.breakpointsOverNumbers
+    } ?: GutterArea.OTHER
 
   /**
    * The line (or the place between two lines) under [position] for breakpoints, with the pointer's
@@ -3484,7 +3504,7 @@ fun EditorView(
     onLine: Boolean = false,
   ) {
     val line = latest.lines.lineOf(offsetAt(position))
-    val area = breakpointAreaAt(position)
+    val area = breakpointPressAreaAt(position)
     val spot = breakpointSpotAt(position, modifiers, onLine)
     val existing = latest.breakpoints[line]
     // A logpoint's icon on its block inlay: a click on it removes it, as on any breakpoint icon.
@@ -3839,7 +3859,10 @@ fun EditorView(
             }
             // A breakpoint's right-click action is its editor balloon
             // (EditBreakpointAction.ContextAction).
-            if (breakpointAreaAt(position) == GutterArea.LINE_NUMBERS) {
+            if (
+              breakpointPressAreaAt(position) == GutterArea.LINE_NUMBERS ||
+                gutterIconHit(position, breakpoint = true) != null
+            ) {
               latest.breakpoints[latest.lines.lineOf(offsetAt(position))]?.let {
                 actions.editBreakpoint(it.id.toString())
                 return@onOpen
@@ -4226,7 +4249,7 @@ fun EditorView(
                       else if (
                         change.type == PointerType.Mouse &&
                           !leftEditor &&
-                          breakpointAreaAt(change.position) == GutterArea.LINE_NUMBERS
+                          breakpointPressAreaAt(change.position) == GutterArea.LINE_NUMBERS
                       )
                         breakpointSpotAt(change.position, modifiers)?.let {
                           GhostAsk(it, modifiers.isShiftPressed, modifiers.isAltPressed)
@@ -4414,7 +4437,7 @@ fun EditorView(
                     // A press focuses the editor, in the gutter too (EditorImpl.MyMouseAdapter); a
                     // finger's in the gutter doesn't, as the keyboard would cover the code (D41).
                     val onBreakpoint =
-                      !press.middlePress && breakpointAreaAt(position) != GutterArea.OTHER
+                      !press.middlePress && breakpointPressAreaAt(position) != GutterArea.OTHER
                     if (!press.fingerPress || position.x >= latest.metrics.gutterWidth)
                       focusAt(position)
                     // The icons area off an icon: a breakpoint, the caret stays (EditorImpl doesn't
@@ -4499,7 +4522,8 @@ fun EditorView(
                     // lines from the press, a click without a drag toggles the breakpoint; with
                     // Shift too (a logging one, or between the lines).
                     if (
-                      primaryButton && breakpointAreaAt(down.position) == GutterArea.LINE_NUMBERS
+                      primaryButton &&
+                        breakpointPressAreaAt(down.position) == GutterArea.LINE_NUMBERS
                     ) {
                       var dragged = false
                       drag(down.id) { change ->
@@ -5926,6 +5950,39 @@ internal fun gutterIconsShown(
   rowOf: (Int) -> Int,
 ): Map<Int, List<GutterIcon>> = if (gutterIcons) icons.groupBy { rowOf(it.offset) } else emptyMap()
 
+/** [GutterIcon.id] of a breakpoint drawn as a gutter icon. */
+private const val BREAKPOINT_ICON = -1L
+
+/** Whether a breakpoint takes its line's number's place (`isMergedWithLineNumbers`). */
+private val EditorShown.breakpointsAreOverNumbers
+  get() = breakpointsOverLineNumbers && lineNumbers
+
+/**
+ * [icons] and those of [breakpoints] that aren't over the line numbers: at the icons area's right
+ * edge (`XBreakpointUtil`'s renderer, `Alignment.RIGHT`), or first from the left when only the
+ * numbers are missing (`EditorGutterComponentImpl.processIconsRowForY`).
+ */
+internal fun withBreakpointIcons(
+  icons: List<GutterIcon>,
+  breakpoints: Collection<LineBreakpoint>,
+  lineStarts: IntArray,
+  shown: EditorShown,
+): List<GutterIcon> {
+  if (shown.breakpointsAreOverNumbers || breakpoints.isEmpty()) return icons
+  val alignment = if (shown.breakpointsOverLineNumbers) GutterIcons.LEFT else GutterIcons.RIGHT
+  return icons +
+    breakpoints
+      .filter { it.placement != "INTER_LINE" && it.line in lineStarts.indices }
+      .map {
+        GutterIcon(
+          lineStarts[it.line],
+          listOf(Breakpoints.iconPath(it)),
+          id = BREAKPOINT_ICON,
+          alignment = alignment,
+        )
+      }
+}
+
 /**
  * The line-number column's width: 0 wide when "Show line numbers" is off
  * (EditorSettingsExternalizable.java:101), so the gutter narrows as
@@ -6231,7 +6288,9 @@ private fun EditorLine(
   val watchPainter = if (inlineValues.any { it.isWatch }) icons.painter(WATCH_ICON) else null
   val gutterIconPainters = gutterIcons.map { icons.painter(it.iconPaths.first()) }
   val breakpointPainter =
-    breakpoint?.takeIf { logpointGap == 0 }?.let { icons.painter(Breakpoints.iconPath(it)) }
+    breakpoint
+      ?.takeIf { logpointGap == 0 && metrics.breakpointsOverNumbers }
+      ?.let { icons.painter(Breakpoints.iconPath(it)) }
   // EditorGutterComponentImpl.paintLineNumbers: the hover icon only on a line without one; the
   // inter-line one sits on the line's top edge over anything and keeps the number.
   val interLineGhost = breakpointGhost == BreakpointHoverType.INTER_LINE_ONLY

@@ -857,3 +857,17 @@ out (its log lists it as excluded). The item stays grey, now in the main menu to
   Editors" goes on from the active editor's size and takes its own size away. Consoles and diffs have no size of their own,
   and an editor's size isn't kept when its file is closed or Ideate is started again.
 - Not checked: a phone and a tablet.
+
+**Addendum, 29 Dec 2026, 08:19 IST.** Appearance in the gutter's menu has the client's three rows, before the backend's Show
+Sticky Lines and Breadcrumbs (`EditorGutterPopupMenu.Appearance`, issue 1154). They change all editors.
+
+- Show Line Numbers and Show Indent Guides also change the selected editor if it was switched by itself in View, Active Editor
+  (`ToggleShowLineNumbersGloballyAction.setSelected`).
+- Breakpoints Over Line Numbers (`ShowBreakpointsOverLineNumbersAction`) is grey while no line numbers are shown. With it off a
+  breakpoint is an icon at the right edge of the icons area, and the line keeps its number. A click on that area sets or
+  removes the breakpoint, a click on the number doesn't. A second icon in a line makes the area wider, so the text moves to
+  the side, as in IntelliJ. With it on but no line numbers the icon is the first from the left.
+- All three start as JetBrains Client stored them (`editor.xml`, and `showBreakpointsOverLineNumbers` in `ui.lnf.xml`). A
+  choice made in Ideate is kept in Ideate's own file.
+- Highlight Only Current Declaration is still missing.
+- Not checked: a phone and a tablet.

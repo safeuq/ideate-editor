@@ -24,6 +24,9 @@ enum class EditorSwitch(
   /** Whether it is on in an editor with these [choices]. */
   fun isOn(choices: Map<EditorSwitch, Boolean>): Boolean = choices[this] ?: isOn(editorShown)
 
+  /** What editors show with it [on] in all of them. */
+  fun everywhere(on: Boolean): EditorShown = editorShown.turned(on)
+
   /** Whether it is on in the shown editor; false without one. */
   fun isOn(state: SessionState): Boolean = state.shownTextFile?.let { isOn(it.switches) } == true
 

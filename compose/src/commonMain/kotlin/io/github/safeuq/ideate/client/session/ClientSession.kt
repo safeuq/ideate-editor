@@ -2087,16 +2087,70 @@ class ClientSession(
   fun toggleInEditor(actionId: String): Boolean {
     val switch = EditorSwitch.of(actionId) ?: return false
     val path = mutableState.value.selectedTextFile ?: return false
-    onRd {
-      val documentId =
-        tabControls.keys.firstOrNull { pathOf(it.documentId) == path }?.documentId
-          ?: return@onRd log("The editor is not there yet; $actionId does nothing")
-      val editor = shownEditor(documentId)
-      val choices = editorSwitches[editor].orEmpty()
-      editorSwitches[editor] = choices + (switch to !switch.isOn(choices))
-      publishDocument(documentId)
-    }
+    switchInEditor(path) { it + (switch to !switch.isOn(it)) }
     return true
+  }
+
+  private fun switchInEditor(
+    path: String,
+    change: (Map<EditorSwitch, Boolean>) -> Map<EditorSwitch, Boolean>,
+  ) = onRd {
+    val documentId =
+      tabControls.keys.firstOrNull { pathOf(it.documentId) == path }?.documentId
+        ?: return@onRd log("The editor is not there yet; nothing is switched")
+    val editor = shownEditor(documentId)
+    editorSwitches[editor] = change(editorSwitches[editor].orEmpty())
+    publishDocument(documentId)
+  }
+
+  /**
+   * Turns [switch] for all editors and saves it as [option]. The selected editor follows even if it
+   * was switched by itself (`ToggleShowLineNumbersGloballyAction.setSelected`).
+   */
+  private fun switchEverywhere(switch: EditorSwitch, option: String, on: Boolean) {
+    editorShown = switch.everywhere(on)
+    savedEditors?.saveEditorShown(option, on)
+    val path = mutableState.value.selectedTextFile ?: return
+    switchInEditor(path) { if (switch in it) it + (switch to on) else it }
+  }
+
+  /**
+   * The rows of the gutter menu's Appearance that belong to the client
+   * (`EditorGutterPopupMenu.Appearance`), before the backend's Show Sticky Lines.
+   */
+  private fun gutterAppearanceItems(): List<MenuItem> {
+    val shown = editorShown
+    fun row(id: String, label: String, checked: Boolean, enabled: Boolean, choose: () -> Unit) =
+      MenuItem(label, id = id, checked = checked, enabled = enabled, onClick = choose)
+    return listOf(
+      row(
+        "EditorGutterToggleGlobalLineNumbers",
+        IdeateBundle.message("action.EditorGutterToggleGlobalLineNumbers.text"),
+        shown.lineNumbers,
+        enabled = true,
+      ) {
+        switchEverywhere(EditorSwitch.LINE_NUMBERS, LINE_NUMBERS_SHOWN, !shown.lineNumbers)
+      },
+      // ShowBreakpointsOverLineNumbersAction
+      row(
+        "XDebugger.Show.Breakpoints.Over.Line.Numbers",
+        IdeateBundle.message("action.XDebugger.Show.Breakpoints.Over.Line.Numbers.text"),
+        shown.breakpointsOverLineNumbers && shown.lineNumbers,
+        enabled = shown.lineNumbers,
+      ) {
+        val on = !shown.breakpointsOverLineNumbers
+        editorShown = shown.copy(breakpointsOverLineNumbers = on)
+        savedEditors?.saveEditorShown(BREAKPOINTS_OVER_NUMBERS, on)
+      },
+      row(
+        "EditorGutterToggleGlobalIndentLines",
+        IdeateBundle.message("action.EditorGutterToggleGlobalIndentLines.text"),
+        shown.indentGuides,
+        enabled = true,
+      ) {
+        switchEverywhere(EditorSwitch.INDENT_GUIDES, INDENT_GUIDES_SHOWN, !shown.indentGuides)
+      },
+    )
   }
 
   /** Gives [path]'s editor a font size of its own; null: that of all editors again. */
@@ -6793,6 +6847,7 @@ class ClientSession(
       )
     return mapOf(
       "EditorGutterPopupMenu" to ClientItem(settings, last = true, separated = true),
+      "EditorGutterPopupMenu.Appearance" to ClientItem(gutterAppearanceItems()),
       "DocCommentGutterIconContextMenu" to ClientItem(settings, last = true),
     )
   }

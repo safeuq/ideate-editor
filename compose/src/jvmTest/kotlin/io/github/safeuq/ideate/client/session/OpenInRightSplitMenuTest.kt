@@ -25,6 +25,7 @@ import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
 import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
+import io.github.safeuq.ideate.client.ui.theme.editorShown
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,7 +36,11 @@ class OpenInRightSplitMenuTest {
   private val fakeBackend = FakeBackend()
   private lateinit var projectId: RdProjectId
 
-  @AfterTest fun closeBackend() = fakeBackend.close()
+  @AfterTest
+  fun closeBackend() {
+    fakeBackend.close()
+    editorShown = EditorShown()
+  }
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/828
@@ -358,6 +363,67 @@ class OpenInRightSplitMenuTest {
     }
     menu(session).last().onClick()
     assertEquals("editor.preferences.gutterIcons", session.state.value.settings?.configurableId)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1154
+   *
+   * The gutter menu's Appearance had only the backend's rows. The client's three stand before them
+   * and change all editors; breakpoints can't be over line numbers that aren't shown.
+   */
+  @Test
+  fun theGuttersAppearanceChangesAllEditors() {
+    val session = session()
+    groups =
+      AsyncActionGroupExpandResponse(
+        emptyList(),
+        listOf(
+          GroupIdAndChildrenModel(
+            "EditorGutterPopupMenu",
+            listOf(group("EditorGutterPopupMenu.Appearance", flags = 0x13, text = "Appearance")),
+          ),
+          GroupIdAndChildrenModel(
+            "EditorGutterPopupMenu.Appearance",
+            listOf(item("EditorGutterToggleGlobalStickyLines", "Show Sticky Lines")),
+          ),
+        ),
+        emptyList(),
+      )
+    fun rows(): List<MenuItem> {
+      session.gutterAreaMenu(GutterArea.ICONS, 0)
+      repeat(3) { fakeBackend.settle() }
+      val menu = session.state.value.contextMenu!!.entries!!.filterIsInstance<SubMenu>().single()
+      return menu.entries.filterIsInstance<MenuItem>()
+    }
+    assertEquals(
+      listOf(
+        "Show Line Numbers" to true,
+        "Breakpoints Over Line Numbers" to true,
+        "Show Indent Guides" to true,
+        "Show Sticky Lines" to null,
+      ),
+      rows().map { it.label to it.checked },
+    )
+    fun switches() = session.state.value.shownTextFile!!.switches
+    // An editor switched by itself follows; one that wasn't has still no choice of its own.
+    session.toggleInEditor(EditorSwitch.LINE_NUMBERS.actionId)
+    fakeBackend.settle()
+    session.toggleInEditor(EditorSwitch.LINE_NUMBERS.actionId)
+    fakeBackend.settle()
+    assertEquals(mapOf(EditorSwitch.LINE_NUMBERS to true), switches())
+    rows()[0].onClick()
+    rows()[2].onClick()
+    fakeBackend.settle()
+    assertEquals(EditorShown(lineNumbers = false, indentGuides = false), editorShown)
+    assertEquals(mapOf(EditorSwitch.LINE_NUMBERS to false), switches())
+    assertEquals(false to false, rows()[1].let { it.checked to it.enabled })
+    rows()[0].onClick()
+    rows()[1].onClick()
+    assertEquals(
+      EditorShown(indentGuides = false, breakpointsOverLineNumbers = false),
+      editorShown,
+    )
+    assertEquals(false to true, rows()[1].let { it.checked to it.enabled })
   }
 
   /** [FILE]'s menu when the backend sends [items] in `RevealGroup`. */
