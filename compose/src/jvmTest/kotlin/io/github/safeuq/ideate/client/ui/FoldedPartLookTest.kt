@@ -57,6 +57,7 @@ class FoldedPartLookTest {
                 mapOf(
                   "FOLDED_TEXT_BORDER_COLOR" to 0xFFFF00FF,
                   "SELECTION_BACKGROUND" to 0xFF0000FF,
+                  "SELECTION_BACKGROUND_INACTIVE" to 0xFF0000FF,
                 ),
               ),
               emptyMap(),

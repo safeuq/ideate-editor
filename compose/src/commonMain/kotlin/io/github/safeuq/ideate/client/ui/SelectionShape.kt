@@ -5,9 +5,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import io.github.safeuq.ideate.client.session.DiffMarks
 import io.github.safeuq.ideate.client.session.EditorCaret
+import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.VisualLines
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /** A selected part of a row, px from the text's left edge. */
 internal data class SelectedPart(val left: Float, val right: Float)
@@ -153,6 +156,29 @@ internal fun DrawScope.drawSelectedRow(row: SelectedRow, color: Color, lineHeigh
     corner(row.below, isLeft = true, isTop = false)
     path.close()
     drawPath(path, color)
+  }
+}
+
+/**
+ * `SelectionModelImpl.getTextAttributes`: the selection is grey where the focus isn't. A scheme
+ * without a colour for that gets one mixed from the other and its background.
+ */
+internal fun EditorScheme.selectionBackground(isActive: Boolean): Color? {
+  val active = color("SELECTION_BACKGROUND")
+  val shown =
+    if (isActive) active
+    else
+      color("SELECTION_BACKGROUND_INACTIVE")
+        ?: active?.let { DiffMarks.mix(background, desaturated(it), 0.3) }
+  return shown?.let { Color(it) }
+}
+
+/** `ColorUtil.desaturate` by two tones, each a saturation divided by 1.1. */
+private fun desaturated(color: Long): Long {
+  val channels = listOf(16, 8, 0).associateWith { (color shr it) and 0xFF }
+  val brightest = channels.values.max()
+  return channels.entries.fold(color and 0xFF000000) { result, (shift, channel) ->
+    result or ((brightest - ((brightest - channel) / (1.1 * 1.1)).roundToLong()) shl shift)
   }
 }
 

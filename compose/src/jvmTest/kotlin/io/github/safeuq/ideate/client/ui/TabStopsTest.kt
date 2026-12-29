@@ -35,7 +35,13 @@ class TabStopsTest {
     EditorScheme(
       "Test",
       listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
-      listOf(mapOf("CARET_ROW_COLOR" to 0xFF1E1F22, "SELECTION_BACKGROUND" to 0xFF00FF00)),
+      listOf(
+        mapOf(
+          "CARET_ROW_COLOR" to 0xFF1E1F22,
+          "SELECTION_BACKGROUND" to 0xFF00FF00,
+          "SELECTION_BACKGROUND_INACTIVE" to 0xFF00FF00,
+        ),
+      ),
       emptyMap(),
     )
 

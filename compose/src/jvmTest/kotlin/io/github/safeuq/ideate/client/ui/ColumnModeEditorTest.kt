@@ -49,6 +49,7 @@ class ColumnModeEditorTest {
         mapOf(
           "CARET_ROW_COLOR" to 0xFF1E1F22,
           "SELECTION_BACKGROUND" to 0xFF00FF00,
+          "SELECTION_BACKGROUND_INACTIVE" to 0xFF00FF00,
           "CARET_COLOR" to 0xFFFF0000,
         ),
       ),

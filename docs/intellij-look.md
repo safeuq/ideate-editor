@@ -1713,3 +1713,28 @@ Compared in both programs: whole file, middle of a line, folds, hints, soft wrap
 whole file and middle of a line in Islands Light. The edges are at the same pixel or the one beside it. Code Vision above a
 line is only covered by tests. Not checked: a line scrolled sideways beside the client, High contrast, a phone and a tablet.
 Ideate takes the width of a digit for "one letter", IntelliJ that of an M; they differ only in a proportional font.
+
+## Addendum (2026-12-29, 05:56 IST): the selection without the focus (issue 1132)
+
+`SelectionModelImpl.getTextAttributes`: the selection has `SELECTION_BACKGROUND` only where the focus is, else
+`SELECTION_BACKGROUND_INACTIVE`. A scheme without that gets a mix: its background and 0.3 of the first color, made paler.
+Seen in JetBrains Client, the first and the last two in both Islands themes, the popups in Islands Dark:
+
+| Focus | Selection in the editor |
+| --- | --- |
+| Editor, its find bar, completion list open | blue |
+| Context menu or the list of Alt+Enter open | grey |
+| Another tool window; another program (by the source) | grey |
+| Any, in the lines pinned at the top | grey |
+
+- The terminal does the same, but its find bar floats over it and isn't a part of it: with the focus there it is grey.
+- A press on a grey selection leaves it grey until the click has cleared it
+  (`EditorImpl.shouldKeepSelectionInactiveOnMousePress`). Read in the source, not seen live.
+- Pinned lines had no selection in Ideate before. In themes without round corners theirs ends with the text.
+- The color is asked for while drawing, so a change of the focus lays out nothing.
+- A drag in the terminal takes the focus with its press (`EditorImpl.mousePressed`); before, only a click did.
+
+Compared in both programs, both Islands themes: editor, pinned lines and terminal, with and without the focus; for Ideate with a
+build that ignores whether its window is in front. That a menu and the list of Alt+Enter take the focus, and the completion list
+doesn't, is read in Ideate's code. On touch Ideate has no selection handles or copy bar, and closing the keyboard leaves the focus
+in the editor (by the code). Not checked: a phone and a tablet.

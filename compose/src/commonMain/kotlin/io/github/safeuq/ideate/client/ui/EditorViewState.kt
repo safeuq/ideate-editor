@@ -13,9 +13,11 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.WindowInfo
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.AddedLogpointBox
 import io.github.safeuq.ideate.client.session.BreakpointHoverType
@@ -412,6 +414,15 @@ internal class EditorFocus(val focusRequester: FocusRequester) {
   // Focus in a child (the logpoint box's field): its keys are not the editor's.
   var focusInChild by mutableStateOf(false)
 
+  // Focus in the find bar, which is beside the editor's node but part of the editor.
+  var inFindBar by mutableStateOf(false)
+
+  /**
+   * A press on the selection of an editor without the focus: the selection stays grey until it is
+   * cleared, and doesn't turn blue for a moment (`shouldKeepSelectionInactiveOnMousePress`).
+   */
+  var pressedOnInactive by mutableStateOf(false)
+
   // The logpoint box an arrow key moves the caret into.
   var logpointFocus by mutableStateOf<LogpointArrows.IntoBox?>(null)
   var caretOn by mutableStateOf(true)
@@ -419,6 +430,20 @@ internal class EditorFocus(val focusRequester: FocusRequester) {
 
   /** A replacement template with an error, e.g. "No group 2": Replace Error's message. */
   var replaceError by mutableStateOf<String?>(null)
+
+  /**
+   * `EditorImpl.isInFocus`, for the selection's colour. Read it while drawing. A popup with the
+   * focus is a window of its own; the completion list leaves the focus here.
+   */
+  fun isSelectionActive(window: WindowInfo) =
+    window.isWindowFocused && (focused || inFindBar) && !pressedOnInactive
+
+  /** The press is over: a click clears the selection, a menu takes the focus. */
+  suspend fun endPressOnInactive(carets: () -> List<EditorCaret>) {
+    val end = withFrameMillis { it } + PRESS_ENDS_MILLIS
+    while (carets().any { it.hasSelection } && withFrameMillis { it } < end) Unit
+    pressedOnInactive = false
+  }
 }
 
 /**
@@ -505,3 +530,6 @@ private class LatestState<T>(policy: SnapshotMutationPolicy<T?> = structuralEqua
     state.value = value
   }
 }
+
+/** The new caret of a click comes back from the session, within a frame or two. */
+private const val PRESS_ENDS_MILLIS = 200L

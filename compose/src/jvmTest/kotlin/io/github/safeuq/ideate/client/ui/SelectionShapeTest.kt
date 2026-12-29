@@ -185,7 +185,12 @@ class SelectionShapeTest {
               listOf(
                 mapOf("TEXT" to TextStyle(foreground = 0xFF000000, background = 0xFF000000)),
               ),
-              listOf(mapOf("SELECTION_BACKGROUND" to 0xFF0000FF)),
+              listOf(
+                mapOf(
+                  "SELECTION_BACKGROUND" to 0xFF0000FF,
+                  "SELECTION_BACKGROUND_INACTIVE" to 0xFF0000FF,
+                ),
+              ),
               emptyMap(),
             ),
             EditorActions(type = {}, key = {}, moveCaret = { _, _, _ -> }, undo = {}, redo = {}),

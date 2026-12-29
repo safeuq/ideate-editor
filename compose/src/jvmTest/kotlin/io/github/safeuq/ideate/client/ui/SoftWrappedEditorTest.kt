@@ -52,6 +52,7 @@ class SoftWrappedEditorTest {
           "LINE_NUMBER_ON_CARET_ROW_COLOR" to 0xFFFFFF00,
           "SOFT_WRAP_SIGN_COLOR" to 0xFF00FFFF,
           "SELECTION_BACKGROUND" to 0xFF00FF00,
+          "SELECTION_BACKGROUND_INACTIVE" to 0xFF00FF00,
         ),
       ),
       emptyMap(),

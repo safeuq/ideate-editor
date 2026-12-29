@@ -46,6 +46,7 @@ class MovingSeveralCaretsTest {
         mapOf(
           "CARET_COLOR" to 0xFFFF0000,
           "SELECTION_BACKGROUND" to 0xFF00FF00,
+          "SELECTION_BACKGROUND_INACTIVE" to 0xFF00FF00,
           "CARET_ROW_COLOR" to 0xFF0000FF,
         ),
       ),

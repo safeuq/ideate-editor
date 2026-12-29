@@ -64,6 +64,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -133,6 +134,7 @@ import io.github.safeuq.ideate.client.ui.keymap.KeyStrokeText
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.keymap.KeymapShortcuts
 import io.github.safeuq.ideate.client.ui.keymap.keyStrokeOf
+import io.github.safeuq.ideate.client.ui.selectionBackground
 import io.github.safeuq.ideate.client.ui.textTop
 import io.github.safeuq.ideate.client.ui.theme.Islands
 import io.github.safeuq.ideate.client.ui.theme.LafManager
@@ -612,7 +614,7 @@ fun TerminalView(
   }
 
   val fieldBackground = Color(palette.background)
-  val selectionColor = Color(scheme.color("SELECTION_BACKGROUND") ?: DEFAULT_SELECTION)
+  val windowInfo = LocalWindowInfo.current
   // TerminalSearchPresentation: BlockTerminalColors' search entries, the editor's when missing.
   val (matchStyle, currentMatchStyle) =
     remember(scheme) {
@@ -820,6 +822,8 @@ fun TerminalView(
             awaitEachGesture {
               val down = awaitFirstDown()
               if (down.type != PointerType.Mouse) return@awaitEachGesture
+              // `EditorImpl.mousePressed`: the press takes the focus, not only a click.
+              focusRequester.requestFocus()
               val anchor = cellAt(down.position)
               drag(down.id) { change ->
                 change.consume()
@@ -839,7 +843,10 @@ fun TerminalView(
           leftInset = leftInset,
           fieldBackground = fieldBackground,
           selection = selection,
-          selectionColor = selectionColor,
+          // The terminal's find bar floats over it: with the focus there the selection is grey.
+          selectionColor =
+            scheme.selectionBackground(focused && windowInfo.isWindowFocused)
+              ?: Color(DEFAULT_SELECTION),
           matches = shownMatches,
           currentMatch = currentMatch,
           matchStyle = matchStyle,
