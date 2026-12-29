@@ -6664,8 +6664,8 @@ class ClientSession(
 
   /**
    * A right click or long press in the editor, after the caret moved there: the backend's
-   * `EditorPopupMenu` in the editor's context, as JetBrains Client asks for it. Open in Terminal is
-   * the client's own.
+   * `EditorPopupMenu` in the editor's context, as JetBrains Client asks for it. Open in Terminal
+   * and Go To's Navigation Bar (`ShowNavBarAction`) are the client's own.
    */
   fun editorMenu() {
     val serial = startMenu(isEditorPopup = true)
@@ -6681,12 +6681,26 @@ class ClientSession(
         path
           ?.takeIf { session.selectionStart == session.selectionEnd && "!/" !in it }
           ?.let { mapOf("RevealGroup" to openInTerminalItem(it, isDirectory = false)) }
+      // An editor's own window has no bar.
+      val navigationBar =
+        if (mutableState.value.splitters.activeDock != null) emptyMap()
+        else
+          mapOf(
+            "EditorPopupMenu.GoTo" to
+              ClientItem(
+                MenuItem(
+                  IdeateBundle.message("editor.menu.navigation.bar"),
+                  ActionMenus.shortcutText(SHOW_NAV_BAR),
+                  onClick = ::jumpToNavigationBar,
+                ),
+              ),
+          )
       actionMenus?.show(
         serial,
         group,
         "EditorPopup",
         session.actionTimestamps(),
-        clientItems = openInTerminal.orEmpty(),
+        clientItems = openInTerminal.orEmpty() + navigationBar,
       )
     }
   }

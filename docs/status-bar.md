@@ -183,3 +183,17 @@ diff, and an empty answer keeps the old crumbs. The File tab of Problems counts 
 The wide status bar no longer shows Ideate's newest log line, e.g. "22:10:16.187 User focus: Problems View": the place is
 empty until there is a notice, a failure or a task, as in JetBrains Client. The lines still go to the log file.
 Test: `StatusBarNoticeTest.aLogLineChangesNothingOnTheScreen`.
+
+## Addendum (2026-12-29, 08:51 IST): issue 1156, Navigation Bar in the editor's menu
+
+The editor's context menu has Navigation Bar as the first row of Go To ▸, as in JetBrains Client. There it is the client's
+own action (`ShowNavBarAction`, platform/navbar/frontend); the backend doesn't send it, so Ideate adds the row
+(`ClientSession.editorMenu`). It does what the shortcut of issue 746 does. On an upright phone it goes to the bar below the
+editor.
+
+Without a visible bar JetBrains Client shows a floating one. Ideate has none, so an editor in its own window, which has no
+bar, doesn't get the row.
+
+Looked at in the running app on a Mac, 900 and 411 dp wide: the list opens in both. Not checked: a phone, a tablet.
+Tests: `NavigationBarKeysTest.theEditorsMenuOpensTheBar`, `theEditorsMenuOpensTheBarOnAPhone`,
+`EditorSplitsSessionTest.onlyTheMainWindowsEditorMenuHasTheNavigationBar`.

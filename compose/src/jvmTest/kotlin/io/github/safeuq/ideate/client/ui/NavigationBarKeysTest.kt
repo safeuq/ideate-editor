@@ -5,8 +5,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeysDown
@@ -21,6 +23,7 @@ import com.jetbrains.rd.util.lifetime.Lifetime
 import io.github.safeuq.ideate.client.session.ClientSession
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerToolbarGroups
 import io.github.safeuq.ideate.client.testing.expectEditorSchemes
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.sendEditorSchemes
@@ -80,7 +83,11 @@ class NavigationBarKeysTest {
     KeymapManager.loadState(null)
   }
 
-  private fun screen(check: ComposeUiTest.() -> Unit) {
+  private fun screen(
+    width: Int = 1200,
+    open: ComposeUiTest.() -> Unit = { press(Key.MoveHome, listOf(Key.AltLeft)) },
+    check: ComposeUiTest.() -> Unit,
+  ) {
     KeymapManager.loadState("""<active_keymap name="${Keymap.MAC_OS_X_10_5_PLUS_KEYMAP}" />""")
     lateinit var solution: Solution
     fakeBackend.backend { protocol ->
@@ -91,6 +98,7 @@ class NavigationBarKeysTest {
       bar.getChildren.set { id -> tree[names[id.toInt()]].orEmpty().map(::element) }
       bar.navigate.advise(Lifetime.Eternal) { opened += names[it.nodeId.toInt()] }
       protocol.openDocument(solution.projectId, "/home/demo/Main.java", "class A {}\n")
+      protocol.answerToolbarGroups(EDITOR_MENU)
     }
     fakeBackend.settle()
     session = fakeBackend.session("/home/demo")
@@ -102,7 +110,7 @@ class NavigationBarKeysTest {
     }
     fakeBackend.settle()
     showUi(
-      1200,
+      width,
       900,
       {
         CompositionLocalProvider(LocalClientFonts provides testFonts) {
@@ -110,7 +118,7 @@ class NavigationBarKeysTest {
         }
       },
     ) {
-      press(Key.MoveHome, listOf(Key.AltLeft))
+      open()
       check()
     }
   }
@@ -202,6 +210,39 @@ class NavigationBarKeysTest {
     )
   }
 
+  private fun fromEditorMenu(width: Int) =
+    screen(
+      width,
+      open = {
+        session.editorMenu()
+        fakeBackend.settle()
+        val rows = checkNotNull(session.state.value.contextMenu?.entries).map { it as MenuItem }
+        assertEquals(listOf("Navigation Bar", "GotoDeclaration"), rows.map { it.label })
+        rows.first().onClick()
+        fakeBackend.settle()
+        waitForIdle()
+      },
+    ) {
+      assertEquals("src" to srcList, shown())
+      onNodeWithText("Test.java").assertIsDisplayed()
+      press(Key.Enter)
+      assertEquals(listOf("Main.java"), opened)
+    }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1156
+   *
+   * The editor's menu has Navigation Bar as the first row of Go To, as JetBrains Client.
+   */
+  @Test fun theEditorsMenuOpensTheBar() = fromEditorMenu(1200)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1156
+   *
+   * On a phone held upright the bar is below the editor.
+   */
+  @Test fun theEditorsMenuOpensTheBarOnAPhone() = fromEditorMenu(411)
+
   /** The list is over the crumb even when there is room under it (a short list on a big screen). */
   @Test
   fun aShortListIsOverItsCrumbToo() {
@@ -210,5 +251,13 @@ class NavigationBarKeysTest {
       DropDownPosition(beside = false, above = true)
         .calculatePosition(crumb, IntSize(1400, 1200), LayoutDirection.Ltr, IntSize(102, 31))
     assertEquals(IntOffset(100, 869), place)
+  }
+
+  private companion object {
+    val EDITOR_MENU =
+      mapOf(
+        "EditorPopupMenu" to listOf("EditorPopupMenu.GoTo"),
+        "EditorPopupMenu.GoTo" to listOf("GotoDeclaration"),
+      )
   }
 }

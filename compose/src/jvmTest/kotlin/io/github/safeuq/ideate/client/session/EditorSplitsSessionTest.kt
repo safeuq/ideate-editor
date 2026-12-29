@@ -33,11 +33,13 @@ import io.github.safeuq.ideate.client.testing.addGutterIcon
 import io.github.safeuq.ideate.client.testing.addLuxPanel
 import io.github.safeuq.ideate.client.testing.addSolution
 import io.github.safeuq.ideate.client.testing.answerFileOpen
+import io.github.safeuq.ideate.client.testing.answerToolbarGroups
 import io.github.safeuq.ideate.client.testing.openDocument
 import io.github.safeuq.ideate.client.testing.openSecondEditor
 import io.github.safeuq.ideate.client.testing.renameFile
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.testing.solutionFor
+import io.github.safeuq.ideate.client.ui.MenuItem
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -928,6 +930,32 @@ class EditorSplitsSessionTest {
   private fun openInDock(): Int {
     splitRight { session.openInNewWindow(path) }
     return session.state.value.splitters.docked.keys.single()
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1156
+   *
+   * An editor's own window has no navigation bar, so its menu has no row for it.
+   */
+  @Test
+  fun onlyTheMainWindowsEditorMenuHasTheNavigationBar() {
+    openFile()
+    fakeBackend.backend {
+      it.answerToolbarGroups(
+        mapOf(
+          "EditorPopupMenu" to listOf("EditorPopupMenu.GoTo"),
+          "EditorPopupMenu.GoTo" to listOf("GotoDeclaration"),
+        ),
+      )
+    }
+    fun rows(): List<String> {
+      session.editorMenu()
+      fakeBackend.settle()
+      return checkNotNull(session.state.value.contextMenu?.entries).map { (it as MenuItem).label }
+    }
+    assertEquals(listOf("Navigation Bar", "GotoDeclaration"), rows())
+    openInDock()
+    assertEquals(listOf("GotoDeclaration"), rows())
   }
 
   /**

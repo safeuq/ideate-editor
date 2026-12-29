@@ -125,6 +125,7 @@ import com.jetbrains.rd.ide.model.GatewayClientBranding
 import com.jetbrains.rd.ide.model.GatewayExitCustomizationInfo
 import com.jetbrains.rd.ide.model.GatewayHostnameDisplayKind
 import com.jetbrains.rd.ide.model.GroupIdAndChildrenModel
+import com.jetbrains.rd.ide.model.GroupModel
 import com.jetbrains.rd.ide.model.GutterMarkHighlighterModel
 import com.jetbrains.rd.ide.model.GutterMarkRendererModel
 import com.jetbrains.rd.ide.model.HighlightInfoModel
@@ -1426,7 +1427,8 @@ internal fun IProtocol.recordActionCalls(calls: MutableList<RdCallActionRequest>
  * The backend expands each group of [groups] to its actions (ids), each visible and enabled, and
  * every other group to nothing; each request is added to [asked]. For toolbars the client asks for
  * by group, e.g. the editor's floating toolbar (`ExternalSystem.ProjectRefreshActionGroup`).
- * Actions of [withoutText] have none in their presentation, as those with their own component.
+ * Actions of [withoutText] have none in their presentation, as those with their own component. An
+ * action that is a group of [groups] itself comes with its rows, not as a submenu.
  */
 internal fun IProtocol.answerToolbarGroups(
   groups: Map<String, List<String>>,
@@ -1444,11 +1446,11 @@ internal fun IProtocol.answerToolbarGroups(
           PresentationModel(0x3, text, null, null, emptyList(), false),
         )
       },
-      listOf(
+      (listOf(request.actionId) + actionIds.filter { it in groups }).map { groupId ->
         GroupIdAndChildrenModel(
-          request.actionId,
-          actionIds.map { id ->
-            ActionModel(
+          groupId,
+          groups[groupId].orEmpty().map { id ->
+            val presentation =
               PresentationModel(
                 0x3,
                 id.takeUnless { it in withoutText },
@@ -1456,18 +1458,25 @@ internal fun IProtocol.answerToolbarGroups(
                 null,
                 emptyList(),
                 false,
-              ),
-              emptyList(),
-              OwnerAccessRequirementsModel(),
-              ActionBehaviourSpecificationModel.BackendOnly,
-              false,
-              false,
-              false,
-              id,
-            )
+              )
+            val access = OwnerAccessRequirementsModel()
+            val behaviour = ActionBehaviourSpecificationModel.BackendOnly
+            if (id in groups)
+              GroupModel(
+                false,
+                presentation,
+                emptyList(),
+                access,
+                behaviour,
+                false,
+                false,
+                false,
+                id,
+              )
+            else ActionModel(presentation, emptyList(), access, behaviour, false, false, false, id)
           },
-        ),
-      ),
+        )
+      },
       emptyList(),
     )
   }
