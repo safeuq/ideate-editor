@@ -97,6 +97,7 @@ class FramedPopupTest {
     val pinned = mutableStateOf(false)
     val menu = mutableStateOf(false)
     val sizes = mutableListOf<DpSize>()
+    val stored = mutableStateOf<DpSize?>(null)
     SwingUtilities.invokeAndWait {
       frame = ComposeWindow()
       frame.bounds = Rectangle(100, 100, 400, 300)
@@ -108,7 +109,10 @@ class FramedPopupTest {
                 DropDownPosition(beside = false),
                 { open.value = false },
                 frame =
-                  PopupFrame(pinned.value, 39.dp, DpSize(200.dp, 150.dp), null) { sizes += it },
+                  PopupFrame(pinned.value, 39.dp, DpSize(200.dp, 150.dp), stored.value) {
+                    sizes += it
+                    stored.value = it
+                  },
               ) {
                 Box(Modifier.fillMaxSize().background(Color.Red)) {
                   if (menu.value)
@@ -159,6 +163,11 @@ class FramedPopupTest {
       SwingUtilities.invokeAndWait { pinned.value = false }
       assertTrue(waitUntil { popup.location == home }, "unpinned at ${popup.location}, not $home")
       assertEquals(Dimension(270, 180), popup.size)
+
+      // Restore Popup Size of the branches popup (issue 1104).
+      SwingUtilities.invokeAndWait { stored.value = null }
+      waitUntil { popup.height == 150 }
+      assertEquals(Rectangle(home, Dimension(200, 150)), popup.bounds, "the size given back")
       loseFocus(popup, frame)
       assertTrue(!open.value, "an unpinned popup stayed open without the focus")
     } finally {

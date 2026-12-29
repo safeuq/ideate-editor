@@ -131,6 +131,7 @@ private constructor(
     val recentFiles: DebuggerJsonApi,
     val gitWidget: DebuggerJsonApi,
     val gitRepositories: DebuggerJsonApi,
+    val gitUiSettings: DebuggerJsonApi,
     val gitIncomingOutgoing: DebuggerJsonApi,
     val remoteTopics: RemoteTopicApi,
     val credentialStore: DebuggerJsonApi,
@@ -622,6 +623,13 @@ private constructor(
   internal fun syncGitRepositories(): Job =
     inKernel("Git") { it.gitRepositories.call("forceSync", projectId()) }
 
+  /**
+   * [method] of `GitUiSettingsApi`: `setGroupingByPrefix` or `setShowTags`; the new setting comes
+   * with the synced settings.
+   */
+  internal fun setGitUiSetting(method: String, on: Boolean): Job =
+    inKernel("Git") { it.gitUiSettings.call(method, projectId(), JsonPrimitive(on)) }
+
   private fun gitFlow(onEach: (JsonObject) -> Unit, start: suspend (Connected) -> Any?): Job =
     inKernel("Git") { connected ->
       @Suppress("UNCHECKED_CAST")
@@ -1073,6 +1081,7 @@ private constructor(
       api(FileSwitcherApiDescriptor),
       api(GitWidgetApiDescriptor),
       api(GitRepositoryApiDescriptor),
+      api(GitUiSettingsApiDescriptor),
       api(GitIncomingOutgoingStateApiDescriptor),
       api(RemoteTopicApiDescriptor),
       api(CredentialStoreCallbackApiDescriptor),

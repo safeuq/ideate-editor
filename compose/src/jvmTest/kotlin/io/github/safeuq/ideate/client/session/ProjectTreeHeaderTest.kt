@@ -185,6 +185,66 @@ class ProjectTreeHeaderTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1104
+   *
+   * The options of the branches popup are the backend's too, and only a choice of the user's is
+   * sent.
+   */
+  @Test
+  fun theBranchesPopupsOptionsAreKeptByTheBackend() {
+    val heard = CopyOnWriteArrayList<Triple<String, String?, String?>>()
+    fun set(option: String, json: String?) = Triple("Git-Settings.$option", json, "Git4Idea")
+    val atStart =
+      listOf(set("SHOW_TAGS", "false"), set("branchSettings", """{"branch-grouping":[]}"""))
+    var change: (Triple<String, String?, String?>) -> Unit = {}
+    fakeBackend.backend { protocol ->
+      val projectId = protocol.addSolution(1, "/home/demo").projectId
+      val settings = protocol.settingsModel
+      change = { (key, json, plugin) ->
+        settings.settingsChanges.fire(
+          SettingChangeModel(projectId, key, plugin!!, "Git-Settings", json?.let(::cborOf)),
+        )
+      }
+      settings.settingsChanges.advise(protocol.lifetime) {
+        if (it.projectId == projectId && it.componentName == "Git-Settings")
+          heard += Triple(it.key, it.value?.let(::cborText), it.pluginId)
+      }
+      settings.projectIsReady.advise(protocol.lifetime) { event ->
+        if (event.newValueOpt == true && event.key == projectId) atStart.forEach(change)
+      }
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun switchedOff() = session.state.value.project.git.switchedOff
+    assertEquals(setOf(BranchOption.TAGS, BranchOption.BY_DIRECTORY), switchedOff())
+    fakeBackend.backend { change(set("SHOW_TAGS", null)) }
+    fakeBackend.settle()
+    assertEquals(setOf(BranchOption.BY_DIRECTORY), switchedOff())
+    // Its own three; nothing came from this side.
+    assertEquals(atStart + set("SHOW_TAGS", null), heard.toList())
+
+    heard.clear()
+    session.gitMenus.setOption(BranchOption.RECENT, false)
+    session.gitMenus.setOption(BranchOption.RECENT, true)
+    session.gitMenus.setOption(BranchOption.ACTIONS_IN_SEARCH, false)
+    // Not as settings: one has the favourite branches in it, for the other the backend loads tags.
+    session.gitMenus.setOption(BranchOption.BY_DIRECTORY, true)
+    session.gitMenus.setOption(BranchOption.TAGS, false)
+    fakeBackend.settle()
+    assertEquals(
+      listOf(
+        // The backend looks for them under the client's plugin (`GitRemoteSettingsInfoProvider`).
+        Triple("Git-Settings.SHOW_RECENT_BRANCHES", "false", CLIENT_GIT),
+        Triple("Git-Settings.SHOW_RECENT_BRANCHES", null, CLIENT_GIT),
+        Triple("Git-Settings.FILTER_BY_ACTION_IN_POPUP", "false", CLIENT_GIT),
+      ),
+      heard.toList(),
+    )
+    assertEquals(setOf(BranchOption.BY_DIRECTORY, BranchOption.ACTIONS_IN_SEARCH), switchedOff())
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/829
    *
    * `true` as measured on the wire.
@@ -195,6 +255,12 @@ class ProjectTreeHeaderTest {
     assertEquals("true", cborText(cborOf("true")))
     assertEquals(null, cborText(byteArrayOf(0x64, 0x74)), "cut off")
     assertEquals(null, cborText(byteArrayOf()))
+    // A longer one, as Git's setting with a few favourite branches.
+    val long = "x".repeat(300)
+    val bytes = long.encodeToByteArray()
+    assertEquals(long, cborText(byteArrayOf(0x79, 1, 44) + bytes))
+    assertEquals(null, cborText(byteArrayOf(0x79, 1, 45) + bytes), "cut off")
+    assertEquals("x".repeat(200), cborText(byteArrayOf(0x78, 200.toByte()) + bytes.copyOf(200)))
   }
 
   /**
@@ -450,3 +516,5 @@ class ProjectTreeHeaderTest {
     assertEquals(listOf(1), rows.selectedNodeIds)
   }
 }
+
+private const val CLIENT_GIT = "com.intellij.jetbrains.client.git"

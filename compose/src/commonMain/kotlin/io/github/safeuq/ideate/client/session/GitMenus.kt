@@ -23,6 +23,8 @@ internal constructor(
   private val onRd: (() -> Unit) -> Unit,
   private val projectId: () -> RdProjectId?,
   private val menus: () -> ActionMenus?,
+  /** A row of the popup's gear was chosen. */
+  val setOption: (BranchOption, on: Boolean) -> Unit = { _, _ -> },
 ) {
   /** The groups above the branches: Update Project…, New Branch… */
   fun actions(repository: GitRepository, onGroups: (List<List<MenuEntry>>) -> Unit) = ask {

@@ -1791,3 +1791,46 @@ a mark, or when the whole part is selected, it has neither. Seen in JetBrains Cl
 - That list has errors, warnings and unresolved names too. The backend sends no such flag for them, and Ideate shows none in a
   folded part. Not compared with JetBrains Client.
 - Not done: a match over several lines has a frame in each of them, IntelliJ draws one around all.
+
+## Addendum (2026-12-29, 05:55 IST): the gear of the branches popup (issue 1104)
+
+`Git.Branches.Popup.Settings`, 26 wide and 24 high, right of Fetch and 8 before the edge. With one repository its menu has, in this order:
+
+| Entry | Setting of the backend | When off |
+|---|---|---|
+| Show Actions in Search Results | `FILTER_BY_ACTION_IN_POPUP` | a search finds only branches; the field says "Search for branches" |
+| Group by Directory | `branchSettings`, e.g. `{"branch-grouping":[]}` | no folders: `feature/one` in one row, sorted by the whole name |
+| Show Recent Branches | `SHOW_RECENT_BRANCHES` | no Recent section |
+| Show Tags | `SHOW_TAGS` | no Tags section |
+| Restore Popup Size | none | grey until the user has changed the size |
+
+All four are on at first, and a choice shows at once in the open popup. The settings belong to the project and are the same on both sides (component `Git-Settings`): the backend sends all of them after a change, and Ideate sends only what the user chooses. No value means on.
+
+Git has another plugin id on each side (`GitRemoteSettingsInfoProvider`), and each side names its own:
+
+| Sender | Plugin in the change |
+|---|---|
+| Backend | `Git4Idea` |
+| Client | `com.intellij.jetbrains.client.git` |
+
+A change from the client under `Git4Idea` is ignored without a word, and the backend's next change sets the option back.
+
+Two options are requests to the backend instead (`GitUiSettingsApi`); the new value comes back as a setting:
+
+- Group by Directory, `setGroupingByPrefix`: the value of `branchSettings` has the favourite branches in it as well.
+- Show Tags, `setShowTags`: the backend loads or hides the tags with it (`TagsLoaded`, `TagsHidden`). JetBrains Client also leaves this action to the backend.
+
+**A join alone brings no values.** The backend (263.7307.200) sends all of Git's options when it saves the project's settings after a change, and after a request for Group by Directory also if that changes nothing. Joined between two changes, Ideate gets none: IntelliJ looks for the component as `Git.Settings`, but Git registered it as `Git-Settings`. JetBrains Client then shows the copy in its own settings. Ideate keeps no copy and shows every option as on until the values come, e.g.:
+
+| Group by Directory | backend | Ideate |
+|---|---|---|
+| after the join | off | on |
+| after a click on it (a request for "off") | off | off |
+
+A change of Show Recent Branches or Show Actions in Search Results in that state leaves the backend's other options as they are.
+
+Restore Popup Size resizes the open popup at once (`GitBranchesPopupBase.restoreDefaultSize`), e.g. from 455 × 543 to 375 × 473.
+
+Not checked: phone and tablet; a project that isn't trusted.
+
+IntelliJ's entries for several repositories (Repositories in the search, Group by Repository, Execute Branch Operations on All Roots) are not in Ideate yet (issue 1109).

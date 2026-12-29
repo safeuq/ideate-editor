@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import io.github.safeuq.ideate.client.session.BranchOption
 import io.github.safeuq.ideate.client.session.ConnectionWidgetLook
 import io.github.safeuq.ideate.client.session.GitMenus
 import io.github.safeuq.ideate.client.session.GitRef
@@ -28,6 +29,7 @@ import io.github.safeuq.ideate.client.session.GitRepository
 import io.github.safeuq.ideate.client.session.GitState
 import io.github.safeuq.ideate.client.session.GitWidgetLook
 import io.github.safeuq.ideate.client.session.RunSelector
+import io.github.safeuq.ideate.client.session.SwitcherPopupState
 import io.github.safeuq.ideate.client.testing.assertScreenshot
 import io.github.safeuq.ideate.client.testing.showUi
 import io.github.safeuq.ideate.client.testing.testFonts
@@ -143,7 +145,83 @@ class BranchesPopupTest {
     assertEquals(GitRefKind.TAG to emptyList<String>(), tree.selected)
   }
 
-  private fun popup(tree: BranchTree, git: GitState = GitState(), check: ComposeUiTest.() -> Unit) =
+  @Test
+  fun theOptionsChangeTheRows() {
+    val withRecent = repository.copy(recent = listOf("main", "feature/one"))
+    val tree = BranchTree(withRecent).apply { onActions(actions) }
+    fun sections() = tree.texts().drop(5)
+    assertEquals(
+      listOf("RECENT v", "main", "feature v", "one", "LOCAL >", "REMOTE >", "TAG >"),
+      sections(),
+    )
+    tree.onOptions(setOf(BranchOption.RECENT, BranchOption.TAGS))
+    assertEquals(listOf("LOCAL v", "main", "feature >", "fix-a", "REMOTE >"), sections())
+    assertEquals(GitRefKind.LOCAL to main, tree.selected)
+    // The local branches open the popup, so it is as high as they need.
+    assertEquals(7 + 3 + 1, tree.rowsAtStart)
+
+    tree.onOptions(setOf(BranchOption.RECENT, BranchOption.BY_DIRECTORY))
+    assertEquals(
+      listOf("LOCAL v", "main", "feature/deep/three", "feature/one", "feature/two", "fix-a") +
+        listOf("REMOTE >", "TAG >"),
+      sections(),
+    )
+    tree.search("one")
+    assertEquals(listOf("LOCAL v", "feature/one"), tree.texts())
+    tree.search("push")
+    assertEquals(listOf("Push…"), tree.texts())
+    tree.onOptions(setOf(BranchOption.ACTIONS_IN_SEARCH))
+    assertTrue(tree.rows.isEmpty())
+    tree.search("")
+    assertEquals("Update Project…", tree.texts().first(), "only a search leaves them out")
+  }
+
+  @Test
+  fun theGearSwitchesTheOptions() {
+    val switched = mutableListOf<Pair<BranchOption, Boolean>>()
+    val menus = GitMenus({}, { null }, { null }) { option, on -> switched += option to on }
+    val git = GitState(switchedOff = setOf(BranchOption.TAGS, BranchOption.ACTIONS_IN_SEARCH))
+    try {
+      popup(tree(), git, menus) {
+        onNodeWithText("Search for branches").assertIsDisplayed()
+        fun choose(text: String) {
+          onNodeWithContentDescription("Settings").performClick()
+          onNodeWithText(text).performClick()
+          onNodeWithText("Show Tags").assertDoesNotExist()
+        }
+        assertTrue(switched.isEmpty(), "nothing is set by opening it")
+        onNodeWithContentDescription("Settings").performClick()
+        val rows =
+          listOf("Show Actions in Search Results", "Group by Directory", "Show Recent Branches") +
+            listOf("Show Tags", "Restore Popup Size")
+        val tops = rows.map { onNodeWithText(it).getUnclippedBoundsInRoot().top }
+        assertEquals(tops.sorted(), tops)
+        onNodeWithText("Restore Popup Size").performClick()
+        assertEquals(null, SwitcherPopupState.branchesSize)
+        // Grey: the menu is still there.
+        onNodeWithText("Show Tags").performClick()
+        choose("Group by Directory")
+        assertEquals(
+          listOf(BranchOption.TAGS to true, BranchOption.BY_DIRECTORY to false),
+          switched.toList(),
+        )
+        assertTrue(ran.isEmpty(), "the popup stays open: $ran")
+
+        SwitcherPopupState.branchesResized(SwitcherPopupState.Size(500, 600))
+        choose("Restore Popup Size")
+        assertEquals(null, SwitcherPopupState.branchesSize)
+      }
+    } finally {
+      SwitcherPopupState.branchesResized(null)
+    }
+  }
+
+  private fun popup(
+    tree: BranchTree,
+    git: GitState = GitState(),
+    menus: GitMenus = GitMenus({}, { null }, { null }),
+    check: ComposeUiTest.() -> Unit,
+  ) =
     showUi(
       375,
       353,
@@ -153,7 +231,7 @@ class BranchesPopupTest {
             git,
             tree,
             repository,
-            GitMenus({}, { null }, { null }),
+            menus,
             close = { ran += "close" },
             Modifier.size(375.dp, 353.dp),
           )

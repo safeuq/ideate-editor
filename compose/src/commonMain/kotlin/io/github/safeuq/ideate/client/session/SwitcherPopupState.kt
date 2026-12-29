@@ -50,7 +50,8 @@ object SwitcherPopupState {
     save()
   }
 
-  fun branchesResized(changed: Size) {
+  /** Null: as high as its rows again. */
+  fun branchesResized(changed: Size?) {
     branchesSize = changed
     save()
   }

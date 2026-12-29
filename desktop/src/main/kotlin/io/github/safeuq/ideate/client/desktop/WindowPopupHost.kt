@@ -261,6 +261,8 @@ class WindowPopupHost(
         CompositionLocalProvider(locals) {
           CompositionLocalProvider(LocalPopupHost provides childHost) {
             val limit = screenArea(owner)
+            val density = LocalDensity.current
+            if (framed != null) LaunchedEffect(framed, density) { framed.followStoredSize(density) }
             // Measured against the screen, not the dialog's current size, which starts at 1 × 1.
             Layout(
               {

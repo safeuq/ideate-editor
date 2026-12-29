@@ -18,6 +18,7 @@ internal class SyncedSettings(
   private val model: SettingsModel,
   private val projectId: RdProjectId?,
   private val component: String,
+  private val plugin: String = "com.intellij",
 ) {
   /**
    * Calls [changed] with each option's name and its value as JSON (`true`), null for IntelliJ's
@@ -35,7 +36,7 @@ internal class SyncedSettings(
       SettingChangeModel(
         projectId,
         "$component.$option",
-        "com.intellij",
+        plugin,
         component,
         json?.let(::cborOf),
       ),
@@ -51,10 +52,26 @@ internal fun cborOf(text: String): ByteArray {
   return byteArrayOf((CBOR_TEXT or bytes.size).toByte()) + bytes
 }
 
-/** Null when [bytes] isn't such a string. */
-internal fun cborText(bytes: ByteArray): String? =
-  bytes
-    .takeIf { it.size in 1..24 && it[0].toInt() == (CBOR_TEXT or (it.size - 1)) }
-    ?.decodeToString(startIndex = 1)
+/**
+ * Null when [bytes] isn't such a string; from 24 bytes on its length follows in 1, 2 or 4 bytes.
+ */
+internal fun cborText(bytes: ByteArray): String? {
+  val short = (bytes.firstOrNull() ?: return null).toInt() - CBOR_TEXT
+  val lengthBytes =
+    when (short) {
+      in 0..23 -> 0
+      24 -> 1
+      25 -> 2
+      26 -> 4
+      else -> return null
+    }
+  val start = 1 + lengthBytes
+  if (bytes.size < start) return null
+  val length =
+    if (lengthBytes == 0) short.toLong()
+    else (1..lengthBytes).fold(0L) { sum, index -> sum * 256 + bytes[index].toUByte().toInt() }
+  return if (length == (bytes.size - start).toLong()) bytes.decodeToString(startIndex = start)
+  else null
+}
 
 private const val CBOR_TEXT = 0x60

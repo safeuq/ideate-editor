@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.intellij.psi.codeStyle.MinusculeMatcher
 import com.intellij.psi.codeStyle.NameUtil
+import io.github.safeuq.ideate.client.session.BranchOption
 import io.github.safeuq.ideate.client.session.GitRef
 import io.github.safeuq.ideate.client.session.GitRefKind
 import io.github.safeuq.ideate.client.session.GitRepository
@@ -50,9 +51,12 @@ internal class BranchTree(
   repository: GitRepository,
   /** [openGroups] of the tree before this one. */
   openAtStart: Set<Any> = emptySet(),
+  switchedOff: Set<BranchOption> = emptySet(),
 ) {
   var repository by mutableStateOf(repository)
     private set
+
+  private var switchedOff by mutableStateOf(switchedOff)
 
   var search by mutableStateOf("")
     private set
@@ -82,6 +86,24 @@ internal class BranchTree(
     repository = changed
     if (rows.none { it.key == selected }) selectPreferred()
   }
+
+  /** `GitBranchesPopupBase.refresh`: the selected row stays selected while it is there. */
+  fun onOptions(changed: Set<BranchOption>) {
+    if (changed == switchedOff) return
+    switchedOff = changed
+    val before = selected
+    selectPreferred()
+    if (rows.any { it.key == before }) selected = before
+  }
+
+  private fun isOn(option: BranchOption) = option !in switchedOff
+
+  private val recent: List<String>
+    get() = if (isOn(BranchOption.RECENT)) repository.recent else emptyList()
+
+  /** `feature`, `one` of `feature/one`. */
+  private fun pathOf(ref: GitRef): List<String> =
+    if (isOn(BranchOption.BY_DIRECTORY)) ref.name.split('/') else listOf(ref.name)
 
   /** `topLevelItems`: each group's rows with a line after them. */
   fun onActions(groups: List<List<MenuEntry>>) {
@@ -172,14 +194,15 @@ internal class BranchTree(
   /** `calculateTopLevelVisibleRows`: the rows the popup is high enough for when it opens. */
   val rowsAtStart: Int
     get() {
-      val recent = nodes(GitRefKind.RECENT, emptyList(), refs(GitRefKind.RECENT)).size
-      return minOf(rows.count { it.depth == 0 } + recent + 1, 20)
+      val first = if (isOn(BranchOption.RECENT)) GitRefKind.RECENT else GitRefKind.LOCAL
+      val inside = nodes(first, emptyList(), refs(first)).size
+      return minOf(rows.count { it.depth == 0 } + inside + 1, 20)
     }
 
   /** `selectPreferred` with the paths `applySearchPattern` opens. */
   private fun selectPreferred() {
     currentBranch?.let { open(sectionOf(it), it) }
-    repository.recent.forEach { open(GitRefKind.RECENT, GitRef(GitRefKind.LOCAL, it)) }
+    recent.forEach { open(GitRefKind.RECENT, GitRef(GitRefKind.LOCAL, it)) }
     val preferred = preferred()
     if (preferred is BranchRow.Ref) open(preferred.section, preferred.ref)
     selected =
@@ -194,7 +217,7 @@ internal class BranchTree(
       val current = currentBranch ?: return null
       return refRow(sectionOf(current), current)
     }
-    actions
+    searchedActions
       .filterIsInstance<BranchRow.Action>()
       .best(matcher) { it.text }
       ?.let {
@@ -213,17 +236,16 @@ internal class BranchTree(
     .maxByOrNull { it.second }
     ?.first
 
-  /** `createTreePathFor`: a local branch is in Recent when that is there. */
   /** A tag that is checked out is neither opened nor selected (`getPreferredBranch`). */
   private val currentBranch: GitRef?
     get() = repository.current?.takeIf { it.kind == GitRefKind.LOCAL }
 
+  /** `createTreePathFor`: a local branch is in Recent when that is there. */
   private fun sectionOf(ref: GitRef): GitRefKind =
-    if (ref.kind == GitRefKind.LOCAL && ref.name in repository.recent) GitRefKind.RECENT
-    else ref.kind
+    if (ref.kind == GitRefKind.LOCAL && ref.name in recent) GitRefKind.RECENT else ref.kind
 
   private fun open(section: GitRefKind, ref: GitRef) {
-    val folders = ref.name.split('/').dropLast(1)
+    val folders = pathOf(ref).dropLast(1)
     opened = opened + (0..folders.size).map { section to folders.take(it) }
   }
 
@@ -239,7 +261,7 @@ internal class BranchTree(
     val matcher = matcher
     val matched =
       if (matcher == null) actions
-      else actions.filter { it is BranchRow.Action && matcher.match(it.text) != null }
+      else searchedActions.filter { it is BranchRow.Action && matcher.match(it.text) != null }
     return when {
       sections.isEmpty() -> matched.dropLastWhile { it is BranchRow.Separator }
       matched.isEmpty() || matched.last() is BranchRow.Separator -> matched + sections
@@ -263,7 +285,7 @@ internal class BranchTree(
     BranchRow.Group(kind, path, isOpen || (kind to path) in opened)
 
   private fun refRow(section: GitRefKind, ref: GitRef): BranchRow.Ref {
-    val parts = ref.name.split('/')
+    val parts = pathOf(ref)
     return BranchRow.Ref(ref, section, parts.last(), parts.size - 1)
   }
 
@@ -279,7 +301,7 @@ internal class BranchTree(
   ): List<Pair<BranchRow, List<GitRef>>> {
     val nodes =
       refs
-        .groupBy { ref -> ref.name.split('/').let { it[path.size] to (it.size == path.size + 1) } }
+        .groupBy { ref -> pathOf(ref).let { it[path.size] to (it.size == path.size + 1) } }
         .map { (part, inside) ->
           val (name, isRef) = part
           (if (isRef) refRow(kind, inside.first()) else group(kind, path + name, isAllOpen)) to
@@ -305,14 +327,18 @@ internal class BranchTree(
 
   private fun refs(kind: GitRefKind): List<GitRef> = shown[kind].orEmpty()
 
+  /** `LazyActionsHolder`: the actions a search looks through. */
+  private val searchedActions: List<BranchRow>
+    get() = if (isOn(BranchOption.ACTIONS_IN_SEARCH)) actions else emptyList()
+
   /** The names in each section that the search leaves. */
   private val shown: Map<GitRefKind, List<GitRef>> by derivedStateOf {
     val matcher = matcher ?: return@derivedStateOf sorted
-    val recent = repository.recent.toSet()
+    val recentNames = recent.toSet()
     sorted.mapValues { (kind, refs) ->
       // A search finds a recent branch only once.
       refs.filter {
-        matcher.match(it.name) != null && !(kind == GitRefKind.LOCAL && it.name in recent)
+        matcher.match(it.name) != null && !(kind == GitRefKind.LOCAL && it.name in recentNames)
       }
     }
   }
@@ -328,10 +354,11 @@ internal class BranchTree(
     fun refs(kind: GitRefKind, names: List<String>) =
       names.map { GitRef(kind, it) }.sortedWith(refOrder(repository))
     mapOf(
-      GitRefKind.RECENT to repository.recent.map { GitRef(GitRefKind.LOCAL, it) },
+      GitRefKind.RECENT to recent.map { GitRef(GitRefKind.LOCAL, it) },
       GitRefKind.LOCAL to refs(GitRefKind.LOCAL, local),
       GitRefKind.REMOTE to refs(GitRefKind.REMOTE, repository.remote),
-      GitRefKind.TAG to refs(GitRefKind.TAG, repository.tags),
+      GitRefKind.TAG to
+        refs(GitRefKind.TAG, repository.tags.takeIf { isOn(BranchOption.TAGS) }.orEmpty()),
     )
   }
 
@@ -340,7 +367,7 @@ internal class BranchTree(
     compareBy<GitRef>(
         { it != repository.current },
         { it !in repository.favorites },
-        { '/' !in it.name },
+        { !isOn(BranchOption.BY_DIRECTORY) || '/' !in it.name },
       )
       .thenComparator { first, second -> naturalCompare(first.name, second.name) }
 

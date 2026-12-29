@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.safeuq.ideate.client.IdeateBundle
+import io.github.safeuq.ideate.client.session.BranchOption
 import io.github.safeuq.ideate.client.session.GitMenus
 import io.github.safeuq.ideate.client.session.GitRef
 import io.github.safeuq.ideate.client.session.GitRefKind
@@ -107,8 +108,9 @@ internal fun BranchesPopup(
   onClose: () -> Unit,
 ) {
   val repository = git.repository ?: return
-  val tree = remember(repository.id) { BranchTree(repository, memory.openGroups) }
+  val tree = remember(repository.id) { BranchTree(repository, memory.openGroups, git.switchedOff) }
   LaunchedEffect(tree, repository) { tree.onRepository(repository) }
+  LaunchedEffect(tree, git.switchedOff) { tree.onOptions(git.switchedOff) }
   var hasActions by remember(tree) { mutableStateOf(false) }
   LaunchedEffect(tree) {
     tree.onActions(answer { menus.actions(repository, it) })
@@ -172,9 +174,13 @@ internal fun BranchesContent(
   var isFieldFocused by remember { mutableStateOf(false) }
   /** The row whose actions are open beside it. */
   var opened by remember { mutableStateOf<BranchRow?>(null) }
-  LaunchedEffect(opened == null) { if (opened == null) runCatching { focus.requestFocus() } }
+  var isGearOpen by remember { mutableStateOf(false) }
+  LaunchedEffect(opened == null && !isGearOpen) {
+    if (opened == null && !isGearOpen) runCatching { focus.requestFocus() }
+  }
   val list = rememberLazyListState()
   val rows = tree.rows
+  val searchesActions = BranchOption.ACTIONS_IN_SEARCH !in git.switchedOff
   LaunchedEffect(tree.selected, rows) { list.show(rows.indexOfFirst { it.key == tree.selected }) }
   fun choose(row: BranchRow) {
     tree.select(row)
@@ -264,7 +270,9 @@ internal fun BranchesContent(
           Modifier.height(30.dp.withLargerText()).focusRequester(field).onFocusChanged {
             isFieldFocused = it.isFocused
           },
-          placeholder = IdeateBundle.message("git.branches.search"),
+          placeholder =
+            if (searchesActions) IdeateBundle.message("git.branches.search")
+            else IdeateBundle.message("git.branches.search.branches"),
           iconGap = 6.dp,
           background = Islands.color("Popup.background"),
           onSubmit = { selectedRow()?.let(::choose) },
@@ -272,11 +280,25 @@ internal fun BranchesContent(
       }
       Spacer(Modifier.width(9.dp))
       FetchButton(repository, menus)
+      Box {
+        IconButton(
+          "expui/general/settings.svg",
+          IdeateBundle.message("git.branches.settings"),
+          onClick = { isGearOpen = true },
+          size = 24.dp,
+          width = 26.dp,
+        )
+        if (isGearOpen)
+          DropDownMenu(optionRows(git.switchedOff, menus.setOption), beside = false) {
+            isGearOpen = false
+          }
+      }
     }
     Box(Modifier.fillMaxWidth().weight(1f)) {
       if (rows.isEmpty())
         BasicText(
-          IdeateBundle.message("git.branches.nothing.found"),
+          if (searchesActions) IdeateBundle.message("git.branches.nothing.found")
+          else IdeateBundle.message("git.branches.branch.not.found"),
           Modifier.align(BiasAlignment(0f, -1f / 3)),
           style = LocalClientFonts.current.label(Islands.textSecondary),
         )
@@ -316,6 +338,30 @@ internal fun BranchesContent(
       }
     }
   }
+}
+
+/** `Git.Branches.Popup.Settings`, as far as one repository has them. */
+private fun optionRows(
+  switchedOff: Set<BranchOption>,
+  setOption: (BranchOption, Boolean) -> Unit,
+): List<MenuEntry> {
+  fun row(option: BranchOption, text: String): MenuItem {
+    val isOn = option !in switchedOff
+    return MenuItem(text, checked = isOn) { setOption(option, !isOn) }
+  }
+  return listOf(
+    row(BranchOption.ACTIONS_IN_SEARCH, IdeateBundle.message("git.branches.show.actions")),
+    MenuSeparator,
+    row(BranchOption.BY_DIRECTORY, IdeateBundle.message("git.branches.by.directory")),
+    row(BranchOption.RECENT, IdeateBundle.message("git.branches.show.recent")),
+    row(BranchOption.TAGS, IdeateBundle.message("git.branches.show.tags")),
+    MenuItem(
+      IdeateBundle.message("git.branches.restore.size"),
+      enabled = SwitcherPopupState.branchesSize != null,
+    ) {
+      SwitcherPopupState.branchesResized(null)
+    },
+  )
 }
 
 /** What can be done with a branch, right of the popup (`GitBranchesPopupBase.handleNextStep`). */

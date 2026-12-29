@@ -3,6 +3,7 @@ package io.github.safeuq.ideate.client.desktop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.awtEventOrNull
@@ -25,7 +26,9 @@ import java.awt.Point
 import java.awt.Rectangle
 import java.awt.Window
 import java.awt.event.MouseEvent
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.drop
 
 /**
  * A popup's [window] with a [PopupFrame]: `AbstractPopup` with a `WindowResizeListenerEx` and,
@@ -58,18 +61,38 @@ internal class FramedPopup(
 
   /** The content's size in px. A stored size is cut to the screen the popup opens on. */
   fun size(density: Density): IntSize {
-    val shown =
-      draggedSize
-        ?: with(density) {
-          val minimum = points(frame().minimum)
-          val stored = frame().size?.let { points(it) } ?: minimum
-          val screen = usableScreen(owner)
-          Dimension(
-            maxOf(stored.width, minimum.width).coerceAtMost(screen.width),
-            maxOf(stored.height, minimum.height).coerceAtMost(screen.height),
-          )
-        }
+    val shown = draggedSize ?: density.storedSize()
     return IntSize((shown.width * scale).roundToInt(), (shown.height * scale).roundToInt())
+  }
+
+  private fun Density.storedSize(): Dimension {
+    val minimum = points(frame().minimum)
+    val stored = frame().size?.let { points(it) } ?: minimum
+    val screen = usableScreen(owner)
+    return Dimension(
+      maxOf(stored.width, minimum.width).coerceAtMost(screen.width),
+      maxOf(stored.height, minimum.height).coerceAtMost(screen.height),
+    )
+  }
+
+  /**
+   * The open popup takes a stored size that changes other than by a drag, e.g. Restore Popup Size
+   * (`GitBranchesPopupBase.restoreDefaultSize` packs the popup).
+   */
+  suspend fun followStoredSize(density: Density) {
+    snapshotFlow { frame().size }
+      .drop(1)
+      .collect {
+        val stored = density.storedSize()
+        val shown = window.size
+        // After a drag the stored size is the window's, rounded to whole dp.
+        val isDragged =
+          abs(stored.width - shown.width) <= 2 && abs(stored.height - shown.height) <= 2
+        if (!isDragged) {
+          draggedSize = null
+          window.size = stored
+        }
+      }
   }
 
   /** The popup opens with less than its size: there is no more room. The stored size stays. */

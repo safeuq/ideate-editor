@@ -2,7 +2,9 @@ package io.github.safeuq.ideate.client.session
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -82,6 +84,17 @@ class GitBranchesTest {
     )
     assertEquals(mapOf(json(ID) to mapOf("main" to 0)), state.incoming)
     assertEquals(mapOf(json(ID) to mapOf("main" to 3)), state.outgoing)
+  }
+
+  /** The values as IntelliJ 2026.3 sends them. */
+  @Test
+  fun anOptionIsOnUnlessTheBackendSaysOff() {
+    assertTrue(BranchOption.entries.all { it.isOn(null) })
+    assertFalse(BranchOption.TAGS.isOn("false"))
+    val grouping = BranchOption.BY_DIRECTORY
+    assertFalse(grouping.isOn("""{"branch-grouping":[]}"""))
+    assertTrue(grouping.isOn("""{"branch-grouping":["directory","repository"]}"""))
+    assertTrue(grouping.isOn("""{"favorite-branches":{}}"""), "only the favourites changed")
   }
 
   private companion object {

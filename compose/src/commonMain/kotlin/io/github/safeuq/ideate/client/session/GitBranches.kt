@@ -1,6 +1,7 @@
 package io.github.safeuq.ideate.client.session
 
 import io.github.safeuq.ideate.client.IdeateBundle
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -19,10 +20,34 @@ data class GitState(
   val incoming: Map<JsonObject, Map<String, Int>> = emptyMap(),
   /** Commits to push, by the same. */
   val outgoing: Map<JsonObject, Map<String, Int>> = emptyMap(),
+  val switchedOff: Set<BranchOption> = emptySet(),
 ) {
   /** `createPopup`: the repository of the button, else the first. */
   val repository: GitRepository?
     get() = repositories.firstOrNull { it.id == widget?.repositoryId } ?: repositories.firstOrNull()
+}
+
+/** What the gear of the branches popup switches (`Git.Branches.Popup.Settings`); on at first. */
+enum class BranchOption(
+  /** Its name in the backend's `GitVcsOptions`. */
+  val setting: String,
+) {
+  ACTIONS_IN_SEARCH("FILTER_BY_ACTION_IN_POPUP"),
+  BY_DIRECTORY("branchSettings"),
+  RECENT("SHOW_RECENT_BRANCHES"),
+  TAGS("SHOW_TAGS");
+
+  /** [json]: the setting's value, null for IntelliJ's default. */
+  internal fun isOn(json: String?): Boolean =
+    when {
+      json == null -> true
+      this != BY_DIRECTORY -> json == "true"
+      // `DvcsBranchSettings`, e.g. `{"branch-grouping":[]}`; what is at its default isn't there.
+      else ->
+        (Json.parseToJsonElement(json) as? JsonObject)?.get("branch-grouping")?.let {
+          "\"directory\"" in it.toString()
+        } ?: true
+    }
 }
 
 /** The branch button of the main toolbar (`GitToolbarWidgetAction`). */

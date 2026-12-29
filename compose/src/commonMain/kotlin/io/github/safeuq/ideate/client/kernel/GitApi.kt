@@ -36,6 +36,29 @@ internal val GitRepositoryApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
     ),
   )
 
+/**
+ * Git4Idea's `GitUiSettingsApi`: Group by Directory without the rest of its setting, and Show Tags,
+ * for which the backend also loads or hides the tags.
+ */
+internal val GitUiSettingsApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
+  DebuggerApiDescriptor(
+    "com.intellij.vcs.git.rpc.GitUiSettingsApi",
+    mapOf(
+      signature(
+        "setGroupingByPrefix",
+        debuggerUnit,
+        "projectId" to debuggerJson,
+        "groupByPrefix" to debuggerJson,
+      ),
+      signature(
+        "setShowTags",
+        debuggerUnit,
+        "projectId" to debuggerJson,
+        "showTags" to debuggerJson,
+      ),
+    ),
+  )
+
 /** Git4Idea's `GitIncomingOutgoingStateApi`: how many commits each branch has to pull and push. */
 internal val GitIncomingOutgoingStateApiDescriptor: RemoteApiDescriptor<DebuggerJsonApi> =
   DebuggerApiDescriptor(

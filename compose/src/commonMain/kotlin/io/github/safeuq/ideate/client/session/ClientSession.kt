@@ -2670,6 +2670,52 @@ class ClientSession(
     refreshProjectViewGroupsSoon()
   }
 
+  /** `GitVcsSettings`, the options of the branches popup; null until the project is there. */
+  private var gitSettings: SyncedSettings? = null
+
+  private fun bindGitSettings(lifetime: Lifetime, model: SettingsModel, id: RdProjectId) {
+    // `GitRemoteSettingsInfoProvider`: the backend's plugin is Git4Idea, but it looks up a client's
+    // change under the client's own plugin and ignores any other.
+    val settings =
+      SyncedSettings(model, id, "Git-Settings", plugin = "com.intellij.jetbrains.client.git")
+    gitSettings = settings
+    settings.advise(lifetime) { setting, json ->
+      BranchOption.entries
+        .firstOrNull { it.setting == setting }
+        ?.let { option ->
+          updateGit {
+            it.copy(
+              switchedOff =
+                if (option.isOn(json)) it.switchedOff - option else it.switchedOff + option,
+            )
+          }
+        }
+    }
+    lifetime.onTermination {
+      if (gitSettings === settings) {
+        gitSettings = null
+        updateGit { it.copy(switchedOff = emptySet()) }
+      }
+    }
+  }
+
+  private fun updateGit(change: (GitState) -> GitState) = updateProject {
+    it.copy(git = change(it.git))
+  }
+
+  /** A row of the branches popup's gear; the popup changes with the backend's setting. */
+  private fun setBranchOption(option: BranchOption, on: Boolean) = onRd {
+    when (option) {
+      // The setting has the favourites in it too, so the backend changes its part itself.
+      BranchOption.BY_DIRECTORY -> findKernel?.setGitUiSetting("setGroupingByPrefix", on)
+      // `GitBranchesTreeShowTagsAction` runs on the backend, which loads or hides the tags.
+      BranchOption.TAGS -> findKernel?.setGitUiSetting("setShowTags", on)
+      // On is the default, which IntelliJ sends as no value.
+      BranchOption.RECENT,
+      BranchOption.ACTIONS_IN_SEARCH -> gitSettings?.send(option.setting, if (on) null else "false")
+    }
+  }
+
   private fun projectViewSettingChanged(option: String, json: String?) {
     refreshProjectViewGroupsSoon()
     val behavior = ProjectBehavior.entries.firstOrNull { it.option == option } ?: return
@@ -8832,6 +8878,8 @@ class ClientSession(
       RemoteSettings(protocol, newSolution.projectId, ::log)
     }
     shownSolutionLifetime = solutionLifetime
+    // Before the project is ready there: its settings come then.
+    bindGitSettings(solutionLifetime, protocol.settingsModel, newSolution.projectId)
     bindProjectViewSettings(solutionLifetime, protocol.settingsModel, newSolution.projectId)
     bindEditorTabsOptions(solutionLifetime, protocol.settingsModel, newSolution.projectId)
     updateProject { it.copy(shownProject = hostPath) }
@@ -10366,13 +10414,13 @@ class ClientSession(
   private var gitWidgetStates: Job? = null
 
   /** What the branches popup asks the backend for. */
-  val gitMenus = GitMenus(::onRd, { projectId }, { actionMenus })
+  val gitMenus = GitMenus(::onRd, { projectId }, { actionMenus }, ::setBranchOption)
 
   private fun startGitBranches(kernel: SearchKernel, lifetime: Lifetime) {
     val branches =
       GitBranches(
         sync = { kernel.syncGitRepositories() },
-        publish = { git -> updateProject { it.copy(git = git) } },
+        publish = { git -> updateGit { git.copy(switchedOff = it.switchedOff) } },
       )
     gitBranches = branches
     kernel.gitRepositoryEvents { onRd { branches.onRepositories(it) } }
