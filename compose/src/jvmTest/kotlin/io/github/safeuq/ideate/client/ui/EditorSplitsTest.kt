@@ -475,7 +475,8 @@ class EditorSplitsTest {
       // In the gutter, where the caret stays.
       pressEditor(0.39f, button)
       assertNull(session.activeToolWindow, "$button")
-      if (button == MouseButton.Secondary) press(Key.Escape)
+      // A press outside only closes the gutter's menu.
+      if (button == MouseButton.Secondary) clickEditor(0.15f)
       assertTrue(before == text(), "$button stays")
     }
   }

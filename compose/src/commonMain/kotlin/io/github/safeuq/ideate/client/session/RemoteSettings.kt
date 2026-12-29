@@ -158,6 +158,7 @@ object SettingsTree {
   const val TRUSTED_DOMAINS = "trusted.domains.settings"
   const val NOTIFICATIONS = "reference.settings.ide.settings.notifications"
   const val EDITOR_TABS = "editor.preferences.tabs"
+  const val GUTTER_ICONS = "editor.preferences.gutterIcons"
 
   /**
    * The client's own pages that Ideate has: Keymap at the root with its name and weight from

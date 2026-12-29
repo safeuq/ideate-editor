@@ -846,3 +846,14 @@ out (its log lists it as excluded). The item stays grey, now in the main menu to
 - The editor's own menu has Open in Terminal, which Ideate runs itself (issue 1095).
 - Run and Debug in the context menus show their shortcuts (issue 1093).
 - View ▸ Tool Windows lists the project's windows (issue 1096), see [plans/main-menu.md](plans/main-menu.md).
+
+**Addendum, 29 Dec 2026, 07:47 IST.** More rows of JetBrains Client (263.7307.200), issue 1148.
+
+- The gutter's menu ends with Configure Gutter Icons…, below a separator (`GutterIconsConfigurable.ShowSettingsAction`). It is
+  the client's own row and opens Editor, General, Gutter Icons. Configure Soft Wraps… is left out: its page, Editor, General,
+  has no content in Ideate yet.
+- Project's ⋮ has Edit Scopes… (`ScopeView.EditScopes`). The backend sends the row and runs it.
+- View, Active Editor, Increase and Decrease Font Size change one editor only, one step at a time from 8 to 40. "In All
+  Editors" goes on from the active editor's size and takes its own size away. Consoles and diffs have no size of their own,
+  and an editor's size isn't kept when its file is closed or Ideate is started again.
+- Not checked: a phone and a tablet.

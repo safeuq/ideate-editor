@@ -3,10 +3,15 @@ package io.github.safeuq.ideate.client.ui
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
@@ -38,6 +43,7 @@ import io.github.safeuq.ideate.client.ui.theme.editorFont
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
 /**
@@ -99,6 +105,81 @@ class EditorFontSizeTest {
       waitForIdle()
       press(Key.Comma)
       assertEquals(8f, editorFont.size)
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1148
+   *
+   * Active Editor > Increase and Decrease Font Size change this editor only, from 8 to 40; back at
+   * the size of all editors it follows them again. In All Editors goes on from this editor's size
+   * and takes it away.
+   */
+  @Test
+  fun anEditorHasASizeOfItsOwn() {
+    val scheme =
+      EditorScheme(
+        "Test",
+        listOf(mapOf("TEXT" to TextStyle(foreground = 0xFFBCBEC4, background = 0xFF1E1F22))),
+        listOf(emptyMap()),
+        emptyMap(),
+      )
+    var file by mutableStateOf(EditorFile("/A.java", "MMMM\nb\n", emptyList(), emptyList()))
+    val shownEditor = ShownEditor()
+    val actions =
+      EditorActions(
+        type = {},
+        key = {},
+        moveCaret = { _, _, _ -> },
+        undo = {},
+        redo = {},
+        setFontSize = { file = file.copy(fontSize = it) },
+      )
+    showUi(
+      200,
+      100,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          EditorView(
+            file,
+            scheme,
+            actions,
+            Modifier.size(200.dp, 100.dp).testTag("editor"),
+            shownEditor = shownEditor,
+          )
+        }
+      },
+    ) {
+      fun pixels(): IntArray {
+        waitForIdle()
+        return onNodeWithTag("editor").captureToImage().toPixelMap().buffer.copyOf()
+      }
+      fun sizesAfter(actionId: String): Pair<Float?, Float> {
+        waitForIdle()
+        checkNotNull(shownEditor.perform)(actionId)
+        waitForIdle()
+        return file.fontSize to editorFont.size
+      }
+      val before = pixels()
+      editorFont = EditorFont(size = 14f)
+      val larger = pixels()
+      editorFont = EditorFont()
+      assertContentEquals(before, pixels())
+
+      assertEquals(14f to 13f, sizesAfter("EditorIncreaseFontSize"))
+      assertContentEquals(larger, pixels())
+      assertEquals(null to 13f, sizesAfter("EditorDecreaseFontSize"))
+      assertContentEquals(before, pixels())
+
+      file = file.copy(fontSize = 20f)
+      assertEquals(null to 21f, sizesAfter("EditorIncreaseFontSizeGlobal"))
+      file = file.copy(fontSize = 40f)
+      assertEquals(40f to 21f, sizesAfter("EditorIncreaseFontSize"))
+      assertEquals(40f to 21f, sizesAfter("EditorIncreaseFontSizeGlobal"))
+      file = file.copy(fontSize = 8f)
+      assertEquals(8f to 21f, sizesAfter("EditorDecreaseFontSize"))
+      sizesAfter("EditorResetFontSizeGlobal")
+      assertEquals(null, file.fontSize)
     }
   }
 

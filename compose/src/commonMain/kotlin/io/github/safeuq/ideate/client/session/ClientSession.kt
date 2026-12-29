@@ -2093,6 +2093,15 @@ class ClientSession(
     return true
   }
 
+  /** Gives [path]'s editor a font size of its own; null: that of all editors again. */
+  fun setFontSize(path: String, size: Float?) = onRd {
+    val documentId =
+      tabControls.keys.firstOrNull { pathOf(it.documentId) == path }?.documentId ?: return@onRd
+    val editor = shownEditor(documentId)
+    if (size == null) editorFontSizes -= editor else editorFontSizes[editor] = size
+    publishDocument(documentId)
+  }
+
   fun debugStop(id: String) = debugSessions?.stop(id)
 
   fun closeDebugTab(id: String) = debugSessions?.close(id, processClose())
@@ -2826,7 +2835,14 @@ class ClientSession(
             },
         )
       }
-      updateProjectViews { it.copy(projectViewGroups = running) }
+      val editScopes =
+        entries
+          .filterIsInstance<MenuItem>()
+          .filter { it.id == EDIT_SCOPES }
+          .map {
+            it.copy(iconPath = null)
+          }
+      updateProjectViews { it.copy(projectViewGroups = running + editScopes) }
     }
   }
 
@@ -6743,8 +6759,33 @@ class ClientSession(
     val serial = startMenu()
     onRd {
       val session = selectedEditSession() ?: return@onRd log("No editor; no gutter menu")
-      actionMenus?.show(serial, groupId, GUTTER_PLACE, session.actionTimestamps())
+      actionMenus?.show(
+        serial,
+        groupId,
+        GUTTER_PLACE,
+        session.actionTimestamps(),
+        clientItems = gutterClientItems(),
+      )
     }
+  }
+
+  /**
+   * `GutterIconsConfigurable.ShowSettingsAction`, the last row of its two groups.
+   *
+   * shortcut: without Configure Soft Wraps…, whose page (Editor | General) has no content in
+   * Ideate; add it with that page.
+   */
+  private fun gutterClientItems(): Map<String, ClientItem> {
+    val settings =
+      MenuItem(
+        IdeateBundle.message("action.ShowGutterIconsSettings.text"),
+        id = "ShowGutterIconsSettings",
+        onClick = { openSettingsWindow(SettingsOpen(SettingsTree.GUTTER_ICONS)) },
+      )
+    return mapOf(
+      "EditorGutterPopupMenu" to ClientItem(settings, last = true, separated = true),
+      "DocCommentGutterIconContextMenu" to ClientItem(settings, last = true),
+    )
   }
 
   /**
@@ -6768,6 +6809,7 @@ class ClientSession(
           "EditorGutterPopupMenu",
           EDITOR_GUTTER_POPUP_PLACE,
           session.actionTimestamps(),
+          clientItems = gutterClientItems(),
         )
         return@onRd
       }
@@ -6797,7 +6839,12 @@ class ClientSession(
             showIfDone()
           }
         }
-      menus.expand("EditorGutterPopupMenu", EDITOR_GUTTER_POPUP_PLACE, session.actionTimestamps()) {
+      menus.expand(
+        "EditorGutterPopupMenu",
+        EDITOR_GUTTER_POPUP_PLACE,
+        session.actionTimestamps(),
+        clientItems = gutterClientItems(),
+      ) {
         backendEntries = it
         showIfDone()
       }
@@ -7714,6 +7761,8 @@ class ClientSession(
   private val softWrapChoices = mutableMapOf<ShownEditor, Boolean>()
   /** What the user switched in an editor with [toggleInEditor]. */
   private val editorSwitches = mutableMapOf<ShownEditor, Map<EditorSwitch, Boolean>>()
+  /** The editors with a font size of their own ([setFontSize]). */
+  private val editorFontSizes = mutableMapOf<ShownEditor, Float>()
   /** Fold regions the user expanded or collapsed here, by editor and highlighter id. */
   private val foldStates = mutableMapOf<ShownEditor, MutableMap<Long, Boolean>>()
   private val loggedFolds = mutableMapOf<RdDocumentId, MutableSet<Long>>()
@@ -8806,6 +8855,7 @@ class ClientSession(
     typedAt.remove(documentId)
     softWrapChoices.keys.removeAll { it.documentId == documentId }
     editorSwitches.keys.removeAll { it.documentId == documentId }
+    editorFontSizes.keys.removeAll { it.documentId == documentId }
     restoredIn.keys.removeAll { it.documentId == documentId }
     scrollsRestored.keys.removeAll { it.documentId == documentId }
     caretsMadeVisible.keys.removeAll { it.documentId == documentId }
@@ -12362,6 +12412,7 @@ class ClientSession(
           },
         softWrap = softWrapChoices[editor],
         switches = editorSwitches[editor].orEmpty(),
+        fontSize = editorFontSizes[editor],
         caretToShow = caretToShow,
         caretFromTop = scrollsRestored[editor]?.takeIf { it.first == caretToShow }?.second,
         caretMakeVisible = caretsMadeVisible[editor] == caretToShow,
@@ -13276,6 +13327,8 @@ class ClientSession(
     const val PROJECT_VIEW_OPTIONS = "ProjectView.ToolWindow.SecondaryActions"
     val PROJECT_VIEW_GROUPS =
       setOf("ProjectView.ToolWindow.Appearance.Actions", "ProjectView.ToolWindow.Sort.Actions")
+    /** `EditScopesAction`: the backend asks for the page Scopes in Settings. */
+    const val EDIT_SCOPES = "ScopeView.EditScopes"
     /** How long after a toolbar action its toolbar is asked for again. */
     const val TOOLBAR_REFRESH_MILLIS = 500L
 

@@ -47,4 +47,29 @@ class ToggleInEditorTest {
     )
     assertFalse(session.toggleInEditor("ReformatCode"))
   }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1148
+   *
+   * A font size is for one editor only, until it is taken away.
+   */
+  @Test
+  fun `a font size is for one editor only`() {
+    fakeBackend.backend { protocol ->
+      val projectId = protocol.addSolution(1, "/home/demo").projectId
+      protocol.openDocument(projectId, "/home/demo/A.java", "class A {}\n")
+      protocol.openDocument(projectId, "/home/demo/B.java", "class B {}\n")
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    val (first, second) = session.state.value.editors.map { it.path }
+    fun sizesAfter(size: Float?): Map<String, Float?> {
+      session.setFontSize(first, size)
+      fakeBackend.settle()
+      return session.state.value.editors.associate { it.path to it.fontSize }
+    }
+    assertEquals(mapOf(first to 15f, second to null), sizesAfter(15f))
+    assertEquals(mapOf(first to null, second to null), sizesAfter(null))
+  }
 }

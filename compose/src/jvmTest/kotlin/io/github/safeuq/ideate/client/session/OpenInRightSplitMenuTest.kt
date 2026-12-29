@@ -23,6 +23,7 @@ import io.github.safeuq.ideate.client.testing.projectRow
 import io.github.safeuq.ideate.client.testing.setCompositeEditor
 import io.github.safeuq.ideate.client.ui.MenuEntry
 import io.github.safeuq.ideate.client.ui.MenuItem
+import io.github.safeuq.ideate.client.ui.MenuSeparator
 import io.github.safeuq.ideate.client.ui.SubMenu
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -319,6 +320,44 @@ class OpenInRightSplitMenuTest {
       listOf("Open in Right Split", "Open In: View in Browser, Open in Terminal"),
       openIn(listOf(openInBrowser, gitHub), noBrowsers),
     )
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1148
+   *
+   * The gutter's menu had no Configure Gutter Icons…; it is the last row, below a separator, and
+   * opens its page.
+   */
+  @Test
+  fun theGutterMenuOpensTheGutterIconsPage() {
+    val session = session()
+    groups =
+      AsyncActionGroupExpandResponse(
+        emptyList(),
+        listOf(
+          GroupIdAndChildrenModel(
+            "EditorGutterPopupMenu",
+            listOf(item("EditorToggleUseSoftWraps", "Soft-Wrap")),
+          ),
+        ),
+        emptyList(),
+      )
+    for (area in listOf(GutterArea.LINE_NUMBERS, GutterArea.ICONS)) {
+      session.gutterAreaMenu(area, 0)
+      repeat(3) { fakeBackend.settle() }
+      assertEquals(
+        listOf("Soft-Wrap", "Configure Gutter Icons…"),
+        menu(session).map { it.label }.takeLast(2),
+        "$area",
+      )
+      assertEquals(
+        MenuSeparator,
+        session.state.value.contextMenu!!.entries!!.dropLast(1).last(),
+        "$area",
+      )
+    }
+    menu(session).last().onClick()
+    assertEquals("editor.preferences.gutterIcons", session.state.value.settings?.configurableId)
   }
 
   /** [FILE]'s menu when the backend sends [items] in `RevealGroup`. */

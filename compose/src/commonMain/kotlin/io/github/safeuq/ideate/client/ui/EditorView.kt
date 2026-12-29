@@ -622,6 +622,8 @@ class EditorActions(
   val hoverDocumentation: (Int?) -> Unit = {},
   /** Makes a key wait for the letters typed before it; null: the text here is drawn at once. */
   val inputOrder: InputOrder? = null,
+  /** Gives this editor a font size of its own; null: that of all editors again. */
+  val setFontSize: (Float?) -> Unit = {},
 )
 
 /** The primary caret's selection, or its place, in this file's own text. */
@@ -784,7 +786,7 @@ fun EditorView(
       foldAnchorsShown(editorShown.foldingOutline, folds, lines::lineOf)
     }
   val useLigatures = usesLigatures(ligatures, isConsole)
-  val font = fontFor(isConsole)
+  val font = fontFor(isConsole, file.fontSize)
   val textStyle =
     remember(fonts, scheme, useLigatures, font) {
       TextStyle(
@@ -2882,9 +2884,8 @@ fun EditorView(
         fold(Folding.toLevel(folds, EXPAND_TO_LEVEL.getValue(actionId), caret, lines::lineOf))
       in EXPAND_ALL_TO_LEVEL ->
         fold(Folding.toLevel(folds, EXPAND_ALL_TO_LEVEL.getValue(actionId), null, lines::lineOf))
-      "EditorIncreaseFontSizeGlobal" -> changeEditorFontSize(fontFor(isConsole).size + 1)
-      "EditorDecreaseFontSizeGlobal" -> changeEditorFontSize(fontFor(isConsole).size - 1)
-      "EditorResetFontSizeGlobal" -> resetEditorFontSize()
+      in FONT_SIZE_ACTIONS ->
+        changeFontSize(actionId, fontFor(isConsole, latest.file.fontSize).size, actions.setFontSize)
       "VcsShowNextChangeMarker" -> ChangeMarkers.next(latest.changeRanges, row)?.let(::showChangeAt)
       "VcsShowPrevChangeMarker" ->
         ChangeMarkers.previous(latest.changeRanges, row)?.let(::showChangeAt)
@@ -7191,8 +7192,44 @@ internal fun textTop(
 internal fun usesLigatures(settings: Ligatures, isConsole: Boolean): Boolean =
   if (isConsole) settings.console else settings.editor
 
-/** The font of an editor: the console's when it is a console ([consoleFont] vs [editorFont]). */
-internal fun fontFor(isConsole: Boolean): EditorFont = if (isConsole) consoleFont else editorFont
+/**
+ * The font of an editor: the console's when it is a console ([consoleFont] vs [editorFont]), in the
+ * editor's own size when it has one ([ownSize]).
+ */
+internal fun fontFor(isConsole: Boolean, ownSize: Float? = null): EditorFont {
+  val font = if (isConsole) consoleFont else editorFont
+  return if (ownSize == null) font else font.copy(size = ownSize)
+}
+
+private val FONT_SIZE_ACTIONS =
+  setOf(
+    "EditorIncreaseFontSize",
+    "EditorDecreaseFontSize",
+    "EditorIncreaseFontSizeGlobal",
+    "EditorDecreaseFontSizeGlobal",
+    "EditorResetFontSizeGlobal",
+  )
+
+/**
+ * `ChangeEditorFontSizeAction` and `ResetFontSizeAction` in an editor of this [size], one step from
+ * 8 to 40. A size for all editors takes this editor's own away (`EditorImpl.adjustGlobalFontSize`),
+ * not that of the others.
+ *
+ * shortcut: a console and a diff side have no size of their own, so the first two do nothing there;
+ * add it when it is asked for.
+ */
+private fun changeFontSize(actionId: String, size: Float, setOwnSize: (Float?) -> Unit) {
+  if (actionId == "EditorResetFontSizeGlobal") {
+    resetEditorFontSize()
+    return setOwnSize(null)
+  }
+  val changed = if ("Increase" in actionId) size + 1 else size - 1
+  if (changed !in 8f..40f) return
+  if (actionId.endsWith("Global")) {
+    changeEditorFontSize(changed)
+    setOwnSize(null)
+  } else setOwnSize(changed.takeIf { it != editorFont.size })
+}
 
 /**
  * A line number column's width in px for numbers up to [largest] (`calcLineNumbersAreaWidth`: the

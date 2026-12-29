@@ -547,6 +547,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Show Breadcrumbs",
         "EditorIncreaseFontSize",
+        On.EDITOR,
       ),
       Row(
         "View",
@@ -555,6 +556,7 @@ internal object MainMenuClientItems {
         Kind.ITEM,
         "Increase Font Size",
         "EditorDecreaseFontSize",
+        On.EDITOR,
       ),
       Row(
         "View",

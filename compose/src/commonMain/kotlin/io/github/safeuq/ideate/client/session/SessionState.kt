@@ -562,6 +562,8 @@ data class EditorFile(
   val softWrap: Boolean? = null,
   /** What the user switched in this editor with View | Active Editor. */
   @Transient val switches: Map<EditorSwitch, Boolean> = emptyMap(),
+  /** This editor's own font size (`EditorColorSchemeDelegate`); null: that of all editors. */
+  @Transient val fontSize: Float? = null,
   val caret: Int = 0,
   val selectionStart: Int = 0,
   val selectionEnd: Int = 0,

@@ -423,6 +423,7 @@ internal fun editorActions(session: ClientSession, path: String, window: Int) =
     openExpressionEditor = session::openExpressionEditor,
     viewBreakpoints = session::viewBreakpoints,
     closeExpressionEditor = session::closeExpressionEditor,
+    setFontSize = { size -> session.setFontSize(path, size) },
     recentExpressions = session::recentExpressions,
     replaceExpression = session::replaceExpression,
     focusEmbedded = session::focusEmbedded,

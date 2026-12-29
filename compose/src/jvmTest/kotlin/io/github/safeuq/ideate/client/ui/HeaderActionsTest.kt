@@ -1,9 +1,13 @@
 package io.github.safeuq.ideate.client.ui
 
+import com.jetbrains.rd.ide.model.RdCallActionRequest
 import io.github.safeuq.ideate.client.testing.FakeBackend
 import io.github.safeuq.ideate.client.testing.addProjectPane
 import io.github.safeuq.ideate.client.testing.addSolution
+import io.github.safeuq.ideate.client.testing.answerToolbarGroups
 import io.github.safeuq.ideate.client.testing.projectRow
+import io.github.safeuq.ideate.client.testing.recordActionCalls
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,5 +79,37 @@ class HeaderActionsTest {
     row().onClick()
     fakeBackend.settle()
     assertEquals(false, row().checked)
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1148
+   *
+   * Project's ⋮ left out Edit Scopes…, its last own row; the backend runs it.
+   */
+  @Test
+  fun projectsOptionsHaveEditScopes() {
+    val calls = CopyOnWriteArrayList<RdCallActionRequest>()
+    fakeBackend.backend { protocol ->
+      val solution = protocol.addSolution(1, "/home/demo")
+      addProjectPane(solution, rows = mapOf(1 to projectRow(null, "demo", true)))
+      protocol.recordActionCalls(calls)
+      protocol.answerToolbarGroups(
+        mapOf(
+          "ProjectView.ToolWindow.SecondaryActions" to listOf("ScopeView.EditScopes", "Other"),
+        ),
+      )
+    }
+    fakeBackend.settle()
+    val session = fakeBackend.session("/home/demo")
+    fakeBackend.settle()
+    fun rows() =
+      projectGearMenu(session.state.value, session::setProjectBehavior, session::setPreviewTab)
+        .filterIsInstance<MenuItem>()
+    val deadline = System.nanoTime() + 5_000_000_000
+    while (rows().isEmpty() && System.nanoTime() < deadline) fakeBackend.settle()
+    assertEquals(listOf("ScopeView.EditScopes"), rows().map { it.label })
+    rows().single().onClick()
+    repeat(3) { fakeBackend.settle() }
+    assertEquals(listOf("ScopeView.EditScopes"), calls.map { it.actionId })
   }
 }

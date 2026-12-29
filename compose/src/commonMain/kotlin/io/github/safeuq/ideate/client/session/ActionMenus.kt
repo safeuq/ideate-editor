@@ -691,8 +691,15 @@ internal class ActionMenus(
  * turned into [MenuEntry]s. [onItem] runs a chosen item (or a performed group) with the
  * presentation the menu showed.
  */
-/** An item of Ideate's own, first or [last] in its group (`<add-to-group anchor="…">`). */
-internal class ClientItem(val item: MenuItem, val last: Boolean = false)
+/**
+ * An item of Ideate's own, first or [last] in its group (`<add-to-group anchor="…">`), the last one
+ * below a separator when it is [separated].
+ */
+internal class ClientItem(
+  val item: MenuItem,
+  val last: Boolean = false,
+  val separated: Boolean = false,
+)
 
 internal class MenuTree(
   val place: String,
@@ -749,7 +756,11 @@ internal class MenuTree(
       .flatMap { child -> entry(child) }
       .let { sent ->
         val own = clientItems[groupId] ?: return sent
-        if (own.last) sent + own.item else listOf(own.item) + sent
+        when {
+          !own.last -> listOf(own.item) + sent
+          own.separated -> sent + MenuSeparator + own.item
+          else -> sent + own.item
+        }
       }
 
   /**
