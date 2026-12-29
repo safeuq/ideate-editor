@@ -131,21 +131,22 @@ class FindInFilesKernelTest {
     val row = FindInFilesRow.decode(Json.parseToJsonElement(RESULT).jsonObject)
     assertEquals(
       listOf(
-        FindInFilesChunk("int", false),
-        FindInFilesChunk(" ", false),
-        FindInFilesChunk("value", true),
-        FindInFilesChunk(" = ", false),
-        FindInFilesChunk("1", false),
-        FindInFilesChunk(";", false),
+        "int" to false,
+        " " to false,
+        "value" to true,
+        " = " to false,
+        "1" to false,
+        ";" to false,
       ),
-      row.chunks,
+      row.chunks.map { it.text to it.bold },
     )
+    // The keyword's orange, sent with it (issue 1152).
+    assertEquals(0xFFCF8E6D, row.chunks.first().foreground?.argb)
     assertEquals(1, row.line)
     assertEquals(28, row.navigationOffset)
     assertEquals(5, row.length)
     assertEquals("src/Main.java", row.presentablePath)
     assertEquals("Main.java", row.shortenPresentablePath)
-    assertEquals(null, row.iconId)
   }
 
   /**

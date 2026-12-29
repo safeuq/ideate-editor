@@ -1403,7 +1403,7 @@ internal fun searchRow(item: JsonObject, log: (String) -> Unit = {}): SearchRow?
 }
 
 /** A `SerializableTextChunk` JSON. */
-private fun textChunk(fields: JsonObject): TextChunk {
+internal fun textChunk(fields: JsonObject): TextChunk {
   val fontType = (fields["fontType"] as? JsonPrimitive)?.intOrNull ?: 0
   return TextChunk(
     text = fields.text("text").orEmpty(),

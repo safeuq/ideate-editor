@@ -7,7 +7,9 @@ import fleet.rpc.RemoteKind
 import fleet.rpc.RpcSignature
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.session.ColorRef
+import io.github.safeuq.ideate.client.session.TextChunk
 import io.github.safeuq.ideate.client.session.colorRef
+import io.github.safeuq.ideate.client.session.textChunk
 import io.github.safeuq.ideate.client.ui.SearchContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.builtins.nullable
@@ -16,7 +18,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -118,14 +119,11 @@ sealed interface FindInFilesScope {
   data class Custom(val id: String, val name: String) : FindInFilesScope
 }
 
-/** One piece of a result's line; [bold] for the match. */
-data class FindInFilesChunk(val text: String, val bold: Boolean)
-
 /**
  * One match: IntelliJ's `FindInFilesResult` (platform/find/src/FindInFilesApi.kt), the parts drawn.
  */
 data class FindInFilesRow(
-  val chunks: List<FindInFilesChunk>,
+  val chunks: List<TextChunk>,
   /** 0-based. */
   val line: Int,
   val navigationOffset: Int,
@@ -134,35 +132,22 @@ data class FindInFilesRow(
   val fileId: JsonElement,
   val presentablePath: String,
   val shortenPresentablePath: String,
-  /** Fleet icon id JSON, for `iconPath`. */
-  val iconId: JsonElement?,
   /** Where each match of this row starts: all of its line, one when replacing. */
   val mergedOffsets: List<Int> = listOf(navigationOffset),
   /** The file's colour (`VfsPresentationUtil.getFileBackgroundColor`), e.g. outside the project. */
   val background: ColorRef? = null,
 ) {
   companion object {
-    /** `java.awt.Font.BOLD`, the `fontType` of the matched text. */
-    private const val BOLD = 1
-
     fun decode(result: JsonObject): FindInFilesRow =
       FindInFilesRow(
         // The first chunk is the line number ("2"), drawn at the row's end instead.
-        chunks =
-          result.getValue("presentation").jsonArray.drop(1).map { chunk ->
-            val fields = chunk.jsonObject
-            FindInFilesChunk(
-              fields.getValue("text").jsonPrimitive.content,
-              (fields["fontType"]?.jsonPrimitive?.intOrNull ?: 0) and BOLD != 0,
-            )
-          },
+        chunks = result.getValue("presentation").jsonArray.drop(1).map { textChunk(it.jsonObject) },
         line = result.getValue("line").jsonPrimitive.int,
         navigationOffset = result.getValue("navigationOffset").jsonPrimitive.int,
         length = result.getValue("length").jsonPrimitive.int,
         fileId = result.getValue("fileId"),
         presentablePath = result.getValue("presentablePath").jsonPrimitive.content,
         shortenPresentablePath = result.getValue("shortenPresentablePath").jsonPrimitive.content,
-        iconId = result["iconId"]?.takeUnless { it is kotlinx.serialization.json.JsonNull },
         mergedOffsets = result.getValue("mergedOffsets").jsonArray.map { it.jsonPrimitive.int },
         background = colorRef(result["backgroundColor"]),
       )

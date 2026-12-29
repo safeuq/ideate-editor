@@ -227,7 +227,6 @@ class UnsavedPreviewTest {
       virtualFileIdJson(RdFileIdNew(7, 7, 0)),
       "Main.java",
       "Main.java",
-      null,
     )
 
   /** Runs [action] with the key of the popup's preview of the file, and closes it after that. */

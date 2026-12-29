@@ -127,7 +127,8 @@ internal fun Modifier.clicksAtOnce(
 ): Modifier = composed {
   val interval = LocalViewConfiguration.current.doubleTapTimeoutMillis
   val lastClick = remember(key) { arrayOf<TimeMark?>(null) }
-  clickable {
+  // Without Compose's own shade under the mouse, which a `JTable` has none of.
+  clickable(interactionSource = null, indication = null) {
     val isSecond = lastClick[0]?.let { it.elapsedNow().inWholeMilliseconds <= interval } == true
     lastClick[0] = if (isSecond) null else TimeSource.Monotonic.markNow()
     if (isSecond && onDoubleClick != null) onDoubleClick() else onClick()

@@ -1859,3 +1859,33 @@ of the digits of the first line number:
 
 That it can't be seen there is what the user asked for (D143). With the find bar open, or a banner over the text, the pinned
 lines aren't right under the tabs, and the line looks as always.
+
+## Addendum (2026-12-29, 08:05 IST): the lines of found text (issue 1152)
+
+The backend sends each line in parts with their colours. Measured in JetBrains Client and in Ideate with the same search, and
+read in `FindPopupPanel.UsageTableCellRenderer`, `TextSearchListAgnosticRenderer` and `UsageViewTreeCellRenderer`. `UsageLine.kt`
+draws the first two rows of the table.
+
+| | the match | the rest, not selected | the rest, selected |
+|---|---|---|---|
+| Find in Files | on the search match's box in every row, not bold | the code's colours | the selection's text colour |
+| Search Everywhere, Text | on the box in the selected row only, never bold | the code's colours | the selection's text colour |
+| Find window (was right) | bold, no box | the code's colours | the code's colours |
+| usages popup (was right) | bold | plain, no colours are sent | plain |
+
+| | Islands Dark | Islands Light | High contrast |
+|---|---|---|---|
+| box (`SearchMatch`) | `BA9752` | `FEE6B1` | `FFD333` |
+| text on the box | `000000` | `323232` | `000000` |
+| text of the selected row | `D1D3D9` | `000000` | `FFFFFF` |
+| file and line number | `73767C` | `73767C` | `E0861F` |
+
+- **The file is at half its opacity** when the row above has the same one; the line number and the selected row aren't.
+- **Find in Files' rows have no icon.** Ideate kept an empty place of 22 dp for one.
+- **The selection keeps its focused colour** in both popups, because the search field has the focus.
+- **No shade under the mouse.** Ideate drew Compose's own one, 10 % black, over the row.
+- **In the preview the match lies below the highlighting at the caret** (`HighlighterLayer.ADDITIONAL_SYNTAX`, 3000, under
+  `ELEMENT_UNDER_CARET`, 5500; `UsagePreviewPanel.highlight`). `EditorFile.highlights` is drawn in its order, so the match
+  has to be sorted in, its layer alone does nothing.
+- **Not checked:** Android, and the popups while another window is in front.
+- The preview's other differences are in issue 1161.

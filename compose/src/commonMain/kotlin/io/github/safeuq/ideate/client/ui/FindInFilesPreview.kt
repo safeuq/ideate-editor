@@ -282,9 +282,9 @@ internal fun previewOf(
       // A file changed since the search may be shorter now.
       .filter { (_, end) -> end <= file.text.length }
       .mapIndexed { index, (start, end) ->
-        Highlight(-2L - index, start, end, Int.MAX_VALUE - 1, style)
+        Highlight(-2L - index, start, end, MATCH_LAYER, style)
       }
-  val highlights = file.highlights + matches
+  val highlights = highlightsWithMarks(file.highlights, matches)
   if (!file.editable) return file.previewAt(highlights, matches.minOfOrNull { it.end } ?: 0)
   // Never 0, which means "don't scroll".
   return file.copy(
@@ -307,6 +307,12 @@ internal fun EditorFile.previewAt(highlights: List<Highlight>, caret: Int) =
     caretFromTop = null,
     editable = false,
   )
+
+/**
+ * `HighlighterLayer.ADDITIONAL_SYNTAX`: the colour of the word at the caret (`ELEMENT_UNDER_CARET`,
+ * 5500) covers the match, e.g. red-brown for a variable that is written.
+ */
+private const val MATCH_LAYER = 3000
 
 private val TITLE_HEIGHT = 37.dp
 

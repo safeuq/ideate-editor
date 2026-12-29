@@ -12,7 +12,7 @@ class FindInFilesPagingTest {
   private val pageSize = 100
 
   private fun row(path: String, line: Int, offset: Int = line * 10) =
-    FindInFilesRow(emptyList(), line, offset, 1, JsonPrimitive(path), path, path, null)
+    FindInFilesRow(emptyList(), line, offset, 1, JsonPrimitive(path), path, path)
 
   /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/331

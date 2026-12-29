@@ -43,7 +43,7 @@ class FindInFilesPreviewTest {
    */
   @Test
   fun theMatchIsMarkedInItsFile() {
-    val row = FindInFilesRow(emptyList(), 0, 2, 3, JsonPrimitive("a"), "src/A", "A", null)
+    val row = FindInFilesRow(emptyList(), 0, 2, 3, JsonPrimitive("a"), "src/A", "A")
     fun preview(text: String) =
       previewOf(EditorFile("/p/src/A", text, emptyList(), emptyList()), listOf(row), scheme)
     val shown = preview("a one")
@@ -55,14 +55,27 @@ class FindInFilesPreviewTest {
   }
 
   /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1152
+   *
+   * The match covered the colour of the word at the caret, layer 5500 (`ELEMENT_UNDER_CARET`).
+   */
+  @Test
+  fun theWordAtTheCaretKeepsItsColour() {
+    val row = FindInFilesRow(emptyList(), 0, 2, 3, JsonPrimitive("a"), "src/A", "A")
+    val atCaret = Highlight(7, 2, 5, 5500, TextStyle(background = 0xFF373B39))
+    val file = EditorFile("/p/src/A", "a one", listOf(atCaret), emptyList())
+    val shown = previewOf(file, listOf(row), scheme).highlights
+    assertEquals(listOf(-2L, 7L), shown.map { it.id }, "drawn in this order")
+  }
+
+  /**
    * Bug: https://github.com/safeuq/ideate-editor/issues/609
    *
    * A line with two matches has one row, and only its first match was marked.
    */
   @Test
   fun everyMatchOfTheLineIsMarked() {
-    val row =
-      FindInFilesRow(emptyList(), 0, 2, 3, JsonPrimitive("a"), "src/A", "A", null, listOf(2, 6))
+    val row = FindInFilesRow(emptyList(), 0, 2, 3, JsonPrimitive("a"), "src/A", "A", listOf(2, 6))
     val shown =
       previewOf(EditorFile("/p/src/A", "a one one", emptyList(), emptyList()), listOf(row), scheme)
     assertEquals(listOf(2 to 5, 6 to 9), shown.highlights.map { it.start to it.end })
@@ -78,7 +91,7 @@ class FindInFilesPreviewTest {
   @Test
   fun everyChosenRowIsMarked() {
     fun row(line: Int, offset: Int) =
-      FindInFilesRow(emptyList(), line, offset, 3, JsonPrimitive("a"), "src/A", "A", null)
+      FindInFilesRow(emptyList(), line, offset, 3, JsonPrimitive("a"), "src/A", "A")
     val file = EditorFile("/p/src/A", "a one\none\none", emptyList(), emptyList())
     val shown = previewOf(file, listOf(row(2, 10), row(0, 2)), scheme)
     assertEquals(
@@ -98,7 +111,7 @@ class FindInFilesPreviewTest {
   fun aRegexReplacementIsShownInThePreview() {
     val text = "one two\none\nthree one\n"
     fun row(line: Int, offset: Int) =
-      FindInFilesRow(emptyList(), line, offset, 3, JsonPrimitive("a"), "src/A", "A", null)
+      FindInFilesRow(emptyList(), line, offset, 3, JsonPrimitive("a"), "src/A", "A")
     val first = listOf(row(0, 0))
     val query = FindInFilesQuery("(o)ne", regex = true, replacement = "$1x")
     fun shown(rows: List<FindInFilesRow>, query: FindInFilesQuery) =

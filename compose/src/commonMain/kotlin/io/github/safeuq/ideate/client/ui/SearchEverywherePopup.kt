@@ -353,7 +353,12 @@ internal fun SearchEverywherePopup(
         ) {
           // No keys: as a JList it keeps its place, not the row there, when a closer match comes.
           items(popup.rows.size) { position ->
-            ResultRow(popup.rows[position], position == popup.selected, popup.query.trim()) {
+            ResultRow(
+              popup.rows[position],
+              popup.rows.getOrNull(position - 1),
+              position == popup.selected,
+              popup.query.trim(),
+            ) {
               choose(popup.rows[position])
             }
           }
@@ -449,7 +454,13 @@ private fun Separator() {
  * fill inset as `SelectablePanel` insets it; the content is the renderer of the row's presentation.
  */
 @Composable
-private fun ResultRow(row: SearchRow, selected: Boolean, pattern: String, onClick: () -> Unit) {
+private fun ResultRow(
+  row: SearchRow,
+  above: SearchRow?,
+  selected: Boolean,
+  pattern: String,
+  onClick: () -> Unit,
+) {
   Row(
     Modifier.fillMaxWidth()
       .height(Looks.rowHeight)
@@ -464,7 +475,7 @@ private fun ResultRow(row: SearchRow, selected: Boolean, pattern: String, onClic
   ) {
     when (row) {
       is TargetRow -> SeTargetItemPresentationRenderer(row, selected)
-      is TextRow -> SeTextSearchItemPresentationRenderer(row, selected)
+      is TextRow -> SeTextSearchItemPresentationRenderer(row, above as? TextRow, selected)
       is BasicRow -> SeDefaultListItemRenderer(row, selected)
       is ActionItemRow -> SeActionItemPresentationRenderer(row.action, selected, pattern)
     }
@@ -691,44 +702,30 @@ private fun OnOffSwitch(on: Boolean, enabled: Boolean) {
 /**
  * IntelliJ's `SeTextSearchItemPresentationRenderer` (frontend/src/tabs/text), which draws a
  * `UsagePresentation` with `TextSearchListAgnosticRenderer`: the TextArea icon, the line's chunks
- * after the first (the first is the line number) in their colours, the match (the bold chunk) not
- * bold but on the search-match background when the row is selected; on the right
- * `FileAndLineTextRenderer`: the file and the line number in `Component.infoForeground`. Example:
- * `class Main { void run() {} }` … `Main.java 1`.
+ * after the first (the first is the line number) as [UsageLineText] draws them, the match marked
+ * only when the row is selected; on the right `FileAndLineTextRenderer` as [UsageFileText].
+ * Example: `class Main { void run() {} }` … `Main.java 1`.
  */
 @Composable
-private fun RowScope.SeTextSearchItemPresentationRenderer(row: TextRow, selected: Boolean) {
-  val fonts = LocalClientFonts.current
+private fun RowScope.SeTextSearchItemPresentationRenderer(
+  row: TextRow,
+  above: TextRow?,
+  selected: Boolean,
+) {
   Icon("expui/nodes/textArea.svg")
   Spacer(Modifier.width(Looks.gap))
-  BasicText(
-    buildAnnotatedString {
-      for (chunk in row.chunks.drop(1)) {
-        val match = chunk.bold && !chunk.italic
-        withStyle(
-          if (match && selected) SpanStyle(background = Looks.matchBackground, color = Color.Black)
-          else
-            SpanStyle(
-              color = chunk.foreground?.color() ?: Color.Unspecified,
-              fontWeight = if (chunk.bold && !match) FontWeight.Bold else null,
-              fontStyle = if (chunk.italic) FontStyle.Italic else null,
-            ),
-        ) {
-          append(chunk.text)
-        }
-      }
-    },
-    style = fonts.label(Islands.text),
-    maxLines = 1,
-    softWrap = false,
-    modifier = Modifier.weight(1f),
+  UsageLineText(
+    remember(row) { row.chunks.drop(1) },
+    selected,
+    marked = selected,
+    Modifier.weight(1f),
   )
-  BasicText(
-    row.fileString + (row.chunks.firstOrNull()?.let { " ${it.text}" } ?: ""),
-    style = fonts.label(Islands.textSecondary),
-    maxLines = 1,
-    softWrap = false,
-    modifier = Modifier.padding(start = Looks.gap),
+  UsageFileText(
+    row.fileString,
+    row.chunks.firstOrNull()?.text.orEmpty(),
+    repeated = row.fileString == above?.fileString,
+    selected,
+    Modifier.padding(start = Looks.gap),
   )
 }
 

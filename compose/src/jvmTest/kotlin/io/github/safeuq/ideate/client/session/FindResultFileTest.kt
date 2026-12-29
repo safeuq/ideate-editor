@@ -91,7 +91,6 @@ class FindResultFileTest {
       virtualFileIdJson(RdFileIdNew(id, id, 0)),
       shownPath,
       shownPath.substringAfterLast('/'),
-      null,
     )
 
   /**

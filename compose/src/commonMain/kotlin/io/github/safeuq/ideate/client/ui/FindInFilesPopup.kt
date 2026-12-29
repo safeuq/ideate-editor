@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -61,11 +60,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -87,7 +83,6 @@ import io.github.safeuq.ideate.client.session.PopupRow
 import io.github.safeuq.ideate.client.session.SearchSettings
 import io.github.safeuq.ideate.client.session.TextOptions
 import io.github.safeuq.ideate.client.session.TextScope
-import io.github.safeuq.ideate.client.session.iconPath
 import io.github.safeuq.ideate.client.ui.component.AppPopup
 import io.github.safeuq.ideate.client.ui.component.BottomUp
 import io.github.safeuq.ideate.client.ui.component.CheckboxRow
@@ -557,6 +552,7 @@ internal fun FindInFilesPopup(
       items(rows.size) { position ->
         ResultRow(
           rows[position],
+          rows.getOrNull(position - 1),
           position in selection.rows,
           // A click shows the match in the preview or chooses the one to replace; without a
           // preview it opens the match.
@@ -1190,17 +1186,16 @@ internal fun matchCountText(matches: Int, files: Int, incomplete: Boolean): Stri
   return "$matches$plus $matchWord in $files$plus $fileWord"
 }
 
-/** The line with the match bold, then the short path and the line number, right aligned. */
+/** The line with the match marked, then the short path and the line number, right aligned. */
 @Composable
-private fun ResultRow(
+internal fun ResultRow(
   row: FindInFilesRow,
+  above: FindInFilesRow?,
   selected: Boolean,
   onClick: () -> Unit,
   onDoubleClick: (() -> Unit)?,
   modifier: Modifier = Modifier,
 ) {
-  val fonts = LocalClientFonts.current
-  val icons = LocalIcons.current
   Row(
     modifier
       .fillMaxWidth()
@@ -1216,29 +1211,22 @@ private fun ResultRow(
       .padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Box(Modifier.requiredSize(16.dp)) {
-      iconPath(row.iconId)?.let(icons::painter)?.let { Image(it, null, Modifier.size(16.dp)) }
-    }
-    Spacer(Modifier.width(6.dp))
-    BasicText(
-      buildAnnotatedString {
-        for (chunk in row.chunks) withStyle(
-          SpanStyle(fontWeight = if (chunk.bold) FontWeight.Bold else null),
-        ) {
-          append(if (chunk === row.chunks.first()) chunk.text.trimStart() else chunk.text)
+    UsageLineText(
+      remember(row) {
+        row.chunks.mapIndexed { index, chunk ->
+          if (index == 0) chunk.copy(text = chunk.text.trimStart()) else chunk
         }
       },
-      style = fonts.label(Islands.text),
-      maxLines = 1,
-      softWrap = false,
-      modifier = Modifier.weight(1f),
+      selected,
+      marked = true,
+      Modifier.weight(1f),
     )
-    BasicText(
-      "${row.shortenPresentablePath} ${row.line + 1}",
-      style = fonts.label(Islands.textSecondary),
-      maxLines = 1,
-      softWrap = false,
-      modifier = Modifier.padding(start = 6.dp),
+    UsageFileText(
+      row.shortenPresentablePath,
+      "${row.line + 1}",
+      repeated = row.shortenPresentablePath == above?.shortenPresentablePath,
+      selected,
+      Modifier.padding(start = 6.dp),
     )
   }
 }

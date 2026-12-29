@@ -1,8 +1,8 @@
 package io.github.safeuq.ideate.client.ui
 
-import io.github.safeuq.ideate.client.kernel.FindInFilesChunk
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
 import io.github.safeuq.ideate.client.kernel.FindInFilesRow
+import io.github.safeuq.ideate.client.session.TextChunk
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -12,14 +12,13 @@ import kotlinx.serialization.json.JsonPrimitive
 class FindInFilesReplaceTest {
   private fun row(offset: Int, line: Int, length: Int = 3, file: String = "a") =
     FindInFilesRow(
-      listOf(FindInFilesChunk("one", true), FindInFilesChunk(" two", false)),
+      listOf(TextChunk("one", null, true, false), TextChunk(" two", null, false, false)),
       line,
       offset,
       length,
       JsonPrimitive(file),
       "src/$file",
       file,
-      null,
     )
 
   /**

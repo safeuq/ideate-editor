@@ -71,7 +71,7 @@ class ReplaceInFileTest {
     val shown = checkNotNull(session.state.value.selectedEditor)
     val fileId = virtualFileIdJson(composite.fileId as RdFileIdNew)
     fun row(line: Int, offset: Int) =
-      FindInFilesRow(emptyList(), line, offset, 3, fileId, "Main.java", "Main.java", null)
+      FindInFilesRow(emptyList(), line, offset, 3, fileId, "Main.java", "Main.java")
     runBlocking {
       val answer =
         async(Dispatchers.Default) {
@@ -171,7 +171,7 @@ class ReplaceInFileTest {
     val fileId = virtualFileIdJson(composite.fileId as RdFileIdNew)
     val rows =
       listOf(0 to 0, 1 to 8).take(if (bothMatches) 2 else 1).map { (line, offset) ->
-        FindInFilesRow(emptyList(), line, offset, length, fileId, "Main.java", "Main.java", null)
+        FindInFilesRow(emptyList(), line, offset, length, fileId, "Main.java", "Main.java")
       }
     val done = runBlocking {
       withTimeout(10_000) { session.replaceInFile(rows, query) }
