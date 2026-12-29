@@ -2,8 +2,13 @@ package io.github.safeuq.ideate.client.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,7 +65,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -92,6 +100,7 @@ import io.github.safeuq.ideate.client.ui.component.FieldLook
 import io.github.safeuq.ideate.client.ui.component.FixedSizeButton
 import io.github.safeuq.ideate.client.ui.component.HelpTooltip
 import io.github.safeuq.ideate.client.ui.component.IconButton
+import io.github.safeuq.ideate.client.ui.component.IconButtonLook
 import io.github.safeuq.ideate.client.ui.component.LayerPopup
 import io.github.safeuq.ideate.client.ui.component.LocalDock
 import io.github.safeuq.ideate.client.ui.component.LocalPopupHost
@@ -117,8 +126,10 @@ import io.github.safeuq.ideate.client.ui.keymap.KeyContext
 import io.github.safeuq.ideate.client.ui.keymap.KeymapDispatcher
 import io.github.safeuq.ideate.client.ui.popup.ClientListPopupView
 import io.github.safeuq.ideate.client.ui.theme.Islands
+import io.github.safeuq.ideate.client.ui.theme.LafManager
 import io.github.safeuq.ideate.client.ui.theme.LocalClientFonts
 import io.github.safeuq.ideate.client.ui.theme.label
+import io.github.safeuq.ideate.client.ui.theme.medium
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
@@ -495,10 +506,21 @@ internal fun FindInFilesPopup(
     if (replace) replaceSelected() else chosen.lastOrNull()?.let { choose(it, inRightSplit) }
   }
   /** [down] rows further with Down: -1 when the first match is the lowest one. */
+  val scopeKeys = remember { mutableMapOf<Key, () -> Unit>() }
   fun onKey(event: KeyEvent, down: Int = 1): Boolean {
     // The field's own key (SearchTextArea.NewLineAction).
     if (event.type != KeyEventType.KeyDown || isNewLineStroke(event)) return false
     if (FindModeKeys(session::setFindInFilesMode).take(event)) return true
+    if (isMnemonic(event)) {
+      textToggleFor(event.key, options)?.let {
+        options = it
+        return true
+      }
+      scopeKeys[event.key]?.let {
+        it()
+        return true
+      }
+    }
     when (event.key) {
       Key.DirectionUp,
       Key.DirectionDown -> {
@@ -580,10 +602,15 @@ internal fun FindInFilesPopup(
         modifier
           .onFocusChanged { isPreviewFocused = isDocked && it.hasFocus }
           .onPreviewKeyEvent(::panelKey),
+        titleStart = if (framed) 24.dp else 16.dp,
       )
     }
   }
-  val fieldInset = if (framed) 8.dp else 14.dp
+  val fieldPlace: @Composable (focused: Boolean) -> Modifier = { focused ->
+    if (framed) Modifier.searchAreaFrame(focused)
+    else Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+  }
+  val iconGap = if (framed) FindLooks.iconGap else 2.dp
   var listShare by remember { mutableFloatStateOf(FindLooks.LIST_SHARE) }
   // In a window of its own the popup keeps its width.
   val isNarrow = !framed && isNarrowWindow()
@@ -613,10 +640,17 @@ internal fun FindInFilesPopup(
         )
         .then(modifier),
     ) {
+      val corner = if (isDocked) 0.dp else FindLooks.radius
       Row(
-        if (framed)
-          Modifier.fillMaxWidth().height(FindLooks.titleHeight).padding(start = 20.dp, end = 15.dp)
-        else Modifier.fillMaxWidth().height(FindLooks.rowHeight + 8.dp).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth()
+          .background(
+            Islands.color("ComplexPopup.Header.background"),
+            RoundedCornerShape(topStart = corner, topEnd = corner),
+          )
+          .then(
+            if (framed) Modifier.height(FindLooks.titleHeight).padding(start = 21.dp, end = 15.dp)
+            else Modifier.height(FindLooks.rowHeight + 8.dp).padding(horizontal = 12.dp),
+          ),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         BasicText(
@@ -663,7 +697,7 @@ internal fun FindInFilesPopup(
         }
       }
       if (framed || isDocked)
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
       Column(
         Modifier.weight(1f, fill = framed),
         if (isDocked) BottomUp else Arrangement.Top,
@@ -676,14 +710,15 @@ internal fun FindInFilesPopup(
               Modifier.focusRequester(focus)
                 .onFocusChanged { textFocus.search = it.hasFocus }
                 .onPreviewKeyEvent(::onFieldKey)
-                .padding(horizontal = fieldInset, vertical = 2.dp),
+                .then(fieldPlace(textFocus.search)),
+              iconGap = iconGap,
               placeholder = "",
               undecorated = true,
               history = recentSearches,
               onSubmit = { submit() },
               selectAllAtStart = true,
               newLines = true,
-              trailing = { TextToggles(options) { options = it } },
+              trailing = { TextToggles(options, { options = it }, spaced = framed) },
             )
           }
           if (replace)
@@ -692,7 +727,8 @@ internal fun FindInFilesPopup(
               { replacement = it },
               Modifier.onFocusChanged { textFocus.replace = it.hasFocus }
                 .onPreviewKeyEvent(::onFieldKey)
-                .padding(horizontal = fieldInset, vertical = 2.dp),
+                .then(fieldPlace(textFocus.replace)),
+              iconGap = iconGap,
               placeholder = IdeateBundle.message("find.replace"),
               undecorated = true,
               history = recentReplacements,
@@ -708,6 +744,8 @@ internal fun FindInFilesPopup(
                 }
               },
             )
+          // The empty place of the replace field.
+          if (framed && !replace) Spacer(Modifier.height(4.dp))
           ScopeRow(
             scope,
             modules,
@@ -722,13 +760,15 @@ internal fun FindInFilesPopup(
             },
             // `updateScopeDetailsPanel`: another scope's fields, and the focus is in a text field.
             onTab = { if (!textFocus.search && !textFocus.replace) focus.requestFocus() },
+            framed = framed,
+            keys = scopeKeys,
           ) {
             scope = it
           }
         }
         // Docked with nothing to show, the line under the title is enough.
-        if (!isDocked || rows.isNotEmpty() || emptyText != null)
-          Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+        if (!framed && (!isDocked || rows.isNotEmpty() || emptyText != null))
+          Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
         if (framed)
           // FindPopupPanel's OnePixelSplitter: without a match the list's text has all the room.
           Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
@@ -739,8 +779,11 @@ internal fun FindInFilesPopup(
                 listShare,
                 { listShare = it },
                 gap = 1.dp,
-                gapColor = Islands.popupBorder,
-                first = { list(Modifier.fillMaxSize().padding(bottom = 4.dp)) },
+                gapColor = Islands.separator,
+                gapInset = FindLooks.dividerInset,
+                first = {
+                  list(Modifier.fillMaxSize().padding(start = 1.dp, end = 1.dp, bottom = 4.dp))
+                },
                 second = { selectedPreview(Modifier.fillMaxSize()) },
               )
           }
@@ -771,12 +814,12 @@ internal fun FindInFilesPopup(
               EmptyText(it, problem != null, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             }
           if (previewFits && selectedRow != null) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
             selectedPreview(Modifier.height(previewHeight))
           }
         }
       }
-      Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.popupBorder))
+      if (!framed) Box(Modifier.fillMaxWidth().height(1.dp).background(Islands.separator))
       notReplaced?.let {
         BasicText(
           it,
@@ -785,8 +828,16 @@ internal fun FindInFilesPopup(
         )
       }
       FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        Modifier.fillMaxWidth()
+          .background(
+            Islands.color("Popup.Advertiser.background"),
+            RoundedCornerShape(bottomStart = corner, bottomEnd = corner),
+          )
+          .then(
+            if (framed) Modifier.padding(start = 19.dp, top = 8.dp, end = 22.dp, bottom = 8.dp)
+            else Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+          ),
+        horizontalArrangement = Arrangement.spacedBy(if (framed) 9.dp else 6.dp, Alignment.End),
         // Between two lines as much as over and under them.
         verticalArrangement = Arrangement.spacedBy(5.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -923,10 +974,10 @@ internal class BelowToolbar(private val top: Int) : PopupPositionProvider {
     )
 }
 
-/** Whether the search or the replace field has the focus; read on a click only. */
+/** Whether the search or the replace field has the focus. */
 private class TextFocus {
-  var search = false
-  var replace = false
+  var search by mutableStateOf(false)
+  var replace by mutableStateOf(false)
 }
 
 /** One of [ScopeRow]'s four; like a toolbar's button it never takes the focus. */
@@ -942,6 +993,81 @@ private fun ScopeTab(
   ) {
     TabbedPaneHeaderTab(title, selected, onSelect)
   }
+
+/**
+ * One of [ScopeRow]'s four in a window: `ActionButtonWithText` with `JBFont.medium` and the margins
+ * of `FindPopupPanel.createScopeToolbar`, painted by `IdeaActionButtonLook`.
+ */
+@Composable
+private fun ScopeButton(
+  title: String,
+  letter: Char,
+  selected: Boolean,
+  enabled: Boolean,
+  onSelect: () -> Unit,
+) {
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
+  val pressed by interaction.collectIsPressedAsState()
+  val state =
+    when {
+      enabled && (selected || pressed) -> "pressed"
+      enabled && hovered -> "hover"
+      else -> null
+    }
+  val underlined = title.indexOf(letter)
+  Box(
+    // 23 high in the middle of 34, rounded up as in Swing.
+    Modifier.padding(end = 4.dp).height(FindLooks.scopeHeight).padding(top = 5.dp),
+  ) {
+    BasicText(
+      buildAnnotatedString {
+        append(title)
+        if (underlined >= 0)
+          addStyle(
+            SpanStyle(textDecoration = TextDecoration.Underline),
+            underlined,
+            underlined + 1,
+          )
+      },
+      Modifier.alpha(if (enabled) 1f else DISABLED_SCOPE_ALPHA)
+        .height(23.dp)
+        .then(
+          if (state == null) Modifier
+          else
+            Modifier.background(
+                Islands.color("ActionButton.${state}Background"),
+                IconButtonLook.shape,
+              )
+              .border(
+                1.dp,
+                Islands.color("ActionButton.${state}BorderColor"),
+                IconButtonLook.shape,
+              ),
+        )
+        .hoverable(interaction, enabled)
+        .focusProperties { canFocus = false }
+        .clickable(interaction, indication = null, enabled = enabled, onClick = onSelect)
+        .padding(horizontal = 6.dp, vertical = 4.dp),
+      style = LocalClientFonts.current.medium(),
+      maxLines = 1,
+      softWrap = false,
+    )
+  }
+}
+
+/**
+ * The place and frame of a text field in the window: `FindPopupPanel.configureTextAreaComponent`
+ * with `DarculaTextBorder.paintDarculaSearchArea`, which fills the field only in a light theme.
+ */
+@Composable
+private fun Modifier.searchAreaFrame(focused: Boolean): Modifier =
+  padding(horizontal = 8.dp, vertical = 4.dp)
+    .fieldFrame(
+      focused,
+      background = if (LafManager.currentTheme.isDark) Color.Transparent else null,
+    )
+    .padding(start = 4.dp, top = 2.dp, end = 2.dp, bottom = 2.dp)
 
 /** In place of the rows: [text] says why there are none. */
 @Composable
@@ -969,6 +1095,10 @@ internal fun ScopeRow(
   editScopes: suspend (String) -> String?,
   ask: suspend (String) -> Unit,
   onTab: () -> Unit,
+  /** In a window of its own: toolbar buttons with their letters underlined. */
+  framed: Boolean = false,
+  /** Gets the underlined letters, each with what it chooses. */
+  keys: MutableMap<Key, () -> Unit> = mutableMapOf(),
   onScope: (FindInFilesScope) -> Unit,
 ) {
   val dialogs = rememberCoroutineScope()
@@ -984,39 +1114,65 @@ internal fun ScopeRow(
     if (scope is FindInFilesScope.Custom) custom = scope
   }
   FlowRow(
-    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+    if (framed)
+      Modifier.fillMaxWidth().padding(start = 21.dp, top = 4.dp, end = 21.dp, bottom = 4.dp)
+    else Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
     itemVerticalAlignment = Alignment.CenterVertically,
   ) {
     fun chooseTab(chosen: FindInFilesScope) {
       onScope(chosen)
       onTab()
     }
-    ScopeTab(IdeateBundle.message("find.in.files.project"), scope == FindInFilesScope.Project) {
+    @Composable
+    fun Tab(
+      title: String,
+      letter: Char,
+      key: Key,
+      selected: Boolean,
+      enabled: Boolean = true,
+      choose: () -> Unit,
+    ) {
+      SideEffect { if (framed && enabled) keys[key] = choose else keys.remove(key) }
+      if (framed) ScopeButton(title, letter, selected, enabled, choose)
+      else ScopeTab(title, selected, enabled, choose)
+    }
+    Tab(
+      IdeateBundle.message("find.in.files.project"),
+      'P',
+      Key.P,
+      scope == FindInFilesScope.Project,
+    ) {
       chooseTab(FindInFilesScope.Project)
     }
-    ScopeTab(
+    Tab(
       IdeateBundle.message("find.in.files.module"),
+      'M',
+      Key.M,
       scope is FindInFilesScope.Module,
       enabled = modules.isNotEmpty(),
     ) {
       (module ?: modules.firstOrNull())?.let { chooseTab(FindInFilesScope.Module(it)) }
     }
-    ScopeTab(
+    Tab(
       IdeateBundle.message("find.in.files.directory"),
+      'D',
+      Key.D,
       scope is FindInFilesScope.Directory,
     ) {
       chooseTab(directory ?: FindInFilesScope.Directory(directories.firstOrNull().orEmpty()))
     }
     // `tryToSelectItem`: one that asks is never chosen by itself.
     val firstScope = scopes.firstOrNull { !it.separator && !it.asksFirst }
-    ScopeTab(
+    Tab(
       IdeateBundle.message("find.in.files.scope"),
+      'S',
+      Key.S,
       scope is FindInFilesScope.Custom,
       enabled = firstScope != null,
     ) {
       (custom ?: firstScope?.let { FindInFilesScope.Custom(it.id, it.name) })?.let(::chooseTab)
     }
-    Spacer(Modifier.width(8.dp))
+    Spacer(Modifier.width(if (framed) FindLooks.scopeGap else 8.dp))
     when (scope) {
       FindInFilesScope.Project,
       is FindInFilesScope.File -> {}
@@ -1246,6 +1402,18 @@ private object FindLooks {
   /** Below the main window's upper edge. */
   val windowTop = 115.dp
   val titleHeight = 42.dp
+
+  /** From the search field's icon to its text. */
+  val iconGap = 11.dp
+
+  /** The scope buttons' row without its insets. */
+  val scopeHeight = 34.dp
+
+  /** From the last scope button's place to the fields: 26, and the 3 of a combo box's border. */
+  val scopeGap = 29.dp
+
+  /** The line over the preview ends here (`ComplexPopup.textFieldBorderInsets`). */
+  val dividerInset = 13.dp
   val radius = 8.dp
 
   // shortcut: a dragged divider is back here in the next popup; keep it per project

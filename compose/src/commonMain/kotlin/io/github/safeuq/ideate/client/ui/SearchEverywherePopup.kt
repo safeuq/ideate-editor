@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -52,6 +53,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -279,15 +281,7 @@ internal fun SearchEverywherePopup(
                 return@onPreviewKeyEvent true
               // SePopupContentPane.registerMnemonicShortcut: the Text toggles' mnemonics, Alt+C,
               // Alt+W and Alt+X (KeymapUtil.getShortcutsForMnemonicCode, see isTextToggleMnemonic).
-              if (
-                popup.tab == SearchTab.TEXT &&
-                  isTextToggleMnemonic(
-                    alt = event.isAltPressed,
-                    ctrl = event.isCtrlPressed,
-                    shift = event.isShiftPressed,
-                    meta = event.isMetaPressed,
-                  )
-              ) {
+              if (popup.tab == SearchTab.TEXT && isMnemonic(event)) {
                 textToggleFor(event.key, popup.textOptions)?.let {
                   search.textOptions(it)
                   return@onPreviewKeyEvent true
@@ -783,13 +777,21 @@ internal fun shortenContainerText(text: String, maxWidth: Int, width: (String) -
  * hovered and selected icons alike) and the tooltip `getTooltip()`: the name and its shortcut.
  */
 @Composable
-internal fun TextToggles(options: TextOptions, onChange: (TextOptions) -> Unit) {
+internal fun TextToggles(
+  options: TextOptions,
+  onChange: (TextOptions) -> Unit,
+  /** `SearchTextArea` has 4 between them, Search Everywhere none. */
+  spaced: Boolean = false,
+) {
   @Composable
   fun Toggle(icon: String, name: String, key: Char, on: Boolean, toggled: TextOptions) =
     HelpTooltip(name, TooltipAlignment.BOTTOM, shortcut = if (IS_MAC) "⌃⌥$key" else "Alt+$key") {
       IconButton("expui/inline/$icon.svg", name, { onChange(toggled) }, selected = on)
     }
-  Row(Modifier.padding(start = 4.dp)) {
+  Row(
+    if (spaced) Modifier else Modifier.padding(start = 4.dp),
+    Arrangement.spacedBy(if (spaced) 4.dp else 0.dp),
+  ) {
     Toggle(
       "matchCase",
       IdeateBundle.message("search.everywhere.match.case"),
@@ -1041,6 +1043,23 @@ internal fun isTextToggleMnemonic(
   meta: Boolean,
   isMac: Boolean = IS_MAC,
 ): Boolean = alt && !shift && !meta && (isMac || !ctrl)
+
+/**
+ * Whether [event] is a letter key with the modifiers of a mnemonic. On Android AltGr is an Alt like
+ * the left one, so there a key that types a character isn't one.
+ */
+internal fun isMnemonic(
+  event: KeyEvent,
+  isMac: Boolean = IS_MAC,
+  isAndroid: Boolean = System.getProperty("java.vm.name") == "Dalvik",
+): Boolean =
+  isTextToggleMnemonic(
+    alt = event.isAltPressed,
+    ctrl = event.isCtrlPressed,
+    shift = event.isShiftPressed,
+    meta = event.isMetaPressed,
+    isMac = isMac,
+  ) && !(isAndroid && event.utf16CodePoint != 0)
 
 internal fun textToggleFor(key: Key, options: TextOptions): TextOptions? =
   when (key) {

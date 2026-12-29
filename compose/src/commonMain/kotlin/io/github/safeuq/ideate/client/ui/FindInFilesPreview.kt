@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.safeuq.ideate.client.IdeateBundle
 import io.github.safeuq.ideate.client.kernel.FindInFilesQuery
@@ -55,6 +56,7 @@ internal fun FindInFilesPreview(
   modifier: Modifier,
   unavailable: Boolean = false,
   query: FindInFilesQuery = FindInFilesQuery(""),
+  titleStart: Dp = 16.dp,
   editor: @Composable (EditorFile, PreviewedReplacement?, Modifier) -> Unit =
     { previewed, replacement, editorModifier ->
       if (scheme != null) PreviewEditor(previewed, scheme, editorModifier, replacement)
@@ -73,7 +75,7 @@ internal fun FindInFilesPreview(
     }
   Column(modifier.fillMaxWidth()) {
     Row(
-      Modifier.fillMaxWidth().height(TITLE_HEIGHT).padding(horizontal = 16.dp),
+      Modifier.fillMaxWidth().height(TITLE_HEIGHT).padding(start = titleStart, end = 16.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       BasicText(
@@ -205,6 +207,7 @@ internal fun PopupPreviewView(
   session: ClientSession,
   query: FindInFilesQuery,
   modifier: Modifier,
+  titleStart: Dp = 16.dp,
 ) {
   val state by session.state.collectAsState()
   // Until the next file is here, the match isn't marked in the last one's text.
@@ -218,6 +221,7 @@ internal fun PopupPreviewView(
     modifier,
     preview.isUnavailable,
     query,
+    titleStart,
   ) { file, replacement, editorModifier ->
     val key = preview.key
     if (typedInto != null && key != null)

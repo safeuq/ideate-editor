@@ -1889,3 +1889,34 @@ draws the first two rows of the table.
   has to be sorted in, its layer alone does nothing.
 - **Not checked:** Android, and the popups while another window is in front.
 - The preview's other differences are in issue 1161.
+
+## Addendum, 29 December 2026, 08:50 IST: the window of Find in Files (issue 1163)
+
+Measured in JetBrains Client, 649 wide, from the window's outer edge, in dp. None of the differences came from a test
+window without the focus. Sources: `FindPopupPanel`, `DarculaTextBorder.paintDarculaSearchArea`, `ActionButtonWithText`,
+`IdeaActionButtonLook`.
+
+| Part | JetBrains Client | Ideate before | Ideate now |
+|---|---|---|---|
+| header | 42 high, line at 42, `ComplexPopup.Header.background` | the popup's background | as the client |
+| search field | frame 7 to 642 and 46 to 80, 2 thick, `Component.focusColor`; a plain frame without the focus | no frame | as the client |
+| field's background | filled only in light themes | none | as the client |
+| icon to text | glyph at 15, text at 45 | glyph at 10, text at 32 | as the client |
+| between the toggles | 4 | 0 | 4 |
+| empty place under the field | 4, none in Replace in Files | 0 | as the client |
+| scope buttons | 23 high from 96, first one from 21, 4 between, `ActionButton.pressed…`, 12 pt font | tabs in blue with a frame | as the client |
+| letters | P, M, D, S underlined; Ctrl+Alt+letter on a Mac, else Alt+letter | none | as the client |
+| under the scopes | no line | a line | no line |
+| line over the preview | from 13 to 13 before the edge, `Separator.separatorColor` | over the whole width | as the client |
+| file name over the preview | text at 24 | 16 | 24 |
+| lowest row | `Popup.Advertiser.background`, no line above, check box at 23, button ends 22 before the edge | a line, the popup's background | as the client |
+
+- **Ctrl+Alt+C, W and X** (Alt alone elsewhere) switch the field's toggles here too, as their hints already said.
+- **A key that types a character stays typing:** AltGr is Ctrl+Alt on Windows and a key of its own on Linux, so neither
+  is taken as Alt. On Android it arrives as Alt, so there a letter counts only when it types nothing.
+- **Left as they are:** the client has a line, 1 thick and nearly the background's colour, inside the field's frame. Its
+  clear button is 3 further from the one beside it. A row's text starts 1 further in.
+- **The list ends in the middle of a row** in the client too: 8.9 rows fit.
+- **Tablet popup and docked window:** only the colours of the header, the lines and the lowest row changed; both keep
+  their own sizes, and tabs in blue without letters.
+- **High contrast:** the check box and the disabled field differ in every window (issue 1167).

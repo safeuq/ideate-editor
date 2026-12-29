@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +75,8 @@ fun SplitPane(
   modifier: Modifier = Modifier,
   gap: Dp = paneGap(),
   gapColor: Color = paneGapColor(),
+  /** The painted gap ends this far from both edges (`OnePixelSplitter.setBlindZone`). */
+  gapInset: Dp = 0.dp,
   /**
    * The first pane's least size, as `Splitter.setHonorComponentsMinimumSize(true)` with
    * `HONOR_THE_FIRST_MIN_SIZE` keeps the first component's minimum (Settings' tree).
@@ -108,6 +111,7 @@ fun SplitPane(
         stacked,
         line = gapColor,
         lineThickness = gap + extra,
+        lineInset = gapInset,
         onPress = {
           val start = with(density) { measured.first.toPx() }
           val room = with(density) { measured.room.toPx() }
@@ -236,6 +240,7 @@ internal fun Border(
   onPress: () -> (delta: Float) -> Unit,
   pill: Boolean,
   onTouchDrag: (Boolean) -> Unit,
+  lineInset: Dp = 0.dp,
 ) {
   val pointers = LocalResizePointers.current
   val press by rememberUpdatedState(onPress)
@@ -276,8 +281,8 @@ internal fun Border(
   ) {
     if (line.isSpecified) {
       Box(
-        (if (stacked) Modifier.fillMaxWidth().height(lineThickness)
-          else Modifier.fillMaxHeight().width(lineThickness))
+        (if (stacked) Modifier.fillMaxWidth().padding(horizontal = lineInset).height(lineThickness)
+          else Modifier.fillMaxHeight().padding(vertical = lineInset).width(lineThickness))
           .background(line),
       )
     }
