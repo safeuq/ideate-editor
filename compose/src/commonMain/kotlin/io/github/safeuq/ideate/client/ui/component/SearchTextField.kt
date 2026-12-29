@@ -125,8 +125,15 @@ fun SearchTextField(
                       }
                       .pointerInput(history) {
                         awaitEachGesture {
-                          awaitFirstDown()
-                          if (waitForUpOrCancellation() == null) return@awaitEachGesture
+                          // `SearchTextArea`: a button beside the text, whose caret stays (issue
+                          // 1151). A plain field's icon is a part of the field.
+                          val down = awaitFirstDown()
+                          if (newLines) down.consume()
+                          val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                          if (newLines) {
+                            up.consume()
+                            field.requestFocus()
+                          }
                           // showPopup(): the current text joins the history first.
                           history.add(currentValue)
                           if (history.items.isNotEmpty()) historyShown = true

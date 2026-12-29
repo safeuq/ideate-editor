@@ -7,10 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import io.github.safeuq.ideate.client.session.ClientSession
+import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.EditorScheme
 import io.github.safeuq.ideate.client.session.Highlight
 import io.github.safeuq.ideate.client.session.PopupList
@@ -75,13 +75,6 @@ internal class SmartStepChoice {
     stepInto(step?.at(offset) ?: return false)
     return true
   }
-
-  /** The editor gets the keys when a choice opens. */
-  @Composable
-  fun TakesFocus(focus: FocusRequester) {
-    val isOpen = step != null
-    LaunchedEffect(isOpen) { if (isOpen) focus.requestFocus() }
-  }
 }
 
 /** The open choice for the paused line in [path], [isInText] or for the popup; null without one. */
@@ -97,8 +90,7 @@ internal fun SessionState.smartStepIn(path: String, isInText: Boolean): SmartSte
  * row's call. Upgrade when a debugger turns up that gives the place of some calls only.
  */
 @Composable
-internal fun SmartStepPopup(step: SmartStep, session: ClientSession) {
-  val tab = checkNotNull(session.state.value.pausedTab) { "A choice without a paused program" }
+internal fun SmartStepPopup(step: SmartStep, tab: DebugTab, session: ClientSession) {
   val list =
     remember(step.targets) {
       PopupList(step.targets.map { PopupRow(it.iconPath, it.text) }, listPopup = true)

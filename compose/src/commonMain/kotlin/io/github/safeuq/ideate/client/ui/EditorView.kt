@@ -5194,7 +5194,6 @@ fun EditorView(
               popup(placement) { LinePopupContent(memory, placement, row, it) }
             },
         ) {
-          inlineValues.smartStep.TakesFocus(focus.focusRequester)
           inlineValues.quick.Tips(listState, scroll, file.text, scheme) {
             listState.layoutInfo.visibleItemsInfo
               .firstOrNull { it.index == caretRow }

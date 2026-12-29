@@ -1097,6 +1097,17 @@ fun ClientScreen(
       focusEditor()
     }
     KeepEditorFocus(state, session, frame, currentEditor, softKeyboard, ::onNavigated)
+    // Its line would stay behind the Debug window (D144). Elsewhere the focus stays, as in
+    // IntelliJ.
+    val isPortrait by rememberUpdatedState(layout == ScreenLayout.PORTRAIT)
+    LaunchedEffect(session) {
+      session.shownPoints.collect { if (isPortrait) session.focusEditor() }
+    }
+    // `XDebuggerSmartStepIntoHandler`: the call is chosen in the editor, which gets the keys. The
+    // popup for calls without a place in the text takes them itself, but it needs the editor there.
+    val choice = state.pausedTab?.pause?.smartStep
+    val choiceNeedsEditor = choice != null && (choice.isInText || isPortrait)
+    LaunchedEffect(session, choiceNeedsEditor) { if (choiceNeedsEditor) session.focusEditor() }
     KeepFocusInNewLayout(
       softKeyboard,
       focusedView = {

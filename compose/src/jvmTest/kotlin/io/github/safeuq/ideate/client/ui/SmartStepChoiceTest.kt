@@ -104,6 +104,11 @@ class SmartStepChoiceTest {
         waitForIdle()
       }
       assertNull(marked(TARGET))
+      // The focus is the session's to give (issue 1150); here a tap does it.
+      editor.performTouchInput { click(Offset(200f, 60f)) }
+      mainClock.advanceTimeBy(1000)
+      waitForIdle()
+      carets.clear()
       choice.step = SmartStep.of(listOf(target(0, 8), target(9, 17)))
       val first = checkNotNull(marked(SELECTION))
       val second = checkNotNull(marked(TARGET))

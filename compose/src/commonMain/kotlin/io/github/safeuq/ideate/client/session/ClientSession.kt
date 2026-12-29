@@ -1600,6 +1600,9 @@ class ClientSession(
   /** A path and its caret whose value is wanted (Quick Evaluate Expression). */
   val quickEvaluations: Flow<Pair<String, Int>> = mutableQuickEvaluations
 
+  /** Show Execution Point was chosen: an upright phone shows the editor for it (D144). */
+  internal val shownPoints = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
   private fun quickEvaluate() = onRd {
     val current = mutableState.value
     val file = current.editors.firstOrNull { it.path == current.selectedEditor }
@@ -2050,7 +2053,10 @@ class ClientSession(
           debugSessions?.smartStepInto(tab.id) {
             it != null && it == mutableState.value.selectedTextFile
           }
-      "ShowExecutionPoint" -> debugSessions?.showExecutionPoint(tab.id)
+      "ShowExecutionPoint" -> {
+        debugSessions?.showExecutionPoint(tab.id)
+        shownPoints.tryEmit(Unit)
+      }
       "StepOver" -> if (tab.canStepOver) debugStepOver(tab.id)
       "ForceStepOver" -> debugSessions?.stepOver(tab.id, ignoreBreakpoints = true)
       "StepOut" -> if (tab.canStepOut) debugStepOut(tab.id)
@@ -11253,7 +11259,7 @@ class ClientSession(
     }
   }
 
-  private fun focusEditor() = mutableState.update {
+  internal fun focusEditor() = mutableState.update {
     it.copy(editorFocusRequests = it.editorFocusRequests + 1)
   }
 

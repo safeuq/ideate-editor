@@ -226,7 +226,7 @@ internal fun ColumnScope.TextEditorPane(
               }
               ?: state.smartStepIn(selected.path, isInText = false)?.let { step ->
                 EditorCaretPopup(
-                  { SmartStepPopup(step, session) },
+                  { SmartStepPopup(step, checkNotNull(state.pausedTab), session) },
                   onDismiss = {
                     session.state.value.pausedTab?.let { session.chooseSmartStep(it.id) { null } }
                   },

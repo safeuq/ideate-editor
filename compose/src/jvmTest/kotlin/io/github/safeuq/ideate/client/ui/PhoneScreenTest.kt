@@ -70,9 +70,12 @@ import io.github.safeuq.ideate.client.session.DebugPause
 import io.github.safeuq.ideate.client.session.DebugState
 import io.github.safeuq.ideate.client.session.DebugTab
 import io.github.safeuq.ideate.client.session.DebugView
+import io.github.safeuq.ideate.client.session.ExecutionPoint
 import io.github.safeuq.ideate.client.session.FocusedPane
 import io.github.safeuq.ideate.client.session.SearchTab
 import io.github.safeuq.ideate.client.session.ShowRequest
+import io.github.safeuq.ideate.client.session.SmartStep
+import io.github.safeuq.ideate.client.session.SmartStepTarget
 import io.github.safeuq.ideate.client.session.StructureNode
 import io.github.safeuq.ideate.client.session.StructureTree
 import io.github.safeuq.ideate.client.session.TextFragment
@@ -121,6 +124,8 @@ class PhoneScreenTest {
     fakeBackend.close()
     KeymapDispatcher.reset()
     KeymapManager.loadState(null)
+    // A find bar opens with the last search of this run, also in another test.
+    lastFindOptions = FindOptions("")
   }
 
   private companion object {
@@ -749,6 +754,106 @@ class PhoneScreenTest {
       backendRequests++
       waitUntil(timeoutMillis = 5_000) { editorPageShows("Main.java") }
     }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1150
+   *
+   * Smart Step Into from the Debug window of an upright phone: the call is chosen in the editor, so
+   * its page comes to the front.
+   */
+  @Test fun smartStepIntoShowsTheEditorOnAPhone() = smartStepShowsTheEditor(inText = true)
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1150
+   *
+   * The popup for calls without a place in the text belongs to the editor too.
+   */
+  @Test fun smartStepIntosPopupShowsTheEditorOnAPhone() = smartStepShowsTheEditor(inText = false)
+
+  private fun smartStepShowsTheEditor(inText: Boolean) {
+    val session = session(listOf("Main.java"), text = "a(b())")
+    val targets =
+      listOf(
+        SmartStepTarget(JsonPrimitive(1), "a", null, 0.takeIf { inText }, 1.takeIf { inText }),
+        SmartStepTarget(JsonPrimitive(2), "b", null, 2.takeIf { inText }, 3.takeIf { inText }),
+      )
+    var step by mutableStateOf<SmartStep?>(null)
+    showUi(
+      411,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          val pause =
+            DebugPause(
+              JsonPrimitive(1),
+              thread = null,
+              frame = null,
+              threadsLoading = false,
+              smartStep = step,
+            )
+          val tab = DebugTab("9", "Main", paused = true, view = DebugView.THREADS, pause = pause)
+          val point = ExecutionPoint(checkNotNull(state.selectedEditor), 0, true)
+          val debug = DebugState(listOf(tab), tab.id, executionPoint = point)
+          ClientScreen(
+            state.copy(
+              debug = debug,
+              toolWindowsState =
+                state.toolWindowsState.copy(
+                  toolWindows = state.toolWindowsState.toolWindows.withDebug(debug),
+                  showRequest = ShowRequest(DEBUG_WINDOW, 1),
+                ),
+            ),
+            session,
+          )
+        }
+      },
+    ) {
+      waitUntil(timeoutMillis = 5_000) { !editorPageShows("Main.java") }
+      step = SmartStep.of(targets)
+      waitUntil("the editor's page", 5_000) { editorPageShows("Main.java") }
+    }
+  }
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1150
+   *
+   * Show Execution Point from a tool window: an upright phone shows the line (D144).
+   */
+  @Test fun showExecutionPointShowsTheEditorOnAPhone() = assertEquals(1, showExecutionPoint(411))
+
+  /**
+   * Bug: https://github.com/safeuq/ideate-editor/issues/1150
+   *
+   * Beside the window the editor is visible: the focus stays, as in IntelliJ.
+   */
+  @Test
+  fun showExecutionPointLeavesTheFocusOnAWideScreen() = assertEquals(0, showExecutionPoint(1200))
+
+  /** Show Execution Point in a window [width] wide: how often the editor was asked to the front. */
+  private fun showExecutionPoint(width: Int): Int {
+    val session = session(listOf("Main.java"))
+    val isPhone = width < 600
+    showUi(
+      width,
+      800,
+      {
+        CompositionLocalProvider(LocalClientFonts provides testFonts) {
+          val state = session.state.collectAsState().value
+          val windows =
+            state.toolWindowsState.copy(showRequest = ShowRequest(ToolWindow.STRUCTURE.id, 1))
+          ClientScreen(state.copy(toolWindowsState = windows), session)
+        }
+      },
+    ) {
+      if (isPhone) waitUntil(timeoutMillis = 5_000) { !editorPageShows("Main.java") }
+      waitForIdle()
+      session.shownPoints.tryEmit(Unit)
+      waitForIdle()
+      if (isPhone) waitUntil("the page", 5_000) { editorPageShows("Main.java") }
+    }
+    return session.state.value.editorFocusRequests
   }
 
   /**
