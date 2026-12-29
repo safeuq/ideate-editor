@@ -15,6 +15,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
@@ -396,8 +397,10 @@ class MovingSeveralCaretsTest {
         pressKey(Key.F)
         keyUp(Key.MetaLeft)
       }
-      waitForIdle()
-      onNodeWithText("1/3").assertExists()
+      // The search runs in the background.
+      waitUntil(timeoutMillis = 5_000) {
+        onAllNodesWithText("1/3").fetchSemanticsNodes().isNotEmpty()
+      }
       // On the text: the field's middle is a button in this narrow bar.
       onNode(hasSetTextAction()).performMouseInput { click(Offset(40f, 12f)) }
       waitForIdle()
